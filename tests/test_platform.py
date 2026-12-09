@@ -1,6 +1,6 @@
 """Automated tests for the five-module contract and FOUNDATION boundaries."""
 
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta, timezone
 from decimal import Decimal
 
 import pytest
@@ -22,16 +22,16 @@ from crypto_trader.foundation import (
     LiveTradingNotApprovedError,
     MarketTicker,
     OrderRequest,
+    OrderResult,
     OrderSide,
     OrderStatus,
     OrderType,
-    OrderResult,
     RiskDecision,
     RiskDecisionStatus,
     SecretValue,
+    SystemClock,
     TradeDirection,
     TradingMode,
-    SystemClock,
 )
 
 
@@ -44,6 +44,14 @@ def _instrument(**overrides: object) -> Instrument:
     }
     values.update(overrides)
     return Instrument(**values)  # type: ignore[arg-type]
+
+
+def test_trade_direction_contract_has_explicit_no_trade_option() -> None:
+    assert {direction.value for direction in TradeDirection} == {
+        "long",
+        "short",
+        "no_trade",
+    }
 
 
 def test_five_primary_modules_have_stable_ids() -> None:
@@ -180,7 +188,7 @@ def test_market_ticker_normalises_timestamp_to_utc() -> None:
         ask_price=Decimal("101"),
     )
 
-    assert ticker.observed_at.tzinfo is timezone.utc
+    assert ticker.observed_at.tzinfo is UTC
     assert ticker.observed_at.hour == 2
 
 
@@ -197,7 +205,7 @@ def test_market_ticker_rejects_inverted_bid_ask() -> None:
     with pytest.raises(DomainValidationError):
         MarketTicker(
             instrument=_instrument(),
-            observed_at=datetime.now(timezone.utc),
+            observed_at=datetime.now(UTC),
             last_price=Decimal("100"),
             bid_price=Decimal("102"),
             ask_price=Decimal("101"),
@@ -212,7 +220,7 @@ def test_order_request_requires_limit_price_for_limit_orders() -> None:
             order_type=OrderType.LIMIT,
             quantity=Decimal("0.01"),
             client_order_id="test-order-1",
-            created_at=datetime.now(timezone.utc),
+            created_at=datetime.now(UTC),
         )
 
 
@@ -224,7 +232,7 @@ def test_order_request_rejects_limit_price_for_market_orders() -> None:
             order_type=OrderType.MARKET,
             quantity=Decimal("0.01"),
             client_order_id="test-order-2",
-            created_at=datetime.now(timezone.utc),
+            created_at=datetime.now(UTC),
             limit_price=Decimal("100"),
         )
 
@@ -236,7 +244,7 @@ def test_order_request_accepts_valid_limit_order() -> None:
         order_type=OrderType.LIMIT,
         quantity=Decimal("0.01"),
         client_order_id="unique-client-order-id",
-        created_at=datetime.now(timezone.utc),
+        created_at=datetime.now(UTC),
         limit_price=Decimal("65000"),
     )
 
@@ -260,14 +268,14 @@ def test_rejected_risk_decision_requires_a_reason() -> None:
     with pytest.raises(DomainValidationError):
         RiskDecision(
             status=RiskDecisionStatus.REJECTED,
-            assessed_at=datetime.now(timezone.utc),
+            assessed_at=datetime.now(UTC),
         )
 
 
 def test_rejected_risk_decision_records_reasons() -> None:
     result = RiskDecision(
         status=RiskDecisionStatus.REJECTED,
-        assessed_at=datetime.now(timezone.utc),
+        assessed_at=datetime.now(UTC),
         reasons=("Maximum portfolio exposure would be exceeded.",),
     )
 
@@ -281,7 +289,7 @@ def test_foundation_builds_context_with_injectable_clock() -> None:
     context = foundation_module.create_context()
 
     assert context.settings is settings
-    assert context.clock.now_utc().tzinfo is timezone.utc
+    assert context.clock.now_utc().tzinfo is UTC
     assert context.logger.name == "crypto_trader"
 
 
