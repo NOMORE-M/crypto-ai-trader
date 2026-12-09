@@ -207,7 +207,9 @@ class AppSettings:
                 "BINANCE_API_KEY and BINANCE_API_SECRET must be supplied together."
             )
         if self.binance_api_key is not None and self.binance_api_secret is None:
-            raise ConfigurationError("BINANCE_API_KEY and BINANCE_API_SECRET must be supplied together.")
+            raise ConfigurationError(
+                "BINANCE_API_KEY and BINANCE_API_SECRET must be supplied together."
+            )
 
         object.__setattr__(self, "default_exchange", exchange)
         object.__setattr__(self, "default_quote_currency", quote)
