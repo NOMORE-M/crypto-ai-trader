@@ -883,6 +883,11 @@ class BinanceSpotAdapter:
                         )
                 if not reconnect:
                     raise ExchangeAdapterError("Binance ticker stream closed cleanly.")
+                self._logger.warning(
+                    "Binance ticker stream ended for %s; reconnecting.",
+                    instrument.symbol,
+                )
+                await asyncio.sleep(self._config.websocket_reconnect_seconds)
             except asyncio.CancelledError:
                 raise
             except (
@@ -963,7 +968,27 @@ class ExchangeAdapterRegistry:
 # =============================================================================
 
 
-class SQLiteMarketDataStore(MarketDataRepository):
+class HistoricalMarketDataRepository(MarketDataRepository, Protocol):
+    """Extended persistence port for ticker and historical candle storage."""
+
+    async def save_candles(self, candles: Sequence[Candle]) -> None:
+        """Persist a sequence of normalised candles."""
+
+    async def get_candles(
+        self,
+        instrument: Instrument,
+        timeframe: str,
+        start_time: datetime | None = None,
+        end_time: datetime | None = None,
+        limit: int | None = None,
+    ) -> tuple[Candle, ...]:
+        """Read a time-bounded sequence of normalised candles."""
+
+    async def close(self) -> None:
+        """Release repository resources."""
+
+
+class SQLiteMarketDataStore(HistoricalMarketDataRepository):
     """Lightweight local ticker and OHLCV persistence.
 
     SQLite is used for the initial PC-first release to avoid requiring a
@@ -1609,7 +1634,7 @@ class MarketIntelligenceModule:
         settings: AppSettings | None = None,
         config: MarketIntelligenceConfig | None = None,
         adapters: Iterable[MarketExchangeAdapter] | None = None,
-        repository: SQLiteMarketDataStore | None = None,
+        repository: HistoricalMarketDataRepository | None = None,
         logger: logging.Logger | None = None,
     ) -> None:
         self.settings = settings or AppSettings.from_env({})
@@ -1771,6 +1796,7 @@ __all__ = [
     "AsyncRequestPacer",
     "BinanceSpotAdapter",
     "ExchangeAdapterRegistry",
+    "HistoricalMarketDataRepository",
     "SQLiteMarketDataStore",
     "MarketDataQualityValidator",
     "MarketFeatureEngine",
