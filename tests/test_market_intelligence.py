@@ -1340,3 +1340,26 @@ async def test_historical_backfill_rejects_invalid_bounds_and_limits() -> None:
         )
     await module.close()
 
+
+@pytest.mark.asyncio
+async def test_historical_backfill_report_uses_selected_fallback_exchange() -> None:
+    btc_usdt = fixture_instrument("BTC", "USDT")
+    adapter = FakeHistoricalAdapter((btc_usdt,), {"BTC/USDT": ()})
+    module = MarketIntelligenceModule(
+        adapters=(adapter,),
+        repository=SQLiteMarketDataStore(":memory:"),
+    )
+    start = datetime(2025, 1, 1, tzinfo=UTC)
+
+    report = await module.backfill_historical_data(
+        start_time=start,
+        end_time=start + timedelta(minutes=1),
+        timeframes=("1m",),
+    )
+
+    assert report.exchange_id == "fixture"
+    assert report.series_count == 1
+    assert report.successful_series == 1
+    assert report.usable_series == 0
+    await module.close()
+
