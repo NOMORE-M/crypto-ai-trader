@@ -24,15 +24,15 @@ Predictions are probabilistic, not guarantees. The system must measure predictiv
 
 ## 2. Current objective
 
-**CURRENT OBJECTIVE — MARKET INTELLIGENCE implemented; verify public Binance connectivity and review PR #2.**
+**CURRENT OBJECTIVE — Run and verify the read-only public Binance connectivity smoke test on `main`; after a successful connection check, begin AI PREDICTION & DECISION-MAKING.**
 
-FOUNDATION is implemented on `feature/foundation` and remains under PR #1 review. The MARKET INTELLIGENCE branch was based on FOUNDATION commit `4b7bb2dff107e138bf592448643de4f5c794a87a` so this module consumes the established shared contracts. PR #2 depends on PR #1; merge FOUNDATION first, then review MARKET INTELLIGENCE. Do not merge either PR without the owner's approval.
+FOUNDATION PR [#1](https://github.com/NOMORE-M/crypto-ai-trader/pull/1) and MARKET INTELLIGENCE PR [#2](https://github.com/NOMORE-M/crypto-ai-trader/pull/2) have both been merged into `main` as merge commits, in dependency order. FOUNDATION merge commit: `5b5ebee36aba1167c8db2ef29043b9c6d28dd859`. MARKET INTELLIGENCE merge commit: `7fd93d1f17d4cb5dc60199ef71c9127d95682ee8`. The MARKET INTELLIGENCE implementation was based on FOUNDATION head `4b7bb2dff107e138bf592448643de4f5c794a87a`, preserving the shared-contract dependency.
 
 MARKET INTELLIGENCE contains a read-only Binance Spot adapter, dynamic exchange/instrument registry, request pacing/retries, normalised ticker/order-book/OHLCV data, paginated historical retrieval, optional per-symbol WebSocket ticker streams, local SQLite history, candle quality validation, deterministic technical features, and market-regime context. Binance Spot is correctly marked as not supporting short positions. USDT remains the default quote asset; the discovered instrument universe is dynamic. Historical persistence is exposed through `HistoricalMarketDataRepository`, with SQLite as the initial local implementation.
 
-**CI verified:** GitHub Actions run [48235448107](https://github.com/NOMORE-M/crypto-ai-trader/actions/runs/48235448107) passed on Python 3.11 and 3.12 for commit `e23c3eab641853588dd223781dace93d4d82d3a3`. Ruff and strict mypy passed; the full suite reports 98 passed and 1 skipped. Overall source coverage is 89%, and MARKET INTELLIGENCE coverage is 87%.
+**CI verified:** GitHub Actions run [48235630566](https://github.com/NOMORE-M/crypto-ai-trader/actions/runs/48235630566) passed on Python 3.11 and 3.12 for the final MARKET INTELLIGENCE branch head `92584f2774e9ddb6e4ec2cb553187c7f11196b4f`. Ruff and strict mypy passed; the full suite reports 98 passed and 1 opt-in integration test skipped. Overall source coverage is 89%, and MARKET INTELLIGENCE coverage is 87%. A separate push-triggered quality run started after the merge.
 
-The skipped test is an opt-in real Binance public-data smoke test. The manual workflow is present in this branch but must first be merged into the default branch before it can be triggered from GitHub Actions. It uses public Spot endpoints only; it does not need credentials and cannot place orders. Do not implement surge prediction, LONG/SHORT decisions, order execution, model training, or live trading in this branch.
+The skipped test is an opt-in real Binance public-data smoke test. The manual workflow `.github/workflows/binance-public-connectivity.yml` is now merged into `main` and available under GitHub Actions. Run it on branch `main` with `confirm_read_only_check` enabled. It uses public Spot endpoints only; it needs no credentials and cannot place orders. This check is the current release gate for MARKET INTELLIGENCE. Do not implement surge prediction, LONG/SHORT decisions, order execution, model training, or live trading as part of MARKET INTELLIGENCE.
 
 ## 3. Non-negotiable architecture rules
 
@@ -104,15 +104,15 @@ This is the authoritative list of tracked project files. Keep it synchronised wi
 | `.env.example` | Safe example environment variables; contains no real credentials | FOUNDATION | Initial template present |
 | `pyproject.toml` | Python package metadata, runtime/development dependencies, pytest, Ruff and mypy settings | FOUNDATION | Includes python-dotenv, httpx, websockets, pytest-asyncio; integration marker and async loop scope configured |
 | `src/crypto_trader/__init__.py` | Package initializer and version | FOUNDATION | Initial implementation present |
-| `src/crypto_trader/foundation.py` | Primary script 01 | FOUNDATION | Implemented; CI passed on Python 3.11 and 3.12 |
-| `src/crypto_trader/market_intelligence.py` | Primary script 02 | MARKET INTELLIGENCE | Implemented; CI passed; 87% module coverage |
+| `src/crypto_trader/foundation.py` | Primary script 01 | FOUNDATION | Implemented and merged into `main`; CI passed |
+| `src/crypto_trader/market_intelligence.py` | Primary script 02 | MARKET INTELLIGENCE | Implemented and merged into `main`; CI passed; 87% module coverage |
 | `src/crypto_trader/ai_prediction_decision.py` | Primary script 03 | AI PREDICTION & DECISION-MAKING | Scaffold only |
 | `src/crypto_trader/trading_execution.py` | Primary script 04 | TRADING & EXECUTION | Scaffold only; live trading locked |
 | `src/crypto_trader/learning_application.py` | Primary script 05 | LEARNING & APPLICATION | Scaffold only |
 | `tests/test_platform.py` | Repository contract and FOUNDATION configuration/domain/safety tests | TESTING / Section 19 | FOUNDATION suite: 34 tests passed on Python 3.11 and 3.12 |
-| `tests/test_market_intelligence.py` | MARKET INTELLIGENCE adapter, normalisation, storage, quality, feature, retry and WebSocket tests plus an opt-in live smoke test | TESTING / Sections 04–08, 19 | 64 passed; opt-in live test skipped by default |
+| `tests/test_market_intelligence.py` | MARKET INTELLIGENCE adapter, normalisation, storage, quality, feature, retry and WebSocket tests plus an opt-in live smoke test | TESTING / Sections 04–08, 19 | Unit tests included in passing suite; opt-in live test skipped by default |
 | `.github/workflows/quality.yml` | GitHub Actions CI: lint, type check and tests on supported Python versions | Section 19 | Passed on Python 3.11 and 3.12 for commit e23c3eab |
-| `.github/workflows/binance-public-connectivity.yml` | Manually triggered, read-only public Binance connectivity test; no credentials or order endpoints | Section 19 | Added; trigger after merge to default branch |
+| `.github/workflows/binance-public-connectivity.yml` | Manually triggered, read-only public Binance connectivity test; no credentials or order endpoints | Section 19 | Merged into `main`; manual real-endpoint check pending |
 
 **File map maintenance:** Before adding any file, decide whether it is truly necessary and whether its contents belong inside one of the five primary scripts. If a supporting file is needed, add it to this table in the same pull request. Never leave unlisted project files.
 
@@ -231,7 +231,7 @@ Never overwrite a newer `main` README with an older branch copy. Reconcile docum
 - Package/build configuration: `pyproject.toml`.
 - Runtime libraries: python-dotenv, httpx (async REST), websockets (streaming).
 - Test async support: pytest-asyncio.
-- External smoke test: manually triggered GitHub Actions workflow; no API credentials and no trade/order requests.
+- External smoke test: manually triggered GitHub Actions workflow on `main`; no API credentials and no trade/order requests.
 - Local `.env` loading: python-dotenv.
 - Tests: pytest.
 - Lint/import sorting: Ruff.
@@ -262,11 +262,11 @@ A section is not complete because code exists. It is complete when tests pass, t
 
 ### Manual read-only Binance connectivity check
 
-The live smoke test is intentionally excluded from normal CI. Once `.github/workflows/binance-public-connectivity.yml` has been merged into the repository's default branch:
+The live smoke test is intentionally excluded from normal CI. The workflow is now available on the repository's default branch:
 
 1. Open the repository's **Actions** tab.
 2. Select **Binance public connectivity**.
-3. Click **Run workflow** and select `feature/market-intelligence` as the branch.
+3. Click **Run workflow** and select `main` as the branch.
 4. Enable `confirm_read_only_check` and run the workflow.
 5. Inspect the run output for public `exchangeInfo`, 24-hour ticker, and recent OHLCV responses.
 
@@ -326,11 +326,11 @@ Record material decisions, alternatives, evidence, and migration impact in this 
 |---|---|
 | Private GitHub repository | Created |
 | Five-module architecture | Defined |
-| Five primary Python files | Created; FOUNDATION and MARKET INTELLIGENCE implemented |
+| Five primary Python files | Created; FOUNDATION and MARKET INTELLIGENCE implemented and merged into `main` |
 | Root README project memory | Established |
-| FOUNDATION configuration and safety policy | Implemented; CI passed |
-| FOUNDATION shared domain models and ports | Implemented; CI passed |
-| FOUNDATION logging and application context | Implemented; CI passed |
+| FOUNDATION configuration and safety policy | Implemented and merged; CI passed |
+| FOUNDATION shared domain models and ports | Implemented and merged; CI passed |
+| FOUNDATION logging and application context | Implemented and merged; CI passed |
 | python-dotenv dependency | Added |
 | FOUNDATION tests | 34 passing; FOUNDATION module coverage 93% |
 | Remaining three primary modules | Scaffold only |
@@ -339,7 +339,7 @@ Record material decisions, alternatives, evidence, and migration impact in this 
 | Local SQLite history and query edge cases | Implemented and tested |
 | Feature-engineering symbol validation | Hardened and tested |
 | MARKET INTELLIGENCE test coverage | 87% module coverage |
-| Manual read-only live Binance connectivity workflow | Added; real public endpoint run pending |
+| Manual read-only live Binance connectivity workflow | Merged into `main`; real public endpoint run pending |
 | AI prediction and decision engine | Pending |
 | Paper trading | Pending |
 | Automated model training | Pending |
@@ -349,7 +349,7 @@ Record material decisions, alternatives, evidence, and migration impact in this 
 ## 13. Change history
 
 - **MAR-001 v1.1 — Initial repository baseline:** established five primary implementation scripts, mandatory README project memory, cross-conversation integration protocol, local-first development, private GitHub workflow, typed code/testing expectations, and paper-only safety defaults.
-- **FOUNDATION implementation — feature/foundation:** added validated application settings, redacted secret wrapper, immutable market/order/risk domain models, typed async integration ports, UTC clock, logging setup, application context, dotenv support, and automated tests. GitHub Actions passed on Python 3.11 and 3.12: Ruff clean, strict mypy clean, 34 tests passing, 93% coverage. PR #1 remains owner-review-only.
-- **MARKET INTELLIGENCE implementation — feature/market-intelligence:** based on FOUNDATION head `4b7bb2dff107e138bf592448643de4f5c794a87a`; added Binance Spot read-only market adapter, exchange capability registry, throttled/retrying HTTP requests, OHLCV history pagination, ticker WebSocket stream, SQLite market data storage, data quality checks, technical features, and market regime classification. Added `httpx`, `websockets`, and `pytest-asyncio`. Follow-up hardening added a historical repository protocol, finite-config validation, symbol consistency checks, clean WebSocket reconnect handling, expanded failure-path tests, and a manual public connectivity workflow. CI run [48235448107](https://github.com/NOMORE-M/crypto-ai-trader/actions/runs/48235448107) passed on Python 3.11 and 3.12: Ruff clean, strict mypy clean, 98 passed, 1 opt-in test skipped, 89% total coverage and 87% module coverage. The real public endpoint check is pending after the workflow reaches the default branch. PR #2 depends on FOUNDATION PR #1.
+- **FOUNDATION implementation — PR #1 merged:** added validated application settings, redacted secret wrapper, immutable market/order/risk domain models, typed async integration ports, UTC clock, logging setup, application context, dotenv support, and automated tests. GitHub Actions passed on Python 3.11 and 3.12: Ruff clean, strict mypy clean, 34 tests passing, 93% coverage. Merge commit: `5b5ebee36aba1167c8db2ef29043b9c6d28dd859`.
+- **MARKET INTELLIGENCE implementation — PR #2 merged:** based on FOUNDATION head `4b7bb2dff107e138bf592448643de4f5c794a87a`; added Binance Spot read-only market adapter, exchange capability registry, throttled/retrying HTTP requests, OHLCV history pagination, ticker WebSocket stream, SQLite market data storage, data quality checks, technical features, and market regime classification. Added `httpx`, `websockets`, and `pytest-asyncio`. Follow-up hardening added a historical repository protocol, finite-config validation, symbol consistency checks, clean WebSocket reconnect handling, expanded failure-path tests, and a manual public connectivity workflow. CI run [48235630566](https://github.com/NOMORE-M/crypto-ai-trader/actions/runs/48235630566) passed on Python 3.11 and 3.12: Ruff clean, strict mypy clean, 98 passed, 1 opt-in test skipped, 89% total coverage and 87% module coverage. Merge commit: `7fd93d1f17d4cb5dc60199ef71c9127d95682ee8`. The live public endpoint check remains pending and must be run from Actions on `main`.
 
 Update this history when architecture, contracts, file layout, or project status materially changes.
