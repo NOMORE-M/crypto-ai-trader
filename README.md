@@ -24,7 +24,7 @@ Predictions are probabilistic, not guarantees. The system must measure predictiv
 
 ## 2. Current objective
 
-**CURRENT OBJECTIVE — Run and verify the read-only public Binance connectivity smoke test on `main`; after a successful connection check, begin AI PREDICTION & DECISION-MAKING.**
+**CURRENT OBJECTIVE — Diagnose the failed Binance public connectivity check (HTTP 451 from the GitHub-hosted runner); verify read-only public Spot access from an eligible runtime before beginning AI PREDICTION & DECISION-MAKING.**
 
 FOUNDATION PR [#1](https://github.com/NOMORE-M/crypto-ai-trader/pull/1) and MARKET INTELLIGENCE PR [#2](https://github.com/NOMORE-M/crypto-ai-trader/pull/2) have both been merged into `main` as merge commits, in dependency order. FOUNDATION merge commit: `5b5ebee36aba1167c8db2ef29043b9c6d28dd859`. MARKET INTELLIGENCE merge commit: `7fd93d1f17d4cb5dc60199ef71c9127d95682ee8`. The MARKET INTELLIGENCE implementation was based on FOUNDATION head `4b7bb2dff107e138bf592448643de4f5c794a87a`, preserving the shared-contract dependency.
 
@@ -32,7 +32,7 @@ MARKET INTELLIGENCE contains a read-only Binance Spot adapter, dynamic exchange/
 
 **CI verified:** GitHub Actions run [48235630566](https://github.com/NOMORE-M/crypto-ai-trader/actions/runs/48235630566) passed on Python 3.11 and 3.12 for the final MARKET INTELLIGENCE branch head `92584f2774e9ddb6e4ec2cb553187c7f11196b4f`. Ruff and strict mypy passed; the full suite reports 98 passed and 1 opt-in integration test skipped. Overall source coverage is 89%, and MARKET INTELLIGENCE coverage is 87%. A separate push-triggered quality run started after the merge.
 
-The skipped test is an opt-in real Binance public-data smoke test. The manual workflow `.github/workflows/binance-public-connectivity.yml` is now merged into `main` and available under GitHub Actions. Run it on branch `main` with `confirm_read_only_check` enabled. It uses public Spot endpoints only; it needs no credentials and cannot place orders. This check is the current release gate for MARKET INTELLIGENCE. Do not implement surge prediction, LONG/SHORT decisions, order execution, model training, or live trading as part of MARKET INTELLIGENCE.
+The skipped test is an opt-in real Binance public-data smoke test. The manual workflow `.github/workflows/binance-public-connectivity.yml` is merged into `main`. The first manual run, [#1](https://github.com/NOMORE-M/crypto-ai-trader/actions/runs/48237620227), failed on 2026-12-09 at `GET /api/v3/exchangeInfo` with HTTP 451. The runner reported region `westus2` (US West); the workflow did not reach ticker or candle checks. HTTP 451 commonly indicates a legal/geographic restriction. The response body was not captured, so the precise restriction is not confirmed. This result proves that this GitHub-hosted runner could not access the public Spot endpoint; it does not establish whether access from the owner's local or other eligible runtime is available. Re-test only from a location and runtime where Binance Spot access is permitted. The workflow uses public endpoints only; it needs no credentials and cannot place orders. Do not bypass regional restrictions with proxies or alternate routing. Do not implement surge prediction, LONG/SHORT decisions, order execution, model training, or live trading as part of MARKET INTELLIGENCE.
 
 ## 3. Non-negotiable architecture rules
 
@@ -112,7 +112,7 @@ This is the authoritative list of tracked project files. Keep it synchronised wi
 | `tests/test_platform.py` | Repository contract and FOUNDATION configuration/domain/safety tests | TESTING / Section 19 | FOUNDATION suite: 34 tests passed on Python 3.11 and 3.12 |
 | `tests/test_market_intelligence.py` | MARKET INTELLIGENCE adapter, normalisation, storage, quality, feature, retry and WebSocket tests plus an opt-in live smoke test | TESTING / Sections 04–08, 19 | Unit tests included in passing suite; opt-in live test skipped by default |
 | `.github/workflows/quality.yml` | GitHub Actions CI: lint, type check and tests on supported Python versions | Section 19 | Passed on Python 3.11 and 3.12 for commit e23c3eab |
-| `.github/workflows/binance-public-connectivity.yml` | Manually triggered, read-only public Binance connectivity test; no credentials or order endpoints | Section 19 | Merged into `main`; manual real-endpoint check pending |
+| `.github/workflows/binance-public-connectivity.yml` | Manually triggered, read-only public Binance connectivity test; no credentials or order endpoints | Section 19 | Merged into `main`; first run failed with HTTP 451 from GitHub runner region `westus2`; eligible-runtime retest pending |
 
 **File map maintenance:** Before adding any file, decide whether it is truly necessary and whether its contents belong inside one of the five primary scripts. If a supporting file is needed, add it to this table in the same pull request. Never leave unlisted project files.
 
@@ -262,13 +262,15 @@ A section is not complete because code exists. It is complete when tests pass, t
 
 ### Manual read-only Binance connectivity check
 
-The live smoke test is intentionally excluded from normal CI. The workflow is now available on the repository's default branch:
+The live smoke test is intentionally excluded from normal CI. The workflow is available on the repository's default branch:
 
 1. Open the repository's **Actions** tab.
 2. Select **Binance public connectivity**.
 3. Click **Run workflow** and select `main` as the branch.
 4. Enable `confirm_read_only_check` and run the workflow.
 5. Inspect the run output for public `exchangeInfo`, 24-hour ticker, and recent OHLCV responses.
+
+**Observed result:** manual run [#1](https://github.com/NOMORE-M/crypto-ai-trader/actions/runs/48237620227) on 2026-12-09 failed on the first `exchangeInfo` request with HTTP 451. GitHub's runner log identifies its region as `westus2` (US West). No ticker or candle response was verified. The response body was not captured, so treat a geographic/legal restriction as the leading explanation, not a confirmed diagnosis. A successful result must come from a runtime located where Binance Spot access is allowed.
 
 This check uses public Binance Spot endpoints only. It needs no API key, does not sign requests, and cannot place, amend, or cancel orders. A failed check may indicate network/geographic restrictions, an exchange outage, rate limiting, or an adapter incompatibility; record the actual error before deciding the integration is unavailable.
 
@@ -339,7 +341,7 @@ Record material decisions, alternatives, evidence, and migration impact in this 
 | Local SQLite history and query edge cases | Implemented and tested |
 | Feature-engineering symbol validation | Hardened and tested |
 | MARKET INTELLIGENCE test coverage | 87% module coverage |
-| Manual read-only live Binance connectivity workflow | Merged into `main`; real public endpoint run pending |
+| Manual read-only live Binance connectivity workflow | Merged into `main`; first GitHub-hosted run failed with HTTP 451; eligible-runtime retest pending |
 | AI prediction and decision engine | Pending |
 | Paper trading | Pending |
 | Automated model training | Pending |
@@ -350,6 +352,6 @@ Record material decisions, alternatives, evidence, and migration impact in this 
 
 - **MAR-001 v1.1 — Initial repository baseline:** established five primary implementation scripts, mandatory README project memory, cross-conversation integration protocol, local-first development, private GitHub workflow, typed code/testing expectations, and paper-only safety defaults.
 - **FOUNDATION implementation — PR #1 merged:** added validated application settings, redacted secret wrapper, immutable market/order/risk domain models, typed async integration ports, UTC clock, logging setup, application context, dotenv support, and automated tests. GitHub Actions passed on Python 3.11 and 3.12: Ruff clean, strict mypy clean, 34 tests passing, 93% coverage. Merge commit: `5b5ebee36aba1167c8db2ef29043b9c6d28dd859`.
-- **MARKET INTELLIGENCE implementation — PR #2 merged:** based on FOUNDATION head `4b7bb2dff107e138bf592448643de4f5c794a87a`; added Binance Spot read-only market adapter, exchange capability registry, throttled/retrying HTTP requests, OHLCV history pagination, ticker WebSocket stream, SQLite market data storage, data quality checks, technical features, and market regime classification. Added `httpx`, `websockets`, and `pytest-asyncio`. Follow-up hardening added a historical repository protocol, finite-config validation, symbol consistency checks, clean WebSocket reconnect handling, expanded failure-path tests, and a manual public connectivity workflow. CI run [48235630566](https://github.com/NOMORE-M/crypto-ai-trader/actions/runs/48235630566) passed on Python 3.11 and 3.12: Ruff clean, strict mypy clean, 98 passed, 1 opt-in test skipped, 89% total coverage and 87% module coverage. Merge commit: `7fd93d1f17d4cb5dc60199ef71c9127d95682ee8`. The live public endpoint check remains pending and must be run from Actions on `main`.
+- **MARKET INTELLIGENCE implementation — PR #2 merged:** based on FOUNDATION head `4b7bb2dff107e138bf592448643de4f5c794a87a`; added Binance Spot read-only market adapter, exchange capability registry, throttled/retrying HTTP requests, OHLCV history pagination, ticker WebSocket stream, SQLite market data storage, data quality checks, technical features, and market regime classification. Added `httpx`, `websockets`, and `pytest-asyncio`. Follow-up hardening added a historical repository protocol, finite-config validation, symbol consistency checks, clean WebSocket reconnect handling, expanded failure-path tests, and a manual public connectivity workflow. CI run [48235630566](https://github.com/NOMORE-M/crypto-ai-trader/actions/runs/48235630566) passed on Python 3.11 and 3.12: Ruff clean, strict mypy clean, 98 passed, 1 opt-in test skipped, 89% total coverage and 87% module coverage. Merge commit: `7fd93d1f17d4cb5dc60199ef71c9127d95682ee8`. Live connectivity run [#1](https://github.com/NOMORE-M/crypto-ai-trader/actions/runs/48237620227) failed with HTTP 451 from the `westus2` GitHub-hosted runner at the first `exchangeInfo` request; ticker/candle access was not verified. Eligible-runtime retest is pending.
 
 Update this history when architecture, contracts, file layout, or project status materially changes.
