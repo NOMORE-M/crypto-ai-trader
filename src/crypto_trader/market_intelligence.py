@@ -2468,7 +2468,7 @@ class MarketIntelligenceModule:
                                 )
                             if any(
                                 current.open_time <= previous.open_time
-                                for previous, current in zip(page, page[1:])
+                                for previous, current in zip(page, page[1:], strict=False)
                             ):
                                 raise MarketDataNormalizationError(
                                     "Historical sync page is not strictly chronological."
@@ -2481,7 +2481,7 @@ class MarketIntelligenceModule:
                             if any(
                                 _next_candle_open(previous.open_time, timeframe)
                                 != current.open_time
-                                for previous, current in zip(page, page[1:])
+                                for previous, current in zip(page, page[1:], strict=False)
                             ):
                                 raise MarketDataNormalizationError(
                                     "Historical sync page contains an internal candle gap."
