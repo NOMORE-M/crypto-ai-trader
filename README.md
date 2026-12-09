@@ -1,2 +1,295 @@
-# crypto-ai-trader
-AI-powered autonomous multi-market trading platform
+# Crypto AI Trader
+
+AI-powered autonomous cryptocurrency trading platform, initially developed and operated locally on a PC.
+
+> **Project memory rule:** This README is the authoritative, version-controlled project handover document. Every code change must update the file map, current objective, implementation status, dependencies, and cross-conversation integration instructions in this file.
+
+## 1. Project overview
+
+Build a modular platform that discovers market opportunities, predicts potential price movements, evaluates LONG / SHORT / NO TRADE decisions, manages risk, executes autonomous paper trades, and improves its models through controlled evaluation.
+
+Initial scope:
+
+- Market: cryptocurrency.
+- Initial exchange: Binance, through public market-data access first.
+- Future exchanges: compatible adapters behind a common interface.
+- Default quote currency: USDT, configurable where supported.
+- Assets: dynamically discovered and validated; no permanent hardcoded coin allowlist.
+- Runtime: local PC initially.
+- Trading: autonomous paper trading first.
+- Live trading: **disabled and unavailable by default** until the owner explicitly approves a separate live-trading implementation and release.
+- Future direction: standalone desktop application and possible additional markets after the crypto platform is proven.
+
+Predictions are probabilistic, not guarantees. The system must measure predictive performance after fees, spread, slippage, liquidity and execution assumptions. No profit or prediction accuracy is guaranteed.
+
+## 2. Current objective
+
+**CURRENT OBJECTIVE — Repository foundation and architecture baseline (MAR-001 v1.1).**
+
+The GitHub repository has been created and the initial five-module scaffold, project configuration, environment template, smoke tests, and CI workflow have been added.
+
+The next engineering objective is to complete **01 — FOUNDATION**: define stable shared contracts, configuration validation, application lifecycle, logging, and the interfaces that the other four primary modules will consume.
+
+Do not begin live trading. Do not add real trading credentials. Do not treat scaffold classes as completed functionality.
+
+## 3. Non-negotiable architecture rules
+
+1. There are exactly **five primary production Python implementation modules**:
+   - `foundation.py`
+   - `market_intelligence.py`
+   - `ai_prediction_decision.py`
+   - `trading_execution.py`
+   - `learning_application.py`
+2. Do not create a separate production Python script for each subsection or feature. Use classes, functions, clearly labelled internal sections, typed interfaces, and tests within the five primary modules.
+3. Supporting repository files are permitted and required: README, package initializer, project configuration, environment example, CI configuration, and automated tests. These are not extra trading-engine scripts.
+4. Do not split a primary module into additional production Python modules without explicit owner approval.
+5. Every repository file must be listed in the **Complete file map** below with its exact path, purpose, owning section, and status. Update this map whenever files are added, moved, renamed, or deleted.
+6. Update this README in the same change/PR as every code or architecture change. The README must always state the current objective and how separately developed sections integrate.
+7. Use classes where they clarify responsibilities, explicit type annotations, static type checking, linting, and automated tests.
+8. Do not invent interfaces independently in a branch. Agree shared contracts in Section 01 / FOUNDATION and record changes here.
+9. Never claim a feature or test works unless it has actually been implemented and verified. Record commands and results.
+10. No hardcoded secrets, exchange credentials, permanent asset allowlists, or unsupported market assumptions.
+11. The AI cannot enable live trading, change critical risk limits, or approve its own live-trading release.
+12. Prefer a simple modular monolith initially. Add processes, queues, services, or infrastructure only when requirements and measured performance justify them.
+
+## 4. Master architecture — MAR-001
+
+Architecture identifiers are stable. Keep the original section numbering even though implementation is grouped into five primary scripts.
+
+| ID | Architecture section | Primary script |
+|---|---|---|
+| 00 | Product Constitution & Requirements | FOUNDATION |
+| 01 | Repository & Engineering Foundation | FOUNDATION |
+| 02 | Configuration & Secrets Management | FOUNDATION |
+| 03 | Shared Domain Models & Interfaces | FOUNDATION |
+| 04 | Exchange Integration & Capability Registry | MARKET INTELLIGENCE |
+| 05 | Market Data Collection & Normalisation | MARKET INTELLIGENCE |
+| 06 | Historical Data & Database | MARKET INTELLIGENCE |
+| 07 | Data Quality & Feature Engineering | MARKET INTELLIGENCE |
+| 08 | Market Regime & Context Engine | MARKET INTELLIGENCE |
+| 09 | Surge Prediction Engine | AI PREDICTION & DECISION-MAKING |
+| 10 | LONG / SHORT Decision Engine | AI PREDICTION & DECISION-MAKING |
+| 11 | Independent Risk Management Engine | AI PREDICTION & DECISION-MAKING |
+| 12 | Portfolio, Orders & Position Management | TRADING & EXECUTION |
+| 13 | Paper Trading Engine | TRADING & EXECUTION |
+| 14 | Live Trading Gateway (locked) | TRADING & EXECUTION |
+| 15 | AI Training & Model Registry | LEARNING & APPLICATION |
+| 16 | Orchestration & Scheduling | LEARNING & APPLICATION |
+| 17 | API & Trading Dashboard | LEARNING & APPLICATION |
+| 18 | Security, Monitoring & Recovery | LEARNING & APPLICATION |
+| 19 | Integration Testing & Release Management | LEARNING & APPLICATION |
+
+### Five primary modules
+
+| Module | Exact path | Responsibilities |
+|---|---|---|
+| 01 FOUNDATION | `src/crypto_trader/foundation.py` | Configuration, shared contracts, domain primitives, application setup, logging, environment validation |
+| 02 MARKET INTELLIGENCE | `src/crypto_trader/market_intelligence.py` | Exchange adapters, instrument discovery, market data, historical data access, quality, features, market context |
+| 03 AI PREDICTION & DECISION-MAKING | `src/crypto_trader/ai_prediction_decision.py` | Surge probabilities, time horizons, direction decisions, opportunity scoring, risk-validation interface |
+| 04 TRADING & EXECUTION | `src/crypto_trader/trading_execution.py` | Portfolio, orders, positions, paper execution, and isolated live gateway |
+| 05 LEARNING & APPLICATION | `src/crypto_trader/learning_application.py` | Training/evaluation, model registry, orchestration, API/dashboard integration, monitoring and release coordination |
+
+A module may contain multiple classes and internal components. Keep responsibilities separated inside the file and avoid circular imports. Shared contracts belong in FOUNDATION and must remain stable.
+
+## 5. Complete file map
+
+This is the authoritative list of tracked project files. Keep it synchronised with the actual Git tree.
+
+| Exact repository path | Purpose | Owner | Status |
+|---|---|---|---|
+| `README.md` | Project memory, architecture, current objective, file map, branch handover and integration guide | All sections | Active; mandatory update |
+| `.gitignore` | Excludes local secrets, environments, caches and generated files | FOUNDATION | Initial template present; review as needed |
+| `.env.example` | Safe example environment variables; contains no real credentials | FOUNDATION | Initial template present |
+| `pyproject.toml` | Python package metadata, development dependencies, pytest, Ruff and mypy settings | FOUNDATION | Initial configuration present |
+| `src/crypto_trader/__init__.py` | Package initializer and version | FOUNDATION | Initial implementation present |
+| `src/crypto_trader/foundation.py` | Primary script 01 | FOUNDATION | Scaffold only |
+| `src/crypto_trader/market_intelligence.py` | Primary script 02 | MARKET INTELLIGENCE | Scaffold only |
+| `src/crypto_trader/ai_prediction_decision.py` | Primary script 03 | AI PREDICTION & DECISION-MAKING | Scaffold only |
+| `src/crypto_trader/trading_execution.py` | Primary script 04 | TRADING & EXECUTION | Scaffold only; live trading locked |
+| `src/crypto_trader/learning_application.py` | Primary script 05 | LEARNING & APPLICATION | Scaffold only |
+| `tests/test_platform.py` | Initial smoke tests for the five-module contract and safe paper defaults | TESTING / Section 19 | Initial tests present; execution must be recorded |
+| `.github/workflows/quality.yml` | GitHub Actions CI: lint, type check and tests on supported Python versions | Section 19 | Workflow added; first run must be verified |
+
+**File map maintenance:** Before adding any file, decide whether it is truly necessary and whether its contents belong inside one of the five primary scripts. If a supporting file is needed, add it to this table in the same pull request. Never leave unlisted project files.
+
+## 6. How the five modules combine
+
+The intended high-level flow is:
+
+```text
+FOUNDATION
+  └── provides configuration, shared models, interfaces and lifecycle
+        ↓
+MARKET INTELLIGENCE
+  └── obtains and normalises exchange and market data
+        ↓
+AI PREDICTION & DECISION-MAKING
+  └── estimates movement probabilities and decides LONG / SHORT / NO TRADE
+        ↓
+TRADING & EXECUTION
+  └── applies portfolio/order controls and executes paper trades
+        ↓
+LEARNING & APPLICATION
+  └── evaluates outcomes, manages model lifecycle, orchestrates and exposes UI/API
+        ↺ validated model updates feed back to prediction
+```
+
+The independent risk manager must validate every proposed trade before execution. Risk controls cannot be bypassed by a prediction model or strategy.
+
+The market-data and prediction systems must support repeated, distinct opportunities over rolling time windows. Surge magnitude must not have a hardcoded upper ceiling: model outputs should represent calibrated probabilities/return distributions and disclose uncertainty, data limits, and horizon. A detected movement is not automatically a trade.
+
+## 7. Cross-conversation development and integration protocol
+
+Each architecture section may be developed in a separate ChatGPT conversation. The GitHub repository—not conversation memory—is the source of truth.
+
+### Before starting a branch conversation
+
+1. Open the latest `main` branch README.
+2. Copy the current **Current objective**, relevant architecture section, exact file path, dependency contracts, and file map into the new conversation.
+3. State the assigned module number and exact primary script.
+4. Confirm the branch is based on the latest `main`.
+5. Do not rely on an older prompt or an earlier README version.
+
+### Branch assignments
+
+| Git branch | Assigned primary script |
+|---|---|
+| `feature/foundation` | `foundation.py` |
+| `feature/market-intelligence` | `market_intelligence.py` |
+| `feature/ai-prediction` | `ai_prediction_decision.py` |
+| `feature/trading-execution` | `trading_execution.py` |
+| `feature/learning-application` | `learning_application.py` |
+
+All branches must target the same repository and use the latest shared contracts. Create a branch from the current `main` when work begins; do not assume a long-lived branch is still current.
+
+### Required branch handover package
+
+Every completed branch must provide:
+
+- The complete updated assigned primary script at its exact path.
+- Updated root README, including current objective, file map, status, dependencies and integration notes.
+- Tests for the assigned work and actual test command/results.
+- Public classes, typed interfaces, inputs/outputs, events and error behaviour.
+- Dependency additions and reasons.
+- Security, performance and failure-mode notes.
+- Known limitations and unfinished work.
+- A concise merge/integration checklist.
+
+Do not create a competing application or duplicate another primary script. Do not silently change shared contracts. If an upstream interface is missing or unsuitable, propose the change and update the master README as part of the agreed integration.
+
+### Merge policy
+
+- `main` is the stable integrated application.
+- Work occurs on the assigned feature branch.
+- Open a pull request into `main`.
+- Review the diff and README file map.
+- Run CI and relevant integration tests.
+- Resolve interface conflicts before merging.
+- Merge only after the section is compatible with the other modules.
+- After merge, update the master README and start later work from the new `main`.
+
+Never overwrite a newer `main` README with an older branch copy. Reconcile documentation changes during the pull request.
+
+## 8. Development environment and quality gates
+
+- Python: 3.11+ (CI currently checks 3.11 and 3.12).
+- Package/build configuration: `pyproject.toml`.
+- Tests: pytest.
+- Lint/import sorting: Ruff.
+- Static typing: mypy in strict mode.
+- CI: GitHub Actions workflow at `.github/workflows/quality.yml`.
+
+Suggested local setup (from repository root):
+
+```bash
+python -m venv .venv
+
+# Windows PowerShell:
+.venv\\Scripts\\Activate.ps1
+
+# macOS/Linux:
+source .venv/bin/activate
+
+python -m pip install --upgrade pip
+python -m pip install -e ".[dev]"
+pytest
+ruff check .
+mypy
+```
+
+A section is not complete because code exists. It is complete when tests pass, typing/lint checks pass, errors are handled, documentation is updated, integration is verified, and limitations are disclosed.
+
+**Verification status:** The initial files and CI workflow have been committed. This README does not claim that CI or local tests have passed; check the GitHub Actions run and record the actual result after execution.
+
+## 9. Trading safety and live-trading boundary
+
+Initial operation is paper trading only.
+
+- `TRADING_MODE=paper` is the example default.
+- `LIVE_TRADING_ENABLED=false` is the example default.
+- Public market-data access should be used where possible before private credentials are needed.
+- Never commit `.env`, API keys, secrets, account identifiers, or private trading data.
+- Exchange keys, if later needed, must use least privilege and must not have withdrawal permission.
+- Live trading must be isolated behind a separate gateway and remain unavailable until the owner explicitly approves a separately reviewed release.
+- AI training, strategy code, and orchestration cannot grant that approval or override critical risk limits.
+- Paper trading must model fees, spread, slippage, funding/borrowing costs where relevant, partial fills, and exchange constraints as realistically as practical.
+
+## 10. Key design constraints
+
+- **Surge detection:** no fixed maximum percentage; use probability distributions, multiple horizons, event de-duplication and calibrated uncertainty.
+- **Repeated events:** detect multiple distinct opportunities in rolling 24–72 hour windows without counting one continuous event repeatedly.
+- **Direction:** LONG, SHORT, or NO TRADE; account for whether the actual product/exchange supports the position type.
+- **Assets:** dynamically discover and validate supported instruments; do not assume every asset is tradable.
+- **Exchanges:** Binance first; additional compatible adapters later behind common contracts.
+- **Quote currency:** USDT by default, configurable by exchange/instrument capability.
+- **Resource use:** local-first, selective market subscriptions, bounded concurrency, measured CPU/RAM/storage and incremental processing.
+- **Learning:** automated data collection and candidate training, but validate out-of-sample and walk-forward before promoting a model. Prevent look-ahead leakage and overfitting.
+- **Risk:** independent of prediction; enforce configurable exposure, loss, drawdown, leverage and emergency-stop limits.
+
+## 11. Technology decisions and status
+
+Initial choices are provisional and must be validated against current official documentation before implementation.
+
+| Area | Initial direction | Status |
+|---|---|---|
+| Language | Python | Selected |
+| Architecture | Modular monolith with five primary modules | Selected |
+| Exchange | Binance first; evaluate CCXT and native adapter needs | Pending implementation research |
+| API | FastAPI candidate | Provisional |
+| Database | PostgreSQL candidate | Provisional |
+| Historical files | Parquet candidate | Provisional |
+| ML | XGBoost and PyTorch candidates | Provisional |
+| UI | React candidate | Provisional |
+| Testing | pytest | Configured |
+| Linting | Ruff | Configured |
+| Type checking | mypy strict | Configured |
+| CI | GitHub Actions | Workflow added; first run pending |
+
+Record material decisions, alternatives, evidence, and migration impact in this README or a future explicitly approved supporting document. If a new document is added, list its exact path in the file map.
+
+## 12. Current development status
+
+| Area | Status |
+|---|---|
+| Private GitHub repository | Created |
+| Five-module architecture | Defined |
+| Five primary Python files | Scaffolded |
+| Root README project memory | Established |
+| Python project configuration | Added |
+| Environment example | Added |
+| Initial smoke tests | Added; execution not yet verified |
+| GitHub Actions CI | Added; first run not yet verified |
+| Shared domain contracts | Pending in FOUNDATION |
+| Binance market connectivity | Pending |
+| Market intelligence | Pending |
+| AI prediction and decision engine | Pending |
+| Paper trading | Pending |
+| Automated model training | Pending |
+| Dashboard/application | Pending |
+| Live trading | Locked; owner approval required |
+
+## 13. Change history
+
+- **MAR-001 v1.1 — Initial repository baseline:** established five primary implementation scripts, mandatory README project memory, cross-conversation integration protocol, local-first development, private GitHub workflow, typed code/testing expectations, and paper-only safety defaults.
+
+Update this history when architecture, contracts, file layout, or project status materially changes.
