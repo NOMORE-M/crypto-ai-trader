@@ -24,13 +24,13 @@ Predictions are probabilistic, not guarantees. The system must measure predictiv
 
 ## 2. Current objective
 
-**CURRENT OBJECTIVE — Complete and verify 01 FOUNDATION on `feature/foundation`.**
+**CURRENT OBJECTIVE — FOUNDATION implementation complete; pull request review pending.**
 
-The FOUNDATION implementation now establishes validated configuration, redacted secret handling, a hard paper-only trading policy, shared instrument/ticker/order/risk models, typed asynchronous ports, an injectable UTC clock, logging, and an application context.
+The FOUNDATION module now establishes validated configuration, redacted secret handling, a hard paper-only trading policy, shared instrument/ticker/order/risk models, typed asynchronous ports, an injectable UTC clock, logging, and an application context.
 
-Current work is to verify the implementation with GitHub Actions (pytest, Ruff, and strict mypy), correct any failures, and prepare the FOUNDATION branch for review and integration into `main`.
+**Verified on the `feature/foundation` branch:** GitHub Actions passed on Python 3.11 and 3.12. Both jobs report Ruff clean, strict mypy with no issues, and 34 passing pytest tests. Coverage reported by both jobs is 93%.
 
-Do not implement market intelligence, prediction, execution strategies, AI training, or live trading in this branch. Do not treat other modules' scaffold classes as completed functionality.
+Next step: review the FOUNDATION pull request and merge only after the owner approves. Do not implement market intelligence, prediction, execution strategies, AI training, or live trading in this branch. Do not treat other modules' scaffold classes as completed functionality.
 
 ## 3. Non-negotiable architecture rules
 
@@ -243,7 +243,7 @@ mypy
 
 A section is not complete because code exists. It is complete when tests pass, typing/lint checks pass, errors are handled, documentation is updated, integration is verified, and limitations are disclosed.
 
-**Verification status:** The FOUNDATION commits have been pushed to `feature/foundation`. GitHub Actions results must be checked before declaring this branch complete; no passing result is claimed in this README until the specific branch run reports success.
+**Verification status — PASS:** GitHub Actions run [48231200199](https://github.com/NOMORE-M/crypto-ai-trader/actions/runs/48231200199) completed successfully for commit `22abc62dee681ba8f9b7f8c13842f3afe6cb6da6`. Python 3.11 and 3.12 both passed Ruff, strict mypy, and pytest. Each job reported 34 tests passing and 93% overall source coverage.
 
 ## 9. Trading safety and live-trading boundary
 
@@ -285,11 +285,11 @@ Initial choices are provisional and must be validated against current official d
 | ML | XGBoost and PyTorch candidates | Provisional |
 | UI | React candidate | Provisional |
 | Configuration | Dataclass settings + python-dotenv | Implemented in FOUNDATION |
-| Shared contracts | Typed dataclasses, StrEnum, Protocol ports | Implemented in FOUNDATION |
-| Testing | pytest | Configured; FOUNDATION cases added |
-| Linting | Ruff | Configured |
-| Type checking | mypy strict | Configured |
-| CI | GitHub Actions | Workflow active; branch result pending |
+| Shared contracts | Typed dataclasses, StrEnum, Protocol ports | Implemented in FOUNDATION; CI passed |
+| Testing | pytest | 34 tests passing on Python 3.11 and 3.12 |
+| Linting | Ruff | Passed on Python 3.11 and 3.12 |
+| Type checking | mypy strict | Passed on Python 3.11 and 3.12 |
+| CI | GitHub Actions | Passed for FOUNDATION commit 22abc62d |
 
 Record material decisions, alternatives, evidence, and migration impact in this README or a future explicitly approved supporting document. If a new document is added, list its exact path in the file map.
 
@@ -301,11 +301,11 @@ Record material decisions, alternatives, evidence, and migration impact in this 
 | Five-module architecture | Defined |
 | Five primary Python files | Scaffolded |
 | Root README project memory | Established |
-| FOUNDATION configuration and safety policy | Implemented; CI verification pending |
-| FOUNDATION shared domain models and ports | Implemented; CI verification pending |
-| FOUNDATION logging and application context | Implemented; CI verification pending |
+| FOUNDATION configuration and safety policy | Implemented; CI passed |
+| FOUNDATION shared domain models and ports | Implemented; CI passed |
+| FOUNDATION logging and application context | Implemented; CI passed |
 | python-dotenv dependency | Added |
-| FOUNDATION tests | Added; CI verification pending |
+| FOUNDATION tests | 34 passing on Python 3.11 and 3.12; 93% coverage |
 | Other four primary modules | Scaffold only |
 | Binance market connectivity | Pending |
 | Market intelligence | Pending |
@@ -318,6 +318,6 @@ Record material decisions, alternatives, evidence, and migration impact in this 
 ## 13. Change history
 
 - **MAR-001 v1.1 — Initial repository baseline:** established five primary implementation scripts, mandatory README project memory, cross-conversation integration protocol, local-first development, private GitHub workflow, typed code/testing expectations, and paper-only safety defaults.
-- **FOUNDATION implementation — feature/foundation:** added validated application settings, redacted secret wrapper, immutable market/order/risk domain models, typed async integration ports, UTC clock, logging setup, application context, dotenv support, and automated tests. Verification remains pending until GitHub Actions completes successfully.
+- **FOUNDATION implementation — feature/foundation:** added validated application settings, redacted secret wrapper, immutable market/order/risk domain models, typed async integration ports, UTC clock, logging setup, application context, dotenv support, and automated tests. GitHub Actions passed on Python 3.11 and 3.12: Ruff clean, strict mypy clean, 34 tests passing, 93% coverage. Pull request review and merge remain pending.
 
 Update this history when architecture, contracts, file layout, or project status materially changes.
