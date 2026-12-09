@@ -467,8 +467,8 @@ class RiskLimits:
             ("maximum drawdown fraction", self.maximum_drawdown_fraction),
         ):
             _finite_decimal(value, name)
-            if value <= _ZERO:
-                raise ValueError(f"{name.capitalize()} must be positive.")
+            if value <= _ZERO or value > _ONE:
+                raise ValueError(f"{name.capitalize()} must be in the interval (0, 1].")
         if self.maximum_open_positions < 1:
             raise ValueError("Maximum open positions must be at least one.")
         if (
@@ -564,6 +564,20 @@ class IndependentRiskManager:
             return self._rejected(assessed_at, "order_reference_price_invalid")
 
         order_notional = order.quantity * reference_price
+        if order.reduce_only:
+            if snapshot.instrument_exposure <= _ZERO:
+                return self._rejected(assessed_at, "reduce_only_order_without_existing_exposure")
+            if order_notional > snapshot.instrument_exposure:
+                return self._rejected(
+                    assessed_at,
+                    "reduce_only_order_exceeds_existing_instrument_exposure",
+                )
+            return RiskDecision(
+                status=RiskDecisionStatus.APPROVED,
+                assessed_at=assessed_at,
+                reasons=("reduce_only_order_within_existing_instrument_exposure",),
+            )
+
         reasons: list[str] = []
         if order_notional > self.limits.maximum_order_notional:
             reasons.append("maximum_order_notional_exceeded")
