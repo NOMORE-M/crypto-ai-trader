@@ -2012,6 +2012,7 @@ class MarketIntelligenceModule:
         max_instruments: int | None = None,
         max_candles_per_series: int | None = None,
         max_concurrent_series: int = 2,
+        symbols: Sequence[str] | None = None,
     ) -> HistoricalBackfillReport:
         """Discover and persist a bounded historical dataset.
 
@@ -2022,9 +2023,12 @@ class MarketIntelligenceModule:
         expands the collection to every quote asset supported by the adapter.
 
         The concurrency and optional instrument/candle limits make pilot runs
-        resource-bounded. A failed series is reported without discarding
-        successful series. In-progress candles whose close time exceeds
-        end_time are not persisted.
+        resource-bounded. Supply symbols to select an exact list of discovered
+        instrument symbols, for example ("BTC/USDT", "ETH/USDT"). Requested
+        symbols that are not discovered are rejected rather than silently
+        omitted. A failed series is reported without discarding successful
+        series. In-progress candles whose close time exceeds end_time are not
+        persisted.
         """
         _to_milliseconds(start_time, "start_time")
         _to_milliseconds(end_time, "end_time")
@@ -2043,6 +2047,24 @@ class MarketIntelligenceModule:
             _timeframe_duration(timeframe)
         if max_instruments is not None and max_instruments < 1:
             raise DomainValidationError("max_instruments must be positive when supplied.")
+        requested_symbols: tuple[str, ...] | None = None
+        if symbols is not None:
+            if isinstance(symbols, (str, bytes)) or not symbols:
+                raise DomainValidationError(
+                    "symbols must be a non-empty sequence of instrument symbols."
+                )
+            requested_symbols = tuple(item.strip().upper() for item in symbols)
+            if any(not item for item in requested_symbols):
+                raise DomainValidationError("Instrument symbols cannot be empty.")
+            if len(set(requested_symbols)) != len(requested_symbols):
+                raise DomainValidationError("Instrument symbols must be unique.")
+            if (
+                max_instruments is not None
+                and len(requested_symbols) > max_instruments
+            ):
+                raise DomainValidationError(
+                    "max_instruments cannot be smaller than the explicit symbol list."
+                )
         if (
             max_candles_per_series is not None
             and max_candles_per_series < 1
@@ -2066,7 +2088,22 @@ class MarketIntelligenceModule:
             all_quote_assets=all_quote_assets,
             require_historical_ohlcv=True,
         )
-        if max_instruments is not None:
+        if requested_symbols is not None:
+            discovered_by_symbol = {
+                item.symbol.upper(): item for item in instruments
+            }
+            missing_symbols = tuple(
+                item for item in requested_symbols if item not in discovered_by_symbol
+            )
+            if missing_symbols:
+                raise ExchangeAdapterError(
+                    "Requested instruments were not discovered: "
+                    + ", ".join(missing_symbols)
+                )
+            instruments = tuple(
+                discovered_by_symbol[item] for item in requested_symbols
+            )
+        elif max_instruments is not None:
             instruments = instruments[:max_instruments]
 
         semaphore = asyncio.Semaphore(max_concurrent_series)
