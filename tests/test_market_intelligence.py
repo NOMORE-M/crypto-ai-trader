@@ -7,6 +7,7 @@ import sqlite3
 from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
+from pathlib import Path
 
 import httpx
 import pytest
@@ -1366,7 +1367,7 @@ async def test_historical_backfill_report_uses_selected_fallback_exchange() -> N
 
 @pytest.mark.asyncio
 async def test_sqlite_store_migrates_legacy_keys_and_separates_products(
-    tmp_path: pytest.TempPathFactory,
+    tmp_path: Path,
 ) -> None:
     database_path = tmp_path / "legacy-market-data.sqlite3"
     spot = fixture_instrument("BTC", "USDT")
