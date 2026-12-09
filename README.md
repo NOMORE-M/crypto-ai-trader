@@ -24,13 +24,13 @@ Predictions are probabilistic, not guarantees. The system must measure predictiv
 
 ## 2. Current objective
 
-**CURRENT OBJECTIVE — FOUNDATION implementation complete; pull request review pending.**
+**CURRENT OBJECTIVE — Implement and verify 02 MARKET INTELLIGENCE on `feature/market-intelligence`.**
 
-The FOUNDATION module now establishes validated configuration, redacted secret handling, a hard paper-only trading policy, shared instrument/ticker/order/risk models, typed asynchronous ports, an injectable UTC clock, logging, and an application context.
+FOUNDATION is implemented on `feature/foundation` and remains under PR #1 review. The MARKET INTELLIGENCE branch was based on the latest FOUNDATION commit (`4b7bb2d`) so this module consumes the established shared contracts. Do not merge either PR without the owner's approval.
 
-**Verified on the `feature/foundation` branch:** GitHub Actions passed on Python 3.11 and 3.12. Both jobs report Ruff clean, strict mypy with no issues, and 34 passing pytest tests. Coverage reported by both jobs is 93%.
+MARKET INTELLIGENCE now contains a read-only Binance Spot adapter, dynamic exchange/instrument registry, request pacing/retries, normalised ticker/order-book/OHLCV data, paginated historical retrieval, optional per-symbol WebSocket ticker streams, local SQLite history, candle quality validation, deterministic technical features, and market-regime context. Binance Spot is correctly marked as not supporting short positions. USDT remains the default quote asset, while the discovered instrument universe is not hardcoded.
 
-Next step: review the FOUNDATION pull request and merge only after the owner approves. Do not implement market intelligence, prediction, execution strategies, AI training, or live trading in this branch. Do not treat other modules' scaffold classes as completed functionality.
+Current verification is pending GitHub Actions for the latest branch commit. Tests are in `tests/test_market_intelligence.py`; CI must pass on Python 3.11 and 3.12 with Ruff, strict mypy and pytest before this section is considered complete. Do not implement surge prediction, LONG/SHORT decisions, order execution, model training, or live trading in this branch.
 
 ## 3. Non-negotiable architecture rules
 
@@ -100,15 +100,15 @@ This is the authoritative list of tracked project files. Keep it synchronised wi
 | `README.md` | Project memory, architecture, current objective, file map, branch handover and integration guide | All sections | Active; mandatory update |
 | `.gitignore` | Excludes local secrets, environments, caches and generated files | FOUNDATION | Initial template present; review as needed |
 | `.env.example` | Safe example environment variables; contains no real credentials | FOUNDATION | Initial template present |
-| `pyproject.toml` | Python package metadata, runtime/development dependencies, pytest, Ruff and mypy settings | FOUNDATION | Updated; includes python-dotenv |
+| `pyproject.toml` | Python package metadata, runtime/development dependencies, pytest, Ruff and mypy settings | FOUNDATION | Includes python-dotenv, httpx, websockets, pytest-asyncio |
 | `src/crypto_trader/__init__.py` | Package initializer and version | FOUNDATION | Initial implementation present |
 | `src/crypto_trader/foundation.py` | Primary script 01 | FOUNDATION | Implemented; CI passed on Python 3.11 and 3.12 |
-| `src/crypto_trader/market_intelligence.py` | Primary script 02 | MARKET INTELLIGENCE | Scaffold only |
+| `src/crypto_trader/market_intelligence.py` | Primary script 02 | MARKET INTELLIGENCE | Implemented; CI verification pending |
 | `src/crypto_trader/ai_prediction_decision.py` | Primary script 03 | AI PREDICTION & DECISION-MAKING | Scaffold only |
 | `src/crypto_trader/trading_execution.py` | Primary script 04 | TRADING & EXECUTION | Scaffold only; live trading locked |
 | `src/crypto_trader/learning_application.py` | Primary script 05 | LEARNING & APPLICATION | Scaffold only |
-| `tests/test_platform.py` | Repository contract and FOUNDATION configuration/domain/safety tests | TESTING / Section 19 | 34 tests passing on Python 3.11 and 3.12 |
-| `.github/workflows/quality.yml` | GitHub Actions CI: lint, type check and tests on supported Python versions | Section 19 | Passed for source commit 22abc62d on Python 3.11 and 3.12 |
+| `tests/test_platform.py` | Repository contract and FOUNDATION configuration/domain/safety tests | TESTING / Section 19 | FOUNDATION suite: 34 tests passed on Python 3.11 and 3.12 |
+| `tests/test_market_intelligence.py` | MARKET INTELLIGENCE adapter, normalisation, storage, quality and feature tests | TESTING / Sections 04–08, 19 | Added; CI verification pending |\n| `.github/workflows/quality.yml` | GitHub Actions CI: lint, type check and tests on supported Python versions | Section 19 | FOUNDATION passed; MARKET INTELLIGENCE run pending |
 
 **File map maintenance:** Before adding any file, decide whether it is truly necessary and whether its contents belong inside one of the five primary scripts. If a supporting file is needed, add it to this table in the same pull request. Never leave unlisted project files.
 
@@ -183,7 +183,7 @@ Each architecture section may be developed in a separate ChatGPT conversation. T
 | `feature/trading-execution` | `trading_execution.py` |
 | `feature/learning-application` | `learning_application.py` |
 
-All branches must target the same repository and use the latest shared contracts. Create a branch from the current `main` when work begins; do not assume a long-lived branch is still current.
+All branches must target the same repository and use the latest shared contracts. If an upstream module's PR is still open, base dependent work on that PR's latest head commit (or wait for the owner to merge it); record the exact base SHA in this README and in the PR description. Never build a dependent module on an outdated `main` snapshot.
 
 ### Required branch handover package
 
@@ -217,6 +217,8 @@ Never overwrite a newer `main` README with an older branch copy. Reconcile docum
 
 - Python: 3.11+ (CI currently checks 3.11 and 3.12).
 - Package/build configuration: `pyproject.toml`.
+- Runtime libraries: python-dotenv, httpx (async REST), websockets (streaming).
+- Test async support: pytest-asyncio.
 - Local `.env` loading: python-dotenv.
 - Tests: pytest.
 - Lint/import sorting: Ruff.
@@ -307,8 +309,11 @@ Record material decisions, alternatives, evidence, and migration impact in this 
 | python-dotenv dependency | Added |
 | FOUNDATION tests | 34 passing on Python 3.11 and 3.12; 93% coverage |
 | Other four primary modules | Scaffold only |
-| Binance market connectivity | Pending |
-| Market intelligence | Pending |
+| Binance Spot public market connectivity | Implemented; CI verification pending |
+| Dynamic instrument discovery and exchange registry | Implemented; first adapter is Binance Spot |
+| Historical OHLCV, order book and ticker normalisation | Implemented; CI verification pending |
+| Local SQLite market-data history | Implemented; CI verification pending |
+| Data-quality checks, technical features and market regimes | Implemented; CI verification pending |
 | AI prediction and decision engine | Pending |
 | Paper trading | Pending |
 | Automated model training | Pending |
@@ -318,6 +323,7 @@ Record material decisions, alternatives, evidence, and migration impact in this 
 ## 13. Change history
 
 - **MAR-001 v1.1 — Initial repository baseline:** established five primary implementation scripts, mandatory README project memory, cross-conversation integration protocol, local-first development, private GitHub workflow, typed code/testing expectations, and paper-only safety defaults.
-- **FOUNDATION implementation — feature/foundation:** added validated application settings, redacted secret wrapper, immutable market/order/risk domain models, typed async integration ports, UTC clock, logging setup, application context, dotenv support, and automated tests. GitHub Actions passed on Python 3.11 and 3.12: Ruff clean, strict mypy clean, 34 tests passing, 93% coverage. Pull request review and merge remain pending.
+- **FOUNDATION implementation — feature/foundation:** added validated application settings, redacted secret wrapper, immutable market/order/risk domain models, typed async integration ports, UTC clock, logging setup, application context, dotenv support, and automated tests. GitHub Actions passed on Python 3.11 and 3.12: Ruff clean, strict mypy clean, 34 tests passing, 93% coverage. PR #1 remains owner-review-only.
+- **MARKET INTELLIGENCE implementation — feature/market-intelligence:** based on FOUNDATION head `4b7bb2dff107e138bf592448643de4f5c794a87a`; added Binance Spot read-only market adapter, exchange capability registry, throttled/retrying HTTP requests, OHLCV history pagination, ticker WebSocket stream, SQLite market data storage, data quality checks, technical features, and market regime classification. Added `httpx`, `websockets`, and `pytest-asyncio`. CI verification and PR creation are pending.
 
 Update this history when architecture, contracts, file layout, or project status materially changes.
