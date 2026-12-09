@@ -102,7 +102,7 @@ def _optional_positive_decimal(value: object, field_name: str) -> Decimal | None
 
 def _utc_from_milliseconds(value: object, field_name: str) -> datetime:
     try:
-        milliseconds = int(value)
+        milliseconds = int(str(value))
         return datetime.fromtimestamp(milliseconds / 1000, tz=UTC)
     except (TypeError, ValueError, OverflowError, OSError) as exc:
         raise MarketDataNormalizationError(
