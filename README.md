@@ -22,9 +22,18 @@ Initial scope:
 
 Predictions are probabilistic, not guarantees. The system must measure predictive performance after fees, spread, slippage, liquidity and execution assumptions. No profit or prediction accuracy is guaranteed.
 
+### Operating geography and portability
+
+- **Initial operating focus: Australia.** Develop and verify the initial runtime from the intended Australian PC or Australian-hosted environment, subject to the applicable service and legal requirements.
+- **Future portability:** do not hardcode Australia, the United States, or another deployment country into exchange logic. Keep exchange REST and WebSocket base URLs configurable, as they already are through `BINANCE_REST_BASE_URL` and `BINANCE_WS_BASE_URL` in `.env.example`.
+- A future country move must trigger a fresh review of local requirements, account eligibility, available Binance entity/services, supported products, and network reachability. A configurable endpoint is not permission to use a service in a jurisdiction where it is unavailable.
+- Do not use VPNs, proxies, alternate routing, or misleading location data to bypass geographic or legal restrictions.
+- **Connectivity evidence is location-specific.** GitHub Actions run [#1](https://github.com/NOMORE-M/crypto-ai-trader/actions/runs/48237620227) ran from GitHub-hosted region `westus2` (US West) and received HTTP 451 on the first public `exchangeInfo` request. It did not verify ticker or candle access. This does not establish whether the same endpoint is accessible from Australia; the primary connectivity test must be run from the intended Australian runtime where access is permitted.
+
+
 ## 2. Current objective
 
-**CURRENT OBJECTIVE — Diagnose the failed Binance public connectivity check (HTTP 451 from the GitHub-hosted runner); verify read-only public Spot access from an eligible runtime before beginning AI PREDICTION & DECISION-MAKING.**
+**CURRENT OBJECTIVE — Verify read-only public Binance Spot access from the intended Australian runtime; then begin AI PREDICTION & DECISION-MAKING. Australia is the initial operating focus, while future deployment countries remain configurable and subject to local eligibility and compliance.**
 
 FOUNDATION PR [#1](https://github.com/NOMORE-M/crypto-ai-trader/pull/1) and MARKET INTELLIGENCE PR [#2](https://github.com/NOMORE-M/crypto-ai-trader/pull/2) have both been merged into `main` as merge commits, in dependency order. FOUNDATION merge commit: `5b5ebee36aba1167c8db2ef29043b9c6d28dd859`. MARKET INTELLIGENCE merge commit: `7fd93d1f17d4cb5dc60199ef71c9127d95682ee8`. The MARKET INTELLIGENCE implementation was based on FOUNDATION head `4b7bb2dff107e138bf592448643de4f5c794a87a`, preserving the shared-contract dependency.
 
@@ -270,7 +279,17 @@ The live smoke test is intentionally excluded from normal CI. The workflow is av
 4. Enable `confirm_read_only_check` and run the workflow.
 5. Inspect the run output for public `exchangeInfo`, 24-hour ticker, and recent OHLCV responses.
 
-**Observed result:** manual run [#1](https://github.com/NOMORE-M/crypto-ai-trader/actions/runs/48237620227) on 2026-12-09 failed on the first `exchangeInfo` request with HTTP 451. GitHub's runner log identifies its region as `westus2` (US West). No ticker or candle response was verified. The response body was not captured, so treat a geographic/legal restriction as the leading explanation, not a confirmed diagnosis. A successful result must come from a runtime located where Binance Spot access is allowed.
+**Observed result:** manual run [#1](https://github.com/NOMORE-M/crypto-ai-trader/actions/runs/48237620227) on 2026-12-09 failed on the first `exchangeInfo` request with HTTP 451 from GitHub-hosted region `westus2` (US West). No ticker or candle response was verified. The response body was not captured, so the precise cause is unconfirmed. This US-runner result does not answer whether the service is reachable from Australia, the intended initial operating location.
+
+To test from the intended Windows PC/runtime in Australia, install the project if necessary and run in PowerShell:
+
+```powershell
+python -m pip install -e ".[dev]"
+$env:BINANCE_PUBLIC_INTEGRATION="1"
+python -m pytest -q -m integration tests/test_market_intelligence.py
+```
+
+For macOS/Linux, set `BINANCE_PUBLIC_INTEGRATION=1` in the shell before running the same pytest command. Only run this from a location where the endpoint and service are permitted. Do not attempt to bypass a geographic restriction. Record the status code and response body with secrets redacted if the request fails.
 
 This check uses public Binance Spot endpoints only. It needs no API key, does not sign requests, and cannot place, amend, or cancel orders. A failed check may indicate network/geographic restrictions, an exchange outage, rate limiting, or an adapter incompatibility; record the actual error before deciding the integration is unavailable.
 
