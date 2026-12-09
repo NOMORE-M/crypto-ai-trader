@@ -1432,7 +1432,9 @@ class MarketFeatureEngine:
         if ticker is not None and ticker.instrument != instrument:
             raise DomainValidationError("Ticker instrument does not match the feature instrument.")
         if order_book is not None and order_book.instrument != instrument:
-            raise DomainValidationError("Order-book instrument does not match the feature instrument.")
+            raise DomainValidationError(
+                "Order-book instrument does not match the feature instrument."
+            )
 
         closes = [candle.close for candle in candles]
         volumes = [candle.base_volume for candle in candles]
