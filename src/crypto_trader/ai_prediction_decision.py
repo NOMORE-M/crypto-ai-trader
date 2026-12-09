@@ -128,7 +128,10 @@ class PredictionFeatures:
             raise PredictionInputError("Feature and context timestamps do not match.")
 
         _probability(context.confidence, "context confidence")
-        _probability(quality.score, "data quality score")
+        _finite_decimal(quality.score, "data quality score")
+        if quality.score < _ZERO or quality.score > Decimal("100"):
+            raise PredictionInputError("Data quality score must be between zero and one hundred.")
+        normalised_quality_score = quality.score / Decimal("100")
         _finite_decimal(features.latest_close, "latest close")
         if features.latest_close <= _ZERO:
             raise PredictionInputError("Latest close must be positive.")
@@ -169,7 +172,7 @@ class PredictionFeatures:
             volatility_regime=context.volatility_regime,
             trend_strength=context.trend_strength,
             context_confidence=context.confidence,
-            data_quality_score=quality.score,
+            data_quality_score=normalised_quality_score,
         )
 
 
