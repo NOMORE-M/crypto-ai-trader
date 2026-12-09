@@ -16,9 +16,10 @@ import re
 import sys
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
+from collections.abc import Mapping, Sequence
 from decimal import Decimal
 from enum import StrEnum
-from typing import Mapping, Protocol, Sequence
+from typing import Protocol
 
 from dotenv import load_dotenv
 
