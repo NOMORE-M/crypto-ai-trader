@@ -1515,3 +1515,94 @@ async def test_sqlite_store_migrates_legacy_keys_and_separates_products(
     assert len(perpetual_candles_after) == 1
     await store.close()
 
+@pytest.mark.asyncio
+async def test_historical_backfill_selects_exact_requested_symbols() -> None:
+    btc_usdt = fixture_instrument("BTC", "USDT")
+    eth_usdt = fixture_instrument("ETH", "USDT")
+    xrp_usdt = fixture_instrument("XRP", "USDT")
+    adapter = FakeHistoricalAdapter(
+        instruments=(btc_usdt, eth_usdt, xrp_usdt),
+        candles_by_symbol={
+            "BTC/USDT": (fixture_candle(btc_usdt, 0),),
+            "ETH/USDT": (fixture_candle(eth_usdt, 0),),
+            "XRP/USDT": (fixture_candle(xrp_usdt, 0),),
+        },
+    )
+    module = MarketIntelligenceModule(
+        adapters=(adapter,),
+        repository=SQLiteMarketDataStore(":memory:"),
+    )
+    start = datetime(2025, 1, 1, tzinfo=UTC)
+
+    report = await module.backfill_historical_data(
+        start_time=start,
+        end_time=start + timedelta(minutes=2),
+        timeframes=("1m",),
+        exchange_id="fixture",
+        quote_asset="USDT",
+        max_instruments=2,
+        symbols=("ETH/USDT", "BTC/USDT"),
+        max_concurrent_series=1,
+    )
+
+    assert tuple(item.instrument.symbol for item in report.results) == (
+        "ETH/USDT",
+        "BTC/USDT",
+    )
+    assert adapter.requested == [("ETH/USDT", "1m"), ("BTC/USDT", "1m")]
+    assert report.persisted_candles == 2
+    await module.close()
+
+
+@pytest.mark.asyncio
+async def test_historical_backfill_rejects_unavailable_requested_symbol() -> None:
+    btc_usdt = fixture_instrument("BTC", "USDT")
+    adapter = FakeHistoricalAdapter((btc_usdt,), {})
+    module = MarketIntelligenceModule(
+        adapters=(adapter,),
+        repository=SQLiteMarketDataStore(":memory:"),
+    )
+    start = datetime(2025, 1, 1, tzinfo=UTC)
+
+    with pytest.raises(ExchangeAdapterError, match="ETH/USDT"):
+        await module.backfill_historical_data(
+            start_time=start,
+            end_time=start + timedelta(minutes=2),
+            timeframes=("1m",),
+            exchange_id="fixture",
+            symbols=("BTC/USDT", "ETH/USDT"),
+        )
+    assert adapter.requested == []
+    await module.close()
+
+
+@pytest.mark.asyncio
+async def test_historical_backfill_rejects_invalid_symbol_selection() -> None:
+    btc_usdt = fixture_instrument("BTC", "USDT")
+    adapter = FakeHistoricalAdapter((btc_usdt,), {})
+    module = MarketIntelligenceModule(
+        adapters=(adapter,),
+        repository=SQLiteMarketDataStore(":memory:"),
+    )
+    start = datetime(2025, 1, 1, tzinfo=UTC)
+    end = start + timedelta(minutes=2)
+
+    with pytest.raises(DomainValidationError):
+        await module.backfill_historical_data(
+            start_time=start,
+            end_time=end,
+            timeframes=("1m",),
+            exchange_id="fixture",
+            symbols=("BTC/USDT", "BTC/USDT"),
+        )
+    with pytest.raises(DomainValidationError):
+        await module.backfill_historical_data(
+            start_time=start,
+            end_time=end,
+            timeframes=("1m",),
+            exchange_id="fixture",
+            max_instruments=1,
+            symbols=("BTC/USDT", "ETH/USDT"),
+        )
+    await module.close()
+
