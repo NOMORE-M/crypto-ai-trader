@@ -260,6 +260,18 @@ A section is not complete because code exists. It is complete when tests pass, t
 
 **Latest verification — PASS:** GitHub Actions run [48235448107](https://github.com/NOMORE-M/crypto-ai-trader/actions/runs/48235448107) completed successfully for commit `e23c3eab641853588dd223781dace93d4d82d3a3`. Python 3.11 and 3.12 both passed Ruff, strict mypy, and pytest. Each job reported 98 tests passed, 1 opt-in integration test skipped, and 89% overall source coverage.
 
+### Manual read-only Binance connectivity check
+
+The live smoke test is intentionally excluded from normal CI. Once `.github/workflows/binance-public-connectivity.yml` has been merged into the repository's default branch:
+
+1. Open the repository's **Actions** tab.
+2. Select **Binance public connectivity**.
+3. Click **Run workflow** and select `feature/market-intelligence` as the branch.
+4. Enable `confirm_read_only_check` and run the workflow.
+5. Inspect the run output for public `exchangeInfo`, 24-hour ticker, and recent OHLCV responses.
+
+This check uses public Binance Spot endpoints only. It needs no API key, does not sign requests, and cannot place, amend, or cancel orders. A failed check may indicate network/geographic restrictions, an exchange outage, rate limiting, or an adapter incompatibility; record the actual error before deciding the integration is unavailable.
+
 ## 9. Trading safety and live-trading boundary
 
 Initial operation is paper trading only.
@@ -320,8 +332,8 @@ Record material decisions, alternatives, evidence, and migration impact in this 
 | FOUNDATION shared domain models and ports | Implemented; CI passed |
 | FOUNDATION logging and application context | Implemented; CI passed |
 | python-dotenv dependency | Added |
-| FOUNDATION tests | 34 passing on Python 3.11 and 3.12; 93% coverage |
-| Other four primary modules | Scaffold only |
+| FOUNDATION tests | 34 passing; FOUNDATION module coverage 93% |
+| Remaining three primary modules | Scaffold only |
 | Binance Spot adapter and exchange registry | Implemented; CI passed |
 | Retry, malformed-response and WebSocket failure paths | Regression tested; CI passed |
 | Local SQLite history and query edge cases | Implemented and tested |
