@@ -74,7 +74,9 @@ class OutcomeLabel:
 
     Returns are signed decimal fractions. A 0.05 value represents +5%; no
     arbitrary upper ceiling is imposed. Maximum favourable excursion is
-    non-negative, while maximum adverse excursion is non-positive.
+    non-negative, while maximum adverse excursion is non-positive. A SHORT
+    label means the market price moved down; it does not assert that the
+    instrument or venue supports opening a short position.
     """
 
     instrument: Instrument
@@ -447,6 +449,11 @@ class ForecastEvaluator:
     ) -> ForecastEvaluationMetrics:
         if not examples:
             raise InvalidEvaluationDataError("Cannot evaluate an empty forecast dataset.")
+        horizons = {example.forecast.horizon for example in examples}
+        if len(horizons) != 1:
+            raise InvalidEvaluationDataError(
+                "An evaluation batch must contain exactly one prediction horizon."
+            )
 
         correct_directions = 0
         directional_brier = _ZERO
