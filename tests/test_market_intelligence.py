@@ -1,14 +1,20 @@
 """Tests for the MARKET INTELLIGENCE primary module."""
 
-import asyncio
+from __future__ import annotations
+
 import os
+from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 
 import httpx
 import pytest
 
-from crypto_trader.foundation import DomainValidationError, Instrument, MarketTicker
+from crypto_trader.foundation import (
+    DomainValidationError,
+    Instrument,
+    MarketTicker,
+)
 from crypto_trader.market_intelligence import (
     BinanceSpotAdapter,
     AsyncRequestPacer,
