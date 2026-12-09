@@ -488,3 +488,27 @@ The owner verified all six instruments previously rejected by the local ASCII-on
 The adapter's previous `^[A-Z0-9]{2,30}$` guard rejected these valid Unicode alphanumeric symbols before making a request. The source change removes the ASCII-only regular expression and retains the 2–30 character bound while using Python Unicode-aware `str.isalnum()`. New unit tests cover all six confirmed symbols and continue to reject punctuation, underscores, spaces and overlength symbols.
 
 The direct endpoint requests did not persist candles. Adapter support is now covered by source-level regression tests; CI is the remaining automated verification for this change. The instruments remain included in the dynamic universe; no market-universe filter is added.
+
+
+## Owner-side Unicode-symbol adapter verification and quality checks (2026-12-09)
+
+After merging the Unicode-aware symbol-validation change into the local `feature/historical-data-backfill` checkout, the owner ran the actual `MarketIntelligenceModule.get_candles(..., persist=False)` path for all six previously rejected symbols. All six returned a 1h candle:
+
+| Instrument | First returned candle (UTC) | Adapter result |
+|---|---|---|
+| `币安人生/U` | 2026-06-12 08:00 | PASS |
+| `币安人生/USD1` | 2026-06-12 08:00 | PASS |
+| `币安人生/USDC` | 2026-06-12 08:00 | PASS |
+| `币安人生/USDT` | 2026-06-12 08:00 | PASS |
+| `牛来/USDC` | 2026-09-09 14:00 | PASS |
+| `牛来/USDT` | 2026-09-09 14:00 | PASS |
+
+All calls used `persist=False`; the local SQLite database was not modified by this symbol verification. The owner then ran the full local quality checks on the updated branch:
+
+- `python -m pytest -q`: **123 passed, 1 skipped** (the opt-in live public Binance integration test).
+- `ruff check src tests`: passed.
+- `mypy src`: passed, no issues in 6 source files.
+
+The Unicode-aware implementation uses Python's `str.isalnum()` and retains the 2–30 character validation and Binance exchange/product checks. Regression tests cover all six confirmed symbols and invalid punctuation/whitespace/length cases. The previous six probe errors are now resolved as adapter-validation defects, not unavailable instruments. This completes the per-symbol first-candle probe for all 1,390 discovered instruments: 1,218 at the window start, 166 later starts, and all six formerly rejected symbols independently adapter-verified.
+
+The existing first-kline CSV still contains the original six `probe_error` rows until the owner refreshes those rows; the direct adapter test output is the current verification evidence. No historical bulk backfill has yet been performed for the expanded universe.
