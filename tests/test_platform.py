@@ -1,4 +1,9 @@
-"""Initial smoke tests for the five-module repository contract."""
+"""Automated tests for the five-module contract and FOUNDATION boundaries."""
+
+from datetime import datetime, timedelta, timezone
+from decimal import Decimal
+
+import pytest
 
 from crypto_trader import (
     ai_prediction_decision,
@@ -7,6 +12,38 @@ from crypto_trader import (
     market_intelligence,
     trading_execution,
 )
+from crypto_trader.foundation import (
+    AppEnvironment,
+    AppSettings,
+    ConfigurationError,
+    DomainValidationError,
+    FoundationModule,
+    Instrument,
+    LiveTradingNotApprovedError,
+    MarketTicker,
+    OrderRequest,
+    OrderSide,
+    OrderStatus,
+    OrderType,
+    OrderResult,
+    RiskDecision,
+    RiskDecisionStatus,
+    SecretValue,
+    TradeDirection,
+    TradingMode,
+    SystemClock,
+)
+
+
+def _instrument(**overrides: object) -> Instrument:
+    values: dict[str, object] = {
+        "exchange_id": "BINANCE",
+        "symbol": "BTC/USDT",
+        "base_asset": "btc",
+        "quote_asset": "usdt",
+    }
+    values.update(overrides)
+    return Instrument(**values)  # type: ignore[arg-type]
 
 
 def test_five_primary_modules_have_stable_ids() -> None:
@@ -28,9 +65,227 @@ def test_each_primary_module_exposes_its_entry_class() -> None:
     assert learning_application.LearningApplicationModule
 
 
-def test_live_trading_is_documented_as_locked_by_default() -> None:
-    from pathlib import Path
+def test_settings_use_safe_defaults() -> None:
+    settings = AppSettings.from_env({})
 
-    env_example = Path(__file__).parents[1] / ".env.example"
-    assert "TRADING_MODE=paper" in env_example.read_text(encoding="utf-8")
-    assert "LIVE_TRADING_ENABLED=false" in env_example.read_text(encoding="utf-8")
+    assert settings.environment is AppEnvironment.DEVELOPMENT
+    assert settings.default_exchange == "binance"
+    assert settings.default_quote_currency == "USDT"
+    assert settings.trading_mode is TradingMode.PAPER
+    assert settings.live_trading_enabled is False
+    assert settings.binance_api_key is None
+    assert settings.binance_api_secret is None
+
+
+def test_settings_normalise_values() -> None:
+    settings = AppSettings.from_env(
+        {
+            "APP_ENV": "TEST",
+            "LOG_LEVEL": "debug",
+            "EXCHANGE_DEFAULT": "Binance",
+            "DEFAULT_QUOTE_CURRENCY": "usdt",
+            "TRADING_MODE": "paper",
+            "LIVE_TRADING_ENABLED": "false",
+        }
+    )
+
+    assert settings.environment is AppEnvironment.TEST
+    assert settings.log_level == "DEBUG"
+    assert settings.default_exchange == "binance"
+    assert settings.default_quote_currency == "USDT"
+
+
+@pytest.mark.parametrize("value", ["true", "TRUE", "1", "yes", "on"])
+def test_live_trading_cannot_be_enabled_by_environment(value: str) -> None:
+    with pytest.raises(LiveTradingNotApprovedError):
+        AppSettings.from_env({"LIVE_TRADING_ENABLED": value})
+
+
+def test_live_trading_mode_is_rejected() -> None:
+    with pytest.raises(LiveTradingNotApprovedError):
+        AppSettings.from_env({"TRADING_MODE": "live"})
+
+
+@pytest.mark.parametrize("value", ["maybe", "enabled", "2", ""])
+def test_invalid_boolean_configuration_is_rejected(value: str) -> None:
+    with pytest.raises(ConfigurationError):
+        AppSettings.from_env({"LIVE_TRADING_ENABLED": value})
+
+
+def test_invalid_environment_is_rejected() -> None:
+    with pytest.raises(ConfigurationError):
+        AppSettings.from_env({"APP_ENV": "staging"})
+
+
+def test_invalid_exchange_identifier_is_rejected() -> None:
+    with pytest.raises(ConfigurationError):
+        AppSettings.from_env({"EXCHANGE_DEFAULT": "Binance Futures!"})
+
+
+def test_invalid_quote_currency_is_rejected() -> None:
+    with pytest.raises(ConfigurationError):
+        AppSettings.from_env({"DEFAULT_QUOTE_CURRENCY": "USDT/USDC"})
+
+
+def test_binance_credentials_must_be_supplied_as_a_pair() -> None:
+    with pytest.raises(ConfigurationError):
+        AppSettings.from_env({"BINANCE_API_KEY": "example-key"})
+
+
+def test_secrets_are_redacted_from_string_repr_and_safe_summary() -> None:
+    settings = AppSettings.from_env(
+        {
+            "DATABASE_URL": "postgresql://private-user:private-password@localhost/db",
+            "BINANCE_API_KEY": "private-api-key",
+            "BINANCE_API_SECRET": "private-api-secret",
+        }
+    )
+
+    assert isinstance(settings.database_url, SecretValue)
+    assert str(settings.binance_api_key) == "[REDACTED]"
+    assert "private-api-key" not in repr(settings)
+    assert "private-api-secret" not in repr(settings)
+    assert "private-password" not in repr(settings)
+    assert settings.safe_summary()["binance_credentials_configured"] is True
+    assert "private-api-key" not in repr(settings.safe_summary())
+
+
+def test_market_and_product_types_are_extensible_strings() -> None:
+    instrument = _instrument(market_type="tokenised_equity", product_type="synthetic_spot")
+
+    assert instrument.market_type == "tokenised_equity"
+    assert instrument.product_type == "synthetic_spot"
+
+
+def test_instrument_normalises_exchange_and_asset_codes() -> None:
+    instrument = _instrument()
+
+    assert instrument.exchange_id == "binance"
+    assert instrument.base_asset == "BTC"
+    assert instrument.quote_asset == "USDT"
+
+
+def test_instrument_rejects_invalid_increment() -> None:
+    with pytest.raises(DomainValidationError):
+        _instrument(price_increment=Decimal("0"))
+
+
+def test_market_ticker_normalises_timestamp_to_utc() -> None:
+    local_time = datetime(2026, 1, 1, 12, 0, tzinfo=timezone(timedelta(hours=10)))
+    ticker = MarketTicker(
+        instrument=_instrument(),
+        observed_at=local_time,
+        last_price=Decimal("100"),
+        bid_price=Decimal("99"),
+        ask_price=Decimal("101"),
+    )
+
+    assert ticker.observed_at.tzinfo is timezone.utc
+    assert ticker.observed_at.hour == 2
+
+
+def test_market_ticker_rejects_naive_timestamp() -> None:
+    with pytest.raises(DomainValidationError):
+        MarketTicker(
+            instrument=_instrument(),
+            observed_at=datetime(2026, 1, 1, 12, 0),
+            last_price=Decimal("100"),
+        )
+
+
+def test_market_ticker_rejects_inverted_bid_ask() -> None:
+    with pytest.raises(DomainValidationError):
+        MarketTicker(
+            instrument=_instrument(),
+            observed_at=datetime.now(timezone.utc),
+            last_price=Decimal("100"),
+            bid_price=Decimal("102"),
+            ask_price=Decimal("101"),
+        )
+
+
+def test_order_request_requires_limit_price_for_limit_orders() -> None:
+    with pytest.raises(DomainValidationError):
+        OrderRequest(
+            instrument=_instrument(),
+            side=OrderSide.BUY,
+            order_type=OrderType.LIMIT,
+            quantity=Decimal("0.01"),
+            client_order_id="test-order-1",
+            created_at=datetime.now(timezone.utc),
+        )
+
+
+def test_order_request_rejects_limit_price_for_market_orders() -> None:
+    with pytest.raises(DomainValidationError):
+        OrderRequest(
+            instrument=_instrument(),
+            side=OrderSide.BUY,
+            order_type=OrderType.MARKET,
+            quantity=Decimal("0.01"),
+            client_order_id="test-order-2",
+            created_at=datetime.now(timezone.utc),
+            limit_price=Decimal("100"),
+        )
+
+
+def test_order_request_accepts_valid_limit_order() -> None:
+    request = OrderRequest(
+        instrument=_instrument(),
+        side=OrderSide.BUY,
+        order_type=OrderType.LIMIT,
+        quantity=Decimal("0.01"),
+        client_order_id="unique-client-order-id",
+        created_at=datetime.now(timezone.utc),
+        limit_price=Decimal("65000"),
+    )
+
+    assert request.client_order_id == "unique-client-order-id"
+    assert request.limit_price == Decimal("65000")
+
+
+def test_order_result_normalises_update_timestamp() -> None:
+    result = OrderResult(
+        client_order_id="paper-123",
+        status=OrderStatus.FILLED,
+        updated_at=datetime.now(timezone(timedelta(hours=-5))),
+        filled_quantity=Decimal("0.01"),
+        average_fill_price=Decimal("65000"),
+    )
+
+    assert result.updated_at.utcoffset() == timedelta(0)
+
+
+def test_rejected_risk_decision_requires_a_reason() -> None:
+    with pytest.raises(DomainValidationError):
+        RiskDecision(
+            status=RiskDecisionStatus.REJECTED,
+            assessed_at=datetime.now(timezone.utc),
+        )
+
+
+def test_rejected_risk_decision_records_reasons() -> None:
+    result = RiskDecision(
+        status=RiskDecisionStatus.REJECTED,
+        assessed_at=datetime.now(timezone.utc),
+        reasons=("Maximum portfolio exposure would be exceeded.",),
+    )
+
+    assert result.status is RiskDecisionStatus.REJECTED
+    assert len(result.reasons) == 1
+
+
+def test_foundation_builds_context_with_injectable_clock() -> None:
+    settings = AppSettings.from_env({})
+    foundation_module = FoundationModule(settings=settings, clock=SystemClock())
+    context = foundation_module.create_context()
+
+    assert context.settings is settings
+    assert context.clock.now_utc().tzinfo is timezone.utc
+    assert context.logger.name == "crypto_trader"
+
+
+def test_initial_live_trading_defaults_remain_locked() -> None:
+    settings = AppSettings.from_env({})
+    assert settings.trading_mode is TradingMode.PAPER
+    assert settings.live_trading_enabled is False
