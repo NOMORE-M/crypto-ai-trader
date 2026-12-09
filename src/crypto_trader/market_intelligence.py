@@ -41,7 +41,6 @@ from .foundation import (
 MODULE_ID = "02"
 MODULE_NAME = "MARKET INTELLIGENCE"
 _BINANCE_INTERVAL_PATTERN = re.compile(r"^[1-9][0-9]*(?:s|m|h|d|w|M)$")
-_BINANCE_SYMBOL_PATTERN = re.compile(r"^[A-Z0-9]{2,30}$")
 _TRANSIENT_HTTP_STATUSES = frozenset({500, 502, 503, 504})
 _ZERO = Decimal("0")
 _ONE = Decimal("1")
@@ -217,7 +216,7 @@ def _binance_symbol(instrument: Instrument) -> str:
             f"Binance Spot adapter cannot query product type {instrument.product_type!r}."
         )
     symbol = f"{instrument.base_asset}{instrument.quote_asset}".upper()
-    if not _BINANCE_SYMBOL_PATTERN.fullmatch(symbol):
+    if not 2 <= len(symbol) <= 30 or not symbol.isalnum():
         raise UnsupportedInstrumentError("Instrument symbol is not a valid Binance Spot symbol.")
     return symbol
 
