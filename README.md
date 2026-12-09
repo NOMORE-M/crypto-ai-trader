@@ -464,3 +464,17 @@ Only 0.72% of discovered instruments currently have complete local 180-day cover
 **Required next step before broad backfill:** probe the public historical endpoint with a single non-persisting 1h kline request per discovered instrument, starting at the audit-window boundary. Record the first returned candle timestamp (or no returned candle), then calculate each market's actually available interval and eligible expected candle count. Use bounded request pacing and persist the probe inventory as a report. Do not treat zero local coverage as a data-fetch failure, and do not launch a blind 1,380-instrument/180-day backfill. After establishing each series' first available candle, apply explicit data/market eligibility and liquidity rules, then sync actual missing intervals in resumable batches. Preserve all discovered instruments in the universe inventory; any collection or modelling exclusions must be explicit, reason-coded and revisitable.
 
 The audit is structural coverage evidence only. It does not establish liquidity, forecast skill, investment suitability, or complete global multi-venue coverage; Binance Spot is the only currently implemented public historical adapter.
+
+## Owner-side 180-day first-kline availability probe — full Binance Spot universe (2026-12-09)
+
+The owner issued one public 1h kline request per each of the 1,390 dynamically discovered active Binance Spot instruments, using the 180-day window start (2026-06-12 08:00 UTC), end (2026-12-09 08:00 UTC), request limit 1, and `persist=False`. No candles were downloaded into SQLite and the local database was not modified.
+
+- First returned candle exactly at the window start: **1,218 instruments** (87.63% of all discovered).
+- First returned candle after the window start: **166 instruments** (11.94% of all discovered).
+- No kline returned in the requested window: **0 instruments**.
+- Probe errors: **6 instruments** (0.43%); these remain unresolved and must not be classified as unavailable.
+- Successful first-candle response: **1,384 / 1,390 (99.57%)**.
+
+The first returned kline establishes an observed candle boundary within the requested window, not necessarily an official listing date or continuous hourly history. For the 166 later-starting instruments, use the exact timestamp in `binance_spot_180d_first_candle_probe.csv` to derive a per-instrument provisional expected start. Some hourly bars may be absent when there were no trades; the continuous-hour coverage validator can flag those as gaps and this must be distinguished from a request/persistence failure or genuinely unavailable history.
+
+**Next steps:** inspect the six exact errors from the probe CSV; retain them as unresolved records until retried/classified. Summarise first-candle timestamps for the 166 later-starting instruments. Then run bounded incremental sync only for returned historical ranges, starting at each instrument's observed first candle (or the window boundary for 1,218 series), and report page failures, persisted counts and post-sync quality separately. Do not use discovery status or a single first candle as a liquidity/trading eligibility criterion; add an explicit volume/spread/liquidity screening stage before modelling or paper-trading universe selection. The present probe covers Binance Spot only.
