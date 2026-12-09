@@ -1118,13 +1118,15 @@ class SQLiteMarketDataStore(HistoricalMarketDataRepository):
                 ask_price TEXT,
                 base_volume_24h TEXT,
                 quote_volume_24h TEXT,
-                PRIMARY KEY (exchange_id, symbol, observed_at_ms)
+                PRIMARY KEY (
+                    exchange_id, market_type, product_type, symbol, observed_at_ms
+                )
             );
-            CREATE INDEX IF NOT EXISTS idx_tickers_latest
-                ON market_tickers (exchange_id, symbol, observed_at_ms DESC);
 
             CREATE TABLE IF NOT EXISTS market_candles (
                 exchange_id TEXT NOT NULL,
+                market_type TEXT NOT NULL,
+                product_type TEXT NOT NULL,
                 symbol TEXT NOT NULL,
                 timeframe TEXT NOT NULL,
                 open_time_ms INTEGER NOT NULL,
@@ -1137,10 +1139,147 @@ class SQLiteMarketDataStore(HistoricalMarketDataRepository):
                 quote_volume TEXT,
                 trade_count INTEGER,
                 taker_buy_base_volume TEXT,
-                PRIMARY KEY (exchange_id, symbol, timeframe, open_time_ms)
+                PRIMARY KEY (
+                    exchange_id, market_type, product_type, symbol,
+                    timeframe, open_time_ms
+                )
             );
+            """
+        )
+
+        ticker_info = self._connection.execute(
+            "PRAGMA table_info(market_tickers)"
+        ).fetchall()
+        ticker_primary_key = {
+            str(row["name"]) for row in ticker_info if int(row["pk"]) > 0
+        }
+        required_ticker_key = {
+            "exchange_id",
+            "market_type",
+            "product_type",
+            "symbol",
+            "observed_at_ms",
+        }
+        if not required_ticker_key.issubset(ticker_primary_key):
+            with self._connection:
+                self._connection.execute("DROP INDEX IF EXISTS idx_tickers_latest")
+                self._connection.execute(
+                    "ALTER TABLE market_tickers RENAME TO market_tickers_legacy"
+                )
+                self._connection.execute(
+                    """
+                    CREATE TABLE market_tickers (
+                        exchange_id TEXT NOT NULL,
+                        symbol TEXT NOT NULL,
+                        base_asset TEXT NOT NULL,
+                        quote_asset TEXT NOT NULL,
+                        market_type TEXT NOT NULL,
+                        product_type TEXT NOT NULL,
+                        supports_long INTEGER NOT NULL,
+                        supports_short INTEGER NOT NULL,
+                        is_active INTEGER NOT NULL,
+                        observed_at_ms INTEGER NOT NULL,
+                        last_price TEXT NOT NULL,
+                        bid_price TEXT,
+                        ask_price TEXT,
+                        base_volume_24h TEXT,
+                        quote_volume_24h TEXT,
+                        PRIMARY KEY (
+                            exchange_id, market_type, product_type, symbol,
+                            observed_at_ms
+                        )
+                    )
+                    """
+                )
+                self._connection.execute(
+                    """
+                    INSERT INTO market_tickers (
+                        exchange_id, symbol, base_asset, quote_asset, market_type,
+                        product_type, supports_long, supports_short, is_active,
+                        observed_at_ms, last_price, bid_price, ask_price,
+                        base_volume_24h, quote_volume_24h
+                    )
+                    SELECT
+                        exchange_id, symbol, base_asset, quote_asset, market_type,
+                        product_type, supports_long, supports_short, is_active,
+                        observed_at_ms, last_price, bid_price, ask_price,
+                        base_volume_24h, quote_volume_24h
+                    FROM market_tickers_legacy
+                    """
+                )
+                self._connection.execute("DROP TABLE market_tickers_legacy")
+
+        candle_info = self._connection.execute(
+            "PRAGMA table_info(market_candles)"
+        ).fetchall()
+        candle_primary_key = {
+            str(row["name"]) for row in candle_info if int(row["pk"]) > 0
+        }
+        required_candle_key = {
+            "exchange_id",
+            "market_type",
+            "product_type",
+            "symbol",
+            "timeframe",
+            "open_time_ms",
+        }
+        if not required_candle_key.issubset(candle_primary_key):
+            with self._connection:
+                self._connection.execute("DROP INDEX IF EXISTS idx_candles_range")
+                self._connection.execute(
+                    "ALTER TABLE market_candles RENAME TO market_candles_legacy"
+                )
+                self._connection.execute(
+                    """
+                    CREATE TABLE market_candles (
+                        exchange_id TEXT NOT NULL,
+                        market_type TEXT NOT NULL,
+                        product_type TEXT NOT NULL,
+                        symbol TEXT NOT NULL,
+                        timeframe TEXT NOT NULL,
+                        open_time_ms INTEGER NOT NULL,
+                        close_time_ms INTEGER NOT NULL,
+                        open TEXT NOT NULL,
+                        high TEXT NOT NULL,
+                        low TEXT NOT NULL,
+                        close TEXT NOT NULL,
+                        base_volume TEXT NOT NULL,
+                        quote_volume TEXT,
+                        trade_count INTEGER,
+                        taker_buy_base_volume TEXT,
+                        PRIMARY KEY (
+                            exchange_id, market_type, product_type, symbol,
+                            timeframe, open_time_ms
+                        )
+                    )
+                    """
+                )
+                self._connection.execute(
+                    """
+                    INSERT INTO market_candles (
+                        exchange_id, market_type, product_type, symbol, timeframe,
+                        open_time_ms, close_time_ms, open, high, low, close,
+                        base_volume, quote_volume, trade_count, taker_buy_base_volume
+                    )
+                    SELECT
+                        exchange_id, 'crypto', 'spot', symbol, timeframe,
+                        open_time_ms, close_time_ms, open, high, low, close,
+                        base_volume, quote_volume, trade_count, taker_buy_base_volume
+                    FROM market_candles_legacy
+                    """
+                )
+                self._connection.execute("DROP TABLE market_candles_legacy")
+
+        self._connection.executescript(
+            """
+            CREATE INDEX IF NOT EXISTS idx_tickers_latest
+                ON market_tickers (
+                    exchange_id, market_type, product_type, symbol, observed_at_ms DESC
+                );
             CREATE INDEX IF NOT EXISTS idx_candles_range
-                ON market_candles (exchange_id, symbol, timeframe, open_time_ms);
+                ON market_candles (
+                    exchange_id, market_type, product_type, symbol, timeframe, open_time_ms
+                );
             """
         )
 
@@ -1201,10 +1340,18 @@ class SQLiteMarketDataStore(HistoricalMarketDataRepository):
                 row = self._connection.execute(
                     """
                     SELECT * FROM market_tickers
-                    WHERE exchange_id = ? AND symbol = ?
+                    WHERE exchange_id = ?
+                      AND market_type = ?
+                      AND product_type = ?
+                      AND symbol = ?
                     ORDER BY observed_at_ms DESC LIMIT 1
                     """,
-                    (instrument.exchange_id, instrument.symbol),
+                    (
+                        instrument.exchange_id,
+                        instrument.market_type,
+                        instrument.product_type,
+                        instrument.symbol,
+                    ),
                 ).fetchone()
             except sqlite3.Error as exc:
                 raise MarketDataStoreError("Could not read latest market ticker.") from exc
@@ -1250,6 +1397,8 @@ class SQLiteMarketDataStore(HistoricalMarketDataRepository):
             rows = [
                 (
                     candle.instrument.exchange_id,
+                    candle.instrument.market_type,
+                    candle.instrument.product_type,
                     candle.instrument.symbol,
                     candle.timeframe,
                     _to_milliseconds(candle.open_time, "candle open_time"),
@@ -1272,10 +1421,10 @@ class SQLiteMarketDataStore(HistoricalMarketDataRepository):
                     self._connection.executemany(
                         """
                         INSERT OR REPLACE INTO market_candles (
-                            exchange_id, symbol, timeframe, open_time_ms, close_time_ms,
-                            open, high, low, close, base_volume, quote_volume,
-                            trade_count, taker_buy_base_volume
-                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                            exchange_id, market_type, product_type, symbol, timeframe,
+                            open_time_ms, close_time_ms, open, high, low, close,
+                            base_volume, quote_volume, trade_count, taker_buy_base_volume
+                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                         """,
                         rows,
                     )
@@ -1310,8 +1459,20 @@ class SQLiteMarketDataStore(HistoricalMarketDataRepository):
         _timeframe_duration(timeframe)
         if limit is not None and limit < 1:
             raise DomainValidationError("Candle query limit must be positive.")
-        clauses = ["exchange_id = ?", "symbol = ?", "timeframe = ?"]
-        values: list[object] = [instrument.exchange_id, instrument.symbol, timeframe]
+        clauses = [
+            "exchange_id = ?",
+            "market_type = ?",
+            "product_type = ?",
+            "symbol = ?",
+            "timeframe = ?",
+        ]
+        values: list[object] = [
+            instrument.exchange_id,
+            instrument.market_type,
+            instrument.product_type,
+            instrument.symbol,
+            timeframe,
+        ]
         if start_time is not None:
             clauses.append("open_time_ms >= ?")
             values.append(_to_milliseconds(start_time, "start_time"))
