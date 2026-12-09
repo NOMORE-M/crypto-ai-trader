@@ -482,8 +482,8 @@ The first returned kline establishes an observed candle boundary within the requ
 
 The owner verified all six instruments previously rejected by the local ASCII-only symbol validator with direct public Binance `/api/v3/klines` requests. All six returned HTTP 200 and one candle:
 
-- `币安人生/U`, `币安人生/USD1`, `币安人生/USDC`, `币安人生/USDT` returned the same first candle open timestamp, 2026-06-15 08:00 UTC (`1781251200000`).
-- `牛来/USDC`, `牛来/USDT` returned first candle open timestamp 2026-09-10 16:40 UTC (`1788962400000`).
+- `币安人生/U`, `币安人生/USD1`, `币安人生/USDC`, `币安人生/USDT` returned the same first candle open timestamp, 2026-06-12 08:00 UTC (`1781251200000`).
+- `牛来/USDC`, `牛来/USDT` returned first candle open timestamp 2026-09-09 14:00 UTC (`1788962400000`).
 
 The adapter's previous `^[A-Z0-9]{2,30}$` guard rejected these valid Unicode alphanumeric symbols before making a request. The source change removes the ASCII-only regular expression and retains the 2–30 character bound while using Python Unicode-aware `str.isalnum()`. New unit tests cover all six confirmed symbols and continue to reject punctuation, underscores, spaces and overlength symbols.
 
