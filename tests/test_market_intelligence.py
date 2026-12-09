@@ -1,20 +1,25 @@
 """Tests for the MARKET INTELLIGENCE primary module."""
 
+import asyncio
+import os
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 
 import httpx
 import pytest
 
-from crypto_trader.foundation import Instrument, MarketTicker
+from crypto_trader.foundation import DomainValidationError, Instrument, MarketTicker
 from crypto_trader.market_intelligence import (
     BinanceSpotAdapter,
     Candle,
     ExchangeAdapterError,
+    ExchangeCapabilities,
+    ExchangeRateLimitError,
     ExchangeAdapterRegistry,
     InsufficientMarketDataError,
     MarketContextEngine,
     MarketDataQualityValidator,
+    MarketDataNormalizationError,
     MarketDataStoreError,
     MarketFeatureEngine,
     MarketIntelligenceConfig,
@@ -23,6 +28,7 @@ from crypto_trader.market_intelligence import (
     OrderBookSnapshot,
     SQLiteMarketDataStore,
     TrendRegime,
+    UnsupportedInstrumentError,
     VolatilityRegime,
     _timeframe_duration,
 )
