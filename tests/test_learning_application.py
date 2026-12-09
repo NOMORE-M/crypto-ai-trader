@@ -542,6 +542,44 @@ def test_forecast_evaluator_rejects_mismatched_horizon() -> None:
         ForecastEvaluationExample(features, forecast_for(features), outcome)
 
 
+def test_forecast_evaluator_rejects_mixed_prediction_horizons() -> None:
+    first_candle = candle(0)
+    second_candle = candle(1)
+    first_features = PredictionFeatures.from_analysis(analysis_for(first_candle))
+    second_features = PredictionFeatures.from_analysis(analysis_for(second_candle))
+
+    def example_for(
+        features: PredictionFeatures,
+        horizon: PredictionHorizon,
+    ) -> ForecastEvaluationExample:
+        outcome = OutcomeLabel(
+            instrument=features.instrument,
+            timeframe=features.timeframe,
+            horizon=horizon,
+            feature_as_of=features.as_of,
+            outcome_end_time=features.as_of + horizon.duration,
+            entry_price=Decimal("100"),
+            exit_price=Decimal("101"),
+            realised_return=Decimal("0.01"),
+            maximum_favourable_return=Decimal("0.02"),
+            maximum_adverse_return=Decimal("-0.01"),
+            direction=TradeDirection.LONG,
+            is_surge=False,
+        )
+        return ForecastEvaluationExample(
+            features=features,
+            forecast=forecast_for(features, horizon=horizon),
+            outcome=outcome,
+        )
+
+    examples = (
+        example_for(first_features, HORIZON_1M),
+        example_for(second_features, HORIZON_90M),
+    )
+    with pytest.raises(InvalidEvaluationDataError, match="exactly one prediction horizon"):
+        ForecastEvaluator().evaluate(examples)
+
+
 def test_forecast_evaluator_rejects_empty_examples() -> None:
     with pytest.raises(InvalidEvaluationDataError, match="empty"):
         ForecastEvaluator().evaluate(())
