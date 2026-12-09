@@ -508,3 +508,26 @@ The owner issued one public 1h kline request per each of the 1,390 dynamically d
 The first returned kline establishes an observed candle boundary within the requested window, not necessarily an official listing date or continuous hourly history. For the 166 later-starting instruments, use the exact timestamp in `binance_spot_180d_first_candle_probe.csv` to derive a per-instrument provisional expected start. Some hourly bars may be absent when there were no trades; the continuous-hour coverage validator can flag those as gaps and this must be distinguished from a request/persistence failure or genuinely unavailable history.
 
 **Next steps:** inspect the six exact errors from the probe CSV; retain them as unresolved records until retried/classified. Summarise first-candle timestamps for the 166 later-starting instruments. Then run bounded incremental sync only for returned historical ranges, starting at each instrument's observed first candle (or the window boundary for 1,218 series), and report page failures, persisted counts and post-sync quality separately. Do not use discovery status or a single first candle as a liquidity/trading eligibility criterion; add an explicit volume/spread/liquidity screening stage before modelling or paper-trading universe selection. The present probe covers Binance Spot only.
+
+## Owner-side Unicode-symbol adapter verification and quality checks (2026-12-09)
+
+After merging the Unicode-aware symbol-validation change into the local `feature/historical-data-backfill` checkout, the owner ran the actual `MarketIntelligenceModule.get_candles(..., persist=False)` path for all six previously rejected symbols. All six returned a 1h candle:
+
+| Instrument | First returned candle (UTC) | Adapter result |
+|---|---|---|
+| `币安人生/U` | 2026-06-12 08:00 | PASS |
+| `币安人生/USD1` | 2026-06-12 08:00 | PASS |
+| `币安人生/USDC` | 2026-06-12 08:00 | PASS |
+| `币安人生/USDT` | 2026-06-12 08:00 | PASS |
+| `牛来/USDC` | 2026-09-09 14:00 | PASS |
+| `牛来/USDT` | 2026-09-09 14:00 | PASS |
+
+All calls used `persist=False`; the local SQLite database was not modified by this symbol verification. The owner then ran the full local quality checks on the updated branch:
+
+- `python -m pytest -q`: **123 passed, 1 skipped** (the opt-in live public Binance integration test).
+- `ruff check src tests`: passed.
+- `mypy src`: passed, no issues in 6 source files.
+
+The Unicode-aware implementation uses Python's `str.isalnum()` and retains the 2–30 character validation and Binance exchange/product checks. Regression tests cover all six confirmed symbols and invalid punctuation/whitespace/length cases. The previous six probe errors are now resolved as adapter-validation defects, not unavailable instruments. This completes the per-symbol first-candle probe for all 1,390 discovered instruments: 1,218 at the window start, 166 later starts, and all six formerly rejected symbols independently adapter-verified.
+
+The existing first-kline CSV still contains the original six `probe_error` rows until the owner refreshes those rows; the direct adapter test output is the current verification evidence. No historical bulk backfill has yet been performed for the expanded universe.
