@@ -569,7 +569,7 @@ async def test_binance_order_book_and_ohlcv_normalise_public_payloads() -> None:
                 200,
                 json={
                     "bids": [["99.5", "2.0"], ["99.0", "3.0"]],
-                    "asks": [["100.5", "1.0"], ["101.0", "4.0"]],
+                    "asks": [["100.5", "1.0"], ["101.0", "3.0"]],
                 },
             )
         return httpx.Response(
