@@ -16,8 +16,8 @@ from crypto_trader.foundation import (
     MarketTicker,
 )
 from crypto_trader.market_intelligence import (
-    BinanceSpotAdapter,
     AsyncRequestPacer,
+    BinanceSpotAdapter,
     Candle,
     ExchangeAdapterError,
     ExchangeAdapterRegistry,
