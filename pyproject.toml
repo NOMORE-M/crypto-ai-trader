@@ -33,6 +33,7 @@ where = ["src"]
 testpaths = ["tests"]
 addopts = "-ra --strict-markers"
 asyncio_mode = "auto"
+markers = ["integration: opt-in tests that contact public external services"]
 
 [tool.ruff]
 line-length = 100
