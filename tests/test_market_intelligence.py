@@ -542,6 +542,60 @@ def test_binance_symbol_guard_rejects_other_exchange_and_product() -> None:
         _binance_symbol(future)
 
 
+@pytest.mark.parametrize(
+    ("base_asset", "quote_asset", "expected"),
+    [
+        ("币安人生", "U", "币安人生U"),
+        ("币安人生", "USD1", "币安人生USD1"),
+        ("币安人生", "USDC", "币安人生USDC"),
+        ("币安人生", "USDT", "币安人生USDT"),
+        ("牛来", "USDC", "牛来USDC"),
+        ("牛来", "USDT", "牛来USDT"),
+    ],
+)
+def test_binance_symbol_supports_unicode_alphanumeric_assets(
+    base_asset: str,
+    quote_asset: str,
+    expected: str,
+) -> None:
+    from crypto_trader.market_intelligence import _binance_symbol
+
+    instrument = Instrument(
+        exchange_id="binance",
+        symbol=f"{base_asset}/{quote_asset}",
+        base_asset=base_asset,
+        quote_asset=quote_asset,
+    )
+
+    assert _binance_symbol(instrument) == expected
+
+
+@pytest.mark.parametrize(
+    ("base_asset", "quote_asset"),
+    [
+        ("BAD-ASSET", "USDT"),
+        ("BAD_ASSET", "USDT"),
+        ("BAD ASSET", "USDT"),
+        ("A" * 27, "USDT"),
+    ],
+)
+def test_binance_symbol_still_rejects_invalid_characters_and_length(
+    base_asset: str,
+    quote_asset: str,
+) -> None:
+    from crypto_trader.market_intelligence import _binance_symbol
+
+    instrument = Instrument(
+        exchange_id="binance",
+        symbol=f"{base_asset}/{quote_asset}",
+        base_asset=base_asset,
+        quote_asset=quote_asset,
+    )
+
+    with pytest.raises(UnsupportedInstrumentError):
+        _binance_symbol(instrument)
+
+
 @pytest.mark.asyncio
 async def test_binance_other_market_filter_makes_no_request() -> None:
     def handler(request: httpx.Request) -> httpx.Response:
