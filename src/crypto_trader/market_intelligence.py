@@ -17,7 +17,7 @@ import math
 import re
 import sqlite3
 import threading
-from collections.abc import AsyncIterator, Iterable, Mapping, Sequence
+from collections.abc import AsyncIterator, Iterable, Iterator, Mapping, Sequence
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -136,6 +136,75 @@ def _timeframe_duration(timeframe: str) -> timedelta:
         "M": 30 * 24 * 60 * 60,
     }
     return timedelta(seconds=amount * factors[unit])
+
+
+def _next_candle_open(open_time: datetime, timeframe: str) -> datetime:
+    """Return the next UTC candle boundary, including calendar month intervals."""
+    _timeframe_duration(timeframe)
+    amount = int(timeframe[:-1])
+    unit = timeframe[-1]
+    value = open_time.astimezone(UTC)
+    if unit == "M":
+        month_index = (value.year * 12) + (value.month - 1) + amount
+        return datetime(
+            month_index // 12,
+            (month_index % 12) + 1,
+            1,
+            tzinfo=UTC,
+        )
+    return value + _timeframe_duration(timeframe)
+
+
+def _is_aligned_candle_open(open_time: datetime, timeframe: str) -> bool:
+    """Check whether a timestamp is a valid UTC opening boundary for an interval."""
+    _timeframe_duration(timeframe)
+    value = open_time.astimezone(UTC)
+    amount = int(timeframe[:-1])
+    unit = timeframe[-1]
+    if value.microsecond % 1000:
+        return False
+    if unit == "M":
+        month_index = (value.year * 12) + (value.month - 1)
+        return (
+            value.day == 1
+            and value.hour == 0
+            and value.minute == 0
+            and value.second == 0
+            and month_index % amount == 0
+        )
+    if unit == "w":
+        epoch_monday = datetime(1970, 1, 5, tzinfo=UTC)
+        weeks = (value - epoch_monday).days // 7
+        return (
+            value.weekday() == 0
+            and value.hour == 0
+            and value.minute == 0
+            and value.second == 0
+            and weeks % amount == 0
+        )
+    duration_ms = int(_timeframe_duration(timeframe).total_seconds() * 1000)
+    return _to_milliseconds(value, "candle boundary") % duration_ms == 0
+
+
+def _iter_expected_candle_opens(
+    start_time: datetime,
+    end_time: datetime,
+    timeframe: str,
+) -> Iterator[datetime]:
+    """Yield fully closed candle opens in an aligned inclusive UTC range."""
+    if not _is_aligned_candle_open(start_time, timeframe):
+        raise DomainValidationError(
+            "Coverage start_time must align to a UTC candle boundary."
+        )
+    cursor = start_time.astimezone(UTC)
+    end_utc = end_time.astimezone(UTC)
+    while True:
+        next_open = _next_candle_open(cursor, timeframe)
+        close_time = next_open - timedelta(milliseconds=1)
+        if close_time > end_utc:
+            return
+        yield cursor
+        cursor = next_open
 
 
 def _binance_symbol(instrument: Instrument) -> str:
@@ -497,6 +566,109 @@ class HistoricalBackfillReport:
     @property
     def persisted_candles(self) -> int:
         return sum(result.persisted_count for result in self.results)
+
+
+@dataclass(frozen=True, slots=True)
+class HistoricalCoverageGap:
+    """A contiguous run of expected candle openings absent from local storage."""
+
+    start_open_time: datetime
+    end_open_time: datetime
+    missing_candle_count: int
+
+
+@dataclass(frozen=True, slots=True)
+class HistoricalCoverageReport:
+    """Expected-versus-stored coverage for one instrument and timeframe."""
+
+    instrument: Instrument
+    timeframe: str
+    requested_start_time: datetime
+    requested_end_time: datetime
+    expected_candle_count: int
+    stored_candle_count: int
+    missing_candle_count: int
+    unexpected_candle_count: int
+    coverage_percent: Decimal
+    first_expected_open_time: datetime
+    last_expected_open_time: datetime
+    first_stored_open_time: datetime | None
+    last_stored_open_time: datetime | None
+    missing_ranges: tuple[HistoricalCoverageGap, ...]
+    data_quality: DataQualityReport
+
+    @property
+    def is_complete(self) -> bool:
+        """Whether every expected candle is stored and the returned series is sound."""
+        return (
+            self.expected_candle_count > 0
+            and self.missing_candle_count == 0
+            and self.unexpected_candle_count == 0
+            and self.data_quality.is_valid
+            and self.data_quality.missing_intervals == 0
+            and self.data_quality.duplicate_timestamps == 0
+            and self.data_quality.out_of_order_records == 0
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class HistoricalSyncSeriesResult:
+    """Resume-safe synchronization result for one instrument/timeframe."""
+
+    instrument: Instrument
+    timeframe: str
+    coverage_before: HistoricalCoverageReport
+    coverage_after: HistoricalCoverageReport
+    received_count: int
+    persisted_count: int
+    pages_persisted: int
+    truncated_by_limit: bool
+    error: str | None = None
+
+    @property
+    def is_complete(self) -> bool:
+        return self.error is None and self.coverage_after.is_complete
+
+
+@dataclass(frozen=True, slots=True)
+class HistoricalSyncReport:
+    """Aggregate result for a bounded multi-series incremental synchronization."""
+
+    exchange_id: str
+    requested_start_time: datetime
+    requested_end_time: datetime
+    timeframes: tuple[str, ...]
+    results: tuple[HistoricalSyncSeriesResult, ...]
+    started_at: datetime
+    completed_at: datetime
+
+    @property
+    def series_count(self) -> int:
+        return len(self.results)
+
+    @property
+    def complete_series(self) -> int:
+        return sum(result.is_complete for result in self.results)
+
+    @property
+    def failed_series(self) -> int:
+        return sum(result.error is not None for result in self.results)
+
+    @property
+    def incomplete_series(self) -> int:
+        return sum(not result.is_complete for result in self.results)
+
+    @property
+    def received_candles(self) -> int:
+        return sum(result.received_count for result in self.results)
+
+    @property
+    def persisted_candles(self) -> int:
+        return sum(result.persisted_count for result in self.results)
+
+    @property
+    def persisted_pages(self) -> int:
+        return sum(result.pages_persisted for result in self.results)
 
 
 class TrendRegime(StrEnum):
@@ -2000,6 +2172,395 @@ class MarketIntelligenceModule:
             await self.repository.save_candles(candles)
         return candles
 
+
+    async def audit_historical_coverage(
+        self,
+        instrument: Instrument,
+        timeframe: str,
+        start_time: datetime,
+        end_time: datetime,
+    ) -> HistoricalCoverageReport:
+        """Compare every expected, fully closed candle with local SQLite history.
+
+        The requested start must be aligned to the timeframe's UTC opening
+        boundary. Partial trailing candles are excluded from both expected and
+        observed counts. Internal gaps and missing first/last candles are
+        reported separately through the expected grid and missing ranges.
+        """
+        _to_milliseconds(start_time, "start_time")
+        _to_milliseconds(end_time, "end_time")
+        start_utc = start_time.astimezone(UTC)
+        end_utc = end_time.astimezone(UTC)
+        if start_utc >= end_utc:
+            raise DomainValidationError("start_time must be earlier than end_time.")
+        _timeframe_duration(timeframe)
+        if not _is_aligned_candle_open(start_utc, timeframe):
+            raise DomainValidationError(
+                "Coverage start_time must align to a UTC candle boundary."
+            )
+
+        stored = await self.repository.get_candles(
+            instrument,
+            timeframe,
+            start_time=start_utc,
+            end_time=end_utc,
+            limit=None,
+        )
+        completed = tuple(candle for candle in stored if candle.close_time <= end_utc)
+        aligned = tuple(
+            candle
+            for candle in completed
+            if _is_aligned_candle_open(candle.open_time, timeframe)
+        )
+        unexpected_count = len(completed) - len(aligned)
+        stored_opens = {candle.open_time for candle in aligned}
+        quality = self.quality_validator.validate_candles(
+            instrument,
+            timeframe,
+            aligned,
+        )
+
+        expected_count = 0
+        first_expected: datetime | None = None
+        last_expected: datetime | None = None
+        first_stored: datetime | None = None
+        last_stored: datetime | None = None
+        missing_ranges: list[HistoricalCoverageGap] = []
+        gap_start: datetime | None = None
+        gap_end: datetime | None = None
+        gap_count = 0
+
+        for expected_open in _iter_expected_candle_opens(
+            start_utc,
+            end_utc,
+            timeframe,
+        ):
+            expected_count += 1
+            if expected_count > 2_000_000:
+                raise DomainValidationError(
+                    "Coverage range exceeds the two-million-candle audit limit."
+                )
+            if first_expected is None:
+                first_expected = expected_open
+            last_expected = expected_open
+
+            if expected_open in stored_opens:
+                if first_stored is None:
+                    first_stored = expected_open
+                last_stored = expected_open
+                if gap_start is not None and gap_end is not None:
+                    missing_ranges.append(
+                        HistoricalCoverageGap(
+                            start_open_time=gap_start,
+                            end_open_time=gap_end,
+                            missing_candle_count=gap_count,
+                        )
+                    )
+                    gap_start = None
+                    gap_end = None
+                    gap_count = 0
+            else:
+                if gap_start is None:
+                    gap_start = expected_open
+                gap_end = expected_open
+                gap_count += 1
+
+        if gap_start is not None and gap_end is not None:
+            missing_ranges.append(
+                HistoricalCoverageGap(
+                    start_open_time=gap_start,
+                    end_open_time=gap_end,
+                    missing_candle_count=gap_count,
+                )
+            )
+        if expected_count == 0 or first_expected is None or last_expected is None:
+            raise DomainValidationError(
+                "Requested range contains no fully closed candles for this timeframe."
+            )
+
+        stored_count = len(stored_opens)
+        missing_count = expected_count - stored_count
+        coverage_percent = (
+            Decimal(stored_count) / Decimal(expected_count) * _HUNDRED
+        )
+        return HistoricalCoverageReport(
+            instrument=instrument,
+            timeframe=timeframe,
+            requested_start_time=start_utc,
+            requested_end_time=end_utc,
+            expected_candle_count=expected_count,
+            stored_candle_count=stored_count,
+            missing_candle_count=missing_count,
+            unexpected_candle_count=unexpected_count,
+            coverage_percent=coverage_percent,
+            first_expected_open_time=first_expected,
+            last_expected_open_time=last_expected,
+            first_stored_open_time=first_stored,
+            last_stored_open_time=last_stored,
+            missing_ranges=tuple(missing_ranges),
+            data_quality=quality,
+        )
+
+    async def sync_historical_data(
+        self,
+        instruments: Sequence[Instrument],
+        start_time: datetime,
+        end_time: datetime,
+        timeframes: Sequence[str],
+        page_size: int = 500,
+        max_new_candles_per_series: int | None = None,
+        max_concurrent_series: int = 2,
+    ) -> HistoricalSyncReport:
+        """Fill only missing expected ranges, committing each page for safe resume.
+
+        Existing candles are the durable progress record: a restarted call
+        audits storage and requests only gaps. Each returned page is persisted
+        before the next request, so a later page failure does not discard
+        earlier progress. SQLite's series/time primary key keeps retries
+        idempotent.
+        """
+        _to_milliseconds(start_time, "start_time")
+        _to_milliseconds(end_time, "end_time")
+        start_utc = start_time.astimezone(UTC)
+        end_utc = end_time.astimezone(UTC)
+        if start_utc >= end_utc:
+            raise DomainValidationError("start_time must be earlier than end_time.")
+        if isinstance(instruments, (str, bytes)) or not instruments:
+            raise DomainValidationError("At least one instrument is required.")
+        selected_instruments = tuple(instruments)
+        if len(set(selected_instruments)) != len(selected_instruments):
+            raise DomainValidationError("Instrument selection must not contain duplicates.")
+        exchange_ids = {item.exchange_id for item in selected_instruments}
+        if len(exchange_ids) != 1:
+            raise DomainValidationError(
+                "A sync run must target instruments from exactly one exchange."
+            )
+        if isinstance(timeframes, (str, bytes)) or not timeframes:
+            raise DomainValidationError("At least one candle timeframe is required.")
+        normalised_timeframes = tuple(item.strip() for item in timeframes)
+        if any(not item for item in normalised_timeframes):
+            raise DomainValidationError("Candle timeframes cannot be empty.")
+        if len(set(normalised_timeframes)) != len(normalised_timeframes):
+            raise DomainValidationError("Candle timeframes must be unique.")
+        for timeframe in normalised_timeframes:
+            _timeframe_duration(timeframe)
+            if not _is_aligned_candle_open(start_utc, timeframe):
+                raise DomainValidationError(
+                    "Coverage start_time must align to a UTC candle boundary."
+                )
+        if page_size < 1 or page_size > 1000:
+            raise DomainValidationError("page_size must be between 1 and 1000.")
+        if (
+            max_new_candles_per_series is not None
+            and max_new_candles_per_series < 1
+        ):
+            raise DomainValidationError(
+                "max_new_candles_per_series must be positive when supplied."
+            )
+        if max_concurrent_series < 1:
+            raise DomainValidationError("max_concurrent_series must be positive.")
+        if max_concurrent_series > self.config.max_concurrent_requests:
+            raise DomainValidationError(
+                "max_concurrent_series cannot exceed configured request concurrency."
+            )
+        for selected in selected_instruments:
+            self.select_adapter(
+                selected.exchange_id,
+                selected.market_type,
+                require_historical_ohlcv=True,
+            )
+
+        started_at = datetime.now(UTC)
+        semaphore = asyncio.Semaphore(max_concurrent_series)
+
+        async def sync_series(
+            selected: Instrument,
+            timeframe: str,
+        ) -> HistoricalSyncSeriesResult:
+            before = await self.audit_historical_coverage(
+                selected,
+                timeframe,
+                start_utc,
+                end_utc,
+            )
+            after = before
+            received_count = 0
+            persisted_count = 0
+            pages_persisted = 0
+            truncated = False
+            error: str | None = None
+
+            if before.is_complete:
+                return HistoricalSyncSeriesResult(
+                    instrument=selected,
+                    timeframe=timeframe,
+                    coverage_before=before,
+                    coverage_after=before,
+                    received_count=0,
+                    persisted_count=0,
+                    pages_persisted=0,
+                    truncated_by_limit=False,
+                )
+
+            async with semaphore:
+                try:
+                    adapter = self.select_adapter(
+                        selected.exchange_id,
+                        selected.market_type,
+                        require_historical_ohlcv=True,
+                    )
+                    known_opens = {
+                        candle.open_time
+                        for candle in await self.repository.get_candles(
+                            selected,
+                            timeframe,
+                            start_time=start_utc,
+                            end_time=end_utc,
+                            limit=None,
+                        )
+                        if candle.close_time <= end_utc
+                    }
+                    stop_series = False
+                    for gap in before.missing_ranges:
+                        cursor = gap.start_open_time
+                        while cursor <= gap.end_open_time:
+                            if (
+                                max_new_candles_per_series is not None
+                                and persisted_count >= max_new_candles_per_series
+                            ):
+                                truncated = True
+                                stop_series = True
+                                break
+
+                            request_limit = page_size
+                            if max_new_candles_per_series is not None:
+                                request_limit = min(
+                                    request_limit,
+                                    max_new_candles_per_series - persisted_count,
+                                )
+                            page = tuple(
+                                await adapter.fetch_historical_candles(
+                                    selected,
+                                    timeframe,
+                                    start_time=cursor,
+                                    end_time=gap.end_open_time,
+                                    max_candles=request_limit,
+                                    page_size=request_limit,
+                                )
+                            )
+                            received_count += len(page)
+                            if not page:
+                                raise ExchangeAdapterError(
+                                    "Provider returned no candles for an expected missing range "
+                                    f"starting at {cursor.isoformat()}."
+                                )
+                            if any(
+                                candle.instrument != selected
+                                or candle.timeframe != timeframe
+                                or candle.open_time < cursor
+                                or candle.open_time > gap.end_open_time
+                                or candle.close_time > end_utc
+                                for candle in page
+                            ):
+                                raise MarketDataNormalizationError(
+                                    "Historical sync provider returned a candle outside the "
+                                    "requested instrument, timeframe or missing range."
+                                )
+                            if any(
+                                current.open_time <= previous.open_time
+                                for previous, current in zip(page, page[1:])
+                            ):
+                                raise MarketDataNormalizationError(
+                                    "Historical sync page is not strictly chronological."
+                                )
+                            if page[0].open_time != cursor:
+                                raise MarketDataNormalizationError(
+                                    "Historical sync page omitted the first expected candle "
+                                    f"at {cursor.isoformat()}."
+                                )
+                            if any(
+                                _next_candle_open(previous.open_time, timeframe)
+                                != current.open_time
+                                for previous, current in zip(page, page[1:])
+                            ):
+                                raise MarketDataNormalizationError(
+                                    "Historical sync page contains an internal candle gap."
+                                )
+                            accepted = tuple(
+                                candle for candle in page if candle.close_time <= end_utc
+                            )
+                            if not accepted:
+                                raise ExchangeAdapterError(
+                                    "Provider returned no fully closed candles for a missing range."
+                                )
+                            new_candles = tuple(
+                                candle
+                                for candle in accepted
+                                if candle.open_time not in known_opens
+                            )
+                            if new_candles:
+                                await self.repository.save_candles(new_candles)
+                                known_opens.update(
+                                    candle.open_time for candle in new_candles
+                                )
+                                persisted_count += len(new_candles)
+                                pages_persisted += 1
+
+                            next_cursor = _next_candle_open(
+                                page[-1].open_time,
+                                timeframe,
+                            )
+                            if next_cursor <= cursor:
+                                raise MarketDataNormalizationError(
+                                    "Historical sync pagination did not advance."
+                                )
+                            cursor = next_cursor
+
+                        if stop_series:
+                            break
+                except Exception as exc:
+                    error = f"{type(exc).__name__}: {exc}"
+
+            after = await self.audit_historical_coverage(
+                selected,
+                timeframe,
+                start_utc,
+                end_utc,
+            )
+            truncated = truncated or (
+                max_new_candles_per_series is not None
+                and persisted_count >= max_new_candles_per_series
+                and not after.is_complete
+            )
+            return HistoricalSyncSeriesResult(
+                instrument=selected,
+                timeframe=timeframe,
+                coverage_before=before,
+                coverage_after=after,
+                received_count=received_count,
+                persisted_count=persisted_count,
+                pages_persisted=pages_persisted,
+                truncated_by_limit=truncated,
+                error=error,
+            )
+
+        results = await asyncio.gather(
+            *(
+                sync_series(selected, timeframe)
+                for selected in selected_instruments
+                for timeframe in normalised_timeframes
+            )
+        )
+        return HistoricalSyncReport(
+            exchange_id=next(iter(exchange_ids)),
+            requested_start_time=start_utc,
+            requested_end_time=end_utc,
+            timeframes=normalised_timeframes,
+            results=tuple(results),
+            started_at=started_at,
+            completed_at=datetime.now(UTC),
+        )
+
     async def backfill_historical_data(
         self,
         start_time: datetime,
@@ -2279,6 +2840,10 @@ __all__ = [
     "DataQualityReport",
     "HistoricalBackfillSeriesResult",
     "HistoricalBackfillReport",
+    "HistoricalCoverageGap",
+    "HistoricalCoverageReport",
+    "HistoricalSyncSeriesResult",
+    "HistoricalSyncReport",
     "TrendRegime",
     "VolatilityRegime",
     "MarketFeatureSet",
