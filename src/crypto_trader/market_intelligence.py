@@ -813,7 +813,11 @@ class BinanceSpotAdapter:
             )
             if not page:
                 break
-            output.extend(candle for candle in page if candle.open_time.timestamp() * 1000 >= cursor)
+            output.extend(
+                candle
+                for candle in page
+                if candle.open_time.timestamp() * 1000 >= cursor
+            )
             if max_candles is not None and len(output) >= max_candles:
                 output = output[:max_candles]
                 break
@@ -875,11 +879,13 @@ class BinanceSpotAdapter:
                 raise
             except (
                 OSError,
-                asyncio.TimeoutError,
+                TimeoutError,
                 websockets.exceptions.ConnectionClosed,
             ) as exc:
                 if not reconnect:
-                    raise ExchangeAdapterError("Binance WebSocket connection closed.") from exc
+                    raise ExchangeAdapterError(
+                        "Binance WebSocket connection closed."
+                    ) from exc
                 self._logger.warning(
                     "Binance ticker stream disconnected for %s; reconnecting.", instrument.symbol
                 )
@@ -973,7 +979,9 @@ class SQLiteMarketDataStore(MarketDataRepository):
                 self._connection.execute("PRAGMA journal_mode = WAL")
             self._create_schema()
         except sqlite3.Error as exc:
-            raise MarketDataStoreError("Could not initialise the local market-data database.") from exc
+            raise MarketDataStoreError(
+                "Could not initialise the local market-data database."
+            ) from exc
         self._lock = threading.RLock()
         self._closed = False
 
