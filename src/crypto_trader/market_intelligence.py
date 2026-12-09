@@ -13,6 +13,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import math
 import re
 import sqlite3
 import threading
@@ -181,18 +182,23 @@ class MarketIntelligenceConfig:
             raise DomainValidationError("REST base URL must use HTTP or HTTPS.")
         if not self.websocket_base_url.startswith(("wss://", "ws://")):
             raise DomainValidationError("WebSocket base URL must use WS or WSS.")
-        if self.request_timeout_seconds <= 0:
-            raise DomainValidationError("Request timeout must be greater than zero.")
+        if not math.isfinite(self.request_timeout_seconds) or self.request_timeout_seconds <= 0:
+            raise DomainValidationError("Request timeout must be finite and greater than zero.")
         if self.max_retries < 0:
             raise DomainValidationError("Maximum retries cannot be negative.")
-        if self.retry_backoff_seconds < 0:
-            raise DomainValidationError("Retry backoff cannot be negative.")
+        if not math.isfinite(self.retry_backoff_seconds) or self.retry_backoff_seconds < 0:
+            raise DomainValidationError("Retry backoff must be finite and non-negative.")
         if self.max_concurrent_requests < 1:
             raise DomainValidationError("At least one concurrent request slot is required.")
-        if self.requests_per_second <= 0:
-            raise DomainValidationError("Requests per second must be greater than zero.")
-        if self.websocket_reconnect_seconds <= 0:
-            raise DomainValidationError("WebSocket reconnect delay must be greater than zero.")
+        if not math.isfinite(self.requests_per_second) or self.requests_per_second <= 0:
+            raise DomainValidationError("Requests per second must be finite and greater than zero.")
+        if (
+            not math.isfinite(self.websocket_reconnect_seconds)
+            or self.websocket_reconnect_seconds <= 0
+        ):
+            raise DomainValidationError(
+                "WebSocket reconnect delay must be finite and greater than zero."
+            )
         if not self.sqlite_database_path.strip():
             raise DomainValidationError("SQLite database path cannot be empty.")
 
@@ -451,8 +457,8 @@ class MarketContext:
     instrument: Instrument
     timeframe: str
     as_of: datetime
-    trend_regime: str
-    volatility_regime: str
+    trend_regime: TrendRegime
+    volatility_regime: VolatilityRegime
     trend_strength: Decimal | None
     confidence: Decimal
 
@@ -875,6 +881,8 @@ class BinanceSpotAdapter:
                             base_volume_24h=_decimal(payload.get("v", "0"), "base volume"),
                             quote_volume_24h=_decimal(payload.get("q", "0"), "quote volume"),
                         )
+                if not reconnect:
+                    raise ExchangeAdapterError("Binance ticker stream closed cleanly.")
             except asyncio.CancelledError:
                 raise
             except (
@@ -1395,6 +1403,11 @@ class MarketFeatureEngine:
             for index in range(len(candles) - 1)
         ):
             raise DomainValidationError("Feature candles must be unique and chronological.")
+
+        if ticker is not None and ticker.instrument != instrument:
+            raise DomainValidationError("Ticker instrument does not match the feature instrument.")
+        if order_book is not None and order_book.instrument != instrument:
+            raise DomainValidationError("Order-book instrument does not match the feature instrument.")
 
         closes = [candle.close for candle in candles]
         volumes = [candle.base_volume for candle in candles]
