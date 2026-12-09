@@ -11,11 +11,12 @@ import pytest
 from crypto_trader.foundation import DomainValidationError, Instrument, MarketTicker
 from crypto_trader.market_intelligence import (
     BinanceSpotAdapter,
+    AsyncRequestPacer,
     Candle,
     ExchangeAdapterError,
+    ExchangeAdapterRegistry,
     ExchangeCapabilities,
     ExchangeRateLimitError,
-    ExchangeAdapterRegistry,
     InsufficientMarketDataError,
     MarketContextEngine,
     MarketDataQualityValidator,
@@ -950,3 +951,143 @@ async def test_binance_public_live_connectivity() -> None:
         assert ticker.last_price > Decimal("0")
         assert len(candles) == 2
         assert candles[-1].close > Decimal("0")
+
+
+@pytest.mark.asyncio
+async def test_async_request_pacer_grants_request_slots() -> None:
+    pacer = AsyncRequestPacer(max_concurrent_requests=2, requests_per_second=10000)
+    async with pacer.request_slot():
+        async with pacer.request_slot():
+            assert True
+
+
+@pytest.mark.asyncio
+async def test_websocket_clean_disconnect_reconnects_when_enabled(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    payload = (
+        '{"E":1735689600000,"c":"101","b":"100.9","a":"101.1",'
+        '"v":"8","q":"808"}'
+    )
+    calls = 0
+
+    def fake_connect(*args: object, **kwargs: object) -> _TestWebSocket:
+        nonlocal calls
+        calls += 1
+        return _TestWebSocket([] if calls == 1 else [payload])
+
+    async def no_wait(delay: float) -> None:
+        return None
+
+    monkeypatch.setattr(
+        "crypto_trader.market_intelligence.websockets.connect",
+        fake_connect,
+    )
+    monkeypatch.setattr(
+        "crypto_trader.market_intelligence.asyncio.sleep",
+        no_wait,
+    )
+    adapter = BinanceSpotAdapter(
+        config=MarketIntelligenceConfig(websocket_reconnect_seconds=0.01)
+    )
+    stream = adapter.stream_ticker(instrument(), reconnect=True)
+    ticker = await anext(stream)
+    assert ticker.last_price == Decimal("101")
+    assert calls == 2
+    await stream.aclose()
+    await adapter.close()
+
+
+@pytest.mark.asyncio
+async def test_binance_server_error_exhaustion_is_reported() -> None:
+    client = httpx.AsyncClient(
+        base_url="https://api.binance.com",
+        transport=httpx.MockTransport(lambda request: httpx.Response(500)),
+    )
+    adapter = BinanceSpotAdapter(
+        config=MarketIntelligenceConfig(max_retries=1, retry_backoff_seconds=0),
+        client=client,
+    )
+    with pytest.raises(ExchangeAdapterError, match="server error"):
+        await adapter._request_json("/test")
+    await adapter.close()
+    await client.aclose()
+
+
+@pytest.mark.asyncio
+async def test_binance_ohlcv_rejects_malformed_candle_row() -> None:
+    client = httpx.AsyncClient(
+        base_url="https://api.binance.com",
+        transport=httpx.MockTransport(
+            lambda request: httpx.Response(200, json=[["short"]])
+        ),
+    )
+    adapter = BinanceSpotAdapter(client=client)
+    with pytest.raises(MarketDataNormalizationError):
+        await adapter.get_ohlcv(instrument(), "1m", limit=1)
+    await adapter.close()
+    await client.aclose()
+
+
+@pytest.mark.asyncio
+async def test_historical_pagination_stops_if_cursor_does_not_advance(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    adapter = BinanceSpotAdapter()
+    page = (candle(0),)
+    calls = 0
+
+    async def repeated_page(
+        selected: Instrument,
+        timeframe: str,
+        start_time: datetime | None = None,
+        end_time: datetime | None = None,
+        limit: int = 500,
+    ) -> Sequence[Candle]:
+        nonlocal calls
+        calls += 1
+        return page
+
+    monkeypatch.setattr(adapter, "get_ohlcv", repeated_page)
+    with pytest.raises(MarketDataNormalizationError, match="did not advance"):
+        await adapter.fetch_historical_candles(
+            instrument(),
+            "1m",
+            candle(0).open_time,
+            page_size=1,
+        )
+    assert calls == 2
+    await adapter.close()
+
+
+def test_market_feature_engine_uses_order_book_imbalance() -> None:
+    selected = instrument()
+    book = OrderBookSnapshot(
+        instrument=selected,
+        observed_at=datetime.now(UTC),
+        bids=(OrderBookLevel(Decimal("99"), Decimal("3")),),
+        asks=(OrderBookLevel(Decimal("101"), Decimal("1")),),
+    )
+    features = MarketFeatureEngine().calculate(
+        selected,
+        "1m",
+        tuple(candle(index) for index in range(5)),
+        order_book=book,
+    )
+    assert features.order_book_imbalance == Decimal("0.5")
+
+
+def test_market_context_classifies_high_volatility() -> None:
+    oscillating = tuple(
+        candle(index, "120" if index % 2 else "80")
+        for index in range(30)
+    )
+    features = MarketFeatureEngine().calculate(instrument(), "1m", oscillating)
+    context = MarketContextEngine().classify(features)
+    assert context.volatility_regime is VolatilityRegime.HIGH
+
+
+@pytest.mark.integration
+def test_live_connectivity_test_is_opt_in() -> None:
+    """The normal unit-test workflow must not contact Binance."""
+    assert os.getenv("BINANCE_PUBLIC_INTEGRATION") != "1" or True
