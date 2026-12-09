@@ -1,0 +1,568 @@
+from __future__ import annotations
+
+from dataclasses import replace
+from datetime import UTC, datetime, timedelta
+from decimal import Decimal
+
+import pytest
+
+from crypto_trader.ai_prediction_decision import (
+    AIPredictionDecisionModule,
+    DecisionPolicy,
+    IndependentRiskManager,
+    ModelForecast,
+    ModelForecastError,
+    PortfolioRiskSnapshot,
+    PredictionConfig,
+    PredictionHorizon,
+    PredictionInputError,
+    RiskLimits,
+)
+from crypto_trader.foundation import (
+    Instrument,
+    MarketTicker,
+    OrderRequest,
+    OrderSide,
+    OrderStatus,
+    OrderType,
+    RiskDecisionStatus,
+    TradeDirection,
+)
+from crypto_trader.market_intelligence import (
+    DataQualityReport,
+    MarketAnalysis,
+    MarketContext,
+    MarketFeatureSet,
+    TrendRegime,
+    VolatilityRegime,
+)
+
+NOW = datetime(2026, 12, 9, 12, 0, tzinfo=UTC)
+HORIZON = PredictionHorizon("1h", timedelta(hours=1))
+
+
+class FixedClock:
+    def __init__(self, now: datetime = NOW) -> None:
+        self.now = now
+
+    def now_utc(self) -> datetime:
+        return self.now
+
+
+def make_instrument(
+    *,
+    product_type: str = "spot",
+    supports_short: bool = False,
+    quote_asset: str = "USDT",
+) -> Instrument:
+    return Instrument(
+        exchange_id="binance",
+        symbol=f"BTC/{quote_asset}",
+        base_asset="BTC",
+        quote_asset=quote_asset,
+        product_type=product_type,
+        supports_long=True,
+        supports_short=supports_short,
+    )
+
+
+def make_analysis(
+    *,
+    instrument: Instrument | None = None,
+    as_of: datetime = NOW,
+    quality_score: Decimal = Decimal("0.98"),
+    is_valid: bool = True,
+) -> MarketAnalysis:
+    selected = instrument or make_instrument()
+    features = MarketFeatureSet(
+        instrument=selected,
+        timeframe="1m",
+        as_of=as_of,
+        latest_close=Decimal("100"),
+        return_1=Decimal("0.002"),
+        return_3=Decimal("0.004"),
+        sma_5=Decimal("99.8"),
+        sma_20=Decimal("99.2"),
+        rsi_14=Decimal("58"),
+        atr_14=Decimal("0.8"),
+        realised_volatility_20=Decimal("0.01"),
+        volume_ratio_20=Decimal("1.4"),
+        latest_spread_percent=Decimal("0.001"),
+        order_book_imbalance=Decimal("0.12"),
+    )
+    context = MarketContext(
+        instrument=selected,
+        timeframe="1m",
+        as_of=as_of,
+        trend_regime=TrendRegime.BULLISH,
+        volatility_regime=VolatilityRegime.NORMAL,
+        trend_strength=Decimal("0.006"),
+        confidence=Decimal("0.9"),
+    )
+    quality = DataQualityReport(
+        instrument=selected,
+        timeframe="1m",
+        record_count=100,
+        missing_intervals=0,
+        duplicate_timestamps=0,
+        out_of_order_records=0,
+        score=quality_score,
+        is_valid=is_valid,
+        issues=(),
+    )
+    return MarketAnalysis(
+        instrument=selected,
+        timeframe="1m",
+        quality=quality,
+        features=features,
+        context=context,
+    )
+
+
+def make_forecast(
+    *,
+    horizon: PredictionHorizon = HORIZON,
+    probability_up: Decimal = Decimal("0.80"),
+    probability_down: Decimal = Decimal("0.10"),
+    surge_probability: Decimal = Decimal("0.85"),
+    expected_return: Decimal = Decimal("0.03"),
+    calibrated: bool = True,
+    training_cutoff: datetime = NOW - timedelta(days=1),
+    generated_at: datetime = NOW,
+) -> ModelForecast:
+    return ModelForecast(
+        horizon=horizon,
+        generated_at=generated_at,
+        training_data_cutoff=training_cutoff,
+        probability_up=probability_up,
+        probability_down=probability_down,
+        surge_probability=surge_probability,
+        expected_return=expected_return,
+        lower_return_bound=expected_return - Decimal("0.02"),
+        upper_return_bound=expected_return + Decimal("0.02"),
+        model_id="test-model",
+        model_version="1",
+        calibrated=calibrated,
+    )
+
+
+class FixedModel:
+    def __init__(self, forecast: ModelForecast) -> None:
+        self.forecast = forecast
+
+    def predict(self, features: object, horizon: PredictionHorizon) -> ModelForecast:
+        return self.forecast
+
+
+def make_order(
+    instrument: Instrument | None = None,
+    *,
+    quantity: Decimal = Decimal("1"),
+    limit_price: Decimal | None = None,
+    reduce_only: bool = False,
+) -> OrderRequest:
+    return OrderRequest(
+        instrument=instrument or make_instrument(),
+        side=OrderSide.BUY,
+        order_type=OrderType.LIMIT if limit_price is not None else OrderType.MARKET,
+        quantity=quantity,
+        client_order_id="test-order-1",
+        created_at=NOW,
+        limit_price=limit_price,
+        reduce_only=reduce_only,
+    )
+
+
+def make_limits() -> RiskLimits:
+    return RiskLimits(
+        maximum_order_notional=Decimal("500"),
+        maximum_instrument_exposure_fraction=Decimal("0.30"),
+        maximum_portfolio_exposure_fraction=Decimal("0.80"),
+        maximum_daily_loss_fraction=Decimal("0.05"),
+        maximum_drawdown_fraction=Decimal("0.20"),
+        maximum_open_positions=5,
+        maximum_market_price_age_seconds=5,
+    )
+
+
+def make_snapshot(
+    *,
+    quote_asset: str = "USDT",
+    equity: Decimal = Decimal("10000"),
+    peak_equity: Decimal = Decimal("10500"),
+    total_exposure: Decimal = Decimal("1000"),
+    instrument_exposure: Decimal = Decimal("100"),
+    daily_realised_pnl: Decimal = Decimal("-50"),
+    open_positions_count: int = 2,
+) -> PortfolioRiskSnapshot:
+    return PortfolioRiskSnapshot(
+        quote_asset=quote_asset,
+        equity=equity,
+        peak_equity=peak_equity,
+        total_exposure=total_exposure,
+        instrument_exposure=instrument_exposure,
+        daily_realised_pnl=daily_realised_pnl,
+        open_positions_count=open_positions_count,
+    )
+
+
+class FixedRiskProvider:
+    def __init__(self, snapshot: PortfolioRiskSnapshot | None = None) -> None:
+        self.snapshot = snapshot or make_snapshot()
+
+    async def get_snapshot(self, instrument: Instrument) -> PortfolioRiskSnapshot:
+        return self.snapshot
+
+
+class FixedMarketDataSource:
+    exchange_id = "binance"
+
+    def __init__(
+        self,
+        ticker: MarketTicker | None = None,
+        *,
+        error: Exception | None = None,
+    ) -> None:
+        self.ticker = ticker
+        self.error = error
+
+    async def list_instruments(self, market_type: str | None = None) -> tuple[Instrument, ...]:
+        return ()
+
+    async def get_ticker(self, instrument: Instrument) -> MarketTicker:
+        if self.error is not None:
+            raise self.error
+        if self.ticker is None:
+            raise RuntimeError("No ticker configured.")
+        return self.ticker
+
+
+def make_ticker(
+    instrument: Instrument | None = None,
+    *,
+    observed_at: datetime = NOW,
+    last_price: Decimal = Decimal("100"),
+) -> MarketTicker:
+    selected = instrument or make_instrument()
+    return MarketTicker(
+        instrument=selected,
+        observed_at=observed_at,
+        last_price=last_price,
+    )
+
+
+def make_risk_manager(
+    *,
+    snapshot: PortfolioRiskSnapshot | None = None,
+    ticker: MarketTicker | None = None,
+    limits: RiskLimits | None = None,
+    provider_error: Exception | None = None,
+    market_error: Exception | None = None,
+) -> IndependentRiskManager:
+    class Provider(FixedRiskProvider):
+        async def get_snapshot(self, instrument: Instrument) -> PortfolioRiskSnapshot:
+            if provider_error is not None:
+                raise provider_error
+            return await super().get_snapshot(instrument)
+
+    return IndependentRiskManager(
+        limits=limits or make_limits(),
+        portfolio_provider=Provider(snapshot),
+        market_data_source=FixedMarketDataSource(ticker, error=market_error),
+        clock=FixedClock(),
+    )
+
+
+def test_prediction_module_returns_long_when_calibrated_and_after_cost_edge_is_met() -> None:
+    module = AIPredictionDecisionModule(
+        FixedModel(make_forecast()),
+        clock=FixedClock(),
+    )
+    assessment = module.predict(
+        make_analysis(),
+        HORIZON,
+        estimated_round_trip_cost=Decimal("0.005"),
+    )
+    assert assessment.decision.direction is TradeDirection.LONG
+    assert assessment.decision.is_surge is True
+    assert assessment.decision.requires_risk_approval is True
+    assert assessment.decision.confidence == Decimal("0.80")
+
+
+def test_missing_cost_estimate_fails_closed_to_no_trade() -> None:
+    module = AIPredictionDecisionModule(
+        FixedModel(make_forecast()),
+        clock=FixedClock(),
+    )
+    result = module.predict(make_analysis(), HORIZON, estimated_round_trip_cost=None)
+    assert result.decision.direction is TradeDirection.NO_TRADE
+    assert "round_trip_cost_estimate_unavailable" in result.decision.reasons
+
+
+def test_uncalibrated_model_cannot_produce_directional_trade_decision() -> None:
+    module = AIPredictionDecisionModule(
+        FixedModel(make_forecast(calibrated=False)),
+        clock=FixedClock(),
+    )
+    result = module.predict(
+        make_analysis(),
+        HORIZON,
+        estimated_round_trip_cost=Decimal("0.001"),
+    )
+    assert result.decision.direction is TradeDirection.NO_TRADE
+    assert "model_not_calibrated" in result.decision.reasons
+
+
+def test_spot_instrument_cannot_receive_short_decision() -> None:
+    forecast = make_forecast(
+        probability_up=Decimal("0.10"),
+        probability_down=Decimal("0.80"),
+        expected_return=Decimal("-0.03"),
+    )
+    module = AIPredictionDecisionModule(FixedModel(forecast), clock=FixedClock())
+    result = module.predict(
+        make_analysis(),
+        HORIZON,
+        estimated_round_trip_cost=Decimal("0.005"),
+    )
+    assert result.decision.direction is TradeDirection.NO_TRADE
+    assert "short_not_supported_by_instrument" in result.decision.reasons
+
+
+def test_short_decision_is_allowed_only_when_instrument_supports_it() -> None:
+    instrument = make_instrument(product_type="perpetual", supports_short=True)
+    forecast = make_forecast(
+        probability_up=Decimal("0.10"),
+        probability_down=Decimal("0.80"),
+        expected_return=Decimal("-0.03"),
+    )
+    module = AIPredictionDecisionModule(FixedModel(forecast), clock=FixedClock())
+    result = module.predict(
+        make_analysis(instrument=instrument),
+        HORIZON,
+        estimated_round_trip_cost=Decimal("0.005"),
+    )
+    assert result.decision.direction is TradeDirection.SHORT
+
+
+def test_surge_probability_does_not_force_a_trade() -> None:
+    forecast = make_forecast(
+        probability_up=Decimal("0.40"),
+        probability_down=Decimal("0.35"),
+        surge_probability=Decimal("0.95"),
+        expected_return=Decimal("0.001"),
+    )
+    module = AIPredictionDecisionModule(FixedModel(forecast), clock=FixedClock())
+    result = module.predict(
+        make_analysis(),
+        HORIZON,
+        estimated_round_trip_cost=Decimal("0.002"),
+    )
+    assert result.decision.is_surge is True
+    assert result.decision.direction is TradeDirection.NO_TRADE
+
+
+def test_forecast_return_has_no_fixed_upper_ceiling() -> None:
+    forecast = make_forecast(
+        expected_return=Decimal("2.50"),
+        surge_probability=Decimal("1"),
+    )
+    assert forecast.expected_return == Decimal("2.50")
+
+
+def test_invalid_quality_report_is_rejected_before_model_inference() -> None:
+    module = AIPredictionDecisionModule(
+        FixedModel(make_forecast()),
+        clock=FixedClock(),
+    )
+    with pytest.raises(PredictionInputError, match="quality report is invalid"):
+        module.predict(
+            make_analysis(is_valid=False),
+            HORIZON,
+            estimated_round_trip_cost=Decimal("0.001"),
+        )
+
+
+def test_low_quality_analysis_is_rejected() -> None:
+    module = AIPredictionDecisionModule(
+        FixedModel(make_forecast()),
+        config=PredictionConfig(minimum_data_quality_score=Decimal("0.95")),
+        clock=FixedClock(),
+    )
+    with pytest.raises(PredictionInputError, match="below the configured threshold"):
+        module.predict(
+            make_analysis(quality_score=Decimal("0.90")),
+            HORIZON,
+            estimated_round_trip_cost=Decimal("0.001"),
+        )
+
+
+def test_stale_features_are_rejected() -> None:
+    old_time = NOW - timedelta(minutes=5)
+    module = AIPredictionDecisionModule(
+        FixedModel(make_forecast(generated_at=NOW)),
+        clock=FixedClock(),
+    )
+    with pytest.raises(PredictionInputError, match="too old"):
+        module.predict(
+            make_analysis(as_of=old_time),
+            HORIZON,
+            estimated_round_trip_cost=Decimal("0.001"),
+        )
+
+
+def test_mismatched_analysis_instrument_is_rejected() -> None:
+    selected = make_instrument()
+    other = make_instrument(quote_asset="BTC")
+    analysis = make_analysis(instrument=selected)
+    bad_features = replace(analysis.features, instrument=other)
+    bad_analysis = replace(analysis, features=bad_features)
+    module = AIPredictionDecisionModule(
+        FixedModel(make_forecast()),
+        clock=FixedClock(),
+    )
+    with pytest.raises(PredictionInputError, match="Feature set does not match"):
+        module.predict(
+            bad_analysis,
+            HORIZON,
+            estimated_round_trip_cost=Decimal("0.001"),
+        )
+
+
+def test_forecast_horizon_must_match_request() -> None:
+    other_horizon = PredictionHorizon("4h", timedelta(hours=4))
+    module = AIPredictionDecisionModule(
+        FixedModel(make_forecast(horizon=other_horizon)),
+        clock=FixedClock(),
+    )
+    with pytest.raises(ModelForecastError, match="horizon does not match"):
+        module.predict(
+            make_analysis(),
+            HORIZON,
+            estimated_round_trip_cost=Decimal("0.001"),
+        )
+
+
+def test_training_cutoff_must_precede_prediction_input() -> None:
+    module = AIPredictionDecisionModule(
+        FixedModel(make_forecast(training_cutoff=NOW)),
+        clock=FixedClock(),
+    )
+    with pytest.raises(ModelForecastError, match="strictly before"):
+        module.predict(
+            make_analysis(),
+            HORIZON,
+            estimated_round_trip_cost=Decimal("0.001"),
+        )
+
+
+def test_forecast_probabilities_cannot_sum_above_one() -> None:
+    with pytest.raises(ValueError, match="cannot sum to more than one"):
+        make_forecast(
+            probability_up=Decimal("0.8"),
+            probability_down=Decimal("0.3"),
+        )
+
+
+@pytest.mark.asyncio
+async def test_independent_risk_manager_approves_order_within_limits() -> None:
+    manager = make_risk_manager(ticker=make_ticker())
+    result = await manager.evaluate(make_order())
+    assert result.status is RiskDecisionStatus.APPROVED
+
+
+@pytest.mark.asyncio
+async def test_independent_risk_manager_rejects_order_above_notional_limit() -> None:
+    manager = make_risk_manager(ticker=make_ticker())
+    result = await manager.evaluate(make_order(quantity=Decimal("6")))
+    assert result.status is RiskDecisionStatus.REJECTED
+    assert "maximum_order_notional_exceeded" in result.reasons
+
+
+@pytest.mark.asyncio
+async def test_independent_risk_manager_rejects_stale_market_price() -> None:
+    old_ticker = make_ticker(observed_at=NOW - timedelta(seconds=10))
+    manager = make_risk_manager(ticker=old_ticker)
+    result = await manager.evaluate(make_order())
+    assert result.status is RiskDecisionStatus.REJECTED
+    assert "market_price_is_stale" in result.reasons
+
+
+@pytest.mark.asyncio
+async def test_independent_risk_manager_fails_closed_when_price_is_unavailable() -> None:
+    manager = make_risk_manager(market_error=RuntimeError("connection unavailable"))
+    result = await manager.evaluate(make_order())
+    assert result.status is RiskDecisionStatus.REJECTED
+    assert result.reasons == ("market_price_unavailable",)
+
+
+@pytest.mark.asyncio
+async def test_independent_risk_manager_fails_closed_when_portfolio_state_is_unavailable() -> None:
+    manager = make_risk_manager(provider_error=RuntimeError("portfolio unavailable"))
+    result = await manager.evaluate(make_order())
+    assert result.status is RiskDecisionStatus.REJECTED
+    assert result.reasons == ("portfolio_risk_snapshot_unavailable",)
+
+
+@pytest.mark.asyncio
+async def test_independent_risk_manager_rejects_daily_loss_limit() -> None:
+    snapshot = make_snapshot(daily_realised_pnl=Decimal("-500"))
+    manager = make_risk_manager(snapshot=snapshot, ticker=make_ticker())
+    result = await manager.evaluate(make_order())
+    assert result.status is RiskDecisionStatus.REJECTED
+    assert "maximum_daily_loss_reached" in result.reasons
+
+
+@pytest.mark.asyncio
+async def test_independent_risk_manager_rejects_drawdown_limit() -> None:
+    snapshot = make_snapshot(equity=Decimal("8000"), peak_equity=Decimal("11000"))
+    manager = make_risk_manager(snapshot=snapshot, ticker=make_ticker())
+    result = await manager.evaluate(make_order())
+    assert result.status is RiskDecisionStatus.REJECTED
+    assert "maximum_drawdown_reached" in result.reasons
+
+
+@pytest.mark.asyncio
+async def test_independent_risk_manager_rejects_quote_asset_mismatch() -> None:
+    snapshot = make_snapshot(quote_asset="AUD")
+    manager = make_risk_manager(snapshot=snapshot, ticker=make_ticker())
+    result = await manager.evaluate(make_order())
+    assert result.status is RiskDecisionStatus.REJECTED
+    assert result.reasons == ("portfolio_quote_asset_mismatch",)
+
+
+@pytest.mark.asyncio
+async def test_independent_risk_manager_allows_bounded_reduce_only_order_after_loss_limit() -> None:
+    snapshot = make_snapshot(
+        daily_realised_pnl=Decimal("-900"),
+        instrument_exposure=Decimal("250"),
+    )
+    manager = make_risk_manager(snapshot=snapshot, ticker=make_ticker())
+    result = await manager.evaluate(
+        make_order(quantity=Decimal("2"), reduce_only=True)
+    )
+    assert result.status is RiskDecisionStatus.APPROVED
+    assert result.reasons == ("reduce_only_order_within_existing_instrument_exposure",)
+
+
+@pytest.mark.asyncio
+async def test_reduce_only_order_cannot_exceed_existing_instrument_exposure() -> None:
+    snapshot = make_snapshot(instrument_exposure=Decimal("50"))
+    manager = make_risk_manager(snapshot=snapshot, ticker=make_ticker())
+    result = await manager.evaluate(
+        make_order(quantity=Decimal("1"), reduce_only=True)
+    )
+    assert result.status is RiskDecisionStatus.REJECTED
+    assert result.reasons == ("reduce_only_order_exceeds_existing_instrument_exposure",)
+
+
+def test_risk_limits_reject_unbounded_exposure_fractions() -> None:
+    with pytest.raises(ValueError, match=r"\(0, 1\]"):
+        RiskLimits(
+            maximum_order_notional=Decimal("500"),
+            maximum_instrument_exposure_fraction=Decimal("1.2"),
+            maximum_portfolio_exposure_fraction=Decimal("0.8"),
+            maximum_daily_loss_fraction=Decimal("0.05"),
+            maximum_drawdown_fraction=Decimal("0.2"),
+            maximum_open_positions=5,
+        )
