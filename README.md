@@ -24,13 +24,15 @@ Predictions are probabilistic, not guarantees. The system must measure predictiv
 
 ## 2. Current objective
 
-**CURRENT OBJECTIVE — Harden and independently verify 02 MARKET INTELLIGENCE.**
+**CURRENT OBJECTIVE — MARKET INTELLIGENCE implemented; verify public Binance connectivity and review PR #2.**
 
 FOUNDATION is implemented on `feature/foundation` and remains under PR #1 review. The MARKET INTELLIGENCE branch was based on FOUNDATION commit `4b7bb2dff107e138bf592448643de4f5c794a87a` so this module consumes the established shared contracts. PR #2 depends on PR #1; merge FOUNDATION first, then review MARKET INTELLIGENCE. Do not merge either PR without the owner's approval.
 
-MARKET INTELLIGENCE contains a read-only Binance Spot adapter, dynamic exchange/instrument registry, request pacing/retries, normalised ticker/order-book/OHLCV data, paginated historical retrieval, optional per-symbol WebSocket ticker streams, local SQLite history, candle quality validation, deterministic technical features, and market-regime context. Binance Spot is correctly marked as not supporting short positions. USDT remains the default quote asset; the discovered instrument universe is dynamic.
+MARKET INTELLIGENCE contains a read-only Binance Spot adapter, dynamic exchange/instrument registry, request pacing/retries, normalised ticker/order-book/OHLCV data, paginated historical retrieval, optional per-symbol WebSocket ticker streams, local SQLite history, candle quality validation, deterministic technical features, and market-regime context. Binance Spot is correctly marked as not supporting short positions. USDT remains the default quote asset; the discovered instrument universe is dynamic. Historical persistence is exposed through `HistoricalMarketDataRepository`, with SQLite as the initial local implementation.
 
-This hardening pass adds more negative-path and retry tests, improves configuration validation for NaN/infinite values, checks ticker/order-book symbol consistency in feature calculations, defines a replaceable historical-data repository port, and handles clean WebSocket disconnects. A separately triggered read-only Binance connectivity workflow has been added. The expanded CI run and the live connectivity check must both be confirmed before calling this section ready for production. Do not implement surge prediction, LONG/SHORT decisions, order execution, model training, or live trading in this branch.
+**CI verified:** GitHub Actions run [48235448107](https://github.com/NOMORE-M/crypto-ai-trader/actions/runs/48235448107) passed on Python 3.11 and 3.12 for commit `e23c3eab641853588dd223781dace93d4d82d3a3`. Ruff and strict mypy passed; the full suite reports 98 passed and 1 skipped. Overall source coverage is 89%, and MARKET INTELLIGENCE coverage is 87%.
+
+The skipped test is an opt-in real Binance public-data smoke test. The manual workflow is present in this branch but must first be merged into the default branch before it can be triggered from GitHub Actions. It uses public Spot endpoints only; it does not need credentials and cannot place orders. Do not implement surge prediction, LONG/SHORT decisions, order execution, model training, or live trading in this branch.
 
 ## 3. Non-negotiable architecture rules
 
@@ -100,17 +102,17 @@ This is the authoritative list of tracked project files. Keep it synchronised wi
 | `README.md` | Project memory, architecture, current objective, file map, branch handover and integration guide | All sections | Active; mandatory update |
 | `.gitignore` | Excludes local secrets, environments, caches and generated files | FOUNDATION | Initial template present; review as needed |
 | `.env.example` | Safe example environment variables; contains no real credentials | FOUNDATION | Initial template present |
-| `pyproject.toml` | Python package metadata, runtime/development dependencies, pytest, Ruff and mypy settings | FOUNDATION | Includes python-dotenv, httpx, websockets, pytest-asyncio |
+| `pyproject.toml` | Python package metadata, runtime/development dependencies, pytest, Ruff and mypy settings | FOUNDATION | Includes python-dotenv, httpx, websockets, pytest-asyncio; integration marker and async loop scope configured |
 | `src/crypto_trader/__init__.py` | Package initializer and version | FOUNDATION | Initial implementation present |
 | `src/crypto_trader/foundation.py` | Primary script 01 | FOUNDATION | Implemented; CI passed on Python 3.11 and 3.12 |
-| `src/crypto_trader/market_intelligence.py` | Primary script 02 | MARKET INTELLIGENCE | Implemented; hardening changes under CI verification |
+| `src/crypto_trader/market_intelligence.py` | Primary script 02 | MARKET INTELLIGENCE | Implemented; CI passed; 87% module coverage |
 | `src/crypto_trader/ai_prediction_decision.py` | Primary script 03 | AI PREDICTION & DECISION-MAKING | Scaffold only |
 | `src/crypto_trader/trading_execution.py` | Primary script 04 | TRADING & EXECUTION | Scaffold only; live trading locked |
 | `src/crypto_trader/learning_application.py` | Primary script 05 | LEARNING & APPLICATION | Scaffold only |
 | `tests/test_platform.py` | Repository contract and FOUNDATION configuration/domain/safety tests | TESTING / Section 19 | FOUNDATION suite: 34 tests passed on Python 3.11 and 3.12 |
-| `tests/test_market_intelligence.py` | MARKET INTELLIGENCE adapter, normalisation, storage, quality, feature, retry and WebSocket tests plus an opt-in live smoke test | TESTING / Sections 04–08, 19 | Expanded suite; CI verification pending |
-| `.github/workflows/quality.yml` | GitHub Actions CI: lint, type check and tests on supported Python versions | Section 19 | Previous MARKET INTELLIGENCE baseline passed; expanded suite pending |
-| `.github/workflows/binance-public-connectivity.yml` | Manually triggered, read-only public Binance connectivity test; no credentials or order endpoints | Section 19 | Added; manual run pending |
+| `tests/test_market_intelligence.py` | MARKET INTELLIGENCE adapter, normalisation, storage, quality, feature, retry and WebSocket tests plus an opt-in live smoke test | TESTING / Sections 04–08, 19 | 64 passed; opt-in live test skipped by default |
+| `.github/workflows/quality.yml` | GitHub Actions CI: lint, type check and tests on supported Python versions | Section 19 | Passed on Python 3.11 and 3.12 for commit e23c3eab |
+| `.github/workflows/binance-public-connectivity.yml` | Manually triggered, read-only public Binance connectivity test; no credentials or order endpoints | Section 19 | Added; trigger after merge to default branch |
 
 **File map maintenance:** Before adding any file, decide whether it is truly necessary and whether its contents belong inside one of the five primary scripts. If a supporting file is needed, add it to this table in the same pull request. Never leave unlisted project files.
 
@@ -150,6 +152,14 @@ All later branches must consume these shared definitions rather than creating co
 - **Risk domain:** `RiskDecision`, `RiskDecisionStatus`.
 - **Ports:** `MarketDataSource`, `MarketDataRepository`, `RiskGate`, `OrderExecutor`.
 - **Application services:** `Clock`, `SystemClock`, `ApplicationContext`, `FoundationModule`, `configure_logging()`.
+
+### MARKET INTELLIGENCE shared contract surface
+
+- **Exchange adapters:** `MarketExchangeAdapter`, `ExchangeCapabilities`, `ExchangeAdapterRegistry`, `BinanceSpotAdapter`.
+- **Market observations:** `Candle`, `OrderBookLevel`, `OrderBookSnapshot`, and FOUNDATION's `MarketTicker` / `Instrument`.
+- **Historical persistence:** `HistoricalMarketDataRepository`; SQLite is its initial implementation.
+- **Analysis:** `DataQualityReport`, `MarketFeatureSet`, `MarketContext`, `MarketAnalysis`, `MarketFeatureEngine`, `MarketContextEngine`.
+- **Safety boundary:** this module retrieves/analyses market data only. It does not create or submit orders.
 
 Important contract rules:
 
@@ -248,7 +258,7 @@ mypy
 
 A section is not complete because code exists. It is complete when tests pass, typing/lint checks pass, errors are handled, documentation is updated, integration is verified, and limitations are disclosed.
 
-**Verification status — PASS:** GitHub Actions run [48231200199](https://github.com/NOMORE-M/crypto-ai-trader/actions/runs/48231200199) completed successfully for commit `22abc62dee681ba8f9b7f8c13842f3afe6cb6da6`. Python 3.11 and 3.12 both passed Ruff, strict mypy, and pytest. Each job reported 34 tests passing and 93% overall source coverage.
+**Latest verification — PASS:** GitHub Actions run [48235448107](https://github.com/NOMORE-M/crypto-ai-trader/actions/runs/48235448107) completed successfully for commit `e23c3eab641853588dd223781dace93d4d82d3a3`. Python 3.11 and 3.12 both passed Ruff, strict mypy, and pytest. Each job reported 98 tests passed, 1 opt-in integration test skipped, and 89% overall source coverage.
 
 ## 9. Trading safety and live-trading boundary
 
@@ -291,10 +301,10 @@ Initial choices are provisional and must be validated against current official d
 | UI | React candidate | Provisional |
 | Configuration | Dataclass settings + python-dotenv | Implemented in FOUNDATION |
 | Shared contracts | Typed dataclasses, StrEnum, Protocol ports | Implemented in FOUNDATION; CI passed |
-| Testing | pytest | 34 tests passing on Python 3.11 and 3.12 |
+| Testing | pytest | 98 passed, 1 opt-in integration test skipped on Python 3.11 and 3.12 |
 | Linting | Ruff | Passed on Python 3.11 and 3.12 |
 | Type checking | mypy strict | Passed on Python 3.11 and 3.12 |
-| CI | GitHub Actions | Passed for FOUNDATION commit 22abc62d |
+| CI | GitHub Actions | Passed for MARKET INTELLIGENCE commit e23c3eab |
 
 Record material decisions, alternatives, evidence, and migration impact in this README or a future explicitly approved supporting document. If a new document is added, list its exact path in the file map.
 
@@ -304,7 +314,7 @@ Record material decisions, alternatives, evidence, and migration impact in this 
 |---|---|
 | Private GitHub repository | Created |
 | Five-module architecture | Defined |
-| Five primary Python files | Scaffolded |
+| Five primary Python files | Created; FOUNDATION and MARKET INTELLIGENCE implemented |
 | Root README project memory | Established |
 | FOUNDATION configuration and safety policy | Implemented; CI passed |
 | FOUNDATION shared domain models and ports | Implemented; CI passed |
@@ -312,11 +322,12 @@ Record material decisions, alternatives, evidence, and migration impact in this 
 | python-dotenv dependency | Added |
 | FOUNDATION tests | 34 passing on Python 3.11 and 3.12; 93% coverage |
 | Other four primary modules | Scaffold only |
-| Binance Spot adapter and exchange registry | Implemented; mocked endpoint tests pass on prior baseline |
-| Expanded retry, malformed-response and WebSocket tests | Added; CI verification pending |
-| Local SQLite history and query edge cases | Implemented; additional tests added |
-| Feature-engineering symbol validation | Hardened; CI verification pending |
-| Manual read-only live Binance connectivity workflow | Added; owner-triggered run pending |
+| Binance Spot adapter and exchange registry | Implemented; CI passed |
+| Retry, malformed-response and WebSocket failure paths | Regression tested; CI passed |
+| Local SQLite history and query edge cases | Implemented and tested |
+| Feature-engineering symbol validation | Hardened and tested |
+| MARKET INTELLIGENCE test coverage | 87% module coverage |
+| Manual read-only live Binance connectivity workflow | Added; real public endpoint run pending |
 | AI prediction and decision engine | Pending |
 | Paper trading | Pending |
 | Automated model training | Pending |
@@ -327,6 +338,6 @@ Record material decisions, alternatives, evidence, and migration impact in this 
 
 - **MAR-001 v1.1 — Initial repository baseline:** established five primary implementation scripts, mandatory README project memory, cross-conversation integration protocol, local-first development, private GitHub workflow, typed code/testing expectations, and paper-only safety defaults.
 - **FOUNDATION implementation — feature/foundation:** added validated application settings, redacted secret wrapper, immutable market/order/risk domain models, typed async integration ports, UTC clock, logging setup, application context, dotenv support, and automated tests. GitHub Actions passed on Python 3.11 and 3.12: Ruff clean, strict mypy clean, 34 tests passing, 93% coverage. PR #1 remains owner-review-only.
-- **MARKET INTELLIGENCE implementation — feature/market-intelligence:** based on FOUNDATION head `4b7bb2dff107e138bf592448643de4f5c794a87a`; added Binance Spot read-only market adapter, exchange capability registry, throttled/retrying HTTP requests, OHLCV history pagination, ticker WebSocket stream, SQLite market data storage, data quality checks, technical features, and market regime classification. Added `httpx`, `websockets`, and `pytest-asyncio`. Initial CI passed with 51 tests, 76% total coverage and 69% module coverage. A follow-up hardening pass added a historical repository protocol, finite-config validation, safer input matching, expanded failure-path tests, and a manually triggered public connectivity workflow. The new CI and public endpoint check are pending. PR #2 depends on FOUNDATION PR #1.
+- **MARKET INTELLIGENCE implementation — feature/market-intelligence:** based on FOUNDATION head `4b7bb2dff107e138bf592448643de4f5c794a87a`; added Binance Spot read-only market adapter, exchange capability registry, throttled/retrying HTTP requests, OHLCV history pagination, ticker WebSocket stream, SQLite market data storage, data quality checks, technical features, and market regime classification. Added `httpx`, `websockets`, and `pytest-asyncio`. Follow-up hardening added a historical repository protocol, finite-config validation, symbol consistency checks, clean WebSocket reconnect handling, expanded failure-path tests, and a manual public connectivity workflow. CI run [48235448107](https://github.com/NOMORE-M/crypto-ai-trader/actions/runs/48235448107) passed on Python 3.11 and 3.12: Ruff clean, strict mypy clean, 98 passed, 1 opt-in test skipped, 89% total coverage and 87% module coverage. The real public endpoint check is pending after the workflow reaches the default branch. PR #2 depends on FOUNDATION PR #1.
 
 Update this history when architecture, contracts, file layout, or project status materially changes.
