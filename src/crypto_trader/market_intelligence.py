@@ -283,6 +283,17 @@ class MarketExchangeAdapter(MarketDataSource, Protocol):
     ) -> OrderBookSnapshot:
         """Return a normalised level-two order-book snapshot."""
 
+    async def fetch_historical_candles(
+        self,
+        instrument: Instrument,
+        timeframe: str,
+        start_time: datetime,
+        end_time: datetime | None = None,
+        max_candles: int | None = None,
+        page_size: int = 1000,
+    ) -> tuple[Candle, ...]:
+        """Fetch a bounded historical candle range using provider pagination."""
+
     async def close(self) -> None:
         """Release adapter resources."""
 
@@ -416,6 +427,76 @@ class DataQualityReport:
     score: Decimal
     is_valid: bool
     issues: tuple[DataQualityIssue, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class HistoricalBackfillSeriesResult:
+    """Outcome of one instrument/timeframe historical backfill request."""
+
+    instrument: Instrument
+    timeframe: str
+    requested_start_time: datetime
+    requested_end_time: datetime
+    received_count: int
+    persisted_count: int
+    data_quality: DataQualityReport | None
+    first_candle_open_time: datetime | None
+    last_candle_close_time: datetime | None
+    truncated_by_limit: bool
+    error: str | None = None
+
+    @property
+    def request_succeeded(self) -> bool:
+        """Whether retrieval and persistence completed without an exception."""
+        return self.error is None
+
+    @property
+    def is_usable(self) -> bool:
+        """Whether the stored series is non-empty, ordered and gap-free."""
+        return (
+            self.request_succeeded
+            and self.data_quality is not None
+            and self.data_quality.is_valid
+            and self.data_quality.record_count > 0
+            and self.data_quality.missing_intervals == 0
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class HistoricalBackfillReport:
+    """Aggregate result for a bounded multi-instrument historical collection run."""
+
+    exchange_id: str
+    requested_start_time: datetime
+    requested_end_time: datetime
+    timeframes: tuple[str, ...]
+    results: tuple[HistoricalBackfillSeriesResult, ...]
+    started_at: datetime
+    completed_at: datetime
+
+    @property
+    def series_count(self) -> int:
+        return len(self.results)
+
+    @property
+    def successful_series(self) -> int:
+        return sum(result.request_succeeded for result in self.results)
+
+    @property
+    def failed_series(self) -> int:
+        return sum(not result.request_succeeded for result in self.results)
+
+    @property
+    def usable_series(self) -> int:
+        return sum(result.is_usable for result in self.results)
+
+    @property
+    def received_candles(self) -> int:
+        return sum(result.received_count for result in self.results)
+
+    @property
+    def persisted_candles(self) -> int:
+        return sum(result.persisted_count for result in self.results)
 
 
 class TrendRegime(StrEnum):
@@ -1681,10 +1762,25 @@ class MarketIntelligenceModule:
         market_type: str = "crypto",
         quote_asset: str | None = None,
         active_only: bool = True,
+        all_quote_assets: bool = False,
     ) -> tuple[Instrument, ...]:
+        """Discover instruments, optionally including every supported quote asset.
+
+        The configured default quote asset remains the default for existing
+        callers. Set all_quote_assets=True to opt into the complete discovered
+        quote-currency universe; each instrument stays separately identified.
+        """
+        if all_quote_assets and quote_asset is not None:
+            raise DomainValidationError(
+                "quote_asset cannot be combined with all_quote_assets=True."
+            )
         adapter = self.select_adapter(exchange_id, market_type)
         instruments = await adapter.list_instruments(market_type=market_type)
-        selected_quote = quote_asset or self.settings.default_quote_currency
+        selected_quote = (
+            None
+            if all_quote_assets
+            else (quote_asset or self.settings.default_quote_currency)
+        )
         return tuple(
             sorted(
                 (
@@ -1738,6 +1834,180 @@ class MarketIntelligenceModule:
             await self.repository.save_candles(candles)
         return candles
 
+    async def backfill_historical_data(
+        self,
+        start_time: datetime,
+        end_time: datetime,
+        timeframes: Sequence[str],
+        exchange_id: str | None = None,
+        quote_asset: str | None = None,
+        all_quote_assets: bool = False,
+        active_only: bool = True,
+        max_instruments: int | None = None,
+        max_candles_per_series: int | None = None,
+        max_concurrent_series: int = 2,
+    ) -> HistoricalBackfillReport:
+        """Discover and persist a bounded historical dataset.
+
+        Data collection is independent of any future execution venue. The
+        exchange/instrument identity, product, quote asset, timeframe and
+        candle timestamps remain attached to every stored series. By default
+        the configured quote asset is used; all_quote_assets=True explicitly
+        expands the collection to every quote asset supported by the adapter.
+
+        The concurrency and optional instrument/candle limits make pilot runs
+        resource-bounded. A failed series is reported without discarding
+        successful series. In-progress candles whose close time exceeds
+        end_time are not persisted.
+        """
+        _to_milliseconds(start_time, "start_time")
+        _to_milliseconds(end_time, "end_time")
+        start_utc = start_time.astimezone(UTC)
+        end_utc = end_time.astimezone(UTC)
+        if start_utc >= end_utc:
+            raise DomainValidationError("start_time must be earlier than end_time.")
+        if isinstance(timeframes, (str, bytes)) or not timeframes:
+            raise DomainValidationError("At least one candle timeframe is required.")
+        normalised_timeframes = tuple(item.strip() for item in timeframes)
+        if any(not item for item in normalised_timeframes):
+            raise DomainValidationError("Candle timeframes cannot be empty.")
+        if len(set(normalised_timeframes)) != len(normalised_timeframes):
+            raise DomainValidationError("Candle timeframes must be unique.")
+        for timeframe in normalised_timeframes:
+            _timeframe_duration(timeframe)
+        if max_instruments is not None and max_instruments < 1:
+            raise DomainValidationError("max_instruments must be positive when supplied.")
+        if (
+            max_candles_per_series is not None
+            and max_candles_per_series < 1
+        ):
+            raise DomainValidationError(
+                "max_candles_per_series must be positive when supplied."
+            )
+        if max_concurrent_series < 1:
+            raise DomainValidationError("max_concurrent_series must be positive.")
+        if max_concurrent_series > self.config.max_concurrent_requests:
+            raise DomainValidationError(
+                "max_concurrent_series cannot exceed configured request concurrency."
+            )
+
+        started_at = datetime.now(UTC)
+        instruments = await self.discover_instruments(
+            exchange_id=exchange_id,
+            market_type="crypto",
+            quote_asset=quote_asset,
+            active_only=active_only,
+            all_quote_assets=all_quote_assets,
+        )
+        if max_instruments is not None:
+            instruments = instruments[:max_instruments]
+
+        semaphore = asyncio.Semaphore(max_concurrent_series)
+
+        async def collect_series(
+            instrument: Instrument,
+            timeframe: str,
+        ) -> HistoricalBackfillSeriesResult:
+            received: tuple[Candle, ...] = ()
+            accepted: tuple[Candle, ...] = ()
+            quality: DataQualityReport | None = None
+            async with semaphore:
+                try:
+                    adapter = self.select_adapter(
+                        instrument.exchange_id,
+                        instrument.market_type,
+                        require_historical_ohlcv=True,
+                    )
+                    received = tuple(
+                        await adapter.fetch_historical_candles(
+                            instrument,
+                            timeframe,
+                            start_time=start_utc,
+                            end_time=end_utc,
+                            max_candles=max_candles_per_series,
+                        )
+                    )
+                    if any(
+                        candle.open_time < start_utc
+                        for candle in received
+                    ):
+                        raise MarketDataNormalizationError(
+                            "Historical provider returned a candle before the requested range."
+                        )
+                    accepted = tuple(
+                        candle for candle in received if candle.close_time <= end_utc
+                    )
+                    quality = self.quality_validator.validate_candles(
+                        instrument,
+                        timeframe,
+                        accepted,
+                    )
+                    if accepted:
+                        await self.repository.save_candles(accepted)
+                    truncated = (
+                        max_candles_per_series is not None
+                        and len(received) >= max_candles_per_series
+                        and bool(received)
+                        and max(candle.close_time for candle in received) < end_utc
+                    )
+                    return HistoricalBackfillSeriesResult(
+                        instrument=instrument,
+                        timeframe=timeframe,
+                        requested_start_time=start_utc,
+                        requested_end_time=end_utc,
+                        received_count=len(received),
+                        persisted_count=len(accepted),
+                        data_quality=quality,
+                        first_candle_open_time=(
+                            accepted[0].open_time if accepted else None
+                        ),
+                        last_candle_close_time=(
+                            accepted[-1].close_time if accepted else None
+                        ),
+                        truncated_by_limit=truncated,
+                    )
+                except Exception as exc:
+                    self.logger.exception(
+                        "Historical backfill failed for %s %s %s",
+                        instrument.exchange_id,
+                        instrument.symbol,
+                        timeframe,
+                    )
+                    return HistoricalBackfillSeriesResult(
+                        instrument=instrument,
+                        timeframe=timeframe,
+                        requested_start_time=start_utc,
+                        requested_end_time=end_utc,
+                        received_count=len(received),
+                        persisted_count=0,
+                        data_quality=quality,
+                        first_candle_open_time=(
+                            accepted[0].open_time if accepted else None
+                        ),
+                        last_candle_close_time=(
+                            accepted[-1].close_time if accepted else None
+                        ),
+                        truncated_by_limit=False,
+                        error=f"{type(exc).__name__}: {exc}",
+                    )
+
+        results = await asyncio.gather(
+            *(
+                collect_series(instrument, timeframe)
+                for instrument in instruments
+                for timeframe in normalised_timeframes
+            )
+        )
+        return HistoricalBackfillReport(
+            exchange_id=(exchange_id or self.settings.default_exchange).lower(),
+            requested_start_time=start_utc,
+            requested_end_time=end_utc,
+            timeframes=normalised_timeframes,
+            results=tuple(results),
+            started_at=started_at,
+            completed_at=datetime.now(UTC),
+        )
+
     async def analyse(
         self,
         instrument: Instrument,
@@ -1790,6 +2060,8 @@ __all__ = [
     "OrderBookSnapshot",
     "DataQualityIssue",
     "DataQualityReport",
+    "HistoricalBackfillSeriesResult",
+    "HistoricalBackfillReport",
     "TrendRegime",
     "VolatilityRegime",
     "MarketFeatureSet",
