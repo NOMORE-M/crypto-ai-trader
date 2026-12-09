@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import sqlite3
 from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
@@ -1362,4 +1363,148 @@ async def test_historical_backfill_report_uses_selected_fallback_exchange() -> N
     assert report.successful_series == 1
     assert report.usable_series == 0
     await module.close()
+
+@pytest.mark.asyncio
+async def test_sqlite_store_migrates_legacy_keys_and_separates_products(
+    tmp_path: pytest.TempPathFactory,
+) -> None:
+    database_path = tmp_path / "legacy-market-data.sqlite3"
+    spot = fixture_instrument("BTC", "USDT")
+    spot_candle = fixture_candle(spot, 0)
+    observed_at = datetime(2025, 1, 1, tzinfo=UTC)
+    observed_at_ms = int(observed_at.timestamp() * 1000)
+    connection = sqlite3.connect(database_path)
+    connection.executescript(
+        """
+        CREATE TABLE market_tickers (
+            exchange_id TEXT NOT NULL,
+            symbol TEXT NOT NULL,
+            base_asset TEXT NOT NULL,
+            quote_asset TEXT NOT NULL,
+            market_type TEXT NOT NULL,
+            product_type TEXT NOT NULL,
+            supports_long INTEGER NOT NULL,
+            supports_short INTEGER NOT NULL,
+            is_active INTEGER NOT NULL,
+            observed_at_ms INTEGER NOT NULL,
+            last_price TEXT NOT NULL,
+            bid_price TEXT,
+            ask_price TEXT,
+            base_volume_24h TEXT,
+            quote_volume_24h TEXT,
+            PRIMARY KEY (exchange_id, symbol, observed_at_ms)
+        );
+        CREATE INDEX idx_tickers_latest
+            ON market_tickers (exchange_id, symbol, observed_at_ms DESC);
+        CREATE TABLE market_candles (
+            exchange_id TEXT NOT NULL,
+            symbol TEXT NOT NULL,
+            timeframe TEXT NOT NULL,
+            open_time_ms INTEGER NOT NULL,
+            close_time_ms INTEGER NOT NULL,
+            open TEXT NOT NULL,
+            high TEXT NOT NULL,
+            low TEXT NOT NULL,
+            close TEXT NOT NULL,
+            base_volume TEXT NOT NULL,
+            quote_volume TEXT,
+            trade_count INTEGER,
+            taker_buy_base_volume TEXT,
+            PRIMARY KEY (exchange_id, symbol, timeframe, open_time_ms)
+        );
+        CREATE INDEX idx_candles_range
+            ON market_candles (exchange_id, symbol, timeframe, open_time_ms);
+        """
+    )
+    connection.execute(
+        """
+        INSERT INTO market_tickers (
+            exchange_id, symbol, base_asset, quote_asset, market_type,
+            product_type, supports_long, supports_short, is_active,
+            observed_at_ms, last_price, bid_price, ask_price,
+            base_volume_24h, quote_volume_24h
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """,
+        (
+            spot.exchange_id,
+            spot.symbol,
+            spot.base_asset,
+            spot.quote_asset,
+            spot.market_type,
+            spot.product_type,
+            1,
+            0,
+            1,
+            observed_at_ms,
+            "100",
+            "99",
+            "101",
+            None,
+            None,
+        ),
+    )
+    connection.execute(
+        """
+        INSERT INTO market_candles (
+            exchange_id, symbol, timeframe, open_time_ms, close_time_ms,
+            open, high, low, close, base_volume, quote_volume,
+            trade_count, taker_buy_base_volume
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """,
+        (
+            spot.exchange_id,
+            spot.symbol,
+            spot_candle.timeframe,
+            int(spot_candle.open_time.timestamp() * 1000),
+            int(spot_candle.close_time.timestamp() * 1000),
+            str(spot_candle.open),
+            str(spot_candle.high),
+            str(spot_candle.low),
+            str(spot_candle.close),
+            str(spot_candle.base_volume),
+            str(spot_candle.quote_volume),
+            spot_candle.trade_count,
+            str(spot_candle.taker_buy_base_volume),
+        ),
+    )
+    connection.commit()
+    connection.close()
+
+    store = SQLiteMarketDataStore(database_path)
+    restored_ticker = await store.get_latest_ticker(spot)
+    restored_candles = await store.get_candles(spot, "1m")
+    assert restored_ticker is not None
+    assert restored_ticker.last_price == Decimal("100")
+    assert len(restored_candles) == 1
+
+    perpetual = Instrument(
+        exchange_id=spot.exchange_id,
+        symbol=spot.symbol,
+        base_asset=spot.base_asset,
+        quote_asset=spot.quote_asset,
+        market_type=spot.market_type,
+        product_type="perpetual",
+        supports_short=True,
+    )
+    perpetual_ticker = MarketTicker(
+        instrument=perpetual,
+        observed_at=observed_at,
+        last_price=Decimal("101"),
+        bid_price=Decimal("100"),
+        ask_price=Decimal("102"),
+    )
+    await store.save_ticker(perpetual_ticker)
+    await store.save_candles((fixture_candle(perpetual, 0),))
+
+    spot_ticker_after = await store.get_latest_ticker(spot)
+    perpetual_ticker_after = await store.get_latest_ticker(perpetual)
+    spot_candles_after = await store.get_candles(spot, "1m")
+    perpetual_candles_after = await store.get_candles(perpetual, "1m")
+    assert spot_ticker_after is not None
+    assert perpetual_ticker_after is not None
+    assert spot_ticker_after.last_price == Decimal("100")
+    assert perpetual_ticker_after.last_price == Decimal("101")
+    assert len(spot_candles_after) == 1
+    assert len(perpetual_candles_after) == 1
+    await store.close()
 
