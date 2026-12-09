@@ -37,7 +37,7 @@ Predictions are probabilistic, not guarantees. The system must measure predictiv
 
 ## 2. Current objective
 
-**CURRENT OBJECTIVE — Begin AI PREDICTION & DECISION-MAKING on the latest integrated FOUNDATION and MARKET INTELLIGENCE contracts. Use globally scoped market data from sources accessible to the Australian runtime. Binance Australia is the initial execution venue; paper trading remains the only enabled trading mode.**
+**CURRENT OBJECTIVE — Complete review and validation of the initial AI PREDICTION & DECISION-MAKING implementation. The branch adds model-inference contracts, freshness/quality/leakage guards, cost- and capability-aware LONG / SHORT / NO TRADE decisions, and an independent fail-closed risk gate. No trained production model is included; model training, calibration, evaluation and promotion remain in LEARNING & APPLICATION.**
 
 FOUNDATION PR [#1](https://github.com/NOMORE-M/crypto-ai-trader/pull/1) and MARKET INTELLIGENCE PR [#2](https://github.com/NOMORE-M/crypto-ai-trader/pull/2) have both been merged into `main` as merge commits, in dependency order. FOUNDATION merge commit: `5b5ebee36aba1167c8db2ef29043b9c6d28dd859`. MARKET INTELLIGENCE merge commit: `7fd93d1f17d4cb5dc60199ef71c9127d95682ee8`. The MARKET INTELLIGENCE implementation was based on FOUNDATION head `4b7bb2dff107e138bf592448643de4f5c794a87a`, preserving the shared-contract dependency.
 
@@ -123,11 +123,12 @@ This is the authoritative list of tracked project files. Keep it synchronised wi
 | `src/crypto_trader/__init__.py` | Package initializer and version | FOUNDATION | Initial implementation present |
 | `src/crypto_trader/foundation.py` | Primary script 01 | FOUNDATION | Implemented and merged into `main`; CI passed |
 | `src/crypto_trader/market_intelligence.py` | Primary script 02 | MARKET INTELLIGENCE | Implemented and merged into `main`; CI passed; 87% module coverage |
-| `src/crypto_trader/ai_prediction_decision.py` | Primary script 03 | AI PREDICTION & DECISION-MAKING | Scaffold only |
+| `src/crypto_trader/ai_prediction_decision.py` | Primary script 03 | AI PREDICTION & DECISION-MAKING | Initial inference/decision engine and independent risk gate implemented on `feature/ai-prediction`; no trained model bundled |
 | `src/crypto_trader/trading_execution.py` | Primary script 04 | TRADING & EXECUTION | Scaffold only; live trading locked |
 | `src/crypto_trader/learning_application.py` | Primary script 05 | LEARNING & APPLICATION | Scaffold only |
 | `tests/test_platform.py` | Repository contract and FOUNDATION configuration/domain/safety tests | TESTING / Section 19 | FOUNDATION suite: 34 tests passed on Python 3.11 and 3.12 |
 | `tests/test_market_intelligence.py` | MARKET INTELLIGENCE adapter, normalisation, storage, quality, feature, retry and WebSocket tests plus an opt-in live smoke test | TESTING / Sections 04–08, 19 | Unit tests included in passing suite; opt-in live test skipped by default |
+| `tests/test_ai_prediction_decision.py` | AI feature validation, forecast validation, horizon/leakage guards, direction policy, cost handling, instrument capabilities and independent risk-gate tests | TESTING / Sections 09–11, 19 | Initial AI module tests added on `feature/ai-prediction`; CI verification pending |
 | `.github/workflows/quality.yml` | GitHub Actions CI: lint, type check and tests on supported Python versions | Section 19 | Passed on Python 3.11 and 3.12 for commit e23c3eab |
 | `.github/workflows/binance-public-connectivity.yml` | Manually triggered, read-only public Binance connectivity test; no credentials or order endpoints | Section 19 | Merged into `main`; US GitHub runner received HTTP 451; Australian VMware Ubuntu public Spot smoke test passed 2026-12-09; private trading APIs not tested |
 
@@ -178,6 +179,15 @@ All later branches must consume these shared definitions rather than creating co
 - **Analysis:** `DataQualityReport`, `MarketFeatureSet`, `MarketContext`, `MarketAnalysis`, `MarketFeatureEngine`, `MarketContextEngine`.
 - **Safety boundary:** this module retrieves/analyses market data only. It does not create or submit orders.
 
+### AI PREDICTION & DECISION-MAKING shared contract surface
+
+- **Inference input:** `PredictionFeatures.from_analysis()` converts a quality-checked `MarketAnalysis` into a version-neutral feature vector.
+- **Model port/output:** `PredictionModel` supplies `ModelForecast` for a configurable `PredictionHorizon`; the module does not train, tune, or promote models.
+- **Prediction coordinator:** `AIPredictionDecisionModule.predict()` checks analysis consistency, data freshness, quality score, horizon agreement, and a strictly earlier model-training cutoff to prevent temporal leakage.
+- **Decision policy:** `TradeDecisionEngine` requires a calibrated forecast, a supplied round-trip cost estimate, the configured probability/edge thresholds, and instrument capability metadata. Missing cost estimates and unsupported directions resolve to `NO_TRADE`.
+- **Risk gate:** `IndependentRiskManager` implements the shared `RiskGate` shape, obtains a quote-currency-matched `PortfolioRiskSnapshot`, checks fresh market prices and explicit `RiskLimits`, and fails closed if portfolio or market data is unavailable.
+- **Safety boundary:** a `TradeDecision` is a proposal, not an order or risk approval. Every directional proposal still requires the independent risk gate. This module never submits or cancels orders.
+
 Important contract rules:
 
 - Monetary quantities and prices use `Decimal`, never binary floating point.
@@ -189,6 +199,10 @@ Important contract rules:
 - `AppSettings.from_env()` loads a local `.env` file without overriding process environment variables. Passing an explicit mapping disables file loading for deterministic tests.
 - `AppSettings.safe_summary()` is the supported safe settings summary; never serialize raw settings or secrets to the dashboard/logs.
 - Live mode and `LIVE_TRADING_ENABLED=true` are rejected by FOUNDATION. A future approved live release requires a separately reviewed design; editing environment variables is not sufficient.
+- Prediction outputs are signed return fractions and probabilities; no fixed upper cap is applied to surge magnitude.
+- A directional decision requires a calibrated model and an explicit round-trip cost estimate. A surge probability alone never triggers a trade.
+- Binance Spot instruments do not support short-selling; the decision engine checks each instrument's `supports_long` / `supports_short` capabilities.
+- The initial risk gate uses unleveraged exposure fractions in (0, 1]. Derivatives, margin, leverage and venue-specific liquidation rules require a separate reviewed extension.
 
 ## 7. Cross-conversation development and integration protocol
 
@@ -369,14 +383,14 @@ Record material decisions, alternatives, evidence, and migration impact in this 
 | FOUNDATION logging and application context | Implemented and merged; CI passed |
 | python-dotenv dependency | Added |
 | FOUNDATION tests | 34 passing; FOUNDATION module coverage 93% |
-| Remaining three primary modules | Scaffold only |
+| Remaining two primary modules (TRADING & EXECUTION and LEARNING & APPLICATION) | Scaffold only; AI PREDICTION implementation is under review on its feature branch |
 | Binance Spot adapter and exchange registry | Implemented; CI passed |
 | Retry, malformed-response and WebSocket failure paths | Regression tested; CI passed |
 | Local SQLite history and query edge cases | Implemented and tested |
 | Feature-engineering symbol validation | Hardened and tested |
 | MARKET INTELLIGENCE test coverage | 87% module coverage |
 | Manual read-only live Binance connectivity workflow | Public Binance Spot smoke test passed from Australian VMware Ubuntu on 2026-12-09; Binance Australia private trading APIs not tested |
-| AI prediction and decision engine | Pending |
+| AI prediction and decision engine | Initial inference contract, guarded forecast validation, cost-aware/capability-aware decisions and independent fail-closed risk manager implemented on feature branch; no trained model yet |
 | Paper trading | Pending |
 | Automated model training | Pending |
 | Dashboard/application | Pending |
@@ -387,5 +401,6 @@ Record material decisions, alternatives, evidence, and migration impact in this 
 - **MAR-001 v1.1 — Initial repository baseline:** established five primary implementation scripts, mandatory README project memory, cross-conversation integration protocol, local-first development, private GitHub workflow, typed code/testing expectations, and paper-only safety defaults.
 - **FOUNDATION implementation — PR #1 merged:** added validated application settings, redacted secret wrapper, immutable market/order/risk domain models, typed async integration ports, UTC clock, logging setup, application context, dotenv support, and automated tests. GitHub Actions passed on Python 3.11 and 3.12: Ruff clean, strict mypy clean, 34 tests passing, 93% coverage. Merge commit: `5b5ebee36aba1167c8db2ef29043b9c6d28dd859`.
 - **MARKET INTELLIGENCE implementation — PR #2 merged:** based on FOUNDATION head `4b7bb2dff107e138bf592448643de4f5c794a87a`; added Binance Spot read-only market adapter, exchange capability registry, throttled/retrying HTTP requests, OHLCV history pagination, ticker WebSocket stream, SQLite market data storage, data quality checks, technical features, and market regime classification. Added `httpx`, `websockets`, and `pytest-asyncio`. Follow-up hardening added a historical repository protocol, finite-config validation, symbol consistency checks, clean WebSocket reconnect handling, expanded failure-path tests, and a manual public connectivity workflow. CI run [48235630566](https://github.com/NOMORE-M/crypto-ai-trader/actions/runs/48235630566) passed on Python 3.11 and 3.12: Ruff clean, strict mypy clean, 98 passed, 1 opt-in test skipped, 89% total coverage and 87% module coverage. Merge commit: `7fd93d1f17d4cb5dc60199ef71c9127d95682ee8`. Live connectivity run [#1](https://github.com/NOMORE-M/crypto-ai-trader/actions/runs/48237620227) failed with HTTP 451 from the `westus2` GitHub-hosted runner at the first `exchangeInfo` request; ticker/candle access was not verified. The owner's Australian VMware Ubuntu runtime subsequently passed the read-only public Binance Spot integration test on 2026-12-09: 1 integration test passed, the full suite reported 99 passed, Ruff passed, and mypy reported no issues in 6 source files. This confirms only the current public market-data smoke test; Binance Australia private account and order APIs remain untested.
+- **AI PREDICTION & DECISION-MAKING — initial implementation on `feature/ai-prediction`:** added a model-inference protocol and validated feature/forecast contracts, configurable horizons, calibrated-probability and after-cost decision gates, global-capability-aware LONG/SHORT/NO TRADE handling, and a separate fail-closed `RiskGate` implementation with quote-asset, market-price freshness, daily-loss, drawdown, order-size, instrument-exposure, portfolio-exposure, open-position and bounded reduce-only checks. No trained production model or ML dependency is included; training, calibration, walk-forward evaluation and promotion remain in LEARNING & APPLICATION. Added `tests/test_ai_prediction_decision.py`; CI verification is pending.
 
 Update this history when architecture, contracts, file layout, or project status materially changes.
