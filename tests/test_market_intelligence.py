@@ -16,6 +16,7 @@ from crypto_trader.market_intelligence import (
     MarketContextEngine,
     MarketDataQualityValidator,
     MarketFeatureEngine,
+    MarketDataStoreError,
     MarketIntelligenceConfig,
     MarketIntelligenceModule,
     OrderBookLevel,
@@ -288,7 +289,7 @@ async def test_sqlite_store_round_trips_ticker_and_candles() -> None:
 async def test_sqlite_store_rejects_use_after_close() -> None:
     store = SQLiteMarketDataStore(":memory:")
     await store.close()
-    with pytest.raises(Exception):
+    with pytest.raises(MarketDataStoreError):
         await store.get_latest_ticker(instrument())
 
 
