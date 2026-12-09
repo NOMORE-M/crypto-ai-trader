@@ -15,7 +15,7 @@ import os
 import re
 import sys
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from decimal import Decimal
 from enum import StrEnum
 from typing import Mapping, Protocol, Sequence
@@ -203,7 +203,9 @@ class AppSettings:
                 "implementation and release; configuration alone cannot enable it."
             )
         if self.binance_api_key is None and self.binance_api_secret is not None:
-            raise ConfigurationError("BINANCE_API_KEY and BINANCE_API_SECRET must be supplied together.")
+            raise ConfigurationError(
+                "BINANCE_API_KEY and BINANCE_API_SECRET must be supplied together."
+            )
         if self.binance_api_key is not None and self.binance_api_secret is None:
             raise ConfigurationError("BINANCE_API_KEY and BINANCE_API_SECRET must be supplied together.")
 
@@ -297,7 +299,7 @@ def _require_non_negative_decimal(name: str, value: Decimal) -> None:
 def _normalise_timestamp(value: datetime, name: str) -> datetime:
     if value.tzinfo is None or value.utcoffset() is None:
         raise DomainValidationError(f"{name} must be timezone-aware.")
-    return value.astimezone(timezone.utc)
+    return value.astimezone(UTC)
 
 
 # =============================================================================
@@ -365,7 +367,7 @@ class MarketTicker:
         object.__setattr__(
             self,
             "observed_at",
-            self.observed_at.astimezone(timezone.utc),
+            self.observed_at.astimezone(UTC),
         )
         _require_positive_decimal("last_price", self.last_price)
 
@@ -462,7 +464,9 @@ class RiskDecision:
             _normalise_timestamp(self.assessed_at, "assessed_at"),
         )
         if self.status is RiskDecisionStatus.REJECTED and not self.reasons:
-            raise DomainValidationError("A rejected risk decision must include at least one reason.")
+            raise DomainValidationError(
+                "A rejected risk decision must include at least one reason."
+            )
         for reason in self.reasons:
             _require_non_empty("risk decision reason", reason)
 
@@ -483,7 +487,7 @@ class SystemClock:
     """Production clock implementation."""
 
     def now_utc(self) -> datetime:
-        return datetime.now(timezone.utc)
+        return datetime.now(UTC)
 
 
 class MarketDataSource(Protocol):
