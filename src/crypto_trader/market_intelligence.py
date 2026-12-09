@@ -16,12 +16,12 @@ import logging
 import re
 import sqlite3
 import threading
-import time
 from collections.abc import AsyncIterator, Iterable, Mapping, Sequence
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal, InvalidOperation
+from enum import StrEnum
 from pathlib import Path
 from typing import Any, Protocol
 
@@ -304,8 +304,7 @@ class Candle:
     taker_buy_base_volume: Decimal | None = None
 
     def __post_init__(self) -> None:
-        duration = _timeframe_duration(self.timeframe)
-        del duration
+        _timeframe_duration(self.timeframe)
         if self.open_time.tzinfo is None or self.open_time.utcoffset() is None:
             raise DomainValidationError("Candle open_time must be timezone-aware.")
         if self.close_time.tzinfo is None or self.close_time.utcoffset() is None:
@@ -413,7 +412,7 @@ class DataQualityReport:
     issues: tuple[DataQualityIssue, ...]
 
 
-class TrendRegime(str):
+class TrendRegime(StrEnum):
     """Stable string values for trend classification."""
 
     BULLISH = "bullish"
@@ -422,7 +421,7 @@ class TrendRegime(str):
     UNKNOWN = "unknown"
 
 
-class VolatilityRegime(str):
+class VolatilityRegime(StrEnum):
     LOW = "low"
     NORMAL = "normal"
     HIGH = "high"
