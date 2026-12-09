@@ -1,0 +1,1094 @@
+"""Tests for the MARKET INTELLIGENCE primary module."""
+
+from __future__ import annotations
+
+import os
+from collections.abc import Sequence
+from datetime import UTC, datetime, timedelta
+from decimal import Decimal
+
+import httpx
+import pytest
+
+from crypto_trader.foundation import (
+    DomainValidationError,
+    Instrument,
+    MarketTicker,
+)
+from crypto_trader.market_intelligence import (
+    AsyncRequestPacer,
+    BinanceSpotAdapter,
+    Candle,
+    ExchangeAdapterError,
+    ExchangeAdapterRegistry,
+    ExchangeCapabilities,
+    ExchangeRateLimitError,
+    InsufficientMarketDataError,
+    MarketContextEngine,
+    MarketDataNormalizationError,
+    MarketDataQualityValidator,
+    MarketDataStoreError,
+    MarketFeatureEngine,
+    MarketIntelligenceConfig,
+    MarketIntelligenceModule,
+    OrderBookLevel,
+    OrderBookSnapshot,
+    SQLiteMarketDataStore,
+    TrendRegime,
+    UnsupportedInstrumentError,
+    VolatilityRegime,
+    _timeframe_duration,
+)
+
+
+def instrument() -> Instrument:
+    return Instrument(
+        exchange_id="binance",
+        symbol="BTC/USDT",
+        base_asset="BTC",
+        quote_asset="USDT",
+        market_type="crypto",
+        product_type="spot",
+        supports_long=True,
+        supports_short=False,
+    )
+
+
+def candle(index: int, close: str | None = None) -> Candle:
+    price = Decimal(close) if close is not None else Decimal("100") + Decimal(index)
+    opened = datetime(2025, 1, 1, tzinfo=UTC) + timedelta(minutes=index)
+    return Candle(
+        instrument=instrument(),
+        timeframe="1m",
+        open_time=opened,
+        close_time=opened + timedelta(minutes=1) - timedelta(milliseconds=1),
+        open=price - Decimal("0.5"),
+        high=price + Decimal("1"),
+        low=price - Decimal("1"),
+        close=price,
+        base_volume=Decimal("10") + Decimal(index),
+        quote_volume=price * (Decimal("10") + Decimal(index)),
+        trade_count=10 + index,
+        taker_buy_base_volume=Decimal("5"),
+    )
+
+
+def test_timeframe_duration_parses_common_intervals() -> None:
+    assert _timeframe_duration("5m") == timedelta(minutes=5)
+    assert _timeframe_duration("1h") == timedelta(hours=1)
+    assert _timeframe_duration("1d") == timedelta(days=1)
+
+
+def test_timeframe_duration_rejects_invalid_input() -> None:
+    with pytest.raises(ValueError):
+        _timeframe_duration("five minutes")
+
+
+def test_market_config_rejects_zero_request_rate() -> None:
+    with pytest.raises(ValueError):
+        MarketIntelligenceConfig(requests_per_second=0)
+
+
+def test_binance_capabilities_are_spot_only_and_do_not_claim_shorting() -> None:
+    adapter = BinanceSpotAdapter()
+    assert adapter.capabilities.exchange_id == "binance"
+    assert adapter.capabilities.product_types == ("spot",)
+    assert instrument().supports_short is False
+
+
+@pytest.mark.asyncio
+async def test_binance_list_instruments_normalises_exchange_info() -> None:
+    payload = {
+        "symbols": [
+            {
+                "symbol": "BTCUSDT",
+                "baseAsset": "BTC",
+                "quoteAsset": "USDT",
+                "status": "TRADING",
+                "isSpotTradingAllowed": True,
+                "filters": [
+                    {"filterType": "LOT_SIZE", "minQty": "0.00001", "stepSize": "0.00001"},
+                    {"filterType": "PRICE_FILTER", "tickSize": "0.01"},
+                    {"filterType": "MIN_NOTIONAL", "minNotional": "5"},
+                ],
+            },
+            {
+                "symbol": "OLDUSDT",
+                "baseAsset": "OLD",
+                "quoteAsset": "USDT",
+                "status": "BREAK",
+                "isSpotTradingAllowed": False,
+                "filters": [],
+            },
+        ]
+    }
+    client = httpx.AsyncClient(
+        base_url="https://api.binance.com",
+        transport=httpx.MockTransport(
+            lambda request: httpx.Response(200, json=payload)
+        ),
+    )
+    adapter = BinanceSpotAdapter(client=client)
+    found = await adapter.list_instruments("crypto")
+    assert len(found) == 1
+    assert found[0].symbol == "BTC/USDT"
+    assert found[0].min_notional == Decimal("5")
+    assert found[0].supports_short is False
+    await adapter.close()
+    await client.aclose()
+
+
+@pytest.mark.asyncio
+async def test_binance_ticker_normalises_decimal_fields() -> None:
+    payload = {
+        "closeTime": 1735689600000,
+        "lastPrice": "100.25",
+        "bidPrice": "100.20",
+        "askPrice": "100.30",
+        "volume": "12.5",
+        "quoteVolume": "1253.125",
+    }
+    client = httpx.AsyncClient(
+        base_url="https://api.binance.com",
+        transport=httpx.MockTransport(lambda request: httpx.Response(200, json=payload)),
+    )
+    adapter = BinanceSpotAdapter(client=client)
+    ticker = await adapter.get_ticker(instrument())
+    assert ticker.last_price == Decimal("100.25")
+    assert ticker.bid_price == Decimal("100.20")
+    assert ticker.observed_at.tzinfo == UTC
+    await adapter.close()
+    await client.aclose()
+
+
+@pytest.mark.asyncio
+async def test_binance_maps_http_errors_to_adapter_error() -> None:
+    client = httpx.AsyncClient(
+        base_url="https://api.binance.com",
+        transport=httpx.MockTransport(lambda request: httpx.Response(400)),
+    )
+    adapter = BinanceSpotAdapter(
+        config=MarketIntelligenceConfig(max_retries=0),
+        client=client,
+    )
+    with pytest.raises(ExchangeAdapterError):
+        await adapter.get_ticker(instrument())
+    await adapter.close()
+    await client.aclose()
+
+
+def test_exchange_registry_selects_by_market_capabilities() -> None:
+    class Adapter:
+        exchange_id = "binance"
+
+        @property
+        def capabilities(self):
+            from crypto_trader.market_intelligence import ExchangeCapabilities
+
+            return ExchangeCapabilities(
+                exchange_id="binance",
+                market_types=("crypto",),
+                product_types=("spot",),
+                public_tickers=True,
+                historical_ohlcv=True,
+                order_book=True,
+                websocket_tickers=True,
+            )
+
+        async def list_instruments(self, market_type=None):
+            return ()
+
+        async def get_ticker(self, selected):
+            raise NotImplementedError
+
+        async def get_ohlcv(self, selected, timeframe, start_time=None, end_time=None, limit=500):
+            return ()
+
+        async def get_order_book(self, selected, limit=20):
+            raise NotImplementedError
+
+        async def close(self):
+            return None
+
+    registry = ExchangeAdapterRegistry()
+    registry.register(Adapter())
+    assert registry.select(require_historical_ohlcv=True).exchange_id == "binance"
+    with pytest.raises(ExchangeAdapterError):
+        registry.select(market_type="equities")
+
+
+def test_order_book_calculates_spread_and_imbalance() -> None:
+    book = OrderBookSnapshot(
+        instrument=instrument(),
+        observed_at=datetime.now(UTC),
+        bids=(OrderBookLevel(Decimal("99"), Decimal("10")),),
+        asks=(OrderBookLevel(Decimal("101"), Decimal("5")),),
+    )
+    assert book.spread_percent > Decimal("1")
+    assert book.quantity_imbalance == Decimal("1") / Decimal("3")
+
+
+def test_quality_validator_detects_missing_intervals_and_duplicates() -> None:
+    validator = MarketDataQualityValidator()
+    candles = (candle(0), candle(1), candle(1), candle(4))
+    report = validator.validate_candles(instrument(), "1m", candles)
+    assert report.duplicate_timestamps == 1
+    assert report.missing_intervals >= 2
+    assert report.is_valid is False
+
+
+def test_quality_validator_accepts_ordered_complete_series() -> None:
+    report = MarketDataQualityValidator().validate_candles(
+        instrument(), "1m", tuple(candle(index) for index in range(5))
+    )
+    assert report.is_valid is True
+    assert report.score == Decimal("100")
+
+
+def test_feature_engine_calculates_indicators_after_warmup() -> None:
+    candles = tuple(candle(index) for index in range(25))
+    features = MarketFeatureEngine().calculate(instrument(), "1m", candles)
+    assert features.sma_5 is not None
+    assert features.sma_20 is not None
+    assert features.rsi_14 == Decimal("100")
+    assert features.atr_14 is not None
+    assert features.volume_ratio_20 is not None
+    assert features.return_1 is not None
+
+
+def test_feature_engine_rejects_empty_history() -> None:
+    with pytest.raises(InsufficientMarketDataError):
+        MarketFeatureEngine().calculate(instrument(), "1m", ())
+
+
+def test_market_context_classifies_trend_and_volatility() -> None:
+    candles = tuple(candle(index) for index in range(30))
+    features = MarketFeatureEngine().calculate(instrument(), "1m", candles)
+    context = MarketContextEngine().classify(features)
+    assert context.trend_regime == TrendRegime.BULLISH
+    assert context.volatility_regime in {
+        VolatilityRegime.LOW,
+        VolatilityRegime.NORMAL,
+        VolatilityRegime.HIGH,
+        VolatilityRegime.UNKNOWN,
+    }
+
+
+@pytest.mark.asyncio
+async def test_sqlite_store_round_trips_ticker_and_candles() -> None:
+    store = SQLiteMarketDataStore(":memory:")
+    selected = instrument()
+    ticker = MarketTicker(
+        instrument=selected,
+        observed_at=datetime.now(UTC),
+        last_price=Decimal("100"),
+        bid_price=Decimal("99"),
+        ask_price=Decimal("101"),
+    )
+    await store.save_ticker(ticker)
+    restored = await store.get_latest_ticker(selected)
+    assert restored is not None
+    assert restored.last_price == Decimal("100")
+
+    candles = (candle(0), candle(1))
+    await store.save_candles(candles)
+    loaded = await store.get_candles(selected, "1m")
+    assert len(loaded) == 2
+    assert loaded[0].open == candles[0].open
+    await store.close()
+
+
+@pytest.mark.asyncio
+async def test_sqlite_store_rejects_use_after_close() -> None:
+    store = SQLiteMarketDataStore(":memory:")
+    await store.close()
+    with pytest.raises(MarketDataStoreError):
+        await store.get_latest_ticker(instrument())
+
+
+def test_market_intelligence_default_quote_currency_is_usdt() -> None:
+    from crypto_trader.foundation import AppSettings
+
+    module = MarketIntelligenceModule(
+        settings=AppSettings.from_env({}),
+        config=MarketIntelligenceConfig(sqlite_database_path=":memory:"),
+    )
+    assert module.settings.default_quote_currency == "USDT"
+    assert module.registry.exchange_ids == ("binance",)
+
+
+# Extended deterministic edge-case coverage. These tests never place orders.
+
+@pytest.mark.parametrize(
+    "settings",
+    [
+        {"MARKET_DATA_TIMEOUT_SECONDS": "nan"},
+        {"MARKET_DATA_TIMEOUT_SECONDS": "inf"},
+        {"MARKET_DATA_RETRY_BACKOFF_SECONDS": "nan"},
+        {"MARKET_DATA_REQUESTS_PER_SECOND": "inf"},
+        {"MARKET_DATA_WS_RECONNECT_SECONDS": "nan"},
+    ],
+)
+def test_market_config_rejects_non_finite_numeric_values(settings: dict[str, str]) -> None:
+    with pytest.raises(DomainValidationError):
+        MarketIntelligenceConfig.from_env(settings)
+
+
+@pytest.mark.parametrize(
+    "settings",
+    [
+        {"BINANCE_REST_BASE_URL": "ftp://example.com"},
+        {"BINANCE_WS_BASE_URL": "https://example.com"},
+        {"MARKET_DATA_MAX_RETRIES": "-1"},
+        {"MARKET_DATA_MAX_CONCURRENCY": "0"},
+        {"MARKET_DATA_DATABASE_PATH": ""},
+        {"MARKET_DATA_TIMEOUT_SECONDS": "not-a-number"},
+    ],
+)
+def test_market_config_rejects_invalid_environment(settings: dict[str, str]) -> None:
+    with pytest.raises(DomainValidationError):
+        MarketIntelligenceConfig.from_env(settings)
+
+
+def test_exchange_capabilities_require_supported_products() -> None:
+    with pytest.raises(DomainValidationError):
+        ExchangeCapabilities(
+            exchange_id="binance",
+            market_types=(),
+            product_types=("spot",),
+            public_tickers=True,
+            historical_ohlcv=True,
+            order_book=True,
+            websocket_tickers=True,
+        )
+
+
+@pytest.mark.parametrize("value", ["NaN", "Infinity", "-Infinity", "not-a-number"])
+def test_provider_decimal_parser_rejects_invalid_values(value: str) -> None:
+    from crypto_trader.market_intelligence import _decimal
+
+    with pytest.raises(MarketDataNormalizationError):
+        _decimal(value, "test")
+
+
+def test_provider_parsers_handle_optional_values_and_invalid_time() -> None:
+    from crypto_trader.market_intelligence import (
+        _optional_positive_decimal,
+        _utc_from_milliseconds,
+    )
+
+    assert _optional_positive_decimal("0", "test") is None
+    assert _optional_positive_decimal("-1", "test") is None
+    assert _optional_positive_decimal("1.25", "test") == Decimal("1.25")
+    with pytest.raises(MarketDataNormalizationError):
+        _utc_from_milliseconds("not-a-timestamp", "test")
+
+
+def test_datetime_conversion_rejects_naive_datetime() -> None:
+    from crypto_trader.market_intelligence import _to_milliseconds
+
+    with pytest.raises(DomainValidationError):
+        _to_milliseconds(datetime(2026, 1, 1), "test")
+
+
+def test_binance_symbol_guard_rejects_other_exchange_and_product() -> None:
+    from crypto_trader.market_intelligence import _binance_symbol
+
+    other = Instrument(
+        exchange_id="another_exchange",
+        symbol="BTC/USDT",
+        base_asset="BTC",
+        quote_asset="USDT",
+    )
+    future = Instrument(
+        exchange_id="binance",
+        symbol="BTC/USDT",
+        base_asset="BTC",
+        quote_asset="USDT",
+        product_type="perpetual",
+    )
+    with pytest.raises(UnsupportedInstrumentError):
+        _binance_symbol(other)
+    with pytest.raises(UnsupportedInstrumentError):
+        _binance_symbol(future)
+
+
+@pytest.mark.asyncio
+async def test_binance_other_market_filter_makes_no_request() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        pytest.fail("No request should be made for an unsupported market type.")
+
+    client = httpx.AsyncClient(
+        base_url="https://api.binance.com",
+        transport=httpx.MockTransport(handler),
+    )
+    adapter = BinanceSpotAdapter(client=client)
+    assert await adapter.list_instruments("equities") == ()
+    await adapter.close()
+    await client.aclose()
+
+
+@pytest.mark.asyncio
+async def test_binance_exchange_info_rejects_malformed_payload() -> None:
+    client = httpx.AsyncClient(
+        base_url="https://api.binance.com",
+        transport=httpx.MockTransport(
+            lambda request: httpx.Response(200, json={"unexpected": []})
+        ),
+    )
+    adapter = BinanceSpotAdapter(client=client)
+    with pytest.raises(MarketDataNormalizationError):
+        await adapter.list_instruments()
+    await adapter.close()
+    await client.aclose()
+
+
+@pytest.mark.asyncio
+async def test_binance_request_retries_transient_server_error() -> None:
+    attempts = 0
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal attempts
+        attempts += 1
+        if attempts == 1:
+            return httpx.Response(503)
+        return httpx.Response(200, json={"ok": True})
+
+    client = httpx.AsyncClient(
+        base_url="https://api.binance.com",
+        transport=httpx.MockTransport(handler),
+    )
+    adapter = BinanceSpotAdapter(
+        config=MarketIntelligenceConfig(max_retries=1, retry_backoff_seconds=0),
+        client=client,
+    )
+    assert await adapter._request_json("/test") == {"ok": True}
+    assert attempts == 2
+    await adapter.close()
+    await client.aclose()
+
+
+@pytest.mark.asyncio
+async def test_binance_request_retries_transport_error() -> None:
+    attempts = 0
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal attempts
+        attempts += 1
+        if attempts == 1:
+            raise httpx.ConnectError("temporary connection failure", request=request)
+        return httpx.Response(200, json={"connected": True})
+
+    client = httpx.AsyncClient(
+        base_url="https://api.binance.com",
+        transport=httpx.MockTransport(handler),
+    )
+    adapter = BinanceSpotAdapter(
+        config=MarketIntelligenceConfig(max_retries=1, retry_backoff_seconds=0),
+        client=client,
+    )
+    assert await adapter._request_json("/test") == {"connected": True}
+    assert attempts == 2
+    await adapter.close()
+    await client.aclose()
+
+
+@pytest.mark.asyncio
+async def test_binance_rate_limit_retries_and_exhaustion() -> None:
+    attempts = 0
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal attempts
+        attempts += 1
+        if attempts == 1:
+            return httpx.Response(429, headers={"Retry-After": "invalid"})
+        return httpx.Response(200, json={"ok": True})
+
+    client = httpx.AsyncClient(
+        base_url="https://api.binance.com",
+        transport=httpx.MockTransport(handler),
+    )
+    adapter = BinanceSpotAdapter(
+        config=MarketIntelligenceConfig(max_retries=1, retry_backoff_seconds=0),
+        client=client,
+    )
+    assert await adapter._request_json("/test") == {"ok": True}
+    assert attempts == 2
+    await adapter.close()
+    await client.aclose()
+
+    limited_client = httpx.AsyncClient(
+        base_url="https://api.binance.com",
+        transport=httpx.MockTransport(lambda request: httpx.Response(418)),
+    )
+    limited_adapter = BinanceSpotAdapter(
+        config=MarketIntelligenceConfig(max_retries=0),
+        client=limited_client,
+    )
+    with pytest.raises(ExchangeRateLimitError):
+        await limited_adapter._request_json("/test")
+    await limited_adapter.close()
+    await limited_client.aclose()
+
+
+@pytest.mark.asyncio
+async def test_binance_api_error_and_invalid_json_are_not_success() -> None:
+    api_error_client = httpx.AsyncClient(
+        base_url="https://api.binance.com",
+        transport=httpx.MockTransport(
+            lambda request: httpx.Response(
+                200,
+                json={"code": -1121, "msg": "Invalid symbol"},
+            )
+        ),
+    )
+    api_error_adapter = BinanceSpotAdapter(client=api_error_client)
+    with pytest.raises(ExchangeAdapterError, match="Invalid symbol"):
+        await api_error_adapter._request_json("/test")
+    await api_error_adapter.close()
+    await api_error_client.aclose()
+
+    invalid_json_client = httpx.AsyncClient(
+        base_url="https://api.binance.com",
+        transport=httpx.MockTransport(
+            lambda request: httpx.Response(200, content=b"not-json")
+        ),
+    )
+    invalid_json_adapter = BinanceSpotAdapter(client=invalid_json_client)
+    with pytest.raises(MarketDataNormalizationError):
+        await invalid_json_adapter._request_json("/test")
+    await invalid_json_adapter.close()
+    await invalid_json_client.aclose()
+
+
+@pytest.mark.asyncio
+async def test_binance_order_book_and_ohlcv_normalise_public_payloads() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/depth"):
+            return httpx.Response(
+                200,
+                json={
+                    "bids": [["99.5", "2.0"], ["99.0", "3.0"]],
+                    "asks": [["100.5", "1.0"], ["101.0", "3.0"]],
+                },
+            )
+        return httpx.Response(
+            200,
+            json=[
+                [
+                    1735689600000,
+                    "100",
+                    "102",
+                    "99",
+                    "101",
+                    "12.5",
+                    1735689659999,
+                    "1262.5",
+                    50,
+                    "6.25",
+                    "631.25",
+                    "0",
+                ]
+            ],
+        )
+
+    client = httpx.AsyncClient(
+        base_url="https://api.binance.com",
+        transport=httpx.MockTransport(handler),
+    )
+    adapter = BinanceSpotAdapter(client=client)
+    book = await adapter.get_order_book(instrument(), limit=5)
+    assert book.best_bid == Decimal("99.5")
+    assert book.best_ask == Decimal("100.5")
+    assert book.quantity_imbalance > Decimal("0")
+
+    rows = await adapter.get_ohlcv(instrument(), "1m", limit=1)
+    assert len(rows) == 1
+    assert rows[0].open == Decimal("100")
+    assert rows[0].close == Decimal("101")
+    assert rows[0].trade_count == 50
+    await adapter.close()
+    await client.aclose()
+
+
+@pytest.mark.asyncio
+async def test_binance_order_book_and_ohlcv_reject_invalid_requests() -> None:
+    adapter = BinanceSpotAdapter()
+    with pytest.raises(DomainValidationError):
+        await adapter.get_order_book(instrument(), limit=4)
+    with pytest.raises(DomainValidationError):
+        await adapter.get_ohlcv(instrument(), "1m", limit=1001)
+    now = datetime.now(UTC)
+    with pytest.raises(DomainValidationError):
+        await adapter.get_ohlcv(
+            instrument(),
+            "1m",
+            start_time=now,
+            end_time=now,
+            limit=1,
+        )
+    await adapter.close()
+
+
+@pytest.mark.asyncio
+async def test_binance_ticker_requires_timestamp() -> None:
+    client = httpx.AsyncClient(
+        base_url="https://api.binance.com",
+        transport=httpx.MockTransport(
+            lambda request: httpx.Response(200, json={"lastPrice": "100"})
+        ),
+    )
+    adapter = BinanceSpotAdapter(client=client)
+    with pytest.raises(MarketDataNormalizationError):
+        await adapter.get_ticker(instrument())
+    await adapter.close()
+    await client.aclose()
+
+
+@pytest.mark.asyncio
+async def test_historical_candle_pagination_and_maximum(monkeypatch: pytest.MonkeyPatch) -> None:
+    adapter = BinanceSpotAdapter()
+    pages = [(candle(0), candle(1)), (candle(2), candle(3))]
+    calls = 0
+
+    async def fake_get_ohlcv(
+        selected: Instrument,
+        timeframe: str,
+        start_time: datetime | None = None,
+        end_time: datetime | None = None,
+        limit: int = 500,
+    ) -> Sequence[Candle]:
+        nonlocal calls
+        result = pages[calls]
+        calls += 1
+        return result
+
+    monkeypatch.setattr(adapter, "get_ohlcv", fake_get_ohlcv)
+    rows = await adapter.fetch_historical_candles(
+        instrument(),
+        "1m",
+        datetime(2025, 1, 1, tzinfo=UTC),
+        max_candles=3,
+        page_size=2,
+    )
+    assert len(rows) == 3
+    assert calls == 2
+    await adapter.close()
+
+
+@pytest.mark.asyncio
+async def test_historical_candle_pagination_rejects_invalid_bounds() -> None:
+    adapter = BinanceSpotAdapter()
+    start = datetime(2025, 1, 2, tzinfo=UTC)
+    end = datetime(2025, 1, 1, tzinfo=UTC)
+    with pytest.raises(DomainValidationError):
+        await adapter.fetch_historical_candles(
+            instrument(), "1m", start, end_time=end
+        )
+    with pytest.raises(DomainValidationError):
+        await adapter.fetch_historical_candles(
+            instrument(), "1m", start, max_candles=0
+        )
+    await adapter.close()
+
+
+class _TestWebSocket:
+    def __init__(self, messages: Sequence[str]) -> None:
+        self._messages = iter(messages)
+
+    async def __aenter__(self) -> _TestWebSocket:
+        return self
+
+    async def __aexit__(self, exc_type: object, exc: object, traceback: object) -> None:
+        return None
+
+    def __aiter__(self) -> _TestWebSocket:
+        return self
+
+    async def __anext__(self) -> str:
+        try:
+            return next(self._messages)
+        except StopIteration as exc:
+            raise StopAsyncIteration from exc
+
+
+@pytest.mark.asyncio
+async def test_websocket_stream_emits_ticker_and_reports_clean_close(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    payload = (
+        '{"E":1735689600000,"c":"100.5","b":"100.4","a":"100.6",'
+        '"v":"12","q":"1206"}'
+    )
+    monkeypatch.setattr(
+        "crypto_trader.market_intelligence.websockets.connect",
+        lambda *args, **kwargs: _TestWebSocket([payload]),
+    )
+    adapter = BinanceSpotAdapter()
+    stream = adapter.stream_ticker(instrument(), reconnect=False)
+    ticker = await anext(stream)
+    assert ticker.last_price == Decimal("100.5")
+    with pytest.raises(ExchangeAdapterError, match="closed cleanly"):
+        await anext(stream)
+    await stream.aclose()
+    await adapter.close()
+
+
+@pytest.mark.asyncio
+async def test_websocket_stream_rejects_invalid_json(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(
+        "crypto_trader.market_intelligence.websockets.connect",
+        lambda *args, **kwargs: _TestWebSocket(["not-json"]),
+    )
+    adapter = BinanceSpotAdapter()
+    stream = adapter.stream_ticker(instrument(), reconnect=False)
+    with pytest.raises(MarketDataNormalizationError):
+        await anext(stream)
+    await stream.aclose()
+    await adapter.close()
+
+
+def test_data_quality_reports_empty_mismatch_and_out_of_order_data() -> None:
+    validator = MarketDataQualityValidator()
+    empty = validator.validate_candles(instrument(), "1m", ())
+    assert empty.is_valid is False
+    assert empty.score == Decimal("0")
+    assert empty.issues[0].code == "empty_dataset"
+
+    report = validator.validate_candles(
+        instrument(), "1m", (candle(2), candle(1), candle(3))
+    )
+    assert report.out_of_order_records == 1
+    assert report.is_valid is False
+    assert any(issue.code == "out_of_order" for issue in report.issues)
+
+    other = Instrument(
+        exchange_id="binance",
+        symbol="ETH/USDT",
+        base_asset="ETH",
+        quote_asset="USDT",
+    )
+    sample = candle(0)
+    wrong = Candle(
+        instrument=other,
+        timeframe="5m",
+        open_time=sample.open_time,
+        close_time=sample.close_time,
+        open=sample.open,
+        high=sample.high,
+        low=sample.low,
+        close=sample.close,
+        base_volume=sample.base_volume,
+    )
+    mismatch = validator.validate_candles(instrument(), "1m", (wrong,))
+    assert mismatch.is_valid is False
+    assert any(issue.code == "series_mismatch" for issue in mismatch.issues)
+
+
+def test_candle_and_order_book_models_reject_invalid_values() -> None:
+    sample = candle(0)
+    with pytest.raises(DomainValidationError):
+        Candle(
+            instrument=sample.instrument,
+            timeframe=sample.timeframe,
+            open_time=sample.open_time,
+            close_time=sample.open_time - timedelta(seconds=1),
+            open=sample.open,
+            high=sample.high,
+            low=sample.low,
+            close=sample.close,
+            base_volume=sample.base_volume,
+        )
+
+    with pytest.raises(DomainValidationError):
+        OrderBookSnapshot(
+            instrument=instrument(),
+            observed_at=datetime.now(UTC),
+            bids=(),
+            asks=(OrderBookLevel(Decimal("101"), Decimal("1")),),
+        )
+    with pytest.raises(DomainValidationError):
+        OrderBookSnapshot(
+            instrument=instrument(),
+            observed_at=datetime.now(UTC),
+            bids=(OrderBookLevel(Decimal("102"), Decimal("1")),),
+            asks=(OrderBookLevel(Decimal("101"), Decimal("1")),),
+        )
+
+
+def test_order_book_zero_depth_has_zero_imbalance() -> None:
+    book = OrderBookSnapshot(
+        instrument=instrument(),
+        observed_at=datetime.now(UTC),
+        bids=(OrderBookLevel(Decimal("99"), Decimal("0")),),
+        asks=(OrderBookLevel(Decimal("101"), Decimal("0")),),
+    )
+    assert book.quantity_imbalance == Decimal("0")
+
+
+def test_feature_engine_warmup_falling_flat_and_market_inputs() -> None:
+    engine = MarketFeatureEngine()
+    short = engine.calculate(instrument(), "1m", (candle(0), candle(1)))
+    assert short.sma_5 is None
+    assert short.sma_20 is None
+    assert short.rsi_14 is None
+    assert short.atr_14 is None
+    assert short.realised_volatility_20 is None
+    assert short.volume_ratio_20 is None
+
+    falling = engine.calculate(
+        instrument(), "1m", tuple(candle(index, str(120 - index)) for index in range(20))
+    )
+    assert falling.rsi_14 == Decimal("0")
+
+    flat = engine.calculate(
+        instrument(), "1m", tuple(candle(index, "100") for index in range(20))
+    )
+    assert flat.rsi_14 == Decimal("50")
+
+
+def test_feature_engine_uses_spread_and_rejects_mismatched_ticker() -> None:
+    selected = instrument()
+    ticker = MarketTicker(
+        instrument=selected,
+        observed_at=datetime.now(UTC),
+        last_price=Decimal("100"),
+        bid_price=Decimal("99"),
+        ask_price=Decimal("101"),
+    )
+    features = MarketFeatureEngine().calculate(
+        selected, "1m", tuple(candle(index) for index in range(5)), ticker=ticker
+    )
+    assert features.latest_spread_percent is not None
+
+    other = Instrument(
+        exchange_id="binance",
+        symbol="ETH/USDT",
+        base_asset="ETH",
+        quote_asset="USDT",
+    )
+    wrong_ticker = MarketTicker(
+        instrument=other,
+        observed_at=datetime.now(UTC),
+        last_price=Decimal("100"),
+    )
+    with pytest.raises(DomainValidationError):
+        MarketFeatureEngine().calculate(
+            selected, "1m", (candle(0),), ticker=wrong_ticker
+        )
+
+
+def test_market_context_classifies_bearish_sideways_and_unknown() -> None:
+    engine = MarketContextEngine()
+    falling = MarketFeatureEngine().calculate(
+        instrument(), "1m", tuple(candle(index, str(120 - index)) for index in range(30))
+    )
+    assert engine.classify(falling).trend_regime is TrendRegime.BEARISH
+
+    flat = MarketFeatureEngine().calculate(
+        instrument(), "1m", tuple(candle(index, "100") for index in range(30))
+    )
+    flat_context = engine.classify(flat)
+    assert flat_context.trend_regime is TrendRegime.SIDEWAYS
+    assert flat_context.volatility_regime is VolatilityRegime.LOW
+
+    small = MarketFeatureEngine().calculate(instrument(), "1m", (candle(0),))
+    unknown = engine.classify(small)
+    assert unknown.trend_regime is TrendRegime.UNKNOWN
+    assert unknown.volatility_regime is VolatilityRegime.UNKNOWN
+    assert unknown.confidence <= Decimal("0.5")
+
+
+@pytest.mark.asyncio
+async def test_sqlite_store_supports_filtered_queries_and_missing_ticker() -> None:
+    store = SQLiteMarketDataStore(":memory:")
+    selected = instrument()
+    assert await store.get_latest_ticker(selected) is None
+    rows = tuple(candle(index) for index in range(5))
+    await store.save_candles(rows)
+    filtered = await store.get_candles(
+        selected,
+        "1m",
+        start_time=rows[2].open_time,
+        end_time=rows[3].open_time,
+        limit=1,
+    )
+    assert len(filtered) == 1
+    assert filtered[0].open_time == rows[2].open_time
+    await store.close()
+
+
+@pytest.mark.asyncio
+async def test_sqlite_store_candle_query_rejects_use_after_close() -> None:
+    store = SQLiteMarketDataStore(":memory:")
+    await store.close()
+    with pytest.raises(MarketDataStoreError):
+        await store.get_candles(instrument(), "1m")
+
+
+@pytest.mark.integration
+@pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("BINANCE_PUBLIC_INTEGRATION") != "1",
+    reason="Set BINANCE_PUBLIC_INTEGRATION=1 for read-only live Binance checks.",
+)
+async def test_binance_public_live_connectivity() -> None:
+    """Call public Spot endpoints only; this test never signs or submits orders."""
+    config = MarketIntelligenceConfig(
+        request_timeout_seconds=20,
+        max_retries=2,
+        retry_backoff_seconds=1,
+        max_concurrent_requests=1,
+        requests_per_second=2,
+    )
+    async with BinanceSpotAdapter(config=config) as adapter:
+        instruments = await adapter.list_instruments("crypto")
+        btc_usdt = next(
+            (
+                item
+                for item in instruments
+                if item.symbol == "BTC/USDT" and item.is_active
+            ),
+            None,
+        )
+        assert btc_usdt is not None
+        ticker = await adapter.get_ticker(btc_usdt)
+        candles = await adapter.get_ohlcv(btc_usdt, "1m", limit=2)
+        assert ticker.last_price > Decimal("0")
+        assert len(candles) == 2
+        assert candles[-1].close > Decimal("0")
+
+
+@pytest.mark.asyncio
+async def test_async_request_pacer_grants_request_slots() -> None:
+    pacer = AsyncRequestPacer(max_concurrent_requests=2, requests_per_second=10000)
+    async with pacer.request_slot():
+        async with pacer.request_slot():
+            assert True
+
+
+@pytest.mark.asyncio
+async def test_websocket_clean_disconnect_reconnects_when_enabled(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    payload = (
+        '{"E":1735689600000,"c":"101","b":"100.9","a":"101.1",'
+        '"v":"8","q":"808"}'
+    )
+    calls = 0
+
+    def fake_connect(*args: object, **kwargs: object) -> _TestWebSocket:
+        nonlocal calls
+        calls += 1
+        return _TestWebSocket([] if calls == 1 else [payload])
+
+    async def no_wait(delay: float) -> None:
+        return None
+
+    monkeypatch.setattr(
+        "crypto_trader.market_intelligence.websockets.connect",
+        fake_connect,
+    )
+    monkeypatch.setattr(
+        "crypto_trader.market_intelligence.asyncio.sleep",
+        no_wait,
+    )
+    adapter = BinanceSpotAdapter(
+        config=MarketIntelligenceConfig(websocket_reconnect_seconds=0.01)
+    )
+    stream = adapter.stream_ticker(instrument(), reconnect=True)
+    ticker = await anext(stream)
+    assert ticker.last_price == Decimal("101")
+    assert calls == 2
+    await stream.aclose()
+    await adapter.close()
+
+
+@pytest.mark.asyncio
+async def test_binance_server_error_exhaustion_is_reported() -> None:
+    client = httpx.AsyncClient(
+        base_url="https://api.binance.com",
+        transport=httpx.MockTransport(lambda request: httpx.Response(500)),
+    )
+    adapter = BinanceSpotAdapter(
+        config=MarketIntelligenceConfig(max_retries=1, retry_backoff_seconds=0),
+        client=client,
+    )
+    with pytest.raises(ExchangeAdapterError, match="server error"):
+        await adapter._request_json("/test")
+    await adapter.close()
+    await client.aclose()
+
+
+@pytest.mark.asyncio
+async def test_binance_ohlcv_rejects_malformed_candle_row() -> None:
+    client = httpx.AsyncClient(
+        base_url="https://api.binance.com",
+        transport=httpx.MockTransport(
+            lambda request: httpx.Response(200, json=[["short"]])
+        ),
+    )
+    adapter = BinanceSpotAdapter(client=client)
+    with pytest.raises(MarketDataNormalizationError):
+        await adapter.get_ohlcv(instrument(), "1m", limit=1)
+    await adapter.close()
+    await client.aclose()
+
+
+@pytest.mark.asyncio
+async def test_historical_pagination_stops_if_cursor_does_not_advance(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    adapter = BinanceSpotAdapter()
+    page = (candle(0),)
+    calls = 0
+
+    async def repeated_page(
+        selected: Instrument,
+        timeframe: str,
+        start_time: datetime | None = None,
+        end_time: datetime | None = None,
+        limit: int = 500,
+    ) -> Sequence[Candle]:
+        nonlocal calls
+        calls += 1
+        return page
+
+    monkeypatch.setattr(adapter, "get_ohlcv", repeated_page)
+    with pytest.raises(MarketDataNormalizationError, match="did not advance"):
+        await adapter.fetch_historical_candles(
+            instrument(),
+            "1m",
+            candle(0).open_time,
+            page_size=1,
+        )
+    assert calls == 2
+    await adapter.close()
+
+
+def test_market_feature_engine_uses_order_book_imbalance() -> None:
+    selected = instrument()
+    book = OrderBookSnapshot(
+        instrument=selected,
+        observed_at=datetime.now(UTC),
+        bids=(OrderBookLevel(Decimal("99"), Decimal("3")),),
+        asks=(OrderBookLevel(Decimal("101"), Decimal("1")),),
+    )
+    features = MarketFeatureEngine().calculate(
+        selected,
+        "1m",
+        tuple(candle(index) for index in range(5)),
+        order_book=book,
+    )
+    assert features.order_book_imbalance == Decimal("0.5")
+
+
+def test_market_context_classifies_high_volatility() -> None:
+    oscillating = tuple(
+        candle(index, "120" if index % 2 else "80")
+        for index in range(30)
+    )
+    features = MarketFeatureEngine().calculate(instrument(), "1m", oscillating)
+    context = MarketContextEngine().classify(features)
+    assert context.volatility_regime is VolatilityRegime.HIGH
+
