@@ -1463,9 +1463,15 @@ async def test_sqlite_store_migrates_legacy_keys_and_separates_products(
             str(spot_candle.low),
             str(spot_candle.close),
             str(spot_candle.base_volume),
-            str(spot_candle.quote_volume),
+            str(spot_candle.quote_volume)
+            if spot_candle.quote_volume is not None
+            else None,
             spot_candle.trade_count,
-            str(spot_candle.taker_buy_base_volume),
+            (
+                str(spot_candle.taker_buy_base_volume)
+                if spot_candle.taker_buy_base_volume is not None
+                else None
+            ),
         ),
     )
     connection.commit()
