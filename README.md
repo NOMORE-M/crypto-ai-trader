@@ -37,7 +37,7 @@ Predictions are probabilistic, not guarantees. The system must measure predictiv
 
 ## 2. Current objective
 
-**CURRENT OBJECTIVE — Broaden the historical collection and coverage audit from the verified ten-pair proof-of-pipeline cohort to the full eligible, dynamically discovered global instrument universe supported by the available market-data adapters. Do not impose a ten-pair cap or permanent hardcoded coin allowlist. The ten-pair 180-day 1h Binance Spot cohort is complete and passed its owner-side quality audit; downstream 1h/4h/24h future-only labels and purged chronological splits have also passed on the learning branch. Next, enumerate all eligible supported instruments (including supported quote assets), quantify per-instrument history coverage, and backfill missing intervals in bounded, resumable batches before regenerating labels and train-only baselines over the broadened universe. The current live historical-data adapter is Binance Spot; broader global-venue coverage requires additional adapters and must not be claimed until implemented and verified. No production model training, calibration, registry promotion or live trading is authorised by these data checks.
+**CURRENT OBJECTIVE — Perform a read-only 180-day coverage audit for the full dynamically discovered active Binance Spot instrument universe. Owner-side discovery returned 1,390 active Spot instruments across 539 base assets and 26 quote assets using all-quote-asset discovery and the historical-OHLCV-capable adapter selection. No candles were downloaded in this inventory run, so actual history coverage is still unknown. Do not impose a ten-pair cap or permanent hardcoded coin allowlist. Next, quantify 1h 180-day local SQLite coverage and quality for every discovered instrument, then backfill missing ranges in bounded, resumable batches. The completed ten-pair cohort is only pipeline-validation evidence. The current historical-data adapter is Binance Spot; broader global-venue coverage requires additional adapters and must not be claimed until implemented and verified. No production model training, calibration, registry promotion or live trading is authorised by these data checks.
 
 FOUNDATION PR [#1](https://github.com/NOMORE-M/crypto-ai-trader/pull/1) and MARKET INTELLIGENCE PR [#2](https://github.com/NOMORE-M/crypto-ai-trader/pull/2) have both been merged into `main` as merge commits, in dependency order. FOUNDATION merge commit: `5b5ebee36aba1167c8db2ef29043b9c6d28dd859`. MARKET INTELLIGENCE merge commit: `7fd93d1f17d4cb5dc60199ef71c9127d95682ee8`. The MARKET INTELLIGENCE implementation was based on FOUNDATION head `4b7bb2dff107e138bf592448643de4f5c794a87a`, preserving the shared-contract dependency.
 
@@ -413,3 +413,36 @@ Train / validation / test surge prevalence was 0.20% / 0.20% / 0.64% (1h), 1.53%
 **Critical scope clarification:** the ten pairs are only a selected pilot cohort used to validate backfill, audit, labelling and temporal-split mechanics. They are not a target-universe restriction or permanent symbol allowlist. The product requirement remains dynamic discovery and analysis of all eligible global instruments supported by the data adapters, independently of the initial Binance Australia execution venue. This PR currently implements Binance Spot historical collection; additional global venues/products need their own adapters and verification. The present 180-day quality evidence must not be interpreted as complete global-universe coverage.
 
 **Next validation:** use dynamic discovery to inventory all eligible supported instruments and quote assets, report history coverage, and backfill missing ranges in bounded, resumable batches. Keep collection limits operational (rate, page, concurrency, runtime) rather than imposing a ten-instrument product cap. Re-run the downstream learning checks on the expanded universe after the relevant data-quality audits.
+
+## Owner-side dynamic global instrument discovery — Binance Spot (2026-12-09)
+
+The owner ran read-only dynamic instrument discovery from the Australian VMware Ubuntu runtime against the current Binance Spot adapter using active instruments, all quote assets, and the historical-OHLCV-capable adapter selection. Result:
+
+- **1,390 active instruments**
+- **539 distinct base assets**
+- **26 quote assets**
+- **1,390 Spot instruments**; the current adapter exposed no other product type in this discovery.
+- No fixed symbol list or ten-instrument cap was supplied.
+- No candles were downloaded and no historical coverage was measured in this run.
+
+Instrument counts by quote asset:
+
+| Quote asset | Instruments | Quote asset | Instruments |
+|---|---:|---|---:|
+| USDT | 538 | TRY | 307 |
+| USDC | 256 | U | 48 |
+| USD1 | 31 | EUR | 29 |
+| FDUSD | 29 | IDR | 29 |
+| JPY | 27 | BTC | 26 |
+| BRL | 18 | ETH | 12 |
+| THB | 9 | USD | 7 |
+| BNB | 5 | MXN | 5 |
+| ARS | 4 | USDS | 2 |
+| AED | 1 | COP | 1 |
+| EURI | 1 | KZT | 1 |
+| RLUSD | 1 | SOL | 1 |
+| XRP | 1 | ZAR | 1 |
+
+The 10-pair 180-day dataset remains a validation cohort only. The dynamic discovery result demonstrates that the currently available Binance Spot adapter exposes a much broader eligible set; it does **not** establish that every discovered instrument has 180 days of history, is liquid, is suitable for trading, or is supported by another venue. Retain full instrument identity including exchange, market/product type, base and quote assets.
+
+**Next step:** run a read-only 180-day SQLite coverage audit over all 1,390 discovered instruments before any broad backfill. Report full/partial/zero coverage and per-series quality. Backfill only eligible missing ranges in bounded, restartable batches, prioritising a deliberate data-quality/market-eligibility process rather than a permanent ten-pair limit. The current verified adapter is Binance Spot only; global multi-venue coverage requires additional adapters.
