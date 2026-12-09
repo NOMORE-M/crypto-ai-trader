@@ -1763,6 +1763,7 @@ class MarketIntelligenceModule:
         quote_asset: str | None = None,
         active_only: bool = True,
         all_quote_assets: bool = False,
+        require_historical_ohlcv: bool = False,
     ) -> tuple[Instrument, ...]:
         """Discover instruments, optionally including every supported quote asset.
 
@@ -1774,7 +1775,11 @@ class MarketIntelligenceModule:
             raise DomainValidationError(
                 "quote_asset cannot be combined with all_quote_assets=True."
             )
-        adapter = self.select_adapter(exchange_id, market_type)
+        adapter = self.select_adapter(
+            exchange_id,
+            market_type,
+            require_historical_ohlcv=require_historical_ohlcv,
+        )
         instruments = await adapter.list_instruments(market_type=market_type)
         selected_quote = (
             None
@@ -1898,6 +1903,7 @@ class MarketIntelligenceModule:
             quote_asset=quote_asset,
             active_only=active_only,
             all_quote_assets=all_quote_assets,
+            require_historical_ohlcv=True,
         )
         if max_instruments is not None:
             instruments = instruments[:max_instruments]
@@ -2006,8 +2012,13 @@ class MarketIntelligenceModule:
                 for timeframe in normalised_timeframes
             )
         )
+        resolved_exchange_id = (
+            instruments[0].exchange_id
+            if instruments
+            else (exchange_id or self.settings.default_exchange).lower()
+        )
         return HistoricalBackfillReport(
-            exchange_id=(exchange_id or self.settings.default_exchange).lower(),
+            exchange_id=resolved_exchange_id,
             requested_start_time=start_utc,
             requested_end_time=end_utc,
             timeframes=normalised_timeframes,
