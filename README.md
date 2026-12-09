@@ -37,7 +37,7 @@ Predictions are probabilistic, not guarantees. The system must measure predictiv
 
 ## 2. Current objective
 
-**CURRENT OBJECTIVE — Regenerate leakage-safe historical labels and purged chronological 70/15/15 splits on the verified 180-day, ten-pair, 1h Binance Spot dataset for 1h/4h/24h horizons. The Australian VMware source dataset now contains 43,200 candles (4,320 per pair) from 2026-06-12 08:00 to 2026-12-09 08:00 UTC and has passed the full integrity audit: all pairs 100% complete, quality score 100, zero missing/duplicate/out-of-order/unexpected candles and zero checked OHLCV anomalies. The prior 30-day pilot produced 6,990/6,960/6,760 labels at 1h/4h/24h and revealed substantial surge prevalence differences by horizon and time partition; in particular, only 18 surge positives occurred in the 1h test partition, while 24h test surge prevalence reached 56.76%. Those warnings must be checked against the longer sample, not assumed resolved. After the 180-day label/split pilot, establish prior baselines with probabilities estimated from training data only and report class distributions and metrics by instrument and time period. Keep validation/test out of parameter or threshold fitting. Observations across assets and adjacent times are correlated, not independent. No production model training, calibration, registry promotion or live trading is in scope.
+**CURRENT OBJECTIVE — Expand historical market validation beyond the ten-pair proof-of-pipeline cohort to the full eligible, dynamically discovered global instrument universe supported by the available market-data adapters. There must be no permanent ten-pair cap or hardcoded coin allowlist. The completed 180-day ten-pair label/split pilot generated 42,990 / 42,960 / 42,760 future-only labels for 1h / 4h / 24h and passed non-empty purged chronological 70/15/15 splits. Its test-period surge prevalence rose to 0.64% / 5.13% / 35.81% by horizon, compared with train prevalence of 0.20% / 1.53% / 17.41%; treat this as temporal drift, not predictive skill. Next, inventory all eligible instruments from supported global data sources, audit 180-day coverage, and backfill in bounded, resumable batches. Then regenerate labels/splits and establish baselines using training data only across the broadened dataset. The currently verified real-data cohort is still ten Binance Spot USDT pairs; this is pilot evidence, not completed full-universe coverage. Current adapter support must not be described as multi-venue until additional adapters are implemented. No production model training, calibration, registry promotion or live trading is authorised by these data checks.
 
 FOUNDATION PR [#1](https://github.com/NOMORE-M/crypto-ai-trader/pull/1) and MARKET INTELLIGENCE PR [#2](https://github.com/NOMORE-M/crypto-ai-trader/pull/2) have both been merged into `main` as merge commits, in dependency order. FOUNDATION merge commit: `5b5ebee36aba1167c8db2ef29043b9c6d28dd859`. MARKET INTELLIGENCE merge commit: `7fd93d1f17d4cb5dc60199ef71c9127d95682ee8`. The MARKET INTELLIGENCE implementation was based on FOUNDATION head `4b7bb2dff107e138bf592448643de4f5c794a87a`, preserving the shared-contract dependency.
 
@@ -420,3 +420,26 @@ Record material decisions, alternatives, evidence, and migration impact in this 
 - **Upstream 180-day market-data audit update (2026-12-09):** the ten selected Binance Spot USDT series now have 4,320 hourly candles each (43,200 total) over 2026-06-12 08:00 to 2026-12-09 08:00 UTC. All passed the owner-side read-only integrity audit with 100% coverage, quality score 100, zero missing intervals, duplicate timestamps, out-of-order records, unexpected timestamps or checked OHLCV anomalies. The 180-day label/split pilot is the next learning validation; the 30-day class-balance/test-drift warnings remain open until re-measured over the longer sample.
 
 Update this history when architecture, contracts, file layout, or project status materially changes.
+
+
+## Owner-side real-data verification — 180-day labels and temporal splits (2026-12-09)
+
+The owner ran the learning implementation on the locally stored 180-day, 1h Binance Spot history for the ten selected USDT pairs (BTC, ETH, BNB, SOL, XRP, DOGE, ADA, TRX, LINK and LTC). Window: 2026-06-12 08:00 UTC through 2026-12-09 08:00 UTC. Each series contained 4,320 candles and produced 4,300 historical analyses after warm-up.
+
+| Horizon | Labels | LONG | NO TRADE | SHORT | Surge |
+|---|---:|---:|---:|---:|---:|
+| 1h | 42,990 | 15,999 (37.2%) | 10,884 (25.3%) | 16,107 (37.5%) | 113 (0.26%) |
+| 4h | 42,960 | 18,470 (43.0%) | 5,621 (13.1%) | 18,869 (43.9%) | 893 (2.08%) |
+| 24h | 42,760 | 19,552 (45.7%) | 2,058 (4.8%) | 21,150 (49.5%) | 8,505 (19.89%) |
+
+| Horizon | Train | Validation | Test | Purged train / validation |
+|---|---:|---:|---:|---:|
+| 1h | 30,080 | 6,440 | 6,450 | 10 / 10 |
+| 4h | 30,030 | 6,400 | 6,450 | 40 / 40 |
+| 24h | 29,690 | 6,170 | 6,420 | 240 / 240 |
+
+Train / validation / test surge prevalence was 0.20% / 0.20% / 0.64% (1h), 1.53% / 1.63% / 5.13% (4h), and 17.41% / 16.08% / 35.81% (24h). The 24h test rate is more than twice the training rate, indicating substantial temporal event-rate drift. The 1h surge target remains rare, with only 41 test positives. These are target-label distributions, not forecast metrics or evidence of trading skill. Preserve the test partition without threshold or parameter fitting. Asset returns and adjacent time observations are correlated, so panel row counts are not independent sample counts.
+
+**Universe scope clarification:** these ten instruments are a deliberately selected validation cohort only. They are not the target universe, an implementation cap, or a permanent allowlist. Market intelligence must remain globally scoped and dynamically discover eligible instruments from the supported data sources. The present verified local history is limited to these ten Binance Spot pairs; complete-universe coverage has not yet been measured, and Binance Spot is the current implemented adapter rather than proof of multi-venue coverage.
+
+**Next step:** dynamically enumerate the full eligible instrument universe supported by current adapters, measure historical coverage, and backfill missing series in bounded/resumable batches. Then repeat the label/split and prior-baseline evaluation on that expanded data. A pilot-only train-prior baseline may be used to validate evaluation mechanics, but must not be presented as a full-market benchmark.
