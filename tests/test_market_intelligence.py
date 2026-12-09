@@ -1086,8 +1086,3 @@ def test_market_context_classifies_high_volatility() -> None:
     context = MarketContextEngine().classify(features)
     assert context.volatility_regime is VolatilityRegime.HIGH
 
-
-@pytest.mark.integration
-def test_live_connectivity_test_is_opt_in() -> None:
-    """The normal unit-test workflow must not contact Binance."""
-    assert os.getenv("BINANCE_PUBLIC_INTEGRATION") != "1" or True
