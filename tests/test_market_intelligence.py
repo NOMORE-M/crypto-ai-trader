@@ -23,6 +23,7 @@ from crypto_trader.market_intelligence import (
     ExchangeAdapterRegistry,
     ExchangeCapabilities,
     ExchangeRateLimitError,
+    HistoricalBackfillReport,
     InsufficientMarketDataError,
     MarketContextEngine,
     MarketDataNormalizationError,
@@ -70,6 +71,116 @@ def candle(index: int, close: str | None = None) -> Candle:
         quote_volume=price * (Decimal("10") + Decimal(index)),
         trade_count=10 + index,
         taker_buy_base_volume=Decimal("5"),
+    )
+
+
+
+
+
+class FakeHistoricalAdapter:
+    """Small deterministic adapter for historical backfill orchestration tests."""
+
+    def __init__(
+        self,
+        instruments: tuple[Instrument, ...],
+        candles_by_symbol: dict[str, tuple[Candle, ...]],
+        failing_symbols: frozenset[str] = frozenset(),
+    ) -> None:
+        self._instruments = instruments
+        self._candles_by_symbol = candles_by_symbol
+        self._failing_symbols = failing_symbols
+        self.requested: list[tuple[str, str]] = []
+
+    @property
+    def exchange_id(self) -> str:
+        return "fixture"
+
+    @property
+    def capabilities(self) -> ExchangeCapabilities:
+        return ExchangeCapabilities(
+            exchange_id="fixture",
+            market_types=("crypto",),
+            product_types=("spot",),
+            public_tickers=True,
+            historical_ohlcv=True,
+            order_book=False,
+            websocket_tickers=False,
+        )
+
+    async def list_instruments(
+        self,
+        market_type: str | None = None,
+    ) -> tuple[Instrument, ...]:
+        return tuple(
+            item
+            for item in self._instruments
+            if market_type is None or item.market_type == market_type
+        )
+
+    async def get_ticker(self, instrument: Instrument) -> MarketTicker:
+        raise NotImplementedError
+
+    async def get_ohlcv(
+        self,
+        instrument: Instrument,
+        timeframe: str,
+        start_time: datetime | None = None,
+        end_time: datetime | None = None,
+        limit: int = 500,
+    ) -> tuple[Candle, ...]:
+        return self._candles_by_symbol.get(instrument.symbol, ())[:limit]
+
+    async def get_order_book(
+        self,
+        instrument: Instrument,
+        limit: int = 20,
+    ) -> OrderBookSnapshot:
+        raise NotImplementedError
+
+    async def fetch_historical_candles(
+        self,
+        instrument: Instrument,
+        timeframe: str,
+        start_time: datetime,
+        end_time: datetime | None = None,
+        max_candles: int | None = None,
+        page_size: int = 1000,
+    ) -> tuple[Candle, ...]:
+        self.requested.append((instrument.symbol, timeframe))
+        if instrument.symbol in self._failing_symbols:
+            raise ExchangeAdapterError("fixture request failed")
+        candles = self._candles_by_symbol.get(instrument.symbol, ())
+        return candles[:max_candles] if max_candles is not None else candles
+
+    async def close(self) -> None:
+        return None
+
+
+def fixture_instrument(base_asset: str, quote_asset: str) -> Instrument:
+    return Instrument(
+        exchange_id="fixture",
+        symbol=f"{base_asset}/{quote_asset}",
+        base_asset=base_asset,
+        quote_asset=quote_asset,
+        market_type="crypto",
+        product_type="spot",
+    )
+
+
+def fixture_candle(instrument_value: Instrument, index: int) -> Candle:
+    price = Decimal("100") + Decimal(index)
+    opened = datetime(2025, 1, 1, tzinfo=UTC) + timedelta(minutes=index)
+    return Candle(
+        instrument=instrument_value,
+        timeframe="1m",
+        open_time=opened,
+        close_time=opened + timedelta(minutes=1) - timedelta(milliseconds=1),
+        open=price,
+        high=price + Decimal("1"),
+        low=price - Decimal("1"),
+        close=price,
+        base_volume=Decimal("10"),
+        quote_volume=price * Decimal("10"),
     )
 
 
@@ -1091,4 +1202,141 @@ def test_market_context_classifies_high_volatility() -> None:
     features = MarketFeatureEngine().calculate(instrument(), "1m", oscillating)
     context = MarketContextEngine().classify(features)
     assert context.volatility_regime is VolatilityRegime.HIGH
+
+
+@pytest.mark.asyncio
+async def test_discover_instruments_can_include_all_quote_assets() -> None:
+    btc_usdt = fixture_instrument("BTC", "USDT")
+    eth_btc = fixture_instrument("ETH", "BTC")
+    adapter = FakeHistoricalAdapter((btc_usdt, eth_btc), {})
+    store = SQLiteMarketDataStore(":memory:")
+    module = MarketIntelligenceModule(adapters=(adapter,), repository=store)
+
+    default_quote = await module.discover_instruments(exchange_id="fixture")
+    all_quotes = await module.discover_instruments(
+        exchange_id="fixture",
+        all_quote_assets=True,
+    )
+
+    assert tuple(item.symbol for item in default_quote) == ("BTC/USDT",)
+    assert tuple(item.symbol for item in all_quotes) == ("BTC/USDT", "ETH/BTC")
+    with pytest.raises(DomainValidationError):
+        await module.discover_instruments(
+            exchange_id="fixture",
+            quote_asset="USDT",
+            all_quote_assets=True,
+        )
+    await module.close()
+
+
+@pytest.mark.asyncio
+async def test_historical_backfill_persists_series_and_isolates_failures() -> None:
+    btc_usdt = fixture_instrument("BTC", "USDT")
+    eth_btc = fixture_instrument("ETH", "BTC")
+    btc_candles = tuple(fixture_candle(btc_usdt, index) for index in range(2))
+    adapter = FakeHistoricalAdapter(
+        instruments=(btc_usdt, eth_btc),
+        candles_by_symbol={"BTC/USDT": btc_candles},
+        failing_symbols=frozenset({"ETH/BTC"}),
+    )
+    store = SQLiteMarketDataStore(":memory:")
+    module = MarketIntelligenceModule(adapters=(adapter,), repository=store)
+    start = datetime(2025, 1, 1, tzinfo=UTC)
+    end = start + timedelta(minutes=5)
+
+    report = await module.backfill_historical_data(
+        start_time=start,
+        end_time=end,
+        timeframes=("1m",),
+        exchange_id="fixture",
+        all_quote_assets=True,
+        max_concurrent_series=2,
+    )
+
+    assert isinstance(report, HistoricalBackfillReport)
+    assert report.series_count == 2
+    assert report.successful_series == 1
+    assert report.failed_series == 1
+    assert report.usable_series == 1
+    assert report.received_candles == 2
+    assert report.persisted_candles == 2
+    btc_result = next(item for item in report.results if item.instrument.symbol == "BTC/USDT")
+    eth_result = next(item for item in report.results if item.instrument.symbol == "ETH/BTC")
+    assert btc_result.is_usable
+    assert btc_result.persisted_count == 2
+    assert btc_result.data_quality is not None
+    assert btc_result.data_quality.missing_intervals == 0
+    assert not eth_result.request_succeeded
+    assert "fixture request failed" in (eth_result.error or "")
+
+    stored = await store.get_candles(btc_usdt, "1m", start_time=start, end_time=end)
+    assert len(stored) == 2
+    assert stored[0].instrument.quote_asset == "USDT"
+    await module.close()
+
+
+@pytest.mark.asyncio
+async def test_historical_backfill_excludes_unclosed_trailing_candle() -> None:
+    btc_usdt = fixture_instrument("BTC", "USDT")
+    candles = tuple(fixture_candle(btc_usdt, index) for index in range(3))
+    adapter = FakeHistoricalAdapter(
+        instruments=(btc_usdt,),
+        candles_by_symbol={"BTC/USDT": candles},
+    )
+    store = SQLiteMarketDataStore(":memory:")
+    module = MarketIntelligenceModule(adapters=(adapter,), repository=store)
+    start = datetime(2025, 1, 1, tzinfo=UTC)
+    end = start + timedelta(minutes=2, seconds=30)
+
+    report = await module.backfill_historical_data(
+        start_time=start,
+        end_time=end,
+        timeframes=("1m",),
+        exchange_id="fixture",
+    )
+
+    result = report.results[0]
+    assert result.received_count == 3
+    assert result.persisted_count == 2
+    assert result.first_candle_open_time == start
+    assert result.last_candle_close_time == start + timedelta(minutes=2) - timedelta(milliseconds=1)
+    stored = await store.get_candles(btc_usdt, "1m", start_time=start, end_time=end)
+    assert len(stored) == 2
+    await module.close()
+
+
+@pytest.mark.asyncio
+async def test_historical_backfill_rejects_invalid_bounds_and_limits() -> None:
+    btc_usdt = fixture_instrument("BTC", "USDT")
+    adapter = FakeHistoricalAdapter((btc_usdt,), {})
+    module = MarketIntelligenceModule(
+        adapters=(adapter,),
+        repository=SQLiteMarketDataStore(":memory:"),
+        config=MarketIntelligenceConfig(max_concurrent_requests=2),
+    )
+    start = datetime(2025, 1, 1, tzinfo=UTC)
+
+    with pytest.raises(DomainValidationError):
+        await module.backfill_historical_data(
+            start_time=start,
+            end_time=start,
+            timeframes=("1m",),
+            exchange_id="fixture",
+        )
+    with pytest.raises(DomainValidationError):
+        await module.backfill_historical_data(
+            start_time=start,
+            end_time=start + timedelta(minutes=1),
+            timeframes=("1m", "1m"),
+            exchange_id="fixture",
+        )
+    with pytest.raises(DomainValidationError):
+        await module.backfill_historical_data(
+            start_time=start,
+            end_time=start + timedelta(minutes=1),
+            timeframes=("1m",),
+            exchange_id="fixture",
+            max_concurrent_series=3,
+        )
+    await module.close()
 
