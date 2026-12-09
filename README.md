@@ -102,12 +102,12 @@ This is the authoritative list of tracked project files. Keep it synchronised wi
 | `.env.example` | Safe example environment variables; contains no real credentials | FOUNDATION | Initial template present |
 | `pyproject.toml` | Python package metadata, runtime/development dependencies, pytest, Ruff and mypy settings | FOUNDATION | Updated; includes python-dotenv |
 | `src/crypto_trader/__init__.py` | Package initializer and version | FOUNDATION | Initial implementation present |
-| `src/crypto_trader/foundation.py` | Primary script 01 | FOUNDATION | Implemented; CI verification pending |
+| `src/crypto_trader/foundation.py` | Primary script 01 | FOUNDATION | Implemented; CI passed on Python 3.11 and 3.12 |
 | `src/crypto_trader/market_intelligence.py` | Primary script 02 | MARKET INTELLIGENCE | Scaffold only |
 | `src/crypto_trader/ai_prediction_decision.py` | Primary script 03 | AI PREDICTION & DECISION-MAKING | Scaffold only |
 | `src/crypto_trader/trading_execution.py` | Primary script 04 | TRADING & EXECUTION | Scaffold only; live trading locked |
 | `src/crypto_trader/learning_application.py` | Primary script 05 | LEARNING & APPLICATION | Scaffold only |
-| `tests/test_platform.py` | Repository contract and FOUNDATION configuration/domain/safety tests | TESTING / Section 19 | Expanded; CI verification pending |
+| `tests/test_platform.py` | Repository contract and FOUNDATION configuration/domain/safety tests | TESTING / Section 19 | 34 tests passing on Python 3.11 and 3.12 |
 | `.github/workflows/quality.yml` | GitHub Actions CI: lint, type check and tests on supported Python versions | Section 19 | Workflow active; FOUNDATION run pending |
 
 **File map maintenance:** Before adding any file, decide whether it is truly necessary and whether its contents belong inside one of the five primary scripts. If a supporting file is needed, add it to this table in the same pull request. Never leave unlisted project files.
