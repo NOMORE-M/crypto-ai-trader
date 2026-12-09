@@ -1,17 +1,633 @@
 """03 — AI PREDICTION & DECISION-MAKING.
 
-Owns surge prediction, movement probability estimates, LONG/SHORT/NO TRADE
-decisions, opportunity scoring, and risk-validation interfaces.
-
-Implementation status: scaffold only. See the root README before extending.
+This module defines the inference contract, validates market-analysis inputs,
+converts calibrated model forecasts into capability-aware trade decisions,
+and provides an independent order risk gate. Model training and promotion
+belong to LEARNING & APPLICATION; this module never trains or promotes models.
 """
+
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
+from decimal import Decimal
+from typing import Protocol
+
+from .foundation import (
+    Clock,
+    Instrument,
+    MarketDataSource,
+    OrderRequest,
+    RiskDecision,
+    RiskDecisionStatus,
+    SystemClock,
+    TradeDirection,
+)
+from .market_intelligence import MarketAnalysis, TrendRegime, VolatilityRegime
 
 MODULE_ID = "03"
 MODULE_NAME = "AI PREDICTION & DECISION-MAKING"
 
+_ZERO = Decimal("0")
+_ONE = Decimal("1")
+_DEFAULT_FUTURE_TOLERANCE = timedelta(seconds=5)
+
+
+class PredictionError(RuntimeError):
+    """Base error for prediction and decision failures."""
+
+
+class PredictionInputError(PredictionError):
+    """Raised when market-analysis input is invalid or unsuitable."""
+
+
+class ModelForecastError(PredictionError):
+    """Raised when a model returns an invalid or temporally unsafe forecast."""
+
+
+def _aware_utc(value: datetime, name: str) -> datetime:
+    if value.tzinfo is None or value.utcoffset() is None:
+        raise ValueError(f"{name} must be timezone-aware.")
+    return value.astimezone(UTC)
+
+
+def _finite_decimal(value: Decimal, name: str) -> None:
+    if not isinstance(value, Decimal) or not value.is_finite():
+        raise ValueError(f"{name} must be a finite Decimal.")
+
+
+def _probability(value: Decimal, name: str) -> None:
+    _finite_decimal(value, name)
+    if value < _ZERO or value > _ONE:
+        raise ValueError(f"{name} must be between zero and one.")
+
+
+@dataclass(frozen=True, slots=True)
+class PredictionHorizon:
+    """A configurable forward-looking prediction horizon."""
+
+    name: str
+    duration: timedelta
+
+    def __post_init__(self) -> None:
+        if not self.name or not self.name.strip():
+            raise ValueError("Prediction horizon name cannot be empty.")
+        if self.duration.total_seconds() <= 0:
+            raise ValueError("Prediction horizon duration must be positive.")
+        object.__setattr__(self, "name", self.name.strip())
+
+
+@dataclass(frozen=True, slots=True)
+class PredictionFeatures:
+    """Version-neutral feature vector built from validated market analysis.
+
+    Returns are decimal fractions: 0.01 means a one-percent return. No upper
+    bound is applied to return or surge magnitude.
+    """
+
+    instrument: Instrument
+    timeframe: str
+    as_of: datetime
+    latest_close: Decimal
+    return_1: Decimal | None
+    return_3: Decimal | None
+    sma_5: Decimal | None
+    sma_20: Decimal | None
+    rsi_14: Decimal | None
+    atr_14: Decimal | None
+    realised_volatility_20: Decimal | None
+    volume_ratio_20: Decimal | None
+    spread_percent: Decimal | None
+    order_book_imbalance: Decimal | None
+    trend_regime: TrendRegime
+    volatility_regime: VolatilityRegime
+    trend_strength: Decimal | None
+    context_confidence: Decimal
+    data_quality_score: Decimal
+
+    @classmethod
+    def from_analysis(cls, analysis: MarketAnalysis) -> PredictionFeatures:
+        """Create a model input only when the analysis contracts agree."""
+        features = analysis.features
+        context = analysis.context
+        quality = analysis.quality
+
+        if not quality.is_valid:
+            raise PredictionInputError("Market data quality report is invalid.")
+        if quality.instrument != analysis.instrument or quality.timeframe != analysis.timeframe:
+            raise PredictionInputError("Data-quality report does not match the market analysis.")
+        if features.instrument != analysis.instrument or features.timeframe != analysis.timeframe:
+            raise PredictionInputError("Feature set does not match the market analysis.")
+        if context.instrument != analysis.instrument or context.timeframe != analysis.timeframe:
+            raise PredictionInputError("Market context does not match the market analysis.")
+
+        feature_time = _aware_utc(features.as_of, "feature as_of")
+        context_time = _aware_utc(context.as_of, "context as_of")
+        if feature_time != context_time:
+            raise PredictionInputError("Feature and context timestamps do not match.")
+
+        _probability(context.confidence, "context confidence")
+        _probability(quality.score, "data quality score")
+        _finite_decimal(features.latest_close, "latest close")
+        if features.latest_close <= _ZERO:
+            raise PredictionInputError("Latest close must be positive.")
+
+        optional_values = (
+            ("return_1", features.return_1),
+            ("return_3", features.return_3),
+            ("sma_5", features.sma_5),
+            ("sma_20", features.sma_20),
+            ("rsi_14", features.rsi_14),
+            ("atr_14", features.atr_14),
+            ("realised_volatility_20", features.realised_volatility_20),
+            ("volume_ratio_20", features.volume_ratio_20),
+            ("spread_percent", features.latest_spread_percent),
+            ("order_book_imbalance", features.order_book_imbalance),
+            ("trend_strength", context.trend_strength),
+        )
+        for name, value in optional_values:
+            if value is not None:
+                _finite_decimal(value, name)
+
+        return cls(
+            instrument=analysis.instrument,
+            timeframe=analysis.timeframe,
+            as_of=feature_time,
+            latest_close=features.latest_close,
+            return_1=features.return_1,
+            return_3=features.return_3,
+            sma_5=features.sma_5,
+            sma_20=features.sma_20,
+            rsi_14=features.rsi_14,
+            atr_14=features.atr_14,
+            realised_volatility_20=features.realised_volatility_20,
+            volume_ratio_20=features.volume_ratio_20,
+            spread_percent=features.latest_spread_percent,
+            order_book_imbalance=features.order_book_imbalance,
+            trend_regime=context.trend_regime,
+            volatility_regime=context.volatility_regime,
+            trend_strength=context.trend_strength,
+            context_confidence=context.confidence,
+            data_quality_score=quality.score,
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class ModelForecast:
+    """One model's forecast for one instrument and forward horizon.
+
+    probability_up and probability_down are mutually exclusive directional
+    probabilities and may sum to less than one, leaving a neutral probability.
+    surge_probability is independent because a surge may be upward or downward.
+    expected_return and interval bounds are signed decimal returns with no
+    fixed upper ceiling.
+    """
+
+    horizon: PredictionHorizon
+    generated_at: datetime
+    training_data_cutoff: datetime
+    probability_up: Decimal
+    probability_down: Decimal
+    surge_probability: Decimal
+    expected_return: Decimal
+    lower_return_bound: Decimal
+    upper_return_bound: Decimal
+    model_id: str
+    model_version: str
+    calibrated: bool
+
+    def __post_init__(self) -> None:
+        generated_at = _aware_utc(self.generated_at, "generated_at")
+        training_cutoff = _aware_utc(self.training_data_cutoff, "training_data_cutoff")
+        object.__setattr__(self, "generated_at", generated_at)
+        object.__setattr__(self, "training_data_cutoff", training_cutoff)
+
+        _probability(self.probability_up, "probability_up")
+        _probability(self.probability_down, "probability_down")
+        _probability(self.surge_probability, "surge_probability")
+        if self.probability_up + self.probability_down > _ONE:
+            raise ValueError("Directional probabilities cannot sum to more than one.")
+
+        _finite_decimal(self.expected_return, "expected_return")
+        _finite_decimal(self.lower_return_bound, "lower_return_bound")
+        _finite_decimal(self.upper_return_bound, "upper_return_bound")
+        if self.lower_return_bound > self.upper_return_bound:
+            raise ValueError("Lower return bound cannot exceed upper return bound.")
+        if not self.model_id.strip() or not self.model_version.strip():
+            raise ValueError("Model id and version cannot be empty.")
+        if training_cutoff > generated_at:
+            raise ValueError("Training data cutoff cannot be later than forecast generation.")
+
+
+class PredictionModel(Protocol):
+    """Inference port implemented by a model supplied by LEARNING & APPLICATION."""
+
+    def predict(
+        self,
+        features: PredictionFeatures,
+        horizon: PredictionHorizon,
+    ) -> ModelForecast:
+        """Return a forecast; this method must not train or mutate the model."""
+
+
+@dataclass(frozen=True, slots=True)
+class PredictionConfig:
+    """Input acceptance rules for live or backtest inference."""
+
+    minimum_data_quality_score: Decimal = Decimal("0.90")
+    maximum_feature_age_seconds: float = 120.0
+
+    def __post_init__(self) -> None:
+        _probability(self.minimum_data_quality_score, "minimum data quality score")
+        if not math.isfinite(self.maximum_feature_age_seconds):
+            raise ValueError("Maximum feature age must be finite.")
+        if self.maximum_feature_age_seconds <= 0:
+            raise ValueError("Maximum feature age must be positive.")
+
+
+@dataclass(frozen=True, slots=True)
+class DecisionPolicy:
+    """Configurable probability and after-cost edge thresholds."""
+
+    minimum_directional_probability: Decimal = Decimal("0.65")
+    surge_probability_threshold: Decimal = Decimal("0.70")
+    minimum_edge_after_costs: Decimal = _ZERO
+
+    def __post_init__(self) -> None:
+        _probability(
+            self.minimum_directional_probability,
+            "minimum directional probability",
+        )
+        _probability(self.surge_probability_threshold, "surge probability threshold")
+        _finite_decimal(self.minimum_edge_after_costs, "minimum edge after costs")
+        if self.minimum_directional_probability <= Decimal("0.5"):
+            raise ValueError("Minimum directional probability must exceed 0.5.")
+        if self.minimum_edge_after_costs < _ZERO:
+            raise ValueError("Minimum edge after costs cannot be negative.")
+
+
+@dataclass(frozen=True, slots=True)
+class TradeDecision:
+    """A model-derived proposal; it is not an order or risk approval."""
+
+    instrument: Instrument
+    horizon: PredictionHorizon
+    direction: TradeDirection
+    confidence: Decimal
+    expected_return: Decimal
+    probability_up: Decimal
+    probability_down: Decimal
+    surge_probability: Decimal
+    is_surge: bool
+    estimated_round_trip_cost: Decimal | None
+    assessed_at: datetime
+    model_id: str
+    model_version: str
+    reasons: tuple[str, ...]
+    requires_risk_approval: bool = True
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "assessed_at", _aware_utc(self.assessed_at, "assessed_at"))
+        _probability(self.confidence, "decision confidence")
+        _probability(self.probability_up, "probability_up")
+        _probability(self.probability_down, "probability_down")
+        _probability(self.surge_probability, "surge_probability")
+        _finite_decimal(self.expected_return, "expected_return")
+        if self.estimated_round_trip_cost is not None:
+            _finite_decimal(self.estimated_round_trip_cost, "estimated round-trip cost")
+            if self.estimated_round_trip_cost < _ZERO:
+                raise ValueError("Estimated round-trip cost cannot be negative.")
+        if not self.reasons:
+            raise ValueError("A decision must include at least one reason.")
+        if self.direction is not TradeDirection.NO_TRADE and not self.requires_risk_approval:
+            raise ValueError("Directional decisions must require independent risk approval.")
+
+
+class TradeDecisionEngine:
+    """Convert forecast probabilities into a capability- and cost-aware proposal."""
+
+    def __init__(self, policy: DecisionPolicy | None = None) -> None:
+        self.policy = policy or DecisionPolicy()
+
+    def decide(
+        self,
+        instrument: Instrument,
+        forecast: ModelForecast,
+        estimated_round_trip_cost: Decimal | None,
+        assessed_at: datetime,
+    ) -> TradeDecision:
+        if estimated_round_trip_cost is not None:
+            _finite_decimal(estimated_round_trip_cost, "estimated round-trip cost")
+            if estimated_round_trip_cost < _ZERO:
+                raise ValueError("Estimated round-trip cost cannot be negative.")
+
+        is_surge = forecast.surge_probability >= self.policy.surge_probability_threshold
+        direction = TradeDirection.NO_TRADE
+        reasons: list[str] = []
+        confidence = max(forecast.probability_up, forecast.probability_down)
+
+        if not instrument.is_active:
+            reasons.append("instrument_inactive")
+        elif not forecast.calibrated:
+            reasons.append("model_not_calibrated")
+        elif estimated_round_trip_cost is None:
+            reasons.append("round_trip_cost_estimate_unavailable")
+        else:
+            required_edge = estimated_round_trip_cost + self.policy.minimum_edge_after_costs
+            if (
+                forecast.probability_up >= self.policy.minimum_directional_probability
+                and forecast.expected_return > required_edge
+            ):
+                if instrument.supports_long:
+                    direction = TradeDirection.LONG
+                    confidence = forecast.probability_up
+                    reasons.append("long_probability_and_after_cost_edge_met")
+                else:
+                    reasons.append("long_not_supported_by_instrument")
+            elif (
+                forecast.probability_down >= self.policy.minimum_directional_probability
+                and forecast.expected_return < -required_edge
+            ):
+                if instrument.supports_short:
+                    direction = TradeDirection.SHORT
+                    confidence = forecast.probability_down
+                    reasons.append("short_probability_and_after_cost_edge_met")
+                else:
+                    reasons.append("short_not_supported_by_instrument")
+            else:
+                reasons.append("directional_probability_or_after_cost_edge_not_met")
+
+        if is_surge:
+            reasons.append("surge_probability_threshold_met")
+        return TradeDecision(
+            instrument=instrument,
+            horizon=forecast.horizon,
+            direction=direction,
+            confidence=confidence,
+            expected_return=forecast.expected_return,
+            probability_up=forecast.probability_up,
+            probability_down=forecast.probability_down,
+            surge_probability=forecast.surge_probability,
+            is_surge=is_surge,
+            estimated_round_trip_cost=estimated_round_trip_cost,
+            assessed_at=assessed_at,
+            model_id=forecast.model_id,
+            model_version=forecast.model_version,
+            reasons=tuple(reasons),
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class PredictionAssessment:
+    """Validated model forecast and its separate trading decision."""
+
+    features: PredictionFeatures
+    forecast: ModelForecast
+    decision: TradeDecision
+
 
 class AIPredictionDecisionModule:
-    """Entry point for the prediction and decision subsystem.
+    """Coordinates validated market features, model inference and decision policy."""
 
-    The implementation is intentionally deferred to its assigned workstream.
-    """
+    def __init__(
+        self,
+        model: PredictionModel,
+        config: PredictionConfig | None = None,
+        decision_policy: DecisionPolicy | None = None,
+        clock: Clock | None = None,
+    ) -> None:
+        self.model = model
+        self.config = config or PredictionConfig()
+        self.clock = clock or SystemClock()
+        self.decision_engine = TradeDecisionEngine(decision_policy)
+
+    def predict(
+        self,
+        analysis: MarketAnalysis,
+        horizon: PredictionHorizon,
+        estimated_round_trip_cost: Decimal | None,
+    ) -> PredictionAssessment:
+        """Predict only from valid, fresh analysis and a temporally safe model."""
+        features = PredictionFeatures.from_analysis(analysis)
+        now = _aware_utc(self.clock.now_utc(), "clock time")
+        age_seconds = (now - features.as_of).total_seconds()
+        if age_seconds < -_DEFAULT_FUTURE_TOLERANCE.total_seconds():
+            raise PredictionInputError("Market features are dated in the future.")
+        if age_seconds > self.config.maximum_feature_age_seconds:
+            raise PredictionInputError("Market features are too old for prediction.")
+        if features.data_quality_score < self.config.minimum_data_quality_score:
+            raise PredictionInputError("Market data quality is below the configured threshold.")
+
+        forecast = self.model.predict(features, horizon)
+        if forecast.horizon != horizon:
+            raise ModelForecastError("Model forecast horizon does not match the request.")
+        if forecast.generated_at < features.as_of:
+            raise ModelForecastError("Forecast generation time precedes its input features.")
+        if forecast.generated_at > now + _DEFAULT_FUTURE_TOLERANCE:
+            raise ModelForecastError("Forecast generation time is in the future.")
+        if forecast.training_data_cutoff >= features.as_of:
+            raise ModelForecastError(
+                "Model training data must end strictly before the prediction input time."
+            )
+
+        decision = self.decision_engine.decide(
+            instrument=features.instrument,
+            forecast=forecast,
+            estimated_round_trip_cost=estimated_round_trip_cost,
+            assessed_at=now,
+        )
+        return PredictionAssessment(
+            features=features,
+            forecast=forecast,
+            decision=decision,
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class RiskLimits:
+    """Required portfolio and order limits, expressed in the snapshot quote asset."""
+
+    maximum_order_notional: Decimal
+    maximum_instrument_exposure_fraction: Decimal
+    maximum_portfolio_exposure_fraction: Decimal
+    maximum_daily_loss_fraction: Decimal
+    maximum_drawdown_fraction: Decimal
+    maximum_open_positions: int
+    maximum_market_price_age_seconds: float = 5.0
+
+    def __post_init__(self) -> None:
+        _finite_decimal(self.maximum_order_notional, "maximum order notional")
+        if self.maximum_order_notional <= _ZERO:
+            raise ValueError("Maximum order notional must be positive.")
+        for name, value in (
+            ("maximum instrument exposure fraction", self.maximum_instrument_exposure_fraction),
+            ("maximum portfolio exposure fraction", self.maximum_portfolio_exposure_fraction),
+            ("maximum daily loss fraction", self.maximum_daily_loss_fraction),
+            ("maximum drawdown fraction", self.maximum_drawdown_fraction),
+        ):
+            _finite_decimal(value, name)
+            if value <= _ZERO:
+                raise ValueError(f"{name.capitalize()} must be positive.")
+        if self.maximum_open_positions < 1:
+            raise ValueError("Maximum open positions must be at least one.")
+        if (
+            not math.isfinite(self.maximum_market_price_age_seconds)
+            or self.maximum_market_price_age_seconds <= 0
+        ):
+            raise ValueError("Maximum market-price age must be finite and positive.")
+
+
+@dataclass(frozen=True, slots=True)
+class PortfolioRiskSnapshot:
+    """Consistent portfolio state in one quote currency."""
+
+    quote_asset: str
+    equity: Decimal
+    peak_equity: Decimal
+    total_exposure: Decimal
+    instrument_exposure: Decimal
+    daily_realised_pnl: Decimal
+    open_positions_count: int
+
+    def __post_init__(self) -> None:
+        if not self.quote_asset or not self.quote_asset.strip():
+            raise ValueError("Risk snapshot quote asset cannot be empty.")
+        object.__setattr__(self, "quote_asset", self.quote_asset.strip().upper())
+        for name in (
+            "equity",
+            "peak_equity",
+            "total_exposure",
+            "instrument_exposure",
+            "daily_realised_pnl",
+        ):
+            _finite_decimal(getattr(self, name), name)
+        if self.equity <= _ZERO or self.peak_equity < self.equity:
+            raise ValueError("Portfolio equity must be positive and cannot exceed peak equity.")
+        if self.total_exposure < _ZERO or self.instrument_exposure < _ZERO:
+            raise ValueError("Portfolio exposure values cannot be negative.")
+        if self.instrument_exposure > self.total_exposure:
+            raise ValueError("Instrument exposure cannot exceed total portfolio exposure.")
+        if self.open_positions_count < 0:
+            raise ValueError("Open position count cannot be negative.")
+
+
+class PortfolioRiskProvider(Protocol):
+    """Port supplying an atomic portfolio-risk snapshot for an instrument."""
+
+    async def get_snapshot(self, instrument: Instrument) -> PortfolioRiskSnapshot:
+        """Return exposure, equity and loss state in the instrument quote asset."""
+
+
+class IndependentRiskManager:
+    """Fail-closed order risk gate, independent of model forecasts and decisions."""
+
+    def __init__(
+        self,
+        limits: RiskLimits,
+        portfolio_provider: PortfolioRiskProvider,
+        market_data_source: MarketDataSource,
+        clock: Clock | None = None,
+    ) -> None:
+        self.limits = limits
+        self.portfolio_provider = portfolio_provider
+        self.market_data_source = market_data_source
+        self.clock = clock or SystemClock()
+
+    async def evaluate(self, order: OrderRequest) -> RiskDecision:
+        """Return a risk approval/rejection; never submits or modifies an order."""
+        assessed_at = _aware_utc(self.clock.now_utc(), "clock time")
+        try:
+            snapshot = await self.portfolio_provider.get_snapshot(order.instrument)
+        except Exception:
+            return self._rejected(assessed_at, "portfolio_risk_snapshot_unavailable")
+
+        if snapshot.quote_asset != order.instrument.quote_asset:
+            return self._rejected(assessed_at, "portfolio_quote_asset_mismatch")
+
+        reference_price = order.limit_price
+        if reference_price is None:
+            try:
+                ticker = await self.market_data_source.get_ticker(order.instrument)
+            except Exception:
+                return self._rejected(assessed_at, "market_price_unavailable")
+            if ticker.instrument != order.instrument:
+                return self._rejected(assessed_at, "market_price_instrument_mismatch")
+            age_seconds = (assessed_at - ticker.observed_at).total_seconds()
+            if age_seconds < -_DEFAULT_FUTURE_TOLERANCE.total_seconds():
+                return self._rejected(assessed_at, "market_price_is_dated_in_the_future")
+            if age_seconds > self.limits.maximum_market_price_age_seconds:
+                return self._rejected(assessed_at, "market_price_is_stale")
+            reference_price = ticker.last_price
+
+        if reference_price is None or not reference_price.is_finite() or reference_price <= _ZERO:
+            return self._rejected(assessed_at, "order_reference_price_invalid")
+
+        order_notional = order.quantity * reference_price
+        reasons: list[str] = []
+        if order_notional > self.limits.maximum_order_notional:
+            reasons.append("maximum_order_notional_exceeded")
+        if snapshot.daily_realised_pnl <= (
+            -snapshot.equity * self.limits.maximum_daily_loss_fraction
+        ):
+            reasons.append("maximum_daily_loss_reached")
+        drawdown_fraction = (snapshot.peak_equity - snapshot.equity) / snapshot.peak_equity
+        if drawdown_fraction >= self.limits.maximum_drawdown_fraction:
+            reasons.append("maximum_drawdown_reached")
+        if snapshot.instrument_exposure == _ZERO and (
+            snapshot.open_positions_count >= self.limits.maximum_open_positions
+        ):
+            reasons.append("maximum_open_positions_reached")
+        if (
+            snapshot.instrument_exposure + order_notional
+            > snapshot.equity * self.limits.maximum_instrument_exposure_fraction
+        ):
+            reasons.append("maximum_instrument_exposure_exceeded")
+        if (
+            snapshot.total_exposure + order_notional
+            > snapshot.equity * self.limits.maximum_portfolio_exposure_fraction
+        ):
+            reasons.append("maximum_portfolio_exposure_exceeded")
+
+        if reasons:
+            return RiskDecision(
+                status=RiskDecisionStatus.REJECTED,
+                assessed_at=assessed_at,
+                reasons=tuple(reasons),
+            )
+        return RiskDecision(
+            status=RiskDecisionStatus.APPROVED,
+            assessed_at=assessed_at,
+            reasons=("risk_limits_satisfied",),
+        )
+
+    @staticmethod
+    def _rejected(assessed_at: datetime, reason: str) -> RiskDecision:
+        return RiskDecision(
+            status=RiskDecisionStatus.REJECTED,
+            assessed_at=assessed_at,
+            reasons=(reason,),
+        )
+
+
+__all__ = [
+    "MODULE_ID",
+    "MODULE_NAME",
+    "PredictionError",
+    "PredictionInputError",
+    "ModelForecastError",
+    "PredictionHorizon",
+    "PredictionFeatures",
+    "ModelForecast",
+    "PredictionModel",
+    "PredictionConfig",
+    "DecisionPolicy",
+    "TradeDecision",
+    "TradeDecisionEngine",
+    "PredictionAssessment",
+    "AIPredictionDecisionModule",
+    "RiskLimits",
+    "PortfolioRiskSnapshot",
+    "PortfolioRiskProvider",
+    "IndependentRiskManager",
+]
