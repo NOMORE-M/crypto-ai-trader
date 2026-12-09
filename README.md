@@ -24,13 +24,13 @@ Predictions are probabilistic, not guarantees. The system must measure predictiv
 
 ## 2. Current objective
 
-**CURRENT OBJECTIVE — Repository foundation and architecture baseline (MAR-001 v1.1).**
+**CURRENT OBJECTIVE — Complete and verify 01 FOUNDATION on `feature/foundation`.**
 
-The GitHub repository has been created and the initial five-module scaffold, project configuration, environment template, smoke tests, and CI workflow have been added.
+The FOUNDATION implementation now establishes validated configuration, redacted secret handling, a hard paper-only trading policy, shared instrument/ticker/order/risk models, typed asynchronous ports, an injectable UTC clock, logging, and an application context.
 
-The next engineering objective is to complete **01 — FOUNDATION**: define stable shared contracts, configuration validation, application lifecycle, logging, and the interfaces that the other four primary modules will consume.
+Current work is to verify the implementation with GitHub Actions (pytest, Ruff, and strict mypy), correct any failures, and prepare the FOUNDATION branch for review and integration into `main`.
 
-Do not begin live trading. Do not add real trading credentials. Do not treat scaffold classes as completed functionality.
+Do not implement market intelligence, prediction, execution strategies, AI training, or live trading in this branch. Do not treat other modules' scaffold classes as completed functionality.
 
 ## 3. Non-negotiable architecture rules
 
@@ -100,15 +100,15 @@ This is the authoritative list of tracked project files. Keep it synchronised wi
 | `README.md` | Project memory, architecture, current objective, file map, branch handover and integration guide | All sections | Active; mandatory update |
 | `.gitignore` | Excludes local secrets, environments, caches and generated files | FOUNDATION | Initial template present; review as needed |
 | `.env.example` | Safe example environment variables; contains no real credentials | FOUNDATION | Initial template present |
-| `pyproject.toml` | Python package metadata, development dependencies, pytest, Ruff and mypy settings | FOUNDATION | Initial configuration present |
+| `pyproject.toml` | Python package metadata, runtime/development dependencies, pytest, Ruff and mypy settings | FOUNDATION | Updated; includes python-dotenv |
 | `src/crypto_trader/__init__.py` | Package initializer and version | FOUNDATION | Initial implementation present |
-| `src/crypto_trader/foundation.py` | Primary script 01 | FOUNDATION | Scaffold only |
+| `src/crypto_trader/foundation.py` | Primary script 01 | FOUNDATION | Implemented; CI verification pending |
 | `src/crypto_trader/market_intelligence.py` | Primary script 02 | MARKET INTELLIGENCE | Scaffold only |
 | `src/crypto_trader/ai_prediction_decision.py` | Primary script 03 | AI PREDICTION & DECISION-MAKING | Scaffold only |
 | `src/crypto_trader/trading_execution.py` | Primary script 04 | TRADING & EXECUTION | Scaffold only; live trading locked |
 | `src/crypto_trader/learning_application.py` | Primary script 05 | LEARNING & APPLICATION | Scaffold only |
-| `tests/test_platform.py` | Initial smoke tests for the five-module contract and safe paper defaults | TESTING / Section 19 | Initial tests present; execution must be recorded |
-| `.github/workflows/quality.yml` | GitHub Actions CI: lint, type check and tests on supported Python versions | Section 19 | Workflow added; first run must be verified |
+| `tests/test_platform.py` | Repository contract and FOUNDATION configuration/domain/safety tests | TESTING / Section 19 | Expanded; CI verification pending |
+| `.github/workflows/quality.yml` | GitHub Actions CI: lint, type check and tests on supported Python versions | Section 19 | Workflow active; FOUNDATION run pending |
 
 **File map maintenance:** Before adding any file, decide whether it is truly necessary and whether its contents belong inside one of the five primary scripts. If a supporting file is needed, add it to this table in the same pull request. Never leave unlisted project files.
 
@@ -118,25 +118,48 @@ The intended high-level flow is:
 
 ```text
 FOUNDATION
-  └── provides configuration, shared models, interfaces and lifecycle
+  └── provides settings, shared models, interfaces, logging and application context
         ↓
 MARKET INTELLIGENCE
-  └── obtains and normalises exchange and market data
+  └── implements MarketDataSource and persists normalised market observations
         ↓
 AI PREDICTION & DECISION-MAKING
-  └── estimates movement probabilities and decides LONG / SHORT / NO TRADE
+  └── consumes market intelligence and returns direction/opportunity assessments
         ↓
 TRADING & EXECUTION
-  └── applies portfolio/order controls and executes paper trades
+  └── creates OrderRequest values, asks RiskGate, then uses OrderExecutor
         ↓
 LEARNING & APPLICATION
-  └── evaluates outcomes, manages model lifecycle, orchestrates and exposes UI/API
+  └── orchestrates modules, evaluates outcomes, manages models and exposes UI/API
         ↺ validated model updates feed back to prediction
 ```
 
-The independent risk manager must validate every proposed trade before execution. Risk controls cannot be bypassed by a prediction model or strategy.
+The independent risk manager must validate every proposed order before execution. Risk controls cannot be bypassed by a prediction model or strategy.
 
 The market-data and prediction systems must support repeated, distinct opportunities over rolling time windows. Surge magnitude must not have a hardcoded upper ceiling: model outputs should represent calibrated probabilities/return distributions and disclose uncertainty, data limits, and horizon. A detected movement is not automatically a trade.
+
+### FOUNDATION shared contract surface
+
+All later branches must consume these shared definitions rather than creating conflicting duplicates:
+
+- **Configuration:** `AppSettings`, `AppEnvironment`, `TradingMode`, `SecretValue`, `ConfigurationError`, `LiveTradingNotApprovedError`.
+- **Market domain:** `Instrument`, `MarketTicker`, `TradeDirection`.
+- **Order domain:** `OrderRequest`, `OrderResult`, `OrderSide`, `OrderType`, `OrderStatus`.
+- **Risk domain:** `RiskDecision`, `RiskDecisionStatus`.
+- **Ports:** `MarketDataSource`, `MarketDataRepository`, `RiskGate`, `OrderExecutor`.
+- **Application services:** `Clock`, `SystemClock`, `ApplicationContext`, `FoundationModule`, `configure_logging()`.
+
+Important contract rules:
+
+- Monetary quantities and prices use `Decimal`, never binary floating point.
+- Timestamps crossing module boundaries must be timezone-aware and are normalised to UTC.
+- `client_order_id` is the idempotency key for order submission/reconciliation.
+- Market and product type identifiers are extensible strings, not closed enums, so new markets/products do not require changing FOUNDATION.
+- Exchange adapters must validate instrument capabilities before attempting a trade.
+- Credentials are wrapped in `SecretValue`; use `reveal()` only at the trusted integration boundary and never log the returned value.
+- `AppSettings.from_env()` loads a local `.env` file without overriding process environment variables. Passing an explicit mapping disables file loading for deterministic tests.
+- `AppSettings.safe_summary()` is the supported safe settings summary; never serialize raw settings or secrets to the dashboard/logs.
+- Live mode and `LIVE_TRADING_ENABLED=true` are rejected by FOUNDATION. A future approved live release requires a separately reviewed design; editing environment variables is not sufficient.
 
 ## 7. Cross-conversation development and integration protocol
 
@@ -194,6 +217,7 @@ Never overwrite a newer `main` README with an older branch copy. Reconcile docum
 
 - Python: 3.11+ (CI currently checks 3.11 and 3.12).
 - Package/build configuration: `pyproject.toml`.
+- Local `.env` loading: python-dotenv.
 - Tests: pytest.
 - Lint/import sorting: Ruff.
 - Static typing: mypy in strict mode.
@@ -219,14 +243,14 @@ mypy
 
 A section is not complete because code exists. It is complete when tests pass, typing/lint checks pass, errors are handled, documentation is updated, integration is verified, and limitations are disclosed.
 
-**Verification status:** The initial files and CI workflow have been committed. This README does not claim that CI or local tests have passed; check the GitHub Actions run and record the actual result after execution.
+**Verification status:** The FOUNDATION commits have been pushed to `feature/foundation`. GitHub Actions results must be checked before declaring this branch complete; no passing result is claimed in this README until the specific branch run reports success.
 
 ## 9. Trading safety and live-trading boundary
 
 Initial operation is paper trading only.
 
-- `TRADING_MODE=paper` is the example default.
-- `LIVE_TRADING_ENABLED=false` is the example default.
+- `TRADING_MODE=paper` is the default.
+- `LIVE_TRADING_ENABLED=false` is the default and any true value is rejected.
 - Public market-data access should be used where possible before private credentials are needed.
 - Never commit `.env`, API keys, secrets, account identifiers, or private trading data.
 - Exchange keys, if later needed, must use least privilege and must not have withdrawal permission.
@@ -260,10 +284,12 @@ Initial choices are provisional and must be validated against current official d
 | Historical files | Parquet candidate | Provisional |
 | ML | XGBoost and PyTorch candidates | Provisional |
 | UI | React candidate | Provisional |
-| Testing | pytest | Configured |
+| Configuration | Dataclass settings + python-dotenv | Implemented in FOUNDATION |
+| Shared contracts | Typed dataclasses, StrEnum, Protocol ports | Implemented in FOUNDATION |
+| Testing | pytest | Configured; FOUNDATION cases added |
 | Linting | Ruff | Configured |
 | Type checking | mypy strict | Configured |
-| CI | GitHub Actions | Workflow added; first run pending |
+| CI | GitHub Actions | Workflow active; branch result pending |
 
 Record material decisions, alternatives, evidence, and migration impact in this README or a future explicitly approved supporting document. If a new document is added, list its exact path in the file map.
 
@@ -275,11 +301,12 @@ Record material decisions, alternatives, evidence, and migration impact in this 
 | Five-module architecture | Defined |
 | Five primary Python files | Scaffolded |
 | Root README project memory | Established |
-| Python project configuration | Added |
-| Environment example | Added |
-| Initial smoke tests | Added; execution not yet verified |
-| GitHub Actions CI | Added; first run not yet verified |
-| Shared domain contracts | Pending in FOUNDATION |
+| FOUNDATION configuration and safety policy | Implemented; CI verification pending |
+| FOUNDATION shared domain models and ports | Implemented; CI verification pending |
+| FOUNDATION logging and application context | Implemented; CI verification pending |
+| python-dotenv dependency | Added |
+| FOUNDATION tests | Added; CI verification pending |
+| Other four primary modules | Scaffold only |
 | Binance market connectivity | Pending |
 | Market intelligence | Pending |
 | AI prediction and decision engine | Pending |
@@ -291,5 +318,6 @@ Record material decisions, alternatives, evidence, and migration impact in this 
 ## 13. Change history
 
 - **MAR-001 v1.1 — Initial repository baseline:** established five primary implementation scripts, mandatory README project memory, cross-conversation integration protocol, local-first development, private GitHub workflow, typed code/testing expectations, and paper-only safety defaults.
+- **FOUNDATION implementation — feature/foundation:** added validated application settings, redacted secret wrapper, immutable market/order/risk domain models, typed async integration ports, UTC clock, logging setup, application context, dotenv support, and automated tests. Verification remains pending until GitHub Actions completes successfully.
 
 Update this history when architecture, contracts, file layout, or project status materially changes.
