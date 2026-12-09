@@ -1928,6 +1928,14 @@ class MarketIntelligenceModule:
                         )
                     )
                     if any(
+                        candle.instrument != instrument
+                        or candle.timeframe != timeframe
+                        for candle in received
+                    ):
+                        raise MarketDataNormalizationError(
+                            "Historical provider returned a mismatched instrument or timeframe."
+                        )
+                    if any(
                         candle.open_time < start_utc
                         for candle in received
                     ):
