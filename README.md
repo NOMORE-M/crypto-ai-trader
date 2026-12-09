@@ -478,3 +478,13 @@ The owner issued one public 1h kline request per each of the 1,390 dynamically d
 The first returned kline establishes an observed candle boundary within the requested window, not necessarily an official listing date or continuous hourly history. For the 166 later-starting instruments, use the exact timestamp in `binance_spot_180d_first_candle_probe.csv` to derive a per-instrument provisional expected start. Some hourly bars may be absent when there were no trades; the continuous-hour coverage validator can flag those as gaps and this must be distinguished from a request/persistence failure or genuinely unavailable history.
 
 **Next steps:** inspect the six exact errors from the probe CSV; retain them as unresolved records until retried/classified. Summarise first-candle timestamps for the 166 later-starting instruments. Then run bounded incremental sync only for returned historical ranges, starting at each instrument's observed first candle (or the window boundary for 1,218 series), and report page failures, persisted counts and post-sync quality separately. Do not use discovery status or a single first candle as a liquidity/trading eligibility criterion; add an explicit volume/spread/liquidity screening stage before modelling or paper-trading universe selection. The present probe covers Binance Spot only.
+## Unicode Binance Spot symbol compatibility fix (2026-12-09)
+
+The owner verified all six instruments previously rejected by the local ASCII-only symbol validator with direct public Binance `/api/v3/klines` requests. All six returned HTTP 200 and one candle:
+
+- `币安人生/U`, `币安人生/USD1`, `币安人生/USDC`, `币安人生/USDT` returned the same first candle open timestamp, 2026-06-15 08:00 UTC (`1781251200000`).
+- `牛来/USDC`, `牛来/USDT` returned first candle open timestamp 2026-09-10 16:40 UTC (`1788962400000`).
+
+The adapter's previous `^[A-Z0-9]{2,30}$` guard rejected these valid Unicode alphanumeric symbols before making a request. The source change removes the ASCII-only regular expression and retains the 2–30 character bound while using Python Unicode-aware `str.isalnum()`. New unit tests cover all six confirmed symbols and continue to reject punctuation, underscores, spaces and overlength symbols.
+
+The direct endpoint requests did not persist candles. Adapter support is now covered by source-level regression tests; CI is the remaining automated verification for this change. The instruments remain included in the dynamic universe; no market-universe filter is added.
