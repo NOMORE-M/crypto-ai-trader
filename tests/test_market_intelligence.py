@@ -26,6 +26,8 @@ from crypto_trader.market_intelligence import (
     ExchangeCapabilities,
     ExchangeRateLimitError,
     HistoricalBackfillReport,
+    HistoricalCoverageReport,
+    HistoricalSyncReport,
     InsufficientMarketDataError,
     MarketContextEngine,
     MarketDataNormalizationError,
@@ -92,6 +94,9 @@ class FakeHistoricalAdapter:
         self._candles_by_symbol = candles_by_symbol
         self._failing_symbols = failing_symbols
         self.requested: list[tuple[str, str]] = []
+        self.requested_windows: list[tuple[str, str, datetime, datetime | None, int | None]] = []
+        self.fail_on_calls: frozenset[int] = frozenset()
+        self._fetch_call_count = 0
 
     @property
     def exchange_id(self) -> str:
@@ -149,9 +154,20 @@ class FakeHistoricalAdapter:
         page_size: int = 1000,
     ) -> tuple[Candle, ...]:
         self.requested.append((instrument.symbol, timeframe))
+        self.requested_windows.append(
+            (instrument.symbol, timeframe, start_time, end_time, max_candles)
+        )
+        self._fetch_call_count += 1
+        if self._fetch_call_count in self.fail_on_calls:
+            raise ExchangeAdapterError("fixture injected page failure")
         if instrument.symbol in self._failing_symbols:
             raise ExchangeAdapterError("fixture request failed")
-        candles = self._candles_by_symbol.get(instrument.symbol, ())
+        candles = tuple(
+            item
+            for item in self._candles_by_symbol.get(instrument.symbol, ())
+            if item.open_time >= start_time
+            and (end_time is None or item.open_time <= end_time)
+        )
         return candles[:max_candles] if max_candles is not None else candles
 
     async def close(self) -> None:
@@ -1606,3 +1622,243 @@ async def test_historical_backfill_rejects_invalid_symbol_selection() -> None:
         )
     await module.close()
 
+
+
+@pytest.mark.asyncio
+async def test_historical_coverage_audit_reports_edge_and_internal_gaps() -> None:
+    selected = fixture_instrument("BTC", "USDT")
+    start = datetime(2025, 1, 1, tzinfo=UTC)
+    adapter = FakeHistoricalAdapter((selected,), {})
+    store = SQLiteMarketDataStore(":memory:")
+    await store.save_candles(
+        (
+            fixture_candle(selected, 1),
+            fixture_candle(selected, 2),
+        )
+    )
+    module = MarketIntelligenceModule(adapters=(adapter,), repository=store)
+
+    report = await module.audit_historical_coverage(
+        selected,
+        "1m",
+        start,
+        start + timedelta(minutes=5),
+    )
+
+    assert isinstance(report, HistoricalCoverageReport)
+    assert report.expected_candle_count == 5
+    assert report.stored_candle_count == 2
+    assert report.missing_candle_count == 3
+    assert report.unexpected_candle_count == 0
+    assert report.coverage_percent == Decimal("40")
+    assert report.first_expected_open_time == start
+    assert report.last_expected_open_time == start + timedelta(minutes=4)
+    assert report.first_stored_open_time == start + timedelta(minutes=1)
+    assert report.last_stored_open_time == start + timedelta(minutes=2)
+    assert tuple(
+        (gap.start_open_time, gap.end_open_time, gap.missing_candle_count)
+        for gap in report.missing_ranges
+    ) == (
+        (start, start, 1),
+        (start + timedelta(minutes=3), start + timedelta(minutes=4), 2),
+    )
+    assert not report.is_complete
+    await module.close()
+
+
+@pytest.mark.asyncio
+async def test_historical_coverage_audit_rejects_unaligned_start() -> None:
+    selected = fixture_instrument("BTC", "USDT")
+    module = MarketIntelligenceModule(
+        adapters=(FakeHistoricalAdapter((selected,), {}),),
+        repository=SQLiteMarketDataStore(":memory:"),
+    )
+    start = datetime(2025, 1, 1, tzinfo=UTC) + timedelta(seconds=1)
+
+    with pytest.raises(DomainValidationError, match="align"):
+        await module.audit_historical_coverage(
+            selected,
+            "1m",
+            start,
+            start + timedelta(minutes=2),
+        )
+    await module.close()
+
+
+@pytest.mark.asyncio
+async def test_historical_sync_fills_only_missing_ranges_and_is_idempotent() -> None:
+    selected = fixture_instrument("BTC", "USDT")
+    start = datetime(2025, 1, 1, tzinfo=UTC)
+    all_candles = tuple(fixture_candle(selected, index) for index in range(5))
+    adapter = FakeHistoricalAdapter(
+        (selected,),
+        {"BTC/USDT": all_candles},
+    )
+    store = SQLiteMarketDataStore(":memory:")
+    await store.save_candles((all_candles[1], all_candles[2]))
+    module = MarketIntelligenceModule(adapters=(adapter,), repository=store)
+
+    report = await module.sync_historical_data(
+        instruments=(selected,),
+        start_time=start,
+        end_time=start + timedelta(minutes=5),
+        timeframes=("1m",),
+        page_size=2,
+        max_concurrent_series=1,
+    )
+
+    assert isinstance(report, HistoricalSyncReport)
+    assert report.series_count == 1
+    assert report.complete_series == 1
+    assert report.failed_series == 0
+    assert report.persisted_candles == 3
+    assert report.persisted_pages == 2
+    result = report.results[0]
+    assert result.coverage_before.coverage_percent == Decimal("40")
+    assert result.coverage_after.is_complete
+    assert result.coverage_after.stored_candle_count == 5
+    assert result.error is None
+    assert tuple(
+        (window[2], window[3]) for window in adapter.requested_windows
+    ) == (
+        (start, start),
+        (start + timedelta(minutes=3), start + timedelta(minutes=4)),
+    )
+
+    request_count = len(adapter.requested_windows)
+    repeated = await module.sync_historical_data(
+        instruments=(selected,),
+        start_time=start,
+        end_time=start + timedelta(minutes=5),
+        timeframes=("1m",),
+        page_size=2,
+        max_concurrent_series=1,
+    )
+    assert repeated.complete_series == 1
+    assert repeated.persisted_candles == 0
+    assert repeated.received_candles == 0
+    assert len(adapter.requested_windows) == request_count
+    await module.close()
+
+
+@pytest.mark.asyncio
+async def test_historical_sync_resumes_from_last_committed_page_after_failure() -> None:
+    selected = fixture_instrument("BTC", "USDT")
+    start = datetime(2025, 1, 1, tzinfo=UTC)
+    all_candles = tuple(fixture_candle(selected, index) for index in range(5))
+    adapter = FakeHistoricalAdapter(
+        (selected,),
+        {"BTC/USDT": all_candles},
+    )
+    adapter.fail_on_calls = frozenset({2})
+    module = MarketIntelligenceModule(
+        adapters=(adapter,),
+        repository=SQLiteMarketDataStore(":memory:"),
+    )
+
+    interrupted = await module.sync_historical_data(
+        instruments=(selected,),
+        start_time=start,
+        end_time=start + timedelta(minutes=5),
+        timeframes=("1m",),
+        page_size=2,
+        max_concurrent_series=1,
+    )
+    first_result = interrupted.results[0]
+    assert interrupted.failed_series == 1
+    assert first_result.error is not None
+    assert first_result.persisted_count == 2
+    assert first_result.pages_persisted == 1
+    assert first_result.coverage_after.stored_candle_count == 2
+    assert not first_result.is_complete
+
+    adapter.fail_on_calls = frozenset()
+    resumed = await module.sync_historical_data(
+        instruments=(selected,),
+        start_time=start,
+        end_time=start + timedelta(minutes=5),
+        timeframes=("1m",),
+        page_size=2,
+        max_concurrent_series=1,
+    )
+    second_result = resumed.results[0]
+    assert resumed.complete_series == 1
+    assert second_result.coverage_before.stored_candle_count == 2
+    assert second_result.persisted_count == 3
+    assert second_result.coverage_after.stored_candle_count == 5
+    assert second_result.coverage_after.is_complete
+    # The resumed run starts at the first candle not committed by the failed run.
+    assert adapter.requested_windows[2][2] == start + timedelta(minutes=2)
+    stored = await module.repository.get_candles(
+        selected,
+        "1m",
+        start_time=start,
+        end_time=start + timedelta(minutes=5),
+    )
+    assert len(stored) == 5
+    await module.close()
+
+
+@pytest.mark.asyncio
+async def test_historical_sync_limit_leaves_a_restartable_partial_series() -> None:
+    selected = fixture_instrument("BTC", "USDT")
+    start = datetime(2025, 1, 1, tzinfo=UTC)
+    all_candles = tuple(fixture_candle(selected, index) for index in range(5))
+    adapter = FakeHistoricalAdapter((selected,), {"BTC/USDT": all_candles})
+    module = MarketIntelligenceModule(
+        adapters=(adapter,),
+        repository=SQLiteMarketDataStore(":memory:"),
+    )
+
+    limited = await module.sync_historical_data(
+        instruments=(selected,),
+        start_time=start,
+        end_time=start + timedelta(minutes=5),
+        timeframes=("1m",),
+        page_size=2,
+        max_new_candles_per_series=2,
+        max_concurrent_series=1,
+    )
+    result = limited.results[0]
+    assert result.persisted_count == 2
+    assert result.truncated_by_limit
+    assert result.coverage_after.stored_candle_count == 2
+    assert not result.is_complete
+
+    resumed = await module.sync_historical_data(
+        instruments=(selected,),
+        start_time=start,
+        end_time=start + timedelta(minutes=5),
+        timeframes=("1m",),
+        page_size=2,
+        max_concurrent_series=1,
+    )
+    assert resumed.complete_series == 1
+    assert resumed.persisted_candles == 3
+    await module.close()
+
+
+@pytest.mark.asyncio
+async def test_historical_sync_rejects_duplicate_instruments_and_unaligned_range() -> None:
+    selected = fixture_instrument("BTC", "USDT")
+    module = MarketIntelligenceModule(
+        adapters=(FakeHistoricalAdapter((selected,), {}),),
+        repository=SQLiteMarketDataStore(":memory:"),
+    )
+    start = datetime(2025, 1, 1, tzinfo=UTC)
+
+    with pytest.raises(DomainValidationError, match="duplicates"):
+        await module.sync_historical_data(
+            instruments=(selected, selected),
+            start_time=start,
+            end_time=start + timedelta(minutes=2),
+            timeframes=("1m",),
+        )
+    with pytest.raises(DomainValidationError, match="align"):
+        await module.sync_historical_data(
+            instruments=(selected,),
+            start_time=start + timedelta(seconds=1),
+            end_time=start + timedelta(minutes=2),
+            timeframes=("1m",),
+        )
+    await module.close()
