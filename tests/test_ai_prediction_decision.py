@@ -8,10 +8,10 @@ import pytest
 
 from crypto_trader.ai_prediction_decision import (
     AIPredictionDecisionModule,
-    DecisionPolicy,
     IndependentRiskManager,
     ModelForecast,
     ModelForecastError,
+    PredictionFeatures,
     PortfolioRiskSnapshot,
     PredictionConfig,
     PredictionHorizon,
@@ -23,7 +23,6 @@ from crypto_trader.foundation import (
     MarketTicker,
     OrderRequest,
     OrderSide,
-    OrderStatus,
     OrderType,
     RiskDecisionStatus,
     TradeDirection,
@@ -150,7 +149,7 @@ class FixedModel:
     def __init__(self, forecast: ModelForecast) -> None:
         self.forecast = forecast
 
-    def predict(self, features: object, horizon: PredictionHorizon) -> ModelForecast:
+    def predict(self, features: PredictionFeatures, horizon: PredictionHorizon) -> ModelForecast:
         return self.forecast
 
 
