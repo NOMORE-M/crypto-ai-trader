@@ -221,3 +221,6 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Local market-data databases and SQLite journal files
+data/*.sqlite3*
