@@ -30,7 +30,7 @@ FOUNDATION is implemented on `feature/foundation` and remains under PR #1 review
 
 MARKET INTELLIGENCE now contains a read-only Binance Spot adapter, dynamic exchange/instrument registry, request pacing/retries, normalised ticker/order-book/OHLCV data, paginated historical retrieval, optional per-symbol WebSocket ticker streams, local SQLite history, candle quality validation, deterministic technical features, and market-regime context. Binance Spot is correctly marked as not supporting short positions. USDT remains the default quote asset, while the discovered instrument universe is not hardcoded.
 
-Current verification is pending GitHub Actions for the latest branch commit. Tests are in `tests/test_market_intelligence.py`; CI must pass on Python 3.11 and 3.12 with Ruff, strict mypy and pytest before this section is considered complete. Do not implement surge prediction, LONG/SHORT decisions, order execution, model training, or live trading in this branch.
+**Verified:** GitHub Actions run [48233873104](https://github.com/NOMORE-M/crypto-ai-trader/actions/runs/48233873104) passed on Python 3.11 and 3.12 for commit `0f7f16e361ea64e5dd86ea52ccdef936f5bd5509`. Ruff and strict mypy passed; pytest reported 51 passing tests; overall coverage was 76%, with MARKET INTELLIGENCE at 69%. The module is implemented and CI-verified, but the 69% module coverage leaves room for more edge-case tests before production use. Do not implement surge prediction, LONG/SHORT decisions, order execution, model training, or live trading in this branch.
 
 ## 3. Non-negotiable architecture rules
 
@@ -103,12 +103,12 @@ This is the authoritative list of tracked project files. Keep it synchronised wi
 | `pyproject.toml` | Python package metadata, runtime/development dependencies, pytest, Ruff and mypy settings | FOUNDATION | Includes python-dotenv, httpx, websockets, pytest-asyncio |
 | `src/crypto_trader/__init__.py` | Package initializer and version | FOUNDATION | Initial implementation present |
 | `src/crypto_trader/foundation.py` | Primary script 01 | FOUNDATION | Implemented; CI passed on Python 3.11 and 3.12 |
-| `src/crypto_trader/market_intelligence.py` | Primary script 02 | MARKET INTELLIGENCE | Implemented; CI verification pending |
+| `src/crypto_trader/market_intelligence.py` | Primary script 02 | MARKET INTELLIGENCE | Implemented; CI passed; 69% module coverage |
 | `src/crypto_trader/ai_prediction_decision.py` | Primary script 03 | AI PREDICTION & DECISION-MAKING | Scaffold only |
 | `src/crypto_trader/trading_execution.py` | Primary script 04 | TRADING & EXECUTION | Scaffold only; live trading locked |
 | `src/crypto_trader/learning_application.py` | Primary script 05 | LEARNING & APPLICATION | Scaffold only |
 | `tests/test_platform.py` | Repository contract and FOUNDATION configuration/domain/safety tests | TESTING / Section 19 | FOUNDATION suite: 34 tests passed on Python 3.11 and 3.12 |
-| `tests/test_market_intelligence.py` | MARKET INTELLIGENCE adapter, normalisation, storage, quality and feature tests | TESTING / Sections 04–08, 19 | Added; CI verification pending |\n| `.github/workflows/quality.yml` | GitHub Actions CI: lint, type check and tests on supported Python versions | Section 19 | FOUNDATION passed; MARKET INTELLIGENCE run pending |
+| `tests/test_market_intelligence.py` | MARKET INTELLIGENCE adapter, normalisation, storage, quality and feature tests | TESTING / Sections 04–08, 19 | CI passed; included in 51 passing tests |\n| `.github/workflows/quality.yml` | GitHub Actions CI: lint, type check and tests on supported Python versions | Section 19 | Passed on Python 3.11 and 3.12 for MARKET INTELLIGENCE commit 0f7f16e3 |
 
 **File map maintenance:** Before adding any file, decide whether it is truly necessary and whether its contents belong inside one of the five primary scripts. If a supporting file is needed, add it to this table in the same pull request. Never leave unlisted project files.
 
@@ -309,11 +309,11 @@ Record material decisions, alternatives, evidence, and migration impact in this 
 | python-dotenv dependency | Added |
 | FOUNDATION tests | 34 passing on Python 3.11 and 3.12; 93% coverage |
 | Other four primary modules | Scaffold only |
-| Binance Spot public market connectivity | Implemented; CI verification pending |
-| Dynamic instrument discovery and exchange registry | Implemented; first adapter is Binance Spot |
-| Historical OHLCV, order book and ticker normalisation | Implemented; CI verification pending |
-| Local SQLite market-data history | Implemented; CI verification pending |
-| Data-quality checks, technical features and market regimes | Implemented; CI verification pending |
+| Binance Spot public market connectivity | Implemented; CI passed |
+| Dynamic instrument discovery and exchange registry | Implemented; Binance Spot is first adapter |
+| Historical OHLCV, order book and ticker normalisation | Implemented; CI passed |
+| Local SQLite market-data history | Implemented; CI passed |
+| Data-quality checks, technical features and market regimes | Implemented; CI passed; module coverage 69% |
 | AI prediction and decision engine | Pending |
 | Paper trading | Pending |
 | Automated model training | Pending |
@@ -324,6 +324,6 @@ Record material decisions, alternatives, evidence, and migration impact in this 
 
 - **MAR-001 v1.1 — Initial repository baseline:** established five primary implementation scripts, mandatory README project memory, cross-conversation integration protocol, local-first development, private GitHub workflow, typed code/testing expectations, and paper-only safety defaults.
 - **FOUNDATION implementation — feature/foundation:** added validated application settings, redacted secret wrapper, immutable market/order/risk domain models, typed async integration ports, UTC clock, logging setup, application context, dotenv support, and automated tests. GitHub Actions passed on Python 3.11 and 3.12: Ruff clean, strict mypy clean, 34 tests passing, 93% coverage. PR #1 remains owner-review-only.
-- **MARKET INTELLIGENCE implementation — feature/market-intelligence:** based on FOUNDATION head `4b7bb2dff107e138bf592448643de4f5c794a87a`; added Binance Spot read-only market adapter, exchange capability registry, throttled/retrying HTTP requests, OHLCV history pagination, ticker WebSocket stream, SQLite market data storage, data quality checks, technical features, and market regime classification. Added `httpx`, `websockets`, and `pytest-asyncio`. CI verification and PR creation are pending.
+- **MARKET INTELLIGENCE implementation — feature/market-intelligence:** based on FOUNDATION head `4b7bb2dff107e138bf592448643de4f5c794a87a`; added Binance Spot read-only market adapter, exchange capability registry, throttled/retrying HTTP requests, OHLCV history pagination, ticker WebSocket stream, SQLite market data storage, data quality checks, technical features, and market regime classification. Added `httpx`, `websockets`, and `pytest-asyncio`. GitHub Actions run [48233873104](https://github.com/NOMORE-M/crypto-ai-trader/actions/runs/48233873104) passed on Python 3.11 and 3.12: Ruff clean, strict mypy clean, 51 tests passed, 76% total coverage and 69% MARKET INTELLIGENCE coverage. Pull request is dependent on FOUNDATION PR #1.
 
 Update this history when architecture, contracts, file layout, or project status materially changes.
