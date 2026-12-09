@@ -69,7 +69,7 @@ def make_analysis(
     *,
     instrument: Instrument | None = None,
     as_of: datetime = NOW,
-    quality_score: Decimal = Decimal("0.98"),
+    quality_score: Decimal = Decimal("100"),
     is_valid: bool = True,
 ) -> MarketAnalysis:
     selected = instrument or make_instrument()
@@ -390,10 +390,19 @@ def test_low_quality_analysis_is_rejected() -> None:
     )
     with pytest.raises(PredictionInputError, match="below the configured threshold"):
         module.predict(
-            make_analysis(quality_score=Decimal("0.90")),
+            make_analysis(quality_score=Decimal("90")),
             HORIZON,
             estimated_round_trip_cost=Decimal("0.001"),
         )
+
+def test_market_quality_score_is_normalised_from_zero_to_one_hundred() -> None:
+    features = PredictionFeatures.from_analysis(make_analysis(quality_score=Decimal("100")))
+    assert features.data_quality_score == Decimal("1")
+
+
+def test_market_quality_score_above_one_hundred_is_rejected() -> None:
+    with pytest.raises(PredictionInputError, match="between zero and one hundred"):
+        PredictionFeatures.from_analysis(make_analysis(quality_score=Decimal("101")))
 
 
 def test_stale_features_are_rejected() -> None:
