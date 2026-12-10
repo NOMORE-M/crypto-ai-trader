@@ -877,3 +877,64 @@ async def test_partial_manual_close_keeps_protective_plan_within_remaining_posit
     assert report.consistent
     assert report.issues == ()
     await module.close()
+
+
+@pytest.mark.asyncio
+async def test_partial_manual_close_does_not_expand_a_smaller_protective_plan() -> None:
+    instrument = make_instrument()
+    clock = FakeClock()
+    module, _ = make_module(
+        instrument,
+        clock,
+        maximum_fill_quantity_per_tick=Decimal("0.5"),
+    )
+    opened = await module.submit_order(
+        make_order(instrument, clock, "bounded-plan-open", quantity="2")
+    )
+    while opened.status is OrderStatus.PARTIALLY_FILLED:
+        opened = (await module.process_open_orders())[0]
+    assert opened.status is OrderStatus.FILLED
+    await module.set_exit_plan(
+        instrument,
+        quantity=Decimal("1"),
+        stop_loss_price=Decimal("96"),
+    )
+
+    closed = await module.close_position(instrument, "bounded-plan-close")
+    assert closed.status is OrderStatus.PARTIALLY_FILLED
+    position = await module.get_position(instrument)
+    plan = await module.get_exit_plan(instrument)
+
+    assert position.quantity == Decimal("1.5")
+    assert plan is not None
+    assert plan.quantity == Decimal("1")
+    report = await module.reconcile()
+    assert report.consistent
+    await module.close()
+
+
+@pytest.mark.asyncio
+async def test_ledger_reconciliation_detects_average_fill_price_mismatch() -> None:
+    instrument = make_instrument()
+    clock = FakeClock()
+    module, _ = make_module(instrument, clock)
+    result = await module.submit_order(make_order(instrument, clock, "audit-average"))
+    assert result.status is OrderStatus.FILLED
+
+    with module.store._transaction() as connection:
+        connection.execute(
+            """
+            UPDATE paper_orders
+            SET average_fill_price = '999'
+            WHERE client_order_id = ?
+            """,
+            ("audit-average",),
+        )
+
+    report = await module.reconcile()
+    assert not report.consistent
+    assert any(
+        issue.startswith("average_fill_price_mismatch:")
+        for issue in report.issues
+    )
+    await module.close()
