@@ -39,6 +39,7 @@ from crypto_trader.learning_application import (
     LinearModelTrainingConfig,
     LinearPredictionModel,
     LocalApplicationOrchestrator,
+    LocalApplicationRuntime,
     LocalDashboardServer,
     ModelPromotionPolicy,
     ModelPromotionRejectedError,
@@ -1186,3 +1187,46 @@ async def test_local_dashboard_is_loopback_only_and_get_only() -> None:
         server.close()
         await trading.close()
         application.close()
+
+
+@pytest.mark.asyncio
+async def test_local_runtime_factory_builds_safe_in_memory_paper_services() -> None:
+    runtime = LocalApplicationRuntime.from_env(
+        {
+            "APP_ENV": "test",
+            "LOG_LEVEL": "WARNING",
+            "EXCHANGE_DEFAULT": "binance",
+            "DEFAULT_QUOTE_CURRENCY": "USDT",
+            "TRADING_MODE": "paper",
+            "LIVE_TRADING_ENABLED": "false",
+            "MARKET_DATA_DATABASE_PATH": ":memory:",
+            "PAPER_TRADING_DATABASE_PATH": ":memory:",
+            "APP_DATABASE_PATH": ":memory:",
+            "APP_MODEL_REGISTRY_DATABASE_PATH": ":memory:",
+            "PAPER_TRADING_QUOTE_ASSET": "USDT",
+            "APP_QUOTE_ASSET": "USDT",
+            "APP_DASHBOARD_HOST": "127.0.0.1",
+            "APP_DASHBOARD_PORT": "0",
+        }
+    )
+    try:
+        assert runtime.settings.trading_mode.value == "paper"
+        assert runtime.settings.live_trading_enabled is False
+        assert runtime.orchestrator.health_snapshot().model_ready is False
+        assert runtime.dashboard_url.startswith("http://127.0.0.1:")
+        assert runtime.registry.model_versions() == ()
+        assert runtime.trading.config.quote_asset == "USDT"
+    finally:
+        await runtime.close()
+
+
+def test_local_runtime_factory_rejects_database_path_collisions() -> None:
+    with pytest.raises(ValueError, match="must be separate"):
+        LocalApplicationRuntime._validate_database_paths(
+            {
+                "market data": "data/shared.sqlite3",
+                "paper trading": "data/./shared.sqlite3",
+                "application audit": "data/application.sqlite3",
+                "model registry": "data/models.sqlite3",
+            }
+        )
