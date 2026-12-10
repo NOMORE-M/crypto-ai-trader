@@ -430,6 +430,31 @@ def test_quality_validator_flags_shortened_provider_candles_and_features_reset()
     ) / Decimal("5")
 
 
+
+def test_feature_engine_excludes_partial_candle_when_it_follows_a_gap() -> None:
+    first = candle(0)
+    sample = candle(2)
+    shortened = Candle(
+        instrument=sample.instrument,
+        timeframe=sample.timeframe,
+        open_time=sample.open_time,
+        close_time=sample.open_time + timedelta(seconds=30) - timedelta(milliseconds=1),
+        open=sample.open,
+        high=sample.high,
+        low=sample.low,
+        close=sample.close,
+        base_volume=sample.base_volume,
+        quote_volume=sample.quote_volume,
+        trade_count=sample.trade_count,
+        taker_buy_base_volume=sample.taker_buy_base_volume,
+    )
+
+    # The shortened candle is both after a missing interval and the final row.
+    # It must not become the only candle in the selected feature window.
+    with pytest.raises(InsufficientMarketDataError, match="fully formed contiguous"):
+        MarketFeatureEngine().calculate(instrument(), "1m", (first, shortened))
+
+
 def test_feature_engine_rejects_a_trailing_shortened_candle() -> None:
     sample = candle(0)
     shortened = Candle(
