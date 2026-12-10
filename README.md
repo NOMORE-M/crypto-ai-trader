@@ -304,15 +304,17 @@ A conversation that focuses on MARKET INTELLIGENCE must still use the existing `
 
 Compared every non-`main` branch against current `main` (HEAD at audit: `3c6dd36a6eb8926ba0e3237429b6fc3ce2a03a2f`). All six legacy refs are unprotected.
 
-**Redundant refs — no unique commits; safe to delete:**
+**Redundant refs — deletion complete:**
 
 | Branch | Ahead of main | Behind main | Audit |
 |---|---:|---:|---|
-| `feature/ai-prediction` | 0 | 156 | All branch commits are already contained in `main`; delete |
-| `feature/foundation` | 0 | 212 | All branch commits are already contained in `main`; delete |
-| `feature/learning-application` | 0 | 27 | All branch commits are already contained in `main`; delete |
-| `feature/platform-architecture` | 0 | 128 | All branch commits are already contained in `main`; delete |
-| `feature/trading-execution` | 0 | 107 | All branch commits are already contained in `main`; delete |
+| `feature/ai-prediction` | 0 | 156 | All branch commits are already contained in `main`; deleted remotely |
+| `feature/foundation` | 0 | 212 | All branch commits are already contained in `main`; deleted remotely |
+| `feature/learning-application` | 0 | 27 | All branch commits are already contained in `main`; deleted remotely |
+| `feature/platform-architecture` | 0 | 128 | All branch commits are already contained in `main`; deleted remotely |
+| `feature/trading-execution` | 0 | 107 | All branch commits are already contained in `main`; deleted remotely |
+
+**Local branch cleanup:** the owner deleted the five redundant local copies. A later local-only `feature/historical-data-backfill` branch was compared against `origin/feature/market-intelligence`: the remote archive was 37 commits ahead and the local branch had zero unique commits, so the local branch was safely deleted. The local `feature/market-intelligence` copy was also 18 commits behind the remote with zero unique commits and was deleted. Local development now uses `main` only.
 
 **Preserve as inactive archive:**
 
@@ -320,7 +322,7 @@ Compared every non-`main` branch against current `main` (HEAD at audit: `3c6dd36
 
 Core module PRs #1, #2, #4, #8 and #5 are merged. The main-only rule remains in force: `main` is the sole active development branch, and no work is to be committed to the retained archive.
 
-**Deletion execution status:** the current GitHub connection can inspect and compare branches but does not expose a branch-ref deletion action. The five redundant refs are therefore identified and approved for deletion, but have **not** been deleted by this session. Delete them from the repository's [Branches page](https://github.com/NOMORE-M/crypto-ai-trader/branches) or use the authenticated GitHub CLI command shown when handing over this cleanup.
+**Deletion execution status — complete:** the owner deleted the five redundant remote refs using `git push origin --delete`. The verified remote feature-ref list contains only `feature/market-intelligence`, retained as an inactive archive; the local branch list contains only `main`. No new work is to be committed to the archive.
 ## 8. Development environment and quality gates
 
 - Python: 3.11+ (CI currently checks 3.11 and 3.12).
@@ -357,7 +359,7 @@ mypy
 
 A section is not complete because code exists. It is complete when tests pass, typing/lint checks pass, errors are handled, documentation is updated, integration is verified, and limitations are disclosed.
 
-**Latest verified main code/test quality run — PASS:** GitHub Actions run [48580834008](https://github.com/NOMORE-M/crypto-ai-trader/actions/runs/48580834008) completed successfully for commit `df0d96d16c3e1f5681469c5ffc99db4b4d4e25e8`. Python 3.11 and 3.12 both passed Ruff and strict mypy; each pytest job reported **220 passed, 1 skipped**. The new runtime-startup regression verifies that a dashboard port conflict is reported and all runtime resources are closed. The skipped test is the opt-in public Binance connectivity check; it is not part of normal CI.
+**Latest verified main code/test quality run — PASS:** GitHub Actions run [48595269921](https://github.com/NOMORE-M/crypto-ai-trader/actions/runs/48595269921) completed successfully for commit `95d49eb9fb65fc565a87cfe0081e23fac1a082af`. Python 3.11 and 3.12 both passed Ruff and strict mypy; each pytest job reported **220 passed, 1 skipped**. This run includes the shared FOUNDATION validation, timestamp and quantity helpers used by the AI, market, execution and learning modules. The skipped test is the opt-in public Binance connectivity check; it is not part of normal CI.
 
 ### Manual read-only Binance connectivity check
 
@@ -469,7 +471,7 @@ Record material decisions, alternatives, evidence, and migration impact in this 
 | Automated model training | Scheduled, resource-bounded candidate training from persisted completed candles is wired into the application cycle; daily default cadence, one-hour retry, train/validation/test sample checks, per-horizon promotion gate and stored training status are implemented. Full-universe bootstrap, drift detection and rollback remain pending |
 | Dashboard/application | Local scheduler/runtime factory and read-only loopback dashboard/API integrated in `main`; no remote order-control endpoint; owner-PC installation/soak test pending |
 | Git development workflow | `main` only; no new feature branches or PR-based module handovers |
-| Legacy feature branches | Audit complete: five refs have no unique commits and are approved for deletion; `feature/market-intelligence` is retained as an inactive archive because closed PR #7 contains unique raw-event/provenance and history-audit work; physical deletion is pending manual GitHub action |
+| Legacy feature branches | Cleanup complete: five redundant remote refs and redundant local copies deleted; local development is `main` only; remote `feature/market-intelligence` remains as an inactive archive for PR #7's unique raw-event/provenance and history-audit work |
 | Optional raw-event/backfill PR #7 | Closed and deferred; changes were not merged into the baseline |
 | Live trading | Locked; owner approval required |
 
@@ -550,5 +552,6 @@ The paper store now persists an initial quote-cash baseline separately from the 
 - **Local paper runtime and soak-test runbook (2026-12-11):** added a reproducible Ubuntu/VMware setup, paper-mode preflight, startup and dashboard checks, API/SQLite monitoring, cold-start NO_TRADE expectations, scheduled-training guidance, soak-record checklist and explicit unresolved limitations. The runbook is an operator procedure; the owner's PC execution and sustained soak have not yet been reported.
 - **Progressive historical candle bootstrap (2026-12-11):** exposed page-by-page historical candle retrieval and persistence through MARKET INTELLIGENCE; added a rotating, per-instrument resumable bootstrap to the local runtime; exposed progress through the read-only dashboard/API; changed bounded SQLite candle reads to return the latest chronological window for scheduled training; added tests and operator documentation. Defaults target 30,000 one-minute candles, processing one instrument per scheduler cycle. Owner-PC full-universe execution remains pending.
 - **Main-only CI trigger policy (2026-12-11):** changed the quality workflow to run on pushes to `main` only. Removed feature-branch and pull-request triggers so automation follows the owner's single-branch development decision.
-- **Legacy branch audit (2026-12-11):** compared all six non-main refs against current `main`. Five refs (`feature/ai-prediction`, `feature/foundation`, `feature/learning-application`, `feature/platform-architecture`, `feature/trading-execution`) are fully contained in `main` with zero unique commits and approved for deletion. `feature/market-intelligence` is retained as inactive archive because closed PR #7 contains unique raw-event/provenance and history coverage/recovery work not yet in `main`. Physical deletion of the five redundant refs remains pending because the connected GitHub interface does not expose branch deletion.
+- **Legacy branch audit and cleanup (2026-12-11):** compared all legacy refs against `main`; five remote feature branches were redundant and subsequently deleted by the owner. The local `feature/historical-data-backfill` copy had zero unique commits against the remote market-intelligence archive and was deleted; the local `feature/market-intelligence` copy was 18 commits behind that archive with zero unique commits and was also deleted. Only `main` remains locally active; remote `feature/market-intelligence` is preserved as a read-only archive for the unmerged PR #7 work.
 - **Runtime startup and local-data isolation hardening (2026-12-11):** defer dashboard socket binding until runtime startup, make the runtime close all stores and clients even when dashboard startup fails, add a port-conflict regression test, and ignore the entire owner-local `data/` directory so research exports and SQLite files cannot accidentally enter Git. GitHub Actions run [48580834008](https://github.com/NOMORE-M/crypto-ai-trader/actions/runs/48580834008) passed on Python 3.11 and 3.12: Ruff and strict mypy clean; **220 passed, 1 opt-in integration test skipped** on each version.
+- **Shared FOUNDATION helper consolidation (2026-12-11):** centralised timezone-aware UTC normalisation, finite Decimal and probability validation, epoch-millisecond conversion, and provider-increment quantity rounding. Removed duplicate implementations from AI PREDICTION, MARKET INTELLIGENCE, TRADING & EXECUTION and LEARNING & APPLICATION while preserving module-level call names and persisted instrument-key formats. GitHub Actions run [48595269921](https://github.com/NOMORE-M/crypto-ai-trader/actions/runs/48595269921) passed on Python 3.11 and 3.12: Ruff and strict mypy clean; **220 passed, 1 opt-in test skipped** on each version.
