@@ -542,3 +542,17 @@ CI on the exact PR #7 head `6b60d32f2a0e0e729dc4d622fe7be7ab44606a92` passed on 
 
 
 **Additional combined gap/partial regression (2026-12-10):** final review found the case where the shortened provider candle is itself the first observation after a missing interval. Feature-window selection now gives the partial-candle exclusion precedence over the gap boundary, so that shortened row cannot be reintroduced into the trailing contiguous window. A regression test covers a trailing shortened candle immediately after a gap and confirms feature calculation fails closed when no complete contiguous candle remains. CI on exact code head `0314b1701c1e7b4c1dbe984b4aaa8cc99258d79f` passed on Python 3.11 and 3.12: **129 passed, 1 opt-in integration test skipped**, Ruff and strict mypy passed, 91% total coverage. Push run [48530106613](https://github.com/NOMORE-M/crypto-ai-trader/actions/runs/48530106613) and PR run [48530119594](https://github.com/NOMORE-M/crypto-ai-trader/actions/runs/48530119594) both passed.
+
+
+## Owner-side 1m-to-1h candle reconciliation — Binance Spot (2026-12-10)
+
+The owner ran a read-only audit of the local 1m pilot for ten instruments: ADA/USDT, BNB/USDT, BTC/USDT, DOGE/USDT, ETH/USDT, LINK/USDT, LTC/USDT, SOL/USDT, TRX/USDT and XRP/USDT. Each had 1,440 aligned, contiguous 1m rows covering 2026-12-08 07:40 UTC through 2026-12-09 07:39 UTC; the prior 1m quality audit found no partial candles, OHLC anomalies or negative volumes.
+
+The owner independently aggregated the 1m rows into hourly OHLCV and trade-count observations, then compared them with the stored 1h candles:
+
+- **230 complete hourly groups** were available and all 230 had a matching stored 1h candle.
+- **Zero field mismatches** were found for open, high, low, close, base volume, quote volume, trade count and taker-buy base volume. Decimal volume/price fields were compared with a tight relative/absolute tolerance; integer trade counts matched exactly.
+- **20 incomplete edge groups** were excluded: for each symbol, the first hour contained 20 minutes and the final hour contained 40 minutes, because the 1m collection began and ended part-way through an hour. These are expected boundary groups, not internal missing-minute gaps.
+- No source rows were modified; both audits used the existing SQLite data read-only.
+
+This is a successful cross-timeframe consistency check for the ten-symbol, one-day 1m pilot. It does not establish long-term 1m reliability, execution quality, liquidity suitability or readiness to expand 1m collection across the full 1,390-symbol universe.
