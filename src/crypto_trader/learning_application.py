@@ -629,6 +629,865 @@ class ForecastEvaluator:
         )
 
 
+# =============================================================================
+# 7. Deterministic baseline model training and versioned artifact registry
+# =============================================================================
+
+
+_LINEAR_FEATURE_NAMES: tuple[str, ...] = (
+    "return_1",
+    "return_3",
+    "sma_5_distance",
+    "sma_20_distance",
+    "rsi_fraction",
+    "atr_fraction",
+    "realised_volatility_20",
+    "log_volume_ratio_20",
+    "spread_fraction",
+    "order_book_imbalance",
+    "trend_regime",
+    "volatility_regime",
+    "trend_strength",
+    "context_confidence",
+    "data_quality_score",
+)
+_DIRECTION_ORDER: tuple[TradeDirection, ...] = (
+    TradeDirection.LONG,
+    TradeDirection.SHORT,
+    TradeDirection.NO_TRADE,
+)
+
+
+class ModelTrainingError(LearningApplicationError):
+    """Raised when a candidate model cannot be trained safely."""
+
+
+class ModelPromotionRejectedError(LearningApplicationError):
+    """Raised when held-out metrics do not satisfy the promotion policy."""
+
+
+def _model_feature_vector(features: PredictionFeatures) -> tuple[float, ...]:
+    """Map the current version-neutral prediction contract into numeric inputs."""
+    close = float(features.latest_close)
+    if not math.isfinite(close) or close <= 0:
+        raise ModelTrainingError("Model input latest_close must be finite and positive.")
+
+    def optional(value: Decimal | None) -> float:
+        return float(value) if value is not None else 0.0
+
+    rsi_fraction = optional(features.rsi_14) / 100.0
+    volume_ratio = max(0.0, optional(features.volume_ratio_20))
+    data_quality = optional(features.data_quality_score)
+    if data_quality > 1.0:
+        data_quality /= 100.0
+
+    trend_value = {
+        "bullish": 1.0,
+        "bearish": -1.0,
+        "sideways": 0.0,
+        "unknown": 0.0,
+    }[features.trend_regime.value]
+    volatility_value = {
+        "low": -1.0,
+        "normal": 0.0,
+        "high": 1.0,
+        "unknown": 0.0,
+    }[features.volatility_regime.value]
+
+    values = (
+        optional(features.return_1),
+        optional(features.return_3),
+        (optional(features.sma_5) / close) - 1.0 if features.sma_5 is not None else 0.0,
+        (optional(features.sma_20) / close) - 1.0 if features.sma_20 is not None else 0.0,
+        rsi_fraction,
+        optional(features.atr_14) / close if features.atr_14 is not None else 0.0,
+        optional(features.realised_volatility_20),
+        math.log1p(volume_ratio),
+        optional(features.spread_percent),
+        optional(features.order_book_imbalance),
+        trend_value,
+        volatility_value,
+        optional(features.trend_strength),
+        float(features.context_confidence),
+        data_quality,
+    )
+    if len(values) != len(_LINEAR_FEATURE_NAMES) or not all(
+        math.isfinite(value) for value in values
+    ):
+        raise ModelTrainingError("Model input contains a non-finite or malformed feature.")
+    return values
+
+
+def _normalise_vector(
+    values: Sequence[float],
+    means: Sequence[float],
+    scales: Sequence[float],
+) -> tuple[float, ...]:
+    if not (len(values) == len(means) == len(scales)):
+        raise ModelTrainingError("Model feature vector dimensions do not match its artifact.")
+    return tuple((value - mean) / scale for value, mean, scale in zip(values, means, scales))
+
+
+def _linear_logits(
+    weights: Sequence[Sequence[float]],
+    values: Sequence[float],
+) -> tuple[float, ...]:
+    extended = (1.0, *values)
+    return tuple(sum(weight * value for weight, value in zip(row, extended)) for row in weights)
+
+
+def _softmax(logits: Sequence[float], temperature: float = 1.0) -> tuple[float, ...]:
+    scaled = tuple(value / temperature for value in logits)
+    maximum = max(scaled)
+    exponentials = tuple(math.exp(max(-60.0, value - maximum)) for value in scaled)
+    total = sum(exponentials)
+    if not math.isfinite(total) or total <= 0:
+        raise ModelTrainingError("Softmax probability normalisation failed.")
+    return tuple(value / total for value in exponentials)
+
+
+def _sigmoid(value: float) -> float:
+    bounded = max(-60.0, min(60.0, value))
+    if bounded >= 0:
+        exponential = math.exp(-bounded)
+        return 1.0 / (1.0 + exponential)
+    exponential = math.exp(bounded)
+    return exponential / (1.0 + exponential)
+
+
+def _dot(weights: Sequence[float], values: Sequence[float]) -> float:
+    return sum(weight * value for weight, value in zip(weights, (1.0, *values)))
+
+
+@dataclass(frozen=True, slots=True)
+class LinearModelTrainingConfig:
+    """Small deterministic CPU training configuration; no external ML runtime."""
+
+    epochs: int = 350
+    learning_rate: float = 0.04
+    l2_penalty: float = 0.001
+    minimum_training_samples: int = 60
+    minimum_calibration_samples: int = 20
+
+    def __post_init__(self) -> None:
+        if self.epochs < 1:
+            raise ValueError("Model training epochs must be positive.")
+        if not math.isfinite(self.learning_rate) or self.learning_rate <= 0:
+            raise ValueError("Model learning rate must be finite and positive.")
+        if not math.isfinite(self.l2_penalty) or self.l2_penalty < 0:
+            raise ValueError("Model L2 penalty must be finite and non-negative.")
+        if self.minimum_training_samples < 10:
+            raise ValueError("At least ten training samples are required.")
+        if self.minimum_calibration_samples < 10:
+            raise ValueError("At least ten calibration samples are required.")
+
+
+@dataclass(frozen=True, slots=True)
+class LinearModelArtifact:
+    """JSON-serialisable, versioned inference parameters; never a pickle."""
+
+    model_id: str
+    model_version: str
+    horizon: PredictionHorizon
+    training_data_cutoff: datetime
+    feature_names: tuple[str, ...]
+    feature_means: tuple[float, ...]
+    feature_scales: tuple[float, ...]
+    direction_weights: tuple[tuple[float, ...], ...]
+    surge_weights: tuple[float, ...]
+    return_weights: tuple[float, ...]
+    direction_temperature: float
+    surge_temperature: float
+    interval_radius: float
+    calibrated: bool
+    training_sample_count: int
+    calibration_sample_count: int
+
+    def __post_init__(self) -> None:
+        object.__setattr__(
+            self,
+            "training_data_cutoff",
+            _aware(self.training_data_cutoff, "training_data_cutoff"),
+        )
+        if not self.model_id.strip() or not self.model_version.strip():
+            raise ValueError("Model artifact identity cannot be empty.")
+        if self.feature_names != _LINEAR_FEATURE_NAMES:
+            raise ValueError("Model artifact feature schema is unsupported.")
+        feature_count = len(self.feature_names)
+        if len(self.feature_means) != feature_count or len(self.feature_scales) != feature_count:
+            raise ValueError("Model artifact normalisation dimensions are invalid.")
+        if len(self.direction_weights) != len(_DIRECTION_ORDER):
+            raise ValueError("Model artifact must contain three directional classifiers.")
+        if any(len(row) != feature_count + 1 for row in self.direction_weights):
+            raise ValueError("Directional model weight dimensions are invalid.")
+        if len(self.surge_weights) != feature_count + 1:
+            raise ValueError("Surge model weight dimensions are invalid.")
+        if len(self.return_weights) != feature_count + 1:
+            raise ValueError("Expected-return model weight dimensions are invalid.")
+        numeric_values = [
+            *self.feature_means,
+            *self.feature_scales,
+            *(value for row in self.direction_weights for value in row),
+            *self.surge_weights,
+            *self.return_weights,
+            self.direction_temperature,
+            self.surge_temperature,
+            self.interval_radius,
+        ]
+        if not all(math.isfinite(value) for value in numeric_values):
+            raise ValueError("Model artifact contains non-finite numeric values.")
+        if any(value <= 0 for value in self.feature_scales):
+            raise ValueError("Model feature scales must be positive.")
+        if self.direction_temperature <= 0 or self.surge_temperature <= 0:
+            raise ValueError("Model calibration temperatures must be positive.")
+        if self.interval_radius < 0:
+            raise ValueError("Model interval radius cannot be negative.")
+        if self.training_sample_count < 1 or self.calibration_sample_count < 0:
+            raise ValueError("Model artifact sample counts are invalid.")
+
+    def to_json(self) -> str:
+        payload: dict[str, object] = {
+            "model_id": self.model_id,
+            "model_version": self.model_version,
+            "horizon_name": self.horizon.name,
+            "horizon_seconds": self.horizon.duration.total_seconds(),
+            "training_data_cutoff": self.training_data_cutoff.isoformat(),
+            "feature_names": list(self.feature_names),
+            "feature_means": list(self.feature_means),
+            "feature_scales": list(self.feature_scales),
+            "direction_weights": [list(row) for row in self.direction_weights],
+            "surge_weights": list(self.surge_weights),
+            "return_weights": list(self.return_weights),
+            "direction_temperature": self.direction_temperature,
+            "surge_temperature": self.surge_temperature,
+            "interval_radius": self.interval_radius,
+            "calibrated": self.calibrated,
+            "training_sample_count": self.training_sample_count,
+            "calibration_sample_count": self.calibration_sample_count,
+        }
+        return json.dumps(payload, separators=(",", ":"), sort_keys=True)
+
+    @classmethod
+    def from_json(cls, payload_json: str) -> LinearModelArtifact:
+        payload = json.loads(payload_json)
+        return cls(
+            model_id=str(payload["model_id"]),
+            model_version=str(payload["model_version"]),
+            horizon=PredictionHorizon(
+                str(payload["horizon_name"]),
+                timedelta(seconds=float(payload["horizon_seconds"])),
+            ),
+            training_data_cutoff=datetime.fromisoformat(
+                str(payload["training_data_cutoff"])
+            ),
+            feature_names=tuple(str(item) for item in payload["feature_names"]),
+            feature_means=tuple(float(item) for item in payload["feature_means"]),
+            feature_scales=tuple(float(item) for item in payload["feature_scales"]),
+            direction_weights=tuple(
+                tuple(float(item) for item in row)
+                for row in payload["direction_weights"]
+            ),
+            surge_weights=tuple(float(item) for item in payload["surge_weights"]),
+            return_weights=tuple(float(item) for item in payload["return_weights"]),
+            direction_temperature=float(payload["direction_temperature"]),
+            surge_temperature=float(payload["surge_temperature"]),
+            interval_radius=float(payload["interval_radius"]),
+            calibrated=bool(payload["calibrated"]),
+            training_sample_count=int(payload["training_sample_count"]),
+            calibration_sample_count=int(payload["calibration_sample_count"]),
+        )
+
+
+class LinearPredictionModel:
+    """Read-only three-class direction, surge and return inference model."""
+
+    def __init__(self, artifact: LinearModelArtifact) -> None:
+        self.artifact = artifact
+
+    @property
+    def calibrated(self) -> bool:
+        return self.artifact.calibrated
+
+    def predict(
+        self,
+        features: PredictionFeatures,
+        horizon: PredictionHorizon,
+    ) -> ModelForecast:
+        if horizon != self.artifact.horizon:
+            raise LearningApplicationError(
+                "Active linear model does not support the requested prediction horizon."
+            )
+        vector = _normalise_vector(
+            _model_feature_vector(features),
+            self.artifact.feature_means,
+            self.artifact.feature_scales,
+        )
+        direction_logits = _linear_logits(self.artifact.direction_weights, vector)
+        probabilities = _softmax(
+            direction_logits,
+            temperature=self.artifact.direction_temperature,
+        )
+        surge_logit = _dot(self.artifact.surge_weights, vector)
+        surge_probability = _sigmoid(surge_logit / self.artifact.surge_temperature)
+        expected_return = _dot(self.artifact.return_weights, vector)
+        radius = self.artifact.interval_radius
+
+        def decimal_probability(value: float) -> Decimal:
+            return Decimal(str(max(0.0, min(1.0, value))))
+
+        return ModelForecast(
+            horizon=horizon,
+            generated_at=features.as_of,
+            training_data_cutoff=self.artifact.training_data_cutoff,
+            probability_up=decimal_probability(probabilities[0]),
+            probability_down=decimal_probability(probabilities[1]),
+            surge_probability=decimal_probability(surge_probability),
+            expected_return=Decimal(str(expected_return)),
+            lower_return_bound=Decimal(str(expected_return - radius)),
+            upper_return_bound=Decimal(str(expected_return + radius)),
+            model_id=self.artifact.model_id,
+            model_version=self.artifact.model_version,
+            calibrated=self.artifact.calibrated,
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class ModelTrainingCandidate:
+    """Unpromoted candidate together with untouched test-partition metrics."""
+
+    model: LinearPredictionModel
+    test_metrics: ForecastEvaluationMetrics
+    training_sample_count: int
+    validation_sample_count: int
+    test_sample_count: int
+
+    @property
+    def artifact(self) -> LinearModelArtifact:
+        return self.model.artifact
+
+
+class LinearModelTrainer:
+    """Fit deterministic baseline predictors on train; calibrate on validation only."""
+
+    _TEMPERATURES: tuple[float, ...] = (
+        0.5,
+        0.7,
+        0.85,
+        1.0,
+        1.15,
+        1.3,
+        1.5,
+        2.0,
+        3.0,
+    )
+
+    def __init__(self, config: LinearModelTrainingConfig | None = None) -> None:
+        self.config = config or LinearModelTrainingConfig()
+
+    def train_candidate(
+        self,
+        split: WalkForwardSplit,
+        *,
+        model_id: str,
+        model_version: str,
+    ) -> ModelTrainingCandidate:
+        if not model_id.strip() or not model_version.strip():
+            raise ModelTrainingError("Candidate model identity cannot be empty.")
+        if len(split.training) < self.config.minimum_training_samples:
+            raise ModelTrainingError("Training partition has too few samples.")
+        if len(split.validation) < self.config.minimum_calibration_samples:
+            raise ModelTrainingError("Validation partition has too few calibration samples.")
+        if not split.test:
+            raise ModelTrainingError("A held-out test partition is required.")
+
+        all_examples = (*split.training, *split.validation, *split.test)
+        horizons = {example.outcome.horizon for example in all_examples}
+        if len(horizons) != 1:
+            raise ModelTrainingError("A model candidate must use exactly one horizon.")
+        horizon = next(iter(horizons))
+        if any(example.features.instrument.quote_asset == "" for example in all_examples):
+            raise ModelTrainingError("Training data contains an invalid quote asset.")
+
+        training_cutoff = max(
+            example.outcome.outcome_end_time for example in split.validation
+        )
+        first_test_time = min(example.features.as_of for example in split.test)
+        if training_cutoff >= first_test_time:
+            raise ModelTrainingError(
+                "Validation outcomes overlap the held-out test partition."
+            )
+
+        raw_training = tuple(
+            _model_feature_vector(example.features) for example in split.training
+        )
+        means = tuple(
+            sum(row[column] for row in raw_training) / len(raw_training)
+            for column in range(len(_LINEAR_FEATURE_NAMES))
+        )
+        variances = tuple(
+            sum((row[column] - means[column]) ** 2 for row in raw_training)
+            / len(raw_training)
+            for column in range(len(_LINEAR_FEATURE_NAMES))
+        )
+        scales = tuple(
+            math.sqrt(value) if value > 1e-12 else 1.0
+            for value in variances
+        )
+
+        training_vectors = tuple(
+            _normalise_vector(row, means, scales) for row in raw_training
+        )
+        direction_labels = tuple(
+            _DIRECTION_ORDER.index(example.outcome.direction)
+            for example in split.training
+        )
+        surge_labels = tuple(int(example.outcome.is_surge) for example in split.training)
+        return_labels = tuple(
+            float(example.outcome.realised_return) for example in split.training
+        )
+
+        direction_weights = self._fit_softmax(training_vectors, direction_labels)
+        surge_weights = self._fit_binary(training_vectors, surge_labels)
+        return_weights = self._fit_regression(training_vectors, return_labels)
+
+        validation_vectors = tuple(
+            _normalise_vector(_model_feature_vector(example.features), means, scales)
+            for example in split.validation
+        )
+        validation_logits = tuple(
+            _linear_logits(direction_weights, vector) for vector in validation_vectors
+        )
+        validation_direction_labels = tuple(
+            _DIRECTION_ORDER.index(example.outcome.direction)
+            for example in split.validation
+        )
+        validation_surge_logits = tuple(
+            _dot(surge_weights, vector) for vector in validation_vectors
+        )
+        validation_surge_labels = tuple(
+            int(example.outcome.is_surge) for example in split.validation
+        )
+        direction_temperature = self._calibrate_multiclass(
+            validation_logits,
+            validation_direction_labels,
+        )
+        surge_temperature = self._calibrate_binary(
+            validation_surge_logits,
+            validation_surge_labels,
+        )
+
+        validation_residuals: list[float] = []
+        for example, vector in zip(split.validation, validation_vectors):
+            predicted = _dot(return_weights, vector)
+            validation_residuals.append(
+                abs(predicted - float(example.outcome.realised_return))
+            )
+        interval_radius = self._quantile(validation_residuals, 0.90)
+        calibrated = (
+            len(set(validation_direction_labels)) >= 2
+            and len(set(validation_surge_labels)) == 2
+            and len(split.validation) >= self.config.minimum_calibration_samples
+        )
+        artifact = LinearModelArtifact(
+            model_id=model_id,
+            model_version=model_version,
+            horizon=horizon,
+            training_data_cutoff=training_cutoff,
+            feature_names=_LINEAR_FEATURE_NAMES,
+            feature_means=means,
+            feature_scales=scales,
+            direction_weights=direction_weights,
+            surge_weights=surge_weights,
+            return_weights=return_weights,
+            direction_temperature=direction_temperature,
+            surge_temperature=surge_temperature,
+            interval_radius=interval_radius,
+            calibrated=calibrated,
+            training_sample_count=len(split.training),
+            calibration_sample_count=len(split.validation),
+        )
+        model = LinearPredictionModel(artifact)
+        test_evaluations = tuple(
+            ForecastEvaluationExample(
+                features=example.features,
+                forecast=model.predict(example.features, horizon),
+                outcome=example.outcome,
+            )
+            for example in split.test
+        )
+        metrics = ForecastEvaluator().evaluate(test_evaluations)
+        return ModelTrainingCandidate(
+            model=model,
+            test_metrics=metrics,
+            training_sample_count=len(split.training),
+            validation_sample_count=len(split.validation),
+            test_sample_count=len(split.test),
+        )
+
+    def _fit_softmax(
+        self,
+        vectors: Sequence[Sequence[float]],
+        labels: Sequence[int],
+    ) -> tuple[tuple[float, ...], ...]:
+        feature_count = len(_LINEAR_FEATURE_NAMES) + 1
+        weights = [[0.0] * feature_count for _ in _DIRECTION_ORDER]
+        sample_count = len(vectors)
+        for epoch in range(self.config.epochs):
+            gradients = [[0.0] * feature_count for _ in _DIRECTION_ORDER]
+            for vector, label in zip(vectors, labels):
+                extended = (1.0, *vector)
+                probabilities = _softmax(_linear_logits(weights, vector))
+                for class_index in range(len(_DIRECTION_ORDER)):
+                    error = probabilities[class_index] - float(class_index == label)
+                    for feature_index, value in enumerate(extended):
+                        gradients[class_index][feature_index] += error * value
+            rate = self.config.learning_rate / math.sqrt(1.0 + epoch / 100.0)
+            for class_index in range(len(_DIRECTION_ORDER)):
+                for feature_index in range(feature_count):
+                    gradient = gradients[class_index][feature_index] / sample_count
+                    if feature_index:
+                        gradient += self.config.l2_penalty * weights[class_index][feature_index]
+                    weights[class_index][feature_index] -= rate * gradient
+        return tuple(tuple(row) for row in weights)
+
+    def _fit_binary(
+        self,
+        vectors: Sequence[Sequence[float]],
+        labels: Sequence[int],
+    ) -> tuple[float, ...]:
+        feature_count = len(_LINEAR_FEATURE_NAMES) + 1
+        weights = [0.0] * feature_count
+        sample_count = len(vectors)
+        for epoch in range(self.config.epochs):
+            gradients = [0.0] * feature_count
+            for vector, label in zip(vectors, labels):
+                extended = (1.0, *vector)
+                error = _sigmoid(_dot(weights, vector)) - float(label)
+                for feature_index, value in enumerate(extended):
+                    gradients[feature_index] += error * value
+            rate = self.config.learning_rate / math.sqrt(1.0 + epoch / 100.0)
+            for feature_index in range(feature_count):
+                gradient = gradients[feature_index] / sample_count
+                if feature_index:
+                    gradient += self.config.l2_penalty * weights[feature_index]
+                weights[feature_index] -= rate * gradient
+        return tuple(weights)
+
+    def _fit_regression(
+        self,
+        vectors: Sequence[Sequence[float]],
+        labels: Sequence[float],
+    ) -> tuple[float, ...]:
+        feature_count = len(_LINEAR_FEATURE_NAMES) + 1
+        weights = [0.0] * feature_count
+        sample_count = len(vectors)
+        for epoch in range(self.config.epochs):
+            gradients = [0.0] * feature_count
+            for vector, label in zip(vectors, labels):
+                extended = (1.0, *vector)
+                error = _dot(weights, vector) - label
+                for feature_index, value in enumerate(extended):
+                    gradients[feature_index] += 2.0 * error * value
+            rate = self.config.learning_rate / math.sqrt(1.0 + epoch / 100.0)
+            for feature_index in range(feature_count):
+                gradient = gradients[feature_index] / sample_count
+                if feature_index:
+                    gradient += self.config.l2_penalty * weights[feature_index]
+                weights[feature_index] -= rate * gradient
+        return tuple(weights)
+
+    def _calibrate_multiclass(
+        self,
+        logits: Sequence[Sequence[float]],
+        labels: Sequence[int],
+    ) -> float:
+        if len(set(labels)) < 2:
+            return 1.0
+        best_temperature = 1.0
+        best_loss = math.inf
+        for temperature in self._TEMPERATURES:
+            loss = 0.0
+            for row, label in zip(logits, labels):
+                probability = max(1e-12, _softmax(row, temperature)[label])
+                loss -= math.log(probability)
+            loss /= len(labels)
+            if loss < best_loss:
+                best_loss = loss
+                best_temperature = temperature
+        return best_temperature
+
+    def _calibrate_binary(
+        self,
+        logits: Sequence[float],
+        labels: Sequence[int],
+    ) -> float:
+        if len(set(labels)) < 2:
+            return 1.0
+        best_temperature = 1.0
+        best_loss = math.inf
+        for temperature in self._TEMPERATURES:
+            loss = sum(
+                (_sigmoid(logit / temperature) - float(label)) ** 2
+                for logit, label in zip(logits, labels)
+            ) / len(labels)
+            if loss < best_loss:
+                best_loss = loss
+                best_temperature = temperature
+        return best_temperature
+
+    @staticmethod
+    def _quantile(values: Sequence[float], quantile: float) -> float:
+        if not values:
+            return 0.0
+        ordered = sorted(values)
+        index = max(0, min(len(ordered) - 1, math.ceil(quantile * len(ordered)) - 1))
+        return ordered[index]
+
+
+@dataclass(frozen=True, slots=True)
+class ModelPromotionPolicy:
+    """Conservative held-out quality gate; passing is not a profitability claim."""
+
+    minimum_test_samples: int = 30
+    maximum_directional_brier_score: Decimal = Decimal("0.60")
+    maximum_surge_brier_score: Decimal = Decimal("0.25")
+    minimum_prediction_interval_coverage: Decimal = Decimal("0.70")
+
+    def __post_init__(self) -> None:
+        if self.minimum_test_samples < 1:
+            raise ValueError("Minimum test sample count must be positive.")
+        for name, value in (
+            ("maximum_directional_brier_score", self.maximum_directional_brier_score),
+            ("maximum_surge_brier_score", self.maximum_surge_brier_score),
+            (
+                "minimum_prediction_interval_coverage",
+                self.minimum_prediction_interval_coverage,
+            ),
+        ):
+            _probability(value, name)
+
+
+class SQLiteModelRegistry:
+    """Persistent JSON model registry with explicit candidate/active states."""
+
+    def __init__(self, database_path: str = "data/model_registry.sqlite3") -> None:
+        if not database_path.strip():
+            raise ValueError("Model registry database path cannot be empty.")
+        if database_path != ":memory:":
+            Path(database_path).expanduser().parent.mkdir(parents=True, exist_ok=True)
+        self.database_path = database_path
+        self._connection = sqlite3.connect(
+            database_path,
+            check_same_thread=False,
+            timeout=10.0,
+        )
+        self._connection.row_factory = sqlite3.Row
+        self._connection.execute("PRAGMA busy_timeout = 10000")
+        if database_path != ":memory:":
+            self._connection.execute("PRAGMA journal_mode = WAL")
+        self._connection.executescript(
+            """
+            CREATE TABLE IF NOT EXISTS model_versions (
+                model_id TEXT NOT NULL,
+                model_version TEXT NOT NULL,
+                horizon_name TEXT NOT NULL,
+                status TEXT NOT NULL,
+                artifact_json TEXT NOT NULL,
+                metrics_json TEXT NOT NULL,
+                created_at TEXT NOT NULL,
+                promoted_at TEXT,
+                PRIMARY KEY (model_id, model_version)
+            );
+            CREATE INDEX IF NOT EXISTS idx_model_versions_horizon_status
+                ON model_versions (horizon_name, status, created_at DESC);
+            """
+        )
+        self._lock = threading.RLock()
+        self._closed = False
+
+    def register_candidate(self, candidate: ModelTrainingCandidate) -> None:
+        artifact = candidate.artifact
+        metrics = candidate.test_metrics
+        metrics_json = json.dumps(
+            {
+                "sample_count": metrics.sample_count,
+                "directional_accuracy": str(metrics.directional_accuracy),
+                "directional_brier_score": str(metrics.directional_brier_score),
+                "surge_brier_score": str(metrics.surge_brier_score),
+                "expected_return_mean_absolute_error": str(
+                    metrics.expected_return_mean_absolute_error
+                ),
+                "prediction_interval_coverage": str(metrics.prediction_interval_coverage),
+                "surge_precision": (
+                    str(metrics.surge_precision) if metrics.surge_precision is not None else None
+                ),
+                "surge_recall": (
+                    str(metrics.surge_recall) if metrics.surge_recall is not None else None
+                ),
+            },
+            separators=(",", ":"),
+            sort_keys=True,
+        )
+        with self._lock:
+            self._ensure_open()
+            try:
+                with self._connection:
+                    self._connection.execute(
+                        """
+                        INSERT INTO model_versions (
+                            model_id, model_version, horizon_name, status,
+                            artifact_json, metrics_json, created_at
+                        ) VALUES (?, ?, ?, 'candidate', ?, ?, ?)
+                        """,
+                        (
+                            artifact.model_id,
+                            artifact.model_version,
+                            artifact.horizon.name,
+                            artifact.to_json(),
+                            metrics_json,
+                            datetime.now(UTC).isoformat(),
+                        ),
+                    )
+            except sqlite3.IntegrityError as exc:
+                raise LearningApplicationError(
+                    "A model with this id and version is already registered."
+                ) from exc
+            except sqlite3.Error as exc:
+                raise LearningApplicationError("Could not register model candidate.") from exc
+
+    def promote_candidate(
+        self,
+        model_id: str,
+        model_version: str,
+        policy: ModelPromotionPolicy | None = None,
+    ) -> LinearPredictionModel:
+        selected_policy = policy or ModelPromotionPolicy()
+        with self._lock:
+            self._ensure_open()
+            row = self._connection.execute(
+                """
+                SELECT * FROM model_versions
+                WHERE model_id = ? AND model_version = ?
+                """,
+                (model_id, model_version),
+            ).fetchone()
+            if row is None:
+                raise LearningApplicationError("Model candidate was not found.")
+            if str(row["status"]) != "candidate":
+                raise LearningApplicationError("Only an unpromoted candidate can be promoted.")
+            artifact = LinearModelArtifact.from_json(str(row["artifact_json"]))
+            metrics = json.loads(str(row["metrics_json"]))
+            rejection_reasons: list[str] = []
+            if not artifact.calibrated:
+                rejection_reasons.append("candidate_probabilities_are_not_calibrated")
+            if int(metrics["sample_count"]) < selected_policy.minimum_test_samples:
+                rejection_reasons.append("held_out_test_sample_count_below_minimum")
+            if Decimal(str(metrics["directional_brier_score"])) > (
+                selected_policy.maximum_directional_brier_score
+            ):
+                rejection_reasons.append("held_out_directional_brier_score_above_limit")
+            if Decimal(str(metrics["surge_brier_score"])) > (
+                selected_policy.maximum_surge_brier_score
+            ):
+                rejection_reasons.append("held_out_surge_brier_score_above_limit")
+            if Decimal(str(metrics["prediction_interval_coverage"])) < (
+                selected_policy.minimum_prediction_interval_coverage
+            ):
+                rejection_reasons.append("held_out_interval_coverage_below_minimum")
+            if rejection_reasons:
+                raise ModelPromotionRejectedError(
+                    "Candidate did not pass the promotion gate: "
+                    + ", ".join(rejection_reasons)
+                )
+
+            promoted_at = datetime.now(UTC).isoformat()
+            try:
+                with self._connection:
+                    self._connection.execute(
+                        """
+                        UPDATE model_versions
+                        SET status = 'archived'
+                        WHERE horizon_name = ? AND status = 'active'
+                        """,
+                        (artifact.horizon.name,),
+                    )
+                    self._connection.execute(
+                        """
+                        UPDATE model_versions
+                        SET status = 'active', promoted_at = ?
+                        WHERE model_id = ? AND model_version = ? AND status = 'candidate'
+                        """,
+                        (promoted_at, model_id, model_version),
+                    )
+            except sqlite3.Error as exc:
+                raise LearningApplicationError("Could not promote model candidate.") from exc
+            return LinearPredictionModel(artifact)
+
+    def get_active_model(self, horizon_name: str) -> LinearPredictionModel | None:
+        with self._lock:
+            self._ensure_open()
+            row = self._connection.execute(
+                """
+                SELECT artifact_json FROM model_versions
+                WHERE horizon_name = ? AND status = 'active'
+                ORDER BY promoted_at DESC LIMIT 1
+                """,
+                (horizon_name,),
+            ).fetchone()
+        if row is None:
+            return None
+        return LinearPredictionModel(
+            LinearModelArtifact.from_json(str(row["artifact_json"]))
+        )
+
+    def model_versions(self, horizon_name: str | None = None) -> tuple[dict[str, str], ...]:
+        with self._lock:
+            self._ensure_open()
+            if horizon_name is None:
+                rows = self._connection.execute(
+                    """
+                    SELECT model_id, model_version, horizon_name, status,
+                        created_at, promoted_at
+                    FROM model_versions ORDER BY created_at DESC
+                    """
+                ).fetchall()
+            else:
+                rows = self._connection.execute(
+                    """
+                    SELECT model_id, model_version, horizon_name, status,
+                        created_at, promoted_at
+                    FROM model_versions WHERE horizon_name = ?
+                    ORDER BY created_at DESC
+                    """,
+                    (horizon_name,),
+                ).fetchall()
+        return tuple(
+            {
+                "model_id": str(row["model_id"]),
+                "model_version": str(row["model_version"]),
+                "horizon_name": str(row["horizon_name"]),
+                "status": str(row["status"]),
+                "created_at": str(row["created_at"]),
+                "promoted_at": (
+                    str(row["promoted_at"]) if row["promoted_at"] is not None else ""
+                ),
+            }
+            for row in rows
+        )
+
+    def close(self) -> None:
+        with self._lock:
+            if not self._closed:
+                self._connection.close()
+                self._closed = True
+
+    def _ensure_open(self) -> None:
+        if self._closed:
+            raise LearningApplicationError("Model registry is closed.")
+
+
+
+
 class LearningApplicationModule:
     """Facade for deterministic historical labels, temporal splits and evaluation."""
 
