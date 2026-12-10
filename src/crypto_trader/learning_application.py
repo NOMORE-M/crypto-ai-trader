@@ -13,6 +13,7 @@ import asyncio
 import hashlib
 import json
 import logging
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import math
 import sqlite3
 import threading
@@ -21,6 +22,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from decimal import ROUND_DOWN, Decimal
 from pathlib import Path
+from urllib.parse import urlsplit
 from uuid import uuid4
 
 from .ai_prediction_decision import (
@@ -2973,6 +2975,206 @@ class LocalApplicationOrchestrator:
 
 
 
+class LocalDashboardServer:
+    """Loopback-only, read-only HTTP dashboard for local monitoring."""
+
+    def __init__(
+        self,
+        application: LocalApplicationOrchestrator,
+        *,
+        host: str = "127.0.0.1",
+        port: int = 8765,
+    ) -> None:
+        if host not in {"127.0.0.1", "::1"}:
+            raise ValueError("The local dashboard may bind only to a loopback address.")
+        if not 0 <= port <= 65535:
+            raise ValueError("Dashboard port must be between zero and 65535.")
+        self.application = application
+        self.host = host
+
+        class RequestHandler(BaseHTTPRequestHandler):
+            """Read-only handlers bound to one orchestrator instance."""
+
+            def do_GET(self) -> None:
+                path = urlsplit(self.path).path
+                if path == "/":
+                    self._send(
+                        200,
+                        LocalDashboardServer._dashboard_html().encode("utf-8"),
+                        "text/html; charset=utf-8",
+                    )
+                    return
+                if path == "/api/health":
+                    snapshot = application.health_snapshot()
+                    last_cycle = snapshot.last_cycle
+                    self._send_json(
+                        200,
+                        {
+                            "scheduler_running": snapshot.scheduler_running,
+                            "model_ready": snapshot.model_ready,
+                            "quote_asset": snapshot.quote_asset,
+                            "trading_mode": "paper",
+                            "live_trading_enabled": False,
+                            "last_cycle": (
+                                LocalDashboardServer._cycle_payload(last_cycle)
+                                if last_cycle is not None
+                                else None
+                            ),
+                        },
+                    )
+                    return
+                if path == "/api/cycles":
+                    self._send_json(
+                        200,
+                        [
+                            LocalDashboardServer._cycle_payload(item)
+                            for item in application.recent_cycles()
+                        ],
+                    )
+                    return
+                if path == "/api/decisions":
+                    self._send_json(200, application.recent_decisions())
+                    return
+                self._send_json(404, {"error": "not_found"})
+
+            def do_POST(self) -> None:
+                self.send_response(405)
+                self.send_header("Allow", "GET")
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+
+            def _send_json(self, status: int, payload: object) -> None:
+                body = json.dumps(payload, separators=(",", ":")).encode("utf-8")
+                self._send(status, body, "application/json; charset=utf-8")
+
+            def _send(self, status: int, body: bytes, content_type: str) -> None:
+                self.send_response(status)
+                self.send_header("Content-Type", content_type)
+                self.send_header("Content-Length", str(len(body)))
+                self.send_header("Cache-Control", "no-store")
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, format_string: str, *args: object) -> None:
+                return
+
+        self._server = ThreadingHTTPServer((host, port), RequestHandler)
+        self._server.daemon_threads = True
+        self._thread: threading.Thread | None = None
+        self._closed = False
+
+    @property
+    def url(self) -> str:
+        host = f"[{self.host}]" if ":" in self.host else self.host
+        port = int(self._server.server_address[1])
+        return f"http://{host}:{port}"
+
+    @property
+    def is_running(self) -> bool:
+        return self._thread is not None and self._thread.is_alive()
+
+    def start(self) -> str:
+        if self._closed:
+            raise LearningApplicationError("Dashboard server is closed.")
+        if self.is_running:
+            raise LearningApplicationError("Dashboard server is already running.")
+        self._thread = threading.Thread(
+            target=self._server.serve_forever,
+            name="crypto-trader-local-dashboard",
+            daemon=True,
+        )
+        self._thread.start()
+        return self.url
+
+    def close(self) -> None:
+        if self._closed:
+            return
+        if self.is_running:
+            self._server.shutdown()
+        self._server.server_close()
+        if self._thread is not None:
+            self._thread.join(timeout=5)
+        self._closed = True
+
+    @staticmethod
+    def _cycle_payload(summary: ApplicationCycleSummary) -> dict[str, object]:
+        return {
+            "cycle_id": summary.cycle_id,
+            "started_at": summary.started_at.isoformat(),
+            "completed_at": summary.completed_at.isoformat(),
+            "status": summary.status,
+            "discovered_instruments": summary.discovered_instruments,
+            "selected_instruments": summary.selected_instruments,
+            "processed_instruments": summary.processed_instruments,
+            "decisions_recorded": summary.decisions_recorded,
+            "no_trade_decisions": summary.no_trade_decisions,
+            "directional_decisions": summary.directional_decisions,
+            "orders_submitted": summary.orders_submitted,
+            "orders_filled": summary.orders_filled,
+            "orders_rejected": summary.orders_rejected,
+            "execution_skips": summary.execution_skips,
+            "protective_order_updates": summary.protective_order_updates,
+            "error_count": summary.error_count,
+        }
+
+    @staticmethod
+    def _dashboard_html() -> str:
+        return """<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Crypto AI Trader — Paper Dashboard</title>
+<style>
+body{font:15px system-ui,sans-serif;max-width:1100px;margin:2rem auto;padding:0 1rem;color:#20242a}
+header{display:flex;justify-content:space-between;align-items:center;gap:1rem;flex-wrap:wrap}
+section{margin:1.5rem 0}table{width:100%;border-collapse:collapse}
+th,td{text-align:left;border-bottom:1px solid #ddd;padding:.55rem .4rem}
+small,.muted{color:#666}code{font-size:.9em}
+</style>
+</head>
+<body>
+<header><div><h1>Crypto AI Trader</h1><p class="muted">Local paper-trading monitor · read-only</p></div>
+<p id="health">Connecting to local application…</p></header>
+<section><h2>Recent cycles</h2><div id="cycles" class="muted">No completed cycles recorded.</div></section>
+<section><h2>Recent decisions</h2><div id="decisions" class="muted">No decisions recorded.</div></section>
+<script>
+function cell(value){const td=document.createElement("td");td.textContent=value??"";return td;}
+function table(headers,rows){const t=document.createElement("table"),h=document.createElement("tr");
+headers.forEach(x=>h.appendChild(cell(x)));t.appendChild(h);
+rows.forEach(row=>{const tr=document.createElement("tr");row.forEach(x=>tr.appendChild(cell(x)));t.appendChild(tr);});
+return t;}
+async function refresh(){
+ try{
+  const [health,cycles,decisions]=await Promise.all([
+   fetch("/api/health",{cache:"no-store"}).then(r=>r.json()),
+   fetch("/api/cycles",{cache:"no-store"}).then(r=>r.json()),
+   fetch("/api/decisions",{cache:"no-store"}).then(r=>r.json())
+  ]);
+  document.getElementById("health").textContent=
+   (health.scheduler_running?"Scheduler running":"Scheduler stopped")+" · "+
+   (health.model_ready?"Model loaded":"No model — NO_TRADE")+" · "+
+   "Paper "+health.quote_asset+" · Live trading locked";
+  const cycleRows=cycles.map(x=>[x.started_at,x.status,x.processed_instruments,
+   x.decisions_recorded,x.orders_filled,x.error_count]);
+  const cycleNode=document.getElementById("cycles");cycleNode.replaceChildren(
+   cycleRows.length?table(["Started","Status","Processed","Decisions","Fills","Errors"],cycleRows):
+   document.createTextNode("No completed cycles recorded."));
+  const decisionRows=decisions.map(x=>[x.assessed_at,x.symbol,x.horizon_name,x.direction,
+   x.confidence,x.model_version,x.order_status]);
+  const decisionNode=document.getElementById("decisions");decisionNode.replaceChildren(
+   decisionRows.length?table(["Assessed","Instrument","Horizon","Direction","Confidence","Model","Order"],
+   decisionRows):document.createTextNode("No decisions recorded."));
+ }catch(_error){document.getElementById("health").textContent="Local application API unavailable";}
+}
+refresh();setInterval(refresh,5000);
+</script>
+</body>
+</html>"""
+
+
+
+
 
 __all__ = [
     "MODULE_ID",
@@ -3006,4 +3208,5 @@ __all__ = [
     "ApplicationHealthSnapshot",
     "ApplicationRunStore",
     "LocalApplicationOrchestrator",
+    "LocalDashboardServer",
 ]
