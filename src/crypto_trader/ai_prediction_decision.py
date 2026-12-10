@@ -19,6 +19,7 @@ from .foundation import (
     Instrument,
     MarketDataSource,
     OrderRequest,
+    OrderSide,
     RiskDecision,
     RiskDecisionStatus,
     SystemClock,
@@ -492,6 +493,10 @@ class PortfolioRiskSnapshot:
     instrument_exposure: Decimal
     daily_realised_pnl: Decimal
     open_positions_count: int
+    # Signed base-asset quantity: positive for long, negative for short.
+    # A zero default deliberately makes reduce-only validation fail closed
+    # until the portfolio provider supplies an authoritative position quantity.
+    instrument_position_quantity: Decimal = _ZERO
 
     def __post_init__(self) -> None:
         if not self.quote_asset or not self.quote_asset.strip():
@@ -503,6 +508,7 @@ class PortfolioRiskSnapshot:
             "total_exposure",
             "instrument_exposure",
             "daily_realised_pnl",
+            "instrument_position_quantity",
         ):
             _finite_decimal(getattr(self, name), name)
         if self.equity <= _ZERO or self.peak_equity < self.equity:
@@ -568,8 +574,38 @@ class IndependentRiskManager:
 
         order_notional = order.quantity * reference_price
         if order.reduce_only:
-            if snapshot.instrument_exposure <= _ZERO:
-                return self._rejected(assessed_at, "reduce_only_order_without_existing_exposure")
+            position_quantity = snapshot.instrument_position_quantity
+            if position_quantity == _ZERO or snapshot.instrument_exposure <= _ZERO:
+                return self._rejected(
+                    assessed_at,
+                    "reduce_only_order_without_existing_position",
+                )
+
+            if position_quantity > _ZERO:
+                # A long position can only be reduced by selling its base asset.
+                if order.side is not OrderSide.SELL:
+                    return self._rejected(
+                        assessed_at,
+                        "reduce_only_order_does_not_reduce_position",
+                    )
+            else:
+                # A short position can only be reduced by buying it back.
+                if not order.instrument.supports_short:
+                    return self._rejected(
+                        assessed_at,
+                        "short_position_not_supported_by_instrument",
+                    )
+                if order.side is not OrderSide.BUY:
+                    return self._rejected(
+                        assessed_at,
+                        "reduce_only_order_does_not_reduce_position",
+                    )
+
+            if order.quantity > abs(position_quantity):
+                return self._rejected(
+                    assessed_at,
+                    "reduce_only_order_exceeds_existing_position_quantity",
+                )
             if order_notional > snapshot.instrument_exposure:
                 return self._rejected(
                     assessed_at,
@@ -578,7 +614,7 @@ class IndependentRiskManager:
             return RiskDecision(
                 status=RiskDecisionStatus.APPROVED,
                 assessed_at=assessed_at,
-                reasons=("reduce_only_order_within_existing_instrument_exposure",),
+                reasons=("reduce_only_order_within_existing_position",),
             )
 
         reasons: list[str] = []
