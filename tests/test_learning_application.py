@@ -1428,9 +1428,14 @@ async def test_partial_registry_horizon_coverage_abstains_for_all_horizons() -> 
     assert summary.no_trade_decisions == 2
     assert summary.directional_decisions == 0
     assert summary.orders_submitted == 0
+    decisions = application.recent_decisions()
     assert {
-        item["direction"] for item in application.recent_decisions()
+        item["direction"] for item in decisions
     } == {TradeDirection.NO_TRADE.value}
+    assert all(
+        "calibrated_models_unavailable_for_all_horizons" in str(item["reasons_json"])
+        for item in decisions
+    )
     await trading.close()
     application.close()
     registry.close()
