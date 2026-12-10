@@ -12,11 +12,11 @@ import json
 import math
 import sqlite3
 import threading
-from collections.abc import Iterator, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
 from .ai_prediction_decision import (
@@ -135,6 +135,40 @@ class PaperExecutionConfig:
         if self.order_expiry_seconds < 1:
             raise ValueError("order_expiry_seconds must be positive.")
 
+    @classmethod
+    def from_env(cls, environ: Mapping[str, str]) -> PaperExecutionConfig:
+        """Build paper settings from an explicit environment mapping."""
+        try:
+            fill_text = environ.get("PAPER_TRADING_MAX_FILL_QUANTITY_PER_TICK", "").strip()
+            return cls(
+                database_path=environ.get(
+                    "PAPER_TRADING_DATABASE_PATH",
+                    "data/paper_trading.sqlite3",
+                ),
+                quote_asset=environ.get("PAPER_TRADING_QUOTE_ASSET", "USDT"),
+                starting_cash=Decimal(
+                    environ.get("PAPER_TRADING_STARTING_CASH", "10000")
+                ),
+                fee_rate=Decimal(environ.get("PAPER_TRADING_FEE_RATE", "0.001")),
+                slippage_basis_points=Decimal(
+                    environ.get("PAPER_TRADING_SLIPPAGE_BPS", "5")
+                ),
+                maximum_fill_quantity_per_tick=(
+                    Decimal(fill_text) if fill_text else None
+                ),
+                maximum_ticker_age_seconds=float(
+                    environ.get("PAPER_TRADING_MAX_TICKER_AGE_SECONDS", "5")
+                ),
+                order_expiry_seconds=int(
+                    environ.get("PAPER_TRADING_ORDER_EXPIRY_SECONDS", "86400")
+                ),
+            )
+        except (InvalidOperation, ValueError) as exc:
+            raise ValueError(
+                "Paper trading environment contains an invalid numeric setting."
+            ) from exc
+
+
 
 @dataclass(frozen=True, slots=True)
 class PaperFill:
@@ -198,6 +232,21 @@ class PaperExitPlan:
     take_profit_price: Decimal | None
     created_at: datetime
     updated_at: datetime
+
+
+
+@dataclass(frozen=True, slots=True)
+class PaperReconciliationReport:
+    """Read-only consistency audit across paper orders, fills, positions and ledger."""
+
+    consistent: bool
+    issues: tuple[str, ...]
+    orders_audited: int
+    fills_audited: int
+    positions_audited: int
+    ledger_entries_audited: int
+    protective_plans_audited: int
+    audited_at: datetime
 
 
 @dataclass(frozen=True, slots=True)
@@ -1271,6 +1320,158 @@ class SQLitePaperTradingStore:
                 (_instrument_key(instrument),),
             )
 
+
+    def reconcile(self, quote_asset: str) -> PaperReconciliationReport:
+        """Audit internal paper-ledger consistency without modifying any rows."""
+        quote = quote_asset.strip().upper()
+        issues: list[str] = []
+        with self._lock:
+            if self._closed:
+                raise TradingExecutionError("Paper trading store is closed.")
+            account = self._connection.execute(
+                "SELECT * FROM paper_account WHERE quote_asset = ?",
+                (quote,),
+            ).fetchone()
+            if account is None:
+                raise PaperPortfolioError("Paper account does not exist.")
+
+            order_rows = self._connection.execute(
+                "SELECT * FROM paper_orders ORDER BY client_order_id"
+            ).fetchall()
+            fill_rows = self._connection.execute(
+                "SELECT * FROM paper_fills ORDER BY fill_id"
+            ).fetchall()
+            position_rows = self._connection.execute(
+                "SELECT * FROM paper_positions WHERE quote_asset = ? ORDER BY instrument_key",
+                (quote,),
+            ).fetchall()
+            ledger_rows = self._connection.execute(
+                "SELECT * FROM paper_ledger ORDER BY entry_id"
+            ).fetchall()
+            plan_rows = self._connection.execute(
+                "SELECT * FROM paper_exit_plans WHERE quote_asset = ? ORDER BY instrument_key",
+                (quote,),
+            ).fetchall()
+            halt_row = self._connection.execute(
+                "SELECT state_value FROM paper_state WHERE state_key = 'halted'"
+            ).fetchone()
+            open_order_count = self._connection.execute(
+                "SELECT COUNT(*) FROM paper_orders WHERE status IN (?, ?, ?)",
+                _OPEN_STATUSES,
+            ).fetchone()[0]
+
+        fills_by_order: dict[str, list[sqlite3.Row]] = {}
+        for fill in fill_rows:
+            fills_by_order.setdefault(str(fill["client_order_id"]), []).append(fill)
+
+        order_ids = {str(row["client_order_id"]) for row in order_rows}
+        for fill in fill_rows:
+            order_id = str(fill["client_order_id"])
+            if order_id not in order_ids:
+                issues.append(f"fill_without_order:{order_id}")
+
+        for order in order_rows:
+            client_order_id = str(order["client_order_id"])
+            requested = Decimal(order["quantity"])
+            stored_filled = Decimal(order["filled_quantity"])
+            stored_fee = Decimal(order["fee_amount"])
+            fills = fills_by_order.get(client_order_id, [])
+            fill_quantity = sum(
+                (Decimal(row["quantity"]) for row in fills),
+                start=_ZERO,
+            )
+            fill_fees = sum(
+                (Decimal(row["fee_amount"]) for row in fills),
+                start=_ZERO,
+            )
+            if requested <= _ZERO:
+                issues.append(f"invalid_requested_quantity:{client_order_id}")
+            if stored_filled < _ZERO or stored_filled > requested:
+                issues.append(f"filled_quantity_out_of_bounds:{client_order_id}")
+            if fill_quantity != stored_filled:
+                issues.append(f"fill_quantity_mismatch:{client_order_id}")
+            if fill_fees != stored_fee:
+                issues.append(f"fill_fee_mismatch:{client_order_id}")
+            status = OrderStatus(str(order["status"]))
+            if status is OrderStatus.FILLED and stored_filled != requested:
+                issues.append(f"filled_status_quantity_mismatch:{client_order_id}")
+            if status is OrderStatus.PARTIALLY_FILLED and not (
+                _ZERO < stored_filled < requested
+            ):
+                issues.append(f"partial_status_quantity_mismatch:{client_order_id}")
+            if stored_filled > _ZERO and order["average_fill_price"] is None:
+                issues.append(f"filled_order_missing_average_price:{client_order_id}")
+            if stored_filled == _ZERO and order["average_fill_price"] is not None:
+                issues.append(f"unfilled_order_has_average_price:{client_order_id}")
+
+        base_flows: dict[str, Decimal] = {}
+        collateral_flows: dict[str, Decimal] = {}
+        for ledger in ledger_rows:
+            entry_type = str(ledger["entry_type"])
+            asset = str(ledger["asset"])
+            amount = Decimal(ledger["amount"])
+            key = str(ledger["instrument_key"])
+            if entry_type == "base_position_flow":
+                base_flows[key] = base_flows.get(key, _ZERO) + amount
+            elif entry_type == "short_collateral_reservation" and asset == quote:
+                collateral_flows[quote] = collateral_flows.get(quote, _ZERO) + amount
+
+        position_by_key: dict[str, sqlite3.Row] = {}
+        position_reserved = _ZERO
+        for position in position_rows:
+            key = str(position["instrument_key"])
+            position_by_key[key] = position
+            quantity = Decimal(position["quantity"])
+            average = Decimal(position["average_entry_price"])
+            reserved = Decimal(position["reserved_margin"])
+            position_reserved += reserved
+            if quantity > _ZERO and reserved != _ZERO:
+                issues.append(f"long_position_has_reserved_collateral:{key}")
+            if quantity < _ZERO and reserved <= _ZERO:
+                issues.append(f"short_position_missing_collateral:{key}")
+            if quantity == _ZERO and (average != _ZERO or reserved != _ZERO):
+                issues.append(f"closed_position_has_residual_state:{key}")
+            if quantity != _ZERO and average <= _ZERO:
+                issues.append(f"open_position_missing_average_entry:{key}")
+        for key in set(base_flows) | set(position_by_key):
+            row = position_by_key.get(key)
+            stored_quantity = Decimal(row["quantity"]) if row is not None else _ZERO
+            ledger_quantity = base_flows.get(key, _ZERO)
+            if stored_quantity != ledger_quantity:
+                issues.append(f"position_quantity_ledger_mismatch:{key}")
+
+        account_reserved = Decimal(account["reserved_margin"])
+        if account_reserved != position_reserved:
+            issues.append("account_reserved_margin_position_mismatch")
+        if account_reserved != collateral_flows.get(quote, _ZERO):
+            issues.append("account_reserved_margin_ledger_mismatch")
+        if Decimal(account["cash_balance"]) < account_reserved:
+            issues.append("cash_below_reserved_collateral")
+
+        if halt_row is not None and str(halt_row["state_value"]) == "true":
+            if int(open_order_count) > 0:
+                issues.append("halted_account_has_open_orders")
+
+        for plan in plan_rows:
+            key = str(plan["instrument_key"])
+            quantity = Decimal(plan["quantity"])
+            position = position_by_key.get(key)
+            if quantity <= _ZERO:
+                issues.append(f"invalid_protective_plan_quantity:{key}")
+            elif position is None or quantity > abs(Decimal(position["quantity"])):
+                issues.append(f"protective_plan_exceeds_position:{key}")
+
+        return PaperReconciliationReport(
+            consistent=not issues,
+            issues=tuple(issues),
+            orders_audited=len(order_rows),
+            fills_audited=len(fill_rows),
+            positions_audited=len(position_rows),
+            ledger_entries_audited=len(ledger_rows),
+            protective_plans_audited=len(plan_rows),
+            audited_at=datetime.now(UTC),
+        )
+
     def close(self) -> None:
         with self._lock:
             if not self._closed:
@@ -1827,6 +2028,11 @@ class TradingExecutionModule(OrderExecutor):
         self._ensure_open()
         return self.store.get_position(instrument)
 
+    async def reconcile(self) -> PaperReconciliationReport:
+        """Return a read-only consistency audit of the configured paper account."""
+        self._ensure_open()
+        return self.store.reconcile(self.config.quote_asset)
+
     async def get_portfolio_snapshot(self) -> PaperPortfolioSnapshot:
         self._ensure_open()
         positions = self.store.list_positions(self.config.quote_asset)
@@ -1912,6 +2118,7 @@ __all__ = [
     "PaperPosition",
     "PaperOrderDetails",
     "PaperExitPlan",
+    "PaperReconciliationReport",
     "PaperPortfolioSnapshot",
     "SQLitePaperTradingStore",
     "TradingExecutionModule",
