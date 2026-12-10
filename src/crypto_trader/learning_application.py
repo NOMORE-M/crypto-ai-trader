@@ -747,6 +747,8 @@ class ApplicationRuntimeConfig:
     order_notional: Decimal = Decimal("50")
     cycle_interval_seconds: float = 60.0
     maximum_ticker_age_seconds: float = 5.0
+    stop_loss_fraction: Decimal | None = Decimal("0.03")
+    take_profit_fraction: Decimal | None = None
     database_path: str = "data/application.sqlite3"
     prediction_horizons: tuple[PredictionHorizon, ...] = (
         PredictionHorizon("1h", timedelta(hours=1)),
@@ -782,6 +784,16 @@ class ApplicationRuntimeConfig:
             or self.maximum_ticker_age_seconds <= 0
         ):
             raise ValueError("maximum_ticker_age_seconds must be finite and positive.")
+        for name, value in (
+            ("stop_loss_fraction", self.stop_loss_fraction),
+            ("take_profit_fraction", self.take_profit_fraction),
+        ):
+            if value is not None:
+                _finite_decimal(value, name)
+                if value <= _ZERO or value >= _ONE:
+                    raise ValueError(f"{name} must be greater than zero and less than one.")
+        if self.stop_loss_fraction is None and self.take_profit_fraction is None:
+            raise ValueError("At least one protective-exit fraction must be configured.")
         if not self.database_path.strip():
             raise ValueError("application database_path cannot be empty.")
         if not self.prediction_horizons:
@@ -805,6 +817,10 @@ class ApplicationRuntimeConfig:
             order_notional = Decimal(environ.get("APP_PAPER_ORDER_NOTIONAL", "50"))
             cycle_interval = float(environ.get("APP_CYCLE_INTERVAL_SECONDS", "60"))
             ticker_age = float(environ.get("APP_MAX_TICKER_AGE_SECONDS", "5"))
+            stop_text = environ.get("APP_STOP_LOSS_FRACTION", "0.03").strip()
+            take_profit_text = environ.get("APP_TAKE_PROFIT_FRACTION", "").strip()
+            stop_loss_fraction = Decimal(stop_text) if stop_text else None
+            take_profit_fraction = Decimal(take_profit_text) if take_profit_text else None
             history_limit = int(environ.get("APP_CANDLE_HISTORY_LIMIT", "100"))
             minimum_history = int(environ.get("APP_MINIMUM_HISTORY_CANDLES", "21"))
             instruments_per_cycle = int(environ.get("APP_MAX_INSTRUMENTS_PER_CYCLE", "50"))
@@ -824,6 +840,8 @@ class ApplicationRuntimeConfig:
             order_notional=order_notional,
             cycle_interval_seconds=cycle_interval,
             maximum_ticker_age_seconds=ticker_age,
+            stop_loss_fraction=stop_loss_fraction,
+            take_profit_fraction=take_profit_fraction,
             database_path=environ.get(
                 "APP_DATABASE_PATH",
                 "data/application.sqlite3",
@@ -1462,6 +1480,10 @@ class LocalApplicationOrchestrator:
             try:
                 protective_results = await self.trading.process_protective_exits()
                 protective_updates = len(protective_results)
+                portfolio = await self.trading.get_portfolio_snapshot()
+                if not portfolio.halted:
+                    for position in portfolio.positions:
+                        await self._ensure_protective_plan(position.instrument)
             except Exception as exc:
                 errors += 1
                 self._record_issue(cycle_id, "paper_position_maintenance", exc)
@@ -1649,6 +1671,17 @@ class LocalApplicationOrchestrator:
                         filled += 1
                     elif result.status is OrderStatus.REJECTED:
                         rejected += 1
+                    if result.filled_quantity > _ZERO:
+                        try:
+                            await self._ensure_protective_plan(instrument)
+                        except Exception as exc:
+                            errors += 1
+                            self._record_issue(
+                                cycle_id,
+                                "protective_plan",
+                                exc,
+                                _application_instrument_key(instrument),
+                            )
                 except Exception as exc:
                     errors += 1
                     self._record_issue(
@@ -1748,6 +1781,38 @@ class LocalApplicationOrchestrator:
             self.request_stop()
             self.store.close()
             self._closed = True
+
+    async def _ensure_protective_plan(self, instrument: Instrument) -> None:
+        """Attach configured protection to any open paper position lacking a plan."""
+        position = await self.trading.get_position(instrument)
+        if position.quantity == _ZERO:
+            return
+        current = await self.trading.get_exit_plan(instrument)
+        if current is not None:
+            return
+
+        stop_price: Decimal | None = None
+        target_price: Decimal | None = None
+        entry_price = position.average_entry_price
+        if position.quantity > _ZERO:
+            if self.config.stop_loss_fraction is not None:
+                stop_price = entry_price * (_ONE - self.config.stop_loss_fraction)
+            if self.config.take_profit_fraction is not None:
+                target_price = entry_price * (_ONE + self.config.take_profit_fraction)
+        else:
+            if self.config.stop_loss_fraction is not None:
+                stop_price = entry_price * (_ONE + self.config.stop_loss_fraction)
+            if self.config.take_profit_fraction is not None:
+                target_price = entry_price * (_ONE - self.config.take_profit_fraction)
+
+        if stop_price is None and target_price is None:
+            return
+        await self.trading.set_exit_plan(
+            instrument,
+            quantity=abs(position.quantity),
+            stop_loss_price=stop_price,
+            take_profit_price=target_price,
+        )
 
     def _select_instrument_batch(
         self,
