@@ -17,6 +17,7 @@ import math
 import re
 import sqlite3
 import threading
+from uuid import uuid4
 from collections.abc import AsyncIterator, Iterable, Iterator, Mapping, Sequence
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
@@ -35,7 +36,10 @@ from .foundation import (
     Instrument,
     MarketDataRepository,
     MarketDataSource,
+    MarketDataProvenance,
     MarketTicker,
+    RawMarketDataEvent,
+    RawMarketDataRepository,
 )
 
 MODULE_ID = "02"
@@ -803,6 +807,7 @@ class BinanceSpotAdapter:
         config: MarketIntelligenceConfig | None = None,
         client: httpx.AsyncClient | None = None,
         logger: logging.Logger | None = None,
+        raw_event_repository: RawMarketDataRepository | None = None,
     ) -> None:
         self._config = config or MarketIntelligenceConfig()
         self._owns_client = client is None
@@ -816,6 +821,7 @@ class BinanceSpotAdapter:
             self._config.requests_per_second,
         )
         self._logger = logger or logging.getLogger("crypto_trader.market.binance")
+        self._raw_event_repository = raw_event_repository
         self._closed = False
 
     @property
@@ -846,10 +852,14 @@ class BinanceSpotAdapter:
         self,
         endpoint: str,
         params: Mapping[str, str | int] | None = None,
+        *,
+        event_type: str | None = None,
+        instrument: Instrument | None = None,
     ) -> Any:
         if self._closed:
             raise ExchangeAdapterError("Binance adapter is closed.")
 
+        request_event_id = uuid4().hex
         last_error: Exception | None = None
         for attempt in range(self._config.max_retries + 1):
             try:
@@ -903,6 +913,47 @@ class BinanceSpotAdapter:
                 raise ExchangeAdapterError(
                     f"Binance API error {payload.get('code')}: {payload.get('msg')}"
                 )
+
+            if event_type is not None and self._raw_event_repository is not None:
+                event_time_value: object | None = None
+                sequence_value: object | None = None
+                if isinstance(payload, dict):
+                    for key in ("E", "eventTime", "closeTime", "serverTime"):
+                        if payload.get(key) is not None:
+                            event_time_value = payload[key]
+                            break
+                    for key in ("u", "lastUpdateId"):
+                        if payload.get(key) is not None:
+                            sequence_value = payload[key]
+                            break
+                event_time = (
+                    _utc_from_milliseconds(event_time_value, "provider event time")
+                    if event_time_value is not None
+                    else None
+                )
+                source_sequence = (
+                    int(sequence_value) if sequence_value is not None else None
+                )
+                await self._raw_event_repository.append_event(
+                    RawMarketDataEvent(
+                        event_type=event_type,
+                        raw_payload=response.content,
+                        provenance=MarketDataProvenance(
+                            source_id="binance.spot.rest",
+                            adapter_version="binance-spot-public/1",
+                            schema_version=1,
+                            received_at=datetime.now(UTC),
+                            event_time=event_time,
+                            source_event_id=request_event_id,
+                            source_sequence=source_sequence,
+                            venue_id="binance",
+                            native_instrument_id=(
+                                _binance_symbol(instrument) if instrument is not None else None
+                            ),
+                        ),
+                        instrument=instrument,
+                    )
+                )
             return payload
 
         raise ExchangeAdapterError("Binance request failed after retry attempts.") from last_error
@@ -913,7 +964,9 @@ class BinanceSpotAdapter:
     ) -> Sequence[Instrument]:
         if market_type is not None and market_type.lower() != "crypto":
             return ()
-        payload = await self._request_json("/api/v3/exchangeInfo")
+        payload = await self._request_json(
+            "/api/v3/exchangeInfo", event_type="instrument_catalog_snapshot"
+        )
         if not isinstance(payload, dict) or not isinstance(payload.get("symbols"), list):
             raise MarketDataNormalizationError("Binance exchangeInfo response is malformed.")
 
@@ -971,7 +1024,12 @@ class BinanceSpotAdapter:
 
     async def get_ticker(self, instrument: Instrument) -> MarketTicker:
         symbol = _binance_symbol(instrument)
-        payload = await self._request_json("/api/v3/ticker/24hr", {"symbol": symbol})
+        payload = await self._request_json(
+            "/api/v3/ticker/24hr",
+            {"symbol": symbol},
+            event_type="ticker_24h_snapshot",
+            instrument=instrument,
+        )
         if not isinstance(payload, dict):
             raise MarketDataNormalizationError("Binance ticker response is malformed.")
         observed_value = payload.get("closeTime", payload.get("E"))
@@ -997,6 +1055,8 @@ class BinanceSpotAdapter:
         payload = await self._request_json(
             "/api/v3/depth",
             {"symbol": _binance_symbol(instrument), "limit": limit},
+            event_type="order_book_snapshot",
+            instrument=instrument,
         )
         if not isinstance(payload, dict):
             raise MarketDataNormalizationError("Binance depth response is malformed.")
@@ -1049,7 +1109,12 @@ class BinanceSpotAdapter:
         if end_time is not None:
             params["endTime"] = _to_milliseconds(end_time, "end_time")
 
-        payload = await self._request_json("/api/v3/klines", params)
+        payload = await self._request_json(
+            "/api/v3/klines",
+            params,
+            event_type="historical_candle_page",
+            instrument=instrument,
+        )
         if not isinstance(payload, list):
             raise MarketDataNormalizationError("Binance kline response is malformed.")
 
@@ -1159,9 +1224,33 @@ class BinanceSpotAdapter:
                         event_time = payload.get("E")
                         if event_time is None:
                             continue
+                        event_timestamp = _utc_from_milliseconds(
+                            event_time, "WebSocket event time"
+                        )
+                        if self._raw_event_repository is not None:
+                            await self._raw_event_repository.append_event(
+                                RawMarketDataEvent(
+                                    event_type="ticker_24h_stream",
+                                    raw_payload=(
+                                        raw_message.encode("utf-8")
+                                        if isinstance(raw_message, str)
+                                        else bytes(raw_message)
+                                    ),
+                                    provenance=MarketDataProvenance(
+                                        source_id="binance.spot.websocket",
+                                        adapter_version="binance-spot-public/1",
+                                        schema_version=1,
+                                        received_at=datetime.now(UTC),
+                                        event_time=event_timestamp,
+                                        venue_id="binance",
+                                        native_instrument_id=_binance_symbol(instrument),
+                                    ),
+                                    instrument=instrument,
+                                )
+                            )
                         yield MarketTicker(
                             instrument=instrument,
-                            observed_at=_utc_from_milliseconds(event_time, "WebSocket event time"),
+                            observed_at=event_timestamp,
                             last_price=_decimal(payload.get("c"), "last price"),
                             bid_price=_optional_positive_decimal(payload.get("b", "0"), "bid"),
                             ask_price=_optional_positive_decimal(payload.get("a", "0"), "ask"),
@@ -1255,7 +1344,7 @@ class ExchangeAdapterRegistry:
 # =============================================================================
 
 
-class HistoricalMarketDataRepository(MarketDataRepository, Protocol):
+class HistoricalMarketDataRepository(MarketDataRepository, RawMarketDataRepository, Protocol):
     """Extended persistence port for ticker and historical candle storage."""
 
     async def save_candles(self, candles: Sequence[Candle]) -> None:
@@ -1350,6 +1439,41 @@ class SQLiteMarketDataStore(HistoricalMarketDataRepository):
                     timeframe, open_time_ms
                 )
             );
+
+            CREATE TABLE IF NOT EXISTS market_data_events (
+                event_id TEXT PRIMARY KEY,
+                source_id TEXT NOT NULL,
+                event_type TEXT NOT NULL,
+                venue_id TEXT,
+                event_time_ms INTEGER,
+                received_at_ms INTEGER NOT NULL,
+                source_event_id TEXT,
+                source_sequence INTEGER,
+                schema_version INTEGER NOT NULL,
+                adapter_version TEXT NOT NULL,
+                native_instrument_id TEXT,
+                exchange_id TEXT,
+                market_type TEXT,
+                product_type TEXT,
+                symbol TEXT,
+                base_asset TEXT,
+                quote_asset TEXT,
+                supports_long INTEGER,
+                supports_short INTEGER,
+                is_active INTEGER,
+                content_type TEXT NOT NULL,
+                payload_sha256 TEXT NOT NULL,
+                raw_payload BLOB NOT NULL,
+                persisted_at_ms INTEGER NOT NULL
+            );
+
+            CREATE INDEX IF NOT EXISTS idx_market_events_source_time
+                ON market_data_events (source_id, received_at_ms, event_id);
+            CREATE INDEX IF NOT EXISTS idx_market_events_instrument_time
+                ON market_data_events (
+                    exchange_id, market_type, product_type, symbol,
+                    received_at_ms
+                );
             """
         )
 
@@ -1725,6 +1849,211 @@ class SQLiteMarketDataStore(HistoricalMarketDataRepository):
             )
             for row in rows
         )
+
+    async def append_event(self, event: RawMarketDataEvent) -> bool:
+        """Append one immutable provider event; duplicates are harmless no-ops."""
+        return await asyncio.to_thread(self._append_event_sync, event)
+
+    def _append_event_sync(self, event: RawMarketDataEvent) -> bool:
+        instrument = event.instrument
+        provenance = event.provenance
+        with self._lock:
+            self._ensure_open()
+            try:
+                with self._connection:
+                    cursor = self._connection.execute(
+                        """
+                        INSERT OR IGNORE INTO market_data_events (
+                            event_id, source_id, event_type, venue_id,
+                            event_time_ms, received_at_ms, source_event_id,
+                            source_sequence, schema_version, adapter_version,
+                            native_instrument_id, exchange_id, market_type,
+                            product_type, symbol, base_asset, quote_asset,
+                            supports_long, supports_short, is_active,
+                            content_type, payload_sha256, raw_payload,
+                            persisted_at_ms
+                        ) VALUES (
+                            ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
+                            ?, ?, ?, ?, ?, ?, ?
+                        )
+                        """,
+                        (
+                            event.event_id,
+                            provenance.source_id,
+                            event.event_type,
+                            provenance.venue_id,
+                            (
+                                _to_milliseconds(provenance.event_time, "event_time")
+                                if provenance.event_time is not None
+                                else None
+                            ),
+                            _to_milliseconds(provenance.received_at, "received_at"),
+                            provenance.source_event_id,
+                            provenance.source_sequence,
+                            provenance.schema_version,
+                            provenance.adapter_version,
+                            provenance.native_instrument_id,
+                            instrument.exchange_id if instrument else None,
+                            instrument.market_type if instrument else None,
+                            instrument.product_type if instrument else None,
+                            instrument.symbol if instrument else None,
+                            instrument.base_asset if instrument else None,
+                            instrument.quote_asset if instrument else None,
+                            int(instrument.supports_long) if instrument else None,
+                            int(instrument.supports_short) if instrument else None,
+                            int(instrument.is_active) if instrument else None,
+                            event.content_type,
+                            event.payload_sha256,
+                            sqlite3.Binary(event.raw_payload),
+                            _to_milliseconds(datetime.now(UTC), "persisted_at"),
+                        ),
+                    )
+                    return cursor.rowcount == 1
+            except sqlite3.Error as exc:
+                raise MarketDataStoreError("Could not append raw market-data event.") from exc
+
+    async def get_events(
+        self,
+        source_id: str,
+        event_type: str | None = None,
+        instrument: Instrument | None = None,
+        received_from: datetime | None = None,
+        received_to: datetime | None = None,
+        limit: int = 1000,
+    ) -> tuple[RawMarketDataEvent, ...]:
+        """Read immutable raw events in deterministic receive-time order."""
+        return await asyncio.to_thread(
+            self._get_events_sync,
+            source_id,
+            event_type,
+            instrument,
+            received_from,
+            received_to,
+            limit,
+        )
+
+    def _get_events_sync(
+        self,
+        source_id: str,
+        event_type: str | None,
+        instrument: Instrument | None,
+        received_from: datetime | None,
+        received_to: datetime | None,
+        limit: int,
+    ) -> tuple[RawMarketDataEvent, ...]:
+        source_key = source_id.strip().lower()
+        if not source_key:
+            raise DomainValidationError("source_id cannot be empty.")
+        if limit < 1:
+            raise DomainValidationError("Raw event query limit must be positive.")
+        clauses = ["source_id = ?"]
+        values: list[object] = [source_key]
+        if event_type is not None:
+            selected_type = event_type.strip().lower()
+            if not selected_type:
+                raise DomainValidationError("event_type cannot be empty when supplied.")
+            clauses.append("event_type = ?")
+            values.append(selected_type)
+        if instrument is not None:
+            clauses.extend(
+                (
+                    "exchange_id = ?",
+                    "market_type = ?",
+                    "product_type = ?",
+                    "symbol = ?",
+                )
+            )
+            values.extend(
+                (
+                    instrument.exchange_id,
+                    instrument.market_type,
+                    instrument.product_type,
+                    instrument.symbol,
+                )
+            )
+        if received_from is not None:
+            clauses.append("received_at_ms >= ?")
+            values.append(_to_milliseconds(received_from, "received_from"))
+        if received_to is not None:
+            clauses.append("received_at_ms <= ?")
+            values.append(_to_milliseconds(received_to, "received_to"))
+        if received_from is not None and received_to is not None:
+            if _to_milliseconds(received_from, "received_from") > _to_milliseconds(
+                received_to, "received_to"
+            ):
+                raise DomainValidationError(
+                    "received_from cannot be later than received_to."
+                )
+        values.append(limit)
+
+        with self._lock:
+            self._ensure_open()
+            try:
+                rows = self._connection.execute(
+                    "SELECT * FROM market_data_events WHERE "
+                    + " AND ".join(clauses)
+                    + " ORDER BY received_at_ms ASC, event_id ASC LIMIT ?",
+                    values,
+                ).fetchall()
+            except sqlite3.Error as exc:
+                raise MarketDataStoreError("Could not read raw market-data events.") from exc
+
+        events: list[RawMarketDataEvent] = []
+        for row in rows:
+            stored_instrument: Instrument | None = None
+            if row["exchange_id"] is not None:
+                stored_instrument = Instrument(
+                    exchange_id=str(row["exchange_id"]),
+                    symbol=str(row["symbol"]),
+                    base_asset=str(row["base_asset"]),
+                    quote_asset=str(row["quote_asset"]),
+                    market_type=str(row["market_type"]),
+                    product_type=str(row["product_type"]),
+                    supports_long=bool(row["supports_long"]),
+                    supports_short=bool(row["supports_short"]),
+                    is_active=bool(row["is_active"]),
+                )
+            provenance = MarketDataProvenance(
+                source_id=str(row["source_id"]),
+                adapter_version=str(row["adapter_version"]),
+                schema_version=int(row["schema_version"]),
+                received_at=_utc_from_milliseconds(
+                    row["received_at_ms"], "stored event received_at"
+                ),
+                event_time=(
+                    _utc_from_milliseconds(row["event_time_ms"], "stored event event_time")
+                    if row["event_time_ms"] is not None
+                    else None
+                ),
+                source_event_id=(
+                    str(row["source_event_id"])
+                    if row["source_event_id"] is not None
+                    else None
+                ),
+                source_sequence=(
+                    int(row["source_sequence"])
+                    if row["source_sequence"] is not None
+                    else None
+                ),
+                venue_id=str(row["venue_id"]) if row["venue_id"] is not None else None,
+                native_instrument_id=(
+                    str(row["native_instrument_id"])
+                    if row["native_instrument_id"] is not None
+                    else None
+                ),
+            )
+            events.append(
+                RawMarketDataEvent(
+                    event_type=str(row["event_type"]),
+                    raw_payload=bytes(row["raw_payload"]),
+                    provenance=provenance,
+                    instrument=stored_instrument,
+                    content_type=str(row["content_type"]),
+                    event_id=str(row["event_id"]),
+                    payload_sha256=str(row["payload_sha256"]),
+                )
+            )
+        return tuple(events)
 
     async def close(self) -> None:
         await asyncio.to_thread(self._close_sync)
@@ -2156,7 +2485,11 @@ class MarketIntelligenceModule:
 
         if adapters is None:
             self.registry.register(
-                BinanceSpotAdapter(config=self.config, logger=self.logger)
+                BinanceSpotAdapter(
+                    config=self.config,
+                    logger=self.logger,
+                    raw_event_repository=self.repository,
+                )
             )
         else:
             for adapter in adapters:
