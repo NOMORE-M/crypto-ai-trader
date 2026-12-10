@@ -677,7 +677,7 @@ async def test_historical_candle_pagination_and_maximum(monkeypatch: pytest.Monk
 
 
 @pytest.mark.asyncio
-async def test_market_module_backfill_persists_pages_and_limits_to_latest_candles(
+async def test_market_module_backfill_persists_pages_and_supports_recent_window(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     selected = instrument()
@@ -716,7 +716,11 @@ async def test_market_module_backfill_persists_pages_and_limits_to_latest_candle
 
         restored = await store.get_candles(selected, "1m")
         assert restored == rows
-        latest = await store.get_candles(selected, "1m", limit=2)
+        latest = await store.get_candles(
+            selected,
+            "1m",
+            start_time=rows[-2].open_time,
+        )
         assert latest == rows[-2:]
     finally:
         await market.close()
