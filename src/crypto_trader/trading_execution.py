@@ -168,13 +168,28 @@ class PaperExecutionConfig:
                 "Paper trading environment contains an invalid numeric setting."
             ) from exc
 
+        # Refuse to initialise a writable paper ledger over the market-history
+        # database, even when both paths are configured through the environment.
+        paper_database_path = source.get(
+            "PAPER_TRADING_DATABASE_PATH",
+            "data/paper_trading.sqlite3",
+        )
+        market_database_path = source.get("MARKET_DATA_DATABASE_PATH")
+        if (
+            market_database_path
+            and paper_database_path != ":memory:"
+            and Path(paper_database_path).expanduser().resolve()
+            == Path(market_database_path).expanduser().resolve()
+        ):
+            raise ValueError(
+                "PAPER_TRADING_DATABASE_PATH must be separate from "
+                "MARKET_DATA_DATABASE_PATH."
+            )
+
         # Validate parsed values outside the parser guard so field-specific
         # range errors (for example NaN ticker age) are preserved for operators.
         return cls(
-            database_path=source.get(
-                "PAPER_TRADING_DATABASE_PATH",
-                "data/paper_trading.sqlite3",
-            ),
+            database_path=paper_database_path,
             quote_asset=source.get("PAPER_TRADING_QUOTE_ASSET", "USDT"),
             starting_cash=starting_cash,
             fee_rate=fee_rate,
