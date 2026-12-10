@@ -41,6 +41,7 @@ from .foundation import (
     SystemClock,
 )
 from .foundation import _normalise_timestamp as _aware_utc
+from .foundation import _round_down_to_increment
 
 MODULE_ID = "04"
 MODULE_NAME = "TRADING & EXECUTION"
@@ -358,12 +359,6 @@ def _instrument_from_row(row: sqlite3.Row) -> Instrument:
             Decimal(row["quantity_increment"]) if row["quantity_increment"] else None
         ),
     )
-
-
-def _round_down_to_increment(value: Decimal, increment: Decimal | None) -> Decimal:
-    if increment is None:
-        return value
-    return (value // increment) * increment
 
 
 def _same_order_payload(left: OrderRequest, right: OrderRequest) -> bool:

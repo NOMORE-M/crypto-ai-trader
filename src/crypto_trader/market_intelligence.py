@@ -37,6 +37,7 @@ from .foundation import (
     MarketDataSource,
     MarketTicker,
 )
+from .foundation import _to_milliseconds
 
 MODULE_ID = "02"
 MODULE_NAME = "MARKET INTELLIGENCE"
@@ -109,12 +110,6 @@ def _utc_from_milliseconds(value: object, field_name: str) -> datetime:
         raise MarketDataNormalizationError(
             f"Exchange returned an invalid timestamp for {field_name}."
         ) from exc
-
-
-def _to_milliseconds(value: datetime, field_name: str) -> int:
-    if value.tzinfo is None or value.utcoffset() is None:
-        raise DomainValidationError(f"{field_name} must be timezone-aware.")
-    return int(value.astimezone(UTC).timestamp() * 1000)
 
 
 def _timeframe_duration(timeframe: str) -> timedelta:

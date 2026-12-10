@@ -20,7 +20,7 @@ import threading
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from decimal import ROUND_DOWN, Decimal
+from decimal import Decimal
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -53,6 +53,8 @@ from .foundation import (
 from .foundation import _normalise_timestamp as _aware
 from .foundation import _require_finite_decimal as _finite_decimal
 from .foundation import _require_probability as _probability
+from .foundation import _to_milliseconds as _application_milliseconds
+from .foundation import _round_down_to_increment as _application_round_down
 from .market_intelligence import (
     Candle,
     MarketAnalysis,
@@ -1976,10 +1978,6 @@ def _application_instrument_key(instrument: Instrument) -> str:
     )
 
 
-def _application_milliseconds(value: datetime, name: str) -> int:
-    return int(_aware(value, name).timestamp() * 1000)
-
-
 def _application_datetime(value: int | None) -> datetime | None:
     return datetime.fromtimestamp(value / 1000, tz=UTC) if value is not None else None
 
@@ -2007,14 +2005,6 @@ def _estimate_round_trip_cost(
         slippage_basis_points / Decimal("10000")
     ) * Decimal("2")
     return spread_fraction + two_sided_fees + two_sided_slippage
-
-
-def _application_round_down(quantity: Decimal, increment: Decimal | None) -> Decimal:
-    """Respect provider quantity precision without inventing a precision rule."""
-    if increment is None:
-        return quantity
-    steps = (quantity / increment).to_integral_value(rounding=ROUND_DOWN)
-    return steps * increment
 
 
 @dataclass(frozen=True, slots=True)

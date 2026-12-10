@@ -17,7 +17,7 @@ import sys
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
-from decimal import Decimal
+from decimal import ROUND_DOWN, Decimal
 from enum import StrEnum
 from typing import Protocol
 
@@ -316,6 +316,22 @@ def _normalise_timestamp(value: datetime, name: str) -> datetime:
     if value.tzinfo is None or value.utcoffset() is None:
         raise DomainValidationError(f"{name} must be timezone-aware.")
     return value.astimezone(UTC)
+
+
+def _to_milliseconds(value: datetime, name: str) -> int:
+    """Convert a timezone-aware UTC timestamp to Unix epoch milliseconds."""
+    return int(_normalise_timestamp(value, name).timestamp() * 1000)
+
+
+def _round_down_to_increment(
+    value: Decimal,
+    increment: Decimal | None,
+) -> Decimal:
+    """Round a quantity toward zero to a provider-defined positive increment."""
+    if increment is None:
+        return value
+    steps = (value / increment).to_integral_value(rounding=ROUND_DOWN)
+    return steps * increment
 
 
 # =============================================================================
