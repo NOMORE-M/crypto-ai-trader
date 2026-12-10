@@ -7,12 +7,19 @@ from decimal import Decimal
 import pytest
 
 from crypto_trader.ai_prediction_decision import (
+    AIPredictionDecisionModule,
+    DecisionPolicy,
     ModelForecast,
+    PredictionConfig,
     PredictionFeatures,
     PredictionHorizon,
+    RiskLimits,
 )
-from crypto_trader.foundation import Instrument, TradeDirection
+from crypto_trader.foundation import AppSettings, Instrument, MarketTicker, OrderStatus, TradeDirection
 from crypto_trader.learning_application import (
+    ApplicationRuntimeConfig,
+    ApplicationRunStore,
+    LocalApplicationOrchestrator,
     ForecastEvaluationExample,
     ForecastEvaluator,
     HistoricalOutcomeLabeler,
@@ -32,6 +39,10 @@ from crypto_trader.market_intelligence import (
     MarketFeatureSet,
     TrendRegime,
     VolatilityRegime,
+)
+from crypto_trader.trading_execution import (
+    PaperExecutionConfig,
+    TradingExecutionModule,
 )
 
 BASE = datetime(2026, 1, 1, tzinfo=UTC)
@@ -652,3 +663,278 @@ def test_forecast_evaluator_rejects_mixed_prediction_horizons() -> None:
 def test_forecast_evaluator_rejects_empty_examples() -> None:
     with pytest.raises(InvalidEvaluationDataError, match="empty"):
         ForecastEvaluator().evaluate(())
+
+
+class ApplicationTestClock:
+    """Deterministic clock shared by the runtime, market adapter and paper ledger."""
+
+    def __init__(self, current: datetime) -> None:
+        self.current = current
+
+    def now_utc(self) -> datetime:
+        return self.current
+
+
+class ApplicationFixtureMarket:
+    """Small dynamic market provider used to exercise the application coordinator."""
+
+    exchange_id = "binance"
+
+    def __init__(
+        self,
+        clock: ApplicationTestClock,
+        instruments: tuple[Instrument, ...],
+        candles_by_symbol: dict[str, tuple[Candle, ...]],
+    ) -> None:
+        self.clock = clock
+        self.instruments = instruments
+        self.candles_by_symbol = candles_by_symbol
+        self.settings = AppSettings()
+        self.tickers = {
+            selected.symbol: MarketTicker(
+                instrument=selected,
+                observed_at=clock.now_utc(),
+                last_price=Decimal("100"),
+                bid_price=Decimal("99"),
+                ask_price=Decimal("101"),
+            )
+            for selected in instruments
+        }
+
+    async def list_instruments(
+        self,
+        market_type: str | None = None,
+    ) -> tuple[Instrument, ...]:
+        return tuple(
+            selected
+            for selected in self.instruments
+            if market_type is None or selected.market_type == market_type
+        )
+
+    async def get_ticker(self, selected: Instrument) -> MarketTicker:
+        return self.tickers[selected.symbol]
+
+    async def discover_instruments(
+        self,
+        *,
+        exchange_id: str | None = None,
+        market_type: str = "crypto",
+        quote_asset: str | None = None,
+        active_only: bool = True,
+    ) -> tuple[Instrument, ...]:
+        return tuple(
+            selected
+            for selected in self.instruments
+            if (exchange_id is None or selected.exchange_id == exchange_id)
+            and selected.market_type == market_type
+            and (quote_asset is None or selected.quote_asset == quote_asset.upper())
+            and (not active_only or selected.is_active)
+        )
+
+    async def get_candles(
+        self,
+        selected: Instrument,
+        timeframe: str,
+        *,
+        limit: int,
+        persist: bool = True,
+    ) -> tuple[Candle, ...]:
+        assert timeframe == "1m"
+        assert persist
+        return self.candles_by_symbol[selected.symbol][-limit:]
+
+    async def analyse(
+        self,
+        selected: Instrument,
+        timeframe: str,
+        candles: tuple[Candle, ...],
+        *,
+        ticker: MarketTicker,
+    ) -> MarketAnalysis:
+        assert timeframe == "1m"
+        assert ticker.instrument == selected
+        return analysis_for(candles[-1])
+
+
+class FixedApplicationPredictionModel:
+    """A deterministic, already-calibrated fixture; never used for live trading."""
+
+    def predict(
+        self,
+        features: PredictionFeatures,
+        horizon: PredictionHorizon,
+    ) -> ModelForecast:
+        return forecast_for(
+            features,
+            generated_at=features.as_of,
+            training_cutoff=features.as_of - timedelta(days=1),
+            probability_up=Decimal("0.90"),
+            probability_down=Decimal("0.05"),
+            surge_probability=Decimal("0.80"),
+            expected_return=Decimal("0.06"),
+            lower=Decimal("0.02"),
+            upper=Decimal("0.10"),
+            horizon=horizon,
+        )
+
+
+def make_application_runtime(
+    *,
+    with_model: bool,
+    database_path: str = ":memory:",
+) -> tuple[
+    LocalApplicationOrchestrator,
+    TradingExecutionModule,
+    Instrument,
+]:
+    selected = instrument()
+    candle_rows = tuple(candle(index, selected_instrument=selected) for index in range(25))
+    clock = ApplicationTestClock(candle_rows[-1].close_time + timedelta(milliseconds=1))
+    market = ApplicationFixtureMarket(
+        clock,
+        (selected,),
+        {selected.symbol: candle_rows},
+    )
+    trading = TradingExecutionModule(
+        market_data_source=market,
+        risk_limits=RiskLimits(
+            maximum_order_notional=Decimal("1000"),
+            maximum_instrument_exposure_fraction=Decimal("0.8"),
+            maximum_portfolio_exposure_fraction=Decimal("0.8"),
+            maximum_daily_loss_fraction=Decimal("0.5"),
+            maximum_drawdown_fraction=Decimal("0.8"),
+            maximum_open_positions=5,
+            maximum_market_price_age_seconds=10,
+        ),
+        config=PaperExecutionConfig(
+            database_path=":memory:",
+            quote_asset="USDT",
+            starting_cash=Decimal("10000"),
+            fee_rate=Decimal("0"),
+            slippage_basis_points=Decimal("0"),
+            maximum_ticker_age_seconds=10,
+        ),
+        clock=clock,
+    )
+    prediction = (
+        AIPredictionDecisionModule(
+            model=FixedApplicationPredictionModel(),
+            config=PredictionConfig(maximum_feature_age_seconds=120),
+            decision_policy=DecisionPolicy(
+                minimum_directional_probability=Decimal("0.65"),
+                surge_probability_threshold=Decimal("0.70"),
+                minimum_edge_after_costs=Decimal("0"),
+            ),
+            clock=clock,
+        )
+        if with_model
+        else None
+    )
+    runtime = ApplicationRuntimeConfig(
+        quote_asset="USDT",
+        timeframe="1m",
+        candle_history_limit=25,
+        minimum_history_candles=21,
+        maximum_instruments_per_cycle=1,
+        maximum_orders_per_cycle=1,
+        order_notional=Decimal("50"),
+        cycle_interval_seconds=60,
+        maximum_ticker_age_seconds=5,
+        database_path=database_path,
+        prediction_horizons=(HORIZON_1M,),
+    )
+    store = ApplicationRunStore(database_path)
+    application = LocalApplicationOrchestrator(
+        market=market,  # type: ignore[arg-type]
+        trading=trading,
+        prediction=prediction,
+        config=runtime,
+        store=store,
+        clock=clock,
+    )
+    return application, trading, selected
+
+
+def test_application_runtime_config_loads_protective_stop_settings() -> None:
+    config = ApplicationRuntimeConfig.from_env(
+        {
+            "APP_QUOTE_ASSET": "usdt",
+            "APP_TIMEFRAME": "1m",
+            "APP_STOP_LOSS_FRACTION": "0.025",
+            "APP_TAKE_PROFIT_FRACTION": "0.08",
+            "APP_PAPER_ORDER_NOTIONAL": "75",
+        }
+    )
+
+    assert config.quote_asset == "USDT"
+    assert config.stop_loss_fraction == Decimal("0.025")
+    assert config.take_profit_fraction == Decimal("0.08")
+    assert config.order_notional == Decimal("75")
+
+    with pytest.raises(ValueError, match="stop_loss_fraction"):
+        ApplicationRuntimeConfig(stop_loss_fraction=Decimal("1"))
+
+
+@pytest.mark.asyncio
+async def test_application_without_model_collects_and_records_only_no_trade() -> None:
+    application, trading, _ = make_application_runtime(with_model=False)
+
+    summary = await application.run_cycle()
+
+    assert summary.status == "completed"
+    assert summary.discovered_instruments == 1
+    assert summary.selected_instruments == 1
+    assert summary.processed_instruments == 1
+    assert summary.decisions_recorded == 1
+    assert summary.no_trade_decisions == 1
+    assert summary.directional_decisions == 0
+    assert summary.orders_submitted == 0
+    assert application.health_snapshot().model_ready is False
+    decision = application.recent_decisions()[0]
+    assert decision["direction"] == TradeDirection.NO_TRADE.value
+    assert "validated_prediction_model_unavailable" in str(decision["reasons_json"])
+    await trading.close()
+    application.close()
+
+
+@pytest.mark.asyncio
+async def test_application_model_decision_submits_paper_order_and_attaches_stop() -> None:
+    application, trading, selected = make_application_runtime(with_model=True)
+
+    summary = await application.run_cycle()
+
+    assert summary.status == "completed"
+    assert summary.decisions_recorded == 1
+    assert summary.directional_decisions == 1
+    assert summary.orders_submitted == 1
+    assert summary.orders_filled == 1
+    position = await trading.get_position(selected)
+    assert position.quantity > Decimal("0")
+    plan = await trading.get_exit_plan(selected)
+    assert plan is not None
+    assert plan.stop_loss_price == position.average_entry_price * Decimal("0.97")
+    decision = application.recent_decisions()[0]
+    assert decision["direction"] == TradeDirection.LONG.value
+    assert decision["order_status"] == OrderStatus.FILLED.value
+    assert decision["client_order_id"] is not None
+    report = await trading.reconcile()
+    assert report.consistent
+    await trading.close()
+    application.close()
+
+
+@pytest.mark.asyncio
+async def test_application_run_history_survives_restart(tmp_path) -> None:
+    path = str(tmp_path / "application-audit.sqlite3")
+    application, trading, _ = make_application_runtime(
+        with_model=False,
+        database_path=path,
+    )
+    summary = await application.run_cycle()
+    await trading.close()
+    application.close()
+
+    reopened = ApplicationRunStore(path)
+    assert reopened.latest_cycle() == summary
+    assert reopened.recent_decisions()[0]["direction"] == TradeDirection.NO_TRADE.value
+    reopened.close()
