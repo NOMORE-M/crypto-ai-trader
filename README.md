@@ -37,7 +37,15 @@ Predictions are probabilistic, not guarantees. The system must measure predictiv
 
 ## 2. Current objective
 
-**CURRENT OBJECTIVE — Begin AI PREDICTION & DECISION-MAKING on the latest integrated FOUNDATION and MARKET INTELLIGENCE contracts. Use globally scoped market data from sources accessible to the Australian runtime. Binance Australia is the initial execution venue; paper trading remains the only enabled trading mode.**
+**CURRENT OBJECTIVE — BUILD THE COMPLETE PLATFORM END-TO-END FIRST.** Finish the five primary modules as one integrated local application that can autonomously collect market data, evaluate predictions, make LONG / SHORT / NO TRADE decisions, apply independent risk controls, execute and manage paper trades, record outcomes, train/evaluate models, and present system status through the application interface. Do not divert into endless indicator research or feature-by-feature optimisation before the complete paper-trading workflow operates.
+
+**Immediate build order:** (1) finish the current AI PREDICTION & DECISION-MAKING baseline contracts without expanding into advanced feature experiments; (2) complete TRADING & EXECUTION with a full paper order/position lifecycle; (3) complete LEARNING & APPLICATION with data/outcome orchestration, model training/evaluation/versioning, API/dashboard and monitoring; (4) integrate all five scripts and verify a continuous end-to-end paper-trading workflow. FOUNDATION and MARKET INTELLIGENCE are already merged into `main`. The current AI module remains on `feature/ai-prediction`.
+
+**After end-to-end completion:** expand historical/live datasets, implement and validate the broader feature universe in `docs/DIRECTION_FEATURE_RESEARCH.md`, discover useful feature interactions, compare stronger models, improve calibration and optimise net performance. The research document is a reference and future improvement backlog, **not** a requirement to implement every feature before completing the platform.
+
+**Do not postpone time-sensitive data capture:** as soon as the existing collection pipeline is operational, continue storing available baseline data and preserve raw event timestamps. Historical order-book updates, trades, cancellations and some derivatives observations cannot be reconstructed later. Advanced data-source expansion and feature optimisation can follow the first complete paper-trading workflow.
+
+**Permanent product objective:** a crypto-first, local-PC platform; global crypto market intelligence; Binance Australia as the intended initial execution venue subject to separate product/account/API verification; USDT default where supported; dynamic asset discovery; unrestricted surge-magnitude estimation without a hardcoded upper cap; multiple distinct opportunities in rolling 24–72 hour periods; independent LONG / SHORT / NO TRADE decisions; autonomous paper buying/selling; automated but controlled model improvement; and a future path to additional exchanges, markets and a standalone application. Predictions remain probabilistic. Live trading is locked until the owner explicitly approves a separate, reviewed release.
 
 FOUNDATION PR [#1](https://github.com/NOMORE-M/crypto-ai-trader/pull/1) and MARKET INTELLIGENCE PR [#2](https://github.com/NOMORE-M/crypto-ai-trader/pull/2) have both been merged into `main` as merge commits, in dependency order. FOUNDATION merge commit: `5b5ebee36aba1167c8db2ef29043b9c6d28dd859`. MARKET INTELLIGENCE merge commit: `7fd93d1f17d4cb5dc60199ef71c9127d95682ee8`. The MARKET INTELLIGENCE implementation was based on FOUNDATION head `4b7bb2dff107e138bf592448643de4f5c794a87a`, preserving the shared-contract dependency.
 
@@ -70,6 +78,13 @@ The workflow and local smoke test use public market-data endpoints only; they ne
 10. No hardcoded secrets, exchange credentials, permanent asset allowlists, or unsupported market assumptions.
 11. The AI cannot enable live trading, change critical risk limits, or approve its own live-trading release.
 12. Prefer a simple modular monolith initially. Add processes, queues, services, or infrastructure only when requirements and measured performance justify them.
+
+13. **End-to-end delivery takes priority over feature expansion.** Complete and integrate all five primary modules into a usable local paper-trading application before pursuing advanced indicator expansion, expert-model proliferation, or strategy optimisation.
+14. **Do not mistake scaffolding for a complete system.** Every module must implement its real responsibilities and integrate with upstream/downstream modules. Stubs, fake signals, synthetic success responses, and placeholder trading are not acceptable production completion.
+15. **Use a minimum viable but honest predictive baseline.** The platform may use the existing basic feature set while its end-to-end workflow is built. If there is insufficient data or no validated model, the prediction system must explicitly abstain/return NO TRADE; never invent predictions to make the demo look functional.
+16. **Capture data while building.** Basic historical/live data collection and persistence must run as soon as the pipeline is available. Do not defer time-sensitive raw trade/order-book capture until after the application is complete. Advanced providers, extra feature families and optimisation remain post-integration improvements.
+17. **Keep the objective fixed across conversations.** Before every task, read this README's Current objective, build order, assigned module, file map and status. Every change must map to a numbered MAR-001 responsibility and the permanent product objective. Unrelated ideas go into a proposed backlog; they do not replace the current objective without owner approval.
+18. The research document `docs/DIRECTION_FEATURE_RESEARCH.md` is a reference and post-integration improvement backlog. Its feature families, expert groups and candidate algorithms are not a precondition for completing the first end-to-end paper-trading platform.
 
 ## 4. Master architecture — MAR-001
 
@@ -117,17 +132,19 @@ This is the authoritative list of tracked project files. Keep it synchronised wi
 | Exact repository path | Purpose | Owner | Status |
 |---|---|---|---|
 | `README.md` | Project memory, architecture, current objective, file map, branch handover and integration guide | All sections | Active; mandatory update |
+| `docs/DIRECTION_FEATURE_RESEARCH.md` | MAR-001-RSCH-010: deep LONG/SHORT feature-family research, evidence review, model candidates, combination hypotheses, validation, data-source requirements and implementation roadmap | AI PREDICTION & DECISION-MAKING / Sections 07–11 and 15 | Committed research specification; implementation pending |
 | `.gitignore` | Excludes local secrets, environments, caches and generated files | FOUNDATION | Initial template present; review as needed |
 | `.env.example` | Safe example environment variables; contains no real credentials | FOUNDATION | Initial template present |
 | `pyproject.toml` | Python package metadata, runtime/development dependencies, pytest, Ruff and mypy settings | FOUNDATION | Includes python-dotenv, httpx, websockets, pytest-asyncio; integration marker and async loop scope configured |
 | `src/crypto_trader/__init__.py` | Package initializer and version | FOUNDATION | Initial implementation present |
 | `src/crypto_trader/foundation.py` | Primary script 01 | FOUNDATION | Implemented and merged into `main`; CI passed |
 | `src/crypto_trader/market_intelligence.py` | Primary script 02 | MARKET INTELLIGENCE | Implemented and merged into `main`; CI passed; 87% module coverage |
-| `src/crypto_trader/ai_prediction_decision.py` | Primary script 03 | AI PREDICTION & DECISION-MAKING | Scaffold only |
+| `src/crypto_trader/ai_prediction_decision.py` | Primary script 03 | AI PREDICTION & DECISION-MAKING | Initial inference/decision engine and independent risk gate implemented on `feature/ai-prediction`; no trained model bundled |
 | `src/crypto_trader/trading_execution.py` | Primary script 04 | TRADING & EXECUTION | Scaffold only; live trading locked |
 | `src/crypto_trader/learning_application.py` | Primary script 05 | LEARNING & APPLICATION | Scaffold only |
 | `tests/test_platform.py` | Repository contract and FOUNDATION configuration/domain/safety tests | TESTING / Section 19 | FOUNDATION suite: 34 tests passed on Python 3.11 and 3.12 |
 | `tests/test_market_intelligence.py` | MARKET INTELLIGENCE adapter, normalisation, storage, quality, feature, retry and WebSocket tests plus an opt-in live smoke test | TESTING / Sections 04–08, 19 | Unit tests included in passing suite; opt-in live test skipped by default |
+| `tests/test_ai_prediction_decision.py` | AI feature validation, forecast validation, horizon/leakage guards, direction policy, cost handling, instrument capabilities and independent risk-gate tests | TESTING / Sections 09–11, 19 | CI passed on Python 3.11 and 3.12; 25 focused tests are included in the 123-pass suite |
 | `.github/workflows/quality.yml` | GitHub Actions CI: lint, type check and tests on supported Python versions | Section 19 | Passed on Python 3.11 and 3.12 for commit e23c3eab |
 | `.github/workflows/binance-public-connectivity.yml` | Manually triggered, read-only public Binance connectivity test; no credentials or order endpoints | Section 19 | Merged into `main`; US GitHub runner received HTTP 451; Australian VMware Ubuntu public Spot smoke test passed 2026-12-09; private trading APIs not tested |
 
@@ -159,6 +176,28 @@ The independent risk manager must validate every proposed order before execution
 
 The market-data and prediction systems must support repeated, distinct opportunities over rolling time windows. Surge magnitude must not have a hardcoded upper ceiling: model outputs should represent calibrated probabilities/return distributions and disclose uncertainty, data limits, and horizon. A detected movement is not automatically a trade.
 
+
+### End-to-end-first delivery strategy (MAR-001 v1.2)
+
+The first major release is a complete working application, not a maximally sophisticated prediction model.
+
+**Pass A — complete the product workflow**
+
+1. **FOUNDATION — complete and integrated.** Preserve its shared settings, domain types, safety rules and interfaces.
+2. **MARKET INTELLIGENCE — baseline complete and integrated.** Preserve working exchange discovery, public data ingestion, historical storage, data quality, baseline features and market context. Add only the minimum missing collection/persistence required by the end-to-end workflow. Start accumulating available data early.
+3. **AI PREDICTION & DECISION-MAKING — complete the baseline module.** Use the existing inference contracts and baseline market features. Support multiple configurable horizons, unbounded return-distribution representation, calibrated forecast validation, costs, instrument capabilities, LONG/SHORT/NO TRADE and independent risk gating. Do not build every advanced feature expert before integration. Never emit a fabricated signal; insufficient data/model readiness means NO TRADE.
+4. **TRADING & EXECUTION — complete paper trading.** Implement simulated order submission, idempotency, partial fills where modelled, position/portfolio accounting, fees/slippage/funding assumptions, stop/exit lifecycle, reconciliation, persistence and emergency paper shutdown. Keep live gateway unavailable.
+5. **LEARNING & APPLICATION — complete operational learning and application.** Implement data/outcome orchestration, training/evaluation pipeline, time-series validation, calibration, model registry/versioning/rollback, scheduled tasks, API/dashboard, logs/health/resource monitoring and configuration UI. Model promotion must be evidence-based and must not enable live trading.
+6. **END-TO-END INTEGRATION — make the entire local workflow run.** Verify market discovery → data collection/storage → analysis/features → surge/direction forecast → cost-aware decision → independent risk gate → paper order → position/P&L → outcome recording → model evaluation → dashboard/monitoring. Run long-duration paper tests and failure/recovery tests.
+
+**Pass B — improve data and intelligence after the complete workflow works**
+
+Use `docs/DIRECTION_FEATURE_RESEARCH.md` to expand the data and feature universe in evidence-led increments. Add advanced order flow, historical order-book events, deeper derivatives, cross-market, on-chain, options, news, tokenomics and other sources as justified. Test candidate interactions and model classes using point-in-time data, purged walk-forward validation, calibration, ablation, regime/asset breakdowns and realistic execution costs. Promote only features/models that demonstrate incremental out-of-sample and economic value.
+
+**Parallel data-capture rule:** Pass B's advanced enrichment is deferred, but the existing collectors must begin storing the baseline data they can collect during Pass A. Where raw event capture is implemented, preserve event time and receipt time, source/venue, instrument, sequence/quality state and normalised representation. Do not claim historical event data exists if collection began later.
+
+**Completion gate for Pass A:** The application starts locally; all five primary modules are implemented and integrated; no placeholder signal or fake execution is used; an available validated model can drive paper decisions; when no validated model/data is available the system safely returns NO TRADE; simulated orders and positions reconcile; costs and risk are accounted for; model outcomes are retained; the dashboard reports the real system state; quality checks pass; live trading remains locked.
+
 ### FOUNDATION shared contract surface
 
 All later branches must consume these shared definitions rather than creating conflicting duplicates:
@@ -178,6 +217,15 @@ All later branches must consume these shared definitions rather than creating co
 - **Analysis:** `DataQualityReport`, `MarketFeatureSet`, `MarketContext`, `MarketAnalysis`, `MarketFeatureEngine`, `MarketContextEngine`.
 - **Safety boundary:** this module retrieves/analyses market data only. It does not create or submit orders.
 
+### AI PREDICTION & DECISION-MAKING shared contract surface
+
+- **Inference input:** `PredictionFeatures.from_analysis()` converts a quality-checked `MarketAnalysis` into a version-neutral feature vector.
+- **Model port/output:** `PredictionModel` supplies `ModelForecast` for a configurable `PredictionHorizon`; the module does not train, tune, or promote models.
+- **Prediction coordinator:** `AIPredictionDecisionModule.predict()` checks analysis consistency, data freshness, quality score, horizon agreement, and a strictly earlier model-training cutoff to prevent temporal leakage.
+- **Decision policy:** `TradeDecisionEngine` requires a calibrated forecast, a supplied round-trip cost estimate, the configured probability/edge thresholds, and instrument capability metadata. Missing cost estimates and unsupported directions resolve to `NO_TRADE`.
+- **Risk gate:** `IndependentRiskManager` implements the shared `RiskGate` shape, obtains a quote-currency-matched `PortfolioRiskSnapshot`, checks fresh market prices and explicit `RiskLimits`, and fails closed if portfolio or market data is unavailable.
+- **Safety boundary:** a `TradeDecision` is a proposal, not an order or risk approval. Every directional proposal still requires the independent risk gate. This module never submits or cancels orders.
+
 Important contract rules:
 
 - Monetary quantities and prices use `Decimal`, never binary floating point.
@@ -189,6 +237,10 @@ Important contract rules:
 - `AppSettings.from_env()` loads a local `.env` file without overriding process environment variables. Passing an explicit mapping disables file loading for deterministic tests.
 - `AppSettings.safe_summary()` is the supported safe settings summary; never serialize raw settings or secrets to the dashboard/logs.
 - Live mode and `LIVE_TRADING_ENABLED=true` are rejected by FOUNDATION. A future approved live release requires a separately reviewed design; editing environment variables is not sufficient.
+- Prediction outputs are signed return fractions and probabilities; no fixed upper cap is applied to surge magnitude.
+- A directional decision requires a calibrated model and an explicit round-trip cost estimate. A surge probability alone never triggers a trade.
+- Binance Spot instruments do not support short-selling; the decision engine checks each instrument's `supports_long` / `supports_short` capabilities.
+- The initial risk gate uses unleveraged exposure fractions in (0, 1]. Derivatives, margin, leverage and venue-specific liquidation rules require a separate reviewed extension.
 
 ## 7. Cross-conversation development and integration protocol
 
@@ -211,6 +263,10 @@ Each architecture section may be developed in a separate ChatGPT conversation. T
 | `feature/ai-prediction` | `ai_prediction_decision.py` |
 | `feature/trading-execution` | `trading_execution.py` |
 | `feature/learning-application` | `learning_application.py` |
+
+**Conversation handover — objective protection:** every new conversation must first read the latest `main` README and the relevant feature branch README. Repeat the exact permanent product objective, current objective, build pass, assigned MAR-001 section, dependencies and current file status before changing code. Do not substitute a new research agenda or feature list for the current build objective. If an idea does not help finish the end-to-end paper-trading platform or satisfy a safety/reliability requirement, record it as a future backlog item and continue the assigned work.
+
+**AI prediction handover:** use `docs/DIRECTION_FEATURE_RESEARCH.md` as a reference and post-integration improvement backlog for Sections 09–10. Do not implement all researched feature families before end-to-end platform completion. Keep all Section 10 production code inside `src/crypto_trader/ai_prediction_decision.py`; do not create separate scripts for experts or feature families. Section 07 owns reusable causal feature calculation, Section 08 owns regime/context estimation, Section 09 owns surge-event forecasts, Section 10 owns calibrated direction/action inference, Section 11 owns independent risk controls, and Section 15 owns training, walk-forward evaluation, calibration, model registry and promotion. Any shared-contract change must be agreed and recorded before implementation.
 
 All branches must target the same repository and use the latest shared contracts. If an upstream module's PR is still open, base dependent work on that PR's latest head commit (or wait for the owner to merge it); record the exact base SHA in this README and in the PR description. Never build a dependent module on an outdated `main` snapshot.
 
@@ -369,14 +425,18 @@ Record material decisions, alternatives, evidence, and migration impact in this 
 | FOUNDATION logging and application context | Implemented and merged; CI passed |
 | python-dotenv dependency | Added |
 | FOUNDATION tests | 34 passing; FOUNDATION module coverage 93% |
-| Remaining three primary modules | Scaffold only |
+| Remaining two primary modules (TRADING & EXECUTION and LEARNING & APPLICATION) | Scaffold only; AI PREDICTION implementation is under review on its feature branch |
 | Binance Spot adapter and exchange registry | Implemented; CI passed |
 | Retry, malformed-response and WebSocket failure paths | Regression tested; CI passed |
 | Local SQLite history and query edge cases | Implemented and tested |
 | Feature-engineering symbol validation | Hardened and tested |
 | MARKET INTELLIGENCE test coverage | 87% module coverage |
 | Manual read-only live Binance connectivity workflow | Public Binance Spot smoke test passed from Australian VMware Ubuntu on 2026-12-09; Binance Australia private trading APIs not tested |
-| AI prediction and decision engine | Pending |
+| AI prediction and decision engine | Initial inference contracts, decision policy and independent risk gate implemented on `feature/ai-prediction`; PR #4 remains draft/unmerged; no trained production model |
+| Learning and application | Historical feature snapshots, future labels, temporal splits and forecast evaluation are implemented on `feature/learning-application`; PR #5 remains draft/unmerged and does not yet constitute the complete application/training system |
+| Trading and execution | Paper execution engine not yet implemented |
+| End-to-end paper-trading application | Not complete; primary product delivery target across all five modules |
+| Direction feature research | `docs/DIRECTION_FEATURE_RESEARCH.md` committed as post-integration improvement reference; advanced candidate features are not current build blockers |
 | Paper trading | Pending |
 | Automated model training | Pending |
 | Dashboard/application | Pending |
@@ -387,5 +447,16 @@ Record material decisions, alternatives, evidence, and migration impact in this 
 - **MAR-001 v1.1 — Initial repository baseline:** established five primary implementation scripts, mandatory README project memory, cross-conversation integration protocol, local-first development, private GitHub workflow, typed code/testing expectations, and paper-only safety defaults.
 - **FOUNDATION implementation — PR #1 merged:** added validated application settings, redacted secret wrapper, immutable market/order/risk domain models, typed async integration ports, UTC clock, logging setup, application context, dotenv support, and automated tests. GitHub Actions passed on Python 3.11 and 3.12: Ruff clean, strict mypy clean, 34 tests passing, 93% coverage. Merge commit: `5b5ebee36aba1167c8db2ef29043b9c6d28dd859`.
 - **MARKET INTELLIGENCE implementation — PR #2 merged:** based on FOUNDATION head `4b7bb2dff107e138bf592448643de4f5c794a87a`; added Binance Spot read-only market adapter, exchange capability registry, throttled/retrying HTTP requests, OHLCV history pagination, ticker WebSocket stream, SQLite market data storage, data quality checks, technical features, and market regime classification. Added `httpx`, `websockets`, and `pytest-asyncio`. Follow-up hardening added a historical repository protocol, finite-config validation, symbol consistency checks, clean WebSocket reconnect handling, expanded failure-path tests, and a manual public connectivity workflow. CI run [48235630566](https://github.com/NOMORE-M/crypto-ai-trader/actions/runs/48235630566) passed on Python 3.11 and 3.12: Ruff clean, strict mypy clean, 98 passed, 1 opt-in test skipped, 89% total coverage and 87% module coverage. Merge commit: `7fd93d1f17d4cb5dc60199ef71c9127d95682ee8`. Live connectivity run [#1](https://github.com/NOMORE-M/crypto-ai-trader/actions/runs/48237620227) failed with HTTP 451 from the `westus2` GitHub-hosted runner at the first `exchangeInfo` request; ticker/candle access was not verified. The owner's Australian VMware Ubuntu runtime subsequently passed the read-only public Binance Spot integration test on 2026-12-09: 1 integration test passed, the full suite reported 99 passed, Ruff passed, and mypy reported no issues in 6 source files. This confirms only the current public market-data smoke test; Binance Australia private account and order APIs remain untested.
+- **AI PREDICTION & DECISION-MAKING — initial implementation on `feature/ai-prediction`:** added a model-inference protocol and validated feature/forecast contracts, configurable horizons, calibrated-probability and after-cost decision gates, global-capability-aware LONG/SHORT/NO TRADE handling, and a separate fail-closed `RiskGate` implementation with quote-asset, market-price freshness, daily-loss, drawdown, order-size, instrument-exposure, portfolio-exposure, open-position and bounded reduce-only checks. No trained production model or ML dependency is included; training, calibration, walk-forward evaluation and promotion remain in LEARNING & APPLICATION. Added `tests/test_ai_prediction_decision.py`. GitHub Actions run [48244990656](https://github.com/NOMORE-M/crypto-ai-trader/actions/runs/48244990656) passed on Python 3.11 and 3.12: Ruff passed, mypy reported no issues in 6 source files, and pytest reported 123 passed, 1 skipped, with 89% total source coverage. The one skip is the existing opt-in external Binance test, disabled in CI.
+
+- **Direction feature research — MAR-001-RSCH-010:** added `docs/DIRECTION_FEATURE_RESEARCH.md` on `feature/ai-prediction`. Covers 12 candidate feature families, published evidence and limitations, eight logical expert groups, feature-interaction hypotheses, statistical/tree/regime/deep-learning model candidates, multi-horizon targets, cost-aware LONG/SHORT/NO TRADE semantics, point-in-time data integrity, purged walk-forward validation, multiple-testing controls, Binance/public-data source documentation, PC resource tiering, acceptance criteria and staged implementation priorities. This is research only: no feature family or model is claimed to be implemented, trained, profitable or production-approved. Research commit: `118f4e3779b3832f3598af3159659fa2dcd34096`.
 
 Update this history when architecture, contracts, file layout, or project status materially changes.
+- **MAR-001 v1.2 — End-to-end-first build strategy (owner decision, 2026-12-10):** supersedes the previous plan to implement and optimise feature families one by one before completing the application. The next delivery target is one complete local, integrated autonomous paper-trading application across the five primary scripts. Complete the AI baseline, paper execution, learning/application operations, then end-to-end integration. Use the current baseline feature set and abstain with NO TRADE when data/model readiness is insufficient. Begin accumulating available baseline data as soon as collectors are operational; defer advanced feature/source expansion, expert ensembles and model optimisation until the complete paper workflow is functional. The direction research document remains a future improvement reference. Live trading remains locked.
+
+
+## Reduce-only risk-gate hardening (2026-12-10)
+
+The independent risk manager now requires an authoritative signed base-asset position quantity in `PortfolioRiskSnapshot.instrument_position_quantity` (positive = long, negative = short). The field defaults to zero for compatibility, but that default intentionally fails closed for reduce-only orders. A reduce-only SELL is permitted only against an existing long position; a reduce-only BUY is permitted only against an existing short position on an instrument whose capabilities support shorting. The requested quantity must not exceed the absolute open position quantity, and its reference-price notional must not exceed the reported instrument exposure. Missing position quantity, wrong-side requests, unsupported short positions, excess quantity and excess notional are rejected. The risk manager still does not submit or modify orders.
+
+Regression tests replace the previous unsafe BUY-against-long approval expectation and cover valid long reductions, wrong-side orders, absent signed position state, excess quantity, excess notional, valid short reductions and unsupported short positions. These changes are part of PR #4. GitHub Actions run [48534237287](https://github.com/NOMORE-M/crypto-ai-trader/actions/runs/48534237287) passed on Python 3.11 and 3.12: **130 passed, 1 skipped**, Ruff clean, strict mypy clean with no issues in six source files. Any portfolio provider integrated later must supply signed position quantity atomically with its exposure snapshot.
