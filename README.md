@@ -52,7 +52,7 @@ Do not use VPNs, proxies or misleading location information to bypass geographic
 
 The progressive history bootstrap currently targets **30,000 one-minute candles per instrument**, processing a configurable number of instruments per application cycle. It stores progress and resumes after restarts. The sample runtime also continues its ordinary rolling market collection. The owner must confirm that the full discovered universe completes on the local machine.
 
-The next testing-readiness improvement adds a read-only paper-ledger reconciliation endpoint and dashboard panel. This makes the existing consistency audit visible while the paper runtime is operating.
+The operator surface now includes a read-only paper-ledger reconciliation endpoint and dashboard panel. This makes the existing consistency audit visible while the paper runtime is operating; the endpoint and its dashboard regression test pass in the current CI run.
 
 ### Immediate acceptance sequence
 
@@ -234,7 +234,7 @@ The owner reported on **11 December 2026** that the local checkout passed:
 - `mypy src` — no issues in six source files.
 - `python -m pytest -q` — **220 passed, 1 skipped**.
 
-The skipped test is the opt-in public Binance connectivity test. The last verified GitHub Actions baseline before the reconciliation-monitor change is [run 48595513250](https://github.com/NOMORE-M/crypto-ai-trader/actions/runs/48595513250) on commit `92eaf54`; Python 3.11 and 3.12 both passed the quality workflow with 220 passed and 1 skipped. The reconciliation-monitor commit must pass its own CI run before it is treated as verified.
+The skipped test is the opt-in public Binance connectivity test. **Latest main verification — PASS:** GitHub Actions [run 48676075082](https://github.com/NOMORE-M/crypto-ai-trader/actions/runs/48676075082) for commit [`3d71b94`](https://github.com/NOMORE-M/crypto-ai-trader/commit/3d71b942c02c0c749807ad1ac2e8c5de312b9256) completed successfully on Python 3.11 and 3.12. Both jobs passed Ruff, strict mypy and pytest (**220 passed, 1 skipped**). The skipped test remains the opt-in public Binance connectivity check.
 
 **Connectivity evidence (location-specific):** the Australian VMware Ubuntu public Spot check was reported as passing on 9 December 2026 (`1 passed, 64 deselected`). A separate GitHub-hosted US West run received HTTP 451 on its first `exchangeInfo` request; its response body was not captured, so the precise reason is unknown. Neither result verifies Binance Australia private account APIs, private order placement, sustained WebSocket reliability or additional providers.
 
