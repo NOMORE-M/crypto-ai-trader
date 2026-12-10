@@ -15,7 +15,9 @@ import pytest
 from crypto_trader.foundation import (
     DomainValidationError,
     Instrument,
+    MarketDataProvenance,
     MarketTicker,
+    RawMarketDataEvent,
 )
 from crypto_trader.market_intelligence import (
     AsyncRequestPacer,
@@ -567,6 +569,107 @@ async def test_sqlite_store_round_trips_ticker_and_candles() -> None:
     assert len(loaded) == 2
     assert loaded[0].open == candles[0].open
     await store.close()
+
+
+@pytest.mark.asyncio
+async def test_sqlite_store_appends_and_replays_raw_events_idempotently() -> None:
+    store = SQLiteMarketDataStore(":memory:")
+    selected = instrument()
+    provenance = MarketDataProvenance(
+        source_id="BINANCE.SPOT.REST",
+        adapter_version="test-adapter/1",
+        schema_version=1,
+        received_at=datetime(2026, 1, 1, tzinfo=UTC),
+        event_time=datetime(2025, 12, 31, 23, 59, tzinfo=UTC),
+        source_event_id="request-123",
+        venue_id="BINANCE",
+        native_instrument_id="BTCUSDT",
+    )
+    event = RawMarketDataEvent(
+        event_type="ticker_snapshot",
+        raw_payload=b'{"lastPrice":"100"}',
+        provenance=provenance,
+        instrument=selected,
+    )
+
+    assert await store.append_event(event) is True
+    assert await store.append_event(event) is False
+
+    restored = await store.get_events(
+        source_id="binance.spot.rest",
+        event_type="ticker_snapshot",
+        instrument=selected,
+    )
+    assert len(restored) == 1
+    assert restored[0].event_id == event.event_id
+    assert restored[0].raw_payload == b'{"lastPrice":"100"}'
+    assert restored[0].payload_sha256 == event.payload_sha256
+    assert restored[0].provenance.event_time == provenance.event_time
+    assert restored[0].provenance.received_at == provenance.received_at
+    assert restored[0].provenance.native_instrument_id == "BTCUSDT"
+    assert restored[0].instrument == selected
+    await store.close()
+
+
+@pytest.mark.asyncio
+async def test_sqlite_store_raw_events_filter_by_received_time_and_source() -> None:
+    store = SQLiteMarketDataStore(":memory:")
+    selected = instrument()
+    for index in range(2):
+        event = RawMarketDataEvent(
+            event_type="trade",
+            raw_payload=f'{{"trade":{index}}}'.encode(),
+            provenance=MarketDataProvenance(
+                source_id="binance.spot.websocket",
+                adapter_version="test/1",
+                schema_version=1,
+                received_at=datetime(2026, 1, 1, 0, index, tzinfo=UTC),
+                source_sequence=index,
+                venue_id="binance",
+            ),
+            instrument=selected,
+        )
+        await store.append_event(event)
+
+    later = await store.get_events(
+        "binance.spot.websocket",
+        received_from=datetime(2026, 1, 1, 0, 1, tzinfo=UTC),
+    )
+    assert len(later) == 1
+    assert later[0].provenance.source_sequence == 1
+    assert await store.get_events("other-source") == ()
+    await store.close()
+
+
+def test_raw_market_data_event_rejects_missing_stable_identity() -> None:
+    with pytest.raises(DomainValidationError):
+        RawMarketDataEvent(
+            event_type="unknown",
+            raw_payload=b"{}",
+            provenance=MarketDataProvenance(
+                source_id="test",
+                adapter_version="test/1",
+                schema_version=1,
+                received_at=datetime.now(UTC),
+            ),
+            instrument=instrument(),
+        )
+
+
+def test_raw_market_data_event_rejects_mismatched_digest() -> None:
+    with pytest.raises(DomainValidationError):
+        RawMarketDataEvent(
+            event_type="ticker",
+            raw_payload=b'{"a":1}',
+            provenance=MarketDataProvenance(
+                source_id="test",
+                adapter_version="test/1",
+                schema_version=1,
+                received_at=datetime.now(UTC),
+                source_event_id="event-1",
+            ),
+            payload_sha256="0" * 64,
+        )
 
 
 @pytest.mark.asyncio
