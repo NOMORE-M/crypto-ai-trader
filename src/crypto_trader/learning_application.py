@@ -1749,6 +1749,12 @@ class ApplicationRuntimeConfig:
     @classmethod
     def from_env(cls, environ: Mapping[str, str]) -> ApplicationRuntimeConfig:
         """Build explicit runtime settings from an environment mapping."""
+        bootstrap_enabled_text = environ.get(
+            "APP_HISTORY_BOOTSTRAP_ENABLED",
+            "true",
+        ).strip().lower()
+        if bootstrap_enabled_text not in {"true", "false"}:
+            raise ValueError("APP_HISTORY_BOOTSTRAP_ENABLED must be true or false.")
         try:
             order_notional = Decimal(environ.get("APP_PAPER_ORDER_NOTIONAL", "50"))
             cycle_interval = float(environ.get("APP_CYCLE_INTERVAL_SECONDS", "60"))
@@ -1761,12 +1767,6 @@ class ApplicationRuntimeConfig:
             minimum_history = int(environ.get("APP_MINIMUM_HISTORY_CANDLES", "21"))
             instruments_per_cycle = int(environ.get("APP_MAX_INSTRUMENTS_PER_CYCLE", "50"))
             orders_per_cycle = int(environ.get("APP_MAX_ORDERS_PER_CYCLE", "5"))
-            bootstrap_enabled_text = environ.get(
-                "APP_HISTORY_BOOTSTRAP_ENABLED",
-                "true",
-            ).strip().lower()
-            if bootstrap_enabled_text not in {"true", "false"}:
-                raise ValueError("APP_HISTORY_BOOTSTRAP_ENABLED must be true or false.")
             bootstrap_candles = int(environ.get("APP_HISTORY_BOOTSTRAP_CANDLES", "30000"))
             bootstrap_batch = int(
                 environ.get("APP_HISTORY_BOOTSTRAP_INSTRUMENTS_PER_CYCLE", "1")
