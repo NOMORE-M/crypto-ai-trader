@@ -1679,7 +1679,9 @@ class TradingExecutionModule(OrderExecutor):
             or protected_quantity <= _ZERO
             or protected_quantity > abs(position.quantity)
         ):
-            raise ValueError("Protective exit quantity must be positive and within the open position.")
+            raise ValueError(
+                "Protective exit quantity must be positive and within the open position."
+            )
 
         if position.quantity > _ZERO:
             if stop_loss_price is not None and stop_loss_price >= position.average_entry_price:
