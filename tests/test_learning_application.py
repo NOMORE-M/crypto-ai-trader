@@ -996,6 +996,15 @@ def test_model_training_runtime_config_loads_and_validates_schedule() -> None:
         ModelTrainingRuntimeConfig.from_env({"APP_MODEL_TRAINING_ENABLED": "yes"})
     with pytest.raises(ValueError, match="retry_interval_seconds"):
         ModelTrainingRuntimeConfig(retry_interval_seconds=0)
+    with pytest.raises(ValueError, match="split fractions"):
+        ModelTrainingRuntimeConfig(minimum_labelled_examples=110)
+
+    alternate_split = ModelTrainingRuntimeConfig(
+        minimum_labelled_examples=150,
+        training_fraction=0.6,
+        validation_fraction=0.2,
+    )
+    assert alternate_split.minimum_labelled_examples == 150
 
 
 @pytest.mark.asyncio
