@@ -33,9 +33,17 @@ from crypto_trader.learning_application import (
     InvalidTrainingDataError,
     LabelledTrainingExample,
     LearningApplicationModule,
+    LinearModelTrainingConfig,
+    LinearModelArtifact,
+    LinearPredictionModel,
+    LinearModelTrainer,
+    ModelPromotionPolicy,
+    ModelPromotionRejectedError,
+    SQLiteModelRegistry,
     LocalApplicationOrchestrator,
     OutcomeLabel,
     TemporalDatasetSplitter,
+    WalkForwardSplit,
 )
 from crypto_trader.market_intelligence import (
     Candle,
@@ -948,3 +956,193 @@ async def test_application_run_history_survives_restart(tmp_path) -> None:
     assert reopened.latest_cycle() == summary
     assert reopened.recent_decisions()[0]["direction"] == TradeDirection.NO_TRADE.value
     reopened.close()
+
+
+def diverse_labelled_example(index: int) -> LabelledTrainingExample:
+    """Synthetic but well-formed 3-class outcomes for CPU-model unit tests."""
+    base = labelled_example(index, horizon=HORIZON_1M)
+    class_index = index % 3
+    if class_index == 0:
+        direction = TradeDirection.LONG
+        return_value = Decimal("0.02")
+        high_excursion = Decimal("0.03")
+        low_excursion = Decimal("-0.005")
+        return_1 = Decimal("0.01")
+        rsi = Decimal("70")
+        trend = TrendRegime.BULLISH
+    elif class_index == 1:
+        direction = TradeDirection.SHORT
+        return_value = Decimal("-0.02")
+        high_excursion = Decimal("0.005")
+        low_excursion = Decimal("-0.03")
+        return_1 = Decimal("-0.01")
+        rsi = Decimal("30")
+        trend = TrendRegime.BEARISH
+    else:
+        direction = TradeDirection.NO_TRADE
+        return_value = Decimal("0.0001")
+        high_excursion = Decimal("0.005")
+        low_excursion = Decimal("-0.005")
+        return_1 = Decimal("0")
+        rsi = Decimal("50")
+        trend = TrendRegime.SIDEWAYS
+
+    features = replace(
+        base.features,
+        return_1=return_1,
+        return_3=return_1 * Decimal("2"),
+        sma_5=Decimal("100") + (return_1 * Decimal("100")),
+        sma_20=Decimal("100"),
+        rsi_14=rsi,
+        atr_14=Decimal("1"),
+        realised_volatility_20=Decimal("0.01") + (Decimal(index % 4) / Decimal("1000")),
+        volume_ratio_20=Decimal("0.8") + (Decimal(index % 5) / Decimal("10")),
+        order_book_imbalance=return_1 * Decimal("10"),
+        trend_regime=trend,
+        trend_strength=return_1,
+    )
+    outcome = replace(
+        base.outcome,
+        exit_price=Decimal("100") * (Decimal("1") + return_value),
+        realised_return=return_value,
+        maximum_favourable_return=high_excursion,
+        maximum_adverse_return=low_excursion,
+        direction=direction,
+        is_surge=index % 2 == 0,
+    )
+    return LabelledTrainingExample(features=features, outcome=outcome)
+
+
+def diverse_walk_forward_split() -> WalkForwardSplit:
+    examples = tuple(diverse_labelled_example(index) for index in range(120))
+    validation_start = examples[60].features.as_of
+    test_start = examples[90].features.as_of
+    return WalkForwardSplit(
+        training=examples[:60],
+        validation=examples[60:90],
+        test=examples[90:],
+        purged_training_count=0,
+        purged_validation_count=0,
+        validation_start=validation_start,
+        test_start=test_start,
+    )
+
+
+def test_linear_model_trains_calibrates_and_serialises_without_test_leakage() -> None:
+    split = diverse_walk_forward_split()
+    trainer = LinearModelTrainer(
+        LinearModelTrainingConfig(
+            epochs=120,
+            learning_rate=0.04,
+            l2_penalty=0.002,
+            minimum_training_samples=30,
+            minimum_calibration_samples=15,
+        )
+    )
+
+    candidate = trainer.train_candidate(
+        split,
+        model_id="directional-baseline",
+        model_version="1.0.0",
+    )
+
+    assert candidate.artifact.calibrated
+    assert candidate.training_sample_count == 60
+    assert candidate.validation_sample_count == 30
+    assert candidate.test_sample_count == 30
+    assert candidate.artifact.training_data_cutoff < split.test[0].features.as_of
+    restored_artifact = LinearModelArtifact.from_json(candidate.artifact.to_json())
+    assert restored_artifact == candidate.artifact
+
+    forecast = LinearPredictionModel(restored_artifact).predict(
+        split.test[0].features,
+        HORIZON_1M,
+    )
+    assert forecast.calibrated
+    assert forecast.training_data_cutoff < forecast.generated_at
+    assert forecast.probability_up + forecast.probability_down <= Decimal("1")
+    assert Decimal("0") <= forecast.surge_probability <= Decimal("1")
+    assert forecast.lower_return_bound <= forecast.expected_return
+    assert forecast.expected_return <= forecast.upper_return_bound
+
+
+def test_model_registry_rejects_undersized_test_then_promotes_and_reloads(tmp_path) -> None:
+    split = diverse_walk_forward_split()
+    candidate = LinearModelTrainer(
+        LinearModelTrainingConfig(
+            epochs=100,
+            minimum_training_samples=30,
+            minimum_calibration_samples=15,
+        )
+    ).train_candidate(
+        split,
+        model_id="registry-test",
+        model_version="1.0.0",
+    )
+    path = str(tmp_path / "model-registry.sqlite3")
+    registry = SQLiteModelRegistry(path)
+    registry.register_candidate(candidate)
+
+    with pytest.raises(ModelPromotionRejectedError, match="held_out_test_sample_count"):
+        registry.promote_candidate(
+            "registry-test",
+            "1.0.0",
+            ModelPromotionPolicy(minimum_test_samples=31),
+        )
+    assert registry.get_active_model(HORIZON_1M.name) is None
+    active = registry.promote_candidate(
+        "registry-test",
+        "1.0.0",
+        ModelPromotionPolicy(
+            minimum_test_samples=30,
+            maximum_directional_brier_score=Decimal("2"),
+            maximum_surge_brier_score=Decimal("1"),
+            minimum_prediction_interval_coverage=Decimal("0"),
+        ),
+    )
+    assert active.calibrated
+    registry.close()
+
+    reopened = SQLiteModelRegistry(path)
+    loaded = reopened.get_active_model(HORIZON_1M.name)
+    assert loaded is not None
+    assert loaded.artifact == candidate.artifact
+    assert reopened.model_versions(HORIZON_1M.name)[0]["status"] == "active"
+    reopened.close()
+
+
+@pytest.mark.asyncio
+async def test_application_loads_only_an_active_calibrated_registry_model(tmp_path) -> None:
+    split = diverse_walk_forward_split()
+    candidate = LinearModelTrainer(
+        LinearModelTrainingConfig(
+            epochs=100,
+            minimum_training_samples=30,
+            minimum_calibration_samples=15,
+        )
+    ).train_candidate(
+        split,
+        model_id="application-model",
+        model_version="1.0.0",
+    )
+    registry = SQLiteModelRegistry(str(tmp_path / "active-models.sqlite3"))
+    with_model_policy = ModelPromotionPolicy(
+        minimum_test_samples=30,
+        maximum_directional_brier_score=Decimal("2"),
+        maximum_surge_brier_score=Decimal("1"),
+        minimum_prediction_interval_coverage=Decimal("0"),
+    )
+    registry.register_candidate(candidate)
+    registry.promote_candidate(
+        "application-model",
+        "1.0.0",
+        with_model_policy,
+    )
+
+    application, trading, _ = make_application_runtime(with_model=False)
+    assert application.health_snapshot().model_ready is False
+    assert application.load_active_model(registry, HORIZON_1M.name)
+    assert application.health_snapshot().model_ready is True
+    await trading.close()
+    application.close()
+    registry.close()
