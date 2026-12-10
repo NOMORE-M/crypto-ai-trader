@@ -533,3 +533,10 @@ All calls used `persist=False`; the local SQLite database was not modified by th
 The Unicode-aware implementation uses Python's `str.isalnum()` and retains the 2–30 character validation and Binance exchange/product checks. Regression tests cover all six confirmed symbols and invalid punctuation/whitespace/length cases. The previous six probe errors are now resolved as adapter-validation defects, not unavailable instruments. After retrying the six Unicode symbols through the corrected adapter, the reconciled first-candle totals are **1,222 at the window start, 168 later starts, zero no-data results and zero unresolved probe errors (1,390/1,390 verified)**. The original first-kline CSV still contains the six initial error rows until refreshed locally.
 
 The existing first-kline CSV still contains the original six `probe_error` rows until the owner refreshes those rows; the direct adapter test output is the current verification evidence. No historical bulk backfill has yet been performed for the expanded universe.
+
+
+## Partial-candle protection in historical learning (2026-12-10)
+
+The LEARNING & APPLICATION history validator now rejects any series containing partial candles, independently of whether missing open-time intervals are also present. Both `HistoricalOutcomeLabeler` and `LearningApplicationModule.build_historical_analysis()` check the explicit `DataQualityReport.partial_candles` count and fail closed. This prevents shortened provider candles from becoming training features or forward-outcome anchors merely because the quality report classifies partial boundaries as warnings rather than fatal errors.
+
+Two regression tests cover a partial candle in an otherwise gap-free sequence: one verifies future-outcome labeling is rejected, and the other verifies historical feature-snapshot construction is rejected. The policy is deliberately strict for learning inputs; market-intelligence live feature calculation retains its separate latest-complete-contiguous-window behaviour.
