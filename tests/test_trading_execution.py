@@ -649,3 +649,86 @@ async def test_partial_protective_exit_resumes_until_position_is_closed() -> Non
     await module.close()
 
 
+
+
+def test_paper_execution_config_loads_explicit_environment_values() -> None:
+    config = PaperExecutionConfig.from_env(
+        {
+            "PAPER_TRADING_DATABASE_PATH": ":memory:",
+            "PAPER_TRADING_QUOTE_ASSET": "usdc",
+            "PAPER_TRADING_STARTING_CASH": "2500",
+            "PAPER_TRADING_FEE_RATE": "0.002",
+            "PAPER_TRADING_SLIPPAGE_BPS": "7.5",
+            "PAPER_TRADING_MAX_FILL_QUANTITY_PER_TICK": "0.25",
+            "PAPER_TRADING_MAX_TICKER_AGE_SECONDS": "4.5",
+            "PAPER_TRADING_ORDER_EXPIRY_SECONDS": "120",
+        }
+    )
+
+    assert config.database_path == ":memory:"
+    assert config.quote_asset == "USDC"
+    assert config.starting_cash == Decimal("2500")
+    assert config.fee_rate == Decimal("0.002")
+    assert config.slippage_basis_points == Decimal("7.5")
+    assert config.maximum_fill_quantity_per_tick == Decimal("0.25")
+    assert config.maximum_ticker_age_seconds == 4.5
+    assert config.order_expiry_seconds == 120
+
+
+def test_paper_execution_config_rejects_invalid_environment_numbers() -> None:
+    with pytest.raises(ValueError, match="invalid numeric setting"):
+        PaperExecutionConfig.from_env(
+            {"PAPER_TRADING_STARTING_CASH": "not-a-number"}
+        )
+    with pytest.raises(ValueError, match="maximum_ticker_age_seconds"):
+        PaperExecutionConfig.from_env(
+            {"PAPER_TRADING_MAX_TICKER_AGE_SECONDS": "nan"}
+        )
+
+
+@pytest.mark.asyncio
+async def test_paper_ledger_reconciliation_detects_position_mismatch() -> None:
+    instrument = make_instrument()
+    clock = FakeClock()
+    module, _ = make_module(instrument, clock)
+    result = await module.submit_order(make_order(instrument, clock, "audit-buy"))
+    assert result.status is OrderStatus.FILLED
+
+    clean = await module.reconcile()
+    assert clean.consistent
+    assert clean.issues == tuple()
+    assert clean.orders_audited == 1
+    assert clean.fills_audited == 1
+    assert clean.ledger_entries_audited >= 2
+
+    with module.store._transaction() as connection:
+        connection.execute(
+            "UPDATE paper_positions SET quantity = '2' WHERE symbol = ?",
+            (instrument.symbol,),
+        )
+
+    corrupted = await module.reconcile()
+    assert not corrupted.consistent
+    assert any(
+        issue.startswith("position_quantity_ledger_mismatch:")
+        for issue in corrupted.issues
+    )
+    await module.close()
+
+
+@pytest.mark.asyncio
+async def test_short_collateral_reconciles_against_account_and_ledger() -> None:
+    instrument = make_instrument(supports_short=True)
+    clock = FakeClock()
+    module, _ = make_module(instrument, clock)
+    result = await module.submit_order(
+        make_order(instrument, clock, "audit-short", side=OrderSide.SELL)
+    )
+    assert result.status is OrderStatus.FILLED
+
+    report = await module.reconcile()
+    assert report.consistent
+    assert report.issues == tuple()
+    await module.close()
+
+
