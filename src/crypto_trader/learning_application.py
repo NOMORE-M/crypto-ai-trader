@@ -17,9 +17,9 @@ import math
 import sqlite3
 import threading
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from decimal import Decimal, ROUND_DOWN
+from decimal import ROUND_DOWN, Decimal
 from pathlib import Path
 from uuid import uuid4
 
@@ -777,7 +777,10 @@ class ApplicationRuntimeConfig:
             raise ValueError("application order_notional cannot be negative.")
         if not math.isfinite(self.cycle_interval_seconds) or self.cycle_interval_seconds <= 0:
             raise ValueError("cycle_interval_seconds must be finite and positive.")
-        if not math.isfinite(self.maximum_ticker_age_seconds) or self.maximum_ticker_age_seconds <= 0:
+        if (
+            not math.isfinite(self.maximum_ticker_age_seconds)
+            or self.maximum_ticker_age_seconds <= 0
+        ):
             raise ValueError("maximum_ticker_age_seconds must be finite and positive.")
         if not self.database_path.strip():
             raise ValueError("application database_path cannot be empty.")
@@ -807,7 +810,8 @@ class ApplicationRuntimeConfig:
             instruments_per_cycle = int(environ.get("APP_MAX_INSTRUMENTS_PER_CYCLE", "50"))
             orders_per_cycle = int(environ.get("APP_MAX_ORDERS_PER_CYCLE", "5"))
         except (ValueError, ArithmeticError) as exc:
-            raise ValueError("Application environment contains an invalid numeric setting.") from exc
+            message = "Application environment contains an invalid numeric setting."
+            raise ValueError(message) from exc
 
         return cls(
             quote_asset=environ.get("APP_QUOTE_ASSET", "USDT"),
@@ -1090,7 +1094,8 @@ class ApplicationRunStore:
                 """
             )
         except sqlite3.Error as exc:
-            raise LearningApplicationError("Could not initialise the application audit store.") from exc
+            message = "Could not initialise the application audit store."
+            raise LearningApplicationError(message) from exc
         self._lock = threading.RLock()
         self._closed = False
 
@@ -1107,7 +1112,8 @@ class ApplicationRunStore:
                         (cycle_id, _application_milliseconds(started_at, "started_at")),
                     )
             except sqlite3.Error as exc:
-                raise LearningApplicationError("Could not persist application cycle start.") from exc
+                message = "Could not persist application cycle start."
+                raise LearningApplicationError(message) from exc
 
     def record_decision(self, record: ApplicationDecisionRecord) -> None:
         instrument = record.instrument
@@ -1144,7 +1150,11 @@ class ApplicationRunStore:
                             str(record.expected_return)
                             if record.expected_return is not None
                             else None,
-                            str(record.probability_up) if record.probability_up is not None else None,
+                            (
+                                str(record.probability_up)
+                                if record.probability_up is not None
+                                else None
+                            ),
                             str(record.probability_down)
                             if record.probability_down is not None
                             else None,
@@ -1223,7 +1233,8 @@ class ApplicationRunStore:
                         ),
                     )
             except sqlite3.Error as exc:
-                raise LearningApplicationError("Could not persist application cycle result.") from exc
+                message = "Could not persist application cycle result."
+                raise LearningApplicationError(message) from exc
 
     def get_rotation_cursor(self, scope: str) -> str | None:
         with self._lock:
@@ -1765,7 +1776,9 @@ class LocalApplicationOrchestrator:
         candles: Sequence[Candle],
     ) -> None:
         if ticker.instrument != instrument:
-            raise InvalidTrainingDataError("Ticker instrument does not match the discovered market.")
+            raise InvalidTrainingDataError(
+                "Ticker instrument does not match the discovered market."
+            )
         now = _aware(self.clock.now_utc(), "application clock")
         ticker_age = (now - ticker.observed_at).total_seconds()
         if ticker_age < -5:
@@ -1775,7 +1788,9 @@ class LocalApplicationOrchestrator:
         if len(candles) < self.config.minimum_history_candles:
             raise InvalidTrainingDataError("Insufficient candles for baseline features.")
         if not candles or any(item.instrument != instrument for item in candles):
-            raise InvalidTrainingDataError("Candle instrument does not match the discovered market.")
+            raise InvalidTrainingDataError(
+                "Candle instrument does not match the discovered market."
+            )
         if candles[-1].close_time < now - timedelta(seconds=(
             self.config.maximum_ticker_age_seconds
             + _timeframe_duration(self.config.timeframe).total_seconds()
@@ -1861,7 +1876,10 @@ class LocalApplicationOrchestrator:
             return None
         if instrument.min_quantity is not None and quantity < instrument.min_quantity:
             return None
-        if instrument.min_notional is not None and quantity * reference_price < instrument.min_notional:
+        if (
+            instrument.min_notional is not None
+            and quantity * reference_price < instrument.min_notional
+        ):
             return None
         identity = (
             f"{cycle_id}|{_application_instrument_key(instrument)}|"
