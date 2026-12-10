@@ -1256,15 +1256,19 @@ class ModelPromotionPolicy:
     def __post_init__(self) -> None:
         if self.minimum_test_samples < 1:
             raise ValueError("Minimum test sample count must be positive.")
-        for name, value in (
-            ("maximum_directional_brier_score", self.maximum_directional_brier_score),
-            ("maximum_surge_brier_score", self.maximum_surge_brier_score),
-            (
-                "minimum_prediction_interval_coverage",
-                self.minimum_prediction_interval_coverage,
-            ),
+        _finite_decimal(
+            self.maximum_directional_brier_score,
+            "maximum_directional_brier_score",
+        )
+        if self.maximum_directional_brier_score < _ZERO or (
+            self.maximum_directional_brier_score > Decimal("2")
         ):
-            _probability(value, name)
+            raise ValueError("Maximum directional Brier score must be between zero and two.")
+        _probability(self.maximum_surge_brier_score, "maximum_surge_brier_score")
+        _probability(
+            self.minimum_prediction_interval_coverage,
+            "minimum_prediction_interval_coverage",
+        )
 
 
 class SQLiteModelRegistry:
@@ -2360,7 +2364,33 @@ class LocalApplicationOrchestrator:
 
     @property
     def model_ready(self) -> bool:
-        return self.prediction is not None
+        if self.prediction is None:
+            return False
+        return bool(getattr(self.prediction.model, "calibrated", True))
+
+    def load_active_model(
+        self,
+        registry: SQLiteModelRegistry,
+        horizon_name: str,
+        prediction_config: PredictionConfig | None = None,
+        decision_policy: object | None = None,
+    ) -> bool:
+        """Load a calibrated active registry model for a configured horizon."""
+        self._ensure_open()
+        if not any(horizon.name == horizon_name for horizon in self.config.prediction_horizons):
+            raise ValueError("Active model horizon is not configured for this application.")
+        model = registry.get_active_model(horizon_name)
+        if model is None or not model.calibrated:
+            return False
+        if decision_policy is not None and not isinstance(decision_policy, DecisionPolicy):
+            raise TypeError("decision_policy must be a DecisionPolicy.")
+        self.prediction = AIPredictionDecisionModule(
+            model=model,
+            config=prediction_config,
+            decision_policy=decision_policy,
+            clock=self.clock,
+        )
+        return self.model_ready
 
     def health_snapshot(self) -> ApplicationHealthSnapshot:
         return ApplicationHealthSnapshot(
