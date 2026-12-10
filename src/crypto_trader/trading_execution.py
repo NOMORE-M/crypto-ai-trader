@@ -17,6 +17,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal, InvalidOperation
+import os
 from pathlib import Path
 
 from .ai_prediction_decision import (
@@ -25,6 +26,7 @@ from .ai_prediction_decision import (
     RiskLimits,
 )
 from .foundation import (
+    AppSettings,
     Clock,
     Instrument,
     MarketDataSource,
@@ -136,31 +138,39 @@ class PaperExecutionConfig:
             raise ValueError("order_expiry_seconds must be positive.")
 
     @classmethod
-    def from_env(cls, environ: Mapping[str, str]) -> PaperExecutionConfig:
-        """Build paper settings from an explicit environment mapping."""
+    def from_env(
+        cls,
+        environ: Mapping[str, str] | None = None,
+    ) -> PaperExecutionConfig:
+        """Build paper settings from the environment or an explicit test mapping."""
+        if environ is None:
+            AppSettings.from_env()  # Loads .env without overriding the process environment.
+            source: Mapping[str, str] = os.environ
+        else:
+            source = environ
         try:
-            fill_text = environ.get("PAPER_TRADING_MAX_FILL_QUANTITY_PER_TICK", "").strip()
+            fill_text = source.get("PAPER_TRADING_MAX_FILL_QUANTITY_PER_TICK", "").strip()
             return cls(
-                database_path=environ.get(
+                database_path=source.get(
                     "PAPER_TRADING_DATABASE_PATH",
                     "data/paper_trading.sqlite3",
                 ),
-                quote_asset=environ.get("PAPER_TRADING_QUOTE_ASSET", "USDT"),
+                quote_asset=source.get("PAPER_TRADING_QUOTE_ASSET", "USDT"),
                 starting_cash=Decimal(
-                    environ.get("PAPER_TRADING_STARTING_CASH", "10000")
+                    source.get("PAPER_TRADING_STARTING_CASH", "10000")
                 ),
-                fee_rate=Decimal(environ.get("PAPER_TRADING_FEE_RATE", "0.001")),
+                fee_rate=Decimal(source.get("PAPER_TRADING_FEE_RATE", "0.001")),
                 slippage_basis_points=Decimal(
-                    environ.get("PAPER_TRADING_SLIPPAGE_BPS", "5")
+                    source.get("PAPER_TRADING_SLIPPAGE_BPS", "5")
                 ),
                 maximum_fill_quantity_per_tick=(
                     Decimal(fill_text) if fill_text else None
                 ),
                 maximum_ticker_age_seconds=float(
-                    environ.get("PAPER_TRADING_MAX_TICKER_AGE_SECONDS", "5")
+                    source.get("PAPER_TRADING_MAX_TICKER_AGE_SECONDS", "5")
                 ),
                 order_expiry_seconds=int(
-                    environ.get("PAPER_TRADING_ORDER_EXPIRY_SECONDS", "86400")
+                    source.get("PAPER_TRADING_ORDER_EXPIRY_SECONDS", "86400")
                 ),
             )
         except (InvalidOperation, ValueError) as exc:
@@ -1063,6 +1073,31 @@ class SQLitePaperTradingStore:
                     order.instrument.quote_asset,
                 ),
             )
+            # Keep an attached protective exit bounded by the remaining position.
+            # The adjustment is atomic with the fill, position and account updates.
+            plan_row = connection.execute(
+                "SELECT quantity FROM paper_exit_plans WHERE instrument_key = ?",
+                (key,),
+            ).fetchone()
+            if plan_row is not None:
+                adjusted_plan_quantity = min(
+                    Decimal(plan_row["quantity"]),
+                    abs(new_quantity),
+                )
+                if adjusted_plan_quantity <= _ZERO:
+                    connection.execute(
+                        "DELETE FROM paper_exit_plans WHERE instrument_key = ?",
+                        (key,),
+                    )
+                else:
+                    connection.execute(
+                        """
+                        UPDATE paper_exit_plans
+                        SET quantity = ?, updated_at = ?
+                        WHERE instrument_key = ?
+                        """,
+                        (str(adjusted_plan_quantity), _timestamp(now), key),
+                    )
             utc_day = now.date().isoformat()
             daily_row = connection.execute(
                 """
@@ -1355,6 +1390,13 @@ class SQLitePaperTradingStore:
             halt_row = self._connection.execute(
                 "SELECT state_value FROM paper_state WHERE state_key = 'halted'"
             ).fetchone()
+            daily_rows = self._connection.execute(
+                """
+                SELECT utc_date, realised_pnl FROM paper_daily_pnl
+                WHERE quote_asset = ?
+                """,
+                (quote,),
+            ).fetchall()
             open_order_count = self._connection.execute(
                 "SELECT COUNT(*) FROM paper_orders WHERE status IN (?, ?, ?)",
                 _OPEN_STATUSES,
@@ -1365,10 +1407,27 @@ class SQLitePaperTradingStore:
             fills_by_order.setdefault(str(fill["client_order_id"]), []).append(fill)
 
         order_ids = {str(row["client_order_id"]) for row in order_rows}
+        order_by_id = {
+            str(row["client_order_id"]): row
+            for row in order_rows
+        }
+        daily_pnl_from_fills: dict[str, Decimal] = {}
         for fill in fill_rows:
             order_id = str(fill["client_order_id"])
             if order_id not in order_ids:
                 issues.append(f"fill_without_order:{order_id}")
+                continue
+            order = order_by_id[order_id]
+            filled_at = _parse_timestamp(str(fill["filled_at"]))
+            day = (filled_at or datetime.now(UTC)).date().isoformat()
+            daily_delta = (
+                Decimal(fill["realised_pnl"])
+                if bool(order["reduce_only"])
+                else -Decimal(fill["fee_amount"])
+            )
+            daily_pnl_from_fills[day] = (
+                daily_pnl_from_fills.get(day, _ZERO) + daily_delta
+            )
 
         for order in order_rows:
             client_order_id = str(order["client_order_id"])
@@ -1452,6 +1511,14 @@ class SQLitePaperTradingStore:
             if int(open_order_count) > 0:
                 issues.append("halted_account_has_open_orders")
 
+        stored_daily_pnl = {
+            str(row["utc_date"]): Decimal(row["realised_pnl"])
+            for row in daily_rows
+        }
+        for day in set(daily_pnl_from_fills) | set(stored_daily_pnl):
+            if daily_pnl_from_fills.get(day, _ZERO) != stored_daily_pnl.get(day, _ZERO):
+                issues.append(f"daily_pnl_fill_mismatch:{day}")
+
         for plan in plan_rows:
             key = str(plan["instrument_key"])
             quantity = Decimal(plan["quantity"])
@@ -1493,7 +1560,7 @@ class TradingExecutionModule(OrderExecutor):
         config: PaperExecutionConfig | None = None,
         clock: Clock | None = None,
     ) -> None:
-        self.config = config or PaperExecutionConfig()
+        self.config = config or PaperExecutionConfig.from_env()
         self.market_data_source = market_data_source
         self.clock = clock or SystemClock()
         self.store = SQLitePaperTradingStore(
@@ -1981,8 +2048,13 @@ class TradingExecutionModule(OrderExecutor):
             digest = hashlib.sha256(
                 _instrument_key(plan.instrument).encode("utf-8")
             ).hexdigest()[:16]
+            quantity_token = format(plan_quantity.normalize(), "f")
+            quantity_hash = hashlib.sha256(
+                quantity_token.encode("ascii")
+            ).hexdigest()[:8]
             client_order_id = (
-                f"protect-{digest}-{int(now.timestamp() * 1000)}-{trigger}"
+                f"protect-{digest}-{quantity_hash}-"
+                f"{int(now.timestamp() * 1000)}-{trigger}"
             )
             result = await self.submit_order(
                 OrderRequest(
@@ -2022,7 +2094,7 @@ class TradingExecutionModule(OrderExecutor):
         position = self.store.get_position(instrument)
         if position.quantity == _ZERO:
             raise PaperPortfolioError("No open paper position exists for this instrument.")
-        return await self.submit_order(
+        result = await self.submit_order(
             OrderRequest(
                 instrument=instrument,
                 side=OrderSide.SELL if position.quantity > _ZERO else OrderSide.BUY,
@@ -2033,6 +2105,16 @@ class TradingExecutionModule(OrderExecutor):
                 reduce_only=True,
             )
         )
+        updated_position = self.store.get_position(instrument)
+        self.store.update_exit_plan_quantity(
+            instrument,
+            min(
+                max(_ZERO, abs(position.quantity) - result.filled_quantity),
+                abs(updated_position.quantity),
+            ),
+            self.clock.now_utc(),
+        )
+        return result
 
     async def get_position(self, instrument: Instrument) -> PaperPosition:
         self._ensure_open()
