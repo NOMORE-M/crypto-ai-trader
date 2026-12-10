@@ -28,6 +28,7 @@ from .ai_prediction_decision import (
     DecisionPolicy,
     ModelForecast,
     PredictionAssessment,
+    PredictionConfig,
     PredictionError,
     PredictionFeatures,
     PredictionHorizon,
@@ -726,7 +727,10 @@ def _normalise_vector(
 ) -> tuple[float, ...]:
     if not (len(values) == len(means) == len(scales)):
         raise ModelTrainingError("Model feature vector dimensions do not match its artifact.")
-    return tuple((value - mean) / scale for value, mean, scale in zip(values, means, scales, strict=True))
+    return tuple(
+        (value - mean) / scale
+        for value, mean, scale in zip(values, means, scales, strict=True)
+    )
 
 
 def _linear_logits(
@@ -734,7 +738,10 @@ def _linear_logits(
     values: Sequence[float],
 ) -> tuple[float, ...]:
     extended = (1.0, *values)
-    return tuple(sum(weight * value for weight, value in zip(row, extended, strict=True)) for row in weights)
+    return tuple(
+        sum(weight * value for weight, value in zip(row, extended, strict=True))
+        for row in weights
+    )
 
 
 def _softmax(logits: Sequence[float], temperature: float = 1.0) -> tuple[float, ...]:
