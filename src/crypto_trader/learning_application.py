@@ -1319,7 +1319,10 @@ class ApplicationRunStore:
                 "horizon_name": str(row["horizon_name"]),
                 "direction": str(row["direction"]),
                 "assessed_at": (
-                    _application_datetime(int(row["assessed_at_ms"])).isoformat()
+                    datetime.fromtimestamp(
+                        int(row["assessed_at_ms"]) / 1000,
+                        tz=UTC,
+                    ).isoformat()
                     if row["assessed_at_ms"] is not None
                     else None
                 ),
