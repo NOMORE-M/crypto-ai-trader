@@ -3937,11 +3937,12 @@ class LocalApplicationRuntime:
     async def run_forever(self) -> None:
         """Start the dashboard and scheduled paper cycles until stopped."""
         self._ensure_open()
-        url = self.start_dashboard()
-        self.logger.info("Local paper-trading dashboard available at %s", url)
         try:
+            url = self.start_dashboard()
+            self.logger.info("Local paper-trading dashboard available at %s", url)
             await self.orchestrator.run_forever()
         finally:
+            # Also close every store/client when dashboard binding or startup fails.
             await self.close()
 
     def request_stop(self) -> None:
@@ -4072,9 +4073,16 @@ class LocalDashboardServer:
             def log_message(self, format_string: str, *args: object) -> None:
                 return
 
-        self._server = ThreadingHTTPServer((host, port), RequestHandler)
+        # Defer binding until start() so runtime construction itself does not
+        # reserve a port or fail after opening the application's SQLite stores.
+        self._server = ThreadingHTTPServer(
+            (host, port),
+            RequestHandler,
+            bind_and_activate=False,
+        )
         self._server.daemon_threads = True
         self._thread: threading.Thread | None = None
+        self._bound = False
         self._closed = False
 
     @property
@@ -4092,6 +4100,10 @@ class LocalDashboardServer:
             raise LearningApplicationError("Dashboard server is closed.")
         if self.is_running:
             raise LearningApplicationError("Dashboard server is already running.")
+        if not self._bound:
+            self._server.server_bind()
+            self._server.server_activate()
+            self._bound = True
         self._thread = threading.Thread(
             target=self._server.serve_forever,
             name="crypto-trader-local-dashboard",

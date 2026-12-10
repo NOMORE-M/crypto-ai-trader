@@ -38,6 +38,7 @@ from crypto_trader.learning_application import (
     LinearModelTrainer,
     LinearModelTrainingConfig,
     LinearPredictionModel,
+    LearningApplicationError,
     LocalApplicationOrchestrator,
     LocalApplicationRuntime,
     LocalDashboardServer,
@@ -1694,6 +1695,42 @@ async def test_local_runtime_factory_builds_safe_in_memory_paper_services() -> N
         assert runtime.trading.config.quote_asset == "USDT"
     finally:
         await runtime.close()
+
+@pytest.mark.asyncio
+async def test_local_runtime_closes_services_when_dashboard_port_is_in_use() -> None:
+    import socket
+
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as listener:
+        listener.bind(("127.0.0.1", 0))
+        listener.listen()
+        occupied_port = int(listener.getsockname()[1])
+        runtime = LocalApplicationRuntime.from_env(
+            {
+                "APP_ENV": "test",
+                "LOG_LEVEL": "WARNING",
+                "TRADING_MODE": "paper",
+                "LIVE_TRADING_ENABLED": "false",
+                "MARKET_DATA_DATABASE_PATH": ":memory:",
+                "PAPER_TRADING_DATABASE_PATH": ":memory:",
+                "APP_DATABASE_PATH": ":memory:",
+                "APP_MODEL_REGISTRY_DATABASE_PATH": ":memory:",
+                "PAPER_TRADING_QUOTE_ASSET": "USDT",
+                "APP_QUOTE_ASSET": "USDT",
+                "APP_DASHBOARD_HOST": "127.0.0.1",
+                "APP_DASHBOARD_PORT": str(occupied_port),
+            }
+        )
+        try:
+            # Construction succeeds; the occupied port is discovered at startup.
+            with pytest.raises(OSError):
+                await runtime.run_forever()
+            # run_forever must close the runtime even though binding failed.
+            with pytest.raises(LearningApplicationError, match="closed"):
+                runtime.start_dashboard()
+        finally:
+            await runtime.close()
+
+
 
 
 def test_local_runtime_factory_rejects_database_path_collisions() -> None:
