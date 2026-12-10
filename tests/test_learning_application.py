@@ -734,6 +734,7 @@ class ApplicationFixtureMarket:
         self.repository = ApplicationFixtureRepository(candles_by_symbol)
         self.settings = AppSettings()
         self.backfill_calls: list[tuple[str, str, datetime, int]] = []
+        self.backfill_failures_remaining = 0
         self.tickers = {
             selected.symbol: MarketTicker(
                 instrument=selected,
@@ -804,6 +805,9 @@ class ApplicationFixtureMarket:
         self.backfill_calls.append(
             (selected.symbol, timeframe, start_time, max_candles or 0)
         )
+        if self.backfill_failures_remaining:
+            self.backfill_failures_remaining -= 1
+            raise ConnectionError("simulated historical backfill interruption")
         rows = tuple(
             item
             for item in self.candles_by_symbol[selected.symbol]
@@ -974,6 +978,37 @@ async def test_history_bootstrap_runs_once_and_persists_completion_per_instrumen
 
     await application.run_cycle()
     assert len(application.market.backfill_calls) == 1
+    await trading.close()
+    application.close()
+
+
+@pytest.mark.asyncio
+async def test_history_bootstrap_failure_remains_pending_and_is_retried() -> None:
+    application, trading, _ = make_application_runtime(with_model=False)
+    application.config = replace(
+        application.config,
+        history_bootstrap_enabled=True,
+        history_bootstrap_candles=25,
+        history_bootstrap_instruments_per_cycle=1,
+    )
+    application.market.backfill_failures_remaining = 1
+
+    failed = await application.run_cycle()
+    assert failed.status == "degraded"
+    assert failed.error_count == 1
+    failed_status = application.history_bootstrap_status()
+    assert failed_status["status"] == "degraded"
+    assert failed_status["completed_instruments"] == 0
+    assert failed_status["pending_instruments"] == 1
+    assert "ConnectionError" in str(failed_status["last_error"])
+
+    retried = await application.run_cycle()
+    assert retried.status == "completed"
+    completed_status = application.history_bootstrap_status()
+    assert completed_status["status"] == "completed"
+    assert completed_status["completed_instruments"] == 1
+    assert completed_status["pending_instruments"] == 0
+    assert len(application.market.backfill_calls) == 2
     await trading.close()
     application.close()
 
