@@ -1503,6 +1503,7 @@ class SQLitePaperTradingStore:
             for row in order_rows
         }
         daily_pnl_from_fills: dict[str, Decimal] = {}
+        realised_pnl_from_fills: dict[str, Decimal] = {}
         for fill in fill_rows:
             order_id = str(fill["client_order_id"])
             if order_id not in order_ids:
@@ -1518,6 +1519,11 @@ class SQLitePaperTradingStore:
             )
             daily_pnl_from_fills[day] = (
                 daily_pnl_from_fills.get(day, _ZERO) + daily_delta
+            )
+            instrument_key = str(fill["instrument_key"])
+            realised_pnl_from_fills[instrument_key] = (
+                realised_pnl_from_fills.get(instrument_key, _ZERO)
+                + Decimal(fill["realised_pnl"])
             )
 
         for order in order_rows:
@@ -1604,6 +1610,14 @@ class SQLitePaperTradingStore:
             ledger_quantity = base_flows.get(key, _ZERO)
             if stored_quantity != ledger_quantity:
                 issues.append(f"position_quantity_ledger_mismatch:{key}")
+        for key in set(realised_pnl_from_fills) | set(position_by_key):
+            row = position_by_key.get(key)
+            stored_realised = (
+                Decimal(row["realised_pnl"]) if row is not None else _ZERO
+            )
+            fill_realised = realised_pnl_from_fills.get(key, _ZERO)
+            if stored_realised != fill_realised:
+                issues.append(f"position_realised_pnl_fill_mismatch:{key}")
 
         account_reserved = Decimal(account["reserved_margin"])
         if account_reserved != position_reserved:
