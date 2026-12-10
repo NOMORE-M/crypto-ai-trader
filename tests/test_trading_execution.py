@@ -967,3 +967,94 @@ async def test_paper_ledger_refuses_a_second_quote_currency(tmp_path) -> None:
             clock,
             database_path=path,
         )
+
+
+@pytest.mark.asyncio
+async def test_unmarketable_partial_limit_order_keeps_partial_status() -> None:
+    instrument = make_instrument()
+    clock = FakeClock()
+    module, source = make_module(
+        instrument,
+        clock,
+        maximum_fill_quantity_per_tick=Decimal("0.5"),
+    )
+    order = make_order(
+        instrument,
+        clock,
+        "partial-limit-resting",
+        order_type=OrderType.LIMIT,
+        limit_price="102",
+    )
+    first = await module.submit_order(order)
+    assert first.status is OrderStatus.PARTIALLY_FILLED
+    assert first.filled_quantity == Decimal("0.5")
+
+    source.set_quote(instrument, last="103", bid="102", ask="103")
+    resting = (await module.process_open_orders())[0]
+    assert resting.status is OrderStatus.PARTIALLY_FILLED
+    assert resting.filled_quantity == Decimal("0.5")
+
+    source.set_quote(instrument, last="100", bid="99", ask="100")
+    completed = (await module.process_open_orders())[0]
+    assert completed.status is OrderStatus.FILLED
+    assert completed.filled_quantity == Decimal("1")
+    await module.close()
+
+
+@pytest.mark.asyncio
+async def test_manual_close_cancels_resting_entry_orders_before_exit() -> None:
+    instrument = make_instrument()
+    clock = FakeClock()
+    module, source = make_module(instrument, clock)
+    await module.submit_order(make_order(instrument, clock, "close-cancel-open"))
+    resting = await module.submit_order(
+        make_order(
+            instrument,
+            clock,
+            "close-cancel-entry",
+            order_type=OrderType.LIMIT,
+            limit_price="90",
+        )
+    )
+    assert resting.status is OrderStatus.OPEN
+
+    closed = await module.close_position(instrument, "close-cancel-position")
+    assert closed.status is OrderStatus.FILLED
+    cancelled = await module.get_order("close-cancel-entry")
+    assert cancelled is not None
+    assert cancelled.status is OrderStatus.CANCELLED
+
+    source.set_quote(instrument, last="88", bid="87", ask="89")
+    assert await module.process_open_orders() == tuple()
+    assert (await module.get_position(instrument)).quantity == Decimal("0")
+    await module.close()
+
+
+@pytest.mark.asyncio
+async def test_protective_exit_cancels_resting_entry_orders_before_closing() -> None:
+    instrument = make_instrument()
+    clock = FakeClock()
+    module, source = make_module(instrument, clock)
+    await module.submit_order(make_order(instrument, clock, "stop-cancel-open"))
+    await module.submit_order(
+        make_order(
+            instrument,
+            clock,
+            "stop-cancel-entry",
+            order_type=OrderType.LIMIT,
+            limit_price="90",
+        )
+    )
+    await module.set_exit_plan(instrument, stop_loss_price=Decimal("96"))
+
+    source.set_quote(instrument, last="95", bid="94", ask="96")
+    exits = await module.process_protective_exits()
+
+    assert exits[-1].status is OrderStatus.FILLED
+    cancelled = await module.get_order("stop-cancel-entry")
+    assert cancelled is not None
+    assert cancelled.status is OrderStatus.CANCELLED
+    assert (await module.get_position(instrument)).quantity == Decimal("0")
+    report = await module.reconcile()
+    assert report.consistent
+    await module.close()
