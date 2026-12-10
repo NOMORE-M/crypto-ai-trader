@@ -717,7 +717,11 @@ class ApplicationFixtureMarket:
             if market_type is None or selected.market_type == market_type
         )
 
-    async def get_ticker(self, selected: Instrument) -> MarketTicker:
+    async def get_ticker(
+        self,
+        selected: Instrument,
+        persist: bool = True,
+    ) -> MarketTicker:
         return self.tickers[selected.symbol]
 
     async def discover_instruments(
