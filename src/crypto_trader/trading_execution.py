@@ -392,6 +392,16 @@ class SQLitePaperTradingStore:
         if self.database_path != ":memory:":
             self._connection.execute("PRAGMA journal_mode = WAL")
         self._create_schema()
+        normalized_quote = quote_asset.strip().upper()
+        existing_accounts = self._connection.execute(
+            "SELECT quote_asset FROM paper_account"
+        ).fetchall()
+        if any(str(row["quote_asset"]) != normalized_quote for row in existing_accounts):
+            self._connection.close()
+            self._closed = True
+            raise PaperPortfolioError(
+                "A paper ledger database can contain only one configured quote asset."
+            )
         now = _timestamp(datetime.now(UTC))
         with self._transaction() as connection:
             connection.execute(
@@ -401,7 +411,7 @@ class SQLitePaperTradingStore:
                     created_at, updated_at
                 ) VALUES (?, ?, '0', ?, ?, ?)
                 """,
-                (quote_asset, str(starting_cash), str(starting_cash), now, now),
+                (normalized_quote, str(starting_cash), str(starting_cash), now, now),
             )
             connection.execute(
                 """
@@ -831,22 +841,30 @@ class SQLitePaperTradingStore:
             ).fetchone()
         return row is not None and str(row["state_value"]) == "true"
 
-    def account_values(self, now: datetime) -> dict[str, Decimal]:
+    def account_values(
+        self,
+        quote_asset: str,
+        now: datetime,
+    ) -> dict[str, Decimal]:
+        quote = quote_asset.strip().upper()
         day = _aware_utc(now, "now").date().isoformat()
         with self._lock:
             if self._closed:
                 raise TradingExecutionError("Paper trading store is closed.")
             account = self._connection.execute(
-                "SELECT * FROM paper_account LIMIT 1"
+                "SELECT * FROM paper_account WHERE quote_asset = ?",
+                (quote,),
             ).fetchone()
             if account is None:
-                raise PaperPortfolioError("Paper account has not been initialised.")
+                raise PaperPortfolioError(
+                    f"Paper account for {quote} has not been initialised."
+                )
             daily = self._connection.execute(
                 """
                 SELECT realised_pnl FROM paper_daily_pnl
                 WHERE quote_asset = ? AND utc_date = ?
                 """,
-                (str(account["quote_asset"]), day),
+                (quote, day),
             ).fetchone()
         return {
             "cash_balance": Decimal(account["cash_balance"]),
@@ -858,7 +876,7 @@ class SQLitePaperTradingStore:
     def build_risk_snapshot(self, instrument: Instrument, now: datetime) -> PortfolioRiskSnapshot:
         now_utc = _aware_utc(now, "now")
         positions = self.list_positions(instrument.quote_asset)
-        account = self.account_values(now_utc)
+        account = self.account_values(instrument.quote_asset, now_utc)
         total_exposure = sum(
             (position.notional_exposure for position in positions),
             start=_ZERO,
@@ -2164,7 +2182,10 @@ class TradingExecutionModule(OrderExecutor):
             self.store.update_mark(
                 position.instrument, ticker.last_price, ticker.observed_at
             )
-        values = self.store.account_values(self.clock.now_utc())
+        values = self.store.account_values(
+            self.config.quote_asset,
+            self.clock.now_utc(),
+        )
         refreshed = self.store.list_positions(self.config.quote_asset)
         equity = values["cash_balance"] + sum(
             (position.market_value for position in refreshed),
