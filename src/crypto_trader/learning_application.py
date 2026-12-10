@@ -2719,12 +2719,17 @@ class LocalApplicationOrchestrator:
                     continue
 
                 if self.prediction is None or not self.model_ready:
+                    unavailable_reason = (
+                        "validated_prediction_model_unavailable"
+                        if self.prediction is None
+                        else "calibrated_models_unavailable_for_all_horizons"
+                    )
                     for horizon in self.config.prediction_horizons:
                         record = self._no_trade_record(
                             cycle_id,
                             instrument,
                             horizon.name,
-                            "calibrated_models_unavailable_for_all_horizons",
+                            unavailable_reason,
                             started_at,
                         )
                         self.store.record_decision(record)
