@@ -3,6 +3,7 @@ from __future__ import annotations
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
+import json
 
 import pytest
 
@@ -38,6 +39,7 @@ from crypto_trader.learning_application import (
     LinearModelTrainingConfig,
     LinearPredictionModel,
     LocalApplicationOrchestrator,
+    LocalDashboardServer,
     ModelPromotionPolicy,
     ModelPromotionRejectedError,
     OutcomeLabel,
@@ -1146,3 +1148,41 @@ async def test_application_loads_only_an_active_calibrated_registry_model(tmp_pa
     await trading.close()
     application.close()
     registry.close()
+
+
+@pytest.mark.asyncio
+async def test_local_dashboard_is_loopback_only_and_get_only() -> None:
+    from urllib.error import HTTPError
+    from urllib.request import Request, urlopen
+
+    application, trading, _ = make_application_runtime(with_model=False)
+    await application.run_cycle()
+    with pytest.raises(ValueError, match="loopback"):
+        LocalDashboardServer(application, host="0.0.0.0", port=0)
+
+    server = LocalDashboardServer(application, port=0)
+    base_url = server.start()
+    try:
+        with urlopen(f"{base_url}/api/health", timeout=3) as response:
+            health = json.loads(response.read())
+        assert health["trading_mode"] == "paper"
+        assert health["live_trading_enabled"] is False
+        assert health["model_ready"] is False
+
+        with urlopen(f"{base_url}/api/decisions", timeout=3) as response:
+            decisions = json.loads(response.read())
+        assert decisions[0]["direction"] == TradeDirection.NO_TRADE.value
+
+        with urlopen(base_url, timeout=3) as response:
+            page = response.read().decode("utf-8")
+        assert "read-only" in page
+        assert "/api/health" in page
+
+        request = Request(f"{base_url}/api/health", method="POST")
+        with pytest.raises(HTTPError) as error:
+            urlopen(request, timeout=3)
+        assert error.value.code == 405
+    finally:
+        server.close()
+        await trading.close()
+        application.close()
