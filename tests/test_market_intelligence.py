@@ -120,6 +120,8 @@ class FakeHistoricalAdapter:
     async def list_instruments(
         self,
         market_type: str | None = None,
+        *,
+        capture_raw: bool = True,
     ) -> tuple[Instrument, ...]:
         return tuple(
             item
@@ -127,7 +129,12 @@ class FakeHistoricalAdapter:
             if market_type is None or item.market_type == market_type
         )
 
-    async def get_ticker(self, instrument: Instrument) -> MarketTicker:
+    async def get_ticker(
+        self,
+        instrument: Instrument,
+        *,
+        capture_raw: bool = True,
+    ) -> MarketTicker:
         raise NotImplementedError
 
     async def get_ohlcv(
@@ -137,6 +144,8 @@ class FakeHistoricalAdapter:
         start_time: datetime | None = None,
         end_time: datetime | None = None,
         limit: int = 500,
+        *,
+        capture_raw: bool = True,
     ) -> tuple[Candle, ...]:
         return self._candles_by_symbol.get(instrument.symbol, ())[:limit]
 
@@ -144,6 +153,8 @@ class FakeHistoricalAdapter:
         self,
         instrument: Instrument,
         limit: int = 20,
+        *,
+        capture_raw: bool = True,
     ) -> OrderBookSnapshot:
         raise NotImplementedError
 
@@ -155,6 +166,8 @@ class FakeHistoricalAdapter:
         end_time: datetime | None = None,
         max_candles: int | None = None,
         page_size: int = 1000,
+        *,
+        capture_raw: bool = True,
     ) -> tuple[Candle, ...]:
         self.requested.append((instrument.symbol, timeframe))
         self.requested_windows.append(
@@ -711,6 +724,38 @@ def test_raw_market_data_event_rejects_mismatched_digest() -> None:
             ),
             payload_sha256="0" * 64,
         )
+
+
+@pytest.mark.asyncio
+async def test_market_module_persist_false_does_not_write_raw_ticker_event() -> None:
+    payload = {
+        "closeTime": 1735689600000,
+        "lastPrice": "100.25",
+        "bidPrice": "100.20",
+        "askPrice": "100.30",
+        "volume": "12.5",
+        "quoteVolume": "1253.125",
+    }
+    store = SQLiteMarketDataStore(":memory:")
+    client = httpx.AsyncClient(
+        base_url="https://api.binance.com",
+        transport=httpx.MockTransport(lambda request: httpx.Response(200, json=payload)),
+    )
+    adapter = BinanceSpotAdapter(client=client, raw_event_repository=store)
+    module = MarketIntelligenceModule(
+        config=MarketIntelligenceConfig(sqlite_database_path=":memory:"),
+        adapters=(adapter,),
+        repository=store,
+    )
+
+    ticker = await module.get_ticker(instrument(), persist=False)
+    raw_events = await store.get_events("binance.spot.rest")
+
+    assert ticker.last_price == Decimal("100.25")
+    assert await store.get_latest_ticker(instrument()) is None
+    assert raw_events == ()
+    await module.close()
+    await client.aclose()
 
 
 @pytest.mark.asyncio
