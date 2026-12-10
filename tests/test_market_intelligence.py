@@ -677,6 +677,52 @@ async def test_historical_candle_pagination_and_maximum(monkeypatch: pytest.Monk
 
 
 @pytest.mark.asyncio
+async def test_market_module_backfill_persists_pages_and_limits_to_latest_candles(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    selected = instrument()
+    rows = tuple(candle(index) for index in range(5))
+    adapter = BinanceSpotAdapter()
+    store = SQLiteMarketDataStore(":memory:")
+    market = MarketIntelligenceModule(adapters=(adapter,), repository=store)
+    calls: list[datetime] = []
+
+    async def fake_get_ohlcv(
+        requested: Instrument,
+        timeframe: str,
+        start_time: datetime | None = None,
+        end_time: datetime | None = None,
+        limit: int = 500,
+    ) -> Sequence[Candle]:
+        assert requested == selected
+        assert timeframe == "1m"
+        assert end_time is None
+        assert start_time is not None
+        calls.append(start_time)
+        matching = tuple(item for item in rows if item.open_time >= start_time)
+        return matching[:limit]
+
+    monkeypatch.setattr(adapter, "get_ohlcv", fake_get_ohlcv)
+    try:
+        stored_count = await market.backfill_candles(
+            selected,
+            "1m",
+            rows[0].open_time,
+            max_candles=5,
+            page_size=2,
+        )
+        assert stored_count == 5
+        assert len(calls) == 3
+
+        restored = await store.get_candles(selected, "1m")
+        assert restored == rows
+        latest = await store.get_candles(selected, "1m", limit=2)
+        assert latest == rows[-2:]
+    finally:
+        await market.close()
+
+
+@pytest.mark.asyncio
 async def test_historical_candle_pagination_rejects_invalid_bounds() -> None:
     adapter = BinanceSpotAdapter()
     start = datetime(2025, 1, 2, tzinfo=UTC)
