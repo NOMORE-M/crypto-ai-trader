@@ -2442,7 +2442,10 @@ class MarketIntelligenceModule:
                                     selected,
                                     timeframe,
                                     start_time=cursor,
-                                    end_time=gap.end_open_time,
+                                    end_time=(
+                                        _next_candle_open(gap.end_open_time, timeframe)
+                                        - timedelta(milliseconds=1)
+                                    ),
                                     max_candles=request_limit,
                                     page_size=request_limit,
                                 )
