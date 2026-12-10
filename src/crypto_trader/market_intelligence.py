@@ -36,8 +36,8 @@ from .foundation import (
     MarketDataRepository,
     MarketDataSource,
     MarketTicker,
+    _to_milliseconds,
 )
-from .foundation import _to_milliseconds
 
 MODULE_ID = "02"
 MODULE_NAME = "MARKET INTELLIGENCE"
