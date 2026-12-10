@@ -1,0 +1,193 @@
+# Local paper runtime and soak-test runbook
+
+**Purpose:** install and validate the integrated five-module application on the owner's local Ubuntu/VMware PC. This is an operator procedure, not evidence that the current local PC run has already been completed.
+
+**Safety boundary:** this procedure uses public market data and the local paper ledger only. Do not add Binance API credentials. Live trading is not implemented or enabled.
+
+## 1. Confirm the safety settings
+
+The initial configuration must remain:
+
+- `TRADING_MODE=paper`
+- `LIVE_TRADING_ENABLED=false`
+- `APP_DASHBOARD_HOST=127.0.0.1`
+- `BINANCE_API_KEY=` and `BINANCE_API_SECRET=` left blank
+
+The dashboard is intentionally bound to loopback. Open it from a browser inside the same Ubuntu environment; do not change the host to `0.0.0.0` to make it remotely accessible.
+
+## 2. Update the single active branch
+
+For an existing checkout:
+
+```bash
+cd /path/to/crypto-ai-trader
+git fetch origin
+git switch main
+git pull --ff-only origin main
+git status --short --branch
+```
+
+The current development branch must be `main`. Do not create a feature branch.
+
+For a new checkout:
+
+```bash
+git clone https://github.com/NOMORE-M/crypto-ai-trader.git
+cd crypto-ai-trader
+git switch main
+```
+
+The repository is private, so GitHub authentication must be configured for the owner's account before cloning.
+
+## 3. Create the Python environment
+
+Python 3.11 or newer is required. Python 3.12 is the preferred first local validation target because it was used for the previously reported Australian VMware test.
+
+```bash
+python3 --version
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install --upgrade pip
+python -m pip install -e ".[dev]"
+```
+
+Create the local environment file without overwriting an existing one:
+
+```bash
+cp -n .env.example .env
+```
+
+The application loads `.env` automatically at startup. Review the safety-related values before launching:
+
+```grep -E '^(TRADING_MODE|LIVE_TRADING_ENABLED|APP_DASHBOARD_HOST|BINANCE_API_KEY|BINANCE_API_SECRET)=' .env
+```
+
+Expected values are paper mode, live trading disabled, loopback dashboard host, and blank API credentials. Do not paste credentials into logs, terminal transcripts, issues or chat.
+
+## 4. Run the local quality checks
+
+From the repository root with the virtual environment active:
+
+```bash
+python -m pytest -q
+ruff check src tests
+mypy src
+```
+
+All three commands must pass before starting the continuous runtime.
+
+The optional public Binance check can be run separately from the intended Australian runtime:
+
+```bash
+BINANCE_PUBLIC_INTEGRATION=1 python -m pytest -q -m integration tests/test_market_intelligence.py
+```
+
+This test uses read-only public market-data endpoints and requires no credentials. If it fails, preserve the exact error and environment details. Do not try to bypass geographic, network or service restrictions with a VPN, proxy or alternate routing.
+
+## 5. Start the paper application
+
+Keep the virtual environment active and run one of the supported entry points:
+
+```bash
+crypto-ai-trader
+```
+
+or:
+
+```bash
+python -m crypto_trader.learning_application
+```
+
+Leave this terminal running. The application logs the local dashboard URL after startup. Stop it with Ctrl+C when the test session is complete.
+
+The first launch creates four separate local SQLite stores under `data/`:
+
+- `market_data.sqlite3` — market observations and candles
+- `paper_trading.sqlite3` — simulated account, orders, fills and positions
+- `application.sqlite3` — cycle history, decisions and runtime issues
+- `model_registry.sqlite3` — model candidates and active model versions
+
+These paths must remain separate. The `data/` directory is git-ignored and must not be committed or deleted during a run.
+
+## 6. Monitor the local dashboard
+
+Open [http://127.0.0.1:8765](http://127.0.0.1:8765) from the same Ubuntu environment. The read-only dashboard refreshes periodically.
+
+The corresponding GET-only status endpoints are:
+
+```bash
+curl --fail --silent http://127.0.0.1:8765/api/health | python -m json.tool
+curl --fail --silent http://127.0.0.1:8765/api/cycles | python -m json.tool
+curl --fail --silent http://127.0.0.1:8765/api/decisions | python -m json.tool
+curl --fail --silent http://127.0.0.1:8765/api/training | python -m json.tool
+curl --fail --silent http://127.0.0.1:8765/api/models | python -m json.tool
+```
+
+Check that:
+
+- `scheduler_running` is `true` while the application is running.
+- `trading_mode` is `paper` and `live_trading_enabled` is `false`.
+- Cycle timestamps continue advancing.
+- The cycle `error_count` is understood and not persistently increasing.
+- Market-data candles are being stored for the selected instruments.
+- Training attempts and their per-horizon label counts are visible.
+- Model versions show their real registry states; do not treat a candidate as an active model.
+
+## 7. Understand the expected cold-start behaviour
+
+A new installation has no active calibrated model. It is therefore expected to report `model_ready=false` and record `NO_TRADE` while continuing market collection and paper-position maintenance. This is a safety feature, not a startup failure.
+
+The runtime uses the dynamic active instrument universe and rotates a bounded work batch. The sample `.env.example` defaults are 50 instruments per application cycle, 1-minute candles, and a 100-candle request window. Each cycle persists the candle window it retrieves. This is incremental collection; the current application startup does **not** perform a one-time full-history bootstrap.
+
+Scheduled training defaults to a 24-hour interval, with a one-hour retry after insufficient history, insufficient labels, training errors or incomplete promotion. Training uses completed local candles, future-only labels, chronological train/validation/test partitions and validation-only calibration. Candidate models are not automatically activated: they must pass the configured promotion policy.
+
+The configured horizons are 1 hour, 4 hours and 24 hours. Directional operation remains blocked until every configured horizon has an active calibrated model. A partial set must continue to resolve to `NO_TRADE`. Do not lower data, calibration, sample-size or risk thresholds just to make the dashboard show a ready model.
+
+Paper account amounts are simulated values only. The sample configuration starts with 10,000 USDT of paper cash and proposes 50 USDT paper orders when all decision and risk gates approve. These values do not represent real funds or expected results.
+
+## 8. Run and record a sustained paper soak
+
+For the first formal soak, aim for a continuous 72-hour observation window, provided the local machine and network can support it. This is an operational stability target, not a promise that a model will be promoted or that the system will generate trades.
+
+At the start and at regular intervals, record:
+
+- UTC timestamp and the current `main` commit (`git rev-parse --short HEAD`)
+- whether the scheduler is running
+- latest cycle time, status, instruments processed and error count
+- the current training status and labelled sample counts for each horizon
+- active/candidate model versions
+- whether the market database continues to gain completed candles
+
+If the SQLite command-line utility is installed, this query provides a quick candle-coverage snapshot:
+
+```bash
+sqlite3 data/market_data.sqlite3 "
+SELECT exchange_id, symbol, timeframe, COUNT(*) AS candles,
+       datetime(MIN(open_time_ms)/1000, 'unixepoch') AS first_candle_utc,
+       datetime(MAX(open_time_ms)/1000, 'unixepoch') AS last_candle_utc
+FROM market_candles
+GROUP BY exchange_id, symbol, timeframe
+ORDER BY candles DESC
+LIMIT 20;
+"
+```
+
+For an initial pass, the important evidence is continuous cycle operation, steadily accumulating valid market history, understandable error handling, intact SQLite stores and accurate paper-only status. A model promotion is a separate data-quality and evaluation outcome, not a prerequisite for proving that the collector is running.
+
+Do not interpret the number of simulated orders, paper P&L or one successful training run as evidence of future profitability.
+
+## 9. Stop, preserve and report
+
+Stop the process with Ctrl+C and wait for the application to exit before copying the SQLite files. Keep all four database files together with their configured paths; they are separate ledgers and must not be merged.
+
+For a diagnostic handover, provide the UTC time window, commit SHA, Python version, the five dashboard endpoint outputs, the candle-coverage query output and any relevant error messages. Redact machine usernames, tokens, passwords and any private information. Do not upload the database files unless specifically needed and reviewed.
+
+## 10. Current limitations this runbook does not resolve
+
+- The runtime currently collects its configured rolling candle window incrementally; a complete initial full-universe historical bootstrap is still outstanding.
+- The baseline CPU model is not yet proven on the owner's full historical dataset. All-horizon readiness and held-out promotion must be demonstrated from real persisted data.
+- A sustained paper soak has not yet been reported as completed.
+- Paper fills use the simulator's market-data and fee/slippage assumptions. They are not evidence of real exchange queue position, fill quality or venue execution.
+- Binance Spot public market-data connectivity does not validate Binance Australia private account, product availability or order APIs. No live execution gateway is present.
+
+**Live trading remains locked.** No step in this runbook authorises private exchange access, real order placement or a live-mode release.
