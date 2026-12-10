@@ -23,6 +23,7 @@ from .market_intelligence import (
     MarketContextEngine,
     MarketDataQualityValidator,
     MarketFeatureEngine,
+    _timeframe_duration,
 )
 
 MODULE_ID = "05"
@@ -33,6 +34,61 @@ _ONE = Decimal("1")
 _DEFAULT_SURGE_THRESHOLD = Decimal("0.05")
 _DEFAULT_DIRECTIONAL_DEADBAND = Decimal("0.001")
 _DEFAULT_INFERENCE_DELAY = timedelta(seconds=5)
+
+
+def _has_partial_candles(candles: Sequence[Candle], timeframe: str) -> bool:
+    """Reject misaligned or shortened candles without depending on newer report fields."""
+    duration = _timeframe_duration(timeframe)
+    amount = int(timeframe[:-1])
+    unit = timeframe[-1]
+    epoch_monday = datetime(1970, 1, 5, tzinfo=UTC)
+
+    for candle in candles:
+        opened = candle.open_time.astimezone(UTC)
+        if opened.microsecond % 1000:
+            return True
+
+        if unit == "M":
+            month_index = (opened.year * 12) + (opened.month - 1)
+            aligned = (
+                opened.day == 1
+                and opened.hour == 0
+                and opened.minute == 0
+                and opened.second == 0
+                and month_index % amount == 0
+            )
+            if not aligned:
+                return True
+            next_month_index = month_index + amount
+            next_open = datetime(
+                next_month_index // 12,
+                (next_month_index % 12) + 1,
+                1,
+                tzinfo=UTC,
+            )
+        elif unit == "w":
+            weeks = (opened - epoch_monday).days // 7
+            aligned = (
+                opened.weekday() == 0
+                and opened.hour == 0
+                and opened.minute == 0
+                and opened.second == 0
+                and weeks % amount == 0
+            )
+            if not aligned:
+                return True
+            next_open = opened + duration
+        else:
+            duration_ms = int(duration.total_seconds() * 1000)
+            opened_ms = int(opened.timestamp() * 1000)
+            if opened_ms % duration_ms != 0:
+                return True
+            next_open = opened + duration
+
+        if candle.close_time != next_open - timedelta(milliseconds=1):
+            return True
+
+    return False
 
 
 class LearningApplicationError(RuntimeError):
@@ -213,7 +269,7 @@ class HistoricalOutcomeLabeler:
             raise InvalidTrainingDataError(
                 "Historical candle series has missing intervals and cannot be safely labelled."
             )
-        if report.partial_candles:
+        if _has_partial_candles(candles, timeframe):
             raise InvalidTrainingDataError(
                 "Historical candle series contains partial candles and cannot be safely labelled."
             )
@@ -582,7 +638,7 @@ class LearningApplicationModule:
             raise InvalidTrainingDataError(
                 "Cannot build historical features from an invalid or incomplete candle series."
             )
-        if report.partial_candles:
+        if _has_partial_candles(candles, timeframe):
             raise InvalidTrainingDataError(
                 "Cannot build historical features from a series containing partial candles."
             )
