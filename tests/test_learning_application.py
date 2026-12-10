@@ -252,6 +252,20 @@ def test_labeler_rejects_missing_history_intervals() -> None:
         HistoricalOutcomeLabeler().label(features, rows, HORIZON_1M)
 
 
+def test_labeler_rejects_partial_candles_without_missing_intervals() -> None:
+    first = candle(0)
+    complete_gapless_rows = tuple(candle(index) for index in range(3))
+    partial_row = replace(
+        complete_gapless_rows[1],
+        close_time=complete_gapless_rows[1].close_time - timedelta(seconds=30),
+    )
+    rows = (first, partial_row, complete_gapless_rows[2])
+    features = PredictionFeatures.from_analysis(analysis_for(first))
+
+    with pytest.raises(InvalidTrainingDataError, match="partial candles"):
+        HistoricalOutcomeLabeler().label(features, rows, HORIZON_1M)
+
+
 def test_labeler_rejects_unordered_history() -> None:
     rows = (candle(0), candle(2), candle(1))
     features = PredictionFeatures.from_analysis(analysis_for(rows[0]))
@@ -304,6 +318,19 @@ def test_historical_analysis_uses_a_bounded_lookback() -> None:
     assert len(analyses) == 130
     assert analyses[-1].features.as_of == rows[-1].close_time
     assert analyses[-1].features.latest_close == rows[-1].close
+
+
+def test_historical_analysis_rejects_partial_candles_without_missing_intervals() -> None:
+    app = LearningApplicationModule()
+    complete_rows = tuple(candle(index) for index in range(25))
+    partial_last = replace(
+        complete_rows[-1],
+        close_time=complete_rows[-1].close_time - timedelta(seconds=30),
+    )
+    rows = (*complete_rows[:-1], partial_last)
+
+    with pytest.raises(InvalidTrainingDataError, match="partial candles"):
+        app.build_historical_analysis(instrument(), "1m", rows)
 
 
 def test_historical_analysis_rejects_short_feature_lookback() -> None:
