@@ -607,3 +607,10 @@ Non-reduce-only BUY orders now require long capability; non-reduce-only SELL ord
 ## Exact weekly/monthly calendar-boundary validation in historical Learning (2026-12-10)
 
 Learning's independent historical-series validator now requires weekly/monthly candle openings to have zero microseconds and fall exactly on the UTC calendar boundary. It rejects a one-millisecond offset rather than treating it as a complete candle. Regression coverage tests both 1w and 1M intervals. The integrated branch CI result is pending.
+
+
+## Integrated AI + Learning dependency sync and verification (2026-12-10)
+
+The Learning branch's current integration commit is `9c5f723ee8dc501e8f6a8093f6d236500d52f195`, with AI PREDICTION head `e7eae2c77984aac4d65291439fb7c6e607dd98e7` as its first parent and the prior Learning branch history as its second parent. The Learning pull request remains based on `feature/ai-prediction`; the PR diff is limited to `README.md`, `docs/multi_strategy_research_specification.md`, `src/crypto_trader/learning_application.py`, and `tests/test_learning_application.py`.
+
+GitHub Actions run [48538962332](https://github.com/NOMORE-M/crypto-ai-trader/actions/runs/48538962332) passed on Python 3.11 and 3.12: **161 passed, 1 skipped**, Ruff clean, strict mypy clean with no issues in six source files. The only skip is the opt-in read-only Binance public integration test. PR #5 remains draft and unmerged. This validates the current code/tests, not model training, production calibration, paper execution or live trading.
