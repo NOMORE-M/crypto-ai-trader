@@ -3613,6 +3613,18 @@ class LocalApplicationRuntime:
         application_source = dict(source)
         application_source.setdefault("APP_QUOTE_ASSET", paper_config.quote_asset)
         runtime_config = ApplicationRuntimeConfig.from_env(application_source)
+        training_runtime_config = ModelTrainingRuntimeConfig.from_env(source)
+        learning_module = LearningApplicationModule(
+            model_trainer=LinearModelTrainer(
+                LinearModelTrainingConfig(
+                    epochs=training_runtime_config.training_epochs,
+                    minimum_training_samples=training_runtime_config.minimum_training_samples,
+                    minimum_calibration_samples=(
+                        training_runtime_config.minimum_calibration_samples
+                    ),
+                )
+            )
+        )
         registry_path = source.get(
             "APP_MODEL_REGISTRY_DATABASE_PATH",
             "data/model_registry.sqlite3",
@@ -3664,6 +3676,9 @@ class LocalApplicationRuntime:
             store=app_store,
             clock=context.clock,
             logger=context.logger,
+            learning_module=learning_module,
+            model_registry=registry,
+            model_training_config=training_runtime_config,
         )
         dashboard_host = source.get("APP_DASHBOARD_HOST", "127.0.0.1")
         dashboard_port = int(source.get("APP_DASHBOARD_PORT", "8765"))
@@ -3809,6 +3824,15 @@ class LocalDashboardServer:
                     return
                 if path == "/api/decisions":
                     self._send_json(200, application.recent_decisions())
+                    return
+                if path == "/api/training":
+                    self._send_json(
+                        200,
+                        application.training_status() or {"status": "not_run"},
+                    )
+                    return
+                if path == "/api/models":
+                    self._send_json(200, application.model_versions())
                     return
                 self._send_json(404, {"error": "not_found"})
 
