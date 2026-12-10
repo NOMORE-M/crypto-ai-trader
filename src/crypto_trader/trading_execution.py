@@ -39,9 +39,9 @@ from .foundation import (
     OrderType,
     RiskDecisionStatus,
     SystemClock,
+    _round_down_to_increment,
 )
 from .foundation import _normalise_timestamp as _aware_utc
-from .foundation import _round_down_to_increment
 
 MODULE_ID = "04"
 MODULE_NAME = "TRADING & EXECUTION"
