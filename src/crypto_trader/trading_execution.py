@@ -1942,13 +1942,17 @@ class TradingExecutionModule(OrderExecutor):
         self,
         instrument: Instrument,
         reason: str,
+        *,
+        include_reduce_only: bool = True,
     ) -> tuple[OrderResult, ...]:
-        """Cancel every resting order for an instrument before a position exit."""
+        """Cancel resting orders for an instrument before a position exit."""
         cancelled: list[OrderResult] = []
         async with self._order_lock:
             now = _aware_utc(self.clock.now_utc(), "clock time")
             for details in self.store.list_open_orders():
                 if details.request.instrument != instrument:
+                    continue
+                if details.request.reduce_only and not include_reduce_only:
                     continue
                 self.store.set_order_state(
                     details.request.client_order_id,
@@ -2070,11 +2074,19 @@ class TradingExecutionModule(OrderExecutor):
         self.store.delete_exit_plan(instrument)
 
     async def process_protective_exits(self) -> tuple[OrderResult, ...]:
-        """Advance open orders, then trigger persisted market reduce-only exit plans."""
+        """Advance protected positions without allowing resting entries to reopen them."""
         self._ensure_open()
-        # Complete or advance any existing reduce-only order before creating a
-        # replacement. This prevents repeated scheduler ticks from opening
-        # overlapping protective exits against the same signed position.
+        if self.store.is_halted():
+            return tuple()
+        # A protected position must not receive a resting entry fill on the same
+        # scheduler tick that evaluates its stop/target. Existing reduce-only
+        # exits remain eligible for processing and are deduplicated below.
+        for plan in self.store.list_exit_plans():
+            await self._cancel_open_orders_for_instrument(
+                plan.instrument,
+                "entry_order_cancelled_while_protective_plan_active",
+                include_reduce_only=False,
+            )
         results = list(await self.process_open_orders())
         if self.store.is_halted():
             return tuple(results)
