@@ -3066,6 +3066,12 @@ class LocalApplicationOrchestrator:
                 instruments,
                 training_scope,
             )[: config.maximum_instruments_per_run]
+            if selected:
+                self.store.set_rotation_cursor(
+                    training_scope,
+                    _application_instrument_key(selected[-1]),
+                    started_at,
+                )
             self.store.set_state_value(
                 "model-training:last-summary",
                 json.dumps(
