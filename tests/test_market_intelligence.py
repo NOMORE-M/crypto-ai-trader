@@ -42,6 +42,7 @@ from crypto_trader.market_intelligence import (
     TrendRegime,
     UnsupportedInstrumentError,
     VolatilityRegime,
+    _is_aligned_candle_open,
     _timeframe_duration,
 )
 
@@ -1820,8 +1821,8 @@ async def test_partial_provider_candle_is_not_usable_or_complete() -> None:
         end,
     )
 
-    assert coverage.stored_candle_count == 1
-    assert coverage.missing_candle_count == 0
+    assert coverage.stored_candle_count == 0
+    assert coverage.missing_candle_count == 1
     assert coverage.data_quality.partial_candles == 1
     assert not coverage.is_complete
 
@@ -1831,6 +1832,31 @@ async def test_partial_provider_candle_is_not_usable_or_complete() -> None:
     assert not result.is_usable
 
     await module.close()
+
+
+
+@pytest.mark.parametrize(
+    ("timeframe", "boundary", "offset"),
+    (
+        (
+            "1w",
+            datetime(2025, 1, 6, tzinfo=UTC),
+            datetime(2025, 1, 6, 0, 0, 0, 1_000, tzinfo=UTC),
+        ),
+        (
+            "1M",
+            datetime(2025, 1, 1, tzinfo=UTC),
+            datetime(2025, 1, 1, 0, 0, 0, 1_000, tzinfo=UTC),
+        ),
+    ),
+)
+def test_weekly_and_monthly_candle_opens_require_exact_boundary(
+    timeframe: str,
+    boundary: datetime,
+    offset: datetime,
+) -> None:
+    assert _is_aligned_candle_open(boundary, timeframe)
+    assert not _is_aligned_candle_open(offset, timeframe)
 
 
 @pytest.mark.asyncio
@@ -1893,6 +1919,53 @@ async def test_historical_coverage_audit_rejects_unaligned_start() -> None:
         )
     await module.close()
 
+
+
+
+@pytest.mark.asyncio
+async def test_historical_sync_repairs_a_shortened_stored_candle() -> None:
+    selected = fixture_instrument("BTC", "USDT")
+    complete = fixture_candle(selected, 0)
+    partial = Candle(
+        instrument=selected,
+        timeframe="1m",
+        open_time=complete.open_time,
+        close_time=complete.open_time + timedelta(seconds=30) - timedelta(milliseconds=1),
+        open=complete.open,
+        high=complete.high,
+        low=complete.low,
+        close=complete.close,
+        base_volume=complete.base_volume,
+        quote_volume=complete.quote_volume,
+    )
+    adapter = FakeHistoricalAdapter((selected,), {"BTC/USDT": (complete,)})
+    store = SQLiteMarketDataStore(":memory:")
+    await store.save_candles((partial,))
+    module = MarketIntelligenceModule(adapters=(adapter,), repository=store)
+
+    end = complete.open_time + timedelta(minutes=1)
+    report = await module.sync_historical_data(
+        instruments=(selected,),
+        start_time=complete.open_time,
+        end_time=end,
+        timeframes=("1m",),
+        max_concurrent_series=1,
+    )
+
+    result = report.results[0]
+    assert result.coverage_before.stored_candle_count == 0
+    assert result.coverage_before.missing_candle_count == 1
+    assert result.persisted_count == 1
+    assert result.coverage_after.is_complete
+    repaired = await store.get_candles(
+        selected,
+        "1m",
+        start_time=complete.open_time,
+        end_time=end,
+    )
+    assert len(repaired) == 1
+    assert repaired[0].close_time == complete.close_time
+    await module.close()
 
 
 @pytest.mark.asyncio
