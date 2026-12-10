@@ -43,6 +43,7 @@ from crypto_trader.learning_application import (
     LocalDashboardServer,
     ModelPromotionPolicy,
     ModelPromotionRejectedError,
+    ModelTrainingRuntimeConfig,
     OutcomeLabel,
     SQLiteModelRegistry,
     TemporalDatasetSplitter,
@@ -692,6 +693,30 @@ class ApplicationTestClock:
         return self.current
 
 
+class ApplicationFixtureRepository:
+    """Read-only historical repository for scheduler tests."""
+
+    def __init__(self, candles_by_symbol: dict[str, tuple[Candle, ...]]) -> None:
+        self.candles_by_symbol = candles_by_symbol
+
+    async def get_candles(
+        self,
+        selected: Instrument,
+        timeframe: str,
+        start_time: datetime | None = None,
+        end_time: datetime | None = None,
+        limit: int | None = None,
+    ) -> tuple[Candle, ...]:
+        rows = self.candles_by_symbol.get(selected.symbol, ())
+        filtered = tuple(
+            row
+            for row in rows
+            if (start_time is None or row.open_time >= start_time)
+            and (end_time is None or row.open_time <= end_time)
+        )
+        return filtered[-limit:] if limit is not None else filtered
+
+
 class ApplicationFixtureMarket:
     """Small dynamic market provider used to exercise the application coordinator."""
 
@@ -706,6 +731,7 @@ class ApplicationFixtureMarket:
         self.clock = clock
         self.instruments = instruments
         self.candles_by_symbol = candles_by_symbol
+        self.repository = ApplicationFixtureRepository(candles_by_symbol)
         self.settings = AppSettings()
         self.tickers = {
             selected.symbol: MarketTicker(
@@ -944,6 +970,105 @@ async def test_application_model_decision_submits_paper_order_and_attaches_stop(
     application.close()
 
 
+def test_model_training_runtime_config_loads_and_validates_schedule() -> None:
+    config = ModelTrainingRuntimeConfig.from_env(
+        {
+            "APP_MODEL_TRAINING_ENABLED": "false",
+            "APP_MODEL_TRAINING_INTERVAL_SECONDS": "7200",
+            "APP_MODEL_TRAINING_RETRY_SECONDS": "300",
+            "APP_MODEL_TRAINING_HISTORY_CANDLE_LIMIT": "12000",
+            "APP_MODEL_TRAINING_MAX_INSTRUMENTS": "3",
+            "APP_MODEL_TRAINING_MAX_EXAMPLES": "1000",
+            "APP_MODEL_TRAINING_MIN_LABELLED": "200",
+            "APP_MODEL_TRAINING_EPOCHS": "40",
+        }
+    )
+
+    assert config.enabled is False
+    assert config.interval_seconds == 7200
+    assert config.retry_interval_seconds == 300
+    assert config.history_candle_limit == 12000
+    assert config.maximum_instruments_per_run == 3
+    assert config.maximum_examples_per_horizon == 1000
+    assert config.training_epochs == 40
+
+    with pytest.raises(ValueError, match="true or false"):
+        ModelTrainingRuntimeConfig.from_env({"APP_MODEL_TRAINING_ENABLED": "yes"})
+    with pytest.raises(ValueError, match="retry_interval_seconds"):
+        ModelTrainingRuntimeConfig(retry_interval_seconds=0)
+
+
+@pytest.mark.asyncio
+async def test_scheduled_training_retries_insufficient_history_without_spamming() -> None:
+    application, trading, selected = make_application_runtime(with_model=False)
+    registry = SQLiteModelRegistry(":memory:")
+    application.model_registry = registry
+    application.learning_module = LearningApplicationModule()
+    application.model_training_config = ModelTrainingRuntimeConfig(
+        interval_seconds=86400,
+        retry_interval_seconds=3600,
+        history_candle_limit=100,
+        maximum_instruments_per_run=1,
+    )
+    application.market.repository.candles_by_symbol.clear()
+
+    first = await application.run_training_cycle(
+        (selected,),
+        cycle_id="training-retry-first",
+    )
+    assert first is not None
+    assert first.status == "insufficient_history"
+    assert first.instruments_considered == 1
+    assert first.instruments_with_history == 0
+    assert application.training_status() is not None
+    assert application.training_status()["status"] == "insufficient_history"
+    assert registry.model_versions() == ()
+
+    immediate = await application.run_training_cycle(
+        (selected,),
+        cycle_id="training-retry-too-soon",
+    )
+    assert immediate is None
+
+    application.clock.current += timedelta(hours=1)
+    retried = await application.run_training_cycle(
+        (selected,),
+        cycle_id="training-retry-after-interval",
+    )
+    assert retried is not None
+    assert retried.status == "insufficient_history"
+    assert retried.training_id != first.training_id
+    await trading.close()
+    application.close()
+    registry.close()
+
+
+@pytest.mark.asyncio
+async def test_scheduled_training_records_insufficient_labels_after_warmup() -> None:
+    application, trading, selected = make_application_runtime(with_model=False)
+    registry = SQLiteModelRegistry(":memory:")
+    application.model_registry = registry
+    application.learning_module = LearningApplicationModule()
+    application.model_training_config = ModelTrainingRuntimeConfig(
+        history_candle_limit=30,
+        maximum_instruments_per_run=1,
+        minimum_labelled_examples=200,
+    )
+
+    result = await application.run_training_cycle(
+        (selected,),
+        cycle_id="training-warmed-up-insufficient-labels",
+    )
+    assert result is not None
+    assert result.status == "insufficient_labels"
+    assert result.instruments_with_history == 1
+    assert result.labelled_examples_by_horizon[0][1] < 200
+    assert registry.model_versions() == ()
+    await trading.close()
+    application.close()
+    registry.close()
+
+
 @pytest.mark.asyncio
 async def test_application_run_history_survives_restart(tmp_path) -> None:
     path = str(tmp_path / "application-audit.sqlite3")
@@ -1173,6 +1298,14 @@ async def test_local_dashboard_is_loopback_only_and_get_only() -> None:
         with urlopen(f"{base_url}/api/decisions", timeout=3) as response:
             decisions = json.loads(response.read())
         assert decisions[0]["direction"] == TradeDirection.NO_TRADE.value
+
+        with urlopen(f"{base_url}/api/training", timeout=3) as response:
+            training = json.loads(response.read())
+        assert training["status"] == "not_run"
+
+        with urlopen(f"{base_url}/api/models", timeout=3) as response:
+            models = json.loads(response.read())
+        assert models == []
 
         with urlopen(base_url, timeout=3) as response:
             page = response.read().decode("utf-8")
