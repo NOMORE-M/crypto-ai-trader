@@ -2785,6 +2785,21 @@ class LocalApplicationOrchestrator:
             return {"status": "unknown", "error": "stored_training_state_invalid"}
         return payload if isinstance(payload, dict) else None
 
+    def paper_reconciliation_status(self) -> dict[str, object]:
+        """Return safe, read-only paper-ledger integrity details for operators."""
+        report = self.trading.reconciliation_report()
+        return {
+            "status": "consistent" if report.consistent else "inconsistent",
+            "consistent": report.consistent,
+            "issues": list(report.issues),
+            "orders_audited": report.orders_audited,
+            "fills_audited": report.fills_audited,
+            "positions_audited": report.positions_audited,
+            "ledger_entries_audited": report.ledger_entries_audited,
+            "protective_plans_audited": report.protective_plans_audited,
+            "audited_at": report.audited_at.isoformat(),
+        }
+
     def model_versions(self) -> tuple[dict[str, str], ...]:
         if self.model_registry is None:
             return ()
@@ -4023,6 +4038,21 @@ class LocalDashboardServer:
                 if path == "/api/models":
                     self._send_json(200, application.model_versions())
                     return
+                if path == "/api/reconciliation":
+                    try:
+                        payload = application.paper_reconciliation_status()
+                    except Exception:
+                        self._send_json(
+                            503,
+                            {
+                                "status": "unavailable",
+                                "consistent": None,
+                                "issues": ["paper_reconciliation_unavailable"],
+                            },
+                        )
+                    else:
+                        self._send_json(200, payload)
+                    return
                 if path == "/api/history-bootstrap":
                     self._send_json(200, application.history_bootstrap_status())
                     return
@@ -4163,6 +4193,10 @@ small,.muted{color:#666}code{font-size:.9em}
  <h2>Model registry</h2>
  <div id="models" class="muted">No models registered.</div>
 </section>
+<section>
+ <h2>Paper ledger integrity</h2>
+ <div id="reconciliation" class="muted">Reconciliation has not been checked.</div>
+</section>
 <script>
 function cell(value){const td=document.createElement("td");td.textContent=value??"";return td;}
 function table(headers,rows){const t=document.createElement("table"),h=document.createElement("tr");
@@ -4175,13 +4209,14 @@ rows.forEach(row=>{
 return t;}
 async function refresh(){
  try{
-  const [health,cycles,decisions,history,training,models]=await Promise.all([
+  const [health,cycles,decisions,history,training,models,reconciliation]=await Promise.all([
    fetch("/api/health",{cache:"no-store"}).then(r=>r.json()),
    fetch("/api/cycles",{cache:"no-store"}).then(r=>r.json()),
    fetch("/api/decisions",{cache:"no-store"}).then(r=>r.json()),
    fetch("/api/history-bootstrap",{cache:"no-store"}).then(r=>r.json()),
    fetch("/api/training",{cache:"no-store"}).then(r=>r.json()),
-   fetch("/api/models",{cache:"no-store"}).then(r=>r.json())
+   fetch("/api/models",{cache:"no-store"}).then(r=>r.json()),
+   fetch("/api/reconciliation",{cache:"no-store"}).then(r=>r.json())
   ]);
   document.getElementById("health").textContent=
    (health.scheduler_running?"Scheduler running":"Scheduler stopped")+" · "+
@@ -4223,6 +4258,15 @@ async function refresh(){
     ["Model","Version","Horizon","State","Promoted"],
     modelRows
    ):document.createTextNode("No models registered."));
+  const reconciliationNode=document.getElementById("reconciliation");
+  reconciliationNode.textContent=reconciliation.status==="consistent"?
+   "Consistent · "+reconciliation.orders_audited+" orders · "+
+   reconciliation.fills_audited+" fills · "+
+   reconciliation.positions_audited+" positions · "+
+   reconciliation.ledger_entries_audited+" ledger entries audited":
+   reconciliation.status==="inconsistent"?
+   "INCONSISTENT · "+(reconciliation.issues??[]).join(", "):
+   "Reconciliation unavailable · "+(reconciliation.issues??[]).join(", ");
  }catch(_error){document.getElementById("health").textContent="Local application API unavailable";}
 }
 refresh();setInterval(refresh,5000);

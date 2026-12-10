@@ -123,6 +123,7 @@ curl --fail --silent http://127.0.0.1:8765/api/decisions | python -m json.tool
 curl --fail --silent http://127.0.0.1:8765/api/history-bootstrap | python -m json.tool
 curl --fail --silent http://127.0.0.1:8765/api/training | python -m json.tool
 curl --fail --silent http://127.0.0.1:8765/api/models | python -m json.tool
+curl --fail --silent http://127.0.0.1:8765/api/reconciliation | python -m json.tool
 ```
 
 Check that:
@@ -135,6 +136,7 @@ Check that:
 - Market-data candles are being stored for the selected instruments.
 - Training attempts and their per-horizon label counts are visible.
 - Model versions show their real registry states; do not treat a candidate as an active model.
+- Paper-ledger reconciliation reports `consistent: true` and an empty `issues` list. Stop the soak and investigate if it becomes inconsistent or unavailable.
 
 ## 7. Understand the expected cold-start behaviour
 

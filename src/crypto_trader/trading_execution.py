@@ -2301,10 +2301,14 @@ class TradingExecutionModule(OrderExecutor):
         self._ensure_open()
         return self.store.get_position(instrument)
 
-    async def reconcile(self) -> PaperReconciliationReport:
-        """Return a read-only consistency audit of the configured paper account."""
+    def reconciliation_report(self) -> PaperReconciliationReport:
+        """Return a synchronous, read-only consistency audit of the paper account."""
         self._ensure_open()
         return self.store.reconcile(self.config.quote_asset)
+
+    async def reconcile(self) -> PaperReconciliationReport:
+        """Return a read-only consistency audit of the configured paper account."""
+        return self.reconciliation_report()
 
     async def get_portfolio_snapshot(self) -> PaperPortfolioSnapshot:
         self._ensure_open()

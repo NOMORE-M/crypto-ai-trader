@@ -1647,10 +1647,19 @@ async def test_local_dashboard_is_loopback_only_and_get_only() -> None:
             models = json.loads(response.read())
         assert models == []
 
+        with urlopen(f"{base_url}/api/reconciliation", timeout=3) as response:
+            reconciliation = json.loads(response.read())
+        assert reconciliation["status"] == "consistent"
+        assert reconciliation["consistent"] is True
+        assert reconciliation["issues"] == []
+        assert reconciliation["orders_audited"] == 0
+
         with urlopen(base_url, timeout=3) as response:
             page = response.read().decode("utf-8")
         assert "read-only" in page
         assert "/api/health" in page
+        assert "/api/reconciliation" in page
+        assert "Paper ledger integrity" in page
 
         request = Request(f"{base_url}/api/health", method="POST")
         with pytest.raises(HTTPError) as error:
