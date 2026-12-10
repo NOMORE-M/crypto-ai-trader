@@ -1496,10 +1496,12 @@ class LearningApplicationModule:
         outcome_labeler: HistoricalOutcomeLabeler | None = None,
         dataset_splitter: TemporalDatasetSplitter | None = None,
         forecast_evaluator: ForecastEvaluator | None = None,
+        model_trainer: LinearModelTrainer | None = None,
     ) -> None:
         self.outcome_labeler = outcome_labeler or HistoricalOutcomeLabeler()
         self.dataset_splitter = dataset_splitter or TemporalDatasetSplitter()
         self.forecast_evaluator = forecast_evaluator or ForecastEvaluator()
+        self.model_trainer = model_trainer or LinearModelTrainer()
         self.feature_engine = MarketFeatureEngine()
         self.context_engine = MarketContextEngine()
         self.quality_validator = MarketDataQualityValidator()
@@ -1581,6 +1583,56 @@ class LearningApplicationModule:
         examples: Sequence[ForecastEvaluationExample],
     ) -> ForecastEvaluationMetrics:
         return self.forecast_evaluator.evaluate(examples)
+
+    def train_candidate(
+        self,
+        split: WalkForwardSplit,
+        *,
+        model_id: str,
+        model_version: str,
+    ) -> ModelTrainingCandidate:
+        """Train from the fit partition, calibrate on validation, and score test."""
+        return self.model_trainer.train_candidate(
+            split,
+            model_id=model_id,
+            model_version=model_version,
+        )
+
+    def build_and_train_candidate(
+        self,
+        instrument: Instrument,
+        timeframe: str,
+        candles: Sequence[Candle],
+        horizon: PredictionHorizon,
+        *,
+        model_id: str,
+        model_version: str,
+        minimum_history_candles: int = 21,
+        maximum_feature_lookback_candles: int = 100,
+        training_fraction: float = 0.70,
+        validation_fraction: float = 0.15,
+        embargo: timedelta = timedelta(0),
+    ) -> ModelTrainingCandidate:
+        """Run point-in-time features, future-only labels and a purged model split."""
+        analyses = self.build_historical_analysis(
+            instrument,
+            timeframe,
+            candles,
+            minimum_history_candles=minimum_history_candles,
+            maximum_feature_lookback_candles=maximum_feature_lookback_candles,
+        )
+        labelled = self.label_historical_examples(analyses, candles, horizon)
+        split = self.create_walk_forward_split(
+            labelled,
+            training_fraction=training_fraction,
+            validation_fraction=validation_fraction,
+            embargo=embargo,
+        )
+        return self.train_candidate(
+            split,
+            model_id=model_id,
+            model_version=model_version,
+        )
 
 
 # =============================================================================
@@ -2901,6 +2953,15 @@ __all__ = [
     "ForecastEvaluationExample",
     "ForecastEvaluationMetrics",
     "ForecastEvaluator",
+    "LinearModelTrainingConfig",
+    "LinearModelArtifact",
+    "LinearPredictionModel",
+    "ModelTrainingCandidate",
+    "LinearModelTrainer",
+    "ModelPromotionPolicy",
+    "SQLiteModelRegistry",
+    "ModelTrainingError",
+    "ModelPromotionRejectedError",
     "LearningApplicationModule",
     "ApplicationRuntimeConfig",
     "ApplicationDecisionRecord",
