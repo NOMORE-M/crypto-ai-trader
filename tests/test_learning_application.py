@@ -252,6 +252,48 @@ def test_labeler_rejects_missing_history_intervals() -> None:
         HistoricalOutcomeLabeler().label(features, rows, HORIZON_1M)
 
 
+
+@pytest.mark.parametrize(
+    ("timeframe", "opened", "closed"),
+    (
+        (
+            "1w",
+            datetime(2026, 1, 5, 0, 0, 0, 1_000, tzinfo=UTC),
+            datetime(2026, 1, 12, tzinfo=UTC),
+        ),
+        (
+            "1M",
+            datetime(2026, 1, 1, 0, 0, 0, 1_000, tzinfo=UTC),
+            datetime(2026, 2, 1, tzinfo=UTC),
+        ),
+    ),
+)
+def test_labeler_rejects_calendar_candle_millisecond_boundary_offset(
+    timeframe: str,
+    opened: datetime,
+    closed: datetime,
+) -> None:
+    selected = instrument()
+    malformed = Candle(
+        instrument=selected,
+        timeframe=timeframe,
+        open_time=opened,
+        close_time=closed,
+        open=Decimal("100"),
+        high=Decimal("101"),
+        low=Decimal("99"),
+        close=Decimal("100"),
+        base_volume=Decimal("10"),
+    )
+
+    with pytest.raises(InvalidTrainingDataError, match="partial candles"):
+        HistoricalOutcomeLabeler()._validate_history(
+            selected,
+            timeframe,
+            (malformed,),
+        )
+
+
 def test_labeler_rejects_partial_candles_without_missing_intervals() -> None:
     first = candle(0)
     complete_gapless_rows = tuple(candle(index) for index in range(3))
