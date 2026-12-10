@@ -10,6 +10,7 @@ contracts and primitives here.
 
 from __future__ import annotations
 
+import hashlib
 import logging
 import os
 import re
@@ -390,6 +391,136 @@ class MarketTicker:
 
 
 @dataclass(frozen=True, slots=True)
+class MarketDataProvenance:
+    """Point-in-time provenance shared by raw and normalised market observations.
+
+    received_at records when this application received the provider message;
+    event_time is the provider's own event/observation time when available.
+    source_id identifies the feed/connector, while venue_id and native
+    instrument IDs preserve the provider's own market identity.
+    """
+
+    source_id: str
+    adapter_version: str
+    schema_version: int
+    received_at: datetime
+    event_time: datetime | None = None
+    source_event_id: str | None = None
+    source_sequence: int | None = None
+    venue_id: str | None = None
+    native_instrument_id: str | None = None
+
+    def __post_init__(self) -> None:
+        _require_non_empty("source_id", self.source_id)
+        _require_non_empty("adapter_version", self.adapter_version)
+        if self.schema_version < 1:
+            raise DomainValidationError("schema_version must be positive.")
+        object.__setattr__(self, "source_id", self.source_id.strip().lower())
+        object.__setattr__(self, "adapter_version", self.adapter_version.strip())
+        object.__setattr__(
+            self, "received_at", _normalise_timestamp(self.received_at, "received_at")
+        )
+        if self.event_time is not None:
+            object.__setattr__(
+                self, "event_time", _normalise_timestamp(self.event_time, "event_time")
+            )
+        if self.source_event_id is not None:
+            source_event_id = self.source_event_id.strip()
+            if not source_event_id:
+                raise DomainValidationError("source_event_id cannot be empty when supplied.")
+            object.__setattr__(self, "source_event_id", source_event_id)
+        if self.source_sequence is not None and self.source_sequence < 0:
+            raise DomainValidationError("source_sequence cannot be negative.")
+        if self.venue_id is not None:
+            venue_id = self.venue_id.strip().lower()
+            if not venue_id:
+                raise DomainValidationError("venue_id cannot be empty when supplied.")
+            object.__setattr__(self, "venue_id", venue_id)
+        if self.native_instrument_id is not None:
+            native_id = self.native_instrument_id.strip()
+            if not native_id:
+                raise DomainValidationError(
+                    "native_instrument_id cannot be empty when supplied."
+                )
+            object.__setattr__(self, "native_instrument_id", native_id)
+
+
+@dataclass(frozen=True, slots=True)
+class RawMarketDataEvent:
+    """Immutable raw provider observation with stable replay/deduplication identity.
+
+    The payload stores the exact received bytes. event_id is derived from the
+    source, event type, instrument identity, provider event key and payload
+    digest, so retrying the same observation is idempotent while a corrected
+    payload remains a separately preserved record.
+    """
+
+    event_type: str
+    raw_payload: bytes
+    provenance: MarketDataProvenance
+    instrument: Instrument | None = None
+    content_type: str = "application/json"
+    event_id: str = ""
+    payload_sha256: str = ""
+
+    def __post_init__(self) -> None:
+        _require_non_empty("event_type", self.event_type)
+        _require_non_empty("content_type", self.content_type)
+        if not isinstance(self.raw_payload, bytes) or not self.raw_payload:
+            raise DomainValidationError("raw_payload must contain non-empty bytes.")
+        event_type = self.event_type.strip().lower()
+        object.__setattr__(self, "event_type", event_type)
+        object.__setattr__(self, "content_type", self.content_type.strip().lower())
+
+        actual_digest = hashlib.sha256(self.raw_payload).hexdigest()
+        if self.payload_sha256:
+            supplied_digest = self.payload_sha256.strip().lower()
+            if supplied_digest != actual_digest:
+                raise DomainValidationError("payload_sha256 does not match raw_payload.")
+        object.__setattr__(self, "payload_sha256", actual_digest)
+
+        event_id = self.event_id.strip()
+        if not event_id:
+            if self.provenance.source_event_id is not None:
+                source_key = f"id:{self.provenance.source_event_id}"
+            elif self.provenance.source_sequence is not None:
+                source_key = f"sequence:{self.provenance.source_sequence}"
+            elif self.provenance.event_time is not None:
+                source_key = f"time:{self.provenance.event_time.isoformat()}"
+            else:
+                raise DomainValidationError(
+                    "A raw event requires event_time, source_event_id, or source_sequence."
+                )
+
+            if self.instrument is None:
+                instrument_key = self.provenance.native_instrument_id or "market-wide"
+            else:
+                instrument_key = ":".join(
+                    (
+                        self.instrument.exchange_id,
+                        self.instrument.market_type,
+                        self.instrument.product_type,
+                        self.instrument.symbol,
+                    )
+                )
+            identity = "\\x1f".join(
+                (
+                    self.provenance.source_id,
+                    event_type,
+                    instrument_key,
+                    source_key,
+                    actual_digest,
+                )
+            )
+            event_id = hashlib.sha256(identity.encode("utf-8")).hexdigest()
+        elif not event_id:
+            raise DomainValidationError("event_id cannot be empty.")
+        object.__setattr__(self, "event_id", event_id)
+
+
+
+
+@dataclass(frozen=True, slots=True)
 class OrderRequest:
     """Exchange-independent order request.
 
@@ -515,6 +646,24 @@ class MarketDataRepository(Protocol):
 
     async def get_latest_ticker(self, instrument: Instrument) -> MarketTicker | None:
         """Return the most recent persisted ticker, if one exists."""
+
+
+class RawMarketDataRepository(Protocol):
+    """Append-only port for raw source events and deterministic replay."""
+
+    async def append_event(self, event: RawMarketDataEvent) -> bool:
+        """Append an event; return False when its stable event_id already exists."""
+
+    async def get_events(
+        self,
+        source_id: str,
+        event_type: str | None = None,
+        instrument: Instrument | None = None,
+        received_from: datetime | None = None,
+        received_to: datetime | None = None,
+        limit: int = 1000,
+    ) -> Sequence[RawMarketDataEvent]:
+        """Read raw events in receive-time order for replay or historical research."""
 
 
 class RiskGate(Protocol):
