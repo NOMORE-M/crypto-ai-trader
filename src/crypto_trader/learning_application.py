@@ -9,22 +9,50 @@ It does not train, calibrate, or promote a production model.
 
 from __future__ import annotations
 
+import asyncio
+import hashlib
+import json
+import logging
 import math
-from collections.abc import Sequence
-from dataclasses import dataclass
+import sqlite3
+import threading
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
-from decimal import Decimal
+from decimal import Decimal, ROUND_DOWN
+from pathlib import Path
+from uuid import uuid4
 
-from .ai_prediction_decision import ModelForecast, PredictionFeatures, PredictionHorizon
-from .foundation import Instrument, TradeDirection
+from .ai_prediction_decision import (
+    AIPredictionDecisionModule,
+    ModelForecast,
+    PredictionAssessment,
+    PredictionError,
+    PredictionFeatures,
+    PredictionHorizon,
+    TradeDecision,
+)
+from .foundation import (
+    Clock,
+    Instrument,
+    MarketTicker,
+    OrderRequest,
+    OrderSide,
+    OrderStatus,
+    OrderType,
+    SystemClock,
+    TradeDirection,
+)
 from .market_intelligence import (
     Candle,
     MarketAnalysis,
     MarketContextEngine,
     MarketDataQualityValidator,
     MarketFeatureEngine,
+    MarketIntelligenceModule,
     _timeframe_duration,
 )
+from .trading_execution import TradingExecutionModule
 
 MODULE_ID = "05"
 MODULE_NAME = "LEARNING & APPLICATION"
@@ -696,6 +724,1223 @@ class LearningApplicationModule:
         return self.forecast_evaluator.evaluate(examples)
 
 
+# =============================================================================
+# 8. Local paper-application runtime and orchestration
+# =============================================================================
+
+
+@dataclass(frozen=True, slots=True)
+class ApplicationRuntimeConfig:
+    """Resource-aware local orchestration settings.
+
+    The universe is discovered dynamically on every cycle. The per-cycle
+    instrument count is a rotating work batch, not a permanent symbol allowlist.
+    """
+
+    quote_asset: str = "USDT"
+    market_type: str = "crypto"
+    timeframe: str = "1m"
+    candle_history_limit: int = 100
+    minimum_history_candles: int = 21
+    maximum_instruments_per_cycle: int = 50
+    maximum_orders_per_cycle: int = 5
+    order_notional: Decimal = Decimal("50")
+    cycle_interval_seconds: float = 60.0
+    maximum_ticker_age_seconds: float = 5.0
+    database_path: str = "data/application.sqlite3"
+    prediction_horizons: tuple[PredictionHorizon, ...] = (
+        PredictionHorizon("1h", timedelta(hours=1)),
+        PredictionHorizon("4h", timedelta(hours=4)),
+        PredictionHorizon("24h", timedelta(hours=24)),
+    )
+    exchange_id: str | None = None
+
+    def __post_init__(self) -> None:
+        quote = self.quote_asset.strip().upper()
+        market = self.market_type.strip().lower()
+        timeframe = self.timeframe.strip()
+        if not quote:
+            raise ValueError("application quote_asset cannot be empty.")
+        if not market:
+            raise ValueError("application market_type cannot be empty.")
+        _timeframe_duration(timeframe)
+        if self.minimum_history_candles < 21:
+            raise ValueError("application minimum history must be at least 21 candles.")
+        if self.candle_history_limit < self.minimum_history_candles:
+            raise ValueError("application candle history is shorter than minimum history.")
+        if self.maximum_instruments_per_cycle < 1:
+            raise ValueError("maximum_instruments_per_cycle must be positive.")
+        if self.maximum_orders_per_cycle < 1:
+            raise ValueError("maximum_orders_per_cycle must be positive.")
+        _finite_decimal(self.order_notional, "application order_notional")
+        if self.order_notional < _ZERO:
+            raise ValueError("application order_notional cannot be negative.")
+        if not math.isfinite(self.cycle_interval_seconds) or self.cycle_interval_seconds <= 0:
+            raise ValueError("cycle_interval_seconds must be finite and positive.")
+        if not math.isfinite(self.maximum_ticker_age_seconds) or self.maximum_ticker_age_seconds <= 0:
+            raise ValueError("maximum_ticker_age_seconds must be finite and positive.")
+        if not self.database_path.strip():
+            raise ValueError("application database_path cannot be empty.")
+        if not self.prediction_horizons:
+            raise ValueError("At least one prediction horizon is required.")
+        horizon_names = [horizon.name for horizon in self.prediction_horizons]
+        if len(horizon_names) != len(set(horizon_names)):
+            raise ValueError("Prediction horizon names must be unique.")
+        object.__setattr__(self, "quote_asset", quote)
+        object.__setattr__(self, "market_type", market)
+        object.__setattr__(self, "timeframe", timeframe)
+        if self.exchange_id is not None:
+            exchange = self.exchange_id.strip().lower()
+            if not exchange:
+                raise ValueError("exchange_id cannot be empty when supplied.")
+            object.__setattr__(self, "exchange_id", exchange)
+
+    @classmethod
+    def from_env(cls, environ: Mapping[str, str]) -> ApplicationRuntimeConfig:
+        """Build explicit runtime settings from an environment mapping."""
+        try:
+            order_notional = Decimal(environ.get("APP_PAPER_ORDER_NOTIONAL", "50"))
+            cycle_interval = float(environ.get("APP_CYCLE_INTERVAL_SECONDS", "60"))
+            ticker_age = float(environ.get("APP_MAX_TICKER_AGE_SECONDS", "5"))
+            history_limit = int(environ.get("APP_CANDLE_HISTORY_LIMIT", "100"))
+            minimum_history = int(environ.get("APP_MINIMUM_HISTORY_CANDLES", "21"))
+            instruments_per_cycle = int(environ.get("APP_MAX_INSTRUMENTS_PER_CYCLE", "50"))
+            orders_per_cycle = int(environ.get("APP_MAX_ORDERS_PER_CYCLE", "5"))
+        except (ValueError, ArithmeticError) as exc:
+            raise ValueError("Application environment contains an invalid numeric setting.") from exc
+
+        return cls(
+            quote_asset=environ.get("APP_QUOTE_ASSET", "USDT"),
+            market_type=environ.get("APP_MARKET_TYPE", "crypto"),
+            timeframe=environ.get("APP_TIMEFRAME", "1m"),
+            candle_history_limit=history_limit,
+            minimum_history_candles=minimum_history,
+            maximum_instruments_per_cycle=instruments_per_cycle,
+            maximum_orders_per_cycle=orders_per_cycle,
+            order_notional=order_notional,
+            cycle_interval_seconds=cycle_interval,
+            maximum_ticker_age_seconds=ticker_age,
+            database_path=environ.get(
+                "APP_DATABASE_PATH",
+                "data/application.sqlite3",
+            ),
+            exchange_id=environ.get("APP_EXCHANGE_ID") or None,
+        )
+
+
+def _application_instrument_key(instrument: Instrument) -> str:
+    """Canonical identity used for rotation and decision idempotency."""
+    return "|".join(
+        (
+            instrument.exchange_id,
+            instrument.market_type,
+            instrument.product_type,
+            instrument.symbol,
+        )
+    )
+
+
+def _application_milliseconds(value: datetime, name: str) -> int:
+    return int(_aware(value, name).timestamp() * 1000)
+
+
+def _application_datetime(value: int | None) -> datetime | None:
+    return datetime.fromtimestamp(value / 1000, tz=UTC) if value is not None else None
+
+
+def _estimate_round_trip_cost(
+    ticker: MarketTicker,
+    fee_rate: Decimal,
+    slippage_basis_points: Decimal,
+) -> Decimal | None:
+    """Estimate observable spread plus two-sided fee and slippage costs.
+
+    A missing or crossed bid/ask produces no estimate and therefore forces the
+    AI decision engine to abstain. The cost is a fraction, not a percentage.
+    """
+    if ticker.bid_price is None or ticker.ask_price is None:
+        return None
+    if ticker.bid_price <= _ZERO or ticker.ask_price < ticker.bid_price:
+        return None
+    midpoint = (ticker.bid_price + ticker.ask_price) / Decimal("2")
+    if midpoint <= _ZERO:
+        return None
+    spread_fraction = (ticker.ask_price - ticker.bid_price) / midpoint
+    two_sided_fees = fee_rate * Decimal("2")
+    two_sided_slippage = (
+        slippage_basis_points / Decimal("10000")
+    ) * Decimal("2")
+    return spread_fraction + two_sided_fees + two_sided_slippage
+
+
+def _application_round_down(quantity: Decimal, increment: Decimal | None) -> Decimal:
+    """Respect provider quantity precision without inventing a precision rule."""
+    if increment is None:
+        return quantity
+    steps = (quantity / increment).to_integral_value(rounding=ROUND_DOWN)
+    return steps * increment
+
+
+@dataclass(frozen=True, slots=True)
+class ApplicationDecisionRecord:
+    """Auditable model decision or explicit system NO_TRADE abstention."""
+
+    decision_id: str
+    cycle_id: str
+    instrument: Instrument
+    horizon_name: str
+    direction: TradeDirection
+    assessed_at: datetime
+    reasons: tuple[str, ...]
+    confidence: Decimal | None = None
+    expected_return: Decimal | None = None
+    probability_up: Decimal | None = None
+    probability_down: Decimal | None = None
+    surge_probability: Decimal | None = None
+    estimated_round_trip_cost: Decimal | None = None
+    model_id: str | None = None
+    model_version: str | None = None
+    client_order_id: str | None = None
+    order_status: OrderStatus | None = None
+
+    def __post_init__(self) -> None:
+        if not self.decision_id.strip() or not self.cycle_id.strip():
+            raise ValueError("Application decision and cycle IDs cannot be empty.")
+        if not self.horizon_name.strip():
+            raise ValueError("Application decision horizon cannot be empty.")
+        object.__setattr__(self, "assessed_at", _aware(self.assessed_at, "assessed_at"))
+        if not self.reasons:
+            raise ValueError("Every application decision requires at least one reason.")
+        for name in (
+            "confidence",
+            "probability_up",
+            "probability_down",
+            "surge_probability",
+        ):
+            value = getattr(self, name)
+            if value is not None:
+                _probability(value, name)
+        for name in ("expected_return", "estimated_round_trip_cost"):
+            value = getattr(self, name)
+            if value is not None:
+                _finite_decimal(value, name)
+        if self.estimated_round_trip_cost is not None and self.estimated_round_trip_cost < _ZERO:
+            raise ValueError("Estimated round-trip cost cannot be negative.")
+
+
+@dataclass(frozen=True, slots=True)
+class ApplicationIssue:
+    """Sanitised operational issue; exception messages/secrets are not persisted."""
+
+    cycle_id: str
+    stage: str
+    exception_type: str
+    occurred_at: datetime
+    instrument_key: str | None = None
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "occurred_at", _aware(self.occurred_at, "occurred_at"))
+        if not self.cycle_id or not self.stage or not self.exception_type:
+            raise ValueError("Application issue identity fields cannot be empty.")
+
+
+@dataclass(frozen=True, slots=True)
+class ApplicationCycleSummary:
+    """Immutable result of one application orchestration cycle."""
+
+    cycle_id: str
+    started_at: datetime
+    completed_at: datetime
+    status: str
+    discovered_instruments: int
+    selected_instruments: int
+    processed_instruments: int
+    decisions_recorded: int
+    no_trade_decisions: int
+    directional_decisions: int
+    orders_submitted: int
+    orders_filled: int
+    orders_rejected: int
+    execution_skips: int
+    protective_order_updates: int
+    error_count: int
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "started_at", _aware(self.started_at, "started_at"))
+        object.__setattr__(self, "completed_at", _aware(self.completed_at, "completed_at"))
+        if self.completed_at < self.started_at:
+            raise ValueError("Application cycle completion precedes its start.")
+        if self.status not in {"completed", "degraded", "failed"}:
+            raise ValueError("Application cycle status is unsupported.")
+        for name in (
+            "discovered_instruments",
+            "selected_instruments",
+            "processed_instruments",
+            "decisions_recorded",
+            "no_trade_decisions",
+            "directional_decisions",
+            "orders_submitted",
+            "orders_filled",
+            "orders_rejected",
+            "execution_skips",
+            "protective_order_updates",
+            "error_count",
+        ):
+            if getattr(self, name) < 0:
+                raise ValueError(f"{name} cannot be negative.")
+
+
+@dataclass(frozen=True, slots=True)
+class ApplicationHealthSnapshot:
+    """Real runtime status suitable for a future local dashboard/API."""
+
+    scheduler_running: bool
+    model_ready: bool
+    last_cycle: ApplicationCycleSummary | None
+    quote_asset: str
+
+
+class ApplicationRunStore:
+    """Separate local audit store for cycles, decisions, issues and rotation state."""
+
+    def __init__(self, database_path: str = "data/application.sqlite3") -> None:
+        if not database_path.strip():
+            raise ValueError("Application database path cannot be empty.")
+        self.database_path = database_path
+        if database_path != ":memory:":
+            Path(database_path).expanduser().parent.mkdir(parents=True, exist_ok=True)
+        try:
+            self._connection = sqlite3.connect(
+                database_path,
+                check_same_thread=False,
+                timeout=10.0,
+            )
+            self._connection.row_factory = sqlite3.Row
+            self._connection.execute("PRAGMA busy_timeout = 10000")
+            if database_path != ":memory:":
+                self._connection.execute("PRAGMA journal_mode = WAL")
+            self._connection.executescript(
+                """
+                CREATE TABLE IF NOT EXISTS application_cycles (
+                    cycle_id TEXT PRIMARY KEY,
+                    started_at_ms INTEGER NOT NULL,
+                    completed_at_ms INTEGER,
+                    status TEXT NOT NULL,
+                    discovered_instruments INTEGER NOT NULL DEFAULT 0,
+                    selected_instruments INTEGER NOT NULL DEFAULT 0,
+                    processed_instruments INTEGER NOT NULL DEFAULT 0,
+                    decisions_recorded INTEGER NOT NULL DEFAULT 0,
+                    no_trade_decisions INTEGER NOT NULL DEFAULT 0,
+                    directional_decisions INTEGER NOT NULL DEFAULT 0,
+                    orders_submitted INTEGER NOT NULL DEFAULT 0,
+                    orders_filled INTEGER NOT NULL DEFAULT 0,
+                    orders_rejected INTEGER NOT NULL DEFAULT 0,
+                    execution_skips INTEGER NOT NULL DEFAULT 0,
+                    protective_order_updates INTEGER NOT NULL DEFAULT 0,
+                    error_count INTEGER NOT NULL DEFAULT 0
+                );
+
+                CREATE TABLE IF NOT EXISTS application_decisions (
+                    decision_id TEXT PRIMARY KEY,
+                    cycle_id TEXT NOT NULL REFERENCES application_cycles(cycle_id),
+                    exchange_id TEXT NOT NULL,
+                    market_type TEXT NOT NULL,
+                    product_type TEXT NOT NULL,
+                    symbol TEXT NOT NULL,
+                    base_asset TEXT NOT NULL,
+                    quote_asset TEXT NOT NULL,
+                    horizon_name TEXT NOT NULL,
+                    direction TEXT NOT NULL,
+                    assessed_at_ms INTEGER NOT NULL,
+                    reasons_json TEXT NOT NULL,
+                    confidence TEXT,
+                    expected_return TEXT,
+                    probability_up TEXT,
+                    probability_down TEXT,
+                    surge_probability TEXT,
+                    estimated_round_trip_cost TEXT,
+                    model_id TEXT,
+                    model_version TEXT,
+                    client_order_id TEXT,
+                    order_status TEXT,
+                    UNIQUE(cycle_id, exchange_id, market_type, product_type, symbol, horizon_name)
+                );
+
+                CREATE TABLE IF NOT EXISTS application_issues (
+                    issue_id TEXT PRIMARY KEY,
+                    cycle_id TEXT NOT NULL REFERENCES application_cycles(cycle_id),
+                    stage TEXT NOT NULL,
+                    exception_type TEXT NOT NULL,
+                    occurred_at_ms INTEGER NOT NULL,
+                    instrument_key TEXT
+                );
+
+                CREATE TABLE IF NOT EXISTS application_state (
+                    state_key TEXT PRIMARY KEY,
+                    state_value TEXT NOT NULL,
+                    updated_at_ms INTEGER NOT NULL
+                );
+
+                CREATE INDEX IF NOT EXISTS idx_application_cycles_started
+                    ON application_cycles (started_at_ms DESC);
+                CREATE INDEX IF NOT EXISTS idx_application_decisions_cycle
+                    ON application_decisions (cycle_id, assessed_at_ms);
+                CREATE INDEX IF NOT EXISTS idx_application_issues_cycle
+                    ON application_issues (cycle_id, occurred_at_ms);
+                """
+            )
+        except sqlite3.Error as exc:
+            raise LearningApplicationError("Could not initialise the application audit store.") from exc
+        self._lock = threading.RLock()
+        self._closed = False
+
+    def start_cycle(self, cycle_id: str, started_at: datetime) -> None:
+        with self._lock:
+            self._ensure_open()
+            try:
+                with self._connection:
+                    self._connection.execute(
+                        """
+                        INSERT INTO application_cycles (cycle_id, started_at_ms, status)
+                        VALUES (?, ?, 'running')
+                        """,
+                        (cycle_id, _application_milliseconds(started_at, "started_at")),
+                    )
+            except sqlite3.Error as exc:
+                raise LearningApplicationError("Could not persist application cycle start.") from exc
+
+    def record_decision(self, record: ApplicationDecisionRecord) -> None:
+        instrument = record.instrument
+        with self._lock:
+            self._ensure_open()
+            try:
+                with self._connection:
+                    self._connection.execute(
+                        """
+                        INSERT OR REPLACE INTO application_decisions (
+                            decision_id, cycle_id, exchange_id, market_type,
+                            product_type, symbol, base_asset, quote_asset,
+                            horizon_name, direction, assessed_at_ms, reasons_json,
+                            confidence, expected_return, probability_up,
+                            probability_down, surge_probability,
+                            estimated_round_trip_cost, model_id, model_version,
+                            client_order_id, order_status
+                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        """,
+                        (
+                            record.decision_id,
+                            record.cycle_id,
+                            instrument.exchange_id,
+                            instrument.market_type,
+                            instrument.product_type,
+                            instrument.symbol,
+                            instrument.base_asset,
+                            instrument.quote_asset,
+                            record.horizon_name,
+                            record.direction.value,
+                            _application_milliseconds(record.assessed_at, "assessed_at"),
+                            json.dumps(record.reasons, separators=(",", ":")),
+                            str(record.confidence) if record.confidence is not None else None,
+                            str(record.expected_return)
+                            if record.expected_return is not None
+                            else None,
+                            str(record.probability_up) if record.probability_up is not None else None,
+                            str(record.probability_down)
+                            if record.probability_down is not None
+                            else None,
+                            str(record.surge_probability)
+                            if record.surge_probability is not None
+                            else None,
+                            str(record.estimated_round_trip_cost)
+                            if record.estimated_round_trip_cost is not None
+                            else None,
+                            record.model_id,
+                            record.model_version,
+                            record.client_order_id,
+                            record.order_status.value if record.order_status is not None else None,
+                        ),
+                    )
+            except sqlite3.Error as exc:
+                raise LearningApplicationError("Could not persist application decision.") from exc
+
+    def record_issue(self, issue: ApplicationIssue) -> None:
+        issue_id = uuid4().hex
+        with self._lock:
+            self._ensure_open()
+            try:
+                with self._connection:
+                    self._connection.execute(
+                        """
+                        INSERT INTO application_issues (
+                            issue_id, cycle_id, stage, exception_type,
+                            occurred_at_ms, instrument_key
+                        ) VALUES (?, ?, ?, ?, ?, ?)
+                        """,
+                        (
+                            issue_id,
+                            issue.cycle_id,
+                            issue.stage,
+                            issue.exception_type,
+                            _application_milliseconds(issue.occurred_at, "occurred_at"),
+                            issue.instrument_key,
+                        ),
+                    )
+            except sqlite3.Error as exc:
+                raise LearningApplicationError("Could not persist application issue.") from exc
+
+    def finish_cycle(self, summary: ApplicationCycleSummary) -> None:
+        with self._lock:
+            self._ensure_open()
+            try:
+                with self._connection:
+                    self._connection.execute(
+                        """
+                        UPDATE application_cycles SET
+                            completed_at_ms = ?, status = ?,
+                            discovered_instruments = ?, selected_instruments = ?,
+                            processed_instruments = ?, decisions_recorded = ?,
+                            no_trade_decisions = ?, directional_decisions = ?,
+                            orders_submitted = ?, orders_filled = ?, orders_rejected = ?,
+                            execution_skips = ?, protective_order_updates = ?, error_count = ?
+                        WHERE cycle_id = ?
+                        """,
+                        (
+                            _application_milliseconds(summary.completed_at, "completed_at"),
+                            summary.status,
+                            summary.discovered_instruments,
+                            summary.selected_instruments,
+                            summary.processed_instruments,
+                            summary.decisions_recorded,
+                            summary.no_trade_decisions,
+                            summary.directional_decisions,
+                            summary.orders_submitted,
+                            summary.orders_filled,
+                            summary.orders_rejected,
+                            summary.execution_skips,
+                            summary.protective_order_updates,
+                            summary.error_count,
+                            summary.cycle_id,
+                        ),
+                    )
+            except sqlite3.Error as exc:
+                raise LearningApplicationError("Could not persist application cycle result.") from exc
+
+    def get_rotation_cursor(self, scope: str) -> str | None:
+        with self._lock:
+            self._ensure_open()
+            row = self._connection.execute(
+                "SELECT state_value FROM application_state WHERE state_key = ?",
+                (f"rotation:{scope}",),
+            ).fetchone()
+            return str(row["state_value"]) if row is not None else None
+
+    def set_rotation_cursor(self, scope: str, instrument_key: str, updated_at: datetime) -> None:
+        with self._lock:
+            self._ensure_open()
+            try:
+                with self._connection:
+                    self._connection.execute(
+                        """
+                        INSERT INTO application_state (state_key, state_value, updated_at_ms)
+                        VALUES (?, ?, ?)
+                        ON CONFLICT(state_key) DO UPDATE SET
+                            state_value = excluded.state_value,
+                            updated_at_ms = excluded.updated_at_ms
+                        """,
+                        (
+                            f"rotation:{scope}",
+                            instrument_key,
+                            _application_milliseconds(updated_at, "cursor updated_at"),
+                        ),
+                    )
+            except sqlite3.Error as exc:
+                raise LearningApplicationError("Could not persist market-universe cursor.") from exc
+
+    def latest_cycle(self) -> ApplicationCycleSummary | None:
+        with self._lock:
+            self._ensure_open()
+            row = self._connection.execute(
+                "SELECT * FROM application_cycles WHERE completed_at_ms IS NOT NULL "
+                "ORDER BY started_at_ms DESC LIMIT 1"
+            ).fetchone()
+        if row is None:
+            return None
+        return self._summary_from_row(row)
+
+    def recent_cycles(self, limit: int = 50) -> tuple[ApplicationCycleSummary, ...]:
+        if limit < 1:
+            raise ValueError("Cycle history limit must be positive.")
+        with self._lock:
+            self._ensure_open()
+            rows = self._connection.execute(
+                "SELECT * FROM application_cycles WHERE completed_at_ms IS NOT NULL "
+                "ORDER BY started_at_ms DESC LIMIT ?",
+                (limit,),
+            ).fetchall()
+        return tuple(self._summary_from_row(row) for row in rows)
+
+    def recent_decisions(self, limit: int = 100) -> tuple[dict[str, str | None], ...]:
+        """Return safe dashboard fields; no secrets or raw payloads are stored here."""
+        if limit < 1:
+            raise ValueError("Decision history limit must be positive.")
+        with self._lock:
+            self._ensure_open()
+            rows = self._connection.execute(
+                """
+                SELECT cycle_id, exchange_id, market_type, product_type,
+                    symbol, quote_asset, horizon_name, direction, assessed_at_ms,
+                    reasons_json, confidence, expected_return, surge_probability,
+                    model_id, model_version, client_order_id, order_status
+                FROM application_decisions
+                ORDER BY assessed_at_ms DESC
+                LIMIT ?
+                """,
+                (limit,),
+            ).fetchall()
+        return tuple(
+            {
+                "cycle_id": str(row["cycle_id"]),
+                "exchange_id": str(row["exchange_id"]),
+                "market_type": str(row["market_type"]),
+                "product_type": str(row["product_type"]),
+                "symbol": str(row["symbol"]),
+                "quote_asset": str(row["quote_asset"]),
+                "horizon_name": str(row["horizon_name"]),
+                "direction": str(row["direction"]),
+                "assessed_at": (
+                    _application_datetime(int(row["assessed_at_ms"])).isoformat()
+                    if row["assessed_at_ms"] is not None
+                    else None
+                ),
+                "reasons_json": str(row["reasons_json"]),
+                "confidence": str(row["confidence"]) if row["confidence"] is not None else None,
+                "expected_return": (
+                    str(row["expected_return"]) if row["expected_return"] is not None else None
+                ),
+                "surge_probability": (
+                    str(row["surge_probability"])
+                    if row["surge_probability"] is not None
+                    else None
+                ),
+                "model_id": str(row["model_id"]) if row["model_id"] is not None else None,
+                "model_version": (
+                    str(row["model_version"]) if row["model_version"] is not None else None
+                ),
+                "client_order_id": (
+                    str(row["client_order_id"])
+                    if row["client_order_id"] is not None
+                    else None
+                ),
+                "order_status": (
+                    str(row["order_status"]) if row["order_status"] is not None else None
+                ),
+            }
+            for row in rows
+        )
+
+    def close(self) -> None:
+        with self._lock:
+            if not self._closed:
+                self._connection.close()
+                self._closed = True
+
+    def _ensure_open(self) -> None:
+        if self._closed:
+            raise LearningApplicationError("Application run store is closed.")
+
+    @staticmethod
+    def _summary_from_row(row: sqlite3.Row) -> ApplicationCycleSummary:
+        started_at = _application_datetime(int(row["started_at_ms"]))
+        completed_at = _application_datetime(int(row["completed_at_ms"]))
+        if started_at is None or completed_at is None:
+            raise LearningApplicationError("Stored application cycle timestamps are incomplete.")
+        return ApplicationCycleSummary(
+            cycle_id=str(row["cycle_id"]),
+            started_at=started_at,
+            completed_at=completed_at,
+            status=str(row["status"]),
+            discovered_instruments=int(row["discovered_instruments"]),
+            selected_instruments=int(row["selected_instruments"]),
+            processed_instruments=int(row["processed_instruments"]),
+            decisions_recorded=int(row["decisions_recorded"]),
+            no_trade_decisions=int(row["no_trade_decisions"]),
+            directional_decisions=int(row["directional_decisions"]),
+            orders_submitted=int(row["orders_submitted"]),
+            orders_filled=int(row["orders_filled"]),
+            orders_rejected=int(row["orders_rejected"]),
+            execution_skips=int(row["execution_skips"]),
+            protective_order_updates=int(row["protective_order_updates"]),
+            error_count=int(row["error_count"]),
+        )
+
+
+class LocalApplicationOrchestrator:
+    """Supervise data collection, inference, independent risk and paper execution.
+
+    All network and model work is delegated to the existing module ports.
+    Without a supplied prediction module, data capture and paper maintenance
+    continue while every candidate explicitly abstains with NO_TRADE.
+    """
+
+    def __init__(
+        self,
+        market: MarketIntelligenceModule,
+        trading: TradingExecutionModule,
+        prediction: AIPredictionDecisionModule | None = None,
+        config: ApplicationRuntimeConfig | None = None,
+        store: ApplicationRunStore | None = None,
+        clock: Clock | None = None,
+        logger: logging.Logger | None = None,
+    ) -> None:
+        self.market = market
+        self.trading = trading
+        self.prediction = prediction
+        self.config = config or ApplicationRuntimeConfig(
+            quote_asset=trading.config.quote_asset,
+            maximum_ticker_age_seconds=trading.config.maximum_ticker_age_seconds,
+        )
+        if self.config.quote_asset != trading.config.quote_asset:
+            raise ValueError(
+                "Application quote asset must match the paper account quote asset."
+            )
+        self.store = store or ApplicationRunStore(self.config.database_path)
+        self.clock = clock or SystemClock()
+        self.logger = logger or logging.getLogger("crypto_trader.application")
+        self._running = False
+        self._closed = False
+        self._stop_event = asyncio.Event()
+        self._last_cycle = self.store.latest_cycle()
+
+    @property
+    def is_running(self) -> bool:
+        return self._running
+
+    @property
+    def model_ready(self) -> bool:
+        return self.prediction is not None
+
+    def health_snapshot(self) -> ApplicationHealthSnapshot:
+        return ApplicationHealthSnapshot(
+            scheduler_running=self._running,
+            model_ready=self.model_ready,
+            last_cycle=self._last_cycle,
+            quote_asset=self.config.quote_asset,
+        )
+
+    async def run_cycle(self) -> ApplicationCycleSummary:
+        """Run one bounded market-analysis and paper-management cycle."""
+        self._ensure_open()
+        started_at = _aware(self.clock.now_utc(), "cycle start")
+        cycle_id = uuid4().hex
+        self.store.start_cycle(cycle_id, started_at)
+        discovered = selected_count = processed = decisions = no_trade = directional = 0
+        submitted = filled = rejected = skipped = protective_updates = errors = 0
+        cursor_scope = "|".join(
+            (
+                self.config.exchange_id or self.market.settings.default_exchange,
+                self.config.market_type,
+                self.config.quote_asset,
+            )
+        )
+        last_cursor: str | None = None
+
+        try:
+            try:
+                protective_results = await self.trading.process_protective_exits()
+                protective_updates = len(protective_results)
+            except Exception as exc:
+                errors += 1
+                self._record_issue(cycle_id, "paper_position_maintenance", exc)
+
+            instruments = await self.market.discover_instruments(
+                exchange_id=self.config.exchange_id,
+                market_type=self.config.market_type,
+                quote_asset=self.config.quote_asset,
+                active_only=True,
+            )
+            discovered = len(instruments)
+            selected = self._select_instrument_batch(instruments, cursor_scope)
+            selected_count = len(selected)
+
+            for instrument in selected:
+                last_cursor = _application_instrument_key(instrument)
+                processed += 1
+                try:
+                    ticker = await self.market.get_ticker(instrument, persist=True)
+                    candles = await self.market.get_candles(
+                        instrument,
+                        self.config.timeframe,
+                        limit=self.config.candle_history_limit,
+                        persist=True,
+                    )
+                    self._validate_live_inputs(instrument, ticker, candles)
+                    analysis = await self.market.analyse(
+                        instrument,
+                        self.config.timeframe,
+                        candles,
+                        ticker=ticker,
+                    )
+                except Exception as exc:
+                    errors += 1
+                    self._record_issue(
+                        cycle_id,
+                        "market_analysis",
+                        exc,
+                        _application_instrument_key(instrument),
+                    )
+                    for horizon in self.config.prediction_horizons:
+                        record = self._no_trade_record(
+                            cycle_id,
+                            instrument,
+                            horizon.name,
+                            "market_analysis_unavailable",
+                            started_at,
+                        )
+                        self.store.record_decision(record)
+                        decisions += 1
+                        no_trade += 1
+                    continue
+
+                if self.prediction is None:
+                    for horizon in self.config.prediction_horizons:
+                        record = self._no_trade_record(
+                            cycle_id,
+                            instrument,
+                            horizon.name,
+                            "validated_prediction_model_unavailable",
+                            started_at,
+                        )
+                        self.store.record_decision(record)
+                        decisions += 1
+                        no_trade += 1
+                    continue
+
+                cost = _estimate_round_trip_cost(
+                    ticker,
+                    self.trading.config.fee_rate,
+                    self.trading.config.slippage_basis_points,
+                )
+                assessments: list[PredictionAssessment] = []
+                for horizon in self.config.prediction_horizons:
+                    try:
+                        assessment = self.prediction.predict(analysis, horizon, cost)
+                    except PredictionError as exc:
+                        errors += 1
+                        self._record_issue(
+                            cycle_id,
+                            "prediction",
+                            exc,
+                            _application_instrument_key(instrument),
+                        )
+                        record = self._no_trade_record(
+                            cycle_id,
+                            instrument,
+                            horizon.name,
+                            f"prediction_rejected:{type(exc).__name__}",
+                            self.clock.now_utc(),
+                        )
+                        self.store.record_decision(record)
+                        decisions += 1
+                        no_trade += 1
+                        continue
+                    except Exception as exc:
+                        errors += 1
+                        self._record_issue(
+                            cycle_id,
+                            "prediction",
+                            exc,
+                            _application_instrument_key(instrument),
+                        )
+                        record = self._no_trade_record(
+                            cycle_id,
+                            instrument,
+                            horizon.name,
+                            f"prediction_error:{type(exc).__name__}",
+                            self.clock.now_utc(),
+                        )
+                        self.store.record_decision(record)
+                        decisions += 1
+                        no_trade += 1
+                        continue
+
+                    assessments.append(assessment)
+                    record = self._assessment_record(cycle_id, assessment, cost)
+                    self.store.record_decision(record)
+                    decisions += 1
+                    if assessment.decision.direction is TradeDirection.NO_TRADE:
+                        no_trade += 1
+                    else:
+                        directional += 1
+
+                directional_assessments = [
+                    item
+                    for item in assessments
+                    if item.decision.direction is not TradeDirection.NO_TRADE
+                ]
+                if not directional_assessments:
+                    continue
+
+                directions = {item.decision.direction for item in directional_assessments}
+                if len(directions) != 1:
+                    skipped += 1
+                    self._record_issue(
+                        cycle_id,
+                        "multi_horizon_consensus",
+                        ValueError("Prediction horizons disagree on trade direction."),
+                        _application_instrument_key(instrument),
+                    )
+                    continue
+
+                best = max(
+                    directional_assessments,
+                    key=lambda item: (
+                        abs(item.decision.expected_return)
+                        - (item.decision.estimated_round_trip_cost or _ZERO),
+                        item.decision.horizon.duration.total_seconds(),
+                    ),
+                )
+                if submitted >= self.config.maximum_orders_per_cycle:
+                    skipped += 1
+                    continue
+
+                try:
+                    position = await self.trading.get_position(instrument)
+                    if position.quantity != _ZERO:
+                        skipped += 1
+                        continue
+                    order = self._build_market_order(
+                        cycle_id,
+                        instrument,
+                        ticker,
+                        best.decision,
+                    )
+                    if order is None:
+                        skipped += 1
+                        continue
+                    self._update_decision_order_link(
+                        cycle_id,
+                        best,
+                        order.client_order_id,
+                        None,
+                    )
+                    result = await self.trading.submit_order(order)
+                    self._update_decision_order_link(
+                        cycle_id,
+                        best,
+                        order.client_order_id,
+                        result.status,
+                    )
+                    submitted += 1
+                    if result.status is OrderStatus.FILLED:
+                        filled += 1
+                    elif result.status is OrderStatus.REJECTED:
+                        rejected += 1
+                except Exception as exc:
+                    errors += 1
+                    self._record_issue(
+                        cycle_id,
+                        "paper_order_submission",
+                        exc,
+                        _application_instrument_key(instrument),
+                    )
+
+            if last_cursor is not None:
+                self.store.set_rotation_cursor(cursor_scope, last_cursor, self.clock.now_utc())
+            completed_at = _aware(self.clock.now_utc(), "cycle completion")
+            status = "degraded" if errors else "completed"
+            summary = ApplicationCycleSummary(
+                cycle_id=cycle_id,
+                started_at=started_at,
+                completed_at=completed_at,
+                status=status,
+                discovered_instruments=discovered,
+                selected_instruments=selected_count,
+                processed_instruments=processed,
+                decisions_recorded=decisions,
+                no_trade_decisions=no_trade,
+                directional_decisions=directional,
+                orders_submitted=submitted,
+                orders_filled=filled,
+                orders_rejected=rejected,
+                execution_skips=skipped,
+                protective_order_updates=protective_updates,
+                error_count=errors,
+            )
+            self.store.finish_cycle(summary)
+            self._last_cycle = summary
+            return summary
+        except Exception as exc:
+            errors += 1
+            self._record_issue(cycle_id, "application_cycle", exc)
+            completed_at = _aware(self.clock.now_utc(), "cycle failure")
+            summary = ApplicationCycleSummary(
+                cycle_id=cycle_id,
+                started_at=started_at,
+                completed_at=max(started_at, completed_at),
+                status="failed",
+                discovered_instruments=discovered,
+                selected_instruments=selected_count,
+                processed_instruments=processed,
+                decisions_recorded=decisions,
+                no_trade_decisions=no_trade,
+                directional_decisions=directional,
+                orders_submitted=submitted,
+                orders_filled=filled,
+                orders_rejected=rejected,
+                execution_skips=skipped,
+                protective_order_updates=protective_updates,
+                error_count=errors,
+            )
+            self.store.finish_cycle(summary)
+            self._last_cycle = summary
+            return summary
+
+    async def run_forever(self) -> None:
+        """Run cycles on a local schedule until request_stop() or cancellation."""
+        self._ensure_open()
+        if self._running:
+            raise LearningApplicationError("Application scheduler is already running.")
+        self._running = True
+        self._stop_event.clear()
+        try:
+            while not self._stop_event.is_set():
+                await self.run_cycle()
+                if self._stop_event.is_set():
+                    break
+                try:
+                    await asyncio.wait_for(
+                        self._stop_event.wait(),
+                        timeout=self.config.cycle_interval_seconds,
+                    )
+                except TimeoutError:
+                    continue
+        finally:
+            self._running = False
+
+    def request_stop(self) -> None:
+        """Ask the scheduler to stop after the active cycle completes."""
+        self._stop_event.set()
+
+    def recent_cycles(self, limit: int = 50) -> tuple[ApplicationCycleSummary, ...]:
+        self._ensure_open()
+        return self.store.recent_cycles(limit)
+
+    def recent_decisions(self, limit: int = 100) -> tuple[dict[str, str | None], ...]:
+        self._ensure_open()
+        return self.store.recent_decisions(limit)
+
+    def close(self) -> None:
+        if not self._closed:
+            self.request_stop()
+            self.store.close()
+            self._closed = True
+
+    def _select_instrument_batch(
+        self,
+        instruments: Sequence[Instrument],
+        scope: str,
+    ) -> tuple[Instrument, ...]:
+        ordered = tuple(sorted(instruments, key=_application_instrument_key))
+        if not ordered:
+            return ()
+        cursor = self.store.get_rotation_cursor(scope)
+        if cursor is None:
+            start = 0
+        else:
+            start = next(
+                (
+                    index
+                    for index, instrument in enumerate(ordered)
+                    if _application_instrument_key(instrument) > cursor
+                ),
+                0,
+            )
+        rotated = ordered[start:] + ordered[:start]
+        return rotated[: self.config.maximum_instruments_per_cycle]
+
+    def _validate_live_inputs(
+        self,
+        instrument: Instrument,
+        ticker: MarketTicker,
+        candles: Sequence[Candle],
+    ) -> None:
+        if ticker.instrument != instrument:
+            raise InvalidTrainingDataError("Ticker instrument does not match the discovered market.")
+        now = _aware(self.clock.now_utc(), "application clock")
+        ticker_age = (now - ticker.observed_at).total_seconds()
+        if ticker_age < -5:
+            raise InvalidTrainingDataError("Ticker timestamp is in the future.")
+        if ticker_age > self.config.maximum_ticker_age_seconds:
+            raise InvalidTrainingDataError("Ticker timestamp is stale.")
+        if len(candles) < self.config.minimum_history_candles:
+            raise InvalidTrainingDataError("Insufficient candles for baseline features.")
+        if not candles or any(item.instrument != instrument for item in candles):
+            raise InvalidTrainingDataError("Candle instrument does not match the discovered market.")
+        if candles[-1].close_time < now - timedelta(seconds=(
+            self.config.maximum_ticker_age_seconds
+            + _timeframe_duration(self.config.timeframe).total_seconds()
+        )):
+            raise InvalidTrainingDataError("Latest candle is stale.")
+
+    def _no_trade_record(
+        self,
+        cycle_id: str,
+        instrument: Instrument,
+        horizon_name: str,
+        reason: str,
+        assessed_at: datetime,
+    ) -> ApplicationDecisionRecord:
+        digest = hashlib.sha256(
+            f"{cycle_id}|{_application_instrument_key(instrument)}|{horizon_name}".encode("utf-8")
+        ).hexdigest()
+        return ApplicationDecisionRecord(
+            decision_id=digest,
+            cycle_id=cycle_id,
+            instrument=instrument,
+            horizon_name=horizon_name,
+            direction=TradeDirection.NO_TRADE,
+            assessed_at=_aware(assessed_at, "assessed_at"),
+            reasons=(reason,),
+        )
+
+    def _assessment_record(
+        self,
+        cycle_id: str,
+        assessment: PredictionAssessment,
+        cost: Decimal | None,
+    ) -> ApplicationDecisionRecord:
+        decision = assessment.decision
+        digest = hashlib.sha256(
+            (
+                f"{cycle_id}|{_application_instrument_key(decision.instrument)}|"
+                f"{decision.horizon.name}"
+            ).encode("utf-8")
+        ).hexdigest()
+        return ApplicationDecisionRecord(
+            decision_id=digest,
+            cycle_id=cycle_id,
+            instrument=decision.instrument,
+            horizon_name=decision.horizon.name,
+            direction=decision.direction,
+            assessed_at=decision.assessed_at,
+            reasons=decision.reasons,
+            confidence=decision.confidence,
+            expected_return=decision.expected_return,
+            probability_up=decision.probability_up,
+            probability_down=decision.probability_down,
+            surge_probability=decision.surge_probability,
+            estimated_round_trip_cost=cost,
+            model_id=decision.model_id,
+            model_version=decision.model_version,
+        )
+
+    def _build_market_order(
+        self,
+        cycle_id: str,
+        instrument: Instrument,
+        ticker: MarketTicker,
+        decision: TradeDecision,
+    ) -> OrderRequest | None:
+        if self.config.order_notional <= _ZERO:
+            return None
+        if decision.direction is TradeDirection.LONG:
+            side = OrderSide.BUY
+            reference_price = ticker.ask_price or ticker.last_price
+        elif decision.direction is TradeDirection.SHORT:
+            side = OrderSide.SELL
+            reference_price = ticker.bid_price or ticker.last_price
+        else:
+            return None
+        if reference_price <= _ZERO:
+            return None
+        quantity = _application_round_down(
+            self.config.order_notional / reference_price,
+            instrument.quantity_increment,
+        )
+        if quantity <= _ZERO:
+            return None
+        if instrument.min_quantity is not None and quantity < instrument.min_quantity:
+            return None
+        if instrument.min_notional is not None and quantity * reference_price < instrument.min_notional:
+            return None
+        identity = (
+            f"{cycle_id}|{_application_instrument_key(instrument)}|"
+            f"{decision.horizon.name}|{decision.direction.value}"
+        )
+        client_order_id = "app-" + hashlib.sha256(identity.encode("utf-8")).hexdigest()[:28]
+        return OrderRequest(
+            instrument=instrument,
+            side=side,
+            order_type=OrderType.MARKET,
+            quantity=quantity,
+            client_order_id=client_order_id,
+            created_at=_aware(self.clock.now_utc(), "order creation"),
+        )
+
+    def _update_decision_order_link(
+        self,
+        cycle_id: str,
+        assessment: PredictionAssessment,
+        client_order_id: str,
+        status: OrderStatus | None,
+    ) -> None:
+        record = self._assessment_record(
+            cycle_id,
+            assessment,
+            assessment.decision.estimated_round_trip_cost,
+        )
+        self.store.record_decision(
+            ApplicationDecisionRecord(
+                decision_id=record.decision_id,
+                cycle_id=record.cycle_id,
+                instrument=record.instrument,
+                horizon_name=record.horizon_name,
+                direction=record.direction,
+                assessed_at=record.assessed_at,
+                reasons=record.reasons,
+                confidence=record.confidence,
+                expected_return=record.expected_return,
+                probability_up=record.probability_up,
+                probability_down=record.probability_down,
+                surge_probability=record.surge_probability,
+                estimated_round_trip_cost=record.estimated_round_trip_cost,
+                model_id=record.model_id,
+                model_version=record.model_version,
+                client_order_id=client_order_id,
+                order_status=status,
+            )
+        )
+
+    def _record_issue(
+        self,
+        cycle_id: str,
+        stage: str,
+        error: Exception,
+        instrument_key: str | None = None,
+    ) -> None:
+        self.logger.warning(
+            "Application cycle %s degraded at %s (%s).",
+            cycle_id,
+            stage,
+            type(error).__name__,
+        )
+        self.store.record_issue(
+            ApplicationIssue(
+                cycle_id=cycle_id,
+                stage=stage,
+                exception_type=type(error).__name__,
+                occurred_at=self.clock.now_utc(),
+                instrument_key=instrument_key,
+            )
+        )
+
+    def _ensure_open(self) -> None:
+        if self._closed:
+            raise LearningApplicationError("Application orchestrator is closed.")
+
+
+
+
 __all__ = [
     "MODULE_ID",
     "MODULE_NAME",
@@ -712,4 +1957,11 @@ __all__ = [
     "ForecastEvaluationMetrics",
     "ForecastEvaluator",
     "LearningApplicationModule",
+    "ApplicationRuntimeConfig",
+    "ApplicationDecisionRecord",
+    "ApplicationIssue",
+    "ApplicationCycleSummary",
+    "ApplicationHealthSnapshot",
+    "ApplicationRunStore",
+    "LocalApplicationOrchestrator",
 ]
