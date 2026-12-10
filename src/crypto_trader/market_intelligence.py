@@ -528,6 +528,7 @@ class HistoricalBackfillSeriesResult:
             and self.data_quality.is_valid
             and self.data_quality.record_count > 0
             and self.data_quality.missing_intervals == 0
+            and self.data_quality.partial_candles == 0
         )
 
 
@@ -606,6 +607,7 @@ class HistoricalCoverageReport:
             and self.unexpected_candle_count == 0
             and self.data_quality.is_valid
             and self.data_quality.missing_intervals == 0
+            and self.data_quality.partial_candles == 0
             and self.data_quality.duplicate_timestamps == 0
             and self.data_quality.out_of_order_records == 0
         )
