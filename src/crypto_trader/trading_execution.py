@@ -1332,7 +1332,11 @@ class TradingExecutionModule(OrderExecutor):
             affordable = max(_ZERO, free_cash) / (price * fee_multiplier)
         return min(requested_quantity, affordable)
 
-    async def _match_order(self, order: OrderRequest, ticker) -> OrderResult:
+    async def _match_order(
+        self,
+        order: OrderRequest,
+        ticker: MarketTicker,
+    ) -> OrderResult:
         details = self.store.get_order_details(order.client_order_id)
         if details is None:
             raise PaperOrderNotFoundError("Paper order does not exist.")
