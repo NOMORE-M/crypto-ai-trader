@@ -37,9 +37,9 @@ Predictions are probabilistic, not guarantees. The system must measure predictiv
 
 ## 2. Current objective
 
-**CURRENT OBJECTIVE — BUILD THE COMPLETE PLATFORM END-TO-END FIRST.** Finish the five primary modules as one integrated local application that can autonomously collect market data, evaluate predictions, make LONG / SHORT / NO TRADE decisions, apply independent risk controls, execute and manage paper trades, record outcomes, train/evaluate models, and present system status through the application interface. Do not divert into endless indicator research or feature-by-feature optimisation before the complete paper-trading workflow operates.
+**CURRENT OBJECTIVE — VALIDATE THE INTEGRATED LOCAL PAPER APPLICATION.** All five primary modules are implemented and integrated on `main`. The focus is now reproducible owner-PC installation, continuous accumulation of real market history, training/evaluation on the owner's persisted data, all-horizon model readiness, reliable paper execution and a sustained paper-soak. Do not divert into broad indicator optimisation or live-execution work before this end-to-end local validation is complete.
 
-**Current integration state (2026-12-11):** all five primary modules are now implemented and merged into `main` in dependency order. FOUNDATION PR #1, MARKET INTELLIGENCE PR #2, AI PREDICTION PR #4, TRADING & EXECUTION PR #8, and LEARNING & APPLICATION PR #5 are merged. The current objective is to verify the complete local paper-trading runtime on the owner's PC, capture real market history, validate training on owner data, and complete a sustained paper-soak before considering any live-trading design. PR #7 (optional raw-event/history extension) was closed and deferred on 2026-12-11 to keep the project on one active branch. Its commits and diff remain available in the closed PR for future reference; they are not part of the integrated `main` baseline.
+**Current integration state (2026-12-11):** all five primary modules are implemented and merged into `main` in dependency order. FOUNDATION PR #1, MARKET INTELLIGENCE PR #2, AI PREDICTION PR #4, TRADING & EXECUTION PR #8, and LEARNING & APPLICATION PR #5 are merged. The next operator step is the documented [local paper runtime and soak-test runbook](docs/LOCAL_PAPER_SOAK_RUNBOOK.md): install/update on the Ubuntu PC, start the paper application, confirm incremental history capture and monitor training readiness and cycle health. A one-time full-universe historical bootstrap and owner-PC soak are still unverified. PR #7 (optional raw-event/history extension) was closed and deferred on 2026-12-11 to keep the project on one active branch. Its commits and diff remain available in the closed PR for future reference; they are not part of the integrated `main` baseline.
 
 **After end-to-end completion:** expand historical/live datasets, implement and validate the broader feature universe in `docs/DIRECTION_FEATURE_RESEARCH.md`, discover useful feature interactions, compare stronger models, improve calibration and optimise net performance. The research document is a reference and future improvement backlog, **not** a requirement to implement every feature before completing the platform.
 
@@ -326,6 +326,8 @@ The current GitHub connection can inspect branches and commit to `main`, but it 
 - Static typing: mypy in strict mode.
 - CI: GitHub Actions workflow at `.github/workflows/quality.yml`.
 
+A complete Ubuntu/VMware installation, safety preflight, startup, monitoring, cold-start expectations and paper-soak checklist are maintained in [`docs/LOCAL_PAPER_SOAK_RUNBOOK.md`](docs/LOCAL_PAPER_SOAK_RUNBOOK.md).
+
 Suggested local setup (from repository root):
 
 ```bash
@@ -346,7 +348,7 @@ mypy
 
 A section is not complete because code exists. It is complete when tests pass, typing/lint checks pass, errors are handled, documentation is updated, integration is verified, and limitations are disclosed.
 
-**Latest verification — PASS:** GitHub Actions run [48235448107](https://github.com/NOMORE-M/crypto-ai-trader/actions/runs/48235448107) completed successfully for commit `e23c3eab641853588dd223781dace93d4d82d3a3`. Python 3.11 and 3.12 both passed Ruff, strict mypy, and pytest. Each job reported 98 tests passed, 1 opt-in integration test skipped, and 89% overall source coverage.
+**Latest verified main quality run — PASS:** GitHub Actions run [48564841003](https://github.com/NOMORE-M/crypto-ai-trader/actions/runs/48564841003) completed successfully for commit `57856533f16f237dbd9651c4b9fae7cb776221d4`. Python 3.11 and 3.12 both passed Ruff and strict mypy; each pytest job reported **216 passed, 1 skipped**, with **85% overall source coverage**. The skipped test is the opt-in public Binance connectivity check.
 
 ### Manual read-only Binance connectivity check
 
@@ -450,7 +452,8 @@ Record material decisions, alternatives, evidence, and migration impact in this 
 | AI prediction and decision engine | Implemented and merged via PR #4; probabilistic multi-horizon forecasts, LONG/SHORT/NO TRADE decisions and independent risk gate; no trained production model is bundled |
 | Learning and application | Implemented and merged via PR #5; future-only labels, purged walk-forward splits, candidate training, validation-only calibration, held-out evaluation, gated SQLite registry, persisted scheduled retraining, all-horizon readiness gate, paper-exit supervision, local runtime and GET-only dashboard; no owner-history model has yet been promoted |
 | Trading and execution | Implemented and merged via PR #8; paper-only orders, positions, portfolio, protective exits, emergency halt and ledger reconciliation; no live execution API |
-| End-to-end paper-trading application | All five modules are integrated in `main`; owner-PC installation, real-data bootstrap and sustained paper-soak remain to be verified |
+| End-to-end paper-trading application | All five modules are integrated in `main`; owner-PC installation/startup, full historical bootstrap and sustained paper-soak remain to be verified |
+| Local paper runtime and soak runbook | `docs/LOCAL_PAPER_SOAK_RUNBOOK.md` added; owner-PC execution and soak results remain pending |
 | Direction feature research | `docs/DIRECTION_FEATURE_RESEARCH.md` committed as post-integration improvement reference; advanced candidate features are not current build blockers |
 | Paper trading | LocalApplicationOrchestrator drives paper orders, positions, protective exits and reconciliation in integrated `main`; owner-PC continuous soak remains pending |
 | Automated model training | Scheduled, resource-bounded candidate training from persisted completed candles is wired into the application cycle; daily default cadence, one-hour retry, train/validation/test sample checks, per-horizon promotion gate and stored training status are implemented. Full-universe bootstrap, drift detection and rollback remain pending |
@@ -534,3 +537,4 @@ GitHub Actions run [48550986699](https://github.com/NOMORE-M/crypto-ai-trader/ac
 The paper store now persists an initial quote-cash baseline separately from the moving account balance. On first opening an older account without a baseline row, it derives the historical starting balance from the current account cash less the complete recorded quote-cash-flow ledger, then persists that baseline. Reconciliation verifies current cash exactly equals baseline plus quote cash-flow entries, and verifies each instrument's stored cumulative realised P&L against its fill records. The expanded suite deliberately corrupts cash and position realised P&L to prove both discrepancies are detected. GitHub Actions [48550986699](https://github.com/NOMORE-M/crypto-ai-trader/actions/runs/48550986699) passed on Python 3.11 and 3.12: **171 passed, 1 skipped**, Ruff and strict mypy clean.
 
 - **Main-only development decision (owner, 2026-12-11):** all future changes are to be made directly on `main`. The five primary scripts are the module boundaries; separate ChatGPT conversations may work on one module at a time but do not need Git feature branches. Replaced the former feature-branch, dependent-PR and merge-order workflow in Section 7. Closed optional PR #7 without merging; its raw-event/backfill diff remains archived for possible future reconsideration. The old feature refs are inactive and must not receive further development. The available GitHub connection cannot delete refs, so physical branch cleanup remains a manual GitHub action.
+- **Local paper runtime and soak-test runbook (2026-12-11):** added a reproducible Ubuntu/VMware setup, paper-mode preflight, startup and dashboard checks, API/SQLite monitoring, cold-start NO_TRADE expectations, scheduled-training guidance, soak-record checklist and explicit unresolved limitations. The runbook is an operator procedure; the owner's PC execution and sustained soak have not yet been reported.
