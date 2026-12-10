@@ -1200,9 +1200,7 @@ class SQLitePaperTradingStore:
                 start=_ZERO,
             )
             total_filled = previous_filled + quantity
-            average_fill = (
-                previous_quote_total + price * quantity
-            ) / total_filled
+            average_fill = previous_quote_total / total_filled
             total_fee = Decimal(order_row["fee_amount"]) + fee
             new_status = (
                 OrderStatus.FILLED
