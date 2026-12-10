@@ -1755,6 +1755,59 @@ async def test_historical_backfill_rejects_invalid_symbol_selection() -> None:
 
 
 
+
+@pytest.mark.asyncio
+async def test_partial_provider_candle_is_not_usable_or_complete() -> None:
+    selected = fixture_instrument("BTC", "USDT")
+    sample = fixture_candle(selected, 0)
+    partial = Candle(
+        instrument=selected,
+        timeframe="1m",
+        open_time=sample.open_time,
+        close_time=sample.open_time + timedelta(seconds=30) - timedelta(milliseconds=1),
+        open=sample.open,
+        high=sample.high,
+        low=sample.low,
+        close=sample.close,
+        base_volume=sample.base_volume,
+        quote_volume=sample.quote_volume,
+        trade_count=sample.trade_count,
+        taker_buy_base_volume=sample.taker_buy_base_volume,
+    )
+    adapter = FakeHistoricalAdapter(
+        (selected,),
+        {"BTC/USDT": (partial,)},
+    )
+    store = SQLiteMarketDataStore(":memory:")
+    module = MarketIntelligenceModule(adapters=(adapter,), repository=store)
+    end = sample.open_time + timedelta(minutes=1)
+
+    coverage = await module.audit_historical_coverage(
+        selected,
+        "1m",
+        sample.open_time,
+        end,
+    )
+    backfill = await module.backfill_historical_data(
+        start_time=sample.open_time,
+        end_time=end,
+        timeframes=("1m",),
+        exchange_id="fixture",
+    )
+
+    assert coverage.stored_candle_count == 1
+    assert coverage.missing_candle_count == 0
+    assert coverage.data_quality.partial_candles == 1
+    assert not coverage.is_complete
+
+    result = backfill.results[0]
+    assert result.data_quality is not None
+    assert result.data_quality.partial_candles == 1
+    assert not result.is_usable
+
+    await module.close()
+
+
 @pytest.mark.asyncio
 async def test_historical_coverage_audit_reports_edge_and_internal_gaps() -> None:
     selected = fixture_instrument("BTC", "USDT")
