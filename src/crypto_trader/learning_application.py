@@ -2387,6 +2387,37 @@ class ApplicationRunStore:
             except sqlite3.Error as exc:
                 raise LearningApplicationError("Could not persist market-universe cursor.") from exc
 
+    def get_state_value(self, key: str) -> str | None:
+        if not key.strip():
+            raise ValueError("Application state key cannot be empty.")
+        with self._lock:
+            self._ensure_open()
+            row = self._connection.execute(
+                "SELECT state_value FROM application_state WHERE state_key = ?",
+                (key,),
+            ).fetchone()
+        return str(row["state_value"]) if row is not None else None
+
+    def set_state_value(self, key: str, value: str, updated_at: datetime) -> None:
+        if not key.strip():
+            raise ValueError("Application state key cannot be empty.")
+        with self._lock:
+            self._ensure_open()
+            try:
+                with self._connection:
+                    self._connection.execute(
+                        """
+                        INSERT INTO application_state (state_key, state_value, updated_at_ms)
+                        VALUES (?, ?, ?)
+                        ON CONFLICT(state_key) DO UPDATE SET
+                            state_value = excluded.state_value,
+                            updated_at_ms = excluded.updated_at_ms
+                        """,
+                        (key, value, _application_milliseconds(updated_at, "updated_at")),
+                    )
+            except sqlite3.Error as exc:
+                raise LearningApplicationError("Could not persist application state.") from exc
+
     def latest_cycle(self) -> ApplicationCycleSummary | None:
         with self._lock:
             self._ensure_open()
@@ -2525,10 +2556,17 @@ class LocalApplicationOrchestrator:
         store: ApplicationRunStore | None = None,
         clock: Clock | None = None,
         logger: logging.Logger | None = None,
+        learning_module: LearningApplicationModule | None = None,
+        model_registry: SQLiteModelRegistry | None = None,
+        model_training_config: ModelTrainingRuntimeConfig | None = None,
     ) -> None:
         self.market = market
         self.trading = trading
         self.prediction = prediction
+        self.learning_module = learning_module
+        self.model_registry = model_registry
+        self.model_training_config = model_training_config
+        self._training_lock = asyncio.Lock()
         self.config = config or ApplicationRuntimeConfig(
             quote_asset=trading.config.quote_asset,
             maximum_ticker_age_seconds=trading.config.maximum_ticker_age_seconds,
@@ -2576,6 +2614,22 @@ class LocalApplicationOrchestrator:
             clock=self.clock,
         )
         return self.model_ready
+
+    def training_status(self) -> dict[str, object] | None:
+        """Return the persisted last training result for the local dashboard."""
+        raw = self.store.get_state_value("model-training:last-summary")
+        if raw is None:
+            return None
+        try:
+            payload = json.loads(raw)
+        except json.JSONDecodeError:
+            return {"status": "unknown", "error": "stored_training_state_invalid"}
+        return payload if isinstance(payload, dict) else None
+
+    def model_versions(self) -> tuple[dict[str, str], ...]:
+        if self.model_registry is None:
+            return ()
+        return self.model_registry.model_versions()
 
     def health_snapshot(self) -> ApplicationHealthSnapshot:
         return ApplicationHealthSnapshot(
