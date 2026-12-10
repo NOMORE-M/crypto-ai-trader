@@ -160,7 +160,9 @@ def _is_aligned_candle_open(open_time: datetime, timeframe: str) -> bool:
     value = open_time.astimezone(UTC)
     amount = int(timeframe[:-1])
     unit = timeframe[-1]
-    if value.microsecond % 1000:
+    # Binance candle opens are exact UTC boundaries; accepting a millisecond
+    # offset here would incorrectly admit malformed weekly/monthly candles.
+    if value.microsecond != 0:
         return False
     if unit == "M":
         month_index = (value.year * 12) + (value.month - 1)
@@ -2268,7 +2270,16 @@ class MarketIntelligenceModule:
             if _is_aligned_candle_open(candle.open_time, timeframe)
         )
         unexpected_count = len(completed) - len(aligned)
-        stored_opens = {candle.open_time for candle in aligned}
+        # A row with a valid open but shortened/extended close is not coverage.
+        # Keep it in the quality report, but treat its open as missing so sync
+        # will request and replace it with a complete provider candle.
+        stored_opens = {
+            candle.open_time
+            for candle in aligned
+            if candle.close_time
+            == _next_candle_open(candle.open_time, timeframe)
+            - timedelta(milliseconds=1)
+        }
         quality = self.quality_validator.validate_candles(
             instrument,
             timeframe,
@@ -2473,7 +2484,13 @@ class MarketIntelligenceModule:
                             end_time=end_utc,
                             limit=None,
                         )
-                        if candle.close_time <= end_utc
+                        if (
+                            candle.close_time <= end_utc
+                            and _is_aligned_candle_open(candle.open_time, timeframe)
+                            and candle.close_time
+                            == _next_candle_open(candle.open_time, timeframe)
+                            - timedelta(milliseconds=1)
+                        )
                     }
                     stop_series = False
                     for gap in before.missing_ranges:
@@ -2518,6 +2535,10 @@ class MarketIntelligenceModule:
                                 or candle.open_time < cursor
                                 or candle.open_time > gap.end_open_time
                                 or candle.close_time > end_utc
+                                or not _is_aligned_candle_open(candle.open_time, timeframe)
+                                or candle.close_time
+                                != _next_candle_open(candle.open_time, timeframe)
+                                - timedelta(milliseconds=1)
                                 for candle in page
                             ):
                                 raise MarketDataNormalizationError(
