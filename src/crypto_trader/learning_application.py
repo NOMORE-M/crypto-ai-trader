@@ -3303,10 +3303,15 @@ class LocalApplicationOrchestrator:
                 )
                 for instrument in selected:
                     try:
+                        history_start = started_at - (
+                            _timeframe_duration(self.config.timeframe)
+                            * config.history_candle_limit
+                        )
                         stored_candles = await repository.get_candles(
                             instrument,
                             self.config.timeframe,
-                            limit=config.history_candle_limit,
+                            start_time=history_start,
+                            end_time=started_at,
                         )
                         completed_candles = tuple(
                             sorted(
