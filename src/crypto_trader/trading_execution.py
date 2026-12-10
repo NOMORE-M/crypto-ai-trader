@@ -449,6 +449,11 @@ class SQLitePaperTradingStore:
                 entry_type TEXT NOT NULL,
                 created_at TEXT NOT NULL
             );
+
+            CREATE TABLE IF NOT EXISTS paper_state (
+                state_key TEXT PRIMARY KEY,
+                state_value TEXT NOT NULL
+            );
             """
         )
 
