@@ -213,6 +213,10 @@ class HistoricalOutcomeLabeler:
             raise InvalidTrainingDataError(
                 "Historical candle series has missing intervals and cannot be safely labelled."
             )
+        if report.partial_candles:
+            raise InvalidTrainingDataError(
+                "Historical candle series contains partial candles and cannot be safely labelled."
+            )
         return {candle.close_time: index for index, candle in enumerate(candles)}
 
     def _label_validated(
@@ -577,6 +581,10 @@ class LearningApplicationModule:
         if not report.is_valid or report.missing_intervals:
             raise InvalidTrainingDataError(
                 "Cannot build historical features from an invalid or incomplete candle series."
+            )
+        if report.partial_candles:
+            raise InvalidTrainingDataError(
+                "Cannot build historical features from a series containing partial candles."
             )
 
         output: list[MarketAnalysis] = []
