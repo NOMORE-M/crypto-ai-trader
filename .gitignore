@@ -221,3 +221,8 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Local market and paper-trading SQLite files (never commit runtime data).
+data/*.sqlite3
+data/*.sqlite3-*
+data/*.sqlite3.*
