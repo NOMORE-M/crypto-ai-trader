@@ -428,6 +428,39 @@ class SQLitePaperTradingStore:
                 """,
                 (normalized_quote, str(starting_cash), str(starting_cash), now, now),
             )
+            account_row = connection.execute(
+                "SELECT cash_balance FROM paper_account WHERE quote_asset = ?",
+                (normalized_quote,),
+            ).fetchone()
+            baseline_row = connection.execute(
+                """
+                SELECT initial_cash FROM paper_account_baseline
+                WHERE quote_asset = ?
+                """,
+                (normalized_quote,),
+            ).fetchone()
+            if baseline_row is None:
+                cash_flow_rows = connection.execute(
+                    """
+                    SELECT amount FROM paper_ledger
+                    WHERE asset = ? AND entry_type = 'quote_cash_flow'
+                    """,
+                    (normalized_quote,),
+                ).fetchall()
+                net_cash_flow = sum(
+                    (Decimal(row["amount"]) for row in cash_flow_rows),
+                    start=_ZERO,
+                )
+                inferred_initial_cash = (
+                    Decimal(account_row["cash_balance"]) - net_cash_flow
+                )
+                connection.execute(
+                    """
+                    INSERT INTO paper_account_baseline (quote_asset, initial_cash)
+                    VALUES (?, ?)
+                    """,
+                    (normalized_quote, str(inferred_initial_cash)),
+                )
             connection.execute(
                 """
                 INSERT OR IGNORE INTO paper_state (state_key, state_value)
@@ -459,6 +492,11 @@ class SQLitePaperTradingStore:
                 peak_equity TEXT NOT NULL,
                 created_at TEXT NOT NULL,
                 updated_at TEXT NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS paper_account_baseline (
+                quote_asset TEXT PRIMARY KEY,
+                initial_cash TEXT NOT NULL
             );
 
             CREATE TABLE IF NOT EXISTS paper_orders (
@@ -1415,6 +1453,13 @@ class SQLitePaperTradingStore:
             ).fetchone()
             if account is None:
                 raise PaperPortfolioError("Paper account does not exist.")
+            baseline = self._connection.execute(
+                """
+                SELECT initial_cash FROM paper_account_baseline
+                WHERE quote_asset = ?
+                """,
+                (quote,),
+            ).fetchone()
 
             order_rows = self._connection.execute(
                 "SELECT * FROM paper_orders ORDER BY client_order_id"
@@ -1523,6 +1568,7 @@ class SQLitePaperTradingStore:
 
         base_flows: dict[str, Decimal] = {}
         collateral_flows: dict[str, Decimal] = {}
+        quote_cash_flows = _ZERO
         for ledger in ledger_rows:
             entry_type = str(ledger["entry_type"])
             asset = str(ledger["asset"])
@@ -1530,6 +1576,8 @@ class SQLitePaperTradingStore:
             key = str(ledger["instrument_key"])
             if entry_type == "base_position_flow":
                 base_flows[key] = base_flows.get(key, _ZERO) + amount
+            elif entry_type == "quote_cash_flow" and asset == quote:
+                quote_cash_flows += amount
             elif entry_type == "short_collateral_reservation" and asset == quote:
                 collateral_flows[quote] = collateral_flows.get(quote, _ZERO) + amount
 
@@ -1562,6 +1610,12 @@ class SQLitePaperTradingStore:
             issues.append("account_reserved_margin_position_mismatch")
         if account_reserved != collateral_flows.get(quote, _ZERO):
             issues.append("account_reserved_margin_ledger_mismatch")
+        if baseline is None:
+            issues.append("account_initial_cash_baseline_missing")
+        elif Decimal(account["cash_balance"]) != (
+            Decimal(baseline["initial_cash"]) + quote_cash_flows
+        ):
+            issues.append("cash_balance_ledger_mismatch")
         if Decimal(account["cash_balance"]) < account_reserved:
             issues.append("cash_below_reserved_collateral")
 
