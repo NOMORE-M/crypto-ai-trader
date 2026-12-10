@@ -1247,10 +1247,12 @@ class SQLiteMarketDataStore(HistoricalMarketDataRepository):
                 rows = self._connection.execute(
                     "SELECT * FROM market_candles WHERE "
                     + " AND ".join(clauses)
-                    + " ORDER BY open_time_ms ASC"
+                    + (" ORDER BY open_time_ms DESC" if limit is not None else " ORDER BY open_time_ms ASC")
                     + limit_clause,
                     values,
                 ).fetchall()
+                if limit is not None:
+                    rows.reverse()
             except sqlite3.Error as exc:
                 raise MarketDataStoreError("Could not read historical candles.") from exc
 
@@ -1737,6 +1739,90 @@ class MarketIntelligenceModule:
         if persist and candles:
             await self.repository.save_candles(candles)
         return candles
+
+    async def backfill_candles(
+        self,
+        instrument: Instrument,
+        timeframe: str,
+        start_time: datetime,
+        end_time: datetime | None = None,
+        max_candles: int | None = None,
+        page_size: int = 1000,
+    ) -> int:
+        """Fetch and persist historical candles page by page.
+
+        The repository is updated after each successful page so a later
+        network failure does not discard already downloaded history. Repeating
+        a backfill is safe because the SQLite candle key is idempotent.
+        """
+        _timeframe_duration(timeframe)
+        cursor = _to_milliseconds(start_time, "start_time")
+        end_ms = _to_milliseconds(end_time, "end_time") if end_time is not None else None
+        if end_ms is not None and cursor >= end_ms:
+            raise DomainValidationError("start_time must be earlier than end_time.")
+        if max_candles is not None and max_candles < 1:
+            raise DomainValidationError("max_candles must be positive when supplied.")
+        if page_size < 1 or page_size > 1000:
+            raise DomainValidationError("page_size must be between 1 and 1000.")
+
+        adapter = self.select_adapter(
+            instrument.exchange_id,
+            instrument.market_type,
+            require_historical_ohlcv=True,
+        )
+        stored_count = 0
+        while max_candles is None or stored_count < max_candles:
+            request_limit = (
+                page_size
+                if max_candles is None
+                else min(page_size, max_candles - stored_count)
+            )
+            page = tuple(
+                await adapter.get_ohlcv(
+                    instrument,
+                    timeframe,
+                    start_time=datetime.fromtimestamp(cursor / 1000, tz=UTC),
+                    end_time=end_time,
+                    limit=request_limit,
+                )
+            )
+            if not page:
+                break
+
+            valid_page: list[Candle] = []
+            previous_open_ms = cursor - 1
+            for item in page:
+                opened_ms = _to_milliseconds(item.open_time, "candle open_time")
+                if opened_ms < cursor or (end_ms is not None and opened_ms > end_ms):
+                    continue
+                if item.instrument != instrument or item.timeframe != timeframe:
+                    raise MarketDataNormalizationError(
+                        "Historical page contains a candle for another instrument or timeframe."
+                    )
+                if opened_ms <= previous_open_ms:
+                    raise MarketDataNormalizationError(
+                        "Historical page is not strictly ordered by candle open time."
+                    )
+                valid_page.append(item)
+                previous_open_ms = opened_ms
+
+            if not valid_page:
+                break
+            await self.repository.save_candles(valid_page)
+            stored_count += len(valid_page)
+
+            next_cursor = _to_milliseconds(valid_page[-1].close_time, "candle close_time") + 1
+            if next_cursor <= cursor:
+                raise MarketDataNormalizationError(
+                    "Historical pagination did not advance; refusing an infinite loop."
+                )
+            cursor = next_cursor
+
+            if len(page) < request_limit:
+                break
+            if end_ms is not None and cursor > end_ms:
+                break
+        return stored_count
 
     async def analyse(
         self,
