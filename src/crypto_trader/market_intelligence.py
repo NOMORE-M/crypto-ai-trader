@@ -370,6 +370,22 @@ class MarketExchangeAdapter(MarketDataSource, Protocol):
     def capabilities(self) -> ExchangeCapabilities:
         """Capabilities exposed by the adapter."""
 
+    async def list_instruments(
+        self,
+        market_type: str | None = None,
+        *,
+        capture_raw: bool = True,
+    ) -> Sequence[Instrument]:
+        """Discover instruments and optionally archive the source catalogue."""
+
+    async def get_ticker(
+        self,
+        instrument: Instrument,
+        *,
+        capture_raw: bool = True,
+    ) -> MarketTicker:
+        """Retrieve a ticker and optionally archive the raw provider response."""
+
     async def get_ohlcv(
         self,
         instrument: Instrument,
@@ -377,6 +393,8 @@ class MarketExchangeAdapter(MarketDataSource, Protocol):
         start_time: datetime | None = None,
         end_time: datetime | None = None,
         limit: int = 500,
+        *,
+        capture_raw: bool = True,
     ) -> Sequence[Candle]:
         """Return normalised OHLCV candles."""
 
@@ -384,6 +402,8 @@ class MarketExchangeAdapter(MarketDataSource, Protocol):
         self,
         instrument: Instrument,
         limit: int = 20,
+        *,
+        capture_raw: bool = True,
     ) -> OrderBookSnapshot:
         """Return a normalised level-two order-book snapshot."""
 
@@ -395,6 +415,8 @@ class MarketExchangeAdapter(MarketDataSource, Protocol):
         end_time: datetime | None = None,
         max_candles: int | None = None,
         page_size: int = 1000,
+        *,
+        capture_raw: bool = True,
     ) -> tuple[Candle, ...]:
         """Fetch a bounded historical candle range using provider pagination."""
 
@@ -855,6 +877,7 @@ class BinanceSpotAdapter:
         *,
         event_type: str | None = None,
         instrument: Instrument | None = None,
+        capture_raw: bool = True,
     ) -> Any:
         if self._closed:
             raise ExchangeAdapterError("Binance adapter is closed.")
@@ -914,7 +937,11 @@ class BinanceSpotAdapter:
                     f"Binance API error {payload.get('code')}: {payload.get('msg')}"
                 )
 
-            if event_type is not None and self._raw_event_repository is not None:
+            if (
+                capture_raw
+                and event_type is not None
+                and self._raw_event_repository is not None
+            ):
                 event_time_value: object | None = None
                 sequence_value: object | None = None
                 if isinstance(payload, dict):
@@ -973,11 +1000,15 @@ class BinanceSpotAdapter:
     async def list_instruments(
         self,
         market_type: str | None = None,
+        *,
+        capture_raw: bool = True,
     ) -> Sequence[Instrument]:
         if market_type is not None and market_type.lower() != "crypto":
             return ()
         payload = await self._request_json(
-            "/api/v3/exchangeInfo", event_type="instrument_catalog_snapshot"
+            "/api/v3/exchangeInfo",
+            event_type="instrument_catalog_snapshot",
+            capture_raw=capture_raw,
         )
         if not isinstance(payload, dict) or not isinstance(payload.get("symbols"), list):
             raise MarketDataNormalizationError("Binance exchangeInfo response is malformed.")
@@ -1034,13 +1065,19 @@ class BinanceSpotAdapter:
             )
         return tuple(instruments)
 
-    async def get_ticker(self, instrument: Instrument) -> MarketTicker:
+    async def get_ticker(
+        self,
+        instrument: Instrument,
+        *,
+        capture_raw: bool = True,
+    ) -> MarketTicker:
         symbol = _binance_symbol(instrument)
         payload = await self._request_json(
             "/api/v3/ticker/24hr",
             {"symbol": symbol},
             event_type="ticker_24h_snapshot",
             instrument=instrument,
+            capture_raw=capture_raw,
         )
         if not isinstance(payload, dict):
             raise MarketDataNormalizationError("Binance ticker response is malformed.")
@@ -1061,6 +1098,8 @@ class BinanceSpotAdapter:
         self,
         instrument: Instrument,
         limit: int = 20,
+        *,
+        capture_raw: bool = True,
     ) -> OrderBookSnapshot:
         if limit < 5 or limit > 5000:
             raise DomainValidationError("Order-book limit must be between 5 and 5000.")
@@ -1069,6 +1108,7 @@ class BinanceSpotAdapter:
             {"symbol": _binance_symbol(instrument), "limit": limit},
             event_type="order_book_snapshot",
             instrument=instrument,
+            capture_raw=capture_raw,
         )
         if not isinstance(payload, dict):
             raise MarketDataNormalizationError("Binance depth response is malformed.")
@@ -1101,6 +1141,8 @@ class BinanceSpotAdapter:
         start_time: datetime | None = None,
         end_time: datetime | None = None,
         limit: int = 500,
+        *,
+        capture_raw: bool = True,
     ) -> Sequence[Candle]:
         _timeframe_duration(timeframe)
         if limit < 1 or limit > 1000:
@@ -1126,6 +1168,7 @@ class BinanceSpotAdapter:
             params,
             event_type="historical_candle_page",
             instrument=instrument,
+            capture_raw=capture_raw,
         )
         if not isinstance(payload, list):
             raise MarketDataNormalizationError("Binance kline response is malformed.")
@@ -1160,6 +1203,8 @@ class BinanceSpotAdapter:
         end_time: datetime | None = None,
         max_candles: int | None = None,
         page_size: int = 1000,
+        *,
+        capture_raw: bool = True,
     ) -> tuple[Candle, ...]:
         """Page through historical candles without imposing an asset limit."""
         _timeframe_duration(timeframe)
@@ -1207,6 +1252,8 @@ class BinanceSpotAdapter:
         self,
         instrument: Instrument,
         reconnect: bool = True,
+        *,
+        capture_raw: bool = True,
     ) -> AsyncIterator[MarketTicker]:
         """Stream one instrument's 24-hour ticker, reconnecting when requested.
 
@@ -1239,7 +1286,7 @@ class BinanceSpotAdapter:
                         event_timestamp = _utc_from_milliseconds(
                             event_time, "WebSocket event time"
                         )
-                        if self._raw_event_repository is not None:
+                        if capture_raw and self._raw_event_repository is not None:
                             await self._raw_event_repository.append_event(
                                 RawMarketDataEvent(
                                     event_type="ticker_24h_stream",
@@ -2532,6 +2579,7 @@ class MarketIntelligenceModule:
         active_only: bool = True,
         all_quote_assets: bool = False,
         require_historical_ohlcv: bool = False,
+        capture_raw: bool = True,
     ) -> tuple[Instrument, ...]:
         """Discover instruments, optionally including every supported quote asset.
 
@@ -2548,7 +2596,10 @@ class MarketIntelligenceModule:
             market_type,
             require_historical_ohlcv=require_historical_ohlcv,
         )
-        instruments = await adapter.list_instruments(market_type=market_type)
+        instruments = await adapter.list_instruments(
+            market_type=market_type,
+            capture_raw=capture_raw,
+        )
         selected_quote = (
             None
             if all_quote_assets
@@ -2573,9 +2624,13 @@ class MarketIntelligenceModule:
         self,
         instrument: Instrument,
         persist: bool = True,
+        capture_raw: bool | None = None,
     ) -> MarketTicker:
         adapter = self.select_adapter(instrument.exchange_id, instrument.market_type)
-        ticker = await adapter.get_ticker(instrument)
+        ticker = await adapter.get_ticker(
+            instrument,
+            capture_raw=(persist if capture_raw is None else capture_raw),
+        )
         if persist:
             await self.repository.save_ticker(ticker)
         return ticker
@@ -2588,6 +2643,7 @@ class MarketIntelligenceModule:
         end_time: datetime | None = None,
         limit: int = 500,
         persist: bool = True,
+        capture_raw: bool | None = None,
     ) -> tuple[Candle, ...]:
         adapter = self.select_adapter(
             instrument.exchange_id,
@@ -2601,6 +2657,7 @@ class MarketIntelligenceModule:
                 start_time=start_time,
                 end_time=end_time,
                 limit=limit,
+                capture_raw=(persist if capture_raw is None else capture_raw),
             )
         )
         if persist and candles:
