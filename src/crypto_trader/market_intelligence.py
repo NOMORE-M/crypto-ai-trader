@@ -17,8 +17,8 @@ import math
 import re
 import sqlite3
 import threading
-from uuid import uuid4
 from collections.abc import AsyncIterator, Iterable, Iterator, Mapping, Sequence
+from uuid import uuid4
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -931,9 +931,14 @@ class BinanceSpotAdapter:
                     if event_time_value is not None
                     else None
                 )
-                source_sequence = (
-                    int(sequence_value) if sequence_value is not None else None
-                )
+                try:
+                    source_sequence = (
+                        int(sequence_value) if sequence_value is not None else None
+                    )
+                except (TypeError, ValueError) as exc:
+                    raise MarketDataNormalizationError(
+                        "Binance returned an invalid source sequence."
+                    ) from exc
                 await self._raw_event_repository.append_event(
                     RawMarketDataEvent(
                         event_type=event_type,
