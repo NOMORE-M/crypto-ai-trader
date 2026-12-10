@@ -20,6 +20,7 @@ from crypto_trader.trading_execution import (
     DuplicateClientOrderIdError,
     PaperExecutionConfig,
     PaperOrderNotFoundError,
+    PaperPortfolioError,
     TradingExecutionModule,
 )
 
@@ -938,3 +939,31 @@ async def test_ledger_reconciliation_detects_average_fill_price_mismatch() -> No
         for issue in report.issues
     )
     await module.close()
+
+
+@pytest.mark.asyncio
+async def test_paper_ledger_refuses_a_second_quote_currency(tmp_path) -> None:
+    clock = FakeClock()
+    first_instrument = make_instrument()
+    path = str(tmp_path / "single-quote-paper.sqlite3")
+    first, _ = make_module(
+        first_instrument,
+        clock,
+        database_path=path,
+    )
+    await first.close()
+
+    second_instrument = Instrument(
+        exchange_id="fixture",
+        symbol="BTC/USDC",
+        base_asset="BTC",
+        quote_asset="USDC",
+        market_type="crypto",
+        product_type="spot",
+    )
+    with pytest.raises(PaperPortfolioError, match="only one configured quote asset"):
+        make_module(
+            second_instrument,
+            clock,
+            database_path=path,
+        )
