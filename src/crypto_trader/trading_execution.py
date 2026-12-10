@@ -98,7 +98,10 @@ class PaperExecutionConfig:
         if not quote or not quote.isalnum():
             raise ValueError("Paper quote_asset must be a non-empty alphanumeric code.")
         object.__setattr__(self, "quote_asset", quote)
-        object.__setattr__(self, "database_path", str(self.database_path))
+        path_text = str(self.database_path)
+        if not path_text.strip() and path_text != ":memory:":
+            raise ValueError("database_path cannot be empty.")
+        object.__setattr__(self, "database_path", path_text)
         for name, value in (
             ("starting_cash", self.starting_cash),
             ("fee_rate", self.fee_rate),
@@ -671,12 +674,16 @@ class SQLitePaperTradingStore:
             rows = self._connection.execute(
                 """
                 SELECT * FROM paper_positions
-                WHERE quote_asset = ? AND CAST(quantity AS REAL) != 0
+                WHERE quote_asset = ?
                 ORDER BY instrument_key
                 """,
                 (quote_asset,),
             ).fetchall()
-        return tuple(self._row_to_position(row) for row in rows)
+        return tuple(
+            position
+            for row in rows
+            if (position := self._row_to_position(row)).quantity != _ZERO
+        )
 
     def update_mark(self, instrument: Instrument, price: Decimal, observed_at: datetime) -> None:
         key = _instrument_key(instrument)
@@ -728,6 +735,8 @@ class SQLitePaperTradingStore:
             account = self._connection.execute(
                 "SELECT * FROM paper_account LIMIT 1"
             ).fetchone()
+            if account is None:
+                raise PaperPortfolioError("Paper account has not been initialised.")
             daily = self._connection.execute(
                 """
                 SELECT realised_pnl FROM paper_daily_pnl
@@ -735,8 +744,6 @@ class SQLitePaperTradingStore:
                 """,
                 (str(account["quote_asset"]), day),
             ).fetchone()
-        if account is None:
-            raise PaperPortfolioError("Paper account has not been initialised.")
         return {
             "cash_balance": Decimal(account["cash_balance"]),
             "reserved_margin": Decimal(account["reserved_margin"]),
@@ -1215,6 +1222,18 @@ class TradingExecutionModule(OrderExecutor):
                 return self._require_result(order.client_order_id)
 
             self.store.update_mark(order.instrument, ticker.last_price, ticker.observed_at)
+            reference_price = order.limit_price or ticker.last_price
+            if (
+                order.instrument.min_notional is not None
+                and order.quantity * reference_price < order.instrument.min_notional
+            ):
+                self.store.set_order_state(
+                    order.client_order_id,
+                    OrderStatus.REJECTED,
+                    now,
+                    ("minimum_order_notional_not_met",),
+                )
+                return self._require_result(order.client_order_id)
             risk = await self.risk_manager.evaluate(order)
             if risk.status is RiskDecisionStatus.REJECTED:
                 self.store.set_order_state(
@@ -1297,7 +1316,7 @@ class TradingExecutionModule(OrderExecutor):
         if order.side is not OrderSide.BUY:
             return requested_quantity
         position = self.store.get_position(order.instrument)
-        cash, reserved, free_cash = self.store.available_cash(order.instrument.quote_asset)
+        _cash, _reserved, free_cash = self.store.available_cash(order.instrument.quote_asset)
         fee_multiplier = _ONE + self.config.fee_rate
         if order.reduce_only and position.quantity < _ZERO:
             reserved_release_per_unit = (
