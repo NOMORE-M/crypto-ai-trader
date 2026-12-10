@@ -1880,6 +1880,13 @@ class MarketFeatureEngine:
         # provider candle. Retain only the latest fully formed contiguous run.
         contiguous_start = 0
         for index, current in enumerate(candles):
+            if index > 0:
+                previous = candles[index - 1]
+                if current.open_time != _next_candle_open(
+                    previous.open_time, timeframe
+                ):
+                    contiguous_start = index
+
             expected_close = (
                 _next_candle_open(current.open_time, timeframe)
                 - timedelta(milliseconds=1)
@@ -1888,13 +1895,9 @@ class MarketFeatureEngine:
                 not _is_aligned_candle_open(current.open_time, timeframe)
                 or current.close_time != expected_close
             ):
+                # A partial candle must be excluded even when it is also the
+                # first observation after a gap; this assignment takes priority.
                 contiguous_start = index + 1
-            if index > 0:
-                previous = candles[index - 1]
-                if current.open_time != _next_candle_open(
-                    previous.open_time, timeframe
-                ):
-                    contiguous_start = index
 
         contiguous_candles = tuple(candles[contiguous_start:])
         if not contiguous_candles:
