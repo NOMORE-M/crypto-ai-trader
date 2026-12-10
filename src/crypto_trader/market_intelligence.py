@@ -18,7 +18,6 @@ import re
 import sqlite3
 import threading
 from collections.abc import AsyncIterator, Iterable, Iterator, Mapping, Sequence
-from uuid import uuid4
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -26,6 +25,7 @@ from decimal import Decimal, InvalidOperation
 from enum import StrEnum
 from pathlib import Path
 from typing import Any, Protocol
+from uuid import uuid4
 
 import httpx
 import websockets
@@ -34,9 +34,9 @@ from .foundation import (
     AppSettings,
     DomainValidationError,
     Instrument,
+    MarketDataProvenance,
     MarketDataRepository,
     MarketDataSource,
-    MarketDataProvenance,
     MarketTicker,
     RawMarketDataEvent,
     RawMarketDataRepository,
