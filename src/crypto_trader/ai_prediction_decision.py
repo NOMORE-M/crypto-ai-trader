@@ -546,6 +546,22 @@ class IndependentRiskManager:
     async def evaluate(self, order: OrderRequest) -> RiskDecision:
         """Return a risk approval/rejection; never submits or modifies an order."""
         assessed_at = _aware_utc(self.clock.now_utc(), "clock time")
+        # Non-reduce-only orders open or increase exposure: BUY requires long
+        # capability and SELL requires short capability. Position reductions
+        # must be explicitly marked reduce_only and pass the signed-quantity gate.
+        if not order.reduce_only:
+            if not order.instrument.is_active:
+                return self._rejected(assessed_at, "instrument_inactive")
+            if order.side is OrderSide.BUY and not order.instrument.supports_long:
+                return self._rejected(
+                    assessed_at,
+                    "long_orders_not_supported_by_instrument",
+                )
+            if order.side is OrderSide.SELL and not order.instrument.supports_short:
+                return self._rejected(
+                    assessed_at,
+                    "short_orders_not_supported_by_instrument",
+                )
         try:
             snapshot = await self.portfolio_provider.get_snapshot(order.instrument)
         except Exception:
