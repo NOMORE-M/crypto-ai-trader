@@ -7,6 +7,7 @@ The module deliberately has no live exchange order adapter or private API path.
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import math
 import sqlite3
@@ -185,6 +186,18 @@ class PaperOrderDetails:
     result: OrderResult
     rejection_reasons: tuple[str, ...]
     fills: tuple[PaperFill, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class PaperExitPlan:
+    """Persistent stop-loss/take-profit instructions for a net paper position."""
+
+    instrument: Instrument
+    quantity: Decimal
+    stop_loss_price: Decimal | None
+    take_profit_price: Decimal | None
+    created_at: datetime
+    updated_at: datetime
 
 
 @dataclass(frozen=True, slots=True)
@@ -453,6 +466,28 @@ class SQLitePaperTradingStore:
             CREATE TABLE IF NOT EXISTS paper_state (
                 state_key TEXT PRIMARY KEY,
                 state_value TEXT NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS paper_exit_plans (
+                instrument_key TEXT PRIMARY KEY,
+                exchange_id TEXT NOT NULL,
+                market_type TEXT NOT NULL,
+                product_type TEXT NOT NULL,
+                symbol TEXT NOT NULL,
+                base_asset TEXT NOT NULL,
+                quote_asset TEXT NOT NULL,
+                supports_long INTEGER NOT NULL,
+                supports_short INTEGER NOT NULL,
+                is_active INTEGER NOT NULL,
+                min_quantity TEXT,
+                min_notional TEXT,
+                price_increment TEXT,
+                quantity_increment TEXT,
+                quantity TEXT NOT NULL,
+                stop_loss_price TEXT,
+                take_profit_price TEXT,
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
             );
             """
         )
@@ -1125,6 +1160,117 @@ class SQLitePaperTradingStore:
             ).fetchall()
         return tuple(str(row["client_order_id"]) for row in rows)
 
+
+    def set_exit_plan(
+        self,
+        instrument: Instrument,
+        quantity: Decimal,
+        stop_loss_price: Decimal | None,
+        take_profit_price: Decimal | None,
+        now: datetime,
+    ) -> PaperExitPlan:
+        key = _instrument_key(instrument)
+        values = _instrument_values(instrument)
+        with self._transaction() as connection:
+            connection.execute(
+                """
+                INSERT INTO paper_exit_plans (
+                    instrument_key, exchange_id, market_type, product_type, symbol,
+                    base_asset, quote_asset, supports_long, supports_short, is_active,
+                    min_quantity, min_notional, price_increment, quantity_increment,
+                    quantity, stop_loss_price, take_profit_price, created_at, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(instrument_key) DO UPDATE SET
+                    quantity = excluded.quantity,
+                    stop_loss_price = excluded.stop_loss_price,
+                    take_profit_price = excluded.take_profit_price,
+                    updated_at = excluded.updated_at
+                """,
+                (
+                    key,
+                    *values,
+                    str(quantity),
+                    str(stop_loss_price) if stop_loss_price is not None else None,
+                    str(take_profit_price) if take_profit_price is not None else None,
+                    _timestamp(now),
+                    _timestamp(now),
+                ),
+            )
+            row = connection.execute(
+                "SELECT * FROM paper_exit_plans WHERE instrument_key = ?",
+                (key,),
+            ).fetchone()
+        if row is None:
+            raise PaperPortfolioError("Could not persist the protective exit plan.")
+        return self._row_to_exit_plan(row)
+
+    @staticmethod
+    def _row_to_exit_plan(row: sqlite3.Row) -> PaperExitPlan:
+        return PaperExitPlan(
+            instrument=_instrument_from_row(row),
+            quantity=Decimal(row["quantity"]),
+            stop_loss_price=(
+                Decimal(row["stop_loss_price"])
+                if row["stop_loss_price"] is not None
+                else None
+            ),
+            take_profit_price=(
+                Decimal(row["take_profit_price"])
+                if row["take_profit_price"] is not None
+                else None
+            ),
+            created_at=_parse_timestamp(str(row["created_at"])) or datetime.now(UTC),
+            updated_at=_parse_timestamp(str(row["updated_at"])) or datetime.now(UTC),
+        )
+
+    def get_exit_plan(self, instrument: Instrument) -> PaperExitPlan | None:
+        with self._lock:
+            if self._closed:
+                raise TradingExecutionError("Paper trading store is closed.")
+            row = self._connection.execute(
+                "SELECT * FROM paper_exit_plans WHERE instrument_key = ?",
+                (_instrument_key(instrument),),
+            ).fetchone()
+        return self._row_to_exit_plan(row) if row is not None else None
+
+    def list_exit_plans(self) -> tuple[PaperExitPlan, ...]:
+        with self._lock:
+            if self._closed:
+                raise TradingExecutionError("Paper trading store is closed.")
+            rows = self._connection.execute(
+                "SELECT * FROM paper_exit_plans ORDER BY instrument_key"
+            ).fetchall()
+        return tuple(self._row_to_exit_plan(row) for row in rows)
+
+    def update_exit_plan_quantity(
+        self,
+        instrument: Instrument,
+        quantity: Decimal,
+        now: datetime,
+    ) -> None:
+        with self._transaction() as connection:
+            if quantity <= _ZERO:
+                connection.execute(
+                    "DELETE FROM paper_exit_plans WHERE instrument_key = ?",
+                    (_instrument_key(instrument),),
+                )
+            else:
+                connection.execute(
+                    """
+                    UPDATE paper_exit_plans
+                    SET quantity = ?, updated_at = ?
+                    WHERE instrument_key = ?
+                    """,
+                    (str(quantity), _timestamp(now), _instrument_key(instrument)),
+                )
+
+    def delete_exit_plan(self, instrument: Instrument) -> None:
+        with self._transaction() as connection:
+            connection.execute(
+                "DELETE FROM paper_exit_plans WHERE instrument_key = ?",
+                (_instrument_key(instrument),),
+            )
+
     def close(self) -> None:
         with self._lock:
             if not self._closed:
@@ -1492,6 +1638,167 @@ class TradingExecutionModule(OrderExecutor):
                 )
             return self._require_result(client_order_id)
 
+
+    async def set_exit_plan(
+        self,
+        instrument: Instrument,
+        *,
+        stop_loss_price: Decimal | None = None,
+        take_profit_price: Decimal | None = None,
+        quantity: Decimal | None = None,
+    ) -> PaperExitPlan:
+        """Persist a stop-loss/take-profit plan for the current net position.
+
+        A long stop must be below entry and its target above entry. Short plans
+        use the inverse ordering. Trigger execution is market/reduce-only and is
+        performed by process_protective_exits() when the caller schedules it.
+        """
+        self._ensure_open()
+        if instrument.quote_asset != self.config.quote_asset:
+            raise PaperPortfolioError("Protective exits require the configured paper quote asset.")
+        if stop_loss_price is None and take_profit_price is None:
+            raise ValueError("At least one protective exit price is required.")
+        for name, value in (
+            ("stop_loss_price", stop_loss_price),
+            ("take_profit_price", take_profit_price),
+        ):
+            if value is not None and (
+                not isinstance(value, Decimal)
+                or not value.is_finite()
+                or value <= _ZERO
+            ):
+                raise ValueError(f"{name} must be a positive finite Decimal.")
+
+        position = self.store.get_position(instrument)
+        if position.quantity == _ZERO:
+            raise PaperPortfolioError("A protective exit requires an open position.")
+        protected_quantity = abs(position.quantity) if quantity is None else quantity
+        if (
+            not isinstance(protected_quantity, Decimal)
+            or not protected_quantity.is_finite()
+            or protected_quantity <= _ZERO
+            or protected_quantity > abs(position.quantity)
+        ):
+            raise ValueError("Protective exit quantity must be positive and within the open position.")
+
+        if position.quantity > _ZERO:
+            if stop_loss_price is not None and stop_loss_price >= position.average_entry_price:
+                raise ValueError("A long-position stop-loss must be below average entry.")
+            if take_profit_price is not None and take_profit_price <= position.average_entry_price:
+                raise ValueError("A long-position take-profit must be above average entry.")
+        else:
+            if stop_loss_price is not None and stop_loss_price <= position.average_entry_price:
+                raise ValueError("A short-position stop-loss must be above average entry.")
+            if take_profit_price is not None and take_profit_price >= position.average_entry_price:
+                raise ValueError("A short-position take-profit must be below average entry.")
+
+        now = self.clock.now_utc()
+        return self.store.set_exit_plan(
+            instrument,
+            protected_quantity,
+            stop_loss_price,
+            take_profit_price,
+            now,
+        )
+
+    async def get_exit_plan(self, instrument: Instrument) -> PaperExitPlan | None:
+        self._ensure_open()
+        return self.store.get_exit_plan(instrument)
+
+    async def clear_exit_plan(self, instrument: Instrument) -> None:
+        self._ensure_open()
+        self.store.delete_exit_plan(instrument)
+
+    async def process_protective_exits(self) -> tuple[OrderResult, ...]:
+        """Trigger persisted stop-loss/target plans using market reduce-only exits."""
+        self._ensure_open()
+        if self.store.is_halted():
+            return tuple()
+        results: list[OrderResult] = []
+        for plan in self.store.list_exit_plans():
+            position = self.store.get_position(plan.instrument)
+            if position.quantity == _ZERO:
+                self.store.delete_exit_plan(plan.instrument)
+                continue
+            plan_quantity = min(plan.quantity, abs(position.quantity))
+            if plan_quantity <= _ZERO:
+                self.store.delete_exit_plan(plan.instrument)
+                continue
+            try:
+                ticker = await self._get_valid_ticker(plan.instrument)
+            except Exception:
+                # A stale/unavailable quote must never trigger a guessed exit price.
+                continue
+            self.store.update_mark(
+                plan.instrument, ticker.last_price, ticker.observed_at
+            )
+            trigger: str | None = None
+            if position.quantity > _ZERO:
+                if (
+                    plan.stop_loss_price is not None
+                    and ticker.last_price <= plan.stop_loss_price
+                ):
+                    trigger = "stop-loss"
+                elif (
+                    plan.take_profit_price is not None
+                    and ticker.last_price >= plan.take_profit_price
+                ):
+                    trigger = "take-profit"
+                exit_side = OrderSide.SELL
+            else:
+                if (
+                    plan.stop_loss_price is not None
+                    and ticker.last_price >= plan.stop_loss_price
+                ):
+                    trigger = "stop-loss"
+                elif (
+                    plan.take_profit_price is not None
+                    and ticker.last_price <= plan.take_profit_price
+                ):
+                    trigger = "take-profit"
+                exit_side = OrderSide.BUY
+            if trigger is None:
+                if plan_quantity != plan.quantity:
+                    self.store.update_exit_plan_quantity(
+                        plan.instrument, plan_quantity, self.clock.now_utc()
+                    )
+                continue
+
+            now = _aware_utc(self.clock.now_utc(), "clock time")
+            digest = hashlib.sha256(
+                _instrument_key(plan.instrument).encode("utf-8")
+            ).hexdigest()[:16]
+            client_order_id = (
+                f"protect-{digest}-{int(now.timestamp() * 1000)}-{trigger}"
+            )
+            result = await self.submit_order(
+                OrderRequest(
+                    instrument=plan.instrument,
+                    side=exit_side,
+                    order_type=OrderType.MARKET,
+                    quantity=plan_quantity,
+                    client_order_id=client_order_id,
+                    created_at=now,
+                    reduce_only=True,
+                )
+            )
+            results.append(result)
+            updated_position = self.store.get_position(plan.instrument)
+            remaining_plan_quantity = max(
+                _ZERO,
+                plan_quantity - result.filled_quantity,
+            )
+            remaining_plan_quantity = min(
+                remaining_plan_quantity,
+                abs(updated_position.quantity),
+            )
+            self.store.update_exit_plan_quantity(
+                plan.instrument,
+                remaining_plan_quantity,
+                self.clock.now_utc(),
+            )
+        return tuple(results)
+
     async def close_position(
         self,
         instrument: Instrument,
@@ -1602,6 +1909,7 @@ __all__ = [
     "PaperFill",
     "PaperPosition",
     "PaperOrderDetails",
+    "PaperExitPlan",
     "PaperPortfolioSnapshot",
     "SQLitePaperTradingStore",
     "TradingExecutionModule",
