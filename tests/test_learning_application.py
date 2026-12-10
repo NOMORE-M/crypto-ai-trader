@@ -733,6 +733,7 @@ class ApplicationFixtureMarket:
         self.candles_by_symbol = candles_by_symbol
         self.repository = ApplicationFixtureRepository(candles_by_symbol)
         self.settings = AppSettings()
+        self.backfill_calls: list[tuple[str, str, datetime, int]] = []
         self.tickers = {
             selected.symbol: MarketTicker(
                 instrument=selected,
@@ -789,6 +790,27 @@ class ApplicationFixtureMarket:
         assert timeframe == "1m"
         assert persist
         return self.candles_by_symbol[selected.symbol][-limit:]
+
+    async def backfill_candles(
+        self,
+        selected: Instrument,
+        timeframe: str,
+        start_time: datetime,
+        end_time: datetime | None = None,
+        max_candles: int | None = None,
+        page_size: int = 1000,
+    ) -> int:
+        assert timeframe == "1m"
+        self.backfill_calls.append(
+            (selected.symbol, timeframe, start_time, max_candles or 0)
+        )
+        rows = tuple(
+            item
+            for item in self.candles_by_symbol[selected.symbol]
+            if item.open_time >= start_time
+            and (end_time is None or item.open_time <= end_time)
+        )
+        return len(rows) if max_candles is None else min(len(rows), max_candles)
 
     async def analyse(
         self,
@@ -917,9 +939,41 @@ def test_application_runtime_config_loads_protective_stop_settings() -> None:
     assert config.stop_loss_fraction == Decimal("0.025")
     assert config.take_profit_fraction == Decimal("0.08")
     assert config.order_notional == Decimal("75")
+    assert config.history_bootstrap_enabled is True
+    assert config.history_bootstrap_candles == 30000
+    assert config.history_bootstrap_instruments_per_cycle == 1
 
     with pytest.raises(ValueError, match="stop_loss_fraction"):
         ApplicationRuntimeConfig(stop_loss_fraction=Decimal("1"))
+    with pytest.raises(ValueError, match="instruments per cycle"):
+        ApplicationRuntimeConfig(history_bootstrap_instruments_per_cycle=0)
+
+
+@pytest.mark.asyncio
+async def test_history_bootstrap_runs_once_and_persists_completion_per_instrument() -> None:
+    application, trading, selected = make_application_runtime(with_model=False)
+    application.config = replace(
+        application.config,
+        history_bootstrap_enabled=True,
+        history_bootstrap_candles=25,
+        history_bootstrap_instruments_per_cycle=1,
+    )
+
+    first = await application.run_cycle()
+    assert first.status == "completed"
+    assert application.market.backfill_calls == [
+        (selected.symbol, "1m", BASE, 25)
+    ]
+    status = application.history_bootstrap_status()
+    assert status["status"] == "completed"
+    assert status["completed_instruments"] == 1
+    assert status["pending_instruments"] == 0
+    assert status["last_candles_stored"] == 0
+
+    await application.run_cycle()
+    assert len(application.market.backfill_calls) == 1
+    await trading.close()
+    application.close()
 
 
 @pytest.mark.asyncio
@@ -1598,6 +1652,8 @@ async def test_local_runtime_factory_builds_safe_in_memory_paper_services() -> N
         assert runtime.registry.model_versions() == ()
         assert runtime.orchestrator.model_training_config is not None
         assert runtime.orchestrator.model_training_config.enabled is True
+        assert runtime.orchestrator.config.history_bootstrap_enabled is True
+        assert runtime.orchestrator.config.history_bootstrap_candles == 30000
         assert runtime.trading.config.quote_asset == "USDT"
     finally:
         await runtime.close()
