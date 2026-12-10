@@ -1130,6 +1130,80 @@ async def test_scheduled_training_builds_candidate_from_completed_stored_candles
 
 
 @pytest.mark.asyncio
+async def test_partial_active_model_coverage_retries_on_short_interval() -> None:
+    candidate = LinearModelTrainer(
+        LinearModelTrainingConfig(
+            epochs=80,
+            minimum_training_samples=30,
+            minimum_calibration_samples=15,
+        )
+    ).train_candidate(
+        diverse_walk_forward_split(),
+        model_id="partial-schedule-model",
+        model_version="1.0.0",
+    )
+    registry = SQLiteModelRegistry(":memory:")
+    registry.register_candidate(candidate)
+    registry.promote_candidate(
+        "partial-schedule-model",
+        "1.0.0",
+        ModelPromotionPolicy(
+            minimum_test_samples=30,
+            maximum_directional_brier_score=Decimal("2"),
+            maximum_surge_brier_score=Decimal("1"),
+            minimum_prediction_interval_coverage=Decimal("0"),
+        ),
+    )
+
+    application, trading, selected = make_application_runtime(with_model=False)
+    application.config = replace(
+        application.config,
+        prediction_horizons=(
+            HORIZON_1M,
+            PredictionHorizon("1d", timedelta(days=1)),
+        ),
+    )
+    application.model_registry = registry
+    application.learning_module = LearningApplicationModule()
+    application.model_training_config = ModelTrainingRuntimeConfig(
+        interval_seconds=86400,
+        retry_interval_seconds=3600,
+        history_candle_limit=100,
+        maximum_instruments_per_run=1,
+    )
+
+    first = await application.run_training_cycle(
+        (selected,),
+        cycle_id="partial-training-first",
+        force=True,
+    )
+    assert first is not None
+    assert first.status == "partial_promotion"
+    assert application.prediction is not None
+    assert application.health_snapshot().model_ready is False
+    assert registry.get_active_model(HORIZON_1M.name) is not None
+    assert registry.get_active_model("1d") is None
+
+    immediate = await application.run_training_cycle(
+        (selected,),
+        cycle_id="partial-training-too-soon",
+    )
+    assert immediate is None
+
+    application.clock.current += timedelta(hours=1)
+    retried = await application.run_training_cycle(
+        (selected,),
+        cycle_id="partial-training-after-retry",
+    )
+    assert retried is not None
+    assert retried.status == "partial_promotion"
+    assert retried.training_id != first.training_id
+    await trading.close()
+    application.close()
+    registry.close()
+
+
+@pytest.mark.asyncio
 async def test_scheduled_training_records_insufficient_labels_after_warmup() -> None:
     application, trading, selected = make_application_runtime(with_model=False)
     registry = SQLiteModelRegistry(":memory:")
