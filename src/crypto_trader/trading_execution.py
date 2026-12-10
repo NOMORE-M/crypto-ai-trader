@@ -1463,10 +1463,21 @@ class SQLitePaperTradingStore:
                 _ZERO < stored_filled < requested
             ):
                 issues.append(f"partial_status_quantity_mismatch:{client_order_id}")
-            if stored_filled > _ZERO and order["average_fill_price"] is None:
+                if stored_filled > _ZERO and order["average_fill_price"] is None:
                 issues.append(f"filled_order_missing_average_price:{client_order_id}")
             if stored_filled == _ZERO and order["average_fill_price"] is not None:
                 issues.append(f"unfilled_order_has_average_price:{client_order_id}")
+            if stored_filled > _ZERO:
+                expected_average = sum(
+                    (
+                        Decimal(row["price"]) * Decimal(row["quantity"])
+                        for row in fills
+                    ),
+                    start=_ZERO,
+                ) / stored_filled
+                stored_average = Decimal(order["average_fill_price"])
+                if stored_average != expected_average:
+                    issues.append(f"average_fill_price_mismatch:{client_order_id}")
 
         base_flows: dict[str, Decimal] = {}
         collateral_flows: dict[str, Decimal] = {}
@@ -1956,6 +1967,22 @@ class TradingExecutionModule(OrderExecutor):
                 "Protective exit quantity must be positive and within the open position."
             )
 
+        if (
+            instrument.min_quantity is not None
+            and protected_quantity < instrument.min_quantity
+        ):
+            raise ValueError("Protective exit quantity is below the instrument minimum.")
+        if (
+            instrument.quantity_increment is not None
+            and protected_quantity % instrument.quantity_increment != _ZERO
+        ):
+            raise ValueError("Protective exit quantity violates the instrument increment.")
+        if (
+            instrument.min_notional is not None
+            and protected_quantity * position.average_entry_price < instrument.min_notional
+        ):
+            raise ValueError("Protective exit notional is below the instrument minimum.")
+
         if position.quantity > _ZERO:
             if stop_loss_price is not None and stop_loss_price >= position.average_entry_price:
                 raise ValueError("A long-position stop-loss must be below average entry.")
@@ -2099,7 +2126,7 @@ class TradingExecutionModule(OrderExecutor):
         position = self.store.get_position(instrument)
         if position.quantity == _ZERO:
             raise PaperPortfolioError("No open paper position exists for this instrument.")
-        result = await self.submit_order(
+        return await self.submit_order(
             OrderRequest(
                 instrument=instrument,
                 side=OrderSide.SELL if position.quantity > _ZERO else OrderSide.BUY,
@@ -2110,16 +2137,6 @@ class TradingExecutionModule(OrderExecutor):
                 reduce_only=True,
             )
         )
-        updated_position = self.store.get_position(instrument)
-        self.store.update_exit_plan_quantity(
-            instrument,
-            min(
-                max(_ZERO, abs(position.quantity) - result.filled_quantity),
-                abs(updated_position.quantity),
-            ),
-            self.clock.now_utc(),
-        )
-        return result
 
     async def get_position(self, instrument: Instrument) -> PaperPosition:
         self._ensure_open()
