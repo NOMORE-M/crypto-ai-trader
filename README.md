@@ -552,6 +552,6 @@ Regression tests replace the previous unsafe BUY-against-long approval expectati
 
 The learning branch was synchronised with the current `feature/ai-prediction` head `5f1da35bc3669a4d9ed7ffbcedadee5fc1728e48` by merge commit `268eb5b5571c7df89a1e9c68a6da4b2e53ef7f2c`. The merge retains both histories, combines their README records, and leaves the PR #5 file diff limited to README, the multi-strategy research specification, `learning_application.py` and its tests.
 
-GitHub Actions run [48535267044](https://github.com/NOMORE-M/crypto-ai-trader/actions/runs/48535267044) passed on the synchronised combined head on Python 3.11 and 3.12: **156 passed, 1 skipped**, Ruff clean, strict mypy clean with no issues in six source files, and 88% total source coverage. The single skip remains the opt-in public Binance integration test.
+After the final README/dependency synchronisation, GitHub Actions run [48535427084](https://github.com/NOMORE-M/crypto-ai-trader/actions/runs/48535427084) passed on branch head `5891b37de23c0b10c8825bfd4bd2f40af1c8110e` on Python 3.11 and 3.12: **156 passed, 1 skipped**, Ruff clean, strict mypy clean with no issues in six source files, and 88% total source coverage. The single skip remains the opt-in public Binance integration test.
 
 PR #5 remains draft and unmerged, targets `feature/ai-prediction`, is no longer behind its base, and is reported mergeable. This verifies the combined code contract and tests only; it does not authorise a model, strategy, paper execution or live trading.
