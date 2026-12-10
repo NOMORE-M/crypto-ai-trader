@@ -1131,3 +1131,32 @@ async def test_ledger_reconciliation_detects_cash_balance_mismatch() -> None:
     assert not report.consistent
     assert "cash_balance_ledger_mismatch" in report.issues
     await module.close()
+
+
+@pytest.mark.asyncio
+async def test_ledger_reconciliation_detects_position_realised_pnl_mismatch() -> None:
+    instrument = make_instrument()
+    clock = FakeClock()
+    module, source = make_module(instrument, clock, fee_rate=Decimal("0"))
+    await module.submit_order(make_order(instrument, clock, "audit-pnl-open"))
+    source.set_quote(instrument, last="110", bid="109", ask="111")
+    await module.close_position(instrument, "audit-pnl-close")
+    assert (await module.reconcile()).consistent
+
+    with module.store._transaction() as connection:
+        connection.execute(
+            """
+            UPDATE paper_positions
+            SET realised_pnl = '0'
+            WHERE symbol = ?
+            """,
+            (instrument.symbol,),
+        )
+
+    report = await module.reconcile()
+    assert not report.consistent
+    assert any(
+        issue.startswith("position_realised_pnl_fill_mismatch:")
+        for issue in report.issues
+    )
+    await module.close()
