@@ -1386,6 +1386,57 @@ async def test_application_loads_only_an_active_calibrated_registry_model(tmp_pa
 
 
 @pytest.mark.asyncio
+async def test_partial_registry_horizon_coverage_abstains_for_all_horizons() -> None:
+    split = diverse_walk_forward_split()
+    candidate = LinearModelTrainer(
+        LinearModelTrainingConfig(
+            epochs=80,
+            minimum_training_samples=30,
+            minimum_calibration_samples=15,
+        )
+    ).train_candidate(
+        split,
+        model_id="partial-horizon-test",
+        model_version="1.0.0",
+    )
+    registry = SQLiteModelRegistry(":memory:")
+    registry.register_candidate(candidate)
+    registry.promote_candidate(
+        "partial-horizon-test",
+        "1.0.0",
+        ModelPromotionPolicy(
+            minimum_test_samples=30,
+            maximum_directional_brier_score=Decimal("2"),
+            maximum_surge_brier_score=Decimal("1"),
+            minimum_prediction_interval_coverage=Decimal("0"),
+        ),
+    )
+
+    application, trading, _ = make_application_runtime(with_model=False)
+    second_horizon = PredictionHorizon("2m", timedelta(minutes=2))
+    application.config = replace(
+        application.config,
+        prediction_horizons=(HORIZON_1M, second_horizon),
+    )
+    assert application.load_active_model(registry, HORIZON_1M.name) is False
+    assert application.health_snapshot().model_ready is False
+
+    summary = await application.run_cycle()
+
+    assert summary.status == "completed"
+    assert summary.decisions_recorded == 2
+    assert summary.no_trade_decisions == 2
+    assert summary.directional_decisions == 0
+    assert summary.orders_submitted == 0
+    assert {
+        item["direction"] for item in application.recent_decisions()
+    } == {TradeDirection.NO_TRADE.value}
+    await trading.close()
+    application.close()
+    registry.close()
+
+
+@pytest.mark.asyncio
 async def test_local_dashboard_is_loopback_only_and_get_only() -> None:
     from urllib.error import HTTPError
     from urllib.request import Request, urlopen
