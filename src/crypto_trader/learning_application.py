@@ -3954,6 +3954,14 @@ small,.muted{color:#666}code{font-size:.9em}
  <h2>Recent decisions</h2>
  <div id="decisions" class="muted">No decisions recorded.</div>
 </section>
+<section>
+ <h2>Scheduled training</h2>
+ <div id="training" class="muted">No training attempt recorded.</div>
+</section>
+<section>
+ <h2>Model registry</h2>
+ <div id="models" class="muted">No models registered.</div>
+</section>
 <script>
 function cell(value){const td=document.createElement("td");td.textContent=value??"";return td;}
 function table(headers,rows){const t=document.createElement("table"),h=document.createElement("tr");
@@ -3966,10 +3974,12 @@ rows.forEach(row=>{
 return t;}
 async function refresh(){
  try{
-  const [health,cycles,decisions]=await Promise.all([
+  const [health,cycles,decisions,training,models]=await Promise.all([
    fetch("/api/health",{cache:"no-store"}).then(r=>r.json()),
    fetch("/api/cycles",{cache:"no-store"}).then(r=>r.json()),
-   fetch("/api/decisions",{cache:"no-store"}).then(r=>r.json())
+   fetch("/api/decisions",{cache:"no-store"}).then(r=>r.json()),
+   fetch("/api/training",{cache:"no-store"}).then(r=>r.json()),
+   fetch("/api/models",{cache:"no-store"}).then(r=>r.json())
   ]);
   document.getElementById("health").textContent=
    (health.scheduler_running?"Scheduler running":"Scheduler stopped")+" · "+
@@ -3987,6 +3997,18 @@ async function refresh(){
     ["Assessed","Instrument","Horizon","Direction","Confidence","Model","Order"],
     decisionRows
    ):document.createTextNode("No decisions recorded."));
+  const trainingNode=document.getElementById("training");
+  trainingNode.textContent=training.status==="not_run"?
+   "No training attempt recorded.":
+   "Last attempt: "+training.status+" · "+(training.completed_at??"");
+  const modelRows=models.map(x=>[
+   x.model_id,x.model_version,x.horizon_name,x.status,x.promoted_at
+  ]);
+  const modelNode=document.getElementById("models");modelNode.replaceChildren(
+   modelRows.length?table(
+    ["Model","Version","Horizon","State","Promoted"],
+    modelRows
+   ):document.createTextNode("No models registered."));
  }catch(_error){document.getElementById("health").textContent="Local application API unavailable";}
 }
 refresh();setInterval(refresh,5000);
