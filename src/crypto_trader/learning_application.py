@@ -1806,7 +1806,7 @@ class LocalApplicationOrchestrator:
         assessed_at: datetime,
     ) -> ApplicationDecisionRecord:
         digest = hashlib.sha256(
-            f"{cycle_id}|{_application_instrument_key(instrument)}|{horizon_name}".encode("utf-8")
+            f"{cycle_id}|{_application_instrument_key(instrument)}|{horizon_name}".encode()
         ).hexdigest()
         return ApplicationDecisionRecord(
             decision_id=digest,
@@ -1829,7 +1829,7 @@ class LocalApplicationOrchestrator:
             (
                 f"{cycle_id}|{_application_instrument_key(decision.instrument)}|"
                 f"{decision.horizon.name}"
-            ).encode("utf-8")
+            ).encode()
         ).hexdigest()
         return ApplicationDecisionRecord(
             decision_id=digest,
@@ -1885,7 +1885,7 @@ class LocalApplicationOrchestrator:
             f"{cycle_id}|{_application_instrument_key(instrument)}|"
             f"{decision.horizon.name}|{decision.direction.value}"
         )
-        client_order_id = "app-" + hashlib.sha256(identity.encode("utf-8")).hexdigest()[:28]
+        client_order_id = "app-" + hashlib.sha256(identity.encode()).hexdigest()[:28]
         return OrderRequest(
             instrument=instrument,
             side=side,
