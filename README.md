@@ -133,18 +133,20 @@ This is the authoritative list of tracked project files. Keep it synchronised wi
 |---|---|---|---|
 | `README.md` | Project memory, architecture, current objective, file map, branch handover and integration guide | All sections | Active; mandatory update |
 | `docs/DIRECTION_FEATURE_RESEARCH.md` | MAR-001-RSCH-010: deep LONG/SHORT feature-family research, evidence review, model candidates, combination hypotheses, validation, data-source requirements and implementation roadmap | AI PREDICTION & DECISION-MAKING / Sections 07–11 and 15 | Committed research specification; implementation pending |
-| `.gitignore` | Excludes local secrets, environments, caches and generated files | FOUNDATION | Initial template present; review as needed |
-| `.env.example` | Safe example environment variables; contains no real credentials | FOUNDATION | Initial template present |
+| `.gitignore` | Excludes local secrets, environments, caches and generated files | FOUNDATION | Explicitly excludes local `data/*.sqlite3*` runtime databases; other local data remains untracked |
+| `.env.example` | Safe example environment variables; contains no real credentials | FOUNDATION / TRADING & EXECUTION | Includes paper-only account, fee/slippage and separate ledger path settings |
 | `pyproject.toml` | Python package metadata, runtime/development dependencies, pytest, Ruff and mypy settings | FOUNDATION | Includes python-dotenv, httpx, websockets, pytest-asyncio; integration marker and async loop scope configured |
 | `src/crypto_trader/__init__.py` | Package initializer and version | FOUNDATION | Initial implementation present |
 | `src/crypto_trader/foundation.py` | Primary script 01 | FOUNDATION | Implemented and merged into `main`; CI passed |
 | `src/crypto_trader/market_intelligence.py` | Primary script 02 | MARKET INTELLIGENCE | Implemented and merged into `main`; CI passed; 87% module coverage |
 | `src/crypto_trader/ai_prediction_decision.py` | Primary script 03 | AI PREDICTION & DECISION-MAKING | Initial inference/decision engine and independent risk gate implemented on `feature/ai-prediction`; no trained model bundled |
-| `src/crypto_trader/trading_execution.py` | Primary script 04 | TRADING & EXECUTION | Scaffold only; live trading locked |
-| `src/crypto_trader/learning_application.py` | Primary script 05 | LEARNING & APPLICATION | Scaffold only |
+| `src/crypto_trader/trading_execution.py` | Primary script 04 | TRADING & EXECUTION | Paper-only order, position, portfolio, protective-exit and reconciliation baseline implemented on `feature/trading-execution`; no live order adapter |
+| `src/crypto_trader/learning_application.py` | Primary script 05 | LEARNING & APPLICATION | Historical labels, past-only feature snapshots, temporal purging and forecast evaluation on `feature/learning-application`; operational training/orchestration/UI pending |
 | `tests/test_platform.py` | Repository contract and FOUNDATION configuration/domain/safety tests | TESTING / Section 19 | FOUNDATION suite: 34 tests passed on Python 3.11 and 3.12 |
 | `tests/test_market_intelligence.py` | MARKET INTELLIGENCE adapter, normalisation, storage, quality, feature, retry and WebSocket tests plus an opt-in live smoke test | TESTING / Sections 04–08, 19 | Unit tests included in passing suite; opt-in live test skipped by default |
-| `tests/test_ai_prediction_decision.py` | AI feature validation, forecast validation, horizon/leakage guards, direction policy, cost handling, instrument capabilities and independent risk-gate tests | TESTING / Sections 09–11, 19 | CI passed on Python 3.11 and 3.12; 25 focused tests are included in the 123-pass suite |
+| `tests/test_ai_prediction_decision.py` | AI feature validation, forecast validation, horizon/leakage guards, direction policy, cost handling, instrument capabilities and independent risk-gate tests | TESTING / Sections 09–11, 19 | Latest AI risk-gate CI [48537710516](https://github.com/NOMORE-M/crypto-ai-trader/actions/runs/48537710516): 133 passed, 1 skipped; Ruff and strict mypy clean on Python 3.11 and 3.12 |
+| `tests/test_learning_application.py` | Future-only labels, partial-candle checks, historical feature snapshots, temporal purging and forecast evaluation | TESTING / Sections 15, 19 | Integrated dependency CI [48538962332](https://github.com/NOMORE-M/crypto-ai-trader/actions/runs/48538962332): 161 passed, 1 skipped before README-only follow-up; Ruff and strict mypy clean |
+| `tests/test_trading_execution.py` | Paper orders, limit/partial fills, accounting, position lifecycle, protective exits, halt/recovery, persistence and ledger reconciliation | TESTING / Sections 12–13, 19 | Latest integrated Trading CI [48550986699](https://github.com/NOMORE-M/crypto-ai-trader/actions/runs/48550986699): 171 passed, 1 skipped; Ruff and strict mypy clean on Python 3.11 and 3.12 |
 | `.github/workflows/quality.yml` | GitHub Actions CI: lint, type check and tests on supported Python versions | Section 19 | Passed on Python 3.11 and 3.12 for commit e23c3eab |
 | `.github/workflows/binance-public-connectivity.yml` | Manually triggered, read-only public Binance connectivity test; no credentials or order endpoints | Section 19 | Merged into `main`; US GitHub runner received HTTP 451; Australian VMware Ubuntu public Spot smoke test passed 2026-12-09; private trading APIs not tested |
 
@@ -225,6 +227,19 @@ All later branches must consume these shared definitions rather than creating co
 - **Decision policy:** `TradeDecisionEngine` requires a calibrated forecast, a supplied round-trip cost estimate, the configured probability/edge thresholds, and instrument capability metadata. Missing cost estimates and unsupported directions resolve to `NO_TRADE`.
 - **Risk gate:** `IndependentRiskManager` implements the shared `RiskGate` shape, obtains a quote-currency-matched `PortfolioRiskSnapshot`, checks fresh market prices and explicit `RiskLimits`, and fails closed if portfolio or market data is unavailable.
 - **Safety boundary:** a `TradeDecision` is a proposal, not an order or risk approval. Every directional proposal still requires the independent risk gate. This module never submits or cancels orders.
+
+### TRADING & EXECUTION shared contract surface
+
+- **Entry point:** `TradingExecutionModule` implements FOUNDATION's `OrderExecutor` port and also provides the `PortfolioRiskProvider` contract used by the independent AI risk manager.
+- **Paper configuration:** `PaperExecutionConfig.from_env()` loads dedicated `PAPER_TRADING_*` values; the default ledger is `data/paper_trading.sqlite3`, separate from `MARKET_DATA_DATABASE_PATH`. Identical market-history/paper-ledger paths are rejected, and one ledger cannot be reused for a second quote currency. The `.env.example` records the supported values.
+- **Order lifecycle:** idempotent `client_order_id`, market/limit matching against fresh `MarketTicker` quotes, configurable fee/slippage assumptions, optional fill-per-tick cap, partial-fill polling, cancellation and expiry. Fills use bid/ask and a configurable adverse slippage adjustment; limit fills are capped at the submitted limit.
+- **Portfolio/ledger:** one configured quote-currency paper account, net signed position per instrument, cash/equity/exposure and realised P&L, short-sale collateral reservation, append-only quote/base/collateral ledger rows, and persistent SQLite order/fill/position state.
+- **Independent risk:** every new order and every subsequent open-order fill is checked through `IndependentRiskManager`. The paper portfolio supplies the signed base position quantity required by reduce-only validation. Spot short orders are rejected by the instrument capability gate.
+- **Protective exits:** persistent stop-loss/take-profit plans are validated against long/short entry direction, triggered using a fresh ticker, and executed as market reduce-only orders. Before advancing orders, the protective scheduler cancels resting non-reduce-only entries on instruments with active plans; manual position closes cancel all resting orders for that instrument. The application scheduler must call `process_protective_exits()`; no background scheduler is implemented inside this module.
+- **Operational controls:** `halt()` persists the emergency paper halt and cancels open orders; `resume()` only resumes paper operation. `reconcile()` performs a read-only audit of orders, fills and weighted average prices, signed position quantities, per-position realised P&L, reserved collateral, daily P&L, cash balance against an initial-cash baseline plus recorded quote cash flows, and protective-plan bounds. The baseline is recorded on new accounts and inferred from existing account cash plus historical quote-flow ledger rows when opening an older paper ledger for the first time.
+- **Safety boundary:** the module has no live exchange order API, no private trading endpoint and no route to enable live trading. Its SQLite ledger is not the MARKET INTELLIGENCE database.
+
+Current limitations (not claims of complete production execution): single quote-currency account and one net position per instrument; no exchange order-book depth or queue-priority simulation; funding/borrow costs are not yet modelled for derivatives; protective exits and open-order refresh require an external scheduler; no brokerage/account reconciliation with Binance Australia has been implemented or verified. This remains simulated paper execution only.
 
 Important contract rules:
 
@@ -425,7 +440,7 @@ Record material decisions, alternatives, evidence, and migration impact in this 
 | FOUNDATION logging and application context | Implemented and merged; CI passed |
 | python-dotenv dependency | Added |
 | FOUNDATION tests | 34 passing; FOUNDATION module coverage 93% |
-| Remaining two primary modules (TRADING & EXECUTION and LEARNING & APPLICATION) | Scaffold only; AI PREDICTION implementation is under review on its feature branch |
+| TRADING & EXECUTION and LEARNING & APPLICATION | Trading paper-only order/portfolio baseline and Learning historical-label/evaluation foundation are implemented on dependent feature branches; end-to-end orchestration, model training/registry, scheduler and UI remain incomplete |
 | Binance Spot adapter and exchange registry | Implemented; CI passed |
 | Retry, malformed-response and WebSocket failure paths | Regression tested; CI passed |
 | Local SQLite history and query edge cases | Implemented and tested |
@@ -434,10 +449,10 @@ Record material decisions, alternatives, evidence, and migration impact in this 
 | Manual read-only live Binance connectivity workflow | Public Binance Spot smoke test passed from Australian VMware Ubuntu on 2026-12-09; Binance Australia private trading APIs not tested |
 | AI prediction and decision engine | Initial inference contracts, decision policy and independent risk gate implemented on `feature/ai-prediction`; PR #4 remains draft/unmerged; no trained production model |
 | Learning and application | Historical feature snapshots, future labels, temporal splits and forecast evaluation are implemented on `feature/learning-application`; PR #5 remains draft/unmerged and does not yet constitute the complete application/training system |
-| Trading and execution | Paper execution engine not yet implemented |
+| Trading and execution | Paper-only order, position, portfolio, protective-exit and reconciliation baseline implemented on `feature/trading-execution`; PR #8 is draft/unmerged; no live execution API |
 | End-to-end paper-trading application | Not complete; primary product delivery target across all five modules |
 | Direction feature research | `docs/DIRECTION_FEATURE_RESEARCH.md` committed as post-integration improvement reference; advanced candidate features are not current build blockers |
-| Paper trading | Pending |
+| Paper trading | Core simulation available on feature branch; not yet integrated into the running application or driven by a scheduler |
 | Automated model training | Pending |
 | Dashboard/application | Pending |
 | Live trading | Locked; owner approval required |
@@ -460,3 +475,24 @@ Update this history when architecture, contracts, file layout, or project status
 The independent risk manager now requires an authoritative signed base-asset position quantity in `PortfolioRiskSnapshot.instrument_position_quantity` (positive = long, negative = short). The field defaults to zero for compatibility, but that default intentionally fails closed for reduce-only orders. A reduce-only SELL is permitted only against an existing long position; a reduce-only BUY is permitted only against an existing short position on an instrument whose capabilities support shorting. The requested quantity must not exceed the absolute open position quantity, and its reference-price notional must not exceed the reported instrument exposure. Missing position quantity, wrong-side requests, unsupported short positions, excess quantity and excess notional are rejected. The risk manager still does not submit or modify orders.
 
 Regression tests replace the previous unsafe BUY-against-long approval expectation and cover valid long reductions, wrong-side orders, absent signed position state, excess quantity, excess notional, valid short reductions and unsupported short positions. These changes are part of PR #4. GitHub Actions run [48534237287](https://github.com/NOMORE-M/crypto-ai-trader/actions/runs/48534237287) passed on Python 3.11 and 3.12: **130 passed, 1 skipped**, Ruff clean, strict mypy clean with no issues in six source files. Any portfolio provider integrated later must supply signed position quantity atomically with its exposure snapshot.
+
+
+## TRADING & EXECUTION paper-only baseline (2026-12-10)
+
+The branch `feature/trading-execution` is based on the AI PREDICTION dependency head `e7eae2c77984aac4d65291439fb7c6e607dd98e7`. It implements `TradingExecutionModule` in the required primary file `src/crypto_trader/trading_execution.py` and adds focused coverage in `tests/test_trading_execution.py`.
+
+Implemented baseline: a dedicated durable SQLite paper ledger; idempotent market/limit order requests; fresh ticker checks; bid/ask matching with configurable fees/slippage; limit-price bounds; optional per-tick partial fills; order refresh/cancel/expiry; signed long/short position accounting; quote cash, collateral, exposure, equity and daily realised P&L; reduce-only position closing; persisted stop-loss/take-profit plans; emergency halt/resume; and a read-only ledger reconciliation report. The paper account reads separate `PAPER_TRADING_*` settings. `.env.example` contains safe defaults, and `.gitignore` excludes local `data/*.sqlite3*` runtime files.
+
+The engine calls the AI independent risk manager before order submission and before each subsequent open-order fill. Its portfolio provider returns signed position quantity so reduce-only decisions can be validated against the actual paper position. Instrument capability metadata controls short availability; Binance Spot short orders are rejected. No private exchange trading client, live order submission, account authentication, or live gateway implementation is present.
+
+Additional hardening validates protective-exit quantities against instrument minimums and increments, prevents partial manual closes from expanding a smaller attached protective plan, and reconciles persisted average fill prices against the weighted source fill records. Missing average-fill data is reported as an audit issue without crashing reconciliation. The average-fill summary is derived from the fill records already written in the current fill transaction, avoiding double-counting the new fill.
+
+The paper-ledger startup refuses to reuse an existing single-quote account database with a different configured quote asset, preventing mixed USDT/USDC accounting in one ledger. Unmarketable partial limit orders retain `PARTIALLY_FILLED` status. Manual and protective exits cancel resting entry orders for the instrument before closing a position. The protective-exit scheduler also cancels resting entry orders before advancing open orders whenever a protection plan is active, preventing a marketable entry from increasing exposure on the same scheduler tick as a stop/target trigger; already-open reduce-only exits are retained.
+
+GitHub Actions run [48550986699](https://github.com/NOMORE-M/crypto-ai-trader/actions/runs/48550986699) on current code/test head `ec7c6adcc7b7117c19e7def0e1a54577439fd695` passed on Python 3.11 and 3.12: **171 passed, 1 skipped**, Ruff clean, strict mypy clean with no issues in six source files. The single skip is the opt-in read-only Binance public integration test. The regression suite now also proves cash-balance drift and cumulative position realised-P&L drift are detected by the read-only reconciliation audit. This verifies the current unit/integration test matrix only; it does not validate paper execution against real order books, venue fills or private exchange APIs. Draft PR #8 targets `feature/ai-prediction`, not `main`; it must be resynced after PR #7 and the AI branch are integrated.
+
+
+
+### Cash and realised-P&L audit hardening (2026-12-10)
+
+The paper store now persists an initial quote-cash baseline separately from the moving account balance. On first opening an older account without a baseline row, it derives the historical starting balance from the current account cash less the complete recorded quote-cash-flow ledger, then persists that baseline. Reconciliation verifies current cash exactly equals baseline plus quote cash-flow entries, and verifies each instrument's stored cumulative realised P&L against its fill records. The expanded suite deliberately corrupts cash and position realised P&L to prove both discrepancies are detected. GitHub Actions [48550986699](https://github.com/NOMORE-M/crypto-ai-trader/actions/runs/48550986699) passed on Python 3.11 and 3.12: **171 passed, 1 skipped**, Ruff and strict mypy clean.

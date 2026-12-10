@@ -1,0 +1,1162 @@
+"""Tests for the paper-only TRADING & EXECUTION module."""
+
+from __future__ import annotations
+
+from datetime import UTC, datetime, timedelta
+from decimal import Decimal
+
+import pytest
+
+from crypto_trader.ai_prediction_decision import RiskLimits
+from crypto_trader.foundation import (
+    Instrument,
+    MarketTicker,
+    OrderRequest,
+    OrderSide,
+    OrderStatus,
+    OrderType,
+)
+from crypto_trader.trading_execution import (
+    DuplicateClientOrderIdError,
+    PaperExecutionConfig,
+    PaperOrderNotFoundError,
+    PaperPortfolioError,
+    TradingExecutionModule,
+)
+
+
+class FakeClock:
+    def __init__(self) -> None:
+        self.current = datetime(2026, 12, 10, 12, 0, tzinfo=UTC)
+
+    def now_utc(self) -> datetime:
+        return self.current
+
+    def advance(self, delta: timedelta) -> None:
+        self.current += delta
+
+
+class FakeMarketDataSource:
+    exchange_id = "fixture"
+
+    def __init__(self, clock: FakeClock) -> None:
+        self.clock = clock
+        self.tickers: dict[str, MarketTicker] = {}
+
+    async def list_instruments(
+        self,
+        market_type: str | None = None,
+    ) -> tuple[Instrument, ...]:
+        return tuple(ticker.instrument for ticker in self.tickers.values())
+
+    async def get_ticker(self, instrument: Instrument) -> MarketTicker:
+        return self.tickers[instrument.symbol]
+
+    def set_quote(
+        self,
+        instrument: Instrument,
+        *,
+        last: str = "100",
+        bid: str = "99",
+        ask: str = "101",
+        observed_at: datetime | None = None,
+    ) -> None:
+        self.tickers[instrument.symbol] = MarketTicker(
+            instrument=instrument,
+            observed_at=observed_at or self.clock.now_utc(),
+            last_price=Decimal(last),
+            bid_price=Decimal(bid),
+            ask_price=Decimal(ask),
+        )
+
+
+def make_instrument(*, supports_short: bool = False) -> Instrument:
+    return Instrument(
+        exchange_id="fixture",
+        symbol="BTC/USDT",
+        base_asset="BTC",
+        quote_asset="USDT",
+        market_type="crypto",
+        product_type="spot" if not supports_short else "perpetual",
+        supports_long=True,
+        supports_short=supports_short,
+    )
+
+
+def make_limits(
+    *,
+    maximum_order_notional: Decimal = Decimal("5000"),
+    maximum_instrument_exposure_fraction: Decimal = Decimal("0.9"),
+    maximum_portfolio_exposure_fraction: Decimal = Decimal("0.9"),
+) -> RiskLimits:
+    return RiskLimits(
+        maximum_order_notional=maximum_order_notional,
+        maximum_instrument_exposure_fraction=maximum_instrument_exposure_fraction,
+        maximum_portfolio_exposure_fraction=maximum_portfolio_exposure_fraction,
+        maximum_daily_loss_fraction=Decimal("0.5"),
+        maximum_drawdown_fraction=Decimal("0.75"),
+        maximum_open_positions=10,
+        maximum_market_price_age_seconds=10,
+    )
+
+
+def make_module(
+    instrument: Instrument,
+    clock: FakeClock,
+    *,
+    database_path: str = ":memory:",
+    fee_rate: Decimal = Decimal("0"),
+    slippage_basis_points: Decimal = Decimal("0"),
+    maximum_fill_quantity_per_tick: Decimal | None = None,
+    order_expiry_seconds: int = 3600,
+    starting_cash: Decimal = Decimal("10000"),
+    risk_limits: RiskLimits | None = None,
+) -> tuple[TradingExecutionModule, FakeMarketDataSource]:
+    source = FakeMarketDataSource(clock)
+    source.set_quote(instrument)
+    config = PaperExecutionConfig(
+        database_path=database_path,
+        quote_asset=instrument.quote_asset,
+        starting_cash=starting_cash,
+        fee_rate=fee_rate,
+        slippage_basis_points=slippage_basis_points,
+        maximum_fill_quantity_per_tick=maximum_fill_quantity_per_tick,
+        maximum_ticker_age_seconds=10,
+        order_expiry_seconds=order_expiry_seconds,
+    )
+    module = TradingExecutionModule(
+        market_data_source=source,
+        risk_limits=risk_limits or make_limits(),
+        config=config,
+        clock=clock,
+    )
+    return module, source
+
+
+def make_order(
+    instrument: Instrument,
+    clock: FakeClock,
+    client_order_id: str,
+    *,
+    side: OrderSide = OrderSide.BUY,
+    quantity: str = "1",
+    order_type: OrderType = OrderType.MARKET,
+    limit_price: str | None = None,
+    reduce_only: bool = False,
+) -> OrderRequest:
+    return OrderRequest(
+        instrument=instrument,
+        side=side,
+        order_type=order_type,
+        quantity=Decimal(quantity),
+        client_order_id=client_order_id,
+        created_at=clock.now_utc(),
+        limit_price=Decimal(limit_price) if limit_price is not None else None,
+        reduce_only=reduce_only,
+    )
+
+
+@pytest.mark.asyncio
+async def test_market_buy_uses_ask_slippage_fee_and_updates_portfolio() -> None:
+    instrument = make_instrument()
+    clock = FakeClock()
+    module, _ = make_module(
+        instrument,
+        clock,
+        fee_rate=Decimal("0.001"),
+        slippage_basis_points=Decimal("10"),
+    )
+    order = make_order(instrument, clock, "buy-1")
+
+    result = await module.submit_order(order)
+
+    expected_price = Decimal("101") * Decimal("1.001")
+    expected_fee = expected_price * Decimal("0.001")
+    assert result.status is OrderStatus.FILLED
+    assert result.filled_quantity == Decimal("1")
+    assert result.average_fill_price == expected_price
+    assert result.fee_amount == expected_fee
+
+    position = await module.get_position(instrument)
+    assert position.quantity == Decimal("1")
+    assert position.average_entry_price == expected_price
+    assert position.mark_price == Decimal("100")
+
+    portfolio = await module.get_portfolio_snapshot()
+    assert portfolio.cash_balance == Decimal("10000") - expected_price - expected_fee
+    assert portfolio.available_cash == portfolio.cash_balance
+    assert portfolio.daily_realised_pnl == -expected_fee
+    assert portfolio.open_positions_count == 1
+    assert not portfolio.halted
+    await module.close()
+
+
+@pytest.mark.asyncio
+async def test_client_order_id_is_idempotent_and_payload_conflicts_reject() -> None:
+    instrument = make_instrument()
+    clock = FakeClock()
+    module, _ = make_module(instrument, clock)
+    order = make_order(instrument, clock, "same-id")
+
+    first = await module.submit_order(order)
+    retry = await module.submit_order(order)
+
+    assert retry == first
+    details = await module.get_order_details("same-id")
+    assert details is not None
+    assert len(details.fills) == 1
+    with pytest.raises(DuplicateClientOrderIdError):
+        await module.submit_order(
+            make_order(instrument, clock, "same-id", quantity="2")
+        )
+    await module.close()
+
+
+@pytest.mark.asyncio
+async def test_limit_order_waits_until_crossed_then_fills_at_bounded_price() -> None:
+    instrument = make_instrument()
+    clock = FakeClock()
+    module, source = make_module(
+        instrument,
+        clock,
+        slippage_basis_points=Decimal("50"),
+    )
+    order = make_order(
+        instrument,
+        clock,
+        "limit-buy",
+        order_type=OrderType.LIMIT,
+        limit_price="100",
+    )
+
+    pending = await module.submit_order(order)
+    assert pending.status is OrderStatus.OPEN
+    assert pending.filled_quantity == Decimal("0")
+
+    source.set_quote(instrument, last="99", bid="98", ask="99")
+    processed = await module.process_open_orders()
+
+    assert len(processed) == 1
+    assert processed[0].status is OrderStatus.FILLED
+    assert processed[0].average_fill_price == Decimal("99.495")
+    await module.close()
+
+
+@pytest.mark.asyncio
+async def test_partial_market_fills_resume_until_order_is_complete() -> None:
+    instrument = make_instrument()
+    clock = FakeClock()
+    module, _ = make_module(
+        instrument,
+        clock,
+        maximum_fill_quantity_per_tick=Decimal("0.4"),
+    )
+    order = make_order(instrument, clock, "partial-buy", quantity="1")
+
+    first = await module.submit_order(order)
+    assert first.status is OrderStatus.PARTIALLY_FILLED
+    assert first.filled_quantity == Decimal("0.4")
+
+    second = (await module.process_open_orders())[0]
+    assert second.status is OrderStatus.PARTIALLY_FILLED
+    assert second.filled_quantity == Decimal("0.8")
+
+    third = (await module.process_open_orders())[0]
+    assert third.status is OrderStatus.FILLED
+    assert third.filled_quantity == Decimal("1")
+    position = await module.get_position(instrument)
+    assert position.quantity == Decimal("1")
+    await module.close()
+
+
+@pytest.mark.asyncio
+async def test_reduce_only_close_realises_pnl_and_cannot_reverse_position() -> None:
+    instrument = make_instrument()
+    clock = FakeClock()
+    module, source = make_module(instrument, clock)
+    opened = await module.submit_order(
+        make_order(instrument, clock, "open-long", quantity="2")
+    )
+    assert opened.status is OrderStatus.FILLED
+
+    source.set_quote(instrument, last="110", bid="109", ask="111")
+    closed = await module.close_position(instrument, "close-long")
+
+    assert closed.status is OrderStatus.FILLED
+    assert closed.filled_quantity == Decimal("2")
+    position = await module.get_position(instrument)
+    assert position.quantity == Decimal("0")
+    assert position.average_entry_price == Decimal("0")
+    assert position.realised_pnl == Decimal("16")
+
+    too_much = await module.submit_order(
+        make_order(
+            instrument,
+            clock,
+            "oversized-reduce",
+            side=OrderSide.SELL,
+            quantity="1",
+            reduce_only=True,
+        )
+    )
+    assert too_much.status is OrderStatus.REJECTED
+    details = await module.get_order_details("oversized-reduce")
+    assert details is not None
+    assert "reduce_only_order_without_existing_position" in details.rejection_reasons
+    await module.close()
+
+
+@pytest.mark.asyncio
+async def test_spot_short_order_is_rejected_by_independent_risk_gate() -> None:
+    instrument = make_instrument()
+    clock = FakeClock()
+    module, _ = make_module(instrument, clock)
+
+    result = await module.submit_order(
+        make_order(instrument, clock, "unsupported-short", side=OrderSide.SELL)
+    )
+
+    assert result.status is OrderStatus.REJECTED
+    details = await module.get_order_details("unsupported-short")
+    assert details is not None
+    assert details.rejection_reasons == ("short_orders_not_supported_by_instrument",)
+    await module.close()
+
+
+@pytest.mark.asyncio
+async def test_short_position_reserves_collateral_and_can_be_covered() -> None:
+    instrument = make_instrument(supports_short=True)
+    clock = FakeClock()
+    module, source = make_module(instrument, clock)
+
+    opened = await module.submit_order(
+        make_order(instrument, clock, "open-short", side=OrderSide.SELL, quantity="2")
+    )
+    assert opened.status is OrderStatus.FILLED
+    short_position = await module.get_position(instrument)
+    assert short_position.quantity == Decimal("-2")
+    assert short_position.reserved_margin == Decimal("198")
+
+    portfolio = await module.get_portfolio_snapshot()
+    assert portfolio.reserved_margin == Decimal("198")
+    assert portfolio.available_cash == Decimal("10000")
+
+    source.set_quote(instrument, last="98", bid="97", ask="98")
+    covered = await module.submit_order(
+        make_order(
+            instrument,
+            clock,
+            "cover-short",
+            side=OrderSide.BUY,
+            quantity="2",
+            reduce_only=True,
+        )
+    )
+    assert covered.status is OrderStatus.FILLED
+    closed_position = await module.get_position(instrument)
+    assert closed_position.quantity == Decimal("0")
+    assert closed_position.reserved_margin == Decimal("0")
+    final_portfolio = await module.get_portfolio_snapshot()
+    assert final_portfolio.reserved_margin == Decimal("0")
+    assert final_portfolio.daily_realised_pnl == Decimal("2")
+    await module.close()
+
+
+@pytest.mark.asyncio
+async def test_cancel_limit_order_and_reject_unknown_order() -> None:
+    instrument = make_instrument()
+    clock = FakeClock()
+    module, _ = make_module(instrument, clock)
+
+    opened = await module.submit_order(
+        make_order(
+            instrument,
+            clock,
+            "cancel-me",
+            order_type=OrderType.LIMIT,
+            limit_price="90",
+        )
+    )
+    assert opened.status is OrderStatus.OPEN
+    cancelled = await module.cancel_order("cancel-me")
+    assert cancelled.status is OrderStatus.CANCELLED
+
+    with pytest.raises(PaperOrderNotFoundError):
+        await module.cancel_order("missing")
+    await module.close()
+
+
+@pytest.mark.asyncio
+async def test_emergency_halt_cancels_open_orders_and_persists_until_resumed() -> None:
+    instrument = make_instrument()
+    clock = FakeClock()
+    module, _ = make_module(instrument, clock)
+    pending = await module.submit_order(
+        make_order(
+            instrument,
+            clock,
+            "halt-pending",
+            order_type=OrderType.LIMIT,
+            limit_price="90",
+        )
+    )
+    assert pending.status is OrderStatus.OPEN
+
+    cancelled = await module.halt()
+    assert len(cancelled) == 1
+    assert cancelled[0].status is OrderStatus.CANCELLED
+    rejected = await module.submit_order(
+        make_order(instrument, clock, "while-halted")
+    )
+    assert rejected.status is OrderStatus.REJECTED
+
+    await module.resume()
+    accepted = await module.submit_order(
+        make_order(instrument, clock, "after-resume")
+    )
+    assert accepted.status is OrderStatus.FILLED
+    await module.close()
+
+
+@pytest.mark.asyncio
+async def test_paper_ledger_and_positions_survive_module_restart(tmp_path) -> None:
+    instrument = make_instrument()
+    clock = FakeClock()
+    path = str(tmp_path / "paper.sqlite3")
+    first, _ = make_module(instrument, clock, database_path=path)
+    result = await first.submit_order(make_order(instrument, clock, "persisted"))
+    assert result.status is OrderStatus.FILLED
+    before = await first.get_portfolio_snapshot()
+    await first.close()
+
+    second, _ = make_module(instrument, clock, database_path=path)
+    position = await second.get_position(instrument)
+    after = await second.get_portfolio_snapshot()
+    restored_order = await second.get_order("persisted")
+
+    assert restored_order is not None
+    assert restored_order.status is OrderStatus.FILLED
+    assert position.quantity == Decimal("1")
+    assert after.cash_balance == before.cash_balance
+    assert after.equity == before.equity
+    await second.close()
+
+
+@pytest.mark.asyncio
+async def test_open_order_expires_after_configured_ttl() -> None:
+    instrument = make_instrument()
+    clock = FakeClock()
+    module, _ = make_module(
+        instrument,
+        clock,
+        order_expiry_seconds=30,
+    )
+    opened = await module.submit_order(
+        make_order(
+            instrument,
+            clock,
+            "expires",
+            order_type=OrderType.LIMIT,
+            limit_price="90",
+        )
+    )
+    assert opened.status is OrderStatus.OPEN
+
+    clock.advance(timedelta(seconds=31))
+    expired = (await module.process_open_orders())[0]
+    assert expired.status is OrderStatus.EXPIRED
+    await module.close()
+
+
+@pytest.mark.asyncio
+async def test_stale_ticker_rejects_submission_before_risk_approval() -> None:
+    instrument = make_instrument()
+    clock = FakeClock()
+    module, source = make_module(instrument, clock)
+    source.set_quote(
+        instrument,
+        observed_at=clock.now_utc() - timedelta(seconds=60),
+    )
+
+    result = await module.submit_order(make_order(instrument, clock, "stale-price"))
+
+    assert result.status is OrderStatus.REJECTED
+    details = await module.get_order_details("stale-price")
+    assert details is not None
+    assert details.rejection_reasons[0].startswith("market_ticker_unavailable")
+    await module.close()
+
+
+@pytest.mark.asyncio
+async def test_quote_asset_mismatch_is_fail_closed() -> None:
+    instrument = make_instrument()
+    other = Instrument(
+        exchange_id="fixture",
+        symbol="BTC/USD",
+        base_asset="BTC",
+        quote_asset="USD",
+        market_type="crypto",
+        product_type="spot",
+    )
+    clock = FakeClock()
+    module, source = make_module(instrument, clock)
+    source.set_quote(other)
+
+    result = await module.submit_order(make_order(other, clock, "wrong-quote"))
+
+    assert result.status is OrderStatus.REJECTED
+    details = await module.get_order_details("wrong-quote")
+    assert details is not None
+    assert details.rejection_reasons == ("paper_quote_asset_not_supported",)
+    await module.close()
+
+
+def test_paper_execution_config_rejects_invalid_fees_and_slippage() -> None:
+    with pytest.raises(ValueError, match="fee_rate"):
+        PaperExecutionConfig(fee_rate=Decimal("0.1"))
+    with pytest.raises(ValueError, match="slippage"):
+        PaperExecutionConfig(slippage_basis_points=Decimal("10000"))
+
+
+@pytest.mark.asyncio
+async def test_long_stop_loss_triggers_reduce_only_market_exit() -> None:
+    instrument = make_instrument()
+    clock = FakeClock()
+    module, source = make_module(instrument, clock)
+    opened = await module.submit_order(make_order(instrument, clock, "stop-open"))
+    assert opened.status is OrderStatus.FILLED
+
+    plan = await module.set_exit_plan(
+        instrument,
+        stop_loss_price=Decimal("96"),
+    )
+    assert plan.quantity == Decimal("1")
+
+    source.set_quote(instrument, last="95", bid="94", ask="96")
+    results = await module.process_protective_exits()
+
+    assert len(results) == 1
+    assert results[0].status is OrderStatus.FILLED
+    position = await module.get_position(instrument)
+    assert position.quantity == Decimal("0")
+    assert position.realised_pnl == Decimal("-7")
+    assert await module.get_exit_plan(instrument) is None
+    await module.close()
+
+
+@pytest.mark.asyncio
+async def test_long_take_profit_triggers_reduce_only_market_exit() -> None:
+    instrument = make_instrument()
+    clock = FakeClock()
+    module, source = make_module(instrument, clock)
+    await module.submit_order(make_order(instrument, clock, "target-open"))
+    await module.set_exit_plan(
+        instrument,
+        take_profit_price=Decimal("105"),
+    )
+
+    source.set_quote(instrument, last="110", bid="109", ask="111")
+    results = await module.process_protective_exits()
+
+    assert len(results) == 1
+    assert results[0].status is OrderStatus.FILLED
+    position = await module.get_position(instrument)
+    assert position.quantity == Decimal("0")
+    assert position.realised_pnl == Decimal("8")
+    await module.close()
+
+
+@pytest.mark.asyncio
+async def test_short_stop_loss_triggers_buy_to_cover() -> None:
+    instrument = make_instrument(supports_short=True)
+    clock = FakeClock()
+    module, source = make_module(instrument, clock)
+    opened = await module.submit_order(
+        make_order(instrument, clock, "short-stop-open", side=OrderSide.SELL)
+    )
+    assert opened.status is OrderStatus.FILLED
+    await module.set_exit_plan(
+        instrument,
+        stop_loss_price=Decimal("105"),
+    )
+
+    source.set_quote(instrument, last="110", bid="109", ask="111")
+    results = await module.process_protective_exits()
+
+    assert len(results) == 1
+    assert results[0].status is OrderStatus.FILLED
+    position = await module.get_position(instrument)
+    assert position.quantity == Decimal("0")
+    assert position.realised_pnl == Decimal("-12")
+    await module.close()
+
+
+@pytest.mark.asyncio
+async def test_protective_exit_waits_for_trigger_and_validates_direction() -> None:
+    instrument = make_instrument()
+    clock = FakeClock()
+    module, source = make_module(instrument, clock)
+    await module.submit_order(make_order(instrument, clock, "plan-open"))
+
+    with pytest.raises(ValueError, match="below average entry"):
+        await module.set_exit_plan(
+            instrument,
+            stop_loss_price=Decimal("110"),
+        )
+
+    await module.set_exit_plan(
+        instrument,
+        stop_loss_price=Decimal("96"),
+    )
+    source.set_quote(instrument, last="100", bid="99", ask="101")
+    assert await module.process_protective_exits() == tuple()
+    assert await module.get_exit_plan(instrument) is not None
+    await module.close()
+
+
+@pytest.mark.asyncio
+async def test_partial_protective_exit_resumes_until_position_is_closed() -> None:
+    instrument = make_instrument()
+    clock = FakeClock()
+    module, source = make_module(
+        instrument,
+        clock,
+        maximum_fill_quantity_per_tick=Decimal("0.5"),
+    )
+    opened = await module.submit_order(
+        make_order(instrument, clock, "partial-exit-open", quantity="1")
+    )
+    assert opened.status is OrderStatus.PARTIALLY_FILLED
+    opened = (await module.process_open_orders())[0]
+    assert opened.status is OrderStatus.FILLED
+    await module.set_exit_plan(
+        instrument,
+        stop_loss_price=Decimal("96"),
+    )
+
+    source.set_quote(instrument, last="95", bid="94", ask="96")
+    first = (await module.process_protective_exits())[0]
+    assert first.status is OrderStatus.PARTIALLY_FILLED
+    assert (await module.get_position(instrument)).quantity == Decimal("0.5")
+    plan = await module.get_exit_plan(instrument)
+    assert plan is not None
+    assert plan.quantity == Decimal("0.5")
+
+    clock.advance(timedelta(seconds=1))
+    second = (await module.process_protective_exits())[0]
+    assert second.status is OrderStatus.FILLED
+    assert (await module.get_position(instrument)).quantity == Decimal("0")
+    assert await module.get_exit_plan(instrument) is None
+    await module.close()
+
+
+
+
+def test_paper_execution_config_loads_explicit_environment_values() -> None:
+    config = PaperExecutionConfig.from_env(
+        {
+            "PAPER_TRADING_DATABASE_PATH": ":memory:",
+            "PAPER_TRADING_QUOTE_ASSET": "usdc",
+            "PAPER_TRADING_STARTING_CASH": "2500",
+            "PAPER_TRADING_FEE_RATE": "0.002",
+            "PAPER_TRADING_SLIPPAGE_BPS": "7.5",
+            "PAPER_TRADING_MAX_FILL_QUANTITY_PER_TICK": "0.25",
+            "PAPER_TRADING_MAX_TICKER_AGE_SECONDS": "4.5",
+            "PAPER_TRADING_ORDER_EXPIRY_SECONDS": "120",
+        }
+    )
+
+    assert config.database_path == ":memory:"
+    assert config.quote_asset == "USDC"
+    assert config.starting_cash == Decimal("2500")
+    assert config.fee_rate == Decimal("0.002")
+    assert config.slippage_basis_points == Decimal("7.5")
+    assert config.maximum_fill_quantity_per_tick == Decimal("0.25")
+    assert config.maximum_ticker_age_seconds == 4.5
+    assert config.order_expiry_seconds == 120
+
+
+def test_paper_execution_config_rejects_invalid_environment_numbers() -> None:
+    with pytest.raises(ValueError, match="invalid numeric setting"):
+        PaperExecutionConfig.from_env(
+            {"PAPER_TRADING_STARTING_CASH": "not-a-number"}
+        )
+    with pytest.raises(ValueError, match="maximum_ticker_age_seconds"):
+        PaperExecutionConfig.from_env(
+            {"PAPER_TRADING_MAX_TICKER_AGE_SECONDS": "nan"}
+        )
+
+
+@pytest.mark.asyncio
+async def test_paper_ledger_reconciliation_detects_position_mismatch() -> None:
+    instrument = make_instrument()
+    clock = FakeClock()
+    module, _ = make_module(instrument, clock)
+    result = await module.submit_order(make_order(instrument, clock, "audit-buy"))
+    assert result.status is OrderStatus.FILLED
+
+    clean = await module.reconcile()
+    assert clean.consistent
+    assert clean.issues == tuple()
+    assert clean.orders_audited == 1
+    assert clean.fills_audited == 1
+    assert clean.ledger_entries_audited >= 2
+
+    with module.store._transaction() as connection:
+        connection.execute(
+            "UPDATE paper_positions SET quantity = '2' WHERE symbol = ?",
+            (instrument.symbol,),
+        )
+
+    corrupted = await module.reconcile()
+    assert not corrupted.consistent
+    assert any(
+        issue.startswith("position_quantity_ledger_mismatch:")
+        for issue in corrupted.issues
+    )
+    await module.close()
+
+
+@pytest.mark.asyncio
+async def test_short_collateral_reconciles_against_account_and_ledger() -> None:
+    instrument = make_instrument(supports_short=True)
+    clock = FakeClock()
+    module, _ = make_module(instrument, clock)
+    result = await module.submit_order(
+        make_order(instrument, clock, "audit-short", side=OrderSide.SELL)
+    )
+    assert result.status is OrderStatus.FILLED
+
+    report = await module.reconcile()
+    assert report.consistent
+    assert report.issues == tuple()
+    await module.close()
+
+
+
+
+def test_paper_execution_config_loads_and_validates_environment() -> None:
+    config = PaperExecutionConfig.from_env(
+        {
+            "PAPER_TRADING_DATABASE_PATH": "data/test-paper.sqlite3",
+            "PAPER_TRADING_QUOTE_ASSET": "usdt",
+            "PAPER_TRADING_STARTING_CASH": "25000",
+            "PAPER_TRADING_FEE_RATE": "0.0008",
+            "PAPER_TRADING_SLIPPAGE_BPS": "7.5",
+            "PAPER_TRADING_MAX_FILL_QUANTITY_PER_TICK": "0.25",
+            "PAPER_TRADING_MAX_TICKER_AGE_SECONDS": "3.5",
+            "PAPER_TRADING_ORDER_EXPIRY_SECONDS": "7200",
+        }
+    )
+
+    assert config.database_path == "data/test-paper.sqlite3"
+    assert config.quote_asset == "USDT"
+    assert config.starting_cash == Decimal("25000")
+    assert config.fee_rate == Decimal("0.0008")
+    assert config.slippage_basis_points == Decimal("7.5")
+    assert config.maximum_fill_quantity_per_tick == Decimal("0.25")
+    assert config.maximum_ticker_age_seconds == 3.5
+    assert config.order_expiry_seconds == 7200
+
+    with pytest.raises(ValueError, match="invalid numeric setting"):
+        PaperExecutionConfig.from_env({"PAPER_TRADING_FEE_RATE": "not-a-fee"})
+
+
+@pytest.mark.asyncio
+async def test_read_only_ledger_reconciliation_passes_after_long_round_trip() -> None:
+    instrument = make_instrument()
+    clock = FakeClock()
+    module, source = make_module(
+        instrument,
+        clock,
+        fee_rate=Decimal("0.001"),
+        slippage_basis_points=Decimal("5"),
+    )
+    opened = await module.submit_order(make_order(instrument, clock, "audit-long-open"))
+    assert opened.status is OrderStatus.FILLED
+    await module.set_exit_plan(
+        instrument,
+        stop_loss_price=Decimal("95"),
+    )
+
+    source.set_quote(instrument, last="110", bid="109", ask="111")
+    closed = await module.close_position(instrument, "audit-long-close")
+    assert closed.status is OrderStatus.FILLED
+
+    report = await module.reconcile()
+    assert report.consistent
+    assert report.issues == ()
+    assert report.orders_audited == 2
+    assert report.fills_audited == 2
+    assert report.protective_plans_audited == 0
+    assert report.ledger_entries_audited >= 4
+    await module.close()
+
+
+@pytest.mark.asyncio
+async def test_read_only_ledger_reconciliation_passes_after_short_round_trip() -> None:
+    instrument = make_instrument(supports_short=True)
+    clock = FakeClock()
+    module, source = make_module(instrument, clock)
+    opened = await module.submit_order(
+        make_order(instrument, clock, "audit-short-open", side=OrderSide.SELL)
+    )
+    assert opened.status is OrderStatus.FILLED
+
+    source.set_quote(instrument, last="98", bid="97", ask="98")
+    covered = await module.submit_order(
+        make_order(
+            instrument,
+            clock,
+            "audit-short-close",
+            side=OrderSide.BUY,
+            reduce_only=True,
+        )
+    )
+    assert covered.status is OrderStatus.FILLED
+
+    report = await module.reconcile()
+    assert report.consistent
+    assert report.issues == ()
+    await module.close()
+
+
+@pytest.mark.asyncio
+async def test_protective_partial_fill_can_resume_without_clock_advance() -> None:
+    instrument = make_instrument()
+    clock = FakeClock()
+    module, source = make_module(
+        instrument,
+        clock,
+        maximum_fill_quantity_per_tick=Decimal("0.5"),
+    )
+    first = await module.submit_order(
+        make_order(instrument, clock, "same-time-partial-open")
+    )
+    assert first.status is OrderStatus.PARTIALLY_FILLED
+    first = (await module.process_open_orders())[0]
+    assert first.status is OrderStatus.FILLED
+    await module.set_exit_plan(instrument, stop_loss_price=Decimal("96"))
+
+    source.set_quote(instrument, last="95", bid="94", ask="96")
+    first_exit = (await module.process_protective_exits())[0]
+    assert first_exit.status is OrderStatus.PARTIALLY_FILLED
+    second_exit = (await module.process_protective_exits())[0]
+    assert second_exit.status is OrderStatus.FILLED
+    assert (await module.get_position(instrument)).quantity == Decimal("0")
+
+    report = await module.reconcile()
+    assert report.consistent
+    assert report.issues == ()
+    await module.close()
+
+
+@pytest.mark.asyncio
+async def test_partial_manual_close_keeps_protective_plan_within_remaining_position() -> None:
+    instrument = make_instrument()
+    clock = FakeClock()
+    module, _ = make_module(
+        instrument,
+        clock,
+        maximum_fill_quantity_per_tick=Decimal("0.5"),
+    )
+    order = await module.submit_order(
+        make_order(instrument, clock, "partial-manual-open", quantity="1")
+    )
+    assert order.status is OrderStatus.PARTIALLY_FILLED
+    order = (await module.process_open_orders())[0]
+    assert order.status is OrderStatus.FILLED
+    await module.set_exit_plan(instrument, stop_loss_price=Decimal("96"))
+
+    closed = await module.close_position(instrument, "partial-manual-close")
+    assert closed.status is OrderStatus.PARTIALLY_FILLED
+    plan = await module.get_exit_plan(instrument)
+    assert plan is not None
+    assert plan.quantity == Decimal("0.5")
+
+    report = await module.reconcile()
+    assert report.consistent
+    assert report.issues == ()
+    await module.close()
+
+
+@pytest.mark.asyncio
+async def test_partial_manual_close_does_not_expand_a_smaller_protective_plan() -> None:
+    instrument = make_instrument()
+    clock = FakeClock()
+    module, _ = make_module(
+        instrument,
+        clock,
+        maximum_fill_quantity_per_tick=Decimal("0.5"),
+    )
+    opened = await module.submit_order(
+        make_order(instrument, clock, "bounded-plan-open", quantity="2")
+    )
+    while opened.status is OrderStatus.PARTIALLY_FILLED:
+        opened = (await module.process_open_orders())[0]
+    assert opened.status is OrderStatus.FILLED
+    await module.set_exit_plan(
+        instrument,
+        quantity=Decimal("1"),
+        stop_loss_price=Decimal("96"),
+    )
+
+    closed = await module.close_position(instrument, "bounded-plan-close")
+    assert closed.status is OrderStatus.PARTIALLY_FILLED
+    position = await module.get_position(instrument)
+    plan = await module.get_exit_plan(instrument)
+
+    assert position.quantity == Decimal("1.5")
+    assert plan is not None
+    assert plan.quantity == Decimal("1")
+    report = await module.reconcile()
+    assert report.consistent
+    await module.close()
+
+
+@pytest.mark.asyncio
+async def test_ledger_reconciliation_detects_average_fill_price_mismatch() -> None:
+    instrument = make_instrument()
+    clock = FakeClock()
+    module, _ = make_module(instrument, clock)
+    result = await module.submit_order(make_order(instrument, clock, "audit-average"))
+    assert result.status is OrderStatus.FILLED
+
+    with module.store._transaction() as connection:
+        connection.execute(
+            """
+            UPDATE paper_orders
+            SET average_fill_price = '999'
+            WHERE client_order_id = ?
+            """,
+            ("audit-average",),
+        )
+
+    report = await module.reconcile()
+    assert not report.consistent
+    assert any(
+        issue.startswith("average_fill_price_mismatch:")
+        for issue in report.issues
+    )
+    await module.close()
+
+
+@pytest.mark.asyncio
+async def test_paper_ledger_refuses_a_second_quote_currency(tmp_path) -> None:
+    clock = FakeClock()
+    first_instrument = make_instrument()
+    path = str(tmp_path / "single-quote-paper.sqlite3")
+    first, _ = make_module(
+        first_instrument,
+        clock,
+        database_path=path,
+    )
+    await first.close()
+
+    second_instrument = Instrument(
+        exchange_id="fixture",
+        symbol="BTC/USDC",
+        base_asset="BTC",
+        quote_asset="USDC",
+        market_type="crypto",
+        product_type="spot",
+    )
+    with pytest.raises(PaperPortfolioError, match="only one configured quote asset"):
+        make_module(
+            second_instrument,
+            clock,
+            database_path=path,
+        )
+
+
+@pytest.mark.asyncio
+async def test_unmarketable_partial_limit_order_keeps_partial_status() -> None:
+    instrument = make_instrument()
+    clock = FakeClock()
+    module, source = make_module(
+        instrument,
+        clock,
+        maximum_fill_quantity_per_tick=Decimal("0.5"),
+    )
+    order = make_order(
+        instrument,
+        clock,
+        "partial-limit-resting",
+        order_type=OrderType.LIMIT,
+        limit_price="102",
+    )
+    first = await module.submit_order(order)
+    assert first.status is OrderStatus.PARTIALLY_FILLED
+    assert first.filled_quantity == Decimal("0.5")
+
+    source.set_quote(instrument, last="103", bid="102", ask="103")
+    resting = (await module.process_open_orders())[0]
+    assert resting.status is OrderStatus.PARTIALLY_FILLED
+    assert resting.filled_quantity == Decimal("0.5")
+
+    source.set_quote(instrument, last="100", bid="99", ask="100")
+    completed = (await module.process_open_orders())[0]
+    assert completed.status is OrderStatus.FILLED
+    assert completed.filled_quantity == Decimal("1")
+    await module.close()
+
+
+@pytest.mark.asyncio
+async def test_manual_close_cancels_resting_entry_orders_before_exit() -> None:
+    instrument = make_instrument()
+    clock = FakeClock()
+    module, source = make_module(instrument, clock)
+    await module.submit_order(make_order(instrument, clock, "close-cancel-open"))
+    resting = await module.submit_order(
+        make_order(
+            instrument,
+            clock,
+            "close-cancel-entry",
+            order_type=OrderType.LIMIT,
+            limit_price="90",
+        )
+    )
+    assert resting.status is OrderStatus.OPEN
+
+    closed = await module.close_position(instrument, "close-cancel-position")
+    assert closed.status is OrderStatus.FILLED
+    cancelled = await module.get_order("close-cancel-entry")
+    assert cancelled is not None
+    assert cancelled.status is OrderStatus.CANCELLED
+
+    source.set_quote(instrument, last="88", bid="87", ask="89")
+    assert await module.process_open_orders() == tuple()
+    assert (await module.get_position(instrument)).quantity == Decimal("0")
+    await module.close()
+
+
+@pytest.mark.asyncio
+async def test_protective_exit_cancels_resting_entry_orders_before_closing() -> None:
+    instrument = make_instrument()
+    clock = FakeClock()
+    module, source = make_module(instrument, clock)
+    await module.submit_order(make_order(instrument, clock, "stop-cancel-open"))
+    await module.submit_order(
+        make_order(
+            instrument,
+            clock,
+            "stop-cancel-entry",
+            order_type=OrderType.LIMIT,
+            limit_price="90",
+        )
+    )
+    await module.set_exit_plan(instrument, stop_loss_price=Decimal("96"))
+
+    source.set_quote(instrument, last="95", bid="94", ask="96")
+    exits = await module.process_protective_exits()
+
+    assert exits[-1].status is OrderStatus.FILLED
+    cancelled = await module.get_order("stop-cancel-entry")
+    assert cancelled is not None
+    assert cancelled.status is OrderStatus.CANCELLED
+    assert (await module.get_position(instrument)).quantity == Decimal("0")
+    report = await module.reconcile()
+    assert report.consistent
+    await module.close()
+
+
+@pytest.mark.asyncio
+async def test_protective_scheduler_cancels_marketable_entry_before_advancing_orders() -> None:
+    instrument = make_instrument()
+    clock = FakeClock()
+    module, source = make_module(instrument, clock, fee_rate=Decimal("0"))
+
+    await module.submit_order(
+        make_order(instrument, clock, "scheduler-protected-position")
+    )
+    resting = await module.submit_order(
+        make_order(
+            instrument,
+            clock,
+            "scheduler-resting-entry",
+            order_type=OrderType.LIMIT,
+            limit_price="97",
+        )
+    )
+    assert resting.status is OrderStatus.OPEN
+    await module.set_exit_plan(instrument, stop_loss_price=Decimal("96"))
+
+    # The falling quote makes the resting BUY limit marketable at the same
+    # time as the long stop-loss is breached. The entry must be cancelled
+    # before process_open_orders() can increase the protected exposure.
+    source.set_quote(instrument, last="95", bid="94", ask="96")
+    results = await module.process_protective_exits()
+
+    entry = await module.get_order("scheduler-resting-entry")
+    assert entry is not None
+    assert entry.status is OrderStatus.CANCELLED
+    assert results[-1].status is OrderStatus.FILLED
+    assert (await module.get_position(instrument)).quantity == Decimal("0")
+    report = await module.reconcile()
+    assert report.consistent
+    await module.close()
+
+
+def test_paper_ledger_path_cannot_equal_market_history_database_path() -> None:
+    with pytest.raises(ValueError, match="must be separate"):
+        PaperExecutionConfig.from_env(
+            {
+                "PAPER_TRADING_DATABASE_PATH": "data/market_data.sqlite3",
+                "MARKET_DATA_DATABASE_PATH": "data/market_data.sqlite3",
+            }
+        )
+
+
+@pytest.mark.asyncio
+async def test_ledger_reconciliation_detects_cash_balance_mismatch() -> None:
+    instrument = make_instrument()
+    clock = FakeClock()
+    module, _ = make_module(instrument, clock, fee_rate=Decimal("0"))
+    result = await module.submit_order(make_order(instrument, clock, "audit-cash"))
+    assert result.status is OrderStatus.FILLED
+    assert (await module.reconcile()).consistent
+
+    with module.store._transaction() as connection:
+        account = connection.execute(
+            "SELECT cash_balance FROM paper_account WHERE quote_asset = ?",
+            ("USDT",),
+        ).fetchone()
+        corrupted_cash = Decimal(account["cash_balance"]) + Decimal("1")
+        connection.execute(
+            "UPDATE paper_account SET cash_balance = ? WHERE quote_asset = ?",
+            (str(corrupted_cash), "USDT"),
+        )
+
+    report = await module.reconcile()
+    assert not report.consistent
+    assert "cash_balance_ledger_mismatch" in report.issues
+    await module.close()
+
+
+@pytest.mark.asyncio
+async def test_ledger_reconciliation_detects_position_realised_pnl_mismatch() -> None:
+    instrument = make_instrument()
+    clock = FakeClock()
+    module, source = make_module(instrument, clock, fee_rate=Decimal("0"))
+    await module.submit_order(make_order(instrument, clock, "audit-pnl-open"))
+    source.set_quote(instrument, last="110", bid="109", ask="111")
+    await module.close_position(instrument, "audit-pnl-close")
+    assert (await module.reconcile()).consistent
+
+    with module.store._transaction() as connection:
+        connection.execute(
+            """
+            UPDATE paper_positions
+            SET realised_pnl = '0'
+            WHERE symbol = ?
+            """,
+            (instrument.symbol,),
+        )
+
+    report = await module.reconcile()
+    assert not report.consistent
+    assert any(
+        issue.startswith("position_realised_pnl_fill_mismatch:")
+        for issue in report.issues
+    )
+    await module.close()

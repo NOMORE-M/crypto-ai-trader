@@ -1,18 +1,2411 @@
 """04 — TRADING & EXECUTION.
 
-Owns portfolio state, orders, positions, paper execution, and the separately
-controlled live-trading gateway.
-
-Implementation status: scaffold only. Live trading must remain disabled until
-the owner gives explicit approval and a separate release process is completed.
+Provides a durable, deterministic paper-only order and portfolio engine.
+The module deliberately has no live exchange order adapter or private API path.
 """
+
+from __future__ import annotations
+
+import asyncio
+import hashlib
+import json
+import math
+import os
+import sqlite3
+import threading
+from collections.abc import Iterator, Mapping, Sequence
+from contextlib import contextmanager
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
+from decimal import Decimal, InvalidOperation
+from pathlib import Path
+
+from .ai_prediction_decision import (
+    IndependentRiskManager,
+    PortfolioRiskSnapshot,
+    RiskLimits,
+)
+from .foundation import (
+    AppSettings,
+    Clock,
+    Instrument,
+    MarketDataSource,
+    MarketTicker,
+    OrderExecutor,
+    OrderRequest,
+    OrderResult,
+    OrderSide,
+    OrderStatus,
+    OrderType,
+    RiskDecisionStatus,
+    SystemClock,
+)
 
 MODULE_ID = "04"
 MODULE_NAME = "TRADING & EXECUTION"
 
+_ZERO = Decimal("0")
+_ONE = Decimal("1")
+_TEN_THOUSAND = Decimal("10000")
+_FUTURE_TOLERANCE = timedelta(seconds=5)
+_OPEN_STATUSES = (
+    OrderStatus.PENDING.value,
+    OrderStatus.OPEN.value,
+    OrderStatus.PARTIALLY_FILLED.value,
+)
 
-class TradingExecutionModule:
-    """Entry point for the trading and execution subsystem.
 
-    The implementation is intentionally deferred to its assigned workstream.
+class TradingExecutionError(RuntimeError):
+    """Base error for the paper execution subsystem."""
+
+
+class PaperTradingHaltedError(TradingExecutionError):
+    """Raised when a new order is submitted while paper trading is halted."""
+
+
+class DuplicateClientOrderIdError(TradingExecutionError):
+    """Raised when an idempotency key is reused for a different order."""
+
+
+class PaperOrderNotFoundError(TradingExecutionError):
+    """Raised when an order lookup uses an unknown client order ID."""
+
+
+class PaperPortfolioError(TradingExecutionError):
+    """Raised when the persisted paper portfolio cannot be valued safely."""
+
+
+@dataclass(frozen=True, slots=True)
+class PaperExecutionConfig:
+    """Paper execution assumptions and local persistence settings.
+
+    The initial engine supports one quote-currency account (USDT by default).
+    Fees and slippage are explicit deterministic assumptions, not exchange
+    observations. A short position is permitted only when the Instrument says
+    it supports shorting; 100% of net short-sale proceeds are reserved as
+    collateral. Funding and borrow charges are not modelled by this Spot-first
+    release and must be added before derivatives are simulated.
     """
+
+    database_path: str | Path = "data/paper_trading.sqlite3"
+    quote_asset: str = "USDT"
+    starting_cash: Decimal = Decimal("10000")
+    fee_rate: Decimal = Decimal("0.001")
+    slippage_basis_points: Decimal = Decimal("5")
+    maximum_fill_quantity_per_tick: Decimal | None = None
+    maximum_ticker_age_seconds: float = 5.0
+    order_expiry_seconds: int = 86400
+
+    def __post_init__(self) -> None:
+        quote = self.quote_asset.strip().upper()
+        if not quote or not quote.isalnum():
+            raise ValueError("Paper quote_asset must be a non-empty alphanumeric code.")
+        object.__setattr__(self, "quote_asset", quote)
+        path_text = str(self.database_path)
+        if not path_text.strip() and path_text != ":memory:":
+            raise ValueError("database_path cannot be empty.")
+        object.__setattr__(self, "database_path", path_text)
+        for name, value in (
+            ("starting_cash", self.starting_cash),
+            ("fee_rate", self.fee_rate),
+            ("slippage_basis_points", self.slippage_basis_points),
+        ):
+            if not isinstance(value, Decimal) or not value.is_finite():
+                raise ValueError(f"{name} must be a finite Decimal.")
+        if self.starting_cash <= _ZERO:
+            raise ValueError("starting_cash must be positive.")
+        if self.fee_rate < _ZERO or self.fee_rate >= Decimal("0.10"):
+            raise ValueError("fee_rate must be in the interval [0, 0.10).")
+        if (
+            self.slippage_basis_points < _ZERO
+            or self.slippage_basis_points >= _TEN_THOUSAND
+        ):
+            raise ValueError("slippage_basis_points must be in [0, 10000).")
+        if self.maximum_fill_quantity_per_tick is not None:
+            if (
+                not isinstance(self.maximum_fill_quantity_per_tick, Decimal)
+                or not self.maximum_fill_quantity_per_tick.is_finite()
+                or self.maximum_fill_quantity_per_tick <= _ZERO
+            ):
+                raise ValueError("maximum_fill_quantity_per_tick must be a positive Decimal.")
+        if (
+            not isinstance(self.maximum_ticker_age_seconds, (float, int))
+            or not math.isfinite(self.maximum_ticker_age_seconds)
+            or self.maximum_ticker_age_seconds <= 0
+        ):
+            raise ValueError("maximum_ticker_age_seconds must be positive.")
+        if self.order_expiry_seconds < 1:
+            raise ValueError("order_expiry_seconds must be positive.")
+
+    @classmethod
+    def from_env(
+        cls,
+        environ: Mapping[str, str] | None = None,
+    ) -> PaperExecutionConfig:
+        """Build paper settings from the environment or an explicit test mapping."""
+        if environ is None:
+            AppSettings.from_env()  # Loads .env without overriding the process environment.
+            source: Mapping[str, str] = os.environ
+        else:
+            source = environ
+
+        try:
+            fill_text = source.get("PAPER_TRADING_MAX_FILL_QUANTITY_PER_TICK", "").strip()
+            starting_cash = Decimal(
+                source.get("PAPER_TRADING_STARTING_CASH", "10000")
+            )
+            fee_rate = Decimal(source.get("PAPER_TRADING_FEE_RATE", "0.001"))
+            slippage = Decimal(source.get("PAPER_TRADING_SLIPPAGE_BPS", "5"))
+            fill_cap = Decimal(fill_text) if fill_text else None
+            ticker_age = float(
+                source.get("PAPER_TRADING_MAX_TICKER_AGE_SECONDS", "5")
+            )
+            order_expiry = int(
+                source.get("PAPER_TRADING_ORDER_EXPIRY_SECONDS", "86400")
+            )
+        except (InvalidOperation, ValueError) as exc:
+            raise ValueError(
+                "Paper trading environment contains an invalid numeric setting."
+            ) from exc
+
+        # Refuse to initialise a writable paper ledger over the market-history
+        # database, even when both paths are configured through the environment.
+        paper_database_path = source.get(
+            "PAPER_TRADING_DATABASE_PATH",
+            "data/paper_trading.sqlite3",
+        )
+        market_database_path = source.get("MARKET_DATA_DATABASE_PATH")
+        if (
+            market_database_path
+            and paper_database_path != ":memory:"
+            and Path(paper_database_path).expanduser().resolve()
+            == Path(market_database_path).expanduser().resolve()
+        ):
+            raise ValueError(
+                "PAPER_TRADING_DATABASE_PATH must be separate from "
+                "MARKET_DATA_DATABASE_PATH."
+            )
+
+        # Validate parsed values outside the parser guard so field-specific
+        # range errors (for example NaN ticker age) are preserved for operators.
+        return cls(
+            database_path=paper_database_path,
+            quote_asset=source.get("PAPER_TRADING_QUOTE_ASSET", "USDT"),
+            starting_cash=starting_cash,
+            fee_rate=fee_rate,
+            slippage_basis_points=slippage,
+            maximum_fill_quantity_per_tick=fill_cap,
+            maximum_ticker_age_seconds=ticker_age,
+            order_expiry_seconds=order_expiry,
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class PaperFill:
+    """One simulated execution, including its quote-currency fee and realised P&L."""
+
+    fill_id: int
+    client_order_id: str
+    instrument: Instrument
+    side: OrderSide
+    quantity: Decimal
+    price: Decimal
+    fee_amount: Decimal
+    fee_currency: str
+    realised_pnl: Decimal
+    filled_at: datetime
+
+
+@dataclass(frozen=True, slots=True)
+class PaperPosition:
+    """One net position; positive quantity is long and negative is short."""
+
+    instrument: Instrument
+    quantity: Decimal
+    average_entry_price: Decimal
+    reserved_margin: Decimal
+    mark_price: Decimal
+    mark_observed_at: datetime | None
+    realised_pnl: Decimal
+    updated_at: datetime
+
+    @property
+    def is_open(self) -> bool:
+        return self.quantity != _ZERO
+
+    @property
+    def market_value(self) -> Decimal:
+        return self.quantity * self.mark_price
+
+    @property
+    def notional_exposure(self) -> Decimal:
+        return abs(self.market_value)
+
+
+@dataclass(frozen=True, slots=True)
+class PaperOrderDetails:
+    """Extended paper-order state; rejection reasons and fills supplement OrderResult."""
+
+    request: OrderRequest
+    result: OrderResult
+    rejection_reasons: tuple[str, ...]
+    fills: tuple[PaperFill, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class PaperExitPlan:
+    """Persistent stop-loss/take-profit instructions for a net paper position."""
+
+    instrument: Instrument
+    quantity: Decimal
+    stop_loss_price: Decimal | None
+    take_profit_price: Decimal | None
+    created_at: datetime
+    updated_at: datetime
+
+
+
+@dataclass(frozen=True, slots=True)
+class PaperReconciliationReport:
+    """Read-only consistency audit across paper orders, fills, positions and ledger."""
+
+    consistent: bool
+    issues: tuple[str, ...]
+    orders_audited: int
+    fills_audited: int
+    positions_audited: int
+    ledger_entries_audited: int
+    protective_plans_audited: int
+    audited_at: datetime
+
+
+@dataclass(frozen=True, slots=True)
+class PaperPortfolioSnapshot:
+    """Mark-to-market account snapshot in the configured quote currency."""
+
+    quote_asset: str
+    cash_balance: Decimal
+    reserved_margin: Decimal
+    available_cash: Decimal
+    equity: Decimal
+    peak_equity: Decimal
+    total_exposure: Decimal
+    daily_realised_pnl: Decimal
+    open_positions_count: int
+    halted: bool
+    positions: tuple[PaperPosition, ...]
+
+
+def _aware_utc(value: datetime, name: str) -> datetime:
+    if value.tzinfo is None or value.utcoffset() is None:
+        raise ValueError(f"{name} must be timezone-aware.")
+    return value.astimezone(UTC)
+
+
+def _timestamp(value: datetime) -> str:
+    return _aware_utc(value, "timestamp").isoformat()
+
+
+def _parse_timestamp(value: str | None) -> datetime | None:
+    if value is None:
+        return None
+    return datetime.fromisoformat(value).astimezone(UTC)
+
+
+def _instrument_key(instrument: Instrument) -> str:
+    return "\x1f".join(
+        (
+            instrument.exchange_id,
+            instrument.market_type,
+            instrument.product_type,
+            instrument.symbol,
+        )
+    )
+
+
+def _instrument_values(instrument: Instrument) -> tuple[object, ...]:
+    return (
+        instrument.exchange_id,
+        instrument.market_type,
+        instrument.product_type,
+        instrument.symbol,
+        instrument.base_asset,
+        instrument.quote_asset,
+        int(instrument.supports_long),
+        int(instrument.supports_short),
+        int(instrument.is_active),
+        str(instrument.min_quantity) if instrument.min_quantity is not None else None,
+        str(instrument.min_notional) if instrument.min_notional is not None else None,
+        str(instrument.price_increment) if instrument.price_increment is not None else None,
+        str(instrument.quantity_increment)
+        if instrument.quantity_increment is not None
+        else None,
+    )
+
+
+def _instrument_from_row(row: sqlite3.Row) -> Instrument:
+    return Instrument(
+        exchange_id=str(row["exchange_id"]),
+        symbol=str(row["symbol"]),
+        base_asset=str(row["base_asset"]),
+        quote_asset=str(row["quote_asset"]),
+        market_type=str(row["market_type"]),
+        product_type=str(row["product_type"]),
+        supports_long=bool(row["supports_long"]),
+        supports_short=bool(row["supports_short"]),
+        is_active=bool(row["is_active"]),
+        min_quantity=Decimal(row["min_quantity"]) if row["min_quantity"] else None,
+        min_notional=Decimal(row["min_notional"]) if row["min_notional"] else None,
+        price_increment=(
+            Decimal(row["price_increment"]) if row["price_increment"] else None
+        ),
+        quantity_increment=(
+            Decimal(row["quantity_increment"]) if row["quantity_increment"] else None
+        ),
+    )
+
+
+def _round_down_to_increment(value: Decimal, increment: Decimal | None) -> Decimal:
+    if increment is None:
+        return value
+    return (value // increment) * increment
+
+
+def _same_order_payload(left: OrderRequest, right: OrderRequest) -> bool:
+    return (
+        left.instrument == right.instrument
+        and left.side is right.side
+        and left.order_type is right.order_type
+        and left.quantity == right.quantity
+        and left.limit_price == right.limit_price
+        and left.reduce_only is right.reduce_only
+    )
+
+
+class SQLitePaperTradingStore:
+    """Standalone SQLite ledger for paper activity; never opens the market-data DB."""
+
+    def __init__(
+        self,
+        database_path: str | Path,
+        quote_asset: str,
+        starting_cash: Decimal,
+    ) -> None:
+        self.database_path = str(database_path)
+        if self.database_path != ":memory:":
+            Path(self.database_path).parent.mkdir(parents=True, exist_ok=True)
+        self._connection = sqlite3.connect(
+            self.database_path,
+            check_same_thread=False,
+            timeout=10.0,
+        )
+        self._connection.row_factory = sqlite3.Row
+        self._lock = threading.RLock()
+        self._closed = False
+        self._connection.execute("PRAGMA foreign_keys = ON")
+        self._connection.execute("PRAGMA busy_timeout = 10000")
+        if self.database_path != ":memory:":
+            self._connection.execute("PRAGMA journal_mode = WAL")
+        self._create_schema()
+        normalized_quote = quote_asset.strip().upper()
+        existing_accounts = self._connection.execute(
+            "SELECT quote_asset FROM paper_account"
+        ).fetchall()
+        if any(str(row["quote_asset"]) != normalized_quote for row in existing_accounts):
+            self._connection.close()
+            self._closed = True
+            raise PaperPortfolioError(
+                "A paper ledger database can contain only one configured quote asset."
+            )
+        now = _timestamp(datetime.now(UTC))
+        with self._transaction() as connection:
+            connection.execute(
+                """
+                INSERT OR IGNORE INTO paper_account (
+                    quote_asset, cash_balance, reserved_margin, peak_equity,
+                    created_at, updated_at
+                ) VALUES (?, ?, '0', ?, ?, ?)
+                """,
+                (normalized_quote, str(starting_cash), str(starting_cash), now, now),
+            )
+            account_row = connection.execute(
+                "SELECT cash_balance FROM paper_account WHERE quote_asset = ?",
+                (normalized_quote,),
+            ).fetchone()
+            baseline_row = connection.execute(
+                """
+                SELECT initial_cash FROM paper_account_baseline
+                WHERE quote_asset = ?
+                """,
+                (normalized_quote,),
+            ).fetchone()
+            if baseline_row is None:
+                cash_flow_rows = connection.execute(
+                    """
+                    SELECT amount FROM paper_ledger
+                    WHERE asset = ? AND entry_type = 'quote_cash_flow'
+                    """,
+                    (normalized_quote,),
+                ).fetchall()
+                net_cash_flow = sum(
+                    (Decimal(row["amount"]) for row in cash_flow_rows),
+                    start=_ZERO,
+                )
+                inferred_initial_cash = (
+                    Decimal(account_row["cash_balance"]) - net_cash_flow
+                )
+                connection.execute(
+                    """
+                    INSERT INTO paper_account_baseline (quote_asset, initial_cash)
+                    VALUES (?, ?)
+                    """,
+                    (normalized_quote, str(inferred_initial_cash)),
+                )
+            connection.execute(
+                """
+                INSERT OR IGNORE INTO paper_state (state_key, state_value)
+                VALUES ('halted', 'false')
+                """
+            )
+
+    @contextmanager
+    def _transaction(self) -> Iterator[sqlite3.Connection]:
+        with self._lock:
+            if self._closed:
+                raise TradingExecutionError("Paper trading store is closed.")
+            self._connection.execute("BEGIN IMMEDIATE")
+            try:
+                yield self._connection
+            except Exception:
+                self._connection.rollback()
+                raise
+            else:
+                self._connection.commit()
+
+    def _create_schema(self) -> None:
+        self._connection.executescript(
+            """
+            CREATE TABLE IF NOT EXISTS paper_account (
+                quote_asset TEXT PRIMARY KEY,
+                cash_balance TEXT NOT NULL,
+                reserved_margin TEXT NOT NULL,
+                peak_equity TEXT NOT NULL,
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS paper_account_baseline (
+                quote_asset TEXT PRIMARY KEY,
+                initial_cash TEXT NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS paper_orders (
+                client_order_id TEXT PRIMARY KEY,
+                instrument_key TEXT NOT NULL,
+                exchange_id TEXT NOT NULL,
+                market_type TEXT NOT NULL,
+                product_type TEXT NOT NULL,
+                symbol TEXT NOT NULL,
+                base_asset TEXT NOT NULL,
+                quote_asset TEXT NOT NULL,
+                supports_long INTEGER NOT NULL,
+                supports_short INTEGER NOT NULL,
+                is_active INTEGER NOT NULL,
+                min_quantity TEXT,
+                min_notional TEXT,
+                price_increment TEXT,
+                quantity_increment TEXT,
+                side TEXT NOT NULL,
+                order_type TEXT NOT NULL,
+                quantity TEXT NOT NULL,
+                limit_price TEXT,
+                reduce_only INTEGER NOT NULL,
+                status TEXT NOT NULL,
+                filled_quantity TEXT NOT NULL,
+                average_fill_price TEXT,
+                fee_amount TEXT NOT NULL,
+                fee_currency TEXT,
+                rejection_reasons TEXT NOT NULL,
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            );
+
+            CREATE INDEX IF NOT EXISTS idx_paper_orders_status
+                ON paper_orders (status, created_at);
+
+            CREATE TABLE IF NOT EXISTS paper_positions (
+                instrument_key TEXT PRIMARY KEY,
+                exchange_id TEXT NOT NULL,
+                market_type TEXT NOT NULL,
+                product_type TEXT NOT NULL,
+                symbol TEXT NOT NULL,
+                base_asset TEXT NOT NULL,
+                quote_asset TEXT NOT NULL,
+                supports_long INTEGER NOT NULL,
+                supports_short INTEGER NOT NULL,
+                is_active INTEGER NOT NULL,
+                min_quantity TEXT,
+                min_notional TEXT,
+                price_increment TEXT,
+                quantity_increment TEXT,
+                quantity TEXT NOT NULL,
+                average_entry_price TEXT NOT NULL,
+                reserved_margin TEXT NOT NULL,
+                mark_price TEXT NOT NULL,
+                mark_observed_at TEXT,
+                realised_pnl TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS paper_fills (
+                fill_id INTEGER PRIMARY KEY AUTOINCREMENT,
+                client_order_id TEXT NOT NULL REFERENCES paper_orders(client_order_id),
+                instrument_key TEXT NOT NULL,
+                side TEXT NOT NULL,
+                quantity TEXT NOT NULL,
+                price TEXT NOT NULL,
+                fee_amount TEXT NOT NULL,
+                fee_currency TEXT NOT NULL,
+                realised_pnl TEXT NOT NULL,
+                filled_at TEXT NOT NULL
+            );
+
+            CREATE INDEX IF NOT EXISTS idx_paper_fills_order
+                ON paper_fills (client_order_id, fill_id);
+
+            CREATE TABLE IF NOT EXISTS paper_daily_pnl (
+                quote_asset TEXT NOT NULL,
+                utc_date TEXT NOT NULL,
+                realised_pnl TEXT NOT NULL,
+                PRIMARY KEY (quote_asset, utc_date)
+            );
+
+            CREATE TABLE IF NOT EXISTS paper_ledger (
+                entry_id INTEGER PRIMARY KEY AUTOINCREMENT,
+                client_order_id TEXT NOT NULL,
+                instrument_key TEXT NOT NULL,
+                asset TEXT NOT NULL,
+                amount TEXT NOT NULL,
+                entry_type TEXT NOT NULL,
+                created_at TEXT NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS paper_state (
+                state_key TEXT PRIMARY KEY,
+                state_value TEXT NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS paper_exit_plans (
+                instrument_key TEXT PRIMARY KEY,
+                exchange_id TEXT NOT NULL,
+                market_type TEXT NOT NULL,
+                product_type TEXT NOT NULL,
+                symbol TEXT NOT NULL,
+                base_asset TEXT NOT NULL,
+                quote_asset TEXT NOT NULL,
+                supports_long INTEGER NOT NULL,
+                supports_short INTEGER NOT NULL,
+                is_active INTEGER NOT NULL,
+                min_quantity TEXT,
+                min_notional TEXT,
+                price_increment TEXT,
+                quantity_increment TEXT,
+                quantity TEXT NOT NULL,
+                stop_loss_price TEXT,
+                take_profit_price TEXT,
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            );
+            """
+        )
+
+    @staticmethod
+    def _row_to_request(row: sqlite3.Row) -> OrderRequest:
+        return OrderRequest(
+            instrument=_instrument_from_row(row),
+            side=OrderSide(str(row["side"])),
+            order_type=OrderType(str(row["order_type"])),
+            quantity=Decimal(row["quantity"]),
+            client_order_id=str(row["client_order_id"]),
+            created_at=_parse_timestamp(str(row["created_at"])) or datetime.now(UTC),
+            limit_price=Decimal(row["limit_price"]) if row["limit_price"] else None,
+            reduce_only=bool(row["reduce_only"]),
+        )
+
+    @staticmethod
+    def _row_to_result(row: sqlite3.Row) -> OrderResult:
+        fee_amount = Decimal(row["fee_amount"])
+        return OrderResult(
+            client_order_id=str(row["client_order_id"]),
+            status=OrderStatus(str(row["status"])),
+            updated_at=_parse_timestamp(str(row["updated_at"])) or datetime.now(UTC),
+            exchange_order_id=f"paper:{row['client_order_id']}",
+            filled_quantity=Decimal(row["filled_quantity"]),
+            average_fill_price=(
+                Decimal(row["average_fill_price"])
+                if row["average_fill_price"] is not None
+                else None
+            ),
+            fee_amount=fee_amount,
+            fee_currency=str(row["fee_currency"]) if row["fee_currency"] else None,
+        )
+
+    def create_order(self, order: OrderRequest, now: datetime) -> bool:
+        """Persist an order once. Return False for an identical idempotent retry."""
+        instrument = order.instrument
+        instrument_key = _instrument_key(instrument)
+        values = _instrument_values(instrument)
+        with self._transaction() as connection:
+            existing = connection.execute(
+                "SELECT * FROM paper_orders WHERE client_order_id = ?",
+                (order.client_order_id,),
+            ).fetchone()
+            if existing is not None:
+                stored = self._row_to_request(existing)
+                if not _same_order_payload(stored, order):
+                    raise DuplicateClientOrderIdError(
+                        "client_order_id already belongs to a different order request."
+                    )
+                return False
+
+            connection.execute(
+                """
+                INSERT INTO paper_orders (
+                    client_order_id, instrument_key, exchange_id, market_type,
+                    product_type, symbol, base_asset, quote_asset, supports_long,
+                    supports_short, is_active, min_quantity, min_notional,
+                    price_increment, quantity_increment, side, order_type, quantity,
+                    limit_price, reduce_only, status, filled_quantity,
+                    average_fill_price, fee_amount, fee_currency, rejection_reasons,
+                    created_at, updated_at
+                ) VALUES (
+                    ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
+                    ?, '0', NULL, '0', NULL, '[]', ?, ?
+                )
+                """,
+                (
+                    order.client_order_id,
+                    instrument_key,
+                    *values,
+                    order.side.value,
+                    order.order_type.value,
+                    str(order.quantity),
+                    str(order.limit_price) if order.limit_price is not None else None,
+                    int(order.reduce_only),
+                    OrderStatus.PENDING.value,
+                    _timestamp(now),
+                    _timestamp(now),
+                ),
+            )
+            return True
+
+    def get_order_details(self, client_order_id: str) -> PaperOrderDetails | None:
+        with self._lock:
+            if self._closed:
+                raise TradingExecutionError("Paper trading store is closed.")
+            row = self._connection.execute(
+                "SELECT * FROM paper_orders WHERE client_order_id = ?",
+                (client_order_id,),
+            ).fetchone()
+            if row is None:
+                return None
+            fills = self._connection.execute(
+                "SELECT * FROM paper_fills WHERE client_order_id = ? ORDER BY fill_id",
+                (client_order_id,),
+            ).fetchall()
+            return PaperOrderDetails(
+                request=self._row_to_request(row),
+                result=self._row_to_result(row),
+                rejection_reasons=tuple(json.loads(str(row["rejection_reasons"]))),
+                fills=tuple(
+                    PaperFill(
+                        fill_id=int(fill["fill_id"]),
+                        client_order_id=str(fill["client_order_id"]),
+                        instrument=_instrument_from_row(
+                            self._connection.execute(
+                                """
+                                SELECT * FROM paper_orders WHERE client_order_id = ?
+                                """,
+                                (client_order_id,),
+                            ).fetchone()
+                        ),
+                        side=OrderSide(str(fill["side"])),
+                        quantity=Decimal(fill["quantity"]),
+                        price=Decimal(fill["price"]),
+                        fee_amount=Decimal(fill["fee_amount"]),
+                        fee_currency=str(fill["fee_currency"]),
+                        realised_pnl=Decimal(fill["realised_pnl"]),
+                        filled_at=_parse_timestamp(str(fill["filled_at"])) or datetime.now(UTC),
+                    )
+                    for fill in fills
+                ),
+            )
+
+    def list_orders(self, limit: int = 100) -> tuple[PaperOrderDetails, ...]:
+        if limit < 1 or limit > 10000:
+            raise ValueError("Order history limit must be between 1 and 10000.")
+        with self._lock:
+            if self._closed:
+                raise TradingExecutionError("Paper trading store is closed.")
+            rows = self._connection.execute(
+                "SELECT client_order_id FROM paper_orders ORDER BY created_at DESC LIMIT ?",
+                (limit,),
+            ).fetchall()
+        return tuple(
+            details
+            for row in rows
+            if (details := self.get_order_details(str(row["client_order_id"]))) is not None
+        )
+
+    def list_open_orders(self) -> tuple[PaperOrderDetails, ...]:
+        with self._lock:
+            if self._closed:
+                raise TradingExecutionError("Paper trading store is closed.")
+            rows = self._connection.execute(
+                """
+                SELECT client_order_id FROM paper_orders
+                WHERE status IN (?, ?, ?)
+                ORDER BY created_at, client_order_id
+                """,
+                _OPEN_STATUSES,
+            ).fetchall()
+        return tuple(
+            details
+            for row in rows
+            if (details := self.get_order_details(str(row["client_order_id"]))) is not None
+        )
+
+    def set_order_state(
+        self,
+        client_order_id: str,
+        status: OrderStatus,
+        now: datetime,
+        rejection_reasons: Sequence[str] = (),
+    ) -> None:
+        with self._transaction() as connection:
+            cursor = connection.execute(
+                """
+                UPDATE paper_orders
+                SET status = ?, rejection_reasons = ?, updated_at = ?
+                WHERE client_order_id = ?
+                """,
+                (
+                    status.value,
+                    json.dumps(tuple(rejection_reasons)),
+                    _timestamp(now),
+                    client_order_id,
+                ),
+            )
+            if cursor.rowcount != 1:
+                raise PaperOrderNotFoundError("Paper order does not exist.")
+
+    def get_position(self, instrument: Instrument) -> PaperPosition:
+        key = _instrument_key(instrument)
+        with self._lock:
+            if self._closed:
+                raise TradingExecutionError("Paper trading store is closed.")
+            row = self._connection.execute(
+                "SELECT * FROM paper_positions WHERE instrument_key = ?",
+                (key,),
+            ).fetchone()
+        if row is None:
+            return PaperPosition(
+                instrument=instrument,
+                quantity=_ZERO,
+                average_entry_price=_ZERO,
+                reserved_margin=_ZERO,
+                mark_price=_ZERO,
+                mark_observed_at=None,
+                realised_pnl=_ZERO,
+                updated_at=datetime.now(UTC),
+            )
+        return self._row_to_position(row)
+
+    @staticmethod
+    def _row_to_position(row: sqlite3.Row) -> PaperPosition:
+        return PaperPosition(
+            instrument=_instrument_from_row(row),
+            quantity=Decimal(row["quantity"]),
+            average_entry_price=Decimal(row["average_entry_price"]),
+            reserved_margin=Decimal(row["reserved_margin"]),
+            mark_price=Decimal(row["mark_price"]),
+            mark_observed_at=_parse_timestamp(row["mark_observed_at"]),
+            realised_pnl=Decimal(row["realised_pnl"]),
+            updated_at=_parse_timestamp(str(row["updated_at"])) or datetime.now(UTC),
+        )
+
+    def list_positions(self, quote_asset: str) -> tuple[PaperPosition, ...]:
+        with self._lock:
+            if self._closed:
+                raise TradingExecutionError("Paper trading store is closed.")
+            rows = self._connection.execute(
+                """
+                SELECT * FROM paper_positions
+                WHERE quote_asset = ?
+                ORDER BY instrument_key
+                """,
+                (quote_asset,),
+            ).fetchall()
+        return tuple(
+            position
+            for row in rows
+            if (position := self._row_to_position(row)).quantity != _ZERO
+        )
+
+    def update_mark(self, instrument: Instrument, price: Decimal, observed_at: datetime) -> None:
+        key = _instrument_key(instrument)
+        now = _timestamp(observed_at)
+        values = _instrument_values(instrument)
+        with self._transaction() as connection:
+            connection.execute(
+                """
+                INSERT INTO paper_positions (
+                    instrument_key, exchange_id, market_type, product_type, symbol,
+                    base_asset, quote_asset, supports_long, supports_short, is_active,
+                    min_quantity, min_notional, price_increment, quantity_increment,
+                    quantity, average_entry_price, reserved_margin, mark_price,
+                    mark_observed_at, realised_pnl, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '0', '0', '0', ?, ?, '0', ?)
+                ON CONFLICT(instrument_key) DO UPDATE SET
+                    mark_price = excluded.mark_price,
+                    mark_observed_at = excluded.mark_observed_at,
+                    updated_at = excluded.updated_at
+                """,
+                (key, *values, str(price), now, now),
+            )
+
+    def set_halted(self, halted: bool) -> None:
+        with self._transaction() as connection:
+            connection.execute(
+                """
+                INSERT INTO paper_state (state_key, state_value)
+                VALUES ('halted', ?)
+                ON CONFLICT(state_key) DO UPDATE SET state_value = excluded.state_value
+                """,
+                ("true" if halted else "false",),
+            )
+
+    def is_halted(self) -> bool:
+        with self._lock:
+            if self._closed:
+                raise TradingExecutionError("Paper trading store is closed.")
+            row = self._connection.execute(
+                "SELECT state_value FROM paper_state WHERE state_key = 'halted'"
+            ).fetchone()
+        return row is not None and str(row["state_value"]) == "true"
+
+    def account_values(
+        self,
+        quote_asset: str,
+        now: datetime,
+    ) -> dict[str, Decimal]:
+        quote = quote_asset.strip().upper()
+        day = _aware_utc(now, "now").date().isoformat()
+        with self._lock:
+            if self._closed:
+                raise TradingExecutionError("Paper trading store is closed.")
+            account = self._connection.execute(
+                "SELECT * FROM paper_account WHERE quote_asset = ?",
+                (quote,),
+            ).fetchone()
+            if account is None:
+                raise PaperPortfolioError(
+                    f"Paper account for {quote} has not been initialised."
+                )
+            daily = self._connection.execute(
+                """
+                SELECT realised_pnl FROM paper_daily_pnl
+                WHERE quote_asset = ? AND utc_date = ?
+                """,
+                (quote, day),
+            ).fetchone()
+        return {
+            "cash_balance": Decimal(account["cash_balance"]),
+            "reserved_margin": Decimal(account["reserved_margin"]),
+            "peak_equity": Decimal(account["peak_equity"]),
+            "daily_realised_pnl": Decimal(daily["realised_pnl"]) if daily else _ZERO,
+        }
+
+    def build_risk_snapshot(self, instrument: Instrument, now: datetime) -> PortfolioRiskSnapshot:
+        now_utc = _aware_utc(now, "now")
+        positions = self.list_positions(instrument.quote_asset)
+        account = self.account_values(instrument.quote_asset, now_utc)
+        total_exposure = sum(
+            (position.notional_exposure for position in positions),
+            start=_ZERO,
+        )
+        equity = account["cash_balance"] + sum(
+            (position.market_value for position in positions),
+            start=_ZERO,
+        )
+        peak_equity = max(account["peak_equity"], equity)
+        instrument_position = next(
+            (position for position in positions if position.instrument == instrument),
+            None,
+        )
+        instrument_exposure = (
+            instrument_position.notional_exposure if instrument_position else _ZERO
+        )
+        self._update_peak_equity(peak_equity, now_utc)
+        if equity <= _ZERO:
+            raise PaperPortfolioError(
+                "Paper portfolio equity is non-positive; risk gate fails closed."
+            )
+        return PortfolioRiskSnapshot(
+            quote_asset=instrument.quote_asset,
+            equity=equity,
+            peak_equity=peak_equity,
+            total_exposure=total_exposure,
+            instrument_exposure=instrument_exposure,
+            daily_realised_pnl=account["daily_realised_pnl"],
+            open_positions_count=len(positions),
+            instrument_position_quantity=(
+                instrument_position.quantity if instrument_position else _ZERO
+            ),
+        )
+
+    def _update_peak_equity(self, peak_equity: Decimal, now: datetime) -> None:
+        with self._transaction() as connection:
+            connection.execute(
+                """
+                UPDATE paper_account SET peak_equity = ?, updated_at = ?
+                """,
+                (str(peak_equity), _timestamp(now)),
+            )
+
+    def apply_fill(
+        self,
+        order: OrderRequest,
+        quantity: Decimal,
+        price: Decimal,
+        fee: Decimal,
+        mark_price: Decimal,
+        filled_at: datetime,
+    ) -> PaperOrderDetails:
+        """Atomically update order, cash, margin, position, daily P&L and ledger."""
+        if quantity <= _ZERO or price <= _ZERO or fee < _ZERO:
+            raise ValueError("Fill quantity/price must be positive and fee non-negative.")
+        now = _aware_utc(filled_at, "filled_at")
+        key = _instrument_key(order.instrument)
+        notional = quantity * price
+        instrument_values = _instrument_values(order.instrument)
+
+        with self._transaction() as connection:
+            order_row = connection.execute(
+                "SELECT * FROM paper_orders WHERE client_order_id = ?",
+                (order.client_order_id,),
+            ).fetchone()
+            if order_row is None:
+                raise PaperOrderNotFoundError("Paper order does not exist.")
+            status = OrderStatus(str(order_row["status"]))
+            if status not in (OrderStatus.PENDING, OrderStatus.OPEN, OrderStatus.PARTIALLY_FILLED):
+                raise TradingExecutionError("Only an open paper order can receive a fill.")
+
+            position = connection.execute(
+                "SELECT * FROM paper_positions WHERE instrument_key = ?",
+                (key,),
+            ).fetchone()
+            old_quantity = Decimal(position["quantity"]) if position else _ZERO
+            average_entry = (
+                Decimal(position["average_entry_price"]) if position else _ZERO
+            )
+            position_reserved = (
+                Decimal(position["reserved_margin"]) if position else _ZERO
+            )
+            position_realised = (
+                Decimal(position["realised_pnl"]) if position else _ZERO
+            )
+            account = connection.execute(
+                "SELECT * FROM paper_account WHERE quote_asset = ?",
+                (order.instrument.quote_asset,),
+            ).fetchone()
+            if account is None:
+                raise PaperPortfolioError("No paper account exists for this quote asset.")
+            cash = Decimal(account["cash_balance"])
+            total_reserved = Decimal(account["reserved_margin"])
+            new_quantity = old_quantity
+            new_average = average_entry
+            new_position_reserved = position_reserved
+            realised_pnl = _ZERO
+            cash_delta = _ZERO
+            reserved_delta = _ZERO
+            daily_delta = _ZERO
+            base_delta = _ZERO
+
+            if order.reduce_only:
+                if order.side is OrderSide.SELL:
+                    if old_quantity <= _ZERO or quantity > old_quantity:
+                        raise TradingExecutionError(
+                            "Reduce-only SELL must not exceed an existing long position."
+                        )
+                    realised_pnl = (price - average_entry) * quantity - fee
+                    new_quantity = old_quantity - quantity
+                    cash_delta = notional - fee
+                    daily_delta = (price - average_entry) * quantity - fee
+                    base_delta = -quantity
+                else:
+                    if old_quantity >= _ZERO or quantity > abs(old_quantity):
+                        raise TradingExecutionError(
+                            "Reduce-only BUY must not exceed an existing short position."
+                        )
+                    release = position_reserved * (quantity / abs(old_quantity))
+                    realised_pnl = (average_entry - price) * quantity - fee
+                    new_quantity = old_quantity + quantity
+                    new_position_reserved = position_reserved - release
+                    cash_delta = -(notional + fee)
+                    reserved_delta = -release
+                    daily_delta = (average_entry - price) * quantity - fee
+                    base_delta = quantity
+                    if cash + cash_delta < total_reserved + reserved_delta:
+                        raise TradingExecutionError(
+                            "Insufficient unreserved quote balance to cover the short."
+                        )
+            elif order.side is OrderSide.BUY:
+                if old_quantity < _ZERO:
+                    raise TradingExecutionError(
+                        "A BUY cannot flip or cover a short position unless reduce_only is true."
+                    )
+                cost = notional + fee
+                if cash - total_reserved < cost:
+                    raise TradingExecutionError("Insufficient available paper quote balance.")
+                new_quantity = old_quantity + quantity
+                new_average = (
+                    (old_quantity * average_entry + quantity * price) / new_quantity
+                )
+                cash_delta = -cost
+                daily_delta = -fee
+                base_delta = quantity
+            else:
+                if old_quantity > _ZERO:
+                    raise TradingExecutionError(
+                        "A SELL cannot flip or reduce a long position unless reduce_only is true."
+                    )
+                if not order.instrument.supports_short:
+                    raise TradingExecutionError(
+                        "Instrument does not support paper short positions."
+                    )
+                proceeds = notional - fee
+                new_quantity = old_quantity - quantity
+                absolute_new = abs(new_quantity)
+                new_average = (
+                    (abs(old_quantity) * average_entry + quantity * price) / absolute_new
+                )
+                new_position_reserved = position_reserved + proceeds
+                reserved_delta = proceeds
+                cash_delta = proceeds
+                daily_delta = -fee
+                base_delta = -quantity
+
+            new_cash = cash + cash_delta
+            new_total_reserved = total_reserved + reserved_delta
+            if new_cash < new_total_reserved:
+                raise TradingExecutionError(
+                    "Paper cash cannot fall below reserved short collateral."
+                )
+            if new_quantity == _ZERO:
+                new_average = _ZERO
+                new_position_reserved = _ZERO
+
+            connection.execute(
+                """
+                INSERT INTO paper_positions (
+                    instrument_key, exchange_id, market_type, product_type, symbol,
+                    base_asset, quote_asset, supports_long, supports_short, is_active,
+                    min_quantity, min_notional, price_increment, quantity_increment,
+                    quantity, average_entry_price, reserved_margin, mark_price,
+                    mark_observed_at, realised_pnl, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(instrument_key) DO UPDATE SET
+                    quantity = excluded.quantity,
+                    average_entry_price = excluded.average_entry_price,
+                    reserved_margin = excluded.reserved_margin,
+                    mark_price = excluded.mark_price,
+                    mark_observed_at = excluded.mark_observed_at,
+                    realised_pnl = excluded.realised_pnl,
+                    updated_at = excluded.updated_at
+                """,
+                (
+                    key,
+                    *instrument_values,
+                    str(new_quantity),
+                    str(new_average),
+                    str(new_position_reserved),
+                    str(mark_price),
+                    _timestamp(now),
+                    str(position_realised + realised_pnl),
+                    _timestamp(now),
+                ),
+            )
+            connection.execute(
+                """
+                UPDATE paper_account
+                SET cash_balance = ?, reserved_margin = ?, updated_at = ?
+                WHERE quote_asset = ?
+                """,
+                (
+                    str(new_cash),
+                    str(new_total_reserved),
+                    _timestamp(now),
+                    order.instrument.quote_asset,
+                ),
+            )
+            # Keep an attached protective exit bounded by the remaining position.
+            # The adjustment is atomic with the fill, position and account updates.
+            plan_row = connection.execute(
+                "SELECT quantity FROM paper_exit_plans WHERE instrument_key = ?",
+                (key,),
+            ).fetchone()
+            if plan_row is not None:
+                adjusted_plan_quantity = min(
+                    Decimal(plan_row["quantity"]),
+                    abs(new_quantity),
+                )
+                if adjusted_plan_quantity <= _ZERO:
+                    connection.execute(
+                        "DELETE FROM paper_exit_plans WHERE instrument_key = ?",
+                        (key,),
+                    )
+                else:
+                    connection.execute(
+                        """
+                        UPDATE paper_exit_plans
+                        SET quantity = ?, updated_at = ?
+                        WHERE instrument_key = ?
+                        """,
+                        (str(adjusted_plan_quantity), _timestamp(now), key),
+                    )
+            utc_day = now.date().isoformat()
+            daily_row = connection.execute(
+                """
+                SELECT realised_pnl FROM paper_daily_pnl
+                WHERE quote_asset = ? AND utc_date = ?
+                """,
+                (order.instrument.quote_asset, utc_day),
+            ).fetchone()
+            daily_total = (
+                Decimal(daily_row["realised_pnl"]) + daily_delta
+                if daily_row is not None
+                else daily_delta
+            )
+            connection.execute(
+                """
+                INSERT INTO paper_daily_pnl (quote_asset, utc_date, realised_pnl)
+                VALUES (?, ?, ?)
+                ON CONFLICT(quote_asset, utc_date) DO UPDATE SET
+                    realised_pnl = excluded.realised_pnl
+                """,
+                (order.instrument.quote_asset, utc_day, str(daily_total)),
+            )
+            connection.execute(
+                """
+                INSERT INTO paper_fills (
+                    client_order_id, instrument_key, side, quantity, price,
+                    fee_amount, fee_currency, realised_pnl, filled_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    order.client_order_id,
+                    key,
+                    order.side.value,
+                    str(quantity),
+                    str(price),
+                    str(fee),
+                    order.instrument.quote_asset,
+                    str(realised_pnl),
+                    _timestamp(now),
+                ),
+            )
+            for asset, amount, entry_type in (
+                (order.instrument.quote_asset, cash_delta, "quote_cash_flow"),
+                (order.instrument.base_asset, base_delta, "base_position_flow"),
+            ):
+                if amount != _ZERO:
+                    connection.execute(
+                        """
+                        INSERT INTO paper_ledger (
+                            client_order_id, instrument_key, asset, amount,
+                            entry_type, created_at
+                        ) VALUES (?, ?, ?, ?, ?, ?)
+                        """,
+                        (
+                            order.client_order_id,
+                            key,
+                            asset,
+                            str(amount),
+                            entry_type,
+                            _timestamp(now),
+                        ),
+                    )
+            if reserved_delta != _ZERO:
+                connection.execute(
+                    """
+                    INSERT INTO paper_ledger (
+                        client_order_id, instrument_key, asset, amount,
+                        entry_type, created_at
+                    ) VALUES (?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        order.client_order_id,
+                        key,
+                        order.instrument.quote_asset,
+                        str(reserved_delta),
+                        "short_collateral_reservation",
+                        _timestamp(now),
+                    ),
+                )
+
+            previous_filled = Decimal(order_row["filled_quantity"])
+            previous_fill_rows = connection.execute(
+                """
+                SELECT price, quantity FROM paper_fills
+                WHERE client_order_id = ?
+                ORDER BY fill_id
+                """,
+                (order.client_order_id,),
+            ).fetchall()
+            previous_quote_total = sum(
+                (
+                    Decimal(row["price"]) * Decimal(row["quantity"])
+                    for row in previous_fill_rows
+                ),
+                start=_ZERO,
+            )
+            total_filled = previous_filled + quantity
+            average_fill = previous_quote_total / total_filled
+            total_fee = Decimal(order_row["fee_amount"]) + fee
+            new_status = (
+                OrderStatus.FILLED
+                if total_filled >= Decimal(order_row["quantity"])
+                else OrderStatus.PARTIALLY_FILLED
+            )
+            connection.execute(
+                """
+                UPDATE paper_orders
+                SET status = ?, filled_quantity = ?, average_fill_price = ?,
+                    fee_amount = ?, fee_currency = ?, updated_at = ?
+                WHERE client_order_id = ?
+                """,
+                (
+                    new_status.value,
+                    str(total_filled),
+                    str(average_fill),
+                    str(total_fee),
+                    order.instrument.quote_asset,
+                    _timestamp(now),
+                    order.client_order_id,
+                ),
+            )
+
+        details = self.get_order_details(order.client_order_id)
+        if details is None:
+            raise PaperOrderNotFoundError("Paper order disappeared after a fill.")
+        return details
+
+    def available_cash(self, quote_asset: str) -> tuple[Decimal, Decimal, Decimal]:
+        with self._lock:
+            if self._closed:
+                raise TradingExecutionError("Paper trading store is closed.")
+            row = self._connection.execute(
+                "SELECT cash_balance, reserved_margin FROM paper_account WHERE quote_asset = ?",
+                (quote_asset,),
+            ).fetchone()
+        if row is None:
+            raise PaperPortfolioError("Paper account does not exist.")
+        cash = Decimal(row["cash_balance"])
+        reserved = Decimal(row["reserved_margin"])
+        return cash, reserved, cash - reserved
+
+    def get_order_rows_for_shutdown(self) -> tuple[str, ...]:
+        with self._lock:
+            if self._closed:
+                raise TradingExecutionError("Paper trading store is closed.")
+            rows = self._connection.execute(
+                """
+                SELECT client_order_id FROM paper_orders
+                WHERE status IN (?, ?, ?)
+                """,
+                _OPEN_STATUSES,
+            ).fetchall()
+        return tuple(str(row["client_order_id"]) for row in rows)
+
+
+    def set_exit_plan(
+        self,
+        instrument: Instrument,
+        quantity: Decimal,
+        stop_loss_price: Decimal | None,
+        take_profit_price: Decimal | None,
+        now: datetime,
+    ) -> PaperExitPlan:
+        key = _instrument_key(instrument)
+        values = _instrument_values(instrument)
+        with self._transaction() as connection:
+            connection.execute(
+                """
+                INSERT INTO paper_exit_plans (
+                    instrument_key, exchange_id, market_type, product_type, symbol,
+                    base_asset, quote_asset, supports_long, supports_short, is_active,
+                    min_quantity, min_notional, price_increment, quantity_increment,
+                    quantity, stop_loss_price, take_profit_price, created_at, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(instrument_key) DO UPDATE SET
+                    quantity = excluded.quantity,
+                    stop_loss_price = excluded.stop_loss_price,
+                    take_profit_price = excluded.take_profit_price,
+                    updated_at = excluded.updated_at
+                """,
+                (
+                    key,
+                    *values,
+                    str(quantity),
+                    str(stop_loss_price) if stop_loss_price is not None else None,
+                    str(take_profit_price) if take_profit_price is not None else None,
+                    _timestamp(now),
+                    _timestamp(now),
+                ),
+            )
+            row = connection.execute(
+                "SELECT * FROM paper_exit_plans WHERE instrument_key = ?",
+                (key,),
+            ).fetchone()
+        if row is None:
+            raise PaperPortfolioError("Could not persist the protective exit plan.")
+        return self._row_to_exit_plan(row)
+
+    @staticmethod
+    def _row_to_exit_plan(row: sqlite3.Row) -> PaperExitPlan:
+        return PaperExitPlan(
+            instrument=_instrument_from_row(row),
+            quantity=Decimal(row["quantity"]),
+            stop_loss_price=(
+                Decimal(row["stop_loss_price"])
+                if row["stop_loss_price"] is not None
+                else None
+            ),
+            take_profit_price=(
+                Decimal(row["take_profit_price"])
+                if row["take_profit_price"] is not None
+                else None
+            ),
+            created_at=_parse_timestamp(str(row["created_at"])) or datetime.now(UTC),
+            updated_at=_parse_timestamp(str(row["updated_at"])) or datetime.now(UTC),
+        )
+
+    def get_exit_plan(self, instrument: Instrument) -> PaperExitPlan | None:
+        with self._lock:
+            if self._closed:
+                raise TradingExecutionError("Paper trading store is closed.")
+            row = self._connection.execute(
+                "SELECT * FROM paper_exit_plans WHERE instrument_key = ?",
+                (_instrument_key(instrument),),
+            ).fetchone()
+        return self._row_to_exit_plan(row) if row is not None else None
+
+    def list_exit_plans(self) -> tuple[PaperExitPlan, ...]:
+        with self._lock:
+            if self._closed:
+                raise TradingExecutionError("Paper trading store is closed.")
+            rows = self._connection.execute(
+                "SELECT * FROM paper_exit_plans ORDER BY instrument_key"
+            ).fetchall()
+        return tuple(self._row_to_exit_plan(row) for row in rows)
+
+    def update_exit_plan_quantity(
+        self,
+        instrument: Instrument,
+        quantity: Decimal,
+        now: datetime,
+    ) -> None:
+        with self._transaction() as connection:
+            if quantity <= _ZERO:
+                connection.execute(
+                    "DELETE FROM paper_exit_plans WHERE instrument_key = ?",
+                    (_instrument_key(instrument),),
+                )
+            else:
+                connection.execute(
+                    """
+                    UPDATE paper_exit_plans
+                    SET quantity = ?, updated_at = ?
+                    WHERE instrument_key = ?
+                    """,
+                    (str(quantity), _timestamp(now), _instrument_key(instrument)),
+                )
+
+    def delete_exit_plan(self, instrument: Instrument) -> None:
+        with self._transaction() as connection:
+            connection.execute(
+                "DELETE FROM paper_exit_plans WHERE instrument_key = ?",
+                (_instrument_key(instrument),),
+            )
+
+
+    def reconcile(self, quote_asset: str) -> PaperReconciliationReport:
+        """Audit internal paper-ledger consistency without modifying any rows."""
+        quote = quote_asset.strip().upper()
+        issues: list[str] = []
+        with self._lock:
+            if self._closed:
+                raise TradingExecutionError("Paper trading store is closed.")
+            account = self._connection.execute(
+                "SELECT * FROM paper_account WHERE quote_asset = ?",
+                (quote,),
+            ).fetchone()
+            if account is None:
+                raise PaperPortfolioError("Paper account does not exist.")
+            baseline = self._connection.execute(
+                """
+                SELECT initial_cash FROM paper_account_baseline
+                WHERE quote_asset = ?
+                """,
+                (quote,),
+            ).fetchone()
+
+            order_rows = self._connection.execute(
+                "SELECT * FROM paper_orders ORDER BY client_order_id"
+            ).fetchall()
+            fill_rows = self._connection.execute(
+                "SELECT * FROM paper_fills ORDER BY fill_id"
+            ).fetchall()
+            position_rows = self._connection.execute(
+                "SELECT * FROM paper_positions WHERE quote_asset = ? ORDER BY instrument_key",
+                (quote,),
+            ).fetchall()
+            ledger_rows = self._connection.execute(
+                "SELECT * FROM paper_ledger ORDER BY entry_id"
+            ).fetchall()
+            plan_rows = self._connection.execute(
+                "SELECT * FROM paper_exit_plans WHERE quote_asset = ? ORDER BY instrument_key",
+                (quote,),
+            ).fetchall()
+            halt_row = self._connection.execute(
+                "SELECT state_value FROM paper_state WHERE state_key = 'halted'"
+            ).fetchone()
+            daily_rows = self._connection.execute(
+                """
+                SELECT utc_date, realised_pnl FROM paper_daily_pnl
+                WHERE quote_asset = ?
+                """,
+                (quote,),
+            ).fetchall()
+            open_order_count = self._connection.execute(
+                "SELECT COUNT(*) FROM paper_orders WHERE status IN (?, ?, ?)",
+                _OPEN_STATUSES,
+            ).fetchone()[0]
+
+        fills_by_order: dict[str, list[sqlite3.Row]] = {}
+        for fill in fill_rows:
+            fills_by_order.setdefault(str(fill["client_order_id"]), []).append(fill)
+
+        order_ids = {str(row["client_order_id"]) for row in order_rows}
+        order_by_id = {
+            str(row["client_order_id"]): row
+            for row in order_rows
+        }
+        daily_pnl_from_fills: dict[str, Decimal] = {}
+        realised_pnl_from_fills: dict[str, Decimal] = {}
+        for fill in fill_rows:
+            order_id = str(fill["client_order_id"])
+            if order_id not in order_ids:
+                issues.append(f"fill_without_order:{order_id}")
+                continue
+            order = order_by_id[order_id]
+            filled_at = _parse_timestamp(str(fill["filled_at"]))
+            day = (filled_at or datetime.now(UTC)).date().isoformat()
+            daily_delta = (
+                Decimal(fill["realised_pnl"])
+                if bool(order["reduce_only"])
+                else -Decimal(fill["fee_amount"])
+            )
+            daily_pnl_from_fills[day] = (
+                daily_pnl_from_fills.get(day, _ZERO) + daily_delta
+            )
+            instrument_key = str(fill["instrument_key"])
+            realised_pnl_from_fills[instrument_key] = (
+                realised_pnl_from_fills.get(instrument_key, _ZERO)
+                + Decimal(fill["realised_pnl"])
+            )
+
+        for order in order_rows:
+            client_order_id = str(order["client_order_id"])
+            requested = Decimal(order["quantity"])
+            stored_filled = Decimal(order["filled_quantity"])
+            stored_fee = Decimal(order["fee_amount"])
+            fills = fills_by_order.get(client_order_id, [])
+            fill_quantity = sum(
+                (Decimal(row["quantity"]) for row in fills),
+                start=_ZERO,
+            )
+            fill_fees = sum(
+                (Decimal(row["fee_amount"]) for row in fills),
+                start=_ZERO,
+            )
+            if requested <= _ZERO:
+                issues.append(f"invalid_requested_quantity:{client_order_id}")
+            if stored_filled < _ZERO or stored_filled > requested:
+                issues.append(f"filled_quantity_out_of_bounds:{client_order_id}")
+            if fill_quantity != stored_filled:
+                issues.append(f"fill_quantity_mismatch:{client_order_id}")
+            if fill_fees != stored_fee:
+                issues.append(f"fill_fee_mismatch:{client_order_id}")
+            status = OrderStatus(str(order["status"]))
+            if status is OrderStatus.FILLED and stored_filled != requested:
+                issues.append(f"filled_status_quantity_mismatch:{client_order_id}")
+            if status is OrderStatus.PARTIALLY_FILLED and not (
+                _ZERO < stored_filled < requested
+            ):
+                issues.append(f"partial_status_quantity_mismatch:{client_order_id}")
+            if stored_filled == _ZERO:
+                if order["average_fill_price"] is not None:
+                    issues.append(f"unfilled_order_has_average_price:{client_order_id}")
+            elif order["average_fill_price"] is None:
+                issues.append(f"filled_order_missing_average_price:{client_order_id}")
+            else:
+                expected_average = sum(
+                    (
+                        Decimal(row["price"]) * Decimal(row["quantity"])
+                        for row in fills
+                    ),
+                    start=_ZERO,
+                ) / stored_filled
+                stored_average = Decimal(order["average_fill_price"])
+                if stored_average != expected_average:
+                    issues.append(f"average_fill_price_mismatch:{client_order_id}")
+
+        base_flows: dict[str, Decimal] = {}
+        collateral_flows: dict[str, Decimal] = {}
+        quote_cash_flows = _ZERO
+        for ledger in ledger_rows:
+            entry_type = str(ledger["entry_type"])
+            asset = str(ledger["asset"])
+            amount = Decimal(ledger["amount"])
+            key = str(ledger["instrument_key"])
+            if entry_type == "base_position_flow":
+                base_flows[key] = base_flows.get(key, _ZERO) + amount
+            elif entry_type == "quote_cash_flow" and asset == quote:
+                quote_cash_flows += amount
+            elif entry_type == "short_collateral_reservation" and asset == quote:
+                collateral_flows[quote] = collateral_flows.get(quote, _ZERO) + amount
+
+        position_by_key: dict[str, sqlite3.Row] = {}
+        position_reserved = _ZERO
+        for position in position_rows:
+            key = str(position["instrument_key"])
+            position_by_key[key] = position
+            quantity = Decimal(position["quantity"])
+            average = Decimal(position["average_entry_price"])
+            reserved = Decimal(position["reserved_margin"])
+            position_reserved += reserved
+            if quantity > _ZERO and reserved != _ZERO:
+                issues.append(f"long_position_has_reserved_collateral:{key}")
+            if quantity < _ZERO and reserved <= _ZERO:
+                issues.append(f"short_position_missing_collateral:{key}")
+            if quantity == _ZERO and (average != _ZERO or reserved != _ZERO):
+                issues.append(f"closed_position_has_residual_state:{key}")
+            if quantity != _ZERO and average <= _ZERO:
+                issues.append(f"open_position_missing_average_entry:{key}")
+        for key in set(base_flows) | set(position_by_key):
+            row = position_by_key.get(key)
+            stored_quantity = Decimal(row["quantity"]) if row is not None else _ZERO
+            ledger_quantity = base_flows.get(key, _ZERO)
+            if stored_quantity != ledger_quantity:
+                issues.append(f"position_quantity_ledger_mismatch:{key}")
+        for key in set(realised_pnl_from_fills) | set(position_by_key):
+            row = position_by_key.get(key)
+            stored_realised = (
+                Decimal(row["realised_pnl"]) if row is not None else _ZERO
+            )
+            fill_realised = realised_pnl_from_fills.get(key, _ZERO)
+            if stored_realised != fill_realised:
+                issues.append(f"position_realised_pnl_fill_mismatch:{key}")
+
+        account_reserved = Decimal(account["reserved_margin"])
+        if account_reserved != position_reserved:
+            issues.append("account_reserved_margin_position_mismatch")
+        if account_reserved != collateral_flows.get(quote, _ZERO):
+            issues.append("account_reserved_margin_ledger_mismatch")
+        if baseline is None:
+            issues.append("account_initial_cash_baseline_missing")
+        elif Decimal(account["cash_balance"]) != (
+            Decimal(baseline["initial_cash"]) + quote_cash_flows
+        ):
+            issues.append("cash_balance_ledger_mismatch")
+        if Decimal(account["cash_balance"]) < account_reserved:
+            issues.append("cash_below_reserved_collateral")
+
+        if halt_row is not None and str(halt_row["state_value"]) == "true":
+            if int(open_order_count) > 0:
+                issues.append("halted_account_has_open_orders")
+
+        stored_daily_pnl = {
+            str(row["utc_date"]): Decimal(row["realised_pnl"])
+            for row in daily_rows
+        }
+        for day in set(daily_pnl_from_fills) | set(stored_daily_pnl):
+            if daily_pnl_from_fills.get(day, _ZERO) != stored_daily_pnl.get(day, _ZERO):
+                issues.append(f"daily_pnl_fill_mismatch:{day}")
+
+        for plan in plan_rows:
+            key = str(plan["instrument_key"])
+            quantity = Decimal(plan["quantity"])
+            position = position_by_key.get(key)
+            if quantity <= _ZERO:
+                issues.append(f"invalid_protective_plan_quantity:{key}")
+            elif position is None or quantity > abs(Decimal(position["quantity"])):
+                issues.append(f"protective_plan_exceeds_position:{key}")
+
+        return PaperReconciliationReport(
+            consistent=not issues,
+            issues=tuple(issues),
+            orders_audited=len(order_rows),
+            fills_audited=len(fill_rows),
+            positions_audited=len(position_rows),
+            ledger_entries_audited=len(ledger_rows),
+            protective_plans_audited=len(plan_rows),
+            audited_at=datetime.now(UTC),
+        )
+
+    def close(self) -> None:
+        with self._lock:
+            if not self._closed:
+                self._connection.close()
+                self._closed = True
+
+
+class TradingExecutionModule(OrderExecutor):
+    """Paper-only order executor, portfolio ledger and independent risk provider.
+
+    No live order API is accepted or called. A caller supplies a read-only market
+    data source and the same independent risk limits used by AI PREDICTION.
+    """
+
+    def __init__(
+        self,
+        market_data_source: MarketDataSource,
+        risk_limits: RiskLimits | None = None,
+        config: PaperExecutionConfig | None = None,
+        clock: Clock | None = None,
+    ) -> None:
+        self.config = config or PaperExecutionConfig.from_env()
+        self.market_data_source = market_data_source
+        self.clock = clock or SystemClock()
+        self.store = SQLitePaperTradingStore(
+            self.config.database_path,
+            self.config.quote_asset,
+            self.config.starting_cash,
+        )
+        limits = risk_limits or RiskLimits(
+            maximum_order_notional=Decimal("1000"),
+            maximum_instrument_exposure_fraction=Decimal("0.25"),
+            maximum_portfolio_exposure_fraction=Decimal("0.60"),
+            maximum_daily_loss_fraction=Decimal("0.05"),
+            maximum_drawdown_fraction=Decimal("0.15"),
+            maximum_open_positions=5,
+            maximum_market_price_age_seconds=self.config.maximum_ticker_age_seconds,
+        )
+        self.risk_manager = IndependentRiskManager(
+            limits=limits,
+            portfolio_provider=self,
+            market_data_source=market_data_source,
+            clock=self.clock,
+        )
+        self._order_lock = asyncio.Lock()
+        self._closed = False
+
+    async def get_snapshot(self, instrument: Instrument) -> PortfolioRiskSnapshot:
+        """PortfolioRiskProvider contract used by the independent risk manager."""
+        self._ensure_open()
+        if instrument.quote_asset != self.config.quote_asset:
+            raise PaperPortfolioError(
+                f"Paper account is configured for {self.config.quote_asset}, "
+                f"not {instrument.quote_asset}."
+            )
+        positions = self.store.list_positions(self.config.quote_asset)
+        for position in positions:
+            ticker = await self._get_valid_ticker(position.instrument)
+            self.store.update_mark(position.instrument, ticker.last_price, ticker.observed_at)
+        snapshot = self.store.build_risk_snapshot(instrument, self.clock.now_utc())
+        return snapshot
+
+    async def submit_order(self, order: OrderRequest) -> OrderResult:
+        """Submit an idempotent paper order through risk checks and simulated matching."""
+        self._ensure_open()
+        async with self._order_lock:
+            now = _aware_utc(self.clock.now_utc(), "clock time")
+            created = self.store.create_order(order, now)
+            if not created:
+                details = self.store.get_order_details(order.client_order_id)
+                if details is None:
+                    raise PaperOrderNotFoundError("Idempotent order lookup failed.")
+                return details.result
+
+            if self.store.is_halted():
+                self.store.set_order_state(
+                    order.client_order_id,
+                    OrderStatus.REJECTED,
+                    now,
+                    ("paper_trading_halted",),
+                )
+                return self._require_result(order.client_order_id)
+
+            reason = self._validate_order_contract(order)
+            if reason is not None:
+                self.store.set_order_state(
+                    order.client_order_id, OrderStatus.REJECTED, now, (reason,)
+                )
+                return self._require_result(order.client_order_id)
+
+            try:
+                ticker = await self._get_valid_ticker(order.instrument)
+            except Exception as exc:
+                self.store.set_order_state(
+                    order.client_order_id,
+                    OrderStatus.REJECTED,
+                    now,
+                    (f"market_ticker_unavailable:{type(exc).__name__}",),
+                )
+                return self._require_result(order.client_order_id)
+
+            self.store.update_mark(order.instrument, ticker.last_price, ticker.observed_at)
+            reference_price = order.limit_price or ticker.last_price
+            if (
+                order.instrument.min_notional is not None
+                and order.quantity * reference_price < order.instrument.min_notional
+            ):
+                self.store.set_order_state(
+                    order.client_order_id,
+                    OrderStatus.REJECTED,
+                    now,
+                    ("minimum_order_notional_not_met",),
+                )
+                return self._require_result(order.client_order_id)
+            risk = await self.risk_manager.evaluate(order)
+            if risk.status is RiskDecisionStatus.REJECTED:
+                self.store.set_order_state(
+                    order.client_order_id,
+                    OrderStatus.REJECTED,
+                    now,
+                    risk.reasons,
+                )
+                return self._require_result(order.client_order_id)
+
+            return await self._match_order(order, ticker)
+
+    def _validate_order_contract(self, order: OrderRequest) -> str | None:
+        instrument = order.instrument
+        if instrument.quote_asset != self.config.quote_asset:
+            return "paper_quote_asset_not_supported"
+        if not instrument.is_active:
+            return "instrument_inactive"
+        if order.quantity <= _ZERO or not order.quantity.is_finite():
+            return "order_quantity_invalid"
+        if (
+            instrument.min_quantity is not None
+            and order.quantity < instrument.min_quantity
+        ):
+            return "minimum_order_quantity_not_met"
+        if (
+            instrument.quantity_increment is not None
+            and order.quantity % instrument.quantity_increment != _ZERO
+        ):
+            return "order_quantity_increment_invalid"
+        if order.order_type is OrderType.LIMIT and order.limit_price is None:
+            return "limit_price_required"
+        return None
+
+    async def _get_valid_ticker(self, instrument: Instrument) -> MarketTicker:
+        ticker = await self.market_data_source.get_ticker(instrument)
+        if ticker.instrument != instrument:
+            raise PaperPortfolioError("Market ticker instrument does not match the request.")
+        now = _aware_utc(self.clock.now_utc(), "clock time")
+        age = (now - ticker.observed_at).total_seconds()
+        if age < -_FUTURE_TOLERANCE.total_seconds():
+            raise PaperPortfolioError("Market ticker is dated in the future.")
+        if age > self.config.maximum_ticker_age_seconds:
+            raise PaperPortfolioError("Market ticker is stale.")
+        return ticker
+
+    def _execution_price(
+        self,
+        order: OrderRequest,
+        ticker: MarketTicker,
+    ) -> Decimal | None:
+        base_price = (
+            ticker.ask_price or ticker.last_price
+            if order.side is OrderSide.BUY
+            else ticker.bid_price or ticker.last_price
+        )
+        slippage = self.config.slippage_basis_points / _TEN_THOUSAND
+        if order.side is OrderSide.BUY:
+            slipped = base_price * (_ONE + slippage)
+            if order.order_type is OrderType.LIMIT:
+                assert order.limit_price is not None
+                if base_price > order.limit_price:
+                    return None
+                slipped = min(slipped, order.limit_price)
+        else:
+            slipped = base_price * (_ONE - slippage)
+            if order.order_type is OrderType.LIMIT:
+                assert order.limit_price is not None
+                if base_price < order.limit_price:
+                    return None
+                slipped = max(slipped, order.limit_price)
+        return slipped if slipped > _ZERO else None
+
+    def _affordable_fill_quantity(
+        self,
+        order: OrderRequest,
+        requested_quantity: Decimal,
+        price: Decimal,
+    ) -> Decimal:
+        if order.side is not OrderSide.BUY:
+            return requested_quantity
+        position = self.store.get_position(order.instrument)
+        _cash, _reserved, free_cash = self.store.available_cash(order.instrument.quote_asset)
+        fee_multiplier = _ONE + self.config.fee_rate
+        if order.reduce_only and position.quantity < _ZERO:
+            reserved_release_per_unit = (
+                position.reserved_margin / abs(position.quantity)
+                if position.quantity != _ZERO
+                else _ZERO
+            )
+            denominator = price * fee_multiplier - reserved_release_per_unit
+            if denominator <= _ZERO:
+                return requested_quantity
+            affordable = max(_ZERO, free_cash) / denominator
+        else:
+            affordable = max(_ZERO, free_cash) / (price * fee_multiplier)
+        return min(requested_quantity, affordable)
+
+    async def _match_order(
+        self,
+        order: OrderRequest,
+        ticker: MarketTicker,
+    ) -> OrderResult:
+        details = self.store.get_order_details(order.client_order_id)
+        if details is None:
+            raise PaperOrderNotFoundError("Paper order does not exist.")
+        remaining = order.quantity - details.result.filled_quantity
+        if remaining <= _ZERO:
+            return details.result
+        execution_price = self._execution_price(order, ticker)
+        if execution_price is None:
+            resting_status = (
+                OrderStatus.PARTIALLY_FILLED
+                if details.result.filled_quantity > _ZERO
+                else OrderStatus.OPEN
+            )
+            self.store.set_order_state(
+                order.client_order_id,
+                resting_status,
+                self.clock.now_utc(),
+            )
+            return self._require_result(order.client_order_id)
+
+        fill_quantity = remaining
+        if self.config.maximum_fill_quantity_per_tick is not None:
+            fill_quantity = min(fill_quantity, self.config.maximum_fill_quantity_per_tick)
+        fill_quantity = _round_down_to_increment(
+            fill_quantity,
+            order.instrument.quantity_increment,
+        )
+        fill_quantity = self._affordable_fill_quantity(order, fill_quantity, execution_price)
+        fill_quantity = _round_down_to_increment(
+            fill_quantity,
+            order.instrument.quantity_increment,
+        )
+        if fill_quantity <= _ZERO:
+            current = details.result
+            status = (
+                OrderStatus.REJECTED
+                if current.filled_quantity == _ZERO
+                else OrderStatus.CANCELLED
+            )
+            self.store.set_order_state(
+                order.client_order_id,
+                status,
+                self.clock.now_utc(),
+                ("insufficient_available_paper_balance",),
+            )
+            return self._require_result(order.client_order_id)
+
+        notional = fill_quantity * execution_price
+        fee = notional * self.config.fee_rate
+        try:
+            updated = self.store.apply_fill(
+                order,
+                fill_quantity,
+                execution_price,
+                fee,
+                ticker.last_price,
+                self.clock.now_utc(),
+            )
+        except TradingExecutionError as exc:
+            self.store.set_order_state(
+                order.client_order_id,
+                OrderStatus.REJECTED
+                if details.result.filled_quantity == _ZERO
+                else OrderStatus.CANCELLED,
+                self.clock.now_utc(),
+                (str(exc),),
+            )
+            return self._require_result(order.client_order_id)
+        return updated.result
+
+    async def process_open_orders(self) -> tuple[OrderResult, ...]:
+        """Refresh pending limits/partial fills; re-run risk checks before each fill."""
+        self._ensure_open()
+        if self.store.is_halted():
+            return tuple()
+        results: list[OrderResult] = []
+        async with self._order_lock:
+            for details in self.store.list_open_orders():
+                order = details.request
+                now = _aware_utc(self.clock.now_utc(), "clock time")
+                if (
+                    now - order.created_at
+                ).total_seconds() >= self.config.order_expiry_seconds:
+                    self.store.set_order_state(
+                        order.client_order_id,
+                        OrderStatus.EXPIRED,
+                        now,
+                        ("paper_order_expired",),
+                    )
+                    results.append(self._require_result(order.client_order_id))
+                    continue
+                remaining = order.quantity - details.result.filled_quantity
+                try:
+                    ticker = await self._get_valid_ticker(order.instrument)
+                except Exception as exc:
+                    self.store.set_order_state(
+                        order.client_order_id,
+                        OrderStatus.CANCELLED,
+                        now,
+                        (f"market_ticker_unavailable:{type(exc).__name__}",),
+                    )
+                    results.append(self._require_result(order.client_order_id))
+                    continue
+                self.store.update_mark(
+                    order.instrument, ticker.last_price, ticker.observed_at
+                )
+                risk_order = OrderRequest(
+                    instrument=order.instrument,
+                    side=order.side,
+                    order_type=order.order_type,
+                    quantity=remaining,
+                    client_order_id=order.client_order_id,
+                    created_at=order.created_at,
+                    limit_price=order.limit_price,
+                    reduce_only=order.reduce_only,
+                )
+                risk = await self.risk_manager.evaluate(risk_order)
+                if risk.status is RiskDecisionStatus.REJECTED:
+                    self.store.set_order_state(
+                        order.client_order_id,
+                        OrderStatus.CANCELLED,
+                        now,
+                        risk.reasons,
+                    )
+                    results.append(self._require_result(order.client_order_id))
+                    continue
+                results.append(await self._match_order(order, ticker))
+        return tuple(results)
+
+    async def get_order(self, client_order_id: str) -> OrderResult | None:
+        self._ensure_open()
+        details = self.store.get_order_details(client_order_id)
+        return details.result if details is not None else None
+
+    async def get_order_details(self, client_order_id: str) -> PaperOrderDetails | None:
+        self._ensure_open()
+        return self.store.get_order_details(client_order_id)
+
+
+    async def _cancel_open_orders_for_instrument(
+        self,
+        instrument: Instrument,
+        reason: str,
+        *,
+        include_reduce_only: bool = True,
+    ) -> tuple[OrderResult, ...]:
+        """Cancel resting orders for an instrument before a position exit."""
+        cancelled: list[OrderResult] = []
+        async with self._order_lock:
+            now = _aware_utc(self.clock.now_utc(), "clock time")
+            for details in self.store.list_open_orders():
+                if details.request.instrument != instrument:
+                    continue
+                if details.request.reduce_only and not include_reduce_only:
+                    continue
+                self.store.set_order_state(
+                    details.request.client_order_id,
+                    OrderStatus.CANCELLED,
+                    now,
+                    (reason,),
+                )
+                cancelled.append(
+                    self._require_result(details.request.client_order_id)
+                )
+        return tuple(cancelled)
+
+    async def cancel_order(self, client_order_id: str) -> OrderResult:
+        self._ensure_open()
+        async with self._order_lock:
+            details = self.store.get_order_details(client_order_id)
+            if details is None:
+                raise PaperOrderNotFoundError("Paper order does not exist.")
+            if details.result.status in (
+                OrderStatus.PENDING,
+                OrderStatus.OPEN,
+                OrderStatus.PARTIALLY_FILLED,
+            ):
+                self.store.set_order_state(
+                    client_order_id,
+                    OrderStatus.CANCELLED,
+                    self.clock.now_utc(),
+                    ("cancelled_by_operator",),
+                )
+            return self._require_result(client_order_id)
+
+
+    async def set_exit_plan(
+        self,
+        instrument: Instrument,
+        *,
+        stop_loss_price: Decimal | None = None,
+        take_profit_price: Decimal | None = None,
+        quantity: Decimal | None = None,
+    ) -> PaperExitPlan:
+        """Persist a stop-loss/take-profit plan for the current net position.
+
+        A long stop must be below entry and its target above entry. Short plans
+        use the inverse ordering. Trigger execution is market/reduce-only and is
+        performed by process_protective_exits() when the caller schedules it.
+        """
+        self._ensure_open()
+        if instrument.quote_asset != self.config.quote_asset:
+            raise PaperPortfolioError("Protective exits require the configured paper quote asset.")
+        if stop_loss_price is None and take_profit_price is None:
+            raise ValueError("At least one protective exit price is required.")
+        for name, value in (
+            ("stop_loss_price", stop_loss_price),
+            ("take_profit_price", take_profit_price),
+        ):
+            if value is not None and (
+                not isinstance(value, Decimal)
+                or not value.is_finite()
+                or value <= _ZERO
+            ):
+                raise ValueError(f"{name} must be a positive finite Decimal.")
+
+        position = self.store.get_position(instrument)
+        if position.quantity == _ZERO:
+            raise PaperPortfolioError("A protective exit requires an open position.")
+        protected_quantity = abs(position.quantity) if quantity is None else quantity
+        if (
+            not isinstance(protected_quantity, Decimal)
+            or not protected_quantity.is_finite()
+            or protected_quantity <= _ZERO
+            or protected_quantity > abs(position.quantity)
+        ):
+            raise ValueError(
+                "Protective exit quantity must be positive and within the open position."
+            )
+
+        if (
+            instrument.min_quantity is not None
+            and protected_quantity < instrument.min_quantity
+        ):
+            raise ValueError("Protective exit quantity is below the instrument minimum.")
+        if (
+            instrument.quantity_increment is not None
+            and protected_quantity % instrument.quantity_increment != _ZERO
+        ):
+            raise ValueError("Protective exit quantity violates the instrument increment.")
+        if (
+            instrument.min_notional is not None
+            and protected_quantity * position.average_entry_price < instrument.min_notional
+        ):
+            raise ValueError("Protective exit notional is below the instrument minimum.")
+
+        if position.quantity > _ZERO:
+            if stop_loss_price is not None and stop_loss_price >= position.average_entry_price:
+                raise ValueError("A long-position stop-loss must be below average entry.")
+            if take_profit_price is not None and take_profit_price <= position.average_entry_price:
+                raise ValueError("A long-position take-profit must be above average entry.")
+        else:
+            if stop_loss_price is not None and stop_loss_price <= position.average_entry_price:
+                raise ValueError("A short-position stop-loss must be above average entry.")
+            if take_profit_price is not None and take_profit_price >= position.average_entry_price:
+                raise ValueError("A short-position take-profit must be below average entry.")
+
+        now = self.clock.now_utc()
+        return self.store.set_exit_plan(
+            instrument,
+            protected_quantity,
+            stop_loss_price,
+            take_profit_price,
+            now,
+        )
+
+    async def get_exit_plan(self, instrument: Instrument) -> PaperExitPlan | None:
+        self._ensure_open()
+        return self.store.get_exit_plan(instrument)
+
+    async def clear_exit_plan(self, instrument: Instrument) -> None:
+        self._ensure_open()
+        self.store.delete_exit_plan(instrument)
+
+    async def process_protective_exits(self) -> tuple[OrderResult, ...]:
+        """Advance protected positions without allowing resting entries to reopen them."""
+        self._ensure_open()
+        if self.store.is_halted():
+            return tuple()
+        # A protected position must not receive a resting entry fill on the same
+        # scheduler tick that evaluates its stop/target. Existing reduce-only
+        # exits remain eligible for processing and are deduplicated below.
+        for plan in self.store.list_exit_plans():
+            await self._cancel_open_orders_for_instrument(
+                plan.instrument,
+                "entry_order_cancelled_while_protective_plan_active",
+                include_reduce_only=False,
+            )
+        results = list(await self.process_open_orders())
+        if self.store.is_halted():
+            return tuple(results)
+        open_reduce_keys = {
+            _instrument_key(details.request.instrument)
+            for details in self.store.list_open_orders()
+            if details.request.reduce_only
+        }
+        for plan in self.store.list_exit_plans():
+            position = self.store.get_position(plan.instrument)
+            if position.quantity == _ZERO:
+                self.store.delete_exit_plan(plan.instrument)
+                continue
+            plan_quantity = min(plan.quantity, abs(position.quantity))
+            if plan_quantity <= _ZERO:
+                self.store.delete_exit_plan(plan.instrument)
+                continue
+            if _instrument_key(plan.instrument) in open_reduce_keys:
+                continue
+            try:
+                ticker = await self._get_valid_ticker(plan.instrument)
+            except Exception:
+                # A stale/unavailable quote must never trigger a guessed exit price.
+                continue
+            self.store.update_mark(
+                plan.instrument, ticker.last_price, ticker.observed_at
+            )
+            trigger: str | None = None
+            if position.quantity > _ZERO:
+                if (
+                    plan.stop_loss_price is not None
+                    and ticker.last_price <= plan.stop_loss_price
+                ):
+                    trigger = "stop-loss"
+                elif (
+                    plan.take_profit_price is not None
+                    and ticker.last_price >= plan.take_profit_price
+                ):
+                    trigger = "take-profit"
+                exit_side = OrderSide.SELL
+            else:
+                if (
+                    plan.stop_loss_price is not None
+                    and ticker.last_price >= plan.stop_loss_price
+                ):
+                    trigger = "stop-loss"
+                elif (
+                    plan.take_profit_price is not None
+                    and ticker.last_price <= plan.take_profit_price
+                ):
+                    trigger = "take-profit"
+                exit_side = OrderSide.BUY
+            if trigger is None:
+                if plan_quantity != plan.quantity:
+                    self.store.update_exit_plan_quantity(
+                        plan.instrument, plan_quantity, self.clock.now_utc()
+                    )
+                continue
+
+            await self._cancel_open_orders_for_instrument(
+                plan.instrument,
+                "protective_exit_triggered",
+            )
+            position = self.store.get_position(plan.instrument)
+            if position.quantity == _ZERO:
+                self.store.delete_exit_plan(plan.instrument)
+                continue
+            plan_quantity = min(plan.quantity, abs(position.quantity))
+            if plan_quantity <= _ZERO:
+                self.store.delete_exit_plan(plan.instrument)
+                continue
+            now = _aware_utc(self.clock.now_utc(), "clock time")
+            digest = hashlib.sha256(
+                _instrument_key(plan.instrument).encode("utf-8")
+            ).hexdigest()[:16]
+            quantity_token = format(plan_quantity.normalize(), "f")
+            quantity_hash = hashlib.sha256(
+                quantity_token.encode("ascii")
+            ).hexdigest()[:8]
+            client_order_id = (
+                f"protect-{digest}-{quantity_hash}-"
+                f"{int(now.timestamp() * 1000)}-{trigger}"
+            )
+            result = await self.submit_order(
+                OrderRequest(
+                    instrument=plan.instrument,
+                    side=exit_side,
+                    order_type=OrderType.MARKET,
+                    quantity=plan_quantity,
+                    client_order_id=client_order_id,
+                    created_at=now,
+                    reduce_only=True,
+                )
+            )
+            results.append(result)
+            updated_position = self.store.get_position(plan.instrument)
+            remaining_plan_quantity = max(
+                _ZERO,
+                plan_quantity - result.filled_quantity,
+            )
+            remaining_plan_quantity = min(
+                remaining_plan_quantity,
+                abs(updated_position.quantity),
+            )
+            self.store.update_exit_plan_quantity(
+                plan.instrument,
+                remaining_plan_quantity,
+                self.clock.now_utc(),
+            )
+        return tuple(results)
+
+    async def close_position(
+        self,
+        instrument: Instrument,
+        client_order_id: str,
+    ) -> OrderResult:
+        """Submit a market reduce-only exit after cancelling resting orders."""
+        self._ensure_open()
+        await self._cancel_open_orders_for_instrument(
+            instrument,
+            "cancelled_before_manual_position_exit",
+        )
+        position = self.store.get_position(instrument)
+        if position.quantity == _ZERO:
+            raise PaperPortfolioError("No open paper position exists for this instrument.")
+        return await self.submit_order(
+            OrderRequest(
+                instrument=instrument,
+                side=OrderSide.SELL if position.quantity > _ZERO else OrderSide.BUY,
+                order_type=OrderType.MARKET,
+                quantity=abs(position.quantity),
+                client_order_id=client_order_id,
+                created_at=self.clock.now_utc(),
+                reduce_only=True,
+            )
+        )
+
+    async def get_position(self, instrument: Instrument) -> PaperPosition:
+        self._ensure_open()
+        return self.store.get_position(instrument)
+
+    async def reconcile(self) -> PaperReconciliationReport:
+        """Return a read-only consistency audit of the configured paper account."""
+        self._ensure_open()
+        return self.store.reconcile(self.config.quote_asset)
+
+    async def get_portfolio_snapshot(self) -> PaperPortfolioSnapshot:
+        self._ensure_open()
+        positions = self.store.list_positions(self.config.quote_asset)
+        for position in positions:
+            ticker = await self._get_valid_ticker(position.instrument)
+            self.store.update_mark(
+                position.instrument, ticker.last_price, ticker.observed_at
+            )
+        values = self.store.account_values(
+            self.config.quote_asset,
+            self.clock.now_utc(),
+        )
+        refreshed = self.store.list_positions(self.config.quote_asset)
+        equity = values["cash_balance"] + sum(
+            (position.market_value for position in refreshed),
+            start=_ZERO,
+        )
+        peak = max(values["peak_equity"], equity)
+        self.store._update_peak_equity(peak, self.clock.now_utc())
+        return PaperPortfolioSnapshot(
+            quote_asset=self.config.quote_asset,
+            cash_balance=values["cash_balance"],
+            reserved_margin=values["reserved_margin"],
+            available_cash=values["cash_balance"] - values["reserved_margin"],
+            equity=equity,
+            peak_equity=peak,
+            total_exposure=sum(
+                (position.notional_exposure for position in refreshed),
+                start=_ZERO,
+            ),
+            daily_realised_pnl=values["daily_realised_pnl"],
+            open_positions_count=len(refreshed),
+            halted=self.store.is_halted(),
+            positions=refreshed,
+        )
+
+    async def halt(self) -> tuple[OrderResult, ...]:
+        """Persist an emergency paper halt and cancel every outstanding order."""
+        self._ensure_open()
+        async with self._order_lock:
+            self.store.set_halted(True)
+            now = self.clock.now_utc()
+            cancelled: list[OrderResult] = []
+            for client_order_id in self.store.get_order_rows_for_shutdown():
+                self.store.set_order_state(
+                    client_order_id,
+                    OrderStatus.CANCELLED,
+                    now,
+                    ("paper_trading_emergency_halt",),
+                )
+                cancelled.append(self._require_result(client_order_id))
+            return tuple(cancelled)
+
+    async def resume(self) -> None:
+        """Clear a persisted paper halt; this does not enable any live trading."""
+        self._ensure_open()
+        async with self._order_lock:
+            self.store.set_halted(False)
+
+    def _require_result(self, client_order_id: str) -> OrderResult:
+        details = self.store.get_order_details(client_order_id)
+        if details is None:
+            raise PaperOrderNotFoundError("Paper order does not exist.")
+        return details.result
+
+    def _ensure_open(self) -> None:
+        if self._closed:
+            raise TradingExecutionError("Trading execution module is closed.")
+
+    async def close(self) -> None:
+        if not self._closed:
+            self.store.close()
+            self._closed = True
+
+
+__all__ = [
+    "MODULE_ID",
+    "MODULE_NAME",
+    "TradingExecutionError",
+    "PaperTradingHaltedError",
+    "DuplicateClientOrderIdError",
+    "PaperOrderNotFoundError",
+    "PaperPortfolioError",
+    "PaperExecutionConfig",
+    "PaperFill",
+    "PaperPosition",
+    "PaperOrderDetails",
+    "PaperExitPlan",
+    "PaperReconciliationReport",
+    "PaperPortfolioSnapshot",
+    "SQLitePaperTradingStore",
+    "TradingExecutionModule",
+]
