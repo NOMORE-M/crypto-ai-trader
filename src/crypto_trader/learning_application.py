@@ -25,6 +25,7 @@ from uuid import uuid4
 
 from .ai_prediction_decision import (
     AIPredictionDecisionModule,
+    DecisionPolicy,
     ModelForecast,
     PredictionAssessment,
     PredictionError,
@@ -2373,7 +2374,7 @@ class LocalApplicationOrchestrator:
         registry: SQLiteModelRegistry,
         horizon_name: str,
         prediction_config: PredictionConfig | None = None,
-        decision_policy: object | None = None,
+        decision_policy: DecisionPolicy | None = None,
     ) -> bool:
         """Load a calibrated active registry model for a configured horizon."""
         self._ensure_open()
@@ -2382,8 +2383,6 @@ class LocalApplicationOrchestrator:
         model = registry.get_active_model(horizon_name)
         if model is None or not model.calibrated:
             return False
-        if decision_policy is not None and not isinstance(decision_policy, DecisionPolicy):
-            raise TypeError("decision_policy must be a DecisionPolicy.")
         self.prediction = AIPredictionDecisionModule(
             model=model,
             config=prediction_config,
