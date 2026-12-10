@@ -349,7 +349,7 @@ mypy
 
 A section is not complete because code exists. It is complete when tests pass, typing/lint checks pass, errors are handled, documentation is updated, integration is verified, and limitations are disclosed.
 
-**Latest verified main quality run — PASS:** GitHub Actions run [48564841003](https://github.com/NOMORE-M/crypto-ai-trader/actions/runs/48564841003) completed successfully for commit `57856533f16f237dbd9651c4b9fae7cb776221d4`. Python 3.11 and 3.12 both passed Ruff and strict mypy; each pytest job reported **216 passed, 1 skipped**, with **85% overall source coverage**. The skipped test is the opt-in public Binance connectivity check.
+**Latest verified main quality run — PASS:** GitHub Actions run [48567928876](https://github.com/NOMORE-M/crypto-ai-trader/actions/runs/48567928876) completed successfully for commit `2b254356c22d8faa458b2c3456ebedbd0da63314`. Python 3.11 and 3.12 both passed Ruff and strict mypy; each pytest job reported **219 passed, 1 skipped**, with **85% overall source coverage**. The skipped test is the opt-in public Binance connectivity check.
 
 ### Manual read-only Binance connectivity check
 
