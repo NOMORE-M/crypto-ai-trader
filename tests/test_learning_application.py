@@ -1,0 +1,1615 @@
+from __future__ import annotations
+
+import json
+from dataclasses import replace
+from datetime import UTC, datetime, timedelta
+from decimal import Decimal
+
+import pytest
+
+from crypto_trader.ai_prediction_decision import (
+    AIPredictionDecisionModule,
+    DecisionPolicy,
+    ModelForecast,
+    PredictionConfig,
+    PredictionFeatures,
+    PredictionHorizon,
+    RiskLimits,
+)
+from crypto_trader.foundation import (
+    AppSettings,
+    Instrument,
+    MarketTicker,
+    OrderStatus,
+    TradeDirection,
+)
+from crypto_trader.learning_application import (
+    ApplicationRunStore,
+    ApplicationRuntimeConfig,
+    ForecastEvaluationExample,
+    ForecastEvaluator,
+    HistoricalOutcomeLabeler,
+    IncompleteOutcomeWindowError,
+    InvalidEvaluationDataError,
+    InvalidTrainingDataError,
+    LabelledTrainingExample,
+    LearningApplicationModule,
+    LinearModelArtifact,
+    LinearModelTrainer,
+    LinearModelTrainingConfig,
+    LinearPredictionModel,
+    LocalApplicationOrchestrator,
+    LocalApplicationRuntime,
+    LocalDashboardServer,
+    ModelPromotionPolicy,
+    ModelPromotionRejectedError,
+    ModelTrainingRuntimeConfig,
+    OutcomeLabel,
+    SQLiteModelRegistry,
+    TemporalDatasetSplitter,
+    WalkForwardSplit,
+)
+from crypto_trader.market_intelligence import (
+    Candle,
+    DataQualityReport,
+    MarketAnalysis,
+    MarketContext,
+    MarketFeatureSet,
+    TrendRegime,
+    VolatilityRegime,
+)
+from crypto_trader.trading_execution import (
+    PaperExecutionConfig,
+    TradingExecutionModule,
+)
+
+BASE = datetime(2026, 1, 1, tzinfo=UTC)
+HORIZON_1M = PredictionHorizon("1m", timedelta(minutes=1))
+HORIZON_90M = PredictionHorizon("90m", timedelta(minutes=90))
+
+
+def instrument() -> Instrument:
+    return Instrument(
+        exchange_id="binance",
+        symbol="BTC/USDT",
+        base_asset="BTC",
+        quote_asset="USDT",
+        product_type="spot",
+        supports_long=True,
+        supports_short=False,
+    )
+
+
+def candle(
+    index: int,
+    close: str = "100",
+    high: str | None = None,
+    low: str | None = None,
+    *,
+    selected_instrument: Instrument | None = None,
+) -> Candle:
+    price = Decimal(close)
+    opened = BASE + timedelta(minutes=index)
+    return Candle(
+        instrument=selected_instrument or instrument(),
+        timeframe="1m",
+        open_time=opened,
+        close_time=opened + timedelta(minutes=1) - timedelta(milliseconds=1),
+        open=price,
+        high=Decimal(high) if high is not None else price + Decimal("1"),
+        low=Decimal(low) if low is not None else price - Decimal("1"),
+        close=price,
+        base_volume=Decimal("10"),
+    )
+
+
+def analysis_for(selected: Candle) -> MarketAnalysis:
+    market_instrument = selected.instrument
+    features = MarketFeatureSet(
+        instrument=market_instrument,
+        timeframe=selected.timeframe,
+        as_of=selected.close_time,
+        latest_close=selected.close,
+        return_1=Decimal("0.001"),
+        return_3=Decimal("0.002"),
+        sma_5=Decimal("100"),
+        sma_20=Decimal("99"),
+        rsi_14=Decimal("55"),
+        atr_14=Decimal("1"),
+        realised_volatility_20=Decimal("0.01"),
+        volume_ratio_20=Decimal("1.2"),
+    )
+    context = MarketContext(
+        instrument=market_instrument,
+        timeframe=selected.timeframe,
+        as_of=selected.close_time,
+        trend_regime=TrendRegime.BULLISH,
+        volatility_regime=VolatilityRegime.NORMAL,
+        trend_strength=Decimal("0.01"),
+        confidence=Decimal("0.9"),
+    )
+    quality = DataQualityReport(
+        instrument=market_instrument,
+        timeframe=selected.timeframe,
+        record_count=100,
+        missing_intervals=0,
+        duplicate_timestamps=0,
+        out_of_order_records=0,
+        score=Decimal("100"),
+        is_valid=True,
+        issues=(),
+    )
+    return MarketAnalysis(
+        instrument=market_instrument,
+        timeframe=selected.timeframe,
+        quality=quality,
+        features=features,
+        context=context,
+    )
+
+
+def labelled_example(
+    index: int,
+    *,
+    horizon: PredictionHorizon = HORIZON_90M,
+) -> LabelledTrainingExample:
+    as_of = BASE + timedelta(hours=index)
+    selected = instrument()
+    features = PredictionFeatures(
+        instrument=selected,
+        timeframe="1m",
+        as_of=as_of,
+        latest_close=Decimal("100"),
+        return_1=Decimal("0.001"),
+        return_3=Decimal("0.002"),
+        sma_5=Decimal("100"),
+        sma_20=Decimal("99"),
+        rsi_14=Decimal("55"),
+        atr_14=Decimal("1"),
+        realised_volatility_20=Decimal("0.01"),
+        volume_ratio_20=Decimal("1.2"),
+        spread_percent=None,
+        order_book_imbalance=None,
+        trend_regime=TrendRegime.BULLISH,
+        volatility_regime=VolatilityRegime.NORMAL,
+        trend_strength=Decimal("0.01"),
+        context_confidence=Decimal("0.9"),
+        data_quality_score=Decimal("100"),
+    )
+    outcome = OutcomeLabel(
+        instrument=selected,
+        timeframe="1m",
+        horizon=horizon,
+        feature_as_of=as_of,
+        outcome_end_time=as_of + horizon.duration,
+        entry_price=Decimal("100"),
+        exit_price=Decimal("101"),
+        realised_return=Decimal("0.01"),
+        maximum_favourable_return=Decimal("0.02"),
+        maximum_adverse_return=Decimal("-0.01"),
+        direction=TradeDirection.LONG,
+        is_surge=False,
+    )
+    return LabelledTrainingExample(features=features, outcome=outcome)
+
+
+def forecast_for(
+    features: PredictionFeatures,
+    *,
+    generated_at: datetime | None = None,
+    training_cutoff: datetime | None = None,
+    probability_up: Decimal = Decimal("0.8"),
+    probability_down: Decimal = Decimal("0.1"),
+    surge_probability: Decimal = Decimal("0.8"),
+    expected_return: Decimal = Decimal("0.06"),
+    lower: Decimal = Decimal("0.04"),
+    upper: Decimal = Decimal("0.08"),
+    horizon: PredictionHorizon = HORIZON_1M,
+) -> ModelForecast:
+    return ModelForecast(
+        horizon=horizon,
+        generated_at=generated_at or features.as_of,
+        training_data_cutoff=training_cutoff or features.as_of - timedelta(days=1),
+        probability_up=probability_up,
+        probability_down=probability_down,
+        surge_probability=surge_probability,
+        expected_return=expected_return,
+        lower_return_bound=lower,
+        upper_return_bound=upper,
+        model_id="test",
+        model_version="1",
+        calibrated=True,
+    )
+
+
+def test_outcome_labeler_uses_only_future_candles_and_computes_excursions() -> None:
+    rows = (
+        candle(0, "100", "101", "99"),
+        candle(1, "102", "103", "99"),
+        candle(2, "107", "108", "105"),
+        candle(3, "106", "107", "104"),
+    )
+    features = PredictionFeatures.from_analysis(analysis_for(rows[0]))
+    label = HistoricalOutcomeLabeler().label(features, rows, HORIZON_1M)
+    assert label.entry_price == Decimal("100")
+    assert label.exit_price == Decimal("102")
+    assert label.realised_return == Decimal("0.02")
+    assert label.maximum_favourable_return == Decimal("0.03")
+    assert label.maximum_adverse_return == Decimal("-0.01")
+    assert label.direction is TradeDirection.LONG
+    assert label.is_surge is False
+
+
+def test_large_forward_excursion_is_labelled_as_surge_without_a_hard_cap() -> None:
+    rows = (
+        candle(0, "100", "101", "99"),
+        candle(1, "250", "260", "98"),
+    )
+    features = PredictionFeatures.from_analysis(analysis_for(rows[0]))
+    label = HistoricalOutcomeLabeler(
+        surge_excursion_threshold=Decimal("1.0"),
+    ).label(features, rows, HORIZON_1M)
+    assert label.realised_return == Decimal("1.5")
+    assert label.maximum_favourable_return == Decimal("1.6")
+    assert label.is_surge is True
+
+
+def test_direction_deadband_labels_small_moves_as_no_trade() -> None:
+    rows = (
+        candle(0, "100"),
+        candle(1, "100.05"),
+    )
+    features = PredictionFeatures.from_analysis(analysis_for(rows[0]))
+    label = HistoricalOutcomeLabeler(
+        directional_deadband=Decimal("0.001"),
+    ).label(features, rows, HORIZON_1M)
+    assert label.direction is TradeDirection.NO_TRADE
+
+
+def test_labeler_rejects_missing_anchor_timestamp() -> None:
+    rows = (candle(0), candle(1))
+    features = PredictionFeatures.from_analysis(analysis_for(rows[0]))
+    mismatched = replace(features, as_of=features.as_of + timedelta(seconds=1))
+    with pytest.raises(InvalidTrainingDataError, match="close time"):
+        HistoricalOutcomeLabeler().label(mismatched, rows, HORIZON_1M)
+
+
+def test_labeler_rejects_missing_history_intervals() -> None:
+    rows = (candle(0), candle(1), candle(3))
+    features = PredictionFeatures.from_analysis(analysis_for(rows[0]))
+    with pytest.raises(InvalidTrainingDataError, match="missing intervals"):
+        HistoricalOutcomeLabeler().label(features, rows, HORIZON_1M)
+
+
+
+@pytest.mark.parametrize(
+    ("timeframe", "opened", "closed"),
+    (
+        (
+            "1w",
+            datetime(2026, 1, 5, 0, 0, 0, 1_000, tzinfo=UTC),
+            datetime(2026, 1, 12, tzinfo=UTC),
+        ),
+        (
+            "1M",
+            datetime(2026, 1, 1, 0, 0, 0, 1_000, tzinfo=UTC),
+            datetime(2026, 2, 1, tzinfo=UTC),
+        ),
+    ),
+)
+def test_labeler_rejects_calendar_candle_millisecond_boundary_offset(
+    timeframe: str,
+    opened: datetime,
+    closed: datetime,
+) -> None:
+    selected = instrument()
+    malformed = Candle(
+        instrument=selected,
+        timeframe=timeframe,
+        open_time=opened,
+        close_time=closed,
+        open=Decimal("100"),
+        high=Decimal("101"),
+        low=Decimal("99"),
+        close=Decimal("100"),
+        base_volume=Decimal("10"),
+    )
+
+    with pytest.raises(InvalidTrainingDataError, match="partial candles"):
+        HistoricalOutcomeLabeler()._validate_history(
+            selected,
+            timeframe,
+            (malformed,),
+        )
+
+
+def test_labeler_rejects_partial_candles_without_missing_intervals() -> None:
+    first = candle(0)
+    complete_gapless_rows = tuple(candle(index) for index in range(3))
+    partial_row = replace(
+        complete_gapless_rows[1],
+        close_time=complete_gapless_rows[1].close_time - timedelta(seconds=30),
+    )
+    rows = (first, partial_row, complete_gapless_rows[2])
+    features = PredictionFeatures.from_analysis(analysis_for(first))
+
+    with pytest.raises(InvalidTrainingDataError, match="partial candles"):
+        HistoricalOutcomeLabeler().label(features, rows, HORIZON_1M)
+
+
+def test_labeler_rejects_unordered_history() -> None:
+    rows = (candle(0), candle(2), candle(1))
+    features = PredictionFeatures.from_analysis(analysis_for(rows[0]))
+    with pytest.raises(InvalidTrainingDataError, match="invalid, duplicate, or unordered"):
+        HistoricalOutcomeLabeler().label(features, rows, HORIZON_1M)
+
+
+def test_labeler_rejects_instrument_mismatch() -> None:
+    selected = instrument()
+    other = Instrument(
+        exchange_id="other",
+        symbol="ETH/USDT",
+        base_asset="ETH",
+        quote_asset="USDT",
+    )
+    rows = (candle(0, selected_instrument=selected), candle(1, selected_instrument=selected))
+    features = PredictionFeatures.from_analysis(analysis_for(rows[0]))
+    mismatched_rows = (rows[0], candle(1, selected_instrument=other))
+    with pytest.raises(InvalidTrainingDataError, match="invalid, duplicate, or unordered"):
+        HistoricalOutcomeLabeler().label(features, mismatched_rows, HORIZON_1M)
+
+
+def test_labeler_requires_full_forward_horizon() -> None:
+    rows = (candle(0),)
+    features = PredictionFeatures.from_analysis(analysis_for(rows[0]))
+    with pytest.raises(IncompleteOutcomeWindowError):
+        HistoricalOutcomeLabeler().label(features, rows, HORIZON_1M)
+
+
+def test_label_many_omits_only_incomplete_trailing_horizons() -> None:
+    app = LearningApplicationModule()
+    rows = tuple(candle(index, str(100 + index)) for index in range(30))
+    analyses = app.build_historical_analysis(instrument(), "1m", rows)
+    labels = app.label_historical_examples(analyses, rows, HORIZON_1M)
+    assert len(analyses) == 10
+    assert len(labels) == 9
+    assert labels[-1].features.as_of == rows[-2].close_time
+
+
+def test_historical_analysis_uses_a_bounded_lookback() -> None:
+    app = LearningApplicationModule()
+    rows = tuple(candle(index, str(100 + index)) for index in range(150))
+    analyses = app.build_historical_analysis(
+        instrument(),
+        "1m",
+        rows,
+        minimum_history_candles=21,
+        maximum_feature_lookback_candles=40,
+    )
+    assert len(analyses) == 130
+    assert analyses[-1].features.as_of == rows[-1].close_time
+    assert analyses[-1].features.latest_close == rows[-1].close
+
+
+def test_historical_analysis_rejects_partial_candles_without_missing_intervals() -> None:
+    app = LearningApplicationModule()
+    complete_rows = tuple(candle(index) for index in range(25))
+    partial_last = replace(
+        complete_rows[-1],
+        close_time=complete_rows[-1].close_time - timedelta(seconds=30),
+    )
+    rows = (*complete_rows[:-1], partial_last)
+
+    with pytest.raises(InvalidTrainingDataError, match="partial candles"):
+        app.build_historical_analysis(instrument(), "1m", rows)
+
+
+def test_historical_analysis_rejects_short_feature_lookback() -> None:
+    app = LearningApplicationModule()
+    with pytest.raises(ValueError, match="lookback cannot be shorter"):
+        app.build_historical_analysis(
+            instrument(),
+            "1m",
+            tuple(candle(index) for index in range(25)),
+            minimum_history_candles=21,
+            maximum_feature_lookback_candles=20,
+        )
+
+
+def test_walk_forward_split_is_chronological_and_purges_overlapping_labels() -> None:
+    examples = tuple(labelled_example(index) for index in range(10))
+    result = TemporalDatasetSplitter().split(
+        examples,
+        training_fraction=0.6,
+        validation_fraction=0.2,
+    )
+    assert result.training
+    assert result.validation
+    assert result.test
+    assert result.purged_training_count == 1
+    assert result.purged_validation_count == 1
+    assert max(item.features.as_of for item in result.training) < result.validation_start
+    assert all(
+        item.outcome.outcome_end_time < result.validation_start
+        for item in result.training
+    )
+    assert all(
+        item.outcome.outcome_end_time < result.test_start
+        for item in result.validation
+    )
+    assert min(item.features.as_of for item in result.test) == result.test_start
+
+
+def test_walk_forward_split_groups_same_timestamp_across_instruments() -> None:
+    examples: list[LabelledTrainingExample] = []
+    for index in range(10):
+        examples.append(labelled_example(index))
+        # A second instrument at the same timestamp remains in the same partition.
+        original = examples[-1]
+        other = Instrument(
+            exchange_id="other",
+            symbol="ETH/USDT",
+            base_asset="ETH",
+            quote_asset="USDT",
+        )
+        changed_features = replace(original.features, instrument=other)
+        changed_outcome = OutcomeLabel(
+            instrument=other,
+            timeframe="1m",
+            horizon=original.outcome.horizon,
+            feature_as_of=original.outcome.feature_as_of,
+            outcome_end_time=original.outcome.outcome_end_time,
+            entry_price=original.outcome.entry_price,
+            exit_price=original.outcome.exit_price,
+            realised_return=original.outcome.realised_return,
+            maximum_favourable_return=original.outcome.maximum_favourable_return,
+            maximum_adverse_return=original.outcome.maximum_adverse_return,
+            direction=original.outcome.direction,
+            is_surge=original.outcome.is_surge,
+        )
+        examples.append(LabelledTrainingExample(changed_features, changed_outcome))
+    result = TemporalDatasetSplitter().split(
+        tuple(examples),
+        training_fraction=0.6,
+        validation_fraction=0.2,
+    )
+    assert result.training
+    assert result.validation
+    assert result.test
+
+
+def test_walk_forward_split_rejects_duplicate_feature_timestamps() -> None:
+    first = labelled_example(0)
+    duplicates = (first, first, *tuple(labelled_example(i) for i in range(1, 6)))
+    with pytest.raises(InvalidTrainingDataError, match="Duplicate feature timestamp"):
+        TemporalDatasetSplitter().split(duplicates)
+
+
+def test_walk_forward_split_rejects_different_horizons() -> None:
+    examples = (
+        labelled_example(0, horizon=HORIZON_1M),
+        labelled_example(1, horizon=HORIZON_90M),
+        *tuple(labelled_example(i) for i in range(2, 8)),
+    )
+    with pytest.raises(InvalidTrainingDataError, match="one prediction horizon"):
+        TemporalDatasetSplitter().split(examples)
+
+
+def test_walk_forward_split_rejects_insufficient_history() -> None:
+    with pytest.raises(InvalidTrainingDataError, match="At least four"):
+        TemporalDatasetSplitter().split(tuple(labelled_example(i) for i in range(3)))
+
+
+def test_walk_forward_split_rejects_fractions_that_leave_empty_partition() -> None:
+    with pytest.raises(InvalidTrainingDataError, match="empty validation or test"):
+        TemporalDatasetSplitter().split(
+            tuple(labelled_example(i) for i in range(4)),
+            training_fraction=0.9,
+            validation_fraction=0.05,
+        )
+
+
+def test_forecast_evaluator_reports_direction_surge_return_and_coverage_metrics() -> None:
+    selected = candle(0)
+    features = PredictionFeatures.from_analysis(analysis_for(selected))
+    outcome = OutcomeLabel(
+        instrument=features.instrument,
+        timeframe=features.timeframe,
+        horizon=HORIZON_1M,
+        feature_as_of=features.as_of,
+        outcome_end_time=features.as_of + timedelta(minutes=1),
+        entry_price=Decimal("100"),
+        exit_price=Decimal("106"),
+        realised_return=Decimal("0.06"),
+        maximum_favourable_return=Decimal("0.08"),
+        maximum_adverse_return=Decimal("-0.01"),
+        direction=TradeDirection.LONG,
+        is_surge=True,
+    )
+    example = ForecastEvaluationExample(
+        features=features,
+        forecast=forecast_for(features),
+        outcome=outcome,
+    )
+    result = ForecastEvaluator().evaluate((example,))
+    assert result.sample_count == 1
+    assert result.directional_accuracy == Decimal("1")
+    assert result.directional_brier_score == Decimal("0.06")
+    assert result.surge_brier_score == Decimal("0.04")
+    assert result.expected_return_mean_absolute_error == Decimal("0")
+    assert result.prediction_interval_coverage == Decimal("1")
+    assert result.surge_precision == Decimal("1")
+    assert result.surge_recall == Decimal("1")
+
+
+def test_forecast_evaluator_treats_probability_ties_as_no_trade() -> None:
+    selected = candle(0)
+    features = PredictionFeatures.from_analysis(analysis_for(selected))
+    outcome = OutcomeLabel(
+        instrument=features.instrument,
+        timeframe=features.timeframe,
+        horizon=HORIZON_1M,
+        feature_as_of=features.as_of,
+        outcome_end_time=features.as_of + timedelta(minutes=1),
+        entry_price=Decimal("100"),
+        exit_price=Decimal("100"),
+        realised_return=Decimal("0"),
+        maximum_favourable_return=Decimal("0.01"),
+        maximum_adverse_return=Decimal("-0.01"),
+        direction=TradeDirection.NO_TRADE,
+        is_surge=False,
+    )
+    forecast = forecast_for(
+        features,
+        probability_up=Decimal("0.4"),
+        probability_down=Decimal("0.4"),
+        surge_probability=Decimal("0.1"),
+        expected_return=Decimal("0"),
+        lower=Decimal("-0.01"),
+        upper=Decimal("0.01"),
+    )
+    result = ForecastEvaluator().evaluate(
+        (ForecastEvaluationExample(features, forecast, outcome),)
+    )
+    assert result.directional_accuracy == Decimal("1")
+
+
+def test_forecast_evaluator_rejects_training_cutoff_leakage() -> None:
+    selected = candle(0)
+    features = PredictionFeatures.from_analysis(analysis_for(selected))
+    forecast = forecast_for(features, training_cutoff=features.as_of)
+    outcome = OutcomeLabel(
+        instrument=features.instrument,
+        timeframe=features.timeframe,
+        horizon=HORIZON_1M,
+        feature_as_of=features.as_of,
+        outcome_end_time=features.as_of + timedelta(minutes=1),
+        entry_price=Decimal("100"),
+        exit_price=Decimal("101"),
+        realised_return=Decimal("0.01"),
+        maximum_favourable_return=Decimal("0.02"),
+        maximum_adverse_return=Decimal("-0.01"),
+        direction=TradeDirection.LONG,
+        is_surge=False,
+    )
+    with pytest.raises(InvalidEvaluationDataError, match="training cutoff"):
+        ForecastEvaluationExample(features, forecast, outcome)
+
+
+def test_forecast_evaluator_rejects_late_generated_forecast() -> None:
+    selected = candle(0)
+    features = PredictionFeatures.from_analysis(analysis_for(selected))
+    forecast = forecast_for(features, generated_at=features.as_of + timedelta(seconds=10))
+    outcome = OutcomeLabel(
+        instrument=features.instrument,
+        timeframe=features.timeframe,
+        horizon=HORIZON_1M,
+        feature_as_of=features.as_of,
+        outcome_end_time=features.as_of + timedelta(minutes=1),
+        entry_price=Decimal("100"),
+        exit_price=Decimal("101"),
+        realised_return=Decimal("0.01"),
+        maximum_favourable_return=Decimal("0.02"),
+        maximum_adverse_return=Decimal("-0.01"),
+        direction=TradeDirection.LONG,
+        is_surge=False,
+    )
+    example = ForecastEvaluationExample(features, forecast, outcome)
+    with pytest.raises(InvalidEvaluationDataError, match="generated too late"):
+        ForecastEvaluator().evaluate((example,))
+
+
+def test_forecast_evaluator_rejects_mismatched_horizon() -> None:
+    selected = candle(0)
+    features = PredictionFeatures.from_analysis(analysis_for(selected))
+    outcome = OutcomeLabel(
+        instrument=features.instrument,
+        timeframe=features.timeframe,
+        horizon=HORIZON_90M,
+        feature_as_of=features.as_of,
+        outcome_end_time=features.as_of + timedelta(minutes=90),
+        entry_price=Decimal("100"),
+        exit_price=Decimal("101"),
+        realised_return=Decimal("0.01"),
+        maximum_favourable_return=Decimal("0.02"),
+        maximum_adverse_return=Decimal("-0.01"),
+        direction=TradeDirection.LONG,
+        is_surge=False,
+    )
+    with pytest.raises(InvalidEvaluationDataError, match="horizons do not match"):
+        ForecastEvaluationExample(features, forecast_for(features), outcome)
+
+
+def test_forecast_evaluator_rejects_mixed_prediction_horizons() -> None:
+    first_candle = candle(0)
+    second_candle = candle(1)
+    first_features = PredictionFeatures.from_analysis(analysis_for(first_candle))
+    second_features = PredictionFeatures.from_analysis(analysis_for(second_candle))
+
+    def example_for(
+        features: PredictionFeatures,
+        horizon: PredictionHorizon,
+    ) -> ForecastEvaluationExample:
+        outcome = OutcomeLabel(
+            instrument=features.instrument,
+            timeframe=features.timeframe,
+            horizon=horizon,
+            feature_as_of=features.as_of,
+            outcome_end_time=features.as_of + horizon.duration,
+            entry_price=Decimal("100"),
+            exit_price=Decimal("101"),
+            realised_return=Decimal("0.01"),
+            maximum_favourable_return=Decimal("0.02"),
+            maximum_adverse_return=Decimal("-0.01"),
+            direction=TradeDirection.LONG,
+            is_surge=False,
+        )
+        return ForecastEvaluationExample(
+            features=features,
+            forecast=forecast_for(features, horizon=horizon),
+            outcome=outcome,
+        )
+
+    examples = (
+        example_for(first_features, HORIZON_1M),
+        example_for(second_features, HORIZON_90M),
+    )
+    with pytest.raises(InvalidEvaluationDataError, match="exactly one prediction horizon"):
+        ForecastEvaluator().evaluate(examples)
+
+
+def test_forecast_evaluator_rejects_empty_examples() -> None:
+    with pytest.raises(InvalidEvaluationDataError, match="empty"):
+        ForecastEvaluator().evaluate(())
+
+
+class ApplicationTestClock:
+    """Deterministic clock shared by the runtime, market adapter and paper ledger."""
+
+    def __init__(self, current: datetime) -> None:
+        self.current = current
+
+    def now_utc(self) -> datetime:
+        return self.current
+
+
+class ApplicationFixtureRepository:
+    """Read-only historical repository for scheduler tests."""
+
+    def __init__(self, candles_by_symbol: dict[str, tuple[Candle, ...]]) -> None:
+        self.candles_by_symbol = candles_by_symbol
+
+    async def get_candles(
+        self,
+        selected: Instrument,
+        timeframe: str,
+        start_time: datetime | None = None,
+        end_time: datetime | None = None,
+        limit: int | None = None,
+    ) -> tuple[Candle, ...]:
+        rows = self.candles_by_symbol.get(selected.symbol, ())
+        filtered = tuple(
+            row
+            for row in rows
+            if (start_time is None or row.open_time >= start_time)
+            and (end_time is None or row.open_time <= end_time)
+        )
+        return filtered[-limit:] if limit is not None else filtered
+
+
+class ApplicationFixtureMarket:
+    """Small dynamic market provider used to exercise the application coordinator."""
+
+    exchange_id = "binance"
+
+    def __init__(
+        self,
+        clock: ApplicationTestClock,
+        instruments: tuple[Instrument, ...],
+        candles_by_symbol: dict[str, tuple[Candle, ...]],
+    ) -> None:
+        self.clock = clock
+        self.instruments = instruments
+        self.candles_by_symbol = candles_by_symbol
+        self.repository = ApplicationFixtureRepository(candles_by_symbol)
+        self.settings = AppSettings()
+        self.tickers = {
+            selected.symbol: MarketTicker(
+                instrument=selected,
+                observed_at=clock.now_utc(),
+                last_price=Decimal("100"),
+                bid_price=Decimal("99"),
+                ask_price=Decimal("101"),
+            )
+            for selected in instruments
+        }
+
+    async def list_instruments(
+        self,
+        market_type: str | None = None,
+    ) -> tuple[Instrument, ...]:
+        return tuple(
+            selected
+            for selected in self.instruments
+            if market_type is None or selected.market_type == market_type
+        )
+
+    async def get_ticker(
+        self,
+        selected: Instrument,
+        persist: bool = True,
+    ) -> MarketTicker:
+        return self.tickers[selected.symbol]
+
+    async def discover_instruments(
+        self,
+        *,
+        exchange_id: str | None = None,
+        market_type: str = "crypto",
+        quote_asset: str | None = None,
+        active_only: bool = True,
+    ) -> tuple[Instrument, ...]:
+        return tuple(
+            selected
+            for selected in self.instruments
+            if (exchange_id is None or selected.exchange_id == exchange_id)
+            and selected.market_type == market_type
+            and (quote_asset is None or selected.quote_asset == quote_asset.upper())
+            and (not active_only or selected.is_active)
+        )
+
+    async def get_candles(
+        self,
+        selected: Instrument,
+        timeframe: str,
+        *,
+        limit: int,
+        persist: bool = True,
+    ) -> tuple[Candle, ...]:
+        assert timeframe == "1m"
+        assert persist
+        return self.candles_by_symbol[selected.symbol][-limit:]
+
+    async def analyse(
+        self,
+        selected: Instrument,
+        timeframe: str,
+        candles: tuple[Candle, ...],
+        *,
+        ticker: MarketTicker,
+    ) -> MarketAnalysis:
+        assert timeframe == "1m"
+        assert ticker.instrument == selected
+        return analysis_for(candles[-1])
+
+
+class FixedApplicationPredictionModel:
+    """A deterministic, already-calibrated fixture; never used for live trading."""
+
+    def predict(
+        self,
+        features: PredictionFeatures,
+        horizon: PredictionHorizon,
+    ) -> ModelForecast:
+        return forecast_for(
+            features,
+            generated_at=features.as_of,
+            training_cutoff=features.as_of - timedelta(days=1),
+            probability_up=Decimal("0.90"),
+            probability_down=Decimal("0.05"),
+            surge_probability=Decimal("0.80"),
+            expected_return=Decimal("0.06"),
+            lower=Decimal("0.02"),
+            upper=Decimal("0.10"),
+            horizon=horizon,
+        )
+
+
+def make_application_runtime(
+    *,
+    with_model: bool,
+    database_path: str = ":memory:",
+) -> tuple[
+    LocalApplicationOrchestrator,
+    TradingExecutionModule,
+    Instrument,
+]:
+    selected = instrument()
+    candle_rows = tuple(candle(index, selected_instrument=selected) for index in range(25))
+    clock = ApplicationTestClock(candle_rows[-1].close_time + timedelta(milliseconds=1))
+    market = ApplicationFixtureMarket(
+        clock,
+        (selected,),
+        {selected.symbol: candle_rows},
+    )
+    trading = TradingExecutionModule(
+        market_data_source=market,
+        risk_limits=RiskLimits(
+            maximum_order_notional=Decimal("1000"),
+            maximum_instrument_exposure_fraction=Decimal("0.8"),
+            maximum_portfolio_exposure_fraction=Decimal("0.8"),
+            maximum_daily_loss_fraction=Decimal("0.5"),
+            maximum_drawdown_fraction=Decimal("0.8"),
+            maximum_open_positions=5,
+            maximum_market_price_age_seconds=10,
+        ),
+        config=PaperExecutionConfig(
+            database_path=":memory:",
+            quote_asset="USDT",
+            starting_cash=Decimal("10000"),
+            fee_rate=Decimal("0"),
+            slippage_basis_points=Decimal("0"),
+            maximum_ticker_age_seconds=10,
+        ),
+        clock=clock,
+    )
+    prediction = (
+        AIPredictionDecisionModule(
+            model=FixedApplicationPredictionModel(),
+            config=PredictionConfig(maximum_feature_age_seconds=120),
+            decision_policy=DecisionPolicy(
+                minimum_directional_probability=Decimal("0.65"),
+                surge_probability_threshold=Decimal("0.70"),
+                minimum_edge_after_costs=Decimal("0"),
+            ),
+            clock=clock,
+        )
+        if with_model
+        else None
+    )
+    runtime = ApplicationRuntimeConfig(
+        quote_asset="USDT",
+        timeframe="1m",
+        candle_history_limit=25,
+        minimum_history_candles=21,
+        maximum_instruments_per_cycle=1,
+        maximum_orders_per_cycle=1,
+        order_notional=Decimal("50"),
+        cycle_interval_seconds=60,
+        maximum_ticker_age_seconds=5,
+        database_path=database_path,
+        prediction_horizons=(HORIZON_1M,),
+    )
+    store = ApplicationRunStore(database_path)
+    application = LocalApplicationOrchestrator(
+        market=market,  # type: ignore[arg-type]
+        trading=trading,
+        prediction=prediction,
+        config=runtime,
+        store=store,
+        clock=clock,
+    )
+    return application, trading, selected
+
+
+def test_application_runtime_config_loads_protective_stop_settings() -> None:
+    config = ApplicationRuntimeConfig.from_env(
+        {
+            "APP_QUOTE_ASSET": "usdt",
+            "APP_TIMEFRAME": "1m",
+            "APP_STOP_LOSS_FRACTION": "0.025",
+            "APP_TAKE_PROFIT_FRACTION": "0.08",
+            "APP_PAPER_ORDER_NOTIONAL": "75",
+        }
+    )
+
+    assert config.quote_asset == "USDT"
+    assert config.stop_loss_fraction == Decimal("0.025")
+    assert config.take_profit_fraction == Decimal("0.08")
+    assert config.order_notional == Decimal("75")
+
+    with pytest.raises(ValueError, match="stop_loss_fraction"):
+        ApplicationRuntimeConfig(stop_loss_fraction=Decimal("1"))
+
+
+@pytest.mark.asyncio
+async def test_application_without_model_collects_and_records_only_no_trade() -> None:
+    application, trading, _ = make_application_runtime(with_model=False)
+
+    summary = await application.run_cycle()
+
+    assert summary.status == "completed"
+    assert summary.discovered_instruments == 1
+    assert summary.selected_instruments == 1
+    assert summary.processed_instruments == 1
+    assert summary.decisions_recorded == 1
+    assert summary.no_trade_decisions == 1
+    assert summary.directional_decisions == 0
+    assert summary.orders_submitted == 0
+    assert application.health_snapshot().model_ready is False
+    decision = application.recent_decisions()[0]
+    assert decision["direction"] == TradeDirection.NO_TRADE.value
+    assert "validated_prediction_model_unavailable" in str(decision["reasons_json"])
+    await trading.close()
+    application.close()
+
+
+@pytest.mark.asyncio
+async def test_application_model_decision_submits_paper_order_and_attaches_stop() -> None:
+    application, trading, selected = make_application_runtime(with_model=True)
+
+    summary = await application.run_cycle()
+
+    assert summary.status == "completed"
+    assert summary.decisions_recorded == 1
+    assert summary.directional_decisions == 1
+    assert summary.orders_submitted == 1
+    assert summary.orders_filled == 1
+    position = await trading.get_position(selected)
+    assert position.quantity > Decimal("0")
+    plan = await trading.get_exit_plan(selected)
+    assert plan is not None
+    assert plan.stop_loss_price == position.average_entry_price * Decimal("0.97")
+    decision = application.recent_decisions()[0]
+    assert decision["direction"] == TradeDirection.LONG.value
+    assert decision["order_status"] == OrderStatus.FILLED.value
+    assert decision["client_order_id"] is not None
+    report = await trading.reconcile()
+    assert report.consistent
+    await trading.close()
+    application.close()
+
+
+def test_model_training_runtime_config_loads_and_validates_schedule() -> None:
+    config = ModelTrainingRuntimeConfig.from_env(
+        {
+            "APP_MODEL_TRAINING_ENABLED": "false",
+            "APP_MODEL_TRAINING_INTERVAL_SECONDS": "7200",
+            "APP_MODEL_TRAINING_RETRY_SECONDS": "300",
+            "APP_MODEL_TRAINING_HISTORY_CANDLE_LIMIT": "12000",
+            "APP_MODEL_TRAINING_MAX_INSTRUMENTS": "3",
+            "APP_MODEL_TRAINING_MAX_EXAMPLES": "1000",
+            "APP_MODEL_TRAINING_MIN_LABELLED": "200",
+            "APP_MODEL_TRAINING_EPOCHS": "40",
+        }
+    )
+
+    assert config.enabled is False
+    assert config.interval_seconds == 7200
+    assert config.retry_interval_seconds == 300
+    assert config.history_candle_limit == 12000
+    assert config.maximum_instruments_per_run == 3
+    assert config.maximum_examples_per_horizon == 1000
+    assert config.training_epochs == 40
+
+    with pytest.raises(ValueError, match="true or false"):
+        ModelTrainingRuntimeConfig.from_env({"APP_MODEL_TRAINING_ENABLED": "yes"})
+    with pytest.raises(ValueError, match="retry_interval_seconds"):
+        ModelTrainingRuntimeConfig(retry_interval_seconds=0)
+    with pytest.raises(ValueError, match="split fractions"):
+        ModelTrainingRuntimeConfig(minimum_labelled_examples=110)
+
+    alternate_split = ModelTrainingRuntimeConfig(
+        minimum_labelled_examples=150,
+        training_fraction=0.6,
+        validation_fraction=0.2,
+    )
+    assert alternate_split.minimum_labelled_examples == 150
+
+
+@pytest.mark.asyncio
+async def test_scheduled_training_retries_insufficient_history_without_spamming() -> None:
+    application, trading, selected = make_application_runtime(with_model=False)
+    registry = SQLiteModelRegistry(":memory:")
+    application.model_registry = registry
+    application.learning_module = LearningApplicationModule()
+    application.model_training_config = ModelTrainingRuntimeConfig(
+        interval_seconds=86400,
+        retry_interval_seconds=3600,
+        history_candle_limit=100,
+        maximum_instruments_per_run=1,
+    )
+    application.market.repository.candles_by_symbol.clear()
+
+    first = await application.run_training_cycle(
+        (selected,),
+        cycle_id="training-retry-first",
+    )
+    assert first is not None
+    assert first.status == "insufficient_history"
+    assert first.instruments_considered == 1
+    assert first.instruments_with_history == 0
+    assert application.training_status() is not None
+    assert application.training_status()["status"] == "insufficient_history"
+    assert registry.model_versions() == ()
+
+    immediate = await application.run_training_cycle(
+        (selected,),
+        cycle_id="training-retry-too-soon",
+    )
+    assert immediate is None
+
+    application.clock.current += timedelta(hours=1)
+    retried = await application.run_training_cycle(
+        (selected,),
+        cycle_id="training-retry-after-interval",
+    )
+    assert retried is not None
+    assert retried.status == "insufficient_history"
+    assert retried.training_id != first.training_id
+    await trading.close()
+    application.close()
+    registry.close()
+
+
+@pytest.mark.asyncio
+async def test_scheduled_training_builds_candidate_from_completed_stored_candles() -> None:
+    application, trading, selected = make_application_runtime(with_model=False)
+    registry = SQLiteModelRegistry(":memory:")
+    application.model_registry = registry
+    application.learning_module = LearningApplicationModule(
+        model_trainer=LinearModelTrainer(
+            LinearModelTrainingConfig(
+                epochs=30,
+                learning_rate=0.03,
+                l2_penalty=0.002,
+                minimum_training_samples=60,
+                minimum_calibration_samples=20,
+            )
+        )
+    )
+    application.model_training_config = ModelTrainingRuntimeConfig(
+        history_candle_limit=400,
+        maximum_instruments_per_run=1,
+        maximum_examples_per_horizon=300,
+        minimum_labelled_examples=200,
+        training_epochs=30,
+    )
+
+    price_pattern = (
+        Decimal("100"),
+        Decimal("102"),
+        Decimal("102"),
+        Decimal("98"),
+        Decimal("100"),
+        Decimal("100"),
+        Decimal("99"),
+        Decimal("99"),
+        Decimal("101"),
+        Decimal("100"),
+    )
+    history: list[Candle] = []
+    for index in range(360):
+        price = price_pattern[index % len(price_pattern)]
+        if index % 13 == 0:
+            high = price * Decimal("1.06")
+            low = price * Decimal("0.94")
+        else:
+            high = price * Decimal("1.002")
+            low = price * Decimal("0.998")
+        history.append(
+            candle(
+                index,
+                close=str(price),
+                high=str(high),
+                low=str(low),
+                selected_instrument=selected,
+            )
+        )
+    application.market.candles_by_symbol[selected.symbol] = tuple(history)
+    application.market.repository.candles_by_symbol = application.market.candles_by_symbol
+    application.clock.current = history[-1].close_time + timedelta(milliseconds=1)
+
+    result = await application.run_training_cycle(
+        (selected,),
+        cycle_id="training-stored-history-candidate",
+        force=True,
+    )
+
+    assert result is not None
+    assert result.instruments_with_history == 1
+    assert result.labelled_examples_by_horizon[0][1] >= 200
+    assert result.candidates_registered == 1
+    assert result.status in {"promoted", "candidate_rejected"}
+    versions = registry.model_versions(HORIZON_1M.name)
+    assert len(versions) == 1
+    assert versions[0]["status"] in {"candidate", "active"}
+    await trading.close()
+    application.close()
+    registry.close()
+
+
+@pytest.mark.asyncio
+async def test_partial_active_model_coverage_retries_on_short_interval() -> None:
+    candidate = LinearModelTrainer(
+        LinearModelTrainingConfig(
+            epochs=80,
+            minimum_training_samples=30,
+            minimum_calibration_samples=15,
+        )
+    ).train_candidate(
+        diverse_walk_forward_split(),
+        model_id="partial-schedule-model",
+        model_version="1.0.0",
+    )
+    registry = SQLiteModelRegistry(":memory:")
+    registry.register_candidate(candidate)
+    registry.promote_candidate(
+        "partial-schedule-model",
+        "1.0.0",
+        ModelPromotionPolicy(
+            minimum_test_samples=30,
+            maximum_directional_brier_score=Decimal("2"),
+            maximum_surge_brier_score=Decimal("1"),
+            minimum_prediction_interval_coverage=Decimal("0"),
+        ),
+    )
+
+    application, trading, selected = make_application_runtime(with_model=False)
+    application.config = replace(
+        application.config,
+        prediction_horizons=(
+            HORIZON_1M,
+            PredictionHorizon("1d", timedelta(days=1)),
+        ),
+    )
+    application.model_registry = registry
+    application.learning_module = LearningApplicationModule()
+    application.model_training_config = ModelTrainingRuntimeConfig(
+        interval_seconds=86400,
+        retry_interval_seconds=3600,
+        history_candle_limit=100,
+        maximum_instruments_per_run=1,
+    )
+
+    first = await application.run_training_cycle(
+        (selected,),
+        cycle_id="partial-training-first",
+        force=True,
+    )
+    assert first is not None
+    assert first.status == "partial_promotion"
+    assert application.prediction is not None
+    assert application.health_snapshot().model_ready is False
+    assert registry.get_active_model(HORIZON_1M.name) is not None
+    assert registry.get_active_model("1d") is None
+
+    immediate = await application.run_training_cycle(
+        (selected,),
+        cycle_id="partial-training-too-soon",
+    )
+    assert immediate is None
+
+    application.clock.current += timedelta(hours=1)
+    retried = await application.run_training_cycle(
+        (selected,),
+        cycle_id="partial-training-after-retry",
+    )
+    assert retried is not None
+    assert retried.status == "partial_promotion"
+    assert retried.training_id != first.training_id
+    await trading.close()
+    application.close()
+    registry.close()
+
+
+@pytest.mark.asyncio
+async def test_scheduled_training_records_insufficient_labels_after_warmup() -> None:
+    application, trading, selected = make_application_runtime(with_model=False)
+    registry = SQLiteModelRegistry(":memory:")
+    application.model_registry = registry
+    application.learning_module = LearningApplicationModule()
+    application.model_training_config = ModelTrainingRuntimeConfig(
+        history_candle_limit=30,
+        maximum_instruments_per_run=1,
+        minimum_labelled_examples=200,
+    )
+
+    result = await application.run_training_cycle(
+        (selected,),
+        cycle_id="training-warmed-up-insufficient-labels",
+    )
+    assert result is not None
+    assert result.status == "insufficient_labels"
+    assert result.instruments_with_history == 1
+    assert result.labelled_examples_by_horizon[0][1] < 200
+    assert registry.model_versions() == ()
+    training_scope = "|".join(("model-training", "binance", "crypto", "USDT", "1m"))
+    assert application.store.get_rotation_cursor(training_scope) == (
+        "binance|crypto|spot|BTC/USDT"
+    )
+    await trading.close()
+    application.close()
+    registry.close()
+
+
+@pytest.mark.asyncio
+async def test_application_cycle_invokes_persisted_training_scheduler() -> None:
+    application, trading, _ = make_application_runtime(with_model=False)
+    registry = SQLiteModelRegistry(":memory:")
+    application.model_registry = registry
+    application.learning_module = LearningApplicationModule()
+    application.model_training_config = ModelTrainingRuntimeConfig(
+        interval_seconds=86400,
+        retry_interval_seconds=3600,
+        history_candle_limit=100,
+        maximum_instruments_per_run=1,
+    )
+
+    cycle = await application.run_cycle()
+
+    assert cycle.status == "completed"
+    assert cycle.no_trade_decisions == 1
+    assert cycle.orders_submitted == 0
+    training = application.training_status()
+    assert training is not None
+    assert training["status"] == "insufficient_labels"
+    assert training["instruments_with_history"] == 1
+    assert registry.model_versions() == ()
+    await trading.close()
+    application.close()
+    registry.close()
+
+
+@pytest.mark.asyncio
+async def test_application_run_history_survives_restart(tmp_path) -> None:
+    path = str(tmp_path / "application-audit.sqlite3")
+    application, trading, _ = make_application_runtime(
+        with_model=False,
+        database_path=path,
+    )
+    summary = await application.run_cycle()
+    await trading.close()
+    application.close()
+
+    reopened = ApplicationRunStore(path)
+    assert reopened.latest_cycle() == summary
+    assert reopened.recent_decisions()[0]["direction"] == TradeDirection.NO_TRADE.value
+    reopened.close()
+
+
+def diverse_labelled_example(index: int) -> LabelledTrainingExample:
+    """Synthetic but well-formed 3-class outcomes for CPU-model unit tests."""
+    base = labelled_example(index, horizon=HORIZON_1M)
+    class_index = index % 3
+    if class_index == 0:
+        direction = TradeDirection.LONG
+        return_value = Decimal("0.02")
+        high_excursion = Decimal("0.03")
+        low_excursion = Decimal("-0.005")
+        return_1 = Decimal("0.01")
+        rsi = Decimal("70")
+        trend = TrendRegime.BULLISH
+    elif class_index == 1:
+        direction = TradeDirection.SHORT
+        return_value = Decimal("-0.02")
+        high_excursion = Decimal("0.005")
+        low_excursion = Decimal("-0.03")
+        return_1 = Decimal("-0.01")
+        rsi = Decimal("30")
+        trend = TrendRegime.BEARISH
+    else:
+        direction = TradeDirection.NO_TRADE
+        return_value = Decimal("0.0001")
+        high_excursion = Decimal("0.005")
+        low_excursion = Decimal("-0.005")
+        return_1 = Decimal("0")
+        rsi = Decimal("50")
+        trend = TrendRegime.SIDEWAYS
+
+    features = replace(
+        base.features,
+        return_1=return_1,
+        return_3=return_1 * Decimal("2"),
+        sma_5=Decimal("100") + (return_1 * Decimal("100")),
+        sma_20=Decimal("100"),
+        rsi_14=rsi,
+        atr_14=Decimal("1"),
+        realised_volatility_20=Decimal("0.01") + (Decimal(index % 4) / Decimal("1000")),
+        volume_ratio_20=Decimal("0.8") + (Decimal(index % 5) / Decimal("10")),
+        order_book_imbalance=return_1 * Decimal("10"),
+        trend_regime=trend,
+        trend_strength=return_1,
+    )
+    outcome = replace(
+        base.outcome,
+        exit_price=Decimal("100") * (Decimal("1") + return_value),
+        realised_return=return_value,
+        maximum_favourable_return=high_excursion,
+        maximum_adverse_return=low_excursion,
+        direction=direction,
+        is_surge=index % 2 == 0,
+    )
+    return LabelledTrainingExample(features=features, outcome=outcome)
+
+
+def diverse_walk_forward_split() -> WalkForwardSplit:
+    examples = tuple(diverse_labelled_example(index) for index in range(120))
+    validation_start = examples[60].features.as_of
+    test_start = examples[90].features.as_of
+    return WalkForwardSplit(
+        training=examples[:60],
+        validation=examples[60:90],
+        test=examples[90:],
+        purged_training_count=0,
+        purged_validation_count=0,
+        validation_start=validation_start,
+        test_start=test_start,
+    )
+
+
+def test_linear_model_trains_calibrates_and_serialises_without_test_leakage() -> None:
+    split = diverse_walk_forward_split()
+    trainer = LinearModelTrainer(
+        LinearModelTrainingConfig(
+            epochs=120,
+            learning_rate=0.04,
+            l2_penalty=0.002,
+            minimum_training_samples=30,
+            minimum_calibration_samples=15,
+        )
+    )
+
+    candidate = trainer.train_candidate(
+        split,
+        model_id="directional-baseline",
+        model_version="1.0.0",
+    )
+
+    assert candidate.artifact.calibrated
+    assert candidate.training_sample_count == 60
+    assert candidate.validation_sample_count == 30
+    assert candidate.test_sample_count == 30
+    assert candidate.artifact.training_data_cutoff < split.test[0].features.as_of
+    restored_artifact = LinearModelArtifact.from_json(candidate.artifact.to_json())
+    assert restored_artifact == candidate.artifact
+
+    forecast = LinearPredictionModel(restored_artifact).predict(
+        split.test[0].features,
+        HORIZON_1M,
+    )
+    assert forecast.calibrated
+    assert forecast.training_data_cutoff < forecast.generated_at
+    assert forecast.probability_up + forecast.probability_down <= Decimal("1")
+    assert Decimal("0") <= forecast.surge_probability <= Decimal("1")
+    assert forecast.lower_return_bound <= forecast.expected_return
+    assert forecast.expected_return <= forecast.upper_return_bound
+
+
+def test_model_registry_rejects_undersized_test_then_promotes_and_reloads(tmp_path) -> None:
+    split = diverse_walk_forward_split()
+    candidate = LinearModelTrainer(
+        LinearModelTrainingConfig(
+            epochs=100,
+            minimum_training_samples=30,
+            minimum_calibration_samples=15,
+        )
+    ).train_candidate(
+        split,
+        model_id="registry-test",
+        model_version="1.0.0",
+    )
+    path = str(tmp_path / "model-registry.sqlite3")
+    registry = SQLiteModelRegistry(path)
+    registry.register_candidate(candidate)
+
+    with pytest.raises(ModelPromotionRejectedError, match="held_out_test_sample_count"):
+        registry.promote_candidate(
+            "registry-test",
+            "1.0.0",
+            ModelPromotionPolicy(minimum_test_samples=31),
+        )
+    assert registry.get_active_model(HORIZON_1M.name) is None
+    active = registry.promote_candidate(
+        "registry-test",
+        "1.0.0",
+        ModelPromotionPolicy(
+            minimum_test_samples=30,
+            maximum_directional_brier_score=Decimal("2"),
+            maximum_surge_brier_score=Decimal("1"),
+            minimum_prediction_interval_coverage=Decimal("0"),
+        ),
+    )
+    assert active.calibrated
+    registry.close()
+
+    reopened = SQLiteModelRegistry(path)
+    loaded = reopened.get_active_model(HORIZON_1M.name)
+    assert loaded is not None
+    assert loaded.artifact == candidate.artifact
+    assert reopened.model_versions(HORIZON_1M.name)[0]["status"] == "active"
+    reopened.close()
+
+
+@pytest.mark.asyncio
+async def test_application_loads_only_an_active_calibrated_registry_model(tmp_path) -> None:
+    split = diverse_walk_forward_split()
+    candidate = LinearModelTrainer(
+        LinearModelTrainingConfig(
+            epochs=100,
+            minimum_training_samples=30,
+            minimum_calibration_samples=15,
+        )
+    ).train_candidate(
+        split,
+        model_id="application-model",
+        model_version="1.0.0",
+    )
+    registry = SQLiteModelRegistry(str(tmp_path / "active-models.sqlite3"))
+    with_model_policy = ModelPromotionPolicy(
+        minimum_test_samples=30,
+        maximum_directional_brier_score=Decimal("2"),
+        maximum_surge_brier_score=Decimal("1"),
+        minimum_prediction_interval_coverage=Decimal("0"),
+    )
+    registry.register_candidate(candidate)
+    registry.promote_candidate(
+        "application-model",
+        "1.0.0",
+        with_model_policy,
+    )
+
+    application, trading, _ = make_application_runtime(with_model=False)
+    assert application.health_snapshot().model_ready is False
+    assert application.load_active_model(registry, HORIZON_1M.name)
+    assert application.health_snapshot().model_ready is True
+    await trading.close()
+    application.close()
+    registry.close()
+
+
+@pytest.mark.asyncio
+async def test_partial_registry_horizon_coverage_abstains_for_all_horizons() -> None:
+    split = diverse_walk_forward_split()
+    candidate = LinearModelTrainer(
+        LinearModelTrainingConfig(
+            epochs=80,
+            minimum_training_samples=30,
+            minimum_calibration_samples=15,
+        )
+    ).train_candidate(
+        split,
+        model_id="partial-horizon-test",
+        model_version="1.0.0",
+    )
+    registry = SQLiteModelRegistry(":memory:")
+    registry.register_candidate(candidate)
+    registry.promote_candidate(
+        "partial-horizon-test",
+        "1.0.0",
+        ModelPromotionPolicy(
+            minimum_test_samples=30,
+            maximum_directional_brier_score=Decimal("2"),
+            maximum_surge_brier_score=Decimal("1"),
+            minimum_prediction_interval_coverage=Decimal("0"),
+        ),
+    )
+
+    application, trading, _ = make_application_runtime(with_model=False)
+    second_horizon = PredictionHorizon("2m", timedelta(minutes=2))
+    application.config = replace(
+        application.config,
+        prediction_horizons=(HORIZON_1M, second_horizon),
+    )
+    assert application.load_active_model(registry, HORIZON_1M.name) is False
+    assert application.health_snapshot().model_ready is False
+
+    summary = await application.run_cycle()
+
+    assert summary.status == "completed"
+    assert summary.decisions_recorded == 2
+    assert summary.no_trade_decisions == 2
+    assert summary.directional_decisions == 0
+    assert summary.orders_submitted == 0
+    decisions = application.recent_decisions()
+    assert {
+        item["direction"] for item in decisions
+    } == {TradeDirection.NO_TRADE.value}
+    assert all(
+        "calibrated_models_unavailable_for_all_horizons" in str(item["reasons_json"])
+        for item in decisions
+    )
+    await trading.close()
+    application.close()
+    registry.close()
+
+
+@pytest.mark.asyncio
+async def test_local_dashboard_is_loopback_only_and_get_only() -> None:
+    from urllib.error import HTTPError
+    from urllib.request import Request, urlopen
+
+    application, trading, _ = make_application_runtime(with_model=False)
+    await application.run_cycle()
+    with pytest.raises(ValueError, match="loopback"):
+        LocalDashboardServer(application, host="0.0.0.0", port=0)
+
+    server = LocalDashboardServer(application, port=0)
+    base_url = server.start()
+    try:
+        with urlopen(f"{base_url}/api/health", timeout=3) as response:
+            health = json.loads(response.read())
+        assert health["trading_mode"] == "paper"
+        assert health["live_trading_enabled"] is False
+        assert health["model_ready"] is False
+
+        with urlopen(f"{base_url}/api/decisions", timeout=3) as response:
+            decisions = json.loads(response.read())
+        assert decisions[0]["direction"] == TradeDirection.NO_TRADE.value
+
+        with urlopen(f"{base_url}/api/training", timeout=3) as response:
+            training = json.loads(response.read())
+        assert training["status"] == "not_run"
+
+        with urlopen(f"{base_url}/api/models", timeout=3) as response:
+            models = json.loads(response.read())
+        assert models == []
+
+        with urlopen(base_url, timeout=3) as response:
+            page = response.read().decode("utf-8")
+        assert "read-only" in page
+        assert "/api/health" in page
+
+        request = Request(f"{base_url}/api/health", method="POST")
+        with pytest.raises(HTTPError) as error:
+            urlopen(request, timeout=3)
+        assert error.value.code == 405
+    finally:
+        server.close()
+        await trading.close()
+        application.close()
+
+
+@pytest.mark.asyncio
+async def test_local_runtime_factory_builds_safe_in_memory_paper_services() -> None:
+    runtime = LocalApplicationRuntime.from_env(
+        {
+            "APP_ENV": "test",
+            "LOG_LEVEL": "WARNING",
+            "EXCHANGE_DEFAULT": "binance",
+            "DEFAULT_QUOTE_CURRENCY": "USDT",
+            "TRADING_MODE": "paper",
+            "LIVE_TRADING_ENABLED": "false",
+            "MARKET_DATA_DATABASE_PATH": ":memory:",
+            "PAPER_TRADING_DATABASE_PATH": ":memory:",
+            "APP_DATABASE_PATH": ":memory:",
+            "APP_MODEL_REGISTRY_DATABASE_PATH": ":memory:",
+            "PAPER_TRADING_QUOTE_ASSET": "USDT",
+            "APP_QUOTE_ASSET": "USDT",
+            "APP_DASHBOARD_HOST": "127.0.0.1",
+            "APP_DASHBOARD_PORT": "0",
+        }
+    )
+    try:
+        assert runtime.settings.trading_mode.value == "paper"
+        assert runtime.settings.live_trading_enabled is False
+        assert runtime.orchestrator.health_snapshot().model_ready is False
+        assert runtime.dashboard_url.startswith("http://127.0.0.1:")
+        assert runtime.registry.model_versions() == ()
+        assert runtime.orchestrator.model_training_config is not None
+        assert runtime.orchestrator.model_training_config.enabled is True
+        assert runtime.trading.config.quote_asset == "USDT"
+    finally:
+        await runtime.close()
+
+
+def test_local_runtime_factory_rejects_database_path_collisions() -> None:
+    with pytest.raises(ValueError, match="must be separate"):
+        LocalApplicationRuntime._validate_database_paths(
+            {
+                "market data": "data/shared.sqlite3",
+                "paper trading": "data/./shared.sqlite3",
+                "application audit": "data/application.sqlite3",
+                "model registry": "data/models.sqlite3",
+            }
+        )

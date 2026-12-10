@@ -133,19 +133,20 @@ This is the authoritative list of tracked project files. Keep it synchronised wi
 |---|---|---|---|
 | `README.md` | Project memory, architecture, current objective, file map, branch handover and integration guide | All sections | Active; mandatory update |
 | `docs/DIRECTION_FEATURE_RESEARCH.md` | MAR-001-RSCH-010: deep LONG/SHORT feature-family research, evidence review, model candidates, combination hypotheses, validation, data-source requirements and implementation roadmap | AI PREDICTION & DECISION-MAKING / Sections 07–11 and 15 | Committed research specification; implementation pending |
+| `docs/multi_strategy_research_specification.md` | MAR-001-RESEARCH-001: multi-strategy hypotheses, portfolio diversification questions, historical evidence, realistic cost-aware evaluation and strategy acceptance gates | LEARNING & APPLICATION / Section 15 | Draft research specification only; does not approve strategies or change the five-module architecture |
 | `.gitignore` | Excludes local secrets, environments, caches and generated files | FOUNDATION | Explicitly excludes local `data/*.sqlite3*` runtime databases; other local data remains untracked |
-| `.env.example` | Safe example environment variables; contains no real credentials | FOUNDATION / TRADING & EXECUTION | Includes paper-only account, fee/slippage and separate ledger path settings |
-| `pyproject.toml` | Python package metadata, runtime/development dependencies, pytest, Ruff and mypy settings | FOUNDATION | Includes python-dotenv, httpx, websockets, pytest-asyncio; integration marker and async loop scope configured |
+| `.env.example` | Safe example environment variables; contains no real credentials | FOUNDATION / MARKET INTELLIGENCE / TRADING & EXECUTION / LEARNING & APPLICATION | Includes market-data, paper account, scheduler, protective-stop, model-registry and loopback-dashboard settings |
+| `pyproject.toml` | Python package metadata, local crypto-ai-trader command, dependencies, pytest, Ruff and mypy settings | FOUNDATION / LEARNING & APPLICATION | Includes the installed application entry point, runtime/dev dependencies and quality/test configuration |
 | `src/crypto_trader/__init__.py` | Package initializer and version | FOUNDATION | Initial implementation present |
 | `src/crypto_trader/foundation.py` | Primary script 01 | FOUNDATION | Implemented and merged into `main`; CI passed |
 | `src/crypto_trader/market_intelligence.py` | Primary script 02 | MARKET INTELLIGENCE | Implemented and merged into `main`; CI passed; 87% module coverage |
 | `src/crypto_trader/ai_prediction_decision.py` | Primary script 03 | AI PREDICTION & DECISION-MAKING | Initial inference/decision engine and independent risk gate implemented on `feature/ai-prediction`; no trained model bundled |
 | `src/crypto_trader/trading_execution.py` | Primary script 04 | TRADING & EXECUTION | Paper-only order, position, portfolio, protective-exit and reconciliation baseline implemented on `feature/trading-execution`; no live order adapter |
-| `src/crypto_trader/learning_application.py` | Primary script 05 | LEARNING & APPLICATION | Historical labels, past-only feature snapshots, temporal purging and forecast evaluation on `feature/learning-application`; operational training/orchestration/UI pending |
+| `src/crypto_trader/learning_application.py` | Primary script 05 | LEARNING & APPLICATION | Historical labels, purged walk-forward splits, deterministic candidate training, validation-only calibration, held-out evaluation, SQLite model registry/promotion gate, bounded scheduled retraining from completed local candles, local paper scheduler/runtime factory and GET-only loopback dashboard implemented on `feature/learning-application`; full-universe historical bootstrap, drift monitoring and an owner-history model promotion remain pending |
 | `tests/test_platform.py` | Repository contract and FOUNDATION configuration/domain/safety tests | TESTING / Section 19 | FOUNDATION suite: 34 tests passed on Python 3.11 and 3.12 |
 | `tests/test_market_intelligence.py` | MARKET INTELLIGENCE adapter, normalisation, storage, quality, feature, retry and WebSocket tests plus an opt-in live smoke test | TESTING / Sections 04–08, 19 | Unit tests included in passing suite; opt-in live test skipped by default |
 | `tests/test_ai_prediction_decision.py` | AI feature validation, forecast validation, horizon/leakage guards, direction policy, cost handling, instrument capabilities and independent risk-gate tests | TESTING / Sections 09–11, 19 | Latest AI risk-gate CI [48537710516](https://github.com/NOMORE-M/crypto-ai-trader/actions/runs/48537710516): 133 passed, 1 skipped; Ruff and strict mypy clean on Python 3.11 and 3.12 |
-| `tests/test_learning_application.py` | Future-only labels, partial-candle checks, historical feature snapshots, temporal purging and forecast evaluation | TESTING / Sections 15, 19 | Integrated dependency CI [48538962332](https://github.com/NOMORE-M/crypto-ai-trader/actions/runs/48538962332): 161 passed, 1 skipped before README-only follow-up; Ruff and strict mypy clean |
+| `tests/test_learning_application.py` | Future-only labels, partial-candle checks, purged splits, model training/calibration/registry gate, stored-history scheduled training, retry/promotion status, application orchestration, runtime factory and loopback dashboard tests | TESTING / Sections 15, 19 | Latest Learning + Trading CI [48560605441](https://github.com/NOMORE-M/crypto-ai-trader/actions/runs/48560605441): 216 passed, 1 skipped; Ruff and strict mypy clean on Python 3.11 and 3.12 |
 | `tests/test_trading_execution.py` | Paper orders, limit/partial fills, accounting, position lifecycle, protective exits, halt/recovery, persistence and ledger reconciliation | TESTING / Sections 12–13, 19 | Latest integrated Trading CI [48550986699](https://github.com/NOMORE-M/crypto-ai-trader/actions/runs/48550986699): 171 passed, 1 skipped; Ruff and strict mypy clean on Python 3.11 and 3.12 |
 | `.github/workflows/quality.yml` | GitHub Actions CI: lint, type check and tests on supported Python versions | Section 19 | Passed on Python 3.11 and 3.12 for commit e23c3eab |
 | `.github/workflows/binance-public-connectivity.yml` | Manually triggered, read-only public Binance connectivity test; no credentials or order endpoints | Section 19 | Merged into `main`; US GitHub runner received HTTP 451; Australian VMware Ubuntu public Spot smoke test passed 2026-12-09; private trading APIs not tested |
@@ -240,6 +241,20 @@ All later branches must consume these shared definitions rather than creating co
 - **Safety boundary:** the module has no live exchange order API, no private trading endpoint and no route to enable live trading. Its SQLite ledger is not the MARKET INTELLIGENCE database.
 
 Current limitations (not claims of complete production execution): single quote-currency account and one net position per instrument; no exchange order-book depth or queue-priority simulation; funding/borrow costs are not yet modelled for derivatives; protective exits and open-order refresh require an external scheduler; no brokerage/account reconciliation with Binance Australia has been implemented or verified. This remains simulated paper execution only.
+
+### LEARNING & APPLICATION shared contract surface
+
+- Historical data: LearningApplicationModule.build_historical_analysis() creates bounded point-in-time feature snapshots. HistoricalOutcomeLabeler labels only future completed candles and rejects partial, misaligned or incomplete histories.
+- Temporal validation: TemporalDatasetSplitter splits by shared timestamps and purges training/validation outcome windows that overlap later partitions; one split contains one prediction horizon.
+- Baseline trainer: LinearModelTrainer fits a three-class LONG / SHORT / NO TRADE head, a surge-probability head and an expected-return head using training rows only. Feature normalisation is fitted only on training data.
+- Calibration and test isolation: directional/surge temperature calibration and interval residual calibration use the validation partition only. Candidate evaluation uses the untouched held-out test partition; the stored training cutoff must precede every forecast feature timestamp.
+- Model registry: SQLiteModelRegistry stores JSON artifacts (not pickles), candidate/active/archived state and held-out metrics. ModelPromotionPolicy rejects uncalibrated or under-sampled candidates and candidates outside configured Brier/interval gates. Promotion is separate from runtime activation.
+- Runtime orchestration: LocalApplicationOrchestrator rotates over a dynamically discovered market universe, collects market inputs, applies the AI decision engine, submits paper orders only through TradingExecutionModule, supervises protective exits, and persists cycle/decision/issue history. Directional execution is enabled only when every configured horizon has an active calibrated registry model; absent or partial coverage records NO_TRADE for all horizons while data collection and paper maintenance continue.
+- Protective exits: the local application default attaches a 3% stop-loss to opened paper positions; the fraction and optional take-profit are configurable. This is a configurable simulation default, not an optimised trading parameter.
+- Local operator surface: LocalApplicationRuntime.from_env() composes the modules from .env; the crypto-ai-trader command or python -m crypto_trader.learning_application starts the scheduler. The dashboard is loopback-only and GET-only (/, /api/health, /api/cycles, /api/decisions); it exposes no order, risk-setting or live-mode controls.
+- Scheduled learning: a configurable interval-based trainer reads completed candles from the local market SQLite repository, rotates through a bounded dynamic-universe batch, builds past-only snapshots/future labels, and trains/calibrates/evaluates each configured horizon. Its retry schedule and last result persist in the application audit DB; insufficient history retries sooner. Candidate promotion is gated separately for every horizon, and partial promotion keeps all trading at NO_TRADE until full horizon coverage is ready.
+- Training resource/split controls: environment settings bound candle history, instruments, examples and epochs. Minimum sample checks account for train/validation/test fractions and the promotion test minimum. Default cadence is daily with a one-hour retry for incomplete/partial attempts.
+- Outstanding learning work: full-universe historical bootstrap from the owner's complete local dataset, drift monitoring/rollback policy, owner-PC installation and long-duration paper-soak verification remain unfinished. CI training examples are synthetic fixtures used to test the pipeline; they are not a trained or promoted owner-data model.
 
 Important contract rules:
 
@@ -440,7 +455,7 @@ Record material decisions, alternatives, evidence, and migration impact in this 
 | FOUNDATION logging and application context | Implemented and merged; CI passed |
 | python-dotenv dependency | Added |
 | FOUNDATION tests | 34 passing; FOUNDATION module coverage 93% |
-| TRADING & EXECUTION and LEARNING & APPLICATION | Trading paper-only order/portfolio baseline and Learning historical-label/evaluation foundation are implemented on dependent feature branches; end-to-end orchestration, model training/registry, scheduler and UI remain incomplete |
+| TRADING & EXECUTION and LEARNING & APPLICATION | Paper execution, application orchestration, a local launch factory, baseline candidate training, a SQLite model registry and a read-only local dashboard are implemented on dependent feature branches; owner-data retraining, continuous soak and final main-branch integration remain pending |
 | Binance Spot adapter and exchange registry | Implemented; CI passed |
 | Retry, malformed-response and WebSocket failure paths | Regression tested; CI passed |
 | Local SQLite history and query edge cases | Implemented and tested |
@@ -448,13 +463,13 @@ Record material decisions, alternatives, evidence, and migration impact in this 
 | MARKET INTELLIGENCE test coverage | 87% module coverage |
 | Manual read-only live Binance connectivity workflow | Public Binance Spot smoke test passed from Australian VMware Ubuntu on 2026-12-09; Binance Australia private trading APIs not tested |
 | AI prediction and decision engine | Initial inference contracts, decision policy and independent risk gate implemented on `feature/ai-prediction`; PR #4 remains draft/unmerged; no trained production model |
-| Learning and application | Historical feature snapshots, future labels, temporal splits and forecast evaluation are implemented on `feature/learning-application`; PR #5 remains draft/unmerged and does not yet constitute the complete application/training system |
+| Learning and application | Future-only labels, purged walk-forward splits, deterministic candidate training, validation-only calibration, held-out evaluation, JSON artifacts, gated SQLite model promotion, persisted interval-based retraining from completed local market candles, retry/rotation state, all-configured-horizon readiness gate, paper-exit supervision, runtime factory and loopback GET-only dashboard are implemented on `feature/learning-application`; PR #5 remains draft/unmerged; no owner-history model has yet been promoted |
 | Trading and execution | Paper-only order, position, portfolio, protective-exit and reconciliation baseline implemented on `feature/trading-execution`; PR #8 is draft/unmerged; no live execution API |
-| End-to-end paper-trading application | Not complete; primary product delivery target across all five modules |
+| End-to-end paper-trading application | Local launch/runtime composition exists on the dependent feature branches, but the complete upstream merge sequence and owner-PC continuous paper run have not yet been verified |
 | Direction feature research | `docs/DIRECTION_FEATURE_RESEARCH.md` committed as post-integration improvement reference; advanced candidate features are not current build blockers |
-| Paper trading | Core simulation available on feature branch; not yet integrated into the running application or driven by a scheduler |
-| Automated model training | Pending |
-| Dashboard/application | Pending |
+| Paper trading | Paper orders, positions, portfolio, protective exits and reconciliation are driven by LocalApplicationOrchestrator on the dependent feature branches; owner-PC continuous soak and final main-branch integration remain pending |
+| Automated model training | Scheduled, resource-bounded candidate training from persisted completed candles is wired into the application cycle; daily default cadence, one-hour retry, train/validation/test sample checks, per-horizon promotion gate and stored training status are implemented. Full-universe bootstrap, drift detection and rollback remain pending |
+| Dashboard/application | Local scheduler/runtime factory and read-only loopback dashboard/API implemented; no remote order-control endpoint; owner-PC installation/soak test pending |
 | Live trading | Locked; owner approval required |
 
 ## 13. Change history
@@ -468,6 +483,39 @@ Record material decisions, alternatives, evidence, and migration impact in this 
 
 Update this history when architecture, contracts, file layout, or project status materially changes.
 - **MAR-001 v1.2 — End-to-end-first build strategy (owner decision, 2026-12-10):** supersedes the previous plan to implement and optimise feature families one by one before completing the application. The next delivery target is one complete local, integrated autonomous paper-trading application across the five primary scripts. Complete the AI baseline, paper execution, learning/application operations, then end-to-end integration. Use the current baseline feature set and abstain with NO TRADE when data/model readiness is insufficient. Begin accumulating available baseline data as soon as collectors are operational; defer advanced feature/source expansion, expert ensembles and model optimisation until the complete paper workflow is functional. The direction research document remains a future improvement reference. Live trading remains locked.
+
+
+## LEARNING & APPLICATION end-to-end runtime baseline (2026-12-11)
+
+PR #5 is a draft child of feature/trading-execution, preserving the Trading engine as the upstream execution dependency. The branch extends the original point-in-time labels and walk-forward evaluation with the following in the fifth primary script, src/crypto_trader/learning_application.py:
+
+- A deterministic CPU baseline trainer with three-class direction, surge-probability and expected-return heads. Train-only feature normalisation, validation-only temperature/residual calibration, and untouched chronological test evaluation are enforced.
+- Versioned JSON model artifacts and a SQLite candidate/active/archived registry. A promotion policy checks calibration, held-out sample size, directional/surge Brier scores and prediction-interval coverage. Training a candidate does not activate it.
+- A multi-horizon registry model router. Each configured horizon uses its own active calibrated artifact; missing horizon models resolve to NO_TRADE rather than using a different horizon.
+- A local application orchestrator that discovers instruments dynamically, rotates its work batch between cycles, collects market inputs, estimates spread/fee/slippage costs, requires a consistent direction across available horizons, and submits paper orders only through the independent risk gate. Without an active model, it continues market collection and paper-position maintenance while recording NO_TRADE.
+- Configurable 3% default paper stop-loss and optional take-profit, attached to new paper positions and maintained across scheduler cycles.
+- A local runtime factory, four-store path separation (market, paper, application audit and model registry), a command-line entry point (crypto-ai-trader), and a loopback-only read-only dashboard/API. HTTP POST requests are rejected; there is no HTTP order or live-mode control.
+
+Launch: install the project and runtime dependencies and copy .env.example to .env, then run crypto-ai-trader (or python -m crypto_trader.learning_application in a source checkout). The default dashboard address is http://127.0.0.1:8765. Leave APP_DASHBOARD_HOST=127.0.0.1; non-loopback binds are rejected. The runtime starts in paper mode only.
+
+Model readiness: a fresh installation has no active model, so it will collect data, maintain any paper positions and record NO_TRADE. The trainer/registry tooling is implemented, but no candidate trained from the owner's complete historical dataset has been approved or promoted. Periodic training, initial full-history backfill, drift monitoring and automated rollback remain follow-up work.
+
+GitHub Actions run [48557041951](https://github.com/NOMORE-M/crypto-ai-trader/actions/runs/48557041951) on merged Trading + Learning head e095ef613e41caf5dab6873c1d28c03bed6a9fd7 passed on Python 3.11 and 3.12: 209 passed, 1 skipped, Ruff clean and strict mypy clean with no issues in six source files. The single skip is the opt-in read-only public Binance smoke test. This verification does not claim live brokerage integration or profitability.
+
+PR #5 remains draft/unmerged against feature/trading-execution. Its head is a two-parent merge with the latest Trading branch as first parent and all prior Learning work as second parent. It is not merged into main. PR #8 and PR #7 remain separate draft dependencies; perform the agreed upstream integration sequence before merging the dependent Learning work.
+
+
+
+## Scheduled-learning and horizon-readiness hardening (2026-12-11)
+
+The local paper runtime now attempts scheduled model training from completed candles persisted by MARKET INTELLIGENCE. Configuration is exposed in .env.example under APP_MODEL_TRAINING_*; the default cadence is 24 hours with a one-hour retry for insufficient history, insufficient labels, runtime errors or partial promotion. Training rotates across a bounded batch from the current dynamic market universe and caps per-horizon examples and epochs for local-PC resource control. The scheduler persists its rotation cursor and last training summary in the application SQLite store.
+
+For every configured horizon, the application builds past-only feature snapshots, labels future completed candle windows, fits train-only normalisation and model weights, calibrates on validation only, evaluates on the untouched test partition, and registers a JSON artifact. The sample minimum is calculated against the configured train/validation/test fractions and promotion test minimum, rather than using a simple sum that could leave validation/test partitions undersized.
+
+The registry model router is fail-closed across the whole configured horizon set: every horizon must have an active calibrated model before any directional order can be proposed. A partial set of successful promotions leaves the orchestrator in NO_TRADE for all configured horizons and triggers the shorter retry interval; it never trades on only one available horizon while the others are missing. A partial active-model set also keeps the shorter retry interval when a later candidate is rejected, rather than deferring the missing horizon until the next daily run. The dashboard shows last training status and model registry versions.
+
+The latest verified Learning + Trading code/test head is ceb9988b7a19677c39028c5ca89d0fba160c1ef3. GitHub Actions run [48560605441](https://github.com/NOMORE-M/crypto-ai-trader/actions/runs/48560605441) passed on Python 3.11 and 3.12: **216 passed, 1 skipped**, Ruff clean and strict mypy clean with no issues in six source files. The skipped test is the opt-in read-only Binance public connectivity test. PR #5 remains draft/unmerged, targets feature/trading-execution, and GitHub reports it mergeable with no commits behind its base.
+
 
 
 ## Reduce-only risk-gate hardening (2026-12-10)
