@@ -148,36 +148,41 @@ class PaperExecutionConfig:
             source: Mapping[str, str] = os.environ
         else:
             source = environ
+
         try:
             fill_text = source.get("PAPER_TRADING_MAX_FILL_QUANTITY_PER_TICK", "").strip()
-            return cls(
-                database_path=source.get(
-                    "PAPER_TRADING_DATABASE_PATH",
-                    "data/paper_trading.sqlite3",
-                ),
-                quote_asset=source.get("PAPER_TRADING_QUOTE_ASSET", "USDT"),
-                starting_cash=Decimal(
-                    source.get("PAPER_TRADING_STARTING_CASH", "10000")
-                ),
-                fee_rate=Decimal(source.get("PAPER_TRADING_FEE_RATE", "0.001")),
-                slippage_basis_points=Decimal(
-                    source.get("PAPER_TRADING_SLIPPAGE_BPS", "5")
-                ),
-                maximum_fill_quantity_per_tick=(
-                    Decimal(fill_text) if fill_text else None
-                ),
-                maximum_ticker_age_seconds=float(
-                    source.get("PAPER_TRADING_MAX_TICKER_AGE_SECONDS", "5")
-                ),
-                order_expiry_seconds=int(
-                    source.get("PAPER_TRADING_ORDER_EXPIRY_SECONDS", "86400")
-                ),
+            starting_cash = Decimal(
+                source.get("PAPER_TRADING_STARTING_CASH", "10000")
+            )
+            fee_rate = Decimal(source.get("PAPER_TRADING_FEE_RATE", "0.001"))
+            slippage = Decimal(source.get("PAPER_TRADING_SLIPPAGE_BPS", "5"))
+            fill_cap = Decimal(fill_text) if fill_text else None
+            ticker_age = float(
+                source.get("PAPER_TRADING_MAX_TICKER_AGE_SECONDS", "5")
+            )
+            order_expiry = int(
+                source.get("PAPER_TRADING_ORDER_EXPIRY_SECONDS", "86400")
             )
         except (InvalidOperation, ValueError) as exc:
             raise ValueError(
                 "Paper trading environment contains an invalid numeric setting."
             ) from exc
 
+        # Validate parsed values outside the parser guard so field-specific
+        # range errors (for example NaN ticker age) are preserved for operators.
+        return cls(
+            database_path=source.get(
+                "PAPER_TRADING_DATABASE_PATH",
+                "data/paper_trading.sqlite3",
+            ),
+            quote_asset=source.get("PAPER_TRADING_QUOTE_ASSET", "USDT"),
+            starting_cash=starting_cash,
+            fee_rate=fee_rate,
+            slippage_basis_points=slippage,
+            maximum_fill_quantity_per_tick=fill_cap,
+            maximum_ticker_age_seconds=ticker_age,
+            order_expiry_seconds=order_expiry,
+        )
 
 
 @dataclass(frozen=True, slots=True)
