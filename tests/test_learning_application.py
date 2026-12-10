@@ -15,11 +15,16 @@ from crypto_trader.ai_prediction_decision import (
     PredictionHorizon,
     RiskLimits,
 )
-from crypto_trader.foundation import AppSettings, Instrument, MarketTicker, OrderStatus, TradeDirection
+from crypto_trader.foundation import (
+    AppSettings,
+    Instrument,
+    MarketTicker,
+    OrderStatus,
+    TradeDirection,
+)
 from crypto_trader.learning_application import (
-    ApplicationRuntimeConfig,
     ApplicationRunStore,
-    LocalApplicationOrchestrator,
+    ApplicationRuntimeConfig,
     ForecastEvaluationExample,
     ForecastEvaluator,
     HistoricalOutcomeLabeler,
@@ -28,6 +33,7 @@ from crypto_trader.learning_application import (
     InvalidTrainingDataError,
     LabelledTrainingExample,
     LearningApplicationModule,
+    LocalApplicationOrchestrator,
     OutcomeLabel,
     TemporalDatasetSplitter,
 )
