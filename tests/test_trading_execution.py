@@ -1058,3 +1058,40 @@ async def test_protective_exit_cancels_resting_entry_orders_before_closing() -> 
     report = await module.reconcile()
     assert report.consistent
     await module.close()
+
+
+@pytest.mark.asyncio
+async def test_protective_scheduler_cancels_marketable_entry_before_advancing_orders() -> None:
+    instrument = make_instrument()
+    clock = FakeClock()
+    module, source = make_module(instrument, clock, fee_rate=Decimal("0"))
+
+    await module.submit_order(
+        make_order(instrument, clock, "scheduler-protected-position")
+    )
+    resting = await module.submit_order(
+        make_order(
+            instrument,
+            clock,
+            "scheduler-resting-entry",
+            order_type=OrderType.LIMIT,
+            limit_price="97",
+        )
+    )
+    assert resting.status is OrderStatus.OPEN
+    await module.set_exit_plan(instrument, stop_loss_price=Decimal("96"))
+
+    # The falling quote makes the resting BUY limit marketable at the same
+    # time as the long stop-loss is breached. The entry must be cancelled
+    # before process_open_orders() can increase the protected exposure.
+    source.set_quote(instrument, last="95", bid="94", ask="96")
+    results = await module.process_protective_exits()
+
+    entry = await module.get_order("scheduler-resting-entry")
+    assert entry is not None
+    assert entry.status is OrderStatus.CANCELLED
+    assert results[-1].status is OrderStatus.FILLED
+    assert (await module.get_position(instrument)).quantity == Decimal("0")
+    report = await module.reconcile()
+    assert report.consistent
+    await module.close()
