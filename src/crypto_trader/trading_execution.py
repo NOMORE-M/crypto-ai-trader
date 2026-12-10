@@ -1913,11 +1913,19 @@ class TradingExecutionModule(OrderExecutor):
         self.store.delete_exit_plan(instrument)
 
     async def process_protective_exits(self) -> tuple[OrderResult, ...]:
-        """Trigger persisted stop-loss/target plans using market reduce-only exits."""
+        """Advance open orders, then trigger persisted market reduce-only exit plans."""
         self._ensure_open()
+        # Complete or advance any existing reduce-only order before creating a
+        # replacement. This prevents repeated scheduler ticks from opening
+        # overlapping protective exits against the same signed position.
+        results = list(await self.process_open_orders())
         if self.store.is_halted():
-            return tuple()
-        results: list[OrderResult] = []
+            return tuple(results)
+        open_reduce_keys = {
+            _instrument_key(details.request.instrument)
+            for details in self.store.list_open_orders()
+            if details.request.reduce_only
+        }
         for plan in self.store.list_exit_plans():
             position = self.store.get_position(plan.instrument)
             if position.quantity == _ZERO:
@@ -1926,6 +1934,8 @@ class TradingExecutionModule(OrderExecutor):
             plan_quantity = min(plan.quantity, abs(position.quantity))
             if plan_quantity <= _ZERO:
                 self.store.delete_exit_plan(plan.instrument)
+                continue
+            if _instrument_key(plan.instrument) in open_reduce_keys:
                 continue
             try:
                 ticker = await self._get_valid_ticker(plan.instrument)
