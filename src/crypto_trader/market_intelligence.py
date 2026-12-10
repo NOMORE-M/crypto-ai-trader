@@ -495,6 +495,7 @@ class DataQualityReport:
     score: Decimal
     is_valid: bool
     issues: tuple[DataQualityIssue, ...]
+    partial_candles: int = 0
 
 
 @dataclass(frozen=True, slots=True)
@@ -1737,6 +1738,7 @@ class MarketDataQualityValidator:
         duplicates = 0
         out_of_order = 0
         missing_intervals = 0
+        partial_candles = 0
         previous: Candle | None = None
 
         for candle in candles:
@@ -1751,6 +1753,16 @@ class MarketDataQualityValidator:
             if candle.open_time in seen:
                 duplicates += 1
             seen.add(candle.open_time)
+
+            expected_close = (
+                _next_candle_open(candle.open_time, timeframe)
+                - timedelta(milliseconds=1)
+            )
+            if (
+                not _is_aligned_candle_open(candle.open_time, timeframe)
+                or candle.close_time != expected_close
+            ):
+                partial_candles += 1
 
             if previous is not None:
                 if candle.open_time <= previous.open_time:
@@ -1784,13 +1796,25 @@ class MarketDataQualityValidator:
                     "warning",
                 )
             )
+        if partial_candles:
+            issues.append(
+                DataQualityIssue(
+                    "partial_candles",
+                    (
+                        f"Found {partial_candles} candles whose open boundary or "
+                        "close time does not cover the full requested timeframe."
+                    ),
+                    "warning",
+                )
+            )
 
         score = max(
             _ZERO,
             _HUNDRED
             - Decimal(duplicates * 25)
             - Decimal(out_of_order * 25)
-            - Decimal(missing_intervals * 2),
+            - Decimal(missing_intervals * 2)
+            - Decimal(partial_candles * 5),
         )
         is_valid = duplicates == 0 and out_of_order == 0 and not any(
             issue.severity == "error" for issue in issues
@@ -1805,6 +1829,7 @@ class MarketDataQualityValidator:
             score=score,
             is_valid=is_valid,
             issues=tuple(issues),
+            partial_candles=partial_candles,
         )
 
 
@@ -1849,16 +1874,42 @@ class MarketFeatureEngine:
                 "Order-book instrument does not match the feature instrument."
             )
 
-        closes = [candle.close for candle in candles]
-        volumes = [candle.base_volume for candle in candles]
-        latest = candles[-1]
+        # Indicators must never bridge a missing interval or use a shortened
+        # provider candle. Retain only the latest fully formed contiguous run.
+        contiguous_start = 0
+        for index, current in enumerate(candles):
+            expected_close = (
+                _next_candle_open(current.open_time, timeframe)
+                - timedelta(milliseconds=1)
+            )
+            if (
+                not _is_aligned_candle_open(current.open_time, timeframe)
+                or current.close_time != expected_close
+            ):
+                contiguous_start = index + 1
+            if index > 0:
+                previous = candles[index - 1]
+                if current.open_time != _next_candle_open(
+                    previous.open_time, timeframe
+                ):
+                    contiguous_start = index
+
+        contiguous_candles = tuple(candles[contiguous_start:])
+        if not contiguous_candles:
+            raise InsufficientMarketDataError(
+                "No fully formed contiguous candles remain for feature calculation."
+            )
+
+        closes = [candle.close for candle in contiguous_candles]
+        volumes = [candle.base_volume for candle in contiguous_candles]
+        latest = contiguous_candles[-1]
 
         return_1 = self._return(closes, 1)
         return_3 = self._return(closes, 3)
         sma_5 = _mean(closes[-5:]) if len(closes) >= 5 else None
         sma_20 = _mean(closes[-20:]) if len(closes) >= 20 else None
         rsi_14 = self._rsi(closes, 14)
-        atr_14 = self._atr(candles, 14)
+        atr_14 = self._atr(contiguous_candles, 14)
         volatility_20 = self._realised_volatility(closes, 20)
         volume_ratio_20 = self._volume_ratio(volumes, 20)
         spread = order_book.spread_percent if order_book else None
