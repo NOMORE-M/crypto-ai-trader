@@ -8,15 +8,15 @@ from __future__ import annotations
 
 import asyncio
 import json
+import math
 import sqlite3
 import threading
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
-from typing import Iterator
 
 from .ai_prediction_decision import (
     IndependentRiskManager,
@@ -27,6 +27,7 @@ from .foundation import (
     Clock,
     Instrument,
     MarketDataSource,
+    MarketTicker,
     OrderExecutor,
     OrderRequest,
     OrderResult,
@@ -123,6 +124,7 @@ class PaperExecutionConfig:
                 raise ValueError("maximum_fill_quantity_per_tick must be a positive Decimal.")
         if (
             not isinstance(self.maximum_ticker_age_seconds, (float, int))
+            or not math.isfinite(self.maximum_ticker_age_seconds)
             or self.maximum_ticker_age_seconds <= 0
         ):
             raise ValueError("maximum_ticker_age_seconds must be positive.")
@@ -764,7 +766,9 @@ class SQLitePaperTradingStore:
         )
         self._update_peak_equity(peak_equity, now_utc)
         if equity <= _ZERO:
-            raise PaperPortfolioError("Paper portfolio equity is non-positive; risk gate fails closed.")
+            raise PaperPortfolioError(
+                "Paper portfolio equity is non-positive; risk gate fails closed."
+            )
         return PortfolioRiskSnapshot(
             quote_asset=instrument.quote_asset,
             equity=equity,
@@ -895,7 +899,9 @@ class SQLitePaperTradingStore:
                         "A SELL cannot flip or reduce a long position unless reduce_only is true."
                     )
                 if not order.instrument.supports_short:
-                    raise TradingExecutionError("Instrument does not support paper short positions.")
+                    raise TradingExecutionError(
+                        "Instrument does not support paper short positions."
+                    )
                 proceeds = notional - fee
                 new_quantity = old_quantity - quantity
                 absolute_new = abs(new_quantity)
@@ -911,7 +917,9 @@ class SQLitePaperTradingStore:
             new_cash = cash + cash_delta
             new_total_reserved = total_reserved + reserved_delta
             if new_cash < new_total_reserved:
-                raise TradingExecutionError("Paper cash cannot fall below reserved short collateral.")
+                raise TradingExecutionError(
+                    "Paper cash cannot fall below reserved short collateral."
+                )
             if new_quantity == _ZERO:
                 new_average = _ZERO
                 new_position_reserved = _ZERO
@@ -952,17 +960,34 @@ class SQLitePaperTradingStore:
                 SET cash_balance = ?, reserved_margin = ?, updated_at = ?
                 WHERE quote_asset = ?
                 """,
-                (str(new_cash), str(new_total_reserved), _timestamp(now), order.instrument.quote_asset),
+                (
+                    str(new_cash),
+                    str(new_total_reserved),
+                    _timestamp(now),
+                    order.instrument.quote_asset,
+                ),
             )
             utc_day = now.date().isoformat()
+            daily_row = connection.execute(
+                """
+                SELECT realised_pnl FROM paper_daily_pnl
+                WHERE quote_asset = ? AND utc_date = ?
+                """,
+                (order.instrument.quote_asset, utc_day),
+            ).fetchone()
+            daily_total = (
+                Decimal(daily_row["realised_pnl"]) + daily_delta
+                if daily_row is not None
+                else daily_delta
+            )
             connection.execute(
                 """
                 INSERT INTO paper_daily_pnl (quote_asset, utc_date, realised_pnl)
                 VALUES (?, ?, ?)
                 ON CONFLICT(quote_asset, utc_date) DO UPDATE SET
-                    realised_pnl = CAST(realised_pnl AS REAL) + CAST(excluded.realised_pnl AS REAL)
+                    realised_pnl = excluded.realised_pnl
                 """,
-                (order.instrument.quote_asset, utc_day, str(daily_delta)),
+                (order.instrument.quote_asset, utc_day, str(daily_total)),
             )
             connection.execute(
                 """
@@ -1224,7 +1249,7 @@ class TradingExecutionModule(OrderExecutor):
             return "limit_price_required"
         return None
 
-    async def _get_valid_ticker(self, instrument: Instrument):
+    async def _get_valid_ticker(self, instrument: Instrument) -> MarketTicker:
         ticker = await self.market_data_source.get_ticker(instrument)
         if ticker.instrument != instrument:
             raise PaperPortfolioError("Market ticker instrument does not match the request.")
@@ -1236,7 +1261,11 @@ class TradingExecutionModule(OrderExecutor):
             raise PaperPortfolioError("Market ticker is stale.")
         return ticker
 
-    def _execution_price(self, order: OrderRequest, ticker) -> Decimal | None:
+    def _execution_price(
+        self,
+        order: OrderRequest,
+        ticker: MarketTicker,
+    ) -> Decimal | None:
         base_price = (
             ticker.ask_price or ticker.last_price
             if order.side is OrderSide.BUY
