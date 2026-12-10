@@ -310,6 +310,47 @@ async def test_binance_list_instruments_normalises_exchange_info() -> None:
 
 
 @pytest.mark.asyncio
+async def test_binance_adapter_persists_raw_ticker_response_before_normalising() -> None:
+    payload = {
+        "closeTime": 1735689600000,
+        "lastPrice": "100.25",
+        "bidPrice": "100.20",
+        "askPrice": "100.30",
+        "volume": "12.5",
+        "quoteVolume": "1253.125",
+    }
+    raw_body = (
+        b'{"closeTime":1735689600000,"lastPrice":"100.25",'
+        b'"bidPrice":"100.20","askPrice":"100.30",'
+        b'"volume":"12.5","quoteVolume":"1253.125"}'
+    )
+    store = SQLiteMarketDataStore(":memory:")
+    client = httpx.AsyncClient(
+        base_url="https://api.binance.com",
+        transport=httpx.MockTransport(lambda request: httpx.Response(200, content=raw_body)),
+    )
+    adapter = BinanceSpotAdapter(client=client, raw_event_repository=store)
+    ticker = await adapter.get_ticker(instrument())
+    events = await store.get_events(
+        source_id="binance.spot.rest",
+        event_type="ticker_24h_snapshot",
+        instrument=instrument(),
+    )
+
+    assert ticker.last_price == Decimal(payload["lastPrice"])
+    assert len(events) == 1
+    assert events[0].raw_payload == raw_body
+    assert events[0].provenance.event_time == datetime.fromtimestamp(
+        payload["closeTime"] / 1000, tz=UTC
+    )
+    assert events[0].provenance.venue_id == "binance"
+    assert events[0].provenance.native_instrument_id == "BTCUSDT"
+    await adapter.close()
+    await client.aclose()
+    await store.close()
+
+
+@pytest.mark.asyncio
 async def test_binance_ticker_normalises_decimal_fields() -> None:
     payload = {
         "closeTime": 1735689600000,
