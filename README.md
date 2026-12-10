@@ -271,6 +271,15 @@ Do not create a competing application or duplicate another primary script. Do no
 
 Never overwrite a newer `main` README with an older branch copy. Reconcile documentation changes during the pull request.
 
+### Current integration order after MAR-001-ARCH-020
+
+1. Review and merge PR #7 (MARKET INTELLIGENCE + FOUNDATION raw-data contracts) first, after owner review and local database backup/schema approval. This branch adds the shared `MarketDataProvenance` / `RawMarketDataEvent` contracts.
+2. Sync `feature/ai-prediction` from the resulting latest `main`; preserve its AI-only implementation and reconcile the README rather than overwriting the architecture/file-map updates. Re-run its full CI before merging PR #4.
+3. Sync `feature/learning-application` from the updated AI branch head; preserve the Learning implementation, verify first-parent dependency SHA and rerun full CI before merging PR #5.
+4. Build TRADING & EXECUTION against the agreed latest FOUNDATION/AI contracts. Never copy old module contracts or stale README sections forward.
+
+This is the recommended dependency order for the current open PRs, not permission to merge automatically. PRs remain draft until reviewed. Record exact base/head SHAs at each sync.
+
 ## 8. Development environment and quality gates
 
 - Python: 3.11+ (CI currently checks 3.11 and 3.12).
