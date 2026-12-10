@@ -1064,6 +1064,38 @@ async def test_scheduled_training_records_insufficient_labels_after_warmup() -> 
     assert result.instruments_with_history == 1
     assert result.labelled_examples_by_horizon[0][1] < 200
     assert registry.model_versions() == ()
+    training_scope = "|".join(("model-training", "binance", "crypto", "USDT", "1m"))
+    assert application.store.get_rotation_cursor(training_scope) == (
+        "binance|crypto|spot|BTC/USDT"
+    )
+    await trading.close()
+    application.close()
+    registry.close()
+
+
+@pytest.mark.asyncio
+async def test_application_cycle_invokes_persisted_training_scheduler() -> None:
+    application, trading, _ = make_application_runtime(with_model=False)
+    registry = SQLiteModelRegistry(":memory:")
+    application.model_registry = registry
+    application.learning_module = LearningApplicationModule()
+    application.model_training_config = ModelTrainingRuntimeConfig(
+        interval_seconds=86400,
+        retry_interval_seconds=3600,
+        history_candle_limit=100,
+        maximum_instruments_per_run=1,
+    )
+
+    cycle = await application.run_cycle()
+
+    assert cycle.status == "completed"
+    assert cycle.no_trade_decisions == 1
+    assert cycle.orders_submitted == 0
+    training = application.training_status()
+    assert training is not None
+    assert training["status"] == "insufficient_labels"
+    assert training["instruments_with_history"] == 1
+    assert registry.model_versions() == ()
     await trading.close()
     application.close()
     registry.close()
@@ -1348,6 +1380,8 @@ async def test_local_runtime_factory_builds_safe_in_memory_paper_services() -> N
         assert runtime.orchestrator.health_snapshot().model_ready is False
         assert runtime.dashboard_url.startswith("http://127.0.0.1:")
         assert runtime.registry.model_versions() == ()
+        assert runtime.orchestrator.model_training_config is not None
+        assert runtime.orchestrator.model_training_config.enabled is True
         assert runtime.trading.config.quote_asset == "USDT"
     finally:
         await runtime.close()
