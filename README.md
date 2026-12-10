@@ -325,6 +325,7 @@ The current GitHub connection can inspect branches and commit to `main`, but it 
 - Lint/import sorting: Ruff.
 - Static typing: mypy in strict mode.
 - CI: GitHub Actions workflow at `.github/workflows/quality.yml`.
+- CI trigger policy: push to `main` only; feature-branch and pull-request CI triggers are removed to match the owner-approved single-branch workflow.
 
 A complete Ubuntu/VMware installation, safety preflight, startup, monitoring, cold-start expectations and paper-soak checklist are maintained in [`docs/LOCAL_PAPER_SOAK_RUNBOOK.md`](docs/LOCAL_PAPER_SOAK_RUNBOOK.md).
 
@@ -540,3 +541,4 @@ The paper store now persists an initial quote-cash baseline separately from the 
 - **Main-only development decision (owner, 2026-12-11):** all future changes are to be made directly on `main`. The five primary scripts are the module boundaries; separate ChatGPT conversations may work on one module at a time but do not need Git feature branches. Replaced the former feature-branch, dependent-PR and merge-order workflow in Section 7. Closed optional PR #7 without merging; its raw-event/backfill diff remains archived for possible future reconsideration. The old feature refs are inactive and must not receive further development. The available GitHub connection cannot delete refs, so physical branch cleanup remains a manual GitHub action.
 - **Local paper runtime and soak-test runbook (2026-12-11):** added a reproducible Ubuntu/VMware setup, paper-mode preflight, startup and dashboard checks, API/SQLite monitoring, cold-start NO_TRADE expectations, scheduled-training guidance, soak-record checklist and explicit unresolved limitations. The runbook is an operator procedure; the owner's PC execution and sustained soak have not yet been reported.
 - **Progressive historical candle bootstrap (2026-12-11):** exposed page-by-page historical candle retrieval and persistence through MARKET INTELLIGENCE; added a rotating, per-instrument resumable bootstrap to the local runtime; exposed progress through the read-only dashboard/API; changed bounded SQLite candle reads to return the latest chronological window for scheduled training; added tests and operator documentation. Defaults target 30,000 one-minute candles, processing one instrument per scheduler cycle. Owner-PC full-universe execution remains pending.
+- **Main-only CI trigger policy (2026-12-11):** changed the quality workflow to run on pushes to `main` only. Removed feature-branch and pull-request triggers so automation follows the owner's single-branch development decision.
