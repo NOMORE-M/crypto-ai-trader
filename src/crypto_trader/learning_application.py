@@ -1813,12 +1813,6 @@ class ModelTrainingRuntimeConfig:
             raise ValueError("Training instrument batch size must be positive.")
         if self.maximum_examples_per_horizon < self.minimum_labelled_examples:
             raise ValueError("Maximum training examples cannot be below the minimum label count.")
-        if self.minimum_labelled_examples < (
-            self.minimum_training_samples
-            + self.minimum_calibration_samples
-            + self.promotion_policy.minimum_test_samples
-        ):
-            raise ValueError("Minimum labelled examples cannot satisfy the split/promotion minima.")
         if self.minimum_feature_history < 21:
             raise ValueError("Training feature warm-up must be at least 21 candles.")
         if self.maximum_feature_lookback < self.minimum_feature_history:
@@ -1829,12 +1823,23 @@ class ModelTrainingRuntimeConfig:
             raise ValueError("Validation fraction must be between zero and one.")
         if self.training_fraction + self.validation_fraction >= 1:
             raise ValueError("Training and validation fractions must leave a test partition.")
+        if self.minimum_training_samples < 10 or self.minimum_calibration_samples < 10:
+            raise ValueError("Training and calibration minima must each be at least ten.")
+        test_fraction = 1.0 - self.training_fraction - self.validation_fraction
+        minimum_required_examples = max(
+            math.ceil(self.minimum_training_samples / self.training_fraction),
+            math.ceil(self.minimum_calibration_samples / self.validation_fraction),
+            math.ceil(self.promotion_policy.minimum_test_samples / test_fraction),
+        )
+        if self.minimum_labelled_examples < minimum_required_examples:
+            raise ValueError(
+                "Minimum labelled examples cannot satisfy the configured split fractions "
+                "and promotion sample minimum."
+            )
         if not math.isfinite(self.embargo_seconds) or self.embargo_seconds < 0:
             raise ValueError("Training embargo must be finite and non-negative.")
         if self.training_epochs < 1:
             raise ValueError("Training epochs must be positive.")
-        if self.minimum_training_samples < 10 or self.minimum_calibration_samples < 10:
-            raise ValueError("Training and calibration minima must each be at least ten.")
 
     @classmethod
     def from_env(cls, environ: Mapping[str, str]) -> ModelTrainingRuntimeConfig:
