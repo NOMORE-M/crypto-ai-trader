@@ -466,7 +466,7 @@ Record material decisions, alternatives, evidence, and migration impact in this 
 | Trading and execution | Paper-only order, position, portfolio, protective-exit and reconciliation baseline implemented on `feature/trading-execution`; PR #8 is draft/unmerged; no live execution API |
 | End-to-end paper-trading application | Local launch/runtime composition exists on the dependent feature branches, but the complete upstream merge sequence and owner-PC continuous paper run have not yet been verified |
 | Direction feature research | `docs/DIRECTION_FEATURE_RESEARCH.md` committed as post-integration improvement reference; advanced candidate features are not current build blockers |
-| Paper trading | Core simulation available on feature branch; not yet integrated into the running application or driven by a scheduler |
+| Paper trading | Paper orders, positions, portfolio, protective exits and reconciliation are driven by LocalApplicationOrchestrator on the dependent feature branches; owner-PC continuous soak and final main-branch integration remain pending |
 | Automated model training | Scheduled, resource-bounded candidate training from persisted completed candles is wired into the application cycle; daily default cadence, one-hour retry, train/validation/test sample checks, per-horizon promotion gate and stored training status are implemented. Full-universe bootstrap, drift detection and rollback remain pending |
 | Dashboard/application | Local scheduler/runtime factory and read-only loopback dashboard/API implemented; no remote order-control endpoint; owner-PC installation/soak test pending |
 | Live trading | Locked; owner approval required |
