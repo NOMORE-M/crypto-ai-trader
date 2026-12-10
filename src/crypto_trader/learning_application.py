@@ -1779,6 +1779,179 @@ class ApplicationRuntimeConfig:
         )
 
 
+@dataclass(frozen=True, slots=True)
+class ModelTrainingRuntimeConfig:
+    """Resource-bounded, retryable scheduled training configuration."""
+
+    enabled: bool = True
+    interval_seconds: float = 86400.0
+    retry_interval_seconds: float = 3600.0
+    history_candle_limit: int = 30000
+    maximum_instruments_per_run: int = 5
+    maximum_examples_per_horizon: int = 5000
+    minimum_labelled_examples: int = 200
+    minimum_feature_history: int = 21
+    maximum_feature_lookback: int = 100
+    training_fraction: float = 0.70
+    validation_fraction: float = 0.15
+    embargo_seconds: float = 0.0
+    training_epochs: int = 100
+    minimum_training_samples: int = 60
+    minimum_calibration_samples: int = 20
+    promotion_policy: ModelPromotionPolicy = ModelPromotionPolicy()
+
+    def __post_init__(self) -> None:
+        for name, value in (
+            ("interval_seconds", self.interval_seconds),
+            ("retry_interval_seconds", self.retry_interval_seconds),
+        ):
+            if not math.isfinite(value) or value <= 0:
+                raise ValueError(f"{name} must be finite and positive.")
+        if self.history_candle_limit < self.minimum_feature_history:
+            raise ValueError("Training candle history is shorter than feature warm-up.")
+        if self.maximum_instruments_per_run < 1:
+            raise ValueError("Training instrument batch size must be positive.")
+        if self.maximum_examples_per_horizon < self.minimum_labelled_examples:
+            raise ValueError("Maximum training examples cannot be below the minimum label count.")
+        if self.minimum_labelled_examples < (
+            self.minimum_training_samples
+            + self.minimum_calibration_samples
+            + self.promotion_policy.minimum_test_samples
+        ):
+            raise ValueError("Minimum labelled examples cannot satisfy the split/promotion minima.")
+        if self.minimum_feature_history < 21:
+            raise ValueError("Training feature warm-up must be at least 21 candles.")
+        if self.maximum_feature_lookback < self.minimum_feature_history:
+            raise ValueError("Training feature lookback cannot be below warm-up history.")
+        if not 0 < self.training_fraction < 1:
+            raise ValueError("Training fraction must be between zero and one.")
+        if not 0 < self.validation_fraction < 1:
+            raise ValueError("Validation fraction must be between zero and one.")
+        if self.training_fraction + self.validation_fraction >= 1:
+            raise ValueError("Training and validation fractions must leave a test partition.")
+        if not math.isfinite(self.embargo_seconds) or self.embargo_seconds < 0:
+            raise ValueError("Training embargo must be finite and non-negative.")
+        if self.training_epochs < 1:
+            raise ValueError("Training epochs must be positive.")
+        if self.minimum_training_samples < 10 or self.minimum_calibration_samples < 10:
+            raise ValueError("Training and calibration minima must each be at least ten.")
+
+    @classmethod
+    def from_env(cls, environ: Mapping[str, str]) -> ModelTrainingRuntimeConfig:
+        """Build scheduled training controls from environment variables."""
+        enabled_text = environ.get("APP_MODEL_TRAINING_ENABLED", "true").strip().lower()
+        if enabled_text not in {"true", "false"}:
+            raise ValueError("APP_MODEL_TRAINING_ENABLED must be true or false.")
+        try:
+            return cls(
+                enabled=enabled_text == "true",
+                interval_seconds=float(
+                    environ.get("APP_MODEL_TRAINING_INTERVAL_SECONDS", "86400")
+                ),
+                retry_interval_seconds=float(
+                    environ.get("APP_MODEL_TRAINING_RETRY_SECONDS", "3600")
+                ),
+                history_candle_limit=int(
+                    environ.get("APP_MODEL_TRAINING_HISTORY_CANDLE_LIMIT", "30000")
+                ),
+                maximum_instruments_per_run=int(
+                    environ.get("APP_MODEL_TRAINING_MAX_INSTRUMENTS", "5")
+                ),
+                maximum_examples_per_horizon=int(
+                    environ.get("APP_MODEL_TRAINING_MAX_EXAMPLES", "5000")
+                ),
+                minimum_labelled_examples=int(
+                    environ.get("APP_MODEL_TRAINING_MIN_LABELLED", "200")
+                ),
+                minimum_feature_history=int(
+                    environ.get("APP_MODEL_TRAINING_MINIMUM_HISTORY", "21")
+                ),
+                maximum_feature_lookback=int(
+                    environ.get("APP_MODEL_TRAINING_MAXIMUM_LOOKBACK", "100")
+                ),
+                training_fraction=float(
+                    environ.get("APP_MODEL_TRAINING_FRACTION", "0.70")
+                ),
+                validation_fraction=float(
+                    environ.get("APP_MODEL_VALIDATION_FRACTION", "0.15")
+                ),
+                embargo_seconds=float(
+                    environ.get("APP_MODEL_TRAINING_EMBARGO_SECONDS", "0")
+                ),
+                training_epochs=int(
+                    environ.get("APP_MODEL_TRAINING_EPOCHS", "100")
+                ),
+                minimum_training_samples=int(
+                    environ.get("APP_MODEL_MINIMUM_TRAINING_SAMPLES", "60")
+                ),
+                minimum_calibration_samples=int(
+                    environ.get("APP_MODEL_MINIMUM_CALIBRATION_SAMPLES", "20")
+                ),
+            )
+        except (ValueError, ArithmeticError) as exc:
+            raise ValueError("Model-training environment has an invalid numeric setting.") from exc
+
+
+@dataclass(frozen=True, slots=True)
+class ModelTrainingCycleSummary:
+    """Safe outcome summary for one scheduled training attempt."""
+
+    training_id: str
+    status: str
+    started_at: datetime
+    completed_at: datetime
+    instruments_considered: int
+    instruments_with_history: int
+    labelled_examples_by_horizon: tuple[tuple[str, int], ...]
+    candidates_registered: int
+    models_promoted: int
+    rejections: tuple[str, ...] = ()
+    issues: tuple[str, ...] = ()
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "started_at", _aware(self.started_at, "training started_at"))
+        object.__setattr__(self, "completed_at", _aware(self.completed_at, "training completed_at"))
+        if self.completed_at < self.started_at:
+            raise ValueError("Training completion cannot precede its start.")
+        if self.status not in {
+            "promoted",
+            "candidate_rejected",
+            "insufficient_history",
+            "insufficient_labels",
+            "failed",
+        }:
+            raise ValueError("Scheduled training status is unsupported.")
+        for value in (
+            self.instruments_considered,
+            self.instruments_with_history,
+            self.candidates_registered,
+            self.models_promoted,
+        ):
+            if value < 0:
+                raise ValueError("Scheduled training counts cannot be negative.")
+        if self.models_promoted > self.candidates_registered:
+            raise ValueError("Promoted model count cannot exceed registered candidates.")
+
+    def to_payload(self) -> dict[str, object]:
+        return {
+            "training_id": self.training_id,
+            "status": self.status,
+            "started_at": self.started_at.isoformat(),
+            "completed_at": self.completed_at.isoformat(),
+            "instruments_considered": self.instruments_considered,
+            "instruments_with_history": self.instruments_with_history,
+            "labelled_examples_by_horizon": {
+                name: count for name, count in self.labelled_examples_by_horizon
+            },
+            "candidates_registered": self.candidates_registered,
+            "models_promoted": self.models_promoted,
+            "rejections": list(self.rejections),
+            "issues": list(self.issues),
+        }
+
+
+
+
 def _application_instrument_key(instrument: Instrument) -> str:
     """Canonical identity used for rotation and decision idempotency."""
     return "|".join(
