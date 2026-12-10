@@ -53,8 +53,8 @@ from .foundation import (
 from .foundation import _normalise_timestamp as _aware
 from .foundation import _require_finite_decimal as _finite_decimal
 from .foundation import _require_probability as _probability
-from .foundation import _to_milliseconds as _application_milliseconds
 from .foundation import _round_down_to_increment as _application_round_down
+from .foundation import _to_milliseconds as _application_milliseconds
 from .market_intelligence import (
     Candle,
     MarketAnalysis,
