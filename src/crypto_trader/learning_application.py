@@ -45,7 +45,8 @@ def _has_partial_candles(candles: Sequence[Candle], timeframe: str) -> bool:
 
     for candle in candles:
         opened = candle.open_time.astimezone(UTC)
-        if opened.microsecond % 1000:
+        # Candle boundaries must be exact, including calendar week/month opens.
+        if opened.microsecond != 0:
             return True
 
         if unit == "M":
