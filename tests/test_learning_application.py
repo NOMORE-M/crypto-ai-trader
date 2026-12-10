@@ -947,6 +947,8 @@ def test_application_runtime_config_loads_protective_stop_settings() -> None:
         ApplicationRuntimeConfig(stop_loss_fraction=Decimal("1"))
     with pytest.raises(ValueError, match="instruments per cycle"):
         ApplicationRuntimeConfig(history_bootstrap_instruments_per_cycle=0)
+    with pytest.raises(ValueError, match="APP_HISTORY_BOOTSTRAP_ENABLED"):
+        ApplicationRuntimeConfig.from_env({"APP_HISTORY_BOOTSTRAP_ENABLED": "yes"})
 
 
 @pytest.mark.asyncio
@@ -968,7 +970,7 @@ async def test_history_bootstrap_runs_once_and_persists_completion_per_instrumen
     assert status["status"] == "completed"
     assert status["completed_instruments"] == 1
     assert status["pending_instruments"] == 0
-    assert status["last_candles_stored"] == 0
+    assert status["last_candles_stored"] == 25
 
     await application.run_cycle()
     assert len(application.market.backfill_calls) == 1
