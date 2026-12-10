@@ -14,6 +14,7 @@ import hashlib
 import json
 import logging
 import math
+import os
 import sqlite3
 import threading
 from collections.abc import Mapping, Sequence
@@ -37,7 +38,9 @@ from .ai_prediction_decision import (
     TradeDecision,
 )
 from .foundation import (
+    AppSettings,
     Clock,
+    FoundationModule,
     Instrument,
     MarketTicker,
     OrderRequest,
@@ -53,10 +56,11 @@ from .market_intelligence import (
     MarketContextEngine,
     MarketDataQualityValidator,
     MarketFeatureEngine,
+    MarketIntelligenceConfig,
     MarketIntelligenceModule,
     _timeframe_duration,
 )
-from .trading_execution import TradingExecutionModule
+from .trading_execution import PaperExecutionConfig, TradingExecutionModule
 
 MODULE_ID = "05"
 MODULE_NAME = "LEARNING & APPLICATION"
@@ -2975,6 +2979,250 @@ class LocalApplicationOrchestrator:
 
 
 
+
+class RegistryPredictionModel:
+    """Route each configured horizon to its separately promoted registry model."""
+
+    def __init__(
+        self,
+        registry: SQLiteModelRegistry,
+        horizons: Sequence[PredictionHorizon],
+    ) -> None:
+        if not horizons:
+            raise ValueError("Registry prediction router requires at least one horizon.")
+        self.registry = registry
+        self.horizons = {horizon.name: horizon for horizon in horizons}
+
+    @property
+    def calibrated(self) -> bool:
+        return any(
+            (model := self.registry.get_active_model(name)) is not None
+            and model.calibrated
+            for name in self.horizons
+        )
+
+    def predict(
+        self,
+        features: PredictionFeatures,
+        horizon: PredictionHorizon,
+    ) -> ModelForecast:
+        if horizon.name not in self.horizons or self.horizons[horizon.name] != horizon:
+            raise ModelTrainingError("Requested horizon is not configured in the registry router.")
+        model = self.registry.get_active_model(horizon.name)
+        if model is None or not model.calibrated:
+            raise ModelTrainingError(
+                f"No calibrated active model is registered for horizon {horizon.name}."
+            )
+        return model.predict(features, horizon)
+
+
+class _ExecutionMarketDataSource:
+    """Adapt the market-intelligence facade to FOUNDATION's read-only data port."""
+
+    def __init__(self, market: MarketIntelligenceModule) -> None:
+        self.market = market
+
+    @property
+    def exchange_id(self) -> str:
+        return self.market.settings.default_exchange
+
+    async def list_instruments(
+        self,
+        market_type: str | None = None,
+    ) -> Sequence[Instrument]:
+        return await self.market.discover_instruments(
+            exchange_id=self.exchange_id,
+            market_type=market_type or "crypto",
+            active_only=True,
+        )
+
+    async def get_ticker(self, instrument: Instrument) -> MarketTicker:
+        return await self.market.get_ticker(instrument, persist=True)
+
+
+class LocalApplicationRuntime:
+    """Own the module dependencies for a local, paper-only application session."""
+
+    def __init__(
+        self,
+        *,
+        settings: AppSettings,
+        foundation: FoundationModule,
+        market: MarketIntelligenceModule,
+        trading: TradingExecutionModule,
+        registry: SQLiteModelRegistry,
+        orchestrator: LocalApplicationOrchestrator,
+        dashboard: LocalDashboardServer,
+        logger: logging.Logger,
+    ) -> None:
+        self.settings = settings
+        self.foundation = foundation
+        self.market = market
+        self.trading = trading
+        self.registry = registry
+        self.orchestrator = orchestrator
+        self.dashboard = dashboard
+        self.logger = logger
+        self._closed = False
+
+    @classmethod
+    def from_env(
+        cls,
+        environ: Mapping[str, str] | None = None,
+    ) -> LocalApplicationRuntime:
+        """Create the local paper platform from process variables or a mapping."""
+        if environ is None:
+            foundation = FoundationModule()
+            settings = foundation.settings
+            source: Mapping[str, str] = os.environ
+        else:
+            settings = AppSettings.from_env(environ)
+            foundation = FoundationModule(settings=settings)
+            source = environ
+        context = foundation.create_context()
+
+        market_config = MarketIntelligenceConfig.from_env(source)
+        paper_config = PaperExecutionConfig.from_env(source)
+        application_source = dict(source)
+        application_source.setdefault("APP_QUOTE_ASSET", paper_config.quote_asset)
+        runtime_config = ApplicationRuntimeConfig.from_env(application_source)
+        registry_path = source.get(
+            "APP_MODEL_REGISTRY_DATABASE_PATH",
+            "data/model_registry.sqlite3",
+        )
+        cls._validate_database_paths(
+            {
+                "market data": market_config.sqlite_database_path,
+                "paper trading": str(paper_config.database_path),
+                "application audit": runtime_config.database_path,
+                "model registry": registry_path,
+            }
+        )
+
+        market = MarketIntelligenceModule(
+            settings=settings,
+            config=market_config,
+            logger=context.logger,
+        )
+        execution_source = _ExecutionMarketDataSource(market)
+        trading = TradingExecutionModule(
+            market_data_source=execution_source,
+            config=paper_config,
+            clock=context.clock,
+        )
+        registry = SQLiteModelRegistry(registry_path)
+        app_store = ApplicationRunStore(runtime_config.database_path)
+
+        active_horizons = {
+            item["horizon_name"]
+            for item in registry.model_versions()
+            if item["status"] == "active"
+        }
+        prediction: AIPredictionDecisionModule | None = None
+        if active_horizons:
+            model_router = RegistryPredictionModel(
+                registry,
+                runtime_config.prediction_horizons,
+            )
+            prediction = AIPredictionDecisionModule(
+                model=model_router,
+                clock=context.clock,
+            )
+
+        orchestrator = LocalApplicationOrchestrator(
+            market=market,
+            trading=trading,
+            prediction=prediction,
+            config=runtime_config,
+            store=app_store,
+            clock=context.clock,
+            logger=context.logger,
+        )
+        dashboard_host = source.get("APP_DASHBOARD_HOST", "127.0.0.1")
+        dashboard_port = int(source.get("APP_DASHBOARD_PORT", "8765"))
+        dashboard = LocalDashboardServer(
+            orchestrator,
+            host=dashboard_host,
+            port=dashboard_port,
+        )
+        return cls(
+            settings=settings,
+            foundation=foundation,
+            market=market,
+            trading=trading,
+            registry=registry,
+            orchestrator=orchestrator,
+            dashboard=dashboard,
+            logger=context.logger,
+        )
+
+    @staticmethod
+    def _validate_database_paths(paths: Mapping[str, str]) -> None:
+        """Reject accidental sharing between the four local SQLite databases."""
+        resolved: dict[str, str] = {}
+        for label, path in paths.items():
+            if path == ":memory:":
+                continue
+            canonical = str(Path(path).expanduser().resolve())
+            if canonical in resolved:
+                raise ValueError(
+                    f"The {label} database must be separate from "
+                    f"the {resolved[canonical]} database."
+                )
+            resolved[canonical] = label
+
+    @property
+    def dashboard_url(self) -> str:
+        return self.dashboard.url
+
+    def start_dashboard(self) -> str:
+        """Start the loopback-only dashboard and return its local URL."""
+        self._ensure_open()
+        return self.dashboard.start()
+
+    async def run_forever(self) -> None:
+        """Start the dashboard and scheduled paper cycles until stopped."""
+        self._ensure_open()
+        url = self.start_dashboard()
+        self.logger.info("Local paper-trading dashboard available at %s", url)
+        try:
+            await self.orchestrator.run_forever()
+        finally:
+            await self.close()
+
+    def request_stop(self) -> None:
+        self.orchestrator.request_stop()
+
+    async def run_cycle(self) -> ApplicationCycleSummary:
+        self._ensure_open()
+        return await self.orchestrator.run_cycle()
+
+    async def close(self) -> None:
+        if self._closed:
+            return
+        self.dashboard.close()
+        self.orchestrator.close()
+        await self.trading.close()
+        await self.market.close()
+        self.registry.close()
+        self._closed = True
+
+    def _ensure_open(self) -> None:
+        if self._closed:
+            raise LearningApplicationError("Local application runtime is closed.")
+
+
+async def run_local_application(environ: Mapping[str, str] | None = None) -> None:
+    """Executable local paper application entry point."""
+    runtime = LocalApplicationRuntime.from_env(environ)
+    await runtime.run_forever()
+
+
+def main() -> None:
+    """Start the local application from a Python module invocation."""
+    asyncio.run(run_local_application())
+
+
 class LocalDashboardServer:
     """Loopback-only, read-only HTTP dashboard for local monitoring."""
 
@@ -3225,5 +3473,13 @@ __all__ = [
     "ApplicationHealthSnapshot",
     "ApplicationRunStore",
     "LocalApplicationOrchestrator",
+    "RegistryPredictionModel",
+    "LocalApplicationRuntime",
     "LocalDashboardServer",
+    "run_local_application",
+    "main",
 ]
+
+
+if __name__ == "__main__":
+    main()
