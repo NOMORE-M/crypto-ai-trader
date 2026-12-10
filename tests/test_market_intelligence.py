@@ -374,6 +374,83 @@ def test_quality_validator_accepts_ordered_complete_series() -> None:
     assert report.score == Decimal("100")
 
 
+
+def test_feature_engine_resets_warmup_after_missing_candle_intervals() -> None:
+    selected = tuple(candle(index) for index in range(15)) + tuple(
+        candle(index) for index in range(16, 31)
+    )
+    report = MarketDataQualityValidator().validate_candles(
+        instrument(), "1m", selected
+    )
+    features = MarketFeatureEngine().calculate(instrument(), "1m", selected)
+
+    assert report.missing_intervals == 1
+    assert report.is_valid is True
+    assert any(issue.code == "missing_intervals" for issue in report.issues)
+    # Only the 15 candles after the gap may contribute to the 20-period SMA.
+    assert features.sma_20 is None
+    assert features.sma_5 == sum(
+        (item.close for item in selected[-5:]), start=Decimal("0")
+    ) / Decimal("5")
+
+
+def test_quality_validator_flags_shortened_provider_candles_and_features_reset() -> None:
+    sample = candle(14)
+    shortened = Candle(
+        instrument=sample.instrument,
+        timeframe=sample.timeframe,
+        open_time=sample.open_time,
+        close_time=sample.open_time + timedelta(seconds=30) - timedelta(milliseconds=1),
+        open=sample.open,
+        high=sample.high,
+        low=sample.low,
+        close=sample.close,
+        base_volume=sample.base_volume,
+        quote_volume=sample.quote_volume,
+        trade_count=sample.trade_count,
+        taker_buy_base_volume=sample.taker_buy_base_volume,
+    )
+    selected = tuple(candle(index) for index in range(14)) + (shortened,) + tuple(
+        candle(index) for index in range(15, 30)
+    )
+
+    report = MarketDataQualityValidator().validate_candles(
+        instrument(), "1m", selected
+    )
+    features = MarketFeatureEngine().calculate(instrument(), "1m", selected)
+
+    assert report.partial_candles == 1
+    assert report.is_valid is True
+    assert any(issue.code == "partial_candles" for issue in report.issues)
+    # The shortened candle and all candles before it are excluded from the
+    # trailing feature window; only 15 complete candles remain.
+    assert features.sma_20 is None
+    assert features.sma_5 == sum(
+        (item.close for item in selected[-5:]), start=Decimal("0")
+    ) / Decimal("5")
+
+
+def test_feature_engine_rejects_a_trailing_shortened_candle() -> None:
+    sample = candle(0)
+    shortened = Candle(
+        instrument=sample.instrument,
+        timeframe=sample.timeframe,
+        open_time=sample.open_time,
+        close_time=sample.open_time + timedelta(seconds=30) - timedelta(milliseconds=1),
+        open=sample.open,
+        high=sample.high,
+        low=sample.low,
+        close=sample.close,
+        base_volume=sample.base_volume,
+        quote_volume=sample.quote_volume,
+        trade_count=sample.trade_count,
+        taker_buy_base_volume=sample.taker_buy_base_volume,
+    )
+
+    with pytest.raises(InsufficientMarketDataError, match="fully formed contiguous"):
+        MarketFeatureEngine().calculate(instrument(), "1m", (shortened,))
+
+
 def test_feature_engine_calculates_indicators_after_warmup() -> None:
     candles = tuple(candle(index) for index in range(25))
     features = MarketFeatureEngine().calculate(instrument(), "1m", candles)
