@@ -931,14 +931,21 @@ class BinanceSpotAdapter:
                     if event_time_value is not None
                     else None
                 )
-                try:
-                    source_sequence = (
-                        int(sequence_value) if sequence_value is not None else None
-                    )
-                except (TypeError, ValueError) as exc:
+                if sequence_value is None:
+                    source_sequence = None
+                elif isinstance(sequence_value, (int, str)) and not isinstance(
+                    sequence_value, bool
+                ):
+                    try:
+                        source_sequence = int(sequence_value)
+                    except ValueError as exc:
+                        raise MarketDataNormalizationError(
+                            "Binance returned an invalid source sequence."
+                        ) from exc
+                else:
                     raise MarketDataNormalizationError(
                         "Binance returned an invalid source sequence."
-                    ) from exc
+                    )
                 await self._raw_event_repository.append_event(
                     RawMarketDataEvent(
                         event_type=event_type,
