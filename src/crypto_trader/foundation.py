@@ -513,8 +513,6 @@ class RawMarketDataEvent:
                 )
             )
             event_id = hashlib.sha256(identity.encode("utf-8")).hexdigest()
-        elif not event_id:
-            raise DomainValidationError("event_id cannot be empty.")
         object.__setattr__(self, "event_id", event_id)
 
 
