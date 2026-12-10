@@ -1247,7 +1247,11 @@ class SQLiteMarketDataStore(HistoricalMarketDataRepository):
                 rows = self._connection.execute(
                     "SELECT * FROM market_candles WHERE "
                     + " AND ".join(clauses)
-                    + (" ORDER BY open_time_ms DESC" if limit is not None else " ORDER BY open_time_ms ASC")
+                    + (
+                        " ORDER BY open_time_ms DESC"
+                        if limit is not None
+                        else " ORDER BY open_time_ms ASC"
+                    )
                     + limit_clause,
                     values,
                 ).fetchall()
