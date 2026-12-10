@@ -1782,17 +1782,17 @@ async def test_partial_provider_candle_is_not_usable_or_complete() -> None:
     module = MarketIntelligenceModule(adapters=(adapter,), repository=store)
     end = sample.open_time + timedelta(minutes=1)
 
-    coverage = await module.audit_historical_coverage(
-        selected,
-        "1m",
-        sample.open_time,
-        end,
-    )
     backfill = await module.backfill_historical_data(
         start_time=sample.open_time,
         end_time=end,
         timeframes=("1m",),
         exchange_id="fixture",
+    )
+    coverage = await module.audit_historical_coverage(
+        selected,
+        "1m",
+        sample.open_time,
+        end,
     )
 
     assert coverage.stored_candle_count == 1
