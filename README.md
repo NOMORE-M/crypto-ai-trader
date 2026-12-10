@@ -39,7 +39,7 @@ Predictions are probabilistic, not guarantees. The system must measure predictiv
 
 **CURRENT OBJECTIVE — BUILD THE COMPLETE PLATFORM END-TO-END FIRST.** Finish the five primary modules as one integrated local application that can autonomously collect market data, evaluate predictions, make LONG / SHORT / NO TRADE decisions, apply independent risk controls, execute and manage paper trades, record outcomes, train/evaluate models, and present system status through the application interface. Do not divert into endless indicator research or feature-by-feature optimisation before the complete paper-trading workflow operates.
 
-**Current integration state (2026-12-11):** all five primary modules are now implemented and merged into `main` in dependency order. FOUNDATION PR #1, MARKET INTELLIGENCE PR #2, AI PREDICTION PR #4, TRADING & EXECUTION PR #8, and LEARNING & APPLICATION PR #5 are merged. The current objective is to verify the complete local paper-trading runtime on the owner's PC, capture real market history, validate training on owner data, and complete a sustained paper-soak before considering any live-trading design. PR #7 is a separate optional MARKET INTELLIGENCE raw-event/history architecture extension and is not required for the five-module baseline.
+**Current integration state (2026-12-11):** all five primary modules are now implemented and merged into `main` in dependency order. FOUNDATION PR #1, MARKET INTELLIGENCE PR #2, AI PREDICTION PR #4, TRADING & EXECUTION PR #8, and LEARNING & APPLICATION PR #5 are merged. The current objective is to verify the complete local paper-trading runtime on the owner's PC, capture real market history, validate training on owner data, and complete a sustained paper-soak before considering any live-trading design. PR #7 (optional raw-event/history extension) was closed and deferred on 2026-12-11 to keep the project on one active branch. Its commits and diff remain available in the closed PR for future reference; they are not part of the integrated `main` baseline.
 
 **After end-to-end completion:** expand historical/live datasets, implement and validate the broader feature universe in `docs/DIRECTION_FEATURE_RESEARCH.md`, discover useful feature interactions, compare stronger models, improve calibration and optimise net performance. The research document is a reference and future improvement backlog, **not** a requirement to implement every feature before completing the platform.
 
@@ -73,7 +73,7 @@ The workflow and local smoke test use public market-data endpoints only; they ne
 5. Every repository file must be listed in the **Complete file map** below with its exact path, purpose, owning section, and status. Update this map whenever files are added, moved, renamed, or deleted.
 6. Update this README in the same change/PR as every code or architecture change. The README must always state the current objective and how separately developed sections integrate.
 7. Use classes where they clarify responsibilities, explicit type annotations, static type checking, linting, and automated tests.
-8. Do not invent interfaces independently in a branch. Agree shared contracts in Section 01 / FOUNDATION and record changes here.
+8. Do not invent interfaces independently across modules. Agree shared contracts in Section 01 / FOUNDATION and record changes here.
 9. Never claim a feature or test works unless it has actually been implemented and verified. Record commands and results.
 10. No hardcoded secrets, exchange credentials, permanent asset allowlists, or unsupported market assumptions.
 11. The AI cannot enable live trading, change critical risk limits, or approve its own live-trading release.
@@ -131,7 +131,7 @@ This is the authoritative list of tracked project files. Keep it synchronised wi
 
 | Exact repository path | Purpose | Owner | Status |
 |---|---|---|---|
-| `README.md` | Project memory, architecture, current objective, file map, branch handover and integration guide | All sections | Active; mandatory update |
+| `README.md` | Project memory, architecture, current objective, file map and main-only handover guide | All sections | Active; mandatory update |
 | `docs/DIRECTION_FEATURE_RESEARCH.md` | MAR-001-RSCH-010: deep LONG/SHORT feature-family research, evidence review, model candidates, combination hypotheses, validation, data-source requirements and implementation roadmap | AI PREDICTION & DECISION-MAKING / Sections 07–11 and 15 | Committed research specification; implementation pending |
 | `docs/multi_strategy_research_specification.md` | MAR-001-RESEARCH-001: multi-strategy hypotheses, portfolio diversification questions, historical evidence, realistic cost-aware evaluation and strategy acceptance gates | LEARNING & APPLICATION / Section 15 | Draft research specification only; does not approve strategies or change the five-module architecture |
 | `.gitignore` | Excludes local secrets, environments, caches and generated files | FOUNDATION | Explicitly excludes local `data/*.sqlite3*` runtime databases; other local data remains untracked |
@@ -151,7 +151,7 @@ This is the authoritative list of tracked project files. Keep it synchronised wi
 | `.github/workflows/quality.yml` | GitHub Actions CI: lint, type check and tests on supported Python versions | Section 19 | Re-running against the integrated five-module `main` commit; Python 3.11 and 3.12 matrix |
 | `.github/workflows/binance-public-connectivity.yml` | Manually triggered, read-only public Binance connectivity test; no credentials or order endpoints | Section 19 | Merged into `main`; US GitHub runner received HTTP 451; Australian VMware Ubuntu public Spot smoke test passed 2026-12-09; private trading APIs not tested |
 
-**File map maintenance:** Before adding any file, decide whether it is truly necessary and whether its contents belong inside one of the five primary scripts. If a supporting file is needed, add it to this table in the same pull request. Never leave unlisted project files.
+**File map maintenance:** Before adding any file, decide whether it is truly necessary and whether its contents belong inside one of the five primary scripts. If a supporting file is needed, add it to this table in the same main-branch change. Never leave unlisted project files.
 
 ## 6. How the five modules combine
 
@@ -203,7 +203,7 @@ Use `docs/DIRECTION_FEATURE_RESEARCH.md` to expand the data and feature universe
 
 ### FOUNDATION shared contract surface
 
-All later branches must consume these shared definitions rather than creating conflicting duplicates:
+All later modules must consume these shared definitions rather than creating conflicting duplicates:
 
 - **Configuration:** `AppSettings`, `AppEnvironment`, `TradingMode`, `SecretValue`, `ConfigurationError`, `LiveTradingNotApprovedError`.
 - **Market domain:** `Instrument`, `MarketTicker`, `TradeDirection`.
@@ -272,62 +272,47 @@ Important contract rules:
 - Binance Spot instruments do not support short-selling; the decision engine checks each instrument's `supports_long` / `supports_short` capabilities.
 - The initial risk gate uses unleveraged exposure fractions in (0, 1]. Derivatives, margin, leverage and venue-specific liquidation rules require a separate reviewed extension.
 
-## 7. Cross-conversation development and integration protocol
+## 7. Single-branch main-only development and cross-conversation protocol
 
-Each architecture section may be developed in a separate ChatGPT conversation. The GitHub repository—not conversation memory—is the source of truth.
+**Owner decision (2026-12-11): `main` is the only active development branch.** The five primary Python scripts already separate the system responsibilities, so feature branches and pull requests are no longer the default workflow.
 
-### Before starting a branch conversation
+### Main-only rules
 
-1. Open the latest `main` branch README.
-2. Copy the current **Current objective**, relevant architecture section, exact file path, dependency contracts, and file map into the new conversation.
-3. State the assigned module number and exact primary script.
-4. Confirm the branch is based on the latest `main`.
-5. Do not rely on an older prompt or an earlier README version.
+1. Always fetch the latest `main` before starting work. The repository README and the code currently on `main` are the source of truth.
+2. Develop directly on `main`. Do not create feature branches, branch-per-module workflows, or dependent pull requests.
+3. A conversation may focus on one module at a time, but its changes go into that module's existing primary script and are committed directly to `main`.
+4. Keep the five primary production scripts as the only module-level implementation files:
+   - `src/crypto_trader/foundation.py`
+   - `src/crypto_trader/market_intelligence.py`
+   - `src/crypto_trader/ai_prediction_decision.py`
+   - `src/crypto_trader/trading_execution.py`
+   - `src/crypto_trader/learning_application.py`
+5. Do not create duplicate scripts for indicators, experts, strategies, exchange adapters, models, schedulers or UI components. Use classes and clear internal sections inside the assigned primary script. Supporting files are permitted only when technically necessary and must be recorded in the file map.
+6. Before a change, inspect the exact current interfaces and tests on `main`. Preserve existing contracts unless a justified change is necessary; update all affected callers and tests in the same main-branch work.
+7. Run Ruff, strict mypy and the relevant pytest suite before committing. After committing, verify the GitHub Actions run for the new `main` commit.
+8. Update this README in the same change whenever the objective, file map, architecture, contracts, test status, safety boundaries or unfinished work changes.
+9. Keep changes small and coherent. If a change fails CI, fix it directly on `main` with a corrective commit or revert the faulty commit; do not create a parallel branch to hide the failure.
 
-### Branch assignments
+### Cross-conversation handover
 
-| Git branch | Assigned primary script |
-|---|---|
-| `feature/foundation` | `foundation.py` |
-| `feature/market-intelligence` | `market_intelligence.py` |
-| `feature/ai-prediction` | `ai_prediction_decision.py` |
-| `feature/trading-execution` | `trading_execution.py` |
-| `feature/learning-application` | `learning_application.py` |
+Every new conversation must first read the current `main` README and inspect the relevant primary script and tests. Then state the current objective, assigned MAR-001 section, dependencies, exact files to change and current verified status before editing. Conversation boundaries do not create Git branches.
 
-**Conversation handover — objective protection:** every new conversation must first read the latest `main` README and the relevant feature branch README. Repeat the exact permanent product objective, current objective, build pass, assigned MAR-001 section, dependencies and current file status before changing code. Do not substitute a new research agenda or feature list for the current build objective. If an idea does not help finish the end-to-end paper-trading platform or satisfy a safety/reliability requirement, record it as a future backlog item and continue the assigned work.
+A conversation that focuses on MARKET INTELLIGENCE must still use the existing `market_intelligence.py`; a conversation that focuses on AI must use `ai_prediction_decision.py`, and so on. Shared contracts belong in FOUNDATION. Model training and promotion belong in LEARNING & APPLICATION. Risk approval remains independent of prediction. Live trading remains locked.
 
-**AI prediction handover:** use `docs/DIRECTION_FEATURE_RESEARCH.md` as a reference and post-integration improvement backlog for Sections 09–10. Do not implement all researched feature families before end-to-end platform completion. Keep all Section 10 production code inside `src/crypto_trader/ai_prediction_decision.py`; do not create separate scripts for experts or feature families. Section 07 owns reusable causal feature calculation, Section 08 owns regime/context estimation, Section 09 owns surge-event forecasts, Section 10 owns calibrated direction/action inference, Section 11 owns independent risk controls, and Section 15 owns training, walk-forward evaluation, calibration, model registry and promotion. Any shared-contract change must be agreed and recorded before implementation.
+### Legacy branch and PR disposition
 
-All branches must target the same repository and use the latest shared contracts. If an upstream module's PR is still open, base dependent work on that PR's latest head commit (or wait for the owner to merge it); record the exact base SHA in this README and in the PR description. Never build a dependent module on an outdated `main` snapshot.
+The following old feature refs are historical references only and must not receive new work:
 
-### Required branch handover package
+- `feature/ai-prediction`
+- `feature/foundation`
+- `feature/learning-application`
+- `feature/market-intelligence`
+- `feature/platform-architecture`
+- `feature/trading-execution`
 
-Every completed branch must provide:
+Core module PRs #1, #2, #4, #8 and #5 are merged. Optional PR #7 was closed without merging on 2026-12-11; its raw-event/backfill extension remains available in the closed PR diff and is deferred. Do not recreate that workstream unless the owner later prioritises it; any approved follow-up must be implemented directly on `main`.
 
-- The complete updated assigned primary script at its exact path.
-- Updated root README, including current objective, file map, status, dependencies and integration notes.
-- Tests for the assigned work and actual test command/results.
-- Public classes, typed interfaces, inputs/outputs, events and error behaviour.
-- Dependency additions and reasons.
-- Security, performance and failure-mode notes.
-- Known limitations and unfinished work.
-- A concise merge/integration checklist.
-
-Do not create a competing application or duplicate another primary script. Do not silently change shared contracts. If an upstream interface is missing or unsuitable, propose the change and update the master README as part of the agreed integration.
-
-### Merge policy
-
-- `main` is the stable integrated application.
-- Work occurs on the assigned feature branch.
-- Open a pull request into `main`.
-- Review the diff and README file map.
-- Run CI and relevant integration tests.
-- Resolve interface conflicts before merging.
-- Merge only after the section is compatible with the other modules.
-- After merge, update the master README and start later work from the new `main`.
-
-Never overwrite a newer `main` README with an older branch copy. Reconcile documentation changes during the pull request.
-
+The current GitHub connection can inspect branches and commit to `main`, but it does not expose a branch-deletion operation. Therefore the old refs are retained as inactive archival refs for now; their existence does not change the main-only development rule. They can be physically deleted from the repository's **Branches** page in GitHub when convenient.
 ## 8. Development environment and quality gates
 
 - Python: 3.11+ (CI currently checks 3.11 and 3.12).
@@ -447,8 +432,8 @@ Record material decisions, alternatives, evidence, and migration impact in this 
 | Area | Status |
 |---|---|
 | Private GitHub repository | Created |
-| Five-module architecture | Defined |
-| Five primary Python files | All five implemented and merged into `main` via PRs #1, #2, #4, #8 and #5 |
+| Five-module architecture | Defined; all five modules are implemented and merged into `main` |
+| Five primary Python files | All five implemented and integrated on `main`; these remain the only primary production scripts |
 | Root README project memory | Established |
 | FOUNDATION configuration and safety policy | Implemented and merged; CI passed |
 | FOUNDATION shared domain models and ports | Implemented and merged; CI passed |
@@ -470,6 +455,9 @@ Record material decisions, alternatives, evidence, and migration impact in this 
 | Paper trading | LocalApplicationOrchestrator drives paper orders, positions, protective exits and reconciliation in integrated `main`; owner-PC continuous soak remains pending |
 | Automated model training | Scheduled, resource-bounded candidate training from persisted completed candles is wired into the application cycle; daily default cadence, one-hour retry, train/validation/test sample checks, per-horizon promotion gate and stored training status are implemented. Full-universe bootstrap, drift detection and rollback remain pending |
 | Dashboard/application | Local scheduler/runtime factory and read-only loopback dashboard/API integrated in `main`; no remote order-control endpoint; owner-PC installation/soak test pending |
+| Git development workflow | `main` only; no new feature branches or PR-based module handovers |
+| Legacy feature branches | Inactive archival refs only; physical deletion remains a manual GitHub repository action |
+| Optional raw-event/backfill PR #7 | Closed and deferred; changes were not merged into the baseline |
 | Live trading | Locked; owner approval required |
 
 ## 13. Change history
@@ -544,3 +532,5 @@ GitHub Actions run [48550986699](https://github.com/NOMORE-M/crypto-ai-trader/ac
 ### Cash and realised-P&L audit hardening (2026-12-10)
 
 The paper store now persists an initial quote-cash baseline separately from the moving account balance. On first opening an older account without a baseline row, it derives the historical starting balance from the current account cash less the complete recorded quote-cash-flow ledger, then persists that baseline. Reconciliation verifies current cash exactly equals baseline plus quote cash-flow entries, and verifies each instrument's stored cumulative realised P&L against its fill records. The expanded suite deliberately corrupts cash and position realised P&L to prove both discrepancies are detected. GitHub Actions [48550986699](https://github.com/NOMORE-M/crypto-ai-trader/actions/runs/48550986699) passed on Python 3.11 and 3.12: **171 passed, 1 skipped**, Ruff and strict mypy clean.
+
+- **Main-only development decision (owner, 2026-12-11):** all future changes are to be made directly on `main`. The five primary scripts are the module boundaries; separate ChatGPT conversations may work on one module at a time but do not need Git feature branches. Replaced the former feature-branch, dependent-PR and merge-order workflow in Section 7. Closed optional PR #7 without merging; its raw-event/backfill diff remains archived for possible future reconsideration. The old feature refs are inactive and must not receive further development. The available GitHub connection cannot delete refs, so physical branch cleanup remains a manual GitHub action.
