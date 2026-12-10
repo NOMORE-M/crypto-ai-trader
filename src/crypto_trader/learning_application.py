@@ -1915,6 +1915,7 @@ class ModelTrainingCycleSummary:
             raise ValueError("Training completion cannot precede its start.")
         if self.status not in {
             "promoted",
+            "partial_promotion",
             "candidate_rejected",
             "insufficient_history",
             "insufficient_labels",
@@ -2608,7 +2609,7 @@ class LocalApplicationOrchestrator:
         if model is None or not model.calibrated:
             return False
         self.prediction = AIPredictionDecisionModule(
-            model=model,
+            model=RegistryPredictionModel(registry, self.config.prediction_horizons),
             config=prediction_config,
             decision_policy=decision_policy,
             clock=self.clock,
@@ -2717,13 +2718,13 @@ class LocalApplicationOrchestrator:
                         no_trade += 1
                     continue
 
-                if self.prediction is None:
+                if self.prediction is None or not self.model_ready:
                     for horizon in self.config.prediction_horizons:
                         record = self._no_trade_record(
                             cycle_id,
                             instrument,
                             horizon.name,
-                            "validated_prediction_model_unavailable",
+                            "calibrated_models_unavailable_for_all_horizons",
                             started_at,
                         )
                         self.store.record_decision(record)
@@ -3219,15 +3220,18 @@ class LocalApplicationOrchestrator:
                             )
 
                 if promoted:
-                    status = "promoted"
-                    if self.prediction is None:
-                        self.prediction = AIPredictionDecisionModule(
-                            model=RegistryPredictionModel(
-                                self.model_registry,
-                                self.config.prediction_horizons,
-                            ),
-                            clock=self.clock,
-                        )
+                    self.prediction = AIPredictionDecisionModule(
+                        model=RegistryPredictionModel(
+                            self.model_registry,
+                            self.config.prediction_horizons,
+                        ),
+                        clock=self.clock,
+                    )
+                    status = (
+                        "promoted"
+                        if self.model_ready
+                        else "partial_promotion"
+                    )
                 elif registered or rejections:
                     status = "candidate_rejected"
                 elif any(count > 0 for _, count in examples_counts):
@@ -3528,7 +3532,8 @@ class RegistryPredictionModel:
 
     @property
     def calibrated(self) -> bool:
-        return any(
+        """True only when every configured prediction horizon is ready."""
+        return all(
             (model := self.registry.get_active_model(name)) is not None
             and model.calibrated
             for name in self.horizons
