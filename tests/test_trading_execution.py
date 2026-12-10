@@ -1095,3 +1095,13 @@ async def test_protective_scheduler_cancels_marketable_entry_before_advancing_or
     report = await module.reconcile()
     assert report.consistent
     await module.close()
+
+
+def test_paper_ledger_path_cannot_equal_market_history_database_path() -> None:
+    with pytest.raises(ValueError, match="must be separate"):
+        PaperExecutionConfig.from_env(
+            {
+                "PAPER_TRADING_DATABASE_PATH": "data/market_data.sqlite3",
+                "MARKET_DATA_DATABASE_PATH": "data/market_data.sqlite3",
+            }
+        )
