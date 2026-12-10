@@ -725,7 +725,7 @@ def _normalise_vector(
 ) -> tuple[float, ...]:
     if not (len(values) == len(means) == len(scales)):
         raise ModelTrainingError("Model feature vector dimensions do not match its artifact.")
-    return tuple((value - mean) / scale for value, mean, scale in zip(values, means, scales))
+    return tuple((value - mean) / scale for value, mean, scale in zip(values, means, scales, strict=True))
 
 
 def _linear_logits(
@@ -733,7 +733,7 @@ def _linear_logits(
     values: Sequence[float],
 ) -> tuple[float, ...]:
     extended = (1.0, *values)
-    return tuple(sum(weight * value for weight, value in zip(row, extended)) for row in weights)
+    return tuple(sum(weight * value for weight, value in zip(row, extended, strict=True)) for row in weights)
 
 
 def _softmax(logits: Sequence[float], temperature: float = 1.0) -> tuple[float, ...]:
@@ -756,7 +756,7 @@ def _sigmoid(value: float) -> float:
 
 
 def _dot(weights: Sequence[float], values: Sequence[float]) -> float:
-    return sum(weight * value for weight, value in zip(weights, (1.0, *values)))
+    return sum(weight * value for weight, value in zip(weights, (1.0, *values), strict=True))
 
 
 @dataclass(frozen=True, slots=True)
@@ -1077,7 +1077,7 @@ class LinearModelTrainer:
         )
 
         validation_residuals: list[float] = []
-        for example, vector in zip(split.validation, validation_vectors):
+        for example, vector in zip(split.validation, validation_vectors, strict=True):
             predicted = _dot(return_weights, vector)
             validation_residuals.append(
                 abs(predicted - float(example.outcome.realised_return))
@@ -1134,7 +1134,7 @@ class LinearModelTrainer:
         sample_count = len(vectors)
         for epoch in range(self.config.epochs):
             gradients = [[0.0] * feature_count for _ in _DIRECTION_ORDER]
-            for vector, label in zip(vectors, labels):
+            for vector, label in zip(vectors, labels, strict=True):
                 extended = (1.0, *vector)
                 probabilities = _softmax(_linear_logits(weights, vector))
                 for class_index in range(len(_DIRECTION_ORDER)):
@@ -1160,7 +1160,7 @@ class LinearModelTrainer:
         sample_count = len(vectors)
         for epoch in range(self.config.epochs):
             gradients = [0.0] * feature_count
-            for vector, label in zip(vectors, labels):
+            for vector, label in zip(vectors, labels, strict=True):
                 extended = (1.0, *vector)
                 error = _sigmoid(_dot(weights, vector)) - float(label)
                 for feature_index, value in enumerate(extended):
@@ -1183,7 +1183,7 @@ class LinearModelTrainer:
         sample_count = len(vectors)
         for epoch in range(self.config.epochs):
             gradients = [0.0] * feature_count
-            for vector, label in zip(vectors, labels):
+            for vector, label in zip(vectors, labels, strict=True):
                 extended = (1.0, *vector)
                 error = _dot(weights, vector) - label
                 for feature_index, value in enumerate(extended):
@@ -1207,7 +1207,7 @@ class LinearModelTrainer:
         best_loss = math.inf
         for temperature in self._TEMPERATURES:
             loss = 0.0
-            for row, label in zip(logits, labels):
+            for row, label in zip(logits, labels, strict=True):
                 probability = max(1e-12, _softmax(row, temperature)[label])
                 loss -= math.log(probability)
             loss /= len(labels)
@@ -1228,7 +1228,7 @@ class LinearModelTrainer:
         for temperature in self._TEMPERATURES:
             loss = sum(
                 (_sigmoid(logit / temperature) - float(label)) ** 2
-                for logit, label in zip(logits, labels)
+                for logit, label in zip(logits, labels, strict=True)
             ) / len(labels)
             if loss < best_loss:
                 best_loss = loss
