@@ -526,3 +526,16 @@ The owner then queried Binance's public kline endpoint through `BinanceSpotAdapt
 These checks show that the two observed gaps are not explained by missing local page persistence: the current public kline endpoint also returns no bars for those intervals. They do **not** establish why the exchange has no bars there (for example, no trades, a trading interruption, market status or source-history behaviour); do not infer a cause without separate evidence. The shortened SNDKB candle is provider-returned and was preserved as returned. The local database was not modified.
 
 **Data-handling decision:** do not fabricate zero-volume candles, stretch a partial candle to the full timeframe, or silently bridge these intervals. Preserve the original observations and flag the 27 missing hourly intervals plus the shortened SNDKB candle in data-quality metadata. Downstream rolling features, labels and evaluation windows must not cross unhandled gaps; any policy for shortened source candles must be explicit and tested. These two symbols account for the only internal hourly gap events found in this audit, not proof that all other data is complete or source-authoritative beyond the checks performed.
+
+
+## Gap-aware feature calculation and partial-candle handling (2026-12-10)
+
+Following the source comparison above, MARKET INTELLIGENCE now applies these explicit rules:
+
+- `MarketDataQualityValidator` counts and reports candles whose open boundary or close time does not cover the full requested timeframe as `partial_candles` warnings. The raw provider observation remains unchanged.
+- `HistoricalBackfillSeriesResult.is_usable` and `HistoricalCoverageReport.is_complete` both require zero partial candles, in addition to the existing zero-gap/quality conditions.
+- `MarketFeatureEngine.calculate()` selects only the latest contiguous run of fully formed candles. It resets the feature warm-up after a missing interval or shortened/misaligned candle, so returns, moving averages, RSI, ATR, realised volatility and volume ratios do not silently cross the break.
+- If no fully formed contiguous candle remains, feature calculation raises `InsufficientMarketDataError` rather than using a partial provider bar.
+- Regression tests cover a missing interval, a shortened candle followed by later complete candles, a shortened trailing candle, and the rule that a partial series is not reported as usable or complete.
+
+CI on the exact PR #7 head `6b60d32f2a0e0e729dc4d622fe7be7ab44606a92` passed on Python 3.11 and 3.12: **128 passed, 1 opt-in live integration test skipped**, Ruff passed, strict mypy passed with no issues in six source files, and total coverage was 91%. GitHub Actions push run [48529424238](https://github.com/NOMORE-M/crypto-ai-trader/actions/runs/48529424238) and pull-request run [48529434712](https://github.com/NOMORE-M/crypto-ai-trader/actions/runs/48529434712) both passed. These source and test changes do not alter the owner's existing SQLite rows.
