@@ -732,3 +732,148 @@ async def test_short_collateral_reconciles_against_account_and_ledger() -> None:
     await module.close()
 
 
+
+
+def test_paper_execution_config_loads_and_validates_environment() -> None:
+    config = PaperExecutionConfig.from_env(
+        {
+            "PAPER_TRADING_DATABASE_PATH": "data/test-paper.sqlite3",
+            "PAPER_TRADING_QUOTE_ASSET": "usdt",
+            "PAPER_TRADING_STARTING_CASH": "25000",
+            "PAPER_TRADING_FEE_RATE": "0.0008",
+            "PAPER_TRADING_SLIPPAGE_BPS": "7.5",
+            "PAPER_TRADING_MAX_FILL_QUANTITY_PER_TICK": "0.25",
+            "PAPER_TRADING_MAX_TICKER_AGE_SECONDS": "3.5",
+            "PAPER_TRADING_ORDER_EXPIRY_SECONDS": "7200",
+        }
+    )
+
+    assert config.database_path == "data/test-paper.sqlite3"
+    assert config.quote_asset == "USDT"
+    assert config.starting_cash == Decimal("25000")
+    assert config.fee_rate == Decimal("0.0008")
+    assert config.slippage_basis_points == Decimal("7.5")
+    assert config.maximum_fill_quantity_per_tick == Decimal("0.25")
+    assert config.maximum_ticker_age_seconds == 3.5
+    assert config.order_expiry_seconds == 7200
+
+    with pytest.raises(ValueError, match="invalid numeric setting"):
+        PaperExecutionConfig.from_env({"PAPER_TRADING_FEE_RATE": "not-a-fee"})
+
+
+@pytest.mark.asyncio
+async def test_read_only_ledger_reconciliation_passes_after_long_round_trip() -> None:
+    instrument = make_instrument()
+    clock = FakeClock()
+    module, source = make_module(
+        instrument,
+        clock,
+        fee_rate=Decimal("0.001"),
+        slippage_basis_points=Decimal("5"),
+    )
+    opened = await module.submit_order(make_order(instrument, clock, "audit-long-open"))
+    assert opened.status is OrderStatus.FILLED
+    await module.set_exit_plan(
+        instrument,
+        stop_loss_price=Decimal("95"),
+    )
+
+    source.set_quote(instrument, last="110", bid="109", ask="111")
+    closed = await module.close_position(instrument, "audit-long-close")
+    assert closed.status is OrderStatus.FILLED
+
+    report = await module.reconcile()
+    assert report.consistent
+    assert report.issues == ()
+    assert report.orders_audited == 2
+    assert report.fills_audited == 2
+    assert report.protective_plans_audited == 0
+    assert report.ledger_entries_audited >= 4
+    await module.close()
+
+
+@pytest.mark.asyncio
+async def test_read_only_ledger_reconciliation_passes_after_short_round_trip() -> None:
+    instrument = make_instrument(supports_short=True)
+    clock = FakeClock()
+    module, source = make_module(instrument, clock)
+    opened = await module.submit_order(
+        make_order(instrument, clock, "audit-short-open", side=OrderSide.SELL)
+    )
+    assert opened.status is OrderStatus.FILLED
+
+    source.set_quote(instrument, last="98", bid="97", ask="98")
+    covered = await module.submit_order(
+        make_order(
+            instrument,
+            clock,
+            "audit-short-close",
+            side=OrderSide.BUY,
+            reduce_only=True,
+        )
+    )
+    assert covered.status is OrderStatus.FILLED
+
+    report = await module.reconcile()
+    assert report.consistent
+    assert report.issues == ()
+    await module.close()
+
+
+@pytest.mark.asyncio
+async def test_protective_partial_fill_can_resume_without_clock_advance() -> None:
+    instrument = make_instrument()
+    clock = FakeClock()
+    module, source = make_module(
+        instrument,
+        clock,
+        maximum_fill_quantity_per_tick=Decimal("0.5"),
+    )
+    first = await module.submit_order(
+        make_order(instrument, clock, "same-time-partial-open")
+    )
+    assert first.status is OrderStatus.PARTIALLY_FILLED
+    first = (await module.process_open_orders())[0]
+    assert first.status is OrderStatus.FILLED
+    await module.set_exit_plan(instrument, stop_loss_price=Decimal("96"))
+
+    source.set_quote(instrument, last="95", bid="94", ask="96")
+    first_exit = (await module.process_protective_exits())[0]
+    assert first_exit.status is OrderStatus.PARTIALLY_FILLED
+    second_exit = (await module.process_protective_exits())[0]
+    assert second_exit.status is OrderStatus.FILLED
+    assert (await module.get_position(instrument)).quantity == Decimal("0")
+
+    report = await module.reconcile()
+    assert report.consistent
+    assert report.issues == ()
+    await module.close()
+
+
+@pytest.mark.asyncio
+async def test_partial_manual_close_keeps_protective_plan_within_remaining_position() -> None:
+    instrument = make_instrument()
+    clock = FakeClock()
+    module, _ = make_module(
+        instrument,
+        clock,
+        maximum_fill_quantity_per_tick=Decimal("0.5"),
+    )
+    order = await module.submit_order(
+        make_order(instrument, clock, "partial-manual-open", quantity="1")
+    )
+    assert order.status is OrderStatus.PARTIALLY_FILLED
+    order = (await module.process_open_orders())[0]
+    assert order.status is OrderStatus.FILLED
+    await module.set_exit_plan(instrument, stop_loss_price=Decimal("96"))
+
+    closed = await module.close_position(instrument, "partial-manual-close")
+    assert closed.status is OrderStatus.PARTIALLY_FILLED
+    plan = await module.get_exit_plan(instrument)
+    assert plan is not None
+    assert plan.quantity == Decimal("0.5")
+
+    report = await module.reconcile()
+    assert report.consistent
+    assert report.issues == ()
+    await module.close()
