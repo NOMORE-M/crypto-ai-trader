@@ -203,6 +203,45 @@ def fixture_candle(instrument_value: Instrument, index: int) -> Candle:
     )
 
 
+
+def test_monthly_quality_counts_calendar_month_gaps_exactly() -> None:
+    selected = instrument()
+
+    def monthly_candle(month: int) -> Candle:
+        opened = datetime(2025, month, 1, tzinfo=UTC)
+        next_month = (
+            datetime(2025, month + 1, 1, tzinfo=UTC)
+            if month < 12
+            else datetime(2026, 1, 1, tzinfo=UTC)
+        )
+        return Candle(
+            instrument=selected,
+            timeframe="1M",
+            open_time=opened,
+            close_time=next_month - timedelta(milliseconds=1),
+            open=Decimal("100"),
+            high=Decimal("101"),
+            low=Decimal("99"),
+            close=Decimal("100"),
+            base_volume=Decimal("10"),
+        )
+
+    validator = MarketDataQualityValidator()
+    consecutive = validator.validate_candles(
+        selected,
+        "1M",
+        (monthly_candle(1), monthly_candle(2)),
+    )
+    skipped_month = validator.validate_candles(
+        selected,
+        "1M",
+        (monthly_candle(1), monthly_candle(3)),
+    )
+
+    assert consecutive.missing_intervals == 0
+    assert skipped_month.missing_intervals == 1
+
+
 def test_timeframe_duration_parses_common_intervals() -> None:
     assert _timeframe_duration("5m") == timedelta(minutes=5)
     assert _timeframe_duration("1h") == timedelta(hours=1)
