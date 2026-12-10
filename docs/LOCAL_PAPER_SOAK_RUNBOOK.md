@@ -59,7 +59,8 @@ cp -n .env.example .env
 
 The application loads `.env` automatically at startup. Review the safety-related values before launching:
 
-```grep -E '^(TRADING_MODE|LIVE_TRADING_ENABLED|APP_DASHBOARD_HOST|BINANCE_API_KEY|BINANCE_API_SECRET)=' .env
+```bash
+grep -E '^(TRADING_MODE|LIVE_TRADING_ENABLED|APP_DASHBOARD_HOST|BINANCE_API_KEY|BINANCE_API_SECRET)=' .env
 ```
 
 Expected values are paper mode, live trading disabled, loopback dashboard host, and blank API credentials. Do not paste credentials into logs, terminal transcripts, issues or chat.
