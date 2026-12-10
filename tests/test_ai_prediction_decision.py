@@ -156,13 +156,14 @@ class FixedModel:
 def make_order(
     instrument: Instrument | None = None,
     *,
+    side: OrderSide = OrderSide.BUY,
     quantity: Decimal = Decimal("1"),
     limit_price: Decimal | None = None,
     reduce_only: bool = False,
 ) -> OrderRequest:
     return OrderRequest(
         instrument=instrument or make_instrument(),
-        side=OrderSide.BUY,
+        side=side,
         order_type=OrderType.LIMIT if limit_price is not None else OrderType.MARKET,
         quantity=quantity,
         client_order_id="test-order-1",
@@ -193,6 +194,7 @@ def make_snapshot(
     instrument_exposure: Decimal = Decimal("100"),
     daily_realised_pnl: Decimal = Decimal("-50"),
     open_positions_count: int = 2,
+    instrument_position_quantity: Decimal = Decimal("0"),
 ) -> PortfolioRiskSnapshot:
     return PortfolioRiskSnapshot(
         quote_asset=quote_asset,
@@ -202,6 +204,7 @@ def make_snapshot(
         instrument_exposure=instrument_exposure,
         daily_realised_pnl=daily_realised_pnl,
         open_positions_count=open_positions_count,
+        instrument_position_quantity=instrument_position_quantity,
     )
 
 
@@ -540,28 +543,101 @@ async def test_independent_risk_manager_rejects_quote_asset_mismatch() -> None:
 
 
 @pytest.mark.asyncio
-async def test_independent_risk_manager_allows_bounded_reduce_only_order_after_loss_limit() -> None:
+async def test_independent_risk_manager_approves_long_reduce_only_sell_after_loss_limit() -> None:
     snapshot = make_snapshot(
         daily_realised_pnl=Decimal("-900"),
         instrument_exposure=Decimal("250"),
+        instrument_position_quantity=Decimal("2.5"),
     )
     manager = make_risk_manager(snapshot=snapshot, ticker=make_ticker())
     result = await manager.evaluate(
-        make_order(quantity=Decimal("2"), reduce_only=True)
+        make_order(side=OrderSide.SELL, quantity=Decimal("2"), reduce_only=True)
     )
     assert result.status is RiskDecisionStatus.APPROVED
-    assert result.reasons == ("reduce_only_order_within_existing_instrument_exposure",)
+    assert result.reasons == ("reduce_only_order_within_existing_position",)
+
+
+@pytest.mark.asyncio
+async def test_reduce_only_order_rejects_buy_against_existing_long_position() -> None:
+    snapshot = make_snapshot(
+        instrument_exposure=Decimal("250"),
+        instrument_position_quantity=Decimal("2.5"),
+    )
+    manager = make_risk_manager(snapshot=snapshot, ticker=make_ticker())
+    result = await manager.evaluate(make_order(quantity=Decimal("1"), reduce_only=True))
+    assert result.status is RiskDecisionStatus.REJECTED
+    assert result.reasons == ("reduce_only_order_does_not_reduce_position",)
+
+
+@pytest.mark.asyncio
+async def test_reduce_only_order_fails_closed_without_signed_position_quantity() -> None:
+    snapshot = make_snapshot(instrument_exposure=Decimal("250"))
+    manager = make_risk_manager(snapshot=snapshot, ticker=make_ticker())
+    result = await manager.evaluate(
+        make_order(side=OrderSide.SELL, quantity=Decimal("1"), reduce_only=True)
+    )
+    assert result.status is RiskDecisionStatus.REJECTED
+    assert result.reasons == ("reduce_only_order_without_existing_position",)
+
+
+@pytest.mark.asyncio
+async def test_reduce_only_order_cannot_exceed_existing_position_quantity() -> None:
+    snapshot = make_snapshot(
+        instrument_exposure=Decimal("250"),
+        instrument_position_quantity=Decimal("0.5"),
+    )
+    manager = make_risk_manager(snapshot=snapshot, ticker=make_ticker())
+    result = await manager.evaluate(
+        make_order(side=OrderSide.SELL, quantity=Decimal("1"), reduce_only=True)
+    )
+    assert result.status is RiskDecisionStatus.REJECTED
+    assert result.reasons == ("reduce_only_order_exceeds_existing_position_quantity",)
 
 
 @pytest.mark.asyncio
 async def test_reduce_only_order_cannot_exceed_existing_instrument_exposure() -> None:
-    snapshot = make_snapshot(instrument_exposure=Decimal("50"))
+    snapshot = make_snapshot(
+        instrument_exposure=Decimal("50"),
+        instrument_position_quantity=Decimal("2"),
+    )
     manager = make_risk_manager(snapshot=snapshot, ticker=make_ticker())
     result = await manager.evaluate(
-        make_order(quantity=Decimal("1"), reduce_only=True)
+        make_order(side=OrderSide.SELL, quantity=Decimal("1"), reduce_only=True)
     )
     assert result.status is RiskDecisionStatus.REJECTED
     assert result.reasons == ("reduce_only_order_exceeds_existing_instrument_exposure",)
+
+
+@pytest.mark.asyncio
+async def test_short_reduce_only_buy_is_approved_for_short_capable_instrument() -> None:
+    selected = make_instrument(product_type="margin", supports_short=True)
+    snapshot = make_snapshot(
+        instrument_exposure=Decimal("250"),
+        instrument_position_quantity=Decimal("-2.5"),
+    )
+    manager = make_risk_manager(
+        snapshot=snapshot,
+        ticker=make_ticker(selected),
+    )
+    result = await manager.evaluate(
+        make_order(selected, side=OrderSide.BUY, quantity=Decimal("2"), reduce_only=True)
+    )
+    assert result.status is RiskDecisionStatus.APPROVED
+    assert result.reasons == ("reduce_only_order_within_existing_position",)
+
+
+@pytest.mark.asyncio
+async def test_reduce_only_short_position_is_rejected_when_instrument_cannot_short() -> None:
+    snapshot = make_snapshot(
+        instrument_exposure=Decimal("250"),
+        instrument_position_quantity=Decimal("-2.5"),
+    )
+    manager = make_risk_manager(snapshot=snapshot, ticker=make_ticker())
+    result = await manager.evaluate(
+        make_order(side=OrderSide.BUY, quantity=Decimal("1"), reduce_only=True)
+    )
+    assert result.status is RiskDecisionStatus.REJECTED
+    assert result.reasons == ("short_position_not_supported_by_instrument",)
 
 
 def test_risk_limits_reject_unbounded_exposure_fractions() -> None:
