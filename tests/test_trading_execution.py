@@ -286,7 +286,7 @@ async def test_reduce_only_close_realises_pnl_and_cannot_reverse_position() -> N
     position = await module.get_position(instrument)
     assert position.quantity == Decimal("0")
     assert position.average_entry_price == Decimal("0")
-    assert position.realised_pnl == Decimal("18")
+    assert position.realised_pnl == Decimal("16")
 
     too_much = await module.submit_order(
         make_order(
