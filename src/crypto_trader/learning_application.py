@@ -2873,6 +2873,17 @@ class LocalApplicationOrchestrator:
 
             if last_cursor is not None:
                 self.store.set_rotation_cursor(cursor_scope, last_cursor, self.clock.now_utc())
+            if (
+                self.model_training_config is not None
+                and self.model_training_config.enabled
+                and self.learning_module is not None
+                and self.model_registry is not None
+            ):
+                try:
+                    await self.run_training_cycle(instruments, cycle_id=cycle_id)
+                except Exception as exc:
+                    errors += 1
+                    self._record_issue(cycle_id, "scheduled_model_training", exc)
             completed_at = _aware(self.clock.now_utc(), "cycle completion")
             status = "degraded" if errors else "completed"
             summary = ApplicationCycleSummary(
@@ -2993,6 +3004,295 @@ class LocalApplicationOrchestrator:
             stop_loss_price=stop_price,
             take_profit_price=target_price,
         )
+
+    async def run_training_cycle(
+        self,
+        instruments: Sequence[Instrument],
+        *,
+        cycle_id: str | None = None,
+        force: bool = False,
+    ) -> ModelTrainingCycleSummary | None:
+        """Attempt one bounded train/calibrate/test/promote cycle from stored candles.
+
+        Only completed validated candle history is used. Insufficient history
+        is retried on a shorter interval; a candidate that fails promotion
+        remains stored as a candidate and cannot replace the active model.
+        """
+        self._ensure_open()
+        config = self.model_training_config
+        if (
+            config is None
+            or not config.enabled
+            or self.learning_module is None
+            or self.model_registry is None
+        ):
+            return None
+
+        async with self._training_lock:
+            started_at = _aware(self.clock.now_utc(), "training start")
+            previous = self.training_status()
+            if not force and previous is not None:
+                previous_status = str(previous.get("status", "unknown"))
+                completed_text = previous.get("completed_at")
+                if isinstance(completed_text, str):
+                    try:
+                        completed_at = _aware(
+                            datetime.fromisoformat(completed_text),
+                            "previous training completion",
+                        )
+                    except ValueError:
+                        completed_at = started_at - timedelta(
+                            seconds=config.retry_interval_seconds
+                        )
+                    wait_seconds = (
+                        config.interval_seconds
+                        if previous_status in {"promoted", "candidate_rejected"}
+                        else config.retry_interval_seconds
+                    )
+                    if (started_at - completed_at).total_seconds() < wait_seconds:
+                        return None
+
+            training_id = uuid4().hex
+            training_scope = "|".join(
+                (
+                    "model-training",
+                    self.config.exchange_id or self.market.settings.default_exchange,
+                    self.config.market_type,
+                    self.config.quote_asset,
+                    self.config.timeframe,
+                )
+            )
+            selected = self._select_instrument_batch(
+                instruments,
+                training_scope,
+            )[: config.maximum_instruments_per_run]
+            self.store.set_state_value(
+                "model-training:last-summary",
+                json.dumps(
+                    {
+                        "training_id": training_id,
+                        "status": "running",
+                        "started_at": started_at.isoformat(),
+                        "completed_at": started_at.isoformat(),
+                        "instruments_considered": len(selected),
+                        "instruments_with_history": 0,
+                        "labelled_examples_by_horizon": {},
+                        "candidates_registered": 0,
+                        "models_promoted": 0,
+                        "rejections": [],
+                        "issues": [],
+                    },
+                    separators=(",", ":"),
+                ),
+                started_at,
+            )
+
+            issues: list[str] = []
+            rejections: list[str] = []
+            labelled_by_horizon: dict[str, list[LabelledTrainingExample]] = {
+                horizon.name: [] for horizon in self.config.prediction_horizons
+            }
+            instruments_with_history = 0
+            repository = getattr(self.market, "repository", None)
+            if repository is None:
+                issues.append("historical_market_repository_unavailable")
+            else:
+                per_instrument_limit = max(
+                    1,
+                    config.maximum_examples_per_horizon // max(1, len(selected)),
+                )
+                for instrument in selected:
+                    try:
+                        stored_candles = await repository.get_candles(
+                            instrument,
+                            self.config.timeframe,
+                            limit=config.history_candle_limit,
+                        )
+                        completed_candles = tuple(
+                            sorted(
+                                (
+                                    item
+                                    for item in stored_candles
+                                    if item.close_time <= started_at
+                                ),
+                                key=lambda item: item.open_time,
+                            )
+                        )
+                        if len(completed_candles) < config.minimum_feature_history:
+                            continue
+                        analyses = await asyncio.to_thread(
+                            self.learning_module.build_historical_analysis,
+                            instrument,
+                            self.config.timeframe,
+                            completed_candles,
+                            minimum_history_candles=config.minimum_feature_history,
+                            maximum_feature_lookback_candles=config.maximum_feature_lookback,
+                        )
+                        instruments_with_history += 1
+                        for horizon in self.config.prediction_horizons:
+                            examples = await asyncio.to_thread(
+                                self.learning_module.label_historical_examples,
+                                analyses,
+                                completed_candles,
+                                horizon,
+                            )
+                            labelled_by_horizon[horizon.name].extend(
+                                self._sample_training_examples(
+                                    examples,
+                                    per_instrument_limit,
+                                )
+                            )
+                    except Exception as exc:
+                        issue = (
+                            f"{_application_instrument_key(instrument)}:"
+                            f"{type(exc).__name__}"
+                        )
+                        issues.append(issue)
+                        if cycle_id is not None:
+                            self._record_issue(
+                                cycle_id,
+                                "scheduled_model_training_data",
+                                exc,
+                                _application_instrument_key(instrument),
+                            )
+
+            registered = 0
+            promoted = 0
+            examples_counts = tuple(
+                (name, len(examples))
+                for name, examples in labelled_by_horizon.items()
+            )
+            if instruments_with_history == 0:
+                status = "insufficient_history"
+            else:
+                for horizon in self.config.prediction_horizons:
+                    selected_examples = self._sample_training_examples(
+                        labelled_by_horizon[horizon.name],
+                        config.maximum_examples_per_horizon,
+                    )
+                    if len(selected_examples) < config.minimum_labelled_examples:
+                        continue
+                    try:
+                        split = await asyncio.to_thread(
+                            self.learning_module.create_walk_forward_split,
+                            selected_examples,
+                            training_fraction=config.training_fraction,
+                            validation_fraction=config.validation_fraction,
+                            embargo=timedelta(seconds=config.embargo_seconds),
+                        )
+                        model_id = (
+                            f"linear-baseline-{self.config.timeframe}-{horizon.name}"
+                        )
+                        model_version = started_at.strftime("%Y%m%dT%H%M%S%fZ")
+                        candidate = await asyncio.to_thread(
+                            self.learning_module.train_candidate,
+                            split,
+                            model_id=model_id,
+                            model_version=model_version,
+                        )
+                        self.model_registry.register_candidate(candidate)
+                        registered += 1
+                        try:
+                            self.model_registry.promote_candidate(
+                                model_id,
+                                model_version,
+                                config.promotion_policy,
+                            )
+                        except ModelPromotionRejectedError as exc:
+                            rejections.append(f"{horizon.name}:{str(exc)}")
+                        else:
+                            promoted += 1
+                    except Exception as exc:
+                        issues.append(f"{horizon.name}:{type(exc).__name__}")
+                        if cycle_id is not None:
+                            self._record_issue(
+                                cycle_id,
+                                "scheduled_model_training_candidate",
+                                exc,
+                                None,
+                            )
+
+                if promoted:
+                    status = "promoted"
+                    if self.prediction is None:
+                        self.prediction = AIPredictionDecisionModule(
+                            model=RegistryPredictionModel(
+                                self.model_registry,
+                                self.config.prediction_horizons,
+                            ),
+                            clock=self.clock,
+                        )
+                elif registered or rejections:
+                    status = "candidate_rejected"
+                elif any(count > 0 for _, count in examples_counts):
+                    status = "insufficient_labels"
+                else:
+                    status = "insufficient_labels"
+
+            completed_at = _aware(self.clock.now_utc(), "training completion")
+            summary = ModelTrainingCycleSummary(
+                training_id=training_id,
+                status=status,
+                started_at=started_at,
+                completed_at=completed_at,
+                instruments_considered=len(selected),
+                instruments_with_history=instruments_with_history,
+                labelled_examples_by_horizon=examples_counts,
+                candidates_registered=registered,
+                models_promoted=promoted,
+                rejections=tuple(rejections),
+                issues=tuple(issues),
+            )
+            self.store.set_state_value(
+                "model-training:last-summary",
+                json.dumps(summary.to_payload(), separators=(",", ":")),
+                completed_at,
+            )
+            self.logger.info(
+                "Scheduled model training completed: status=%s candidates=%d promoted=%d",
+                summary.status,
+                summary.candidates_registered,
+                summary.models_promoted,
+            )
+            return summary
+
+    @staticmethod
+    def _sample_training_examples(
+        examples: Sequence[LabelledTrainingExample],
+        maximum_count: int,
+    ) -> tuple[LabelledTrainingExample, ...]:
+        """Evenly sample timestamp buckets while keeping cross-market times intact."""
+        if maximum_count < 1 or not examples:
+            return ()
+        groups: dict[datetime, list[LabelledTrainingExample]] = {}
+        for example in examples:
+            groups.setdefault(example.features.as_of, []).append(example)
+        times = sorted(groups)
+        if len(examples) <= maximum_count:
+            return tuple(
+                example
+                for timestamp in times
+                for example in groups[timestamp]
+            )
+
+        average_group_size = max(1, math.ceil(len(examples) / len(times)))
+        target_groups = max(1, min(len(times), maximum_count // average_group_size))
+        while target_groups > 1:
+            indexes = {
+                round(
+                    index * (len(times) - 1) / (target_groups - 1)
+                )
+                for index in range(target_groups)
+            }
+            selected = tuple(
+                example
+                for group_index in sorted(indexes)
+                for example in groups[times[group_index]]
+            )
+            if len(selected) <= maximum_count:
+                return selected
+            target_groups -= 1
+        return tuple(groups[times[-1]])
 
     def _select_instrument_batch(
         self,
@@ -3694,6 +3994,8 @@ __all__ = [
     "ModelPromotionRejectedError",
     "LearningApplicationModule",
     "ApplicationRuntimeConfig",
+    "ModelTrainingRuntimeConfig",
+    "ModelTrainingCycleSummary",
     "ApplicationDecisionRecord",
     "ApplicationIssue",
     "ApplicationCycleSummary",
