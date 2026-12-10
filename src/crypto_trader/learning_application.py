@@ -1,17 +1,3485 @@
 """05 — LEARNING & APPLICATION.
 
-Owns model training and evaluation, model registry, orchestration, API,
-dashboard integration, application operations, and monitoring integration.
+Owns historical outcome labelling, temporally safe dataset splitting, forecast
+evaluation, model registry, orchestration, and application operations.
 
-Implementation status: scaffold only. See the root README before extending.
+This initial implementation contains deterministic dataset/evaluation tooling.
+It does not train, calibrate, or promote a production model.
 """
+
+from __future__ import annotations
+
+import asyncio
+import hashlib
+import json
+import logging
+import math
+import os
+import sqlite3
+import threading
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
+from decimal import ROUND_DOWN, Decimal
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import urlsplit
+from uuid import uuid4
+
+from .ai_prediction_decision import (
+    AIPredictionDecisionModule,
+    DecisionPolicy,
+    ModelForecast,
+    PredictionAssessment,
+    PredictionConfig,
+    PredictionError,
+    PredictionFeatures,
+    PredictionHorizon,
+    TradeDecision,
+)
+from .foundation import (
+    AppSettings,
+    Clock,
+    FoundationModule,
+    Instrument,
+    MarketTicker,
+    OrderRequest,
+    OrderSide,
+    OrderStatus,
+    OrderType,
+    SystemClock,
+    TradeDirection,
+)
+from .market_intelligence import (
+    Candle,
+    MarketAnalysis,
+    MarketContextEngine,
+    MarketDataQualityValidator,
+    MarketFeatureEngine,
+    MarketIntelligenceConfig,
+    MarketIntelligenceModule,
+    _timeframe_duration,
+)
+from .trading_execution import PaperExecutionConfig, TradingExecutionModule
 
 MODULE_ID = "05"
 MODULE_NAME = "LEARNING & APPLICATION"
 
+_ZERO = Decimal("0")
+_ONE = Decimal("1")
+_DEFAULT_SURGE_THRESHOLD = Decimal("0.05")
+_DEFAULT_DIRECTIONAL_DEADBAND = Decimal("0.001")
+_DEFAULT_INFERENCE_DELAY = timedelta(seconds=5)
+
+
+def _has_partial_candles(candles: Sequence[Candle], timeframe: str) -> bool:
+    """Reject misaligned or shortened candles without depending on newer report fields."""
+    duration = _timeframe_duration(timeframe)
+    amount = int(timeframe[:-1])
+    unit = timeframe[-1]
+    epoch_monday = datetime(1970, 1, 5, tzinfo=UTC)
+
+    for candle in candles:
+        opened = candle.open_time.astimezone(UTC)
+        # Candle boundaries must be exact, including calendar week/month opens.
+        if opened.microsecond != 0:
+            return True
+
+        if unit == "M":
+            month_index = (opened.year * 12) + (opened.month - 1)
+            aligned = (
+                opened.day == 1
+                and opened.hour == 0
+                and opened.minute == 0
+                and opened.second == 0
+                and month_index % amount == 0
+            )
+            if not aligned:
+                return True
+            next_month_index = month_index + amount
+            next_open = datetime(
+                next_month_index // 12,
+                (next_month_index % 12) + 1,
+                1,
+                tzinfo=UTC,
+            )
+        elif unit == "w":
+            weeks = (opened - epoch_monday).days // 7
+            aligned = (
+                opened.weekday() == 0
+                and opened.hour == 0
+                and opened.minute == 0
+                and opened.second == 0
+                and weeks % amount == 0
+            )
+            if not aligned:
+                return True
+            next_open = opened + duration
+        else:
+            duration_ms = int(duration.total_seconds() * 1000)
+            opened_ms = int(opened.timestamp() * 1000)
+            if opened_ms % duration_ms != 0:
+                return True
+            next_open = opened + duration
+
+        if candle.close_time != next_open - timedelta(milliseconds=1):
+            return True
+
+    return False
+
+
+class LearningApplicationError(RuntimeError):
+    """Base error for historical labelling and evaluation."""
+
+
+class InvalidTrainingDataError(LearningApplicationError):
+    """Raised when historical observations cannot safely be labelled."""
+
+
+class IncompleteOutcomeWindowError(LearningApplicationError):
+    """Raised when the requested forward horizon is not fully present."""
+
+
+class InvalidEvaluationDataError(LearningApplicationError):
+    """Raised when forecasts and outcomes cannot be compared safely."""
+
+
+def _aware(value: datetime, name: str) -> datetime:
+    if value.tzinfo is None or value.utcoffset() is None:
+        raise ValueError(f"{name} must be timezone-aware.")
+    return value.astimezone(UTC)
+
+
+def _finite_decimal(value: Decimal, name: str) -> None:
+    if not isinstance(value, Decimal) or not value.is_finite():
+        raise ValueError(f"{name} must be a finite Decimal.")
+
+
+def _probability(value: Decimal, name: str) -> None:
+    _finite_decimal(value, name)
+    if value < _ZERO or value > _ONE:
+        raise ValueError(f"{name} must be between zero and one.")
+
+
+@dataclass(frozen=True, slots=True)
+class OutcomeLabel:
+    """Observed forward return and excursion for one instrument/horizon.
+
+    Returns are signed decimal fractions. A 0.05 value represents +5%; no
+    arbitrary upper ceiling is imposed. Maximum favourable excursion is
+    non-negative, while maximum adverse excursion is non-positive. A SHORT
+    label means the market price moved down; it does not assert that the
+    instrument or venue supports opening a short position.
+    """
+
+    instrument: Instrument
+    timeframe: str
+    horizon: PredictionHorizon
+    feature_as_of: datetime
+    outcome_end_time: datetime
+    entry_price: Decimal
+    exit_price: Decimal
+    realised_return: Decimal
+    maximum_favourable_return: Decimal
+    maximum_adverse_return: Decimal
+    direction: TradeDirection
+    is_surge: bool
+
+    def __post_init__(self) -> None:
+        feature_as_of = _aware(self.feature_as_of, "feature_as_of")
+        outcome_end_time = _aware(self.outcome_end_time, "outcome_end_time")
+        if outcome_end_time <= feature_as_of:
+            raise ValueError("Outcome end time must be later than feature time.")
+        object.__setattr__(self, "feature_as_of", feature_as_of)
+        object.__setattr__(self, "outcome_end_time", outcome_end_time)
+        for name in (
+            "entry_price",
+            "exit_price",
+            "realised_return",
+            "maximum_favourable_return",
+            "maximum_adverse_return",
+        ):
+            _finite_decimal(getattr(self, name), name)
+        if self.entry_price <= _ZERO or self.exit_price <= _ZERO:
+            raise ValueError("Outcome prices must be positive.")
+        if self.maximum_favourable_return < _ZERO:
+            raise ValueError("Maximum favourable return cannot be negative.")
+        if self.maximum_adverse_return > _ZERO:
+            raise ValueError("Maximum adverse return cannot be positive.")
+
+
+@dataclass(frozen=True, slots=True)
+class LabelledTrainingExample:
+    """A prediction-time feature snapshot paired with a future-only outcome."""
+
+    features: PredictionFeatures
+    outcome: OutcomeLabel
+
+    def __post_init__(self) -> None:
+        if self.features.instrument != self.outcome.instrument:
+            raise ValueError("Feature and outcome instruments do not match.")
+        if self.features.timeframe != self.outcome.timeframe:
+            raise ValueError("Feature and outcome timeframes do not match.")
+        if self.features.as_of != self.outcome.feature_as_of:
+            raise ValueError("Feature and outcome timestamps do not match.")
+
+
+class HistoricalOutcomeLabeler:
+    """Create forward labels from complete, normalised candle history."""
+
+    def __init__(
+        self,
+        surge_excursion_threshold: Decimal = _DEFAULT_SURGE_THRESHOLD,
+        directional_deadband: Decimal = _DEFAULT_DIRECTIONAL_DEADBAND,
+        quality_validator: MarketDataQualityValidator | None = None,
+    ) -> None:
+        _finite_decimal(surge_excursion_threshold, "surge excursion threshold")
+        _finite_decimal(directional_deadband, "directional deadband")
+        if surge_excursion_threshold <= _ZERO:
+            raise ValueError("Surge excursion threshold must be positive.")
+        if directional_deadband < _ZERO or directional_deadband >= _ONE:
+            raise ValueError("Directional deadband must be in [0, 1).")
+        self.surge_excursion_threshold = surge_excursion_threshold
+        self.directional_deadband = directional_deadband
+        self.quality_validator = quality_validator or MarketDataQualityValidator()
+
+    def label(
+        self,
+        features: PredictionFeatures,
+        candles: Sequence[Candle],
+        horizon: PredictionHorizon,
+    ) -> OutcomeLabel:
+        """Label one feature snapshot using candles strictly after its timestamp."""
+        candle_index = self._validate_history(features.instrument, features.timeframe, candles)
+        return self._label_validated(features, candles, candle_index, horizon)
+
+    def label_many(
+        self,
+        feature_snapshots: Sequence[PredictionFeatures],
+        candles: Sequence[Candle],
+        horizon: PredictionHorizon,
+    ) -> tuple[LabelledTrainingExample, ...]:
+        """Label chronological snapshots; incomplete trailing horizons are omitted."""
+        if not feature_snapshots:
+            return ()
+        instrument = feature_snapshots[0].instrument
+        timeframe = feature_snapshots[0].timeframe
+        candle_index = self._validate_history(instrument, timeframe, candles)
+
+        previous_time = None
+        for features in feature_snapshots:
+            if features.instrument != instrument or features.timeframe != timeframe:
+                raise InvalidTrainingDataError(
+                    "Feature snapshots must use one instrument and timeframe per batch."
+                )
+            if previous_time is not None and features.as_of <= previous_time:
+                raise InvalidTrainingDataError(
+                    "Feature snapshots must be unique and strictly chronological."
+                )
+            previous_time = features.as_of
+
+        output: list[LabelledTrainingExample] = []
+        for features in feature_snapshots:
+            try:
+                outcome = self._label_validated(features, candles, candle_index, horizon)
+            except IncompleteOutcomeWindowError:
+                # The only silently omitted rows are snapshots near the end of the series
+                # for which the requested future horizon has not yet elapsed.
+                continue
+            output.append(LabelledTrainingExample(features=features, outcome=outcome))
+        return tuple(output)
+
+    def _validate_history(
+        self,
+        instrument: Instrument,
+        timeframe: str,
+        candles: Sequence[Candle],
+    ) -> dict[object, int]:
+        if not candles:
+            raise InvalidTrainingDataError("Historical candle series is empty.")
+        report = self.quality_validator.validate_candles(instrument, timeframe, candles)
+        if not report.is_valid:
+            raise InvalidTrainingDataError(
+                "Historical candle series contains invalid, duplicate, or unordered rows."
+            )
+        if report.missing_intervals:
+            raise InvalidTrainingDataError(
+                "Historical candle series has missing intervals and cannot be safely labelled."
+            )
+        if _has_partial_candles(candles, timeframe):
+            raise InvalidTrainingDataError(
+                "Historical candle series contains partial candles and cannot be safely labelled."
+            )
+        return {candle.close_time: index for index, candle in enumerate(candles)}
+
+    def _label_validated(
+        self,
+        features: PredictionFeatures,
+        candles: Sequence[Candle],
+        candle_index: dict[object, int],
+        horizon: PredictionHorizon,
+    ) -> OutcomeLabel:
+        anchor_index = candle_index.get(features.as_of)
+        if anchor_index is None:
+            raise InvalidTrainingDataError(
+                "Feature timestamp must equal the close time of a stored candle."
+            )
+        anchor = candles[anchor_index]
+        if anchor.close != features.latest_close:
+            raise InvalidTrainingDataError(
+                "Feature close price does not match the anchor candle."
+            )
+
+        target_time = features.as_of + horizon.duration
+        exit_index = next(
+            (
+                index
+                for index in range(anchor_index + 1, len(candles))
+                if candles[index].close_time >= target_time
+            ),
+            None,
+        )
+        if exit_index is None:
+            raise IncompleteOutcomeWindowError(
+                "Historical series does not cover the requested forward horizon."
+            )
+
+        future_candles = candles[anchor_index + 1 : exit_index + 1]
+        if not future_candles:
+            raise IncompleteOutcomeWindowError("No candles occur after the feature timestamp.")
+
+        entry_price = anchor.close
+        exit_price = future_candles[-1].close
+        realised_return = (exit_price / entry_price) - _ONE
+        max_high = max(candle.high for candle in future_candles)
+        min_low = min(candle.low for candle in future_candles)
+        favourable = max(_ZERO, (max_high / entry_price) - _ONE)
+        adverse = min(_ZERO, (min_low / entry_price) - _ONE)
+
+        if realised_return > self.directional_deadband:
+            direction = TradeDirection.LONG
+        elif realised_return < -self.directional_deadband:
+            direction = TradeDirection.SHORT
+        else:
+            direction = TradeDirection.NO_TRADE
+
+        surge_magnitude = max(favourable, abs(adverse), abs(realised_return))
+        return OutcomeLabel(
+            instrument=features.instrument,
+            timeframe=features.timeframe,
+            horizon=horizon,
+            feature_as_of=features.as_of,
+            outcome_end_time=future_candles[-1].close_time,
+            entry_price=entry_price,
+            exit_price=exit_price,
+            realised_return=realised_return,
+            maximum_favourable_return=favourable,
+            maximum_adverse_return=adverse,
+            direction=direction,
+            is_surge=surge_magnitude >= self.surge_excursion_threshold,
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class WalkForwardSplit:
+    """Chronological train/validation/test partitions after overlap purging."""
+
+    training: tuple[LabelledTrainingExample, ...]
+    validation: tuple[LabelledTrainingExample, ...]
+    test: tuple[LabelledTrainingExample, ...]
+    purged_training_count: int
+    purged_validation_count: int
+    validation_start: datetime
+    test_start: datetime
+
+
+class TemporalDatasetSplitter:
+    """Split by unique timestamps and purge labels crossing partition boundaries."""
+
+    def split(
+        self,
+        examples: Sequence[LabelledTrainingExample],
+        training_fraction: float = 0.70,
+        validation_fraction: float = 0.15,
+        embargo: timedelta = timedelta(0),
+    ) -> WalkForwardSplit:
+        if not math.isfinite(training_fraction) or not math.isfinite(validation_fraction):
+            raise ValueError("Split fractions must be finite.")
+        if training_fraction <= 0 or validation_fraction <= 0:
+            raise ValueError("Training and validation fractions must be positive.")
+        if training_fraction + validation_fraction >= 1:
+            raise ValueError("Training and validation fractions must sum to less than one.")
+        if embargo < timedelta(0):
+            raise ValueError("Embargo cannot be negative.")
+        if not examples:
+            raise InvalidTrainingDataError("Cannot split an empty training dataset.")
+
+        ordered = tuple(sorted(examples, key=lambda item: item.features.as_of))
+        first_horizon = ordered[0].outcome.horizon
+        identities: set[tuple[str, str, str, object]] = set()
+        for example in ordered:
+            if example.outcome.horizon != first_horizon:
+                raise InvalidTrainingDataError(
+                    "A walk-forward split must contain one prediction horizon."
+                )
+            identity = (
+                example.features.instrument.exchange_id,
+                example.features.instrument.symbol,
+                example.features.timeframe,
+                example.features.as_of,
+            )
+            if identity in identities:
+                raise InvalidTrainingDataError("Duplicate feature timestamp in training dataset.")
+            identities.add(identity)
+
+        timestamps = sorted({example.features.as_of for example in ordered})
+        if len(timestamps) < 4:
+            raise InvalidTrainingDataError(
+                "At least four unique timestamps are required for train/validation/test splits."
+            )
+        validation_index = max(1, int(len(timestamps) * training_fraction))
+        test_index = max(
+            validation_index + 1,
+            int(len(timestamps) * (training_fraction + validation_fraction)),
+        )
+        if test_index >= len(timestamps):
+            raise InvalidTrainingDataError(
+                "Split fractions leave an empty validation or test partition."
+            )
+
+        validation_start = timestamps[validation_index]
+        test_start = timestamps[test_index]
+        initial_training = tuple(
+            item for item in ordered if item.features.as_of < validation_start
+        )
+        initial_validation = tuple(
+            item for item in ordered if validation_start <= item.features.as_of < test_start
+        )
+        test = tuple(item for item in ordered if item.features.as_of >= test_start)
+
+        training = tuple(
+            item
+            for item in initial_training
+            if item.outcome.outcome_end_time < validation_start - embargo
+        )
+        validation = tuple(
+            item
+            for item in initial_validation
+            if item.outcome.outcome_end_time < test_start - embargo
+        )
+        purged_training = len(initial_training) - len(training)
+        purged_validation = len(initial_validation) - len(validation)
+
+        if not training or not validation or not test:
+            raise InvalidTrainingDataError(
+                "Purging removed an entire partition; collect more history or revise split ratios."
+            )
+        return WalkForwardSplit(
+            training=training,
+            validation=validation,
+            test=test,
+            purged_training_count=purged_training,
+            purged_validation_count=purged_validation,
+            validation_start=validation_start,
+            test_start=test_start,
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class ForecastEvaluationExample:
+    """An out-of-sample forecast paired with its realised future outcome."""
+
+    features: PredictionFeatures
+    forecast: ModelForecast
+    outcome: OutcomeLabel
+
+    def __post_init__(self) -> None:
+        if self.features.instrument != self.outcome.instrument:
+            raise InvalidEvaluationDataError("Feature and outcome instruments do not match.")
+        if self.features.timeframe != self.outcome.timeframe:
+            raise InvalidEvaluationDataError("Feature and outcome timeframes do not match.")
+        if self.features.as_of != self.outcome.feature_as_of:
+            raise InvalidEvaluationDataError("Feature and outcome timestamps do not match.")
+        if self.forecast.horizon != self.outcome.horizon:
+            raise InvalidEvaluationDataError("Forecast and outcome horizons do not match.")
+        if self.forecast.training_data_cutoff >= self.features.as_of:
+            raise InvalidEvaluationDataError(
+                "Forecast training cutoff must precede its evaluation feature time."
+            )
+        if self.forecast.generated_at < self.features.as_of:
+            raise InvalidEvaluationDataError(
+                "Forecast generation cannot precede its feature timestamp."
+            )
+
+
+@dataclass(frozen=True, slots=True)
+class ForecastEvaluationMetrics:
+    """Aggregate probability, direction, return and interval metrics."""
+
+    sample_count: int
+    directional_accuracy: Decimal
+    directional_brier_score: Decimal
+    surge_brier_score: Decimal
+    expected_return_mean_absolute_error: Decimal
+    prediction_interval_coverage: Decimal
+    surge_precision: Decimal | None
+    surge_recall: Decimal | None
+
+
+class ForecastEvaluator:
+    """Evaluate forecasts only against matching, future-only realised outcomes."""
+
+    def __init__(
+        self,
+        surge_probability_threshold: Decimal = Decimal("0.50"),
+        maximum_inference_delay: timedelta = _DEFAULT_INFERENCE_DELAY,
+    ) -> None:
+        _probability(surge_probability_threshold, "surge probability threshold")
+        if maximum_inference_delay < timedelta(0):
+            raise ValueError("Maximum inference delay cannot be negative.")
+        self.surge_probability_threshold = surge_probability_threshold
+        self.maximum_inference_delay = maximum_inference_delay
+
+    def evaluate(
+        self,
+        examples: Sequence[ForecastEvaluationExample],
+    ) -> ForecastEvaluationMetrics:
+        if not examples:
+            raise InvalidEvaluationDataError("Cannot evaluate an empty forecast dataset.")
+        horizons = {example.forecast.horizon for example in examples}
+        if len(horizons) != 1:
+            raise InvalidEvaluationDataError(
+                "An evaluation batch must contain exactly one prediction horizon."
+            )
+
+        correct_directions = 0
+        directional_brier = _ZERO
+        surge_brier = _ZERO
+        return_absolute_error = _ZERO
+        covered_intervals = 0
+        true_positive = 0
+        false_positive = 0
+        false_negative = 0
+
+        for example in examples:
+            forecast = example.forecast
+            features = example.features
+            outcome = example.outcome
+            if forecast.generated_at > features.as_of + self.maximum_inference_delay:
+                raise InvalidEvaluationDataError(
+                    "Forecast was generated too late for the historical feature timestamp."
+                )
+
+            neutral_probability = _ONE - forecast.probability_up - forecast.probability_down
+            if (
+                forecast.probability_up > forecast.probability_down
+                and forecast.probability_up > neutral_probability
+            ):
+                predicted_direction = TradeDirection.LONG
+            elif (
+                forecast.probability_down > forecast.probability_up
+                and forecast.probability_down > neutral_probability
+            ):
+                predicted_direction = TradeDirection.SHORT
+            else:
+                # Ties and a dominant neutral class are treated conservatively.
+                predicted_direction = TradeDirection.NO_TRADE
+            if predicted_direction is outcome.direction:
+                correct_directions += 1
+
+            actual_direction = outcome.direction
+            for direction, probability in (
+                (TradeDirection.LONG, forecast.probability_up),
+                (TradeDirection.SHORT, forecast.probability_down),
+                (TradeDirection.NO_TRADE, neutral_probability),
+            ):
+                target = _ONE if direction is actual_direction else _ZERO
+                directional_brier += (probability - target) ** 2
+
+            actual_surge = _ONE if outcome.is_surge else _ZERO
+            surge_brier += (forecast.surge_probability - actual_surge) ** 2
+            return_absolute_error += abs(forecast.expected_return - outcome.realised_return)
+            if (
+                forecast.lower_return_bound
+                <= outcome.realised_return
+                <= forecast.upper_return_bound
+            ):
+                covered_intervals += 1
+
+            predicted_surge = forecast.surge_probability >= self.surge_probability_threshold
+            if predicted_surge and outcome.is_surge:
+                true_positive += 1
+            elif predicted_surge and not outcome.is_surge:
+                false_positive += 1
+            elif not predicted_surge and outcome.is_surge:
+                false_negative += 1
+
+        count = Decimal(len(examples))
+        precision_denominator = true_positive + false_positive
+        recall_denominator = true_positive + false_negative
+        return ForecastEvaluationMetrics(
+            sample_count=len(examples),
+            directional_accuracy=Decimal(correct_directions) / count,
+            directional_brier_score=directional_brier / count,
+            surge_brier_score=surge_brier / count,
+            expected_return_mean_absolute_error=return_absolute_error / count,
+            prediction_interval_coverage=Decimal(covered_intervals) / count,
+            surge_precision=(
+                Decimal(true_positive) / Decimal(precision_denominator)
+                if precision_denominator
+                else None
+            ),
+            surge_recall=(
+                Decimal(true_positive) / Decimal(recall_denominator)
+                if recall_denominator
+                else None
+            ),
+        )
+
+
+# =============================================================================
+# 7. Deterministic baseline model training and versioned artifact registry
+# =============================================================================
+
+
+_LINEAR_FEATURE_NAMES: tuple[str, ...] = (
+    "return_1",
+    "return_3",
+    "sma_5_distance",
+    "sma_20_distance",
+    "rsi_fraction",
+    "atr_fraction",
+    "realised_volatility_20",
+    "log_volume_ratio_20",
+    "spread_fraction",
+    "order_book_imbalance",
+    "trend_regime",
+    "volatility_regime",
+    "trend_strength",
+    "context_confidence",
+    "data_quality_score",
+)
+_DIRECTION_ORDER: tuple[TradeDirection, ...] = (
+    TradeDirection.LONG,
+    TradeDirection.SHORT,
+    TradeDirection.NO_TRADE,
+)
+
+
+class ModelTrainingError(LearningApplicationError):
+    """Raised when a candidate model cannot be trained safely."""
+
+
+class ModelPromotionRejectedError(LearningApplicationError):
+    """Raised when held-out metrics do not satisfy the promotion policy."""
+
+
+def _model_feature_vector(features: PredictionFeatures) -> tuple[float, ...]:
+    """Map the current version-neutral prediction contract into numeric inputs."""
+    close = float(features.latest_close)
+    if not math.isfinite(close) or close <= 0:
+        raise ModelTrainingError("Model input latest_close must be finite and positive.")
+
+    def optional(value: Decimal | None) -> float:
+        return float(value) if value is not None else 0.0
+
+    rsi_fraction = optional(features.rsi_14) / 100.0
+    volume_ratio = max(0.0, optional(features.volume_ratio_20))
+    data_quality = optional(features.data_quality_score)
+    if data_quality > 1.0:
+        data_quality /= 100.0
+
+    trend_value = {
+        "bullish": 1.0,
+        "bearish": -1.0,
+        "sideways": 0.0,
+        "unknown": 0.0,
+    }[features.trend_regime.value]
+    volatility_value = {
+        "low": -1.0,
+        "normal": 0.0,
+        "high": 1.0,
+        "unknown": 0.0,
+    }[features.volatility_regime.value]
+
+    values = (
+        optional(features.return_1),
+        optional(features.return_3),
+        (optional(features.sma_5) / close) - 1.0 if features.sma_5 is not None else 0.0,
+        (optional(features.sma_20) / close) - 1.0 if features.sma_20 is not None else 0.0,
+        rsi_fraction,
+        optional(features.atr_14) / close if features.atr_14 is not None else 0.0,
+        optional(features.realised_volatility_20),
+        math.log1p(volume_ratio),
+        optional(features.spread_percent),
+        optional(features.order_book_imbalance),
+        trend_value,
+        volatility_value,
+        optional(features.trend_strength),
+        float(features.context_confidence),
+        data_quality,
+    )
+    if len(values) != len(_LINEAR_FEATURE_NAMES) or not all(
+        math.isfinite(value) for value in values
+    ):
+        raise ModelTrainingError("Model input contains a non-finite or malformed feature.")
+    return values
+
+
+def _normalise_vector(
+    values: Sequence[float],
+    means: Sequence[float],
+    scales: Sequence[float],
+) -> tuple[float, ...]:
+    if not (len(values) == len(means) == len(scales)):
+        raise ModelTrainingError("Model feature vector dimensions do not match its artifact.")
+    return tuple(
+        (value - mean) / scale
+        for value, mean, scale in zip(values, means, scales, strict=True)
+    )
+
+
+def _linear_logits(
+    weights: Sequence[Sequence[float]],
+    values: Sequence[float],
+) -> tuple[float, ...]:
+    extended = (1.0, *values)
+    return tuple(
+        sum(weight * value for weight, value in zip(row, extended, strict=True))
+        for row in weights
+    )
+
+
+def _softmax(logits: Sequence[float], temperature: float = 1.0) -> tuple[float, ...]:
+    scaled = tuple(value / temperature for value in logits)
+    maximum = max(scaled)
+    exponentials = tuple(math.exp(max(-60.0, value - maximum)) for value in scaled)
+    total = sum(exponentials)
+    if not math.isfinite(total) or total <= 0:
+        raise ModelTrainingError("Softmax probability normalisation failed.")
+    return tuple(value / total for value in exponentials)
+
+
+def _sigmoid(value: float) -> float:
+    bounded = max(-60.0, min(60.0, value))
+    if bounded >= 0:
+        exponential = math.exp(-bounded)
+        return 1.0 / (1.0 + exponential)
+    exponential = math.exp(bounded)
+    return exponential / (1.0 + exponential)
+
+
+def _dot(weights: Sequence[float], values: Sequence[float]) -> float:
+    return sum(weight * value for weight, value in zip(weights, (1.0, *values), strict=True))
+
+
+@dataclass(frozen=True, slots=True)
+class LinearModelTrainingConfig:
+    """Small deterministic CPU training configuration; no external ML runtime."""
+
+    epochs: int = 350
+    learning_rate: float = 0.04
+    l2_penalty: float = 0.001
+    minimum_training_samples: int = 60
+    minimum_calibration_samples: int = 20
+
+    def __post_init__(self) -> None:
+        if self.epochs < 1:
+            raise ValueError("Model training epochs must be positive.")
+        if not math.isfinite(self.learning_rate) or self.learning_rate <= 0:
+            raise ValueError("Model learning rate must be finite and positive.")
+        if not math.isfinite(self.l2_penalty) or self.l2_penalty < 0:
+            raise ValueError("Model L2 penalty must be finite and non-negative.")
+        if self.minimum_training_samples < 10:
+            raise ValueError("At least ten training samples are required.")
+        if self.minimum_calibration_samples < 10:
+            raise ValueError("At least ten calibration samples are required.")
+
+
+@dataclass(frozen=True, slots=True)
+class LinearModelArtifact:
+    """JSON-serialisable, versioned inference parameters; never a pickle."""
+
+    model_id: str
+    model_version: str
+    horizon: PredictionHorizon
+    training_data_cutoff: datetime
+    feature_names: tuple[str, ...]
+    feature_means: tuple[float, ...]
+    feature_scales: tuple[float, ...]
+    direction_weights: tuple[tuple[float, ...], ...]
+    surge_weights: tuple[float, ...]
+    return_weights: tuple[float, ...]
+    direction_temperature: float
+    surge_temperature: float
+    interval_radius: float
+    calibrated: bool
+    training_sample_count: int
+    calibration_sample_count: int
+
+    def __post_init__(self) -> None:
+        object.__setattr__(
+            self,
+            "training_data_cutoff",
+            _aware(self.training_data_cutoff, "training_data_cutoff"),
+        )
+        if not self.model_id.strip() or not self.model_version.strip():
+            raise ValueError("Model artifact identity cannot be empty.")
+        if self.feature_names != _LINEAR_FEATURE_NAMES:
+            raise ValueError("Model artifact feature schema is unsupported.")
+        feature_count = len(self.feature_names)
+        if len(self.feature_means) != feature_count or len(self.feature_scales) != feature_count:
+            raise ValueError("Model artifact normalisation dimensions are invalid.")
+        if len(self.direction_weights) != len(_DIRECTION_ORDER):
+            raise ValueError("Model artifact must contain three directional classifiers.")
+        if any(len(row) != feature_count + 1 for row in self.direction_weights):
+            raise ValueError("Directional model weight dimensions are invalid.")
+        if len(self.surge_weights) != feature_count + 1:
+            raise ValueError("Surge model weight dimensions are invalid.")
+        if len(self.return_weights) != feature_count + 1:
+            raise ValueError("Expected-return model weight dimensions are invalid.")
+        numeric_values = [
+            *self.feature_means,
+            *self.feature_scales,
+            *(value for row in self.direction_weights for value in row),
+            *self.surge_weights,
+            *self.return_weights,
+            self.direction_temperature,
+            self.surge_temperature,
+            self.interval_radius,
+        ]
+        if not all(math.isfinite(value) for value in numeric_values):
+            raise ValueError("Model artifact contains non-finite numeric values.")
+        if any(value <= 0 for value in self.feature_scales):
+            raise ValueError("Model feature scales must be positive.")
+        if self.direction_temperature <= 0 or self.surge_temperature <= 0:
+            raise ValueError("Model calibration temperatures must be positive.")
+        if self.interval_radius < 0:
+            raise ValueError("Model interval radius cannot be negative.")
+        if self.training_sample_count < 1 or self.calibration_sample_count < 0:
+            raise ValueError("Model artifact sample counts are invalid.")
+
+    def to_json(self) -> str:
+        payload: dict[str, object] = {
+            "model_id": self.model_id,
+            "model_version": self.model_version,
+            "horizon_name": self.horizon.name,
+            "horizon_seconds": self.horizon.duration.total_seconds(),
+            "training_data_cutoff": self.training_data_cutoff.isoformat(),
+            "feature_names": list(self.feature_names),
+            "feature_means": list(self.feature_means),
+            "feature_scales": list(self.feature_scales),
+            "direction_weights": [list(row) for row in self.direction_weights],
+            "surge_weights": list(self.surge_weights),
+            "return_weights": list(self.return_weights),
+            "direction_temperature": self.direction_temperature,
+            "surge_temperature": self.surge_temperature,
+            "interval_radius": self.interval_radius,
+            "calibrated": self.calibrated,
+            "training_sample_count": self.training_sample_count,
+            "calibration_sample_count": self.calibration_sample_count,
+        }
+        return json.dumps(payload, separators=(",", ":"), sort_keys=True)
+
+    @classmethod
+    def from_json(cls, payload_json: str) -> LinearModelArtifact:
+        payload = json.loads(payload_json)
+        return cls(
+            model_id=str(payload["model_id"]),
+            model_version=str(payload["model_version"]),
+            horizon=PredictionHorizon(
+                str(payload["horizon_name"]),
+                timedelta(seconds=float(payload["horizon_seconds"])),
+            ),
+            training_data_cutoff=datetime.fromisoformat(
+                str(payload["training_data_cutoff"])
+            ),
+            feature_names=tuple(str(item) for item in payload["feature_names"]),
+            feature_means=tuple(float(item) for item in payload["feature_means"]),
+            feature_scales=tuple(float(item) for item in payload["feature_scales"]),
+            direction_weights=tuple(
+                tuple(float(item) for item in row)
+                for row in payload["direction_weights"]
+            ),
+            surge_weights=tuple(float(item) for item in payload["surge_weights"]),
+            return_weights=tuple(float(item) for item in payload["return_weights"]),
+            direction_temperature=float(payload["direction_temperature"]),
+            surge_temperature=float(payload["surge_temperature"]),
+            interval_radius=float(payload["interval_radius"]),
+            calibrated=bool(payload["calibrated"]),
+            training_sample_count=int(payload["training_sample_count"]),
+            calibration_sample_count=int(payload["calibration_sample_count"]),
+        )
+
+
+class LinearPredictionModel:
+    """Read-only three-class direction, surge and return inference model."""
+
+    def __init__(self, artifact: LinearModelArtifact) -> None:
+        self.artifact = artifact
+
+    @property
+    def calibrated(self) -> bool:
+        return self.artifact.calibrated
+
+    def predict(
+        self,
+        features: PredictionFeatures,
+        horizon: PredictionHorizon,
+    ) -> ModelForecast:
+        if horizon != self.artifact.horizon:
+            raise LearningApplicationError(
+                "Active linear model does not support the requested prediction horizon."
+            )
+        vector = _normalise_vector(
+            _model_feature_vector(features),
+            self.artifact.feature_means,
+            self.artifact.feature_scales,
+        )
+        direction_logits = _linear_logits(self.artifact.direction_weights, vector)
+        probabilities = _softmax(
+            direction_logits,
+            temperature=self.artifact.direction_temperature,
+        )
+        surge_logit = _dot(self.artifact.surge_weights, vector)
+        surge_probability = _sigmoid(surge_logit / self.artifact.surge_temperature)
+        expected_return = _dot(self.artifact.return_weights, vector)
+        radius = self.artifact.interval_radius
+
+        def decimal_probability(value: float) -> Decimal:
+            return Decimal(str(max(0.0, min(1.0, value))))
+
+        return ModelForecast(
+            horizon=horizon,
+            generated_at=features.as_of,
+            training_data_cutoff=self.artifact.training_data_cutoff,
+            probability_up=decimal_probability(probabilities[0]),
+            probability_down=decimal_probability(probabilities[1]),
+            surge_probability=decimal_probability(surge_probability),
+            expected_return=Decimal(str(expected_return)),
+            lower_return_bound=Decimal(str(expected_return - radius)),
+            upper_return_bound=Decimal(str(expected_return + radius)),
+            model_id=self.artifact.model_id,
+            model_version=self.artifact.model_version,
+            calibrated=self.artifact.calibrated,
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class ModelTrainingCandidate:
+    """Unpromoted candidate together with untouched test-partition metrics."""
+
+    model: LinearPredictionModel
+    test_metrics: ForecastEvaluationMetrics
+    training_sample_count: int
+    validation_sample_count: int
+    test_sample_count: int
+
+    @property
+    def artifact(self) -> LinearModelArtifact:
+        return self.model.artifact
+
+
+class LinearModelTrainer:
+    """Fit deterministic baseline predictors on train; calibrate on validation only."""
+
+    _TEMPERATURES: tuple[float, ...] = (
+        0.5,
+        0.7,
+        0.85,
+        1.0,
+        1.15,
+        1.3,
+        1.5,
+        2.0,
+        3.0,
+    )
+
+    def __init__(self, config: LinearModelTrainingConfig | None = None) -> None:
+        self.config = config or LinearModelTrainingConfig()
+
+    def train_candidate(
+        self,
+        split: WalkForwardSplit,
+        *,
+        model_id: str,
+        model_version: str,
+    ) -> ModelTrainingCandidate:
+        if not model_id.strip() or not model_version.strip():
+            raise ModelTrainingError("Candidate model identity cannot be empty.")
+        if len(split.training) < self.config.minimum_training_samples:
+            raise ModelTrainingError("Training partition has too few samples.")
+        if len(split.validation) < self.config.minimum_calibration_samples:
+            raise ModelTrainingError("Validation partition has too few calibration samples.")
+        if not split.test:
+            raise ModelTrainingError("A held-out test partition is required.")
+
+        all_examples = (*split.training, *split.validation, *split.test)
+        horizons = {example.outcome.horizon for example in all_examples}
+        if len(horizons) != 1:
+            raise ModelTrainingError("A model candidate must use exactly one horizon.")
+        horizon = next(iter(horizons))
+        if any(example.features.instrument.quote_asset == "" for example in all_examples):
+            raise ModelTrainingError("Training data contains an invalid quote asset.")
+
+        training_cutoff = max(
+            example.outcome.outcome_end_time for example in split.validation
+        )
+        first_test_time = min(example.features.as_of for example in split.test)
+        if training_cutoff >= first_test_time:
+            raise ModelTrainingError(
+                "Validation outcomes overlap the held-out test partition."
+            )
+
+        raw_training = tuple(
+            _model_feature_vector(example.features) for example in split.training
+        )
+        means = tuple(
+            sum(row[column] for row in raw_training) / len(raw_training)
+            for column in range(len(_LINEAR_FEATURE_NAMES))
+        )
+        variances = tuple(
+            sum((row[column] - means[column]) ** 2 for row in raw_training)
+            / len(raw_training)
+            for column in range(len(_LINEAR_FEATURE_NAMES))
+        )
+        scales = tuple(
+            math.sqrt(value) if value > 1e-12 else 1.0
+            for value in variances
+        )
+
+        training_vectors = tuple(
+            _normalise_vector(row, means, scales) for row in raw_training
+        )
+        direction_labels = tuple(
+            _DIRECTION_ORDER.index(example.outcome.direction)
+            for example in split.training
+        )
+        surge_labels = tuple(int(example.outcome.is_surge) for example in split.training)
+        return_labels = tuple(
+            float(example.outcome.realised_return) for example in split.training
+        )
+
+        direction_weights = self._fit_softmax(training_vectors, direction_labels)
+        surge_weights = self._fit_binary(training_vectors, surge_labels)
+        return_weights = self._fit_regression(training_vectors, return_labels)
+
+        validation_vectors = tuple(
+            _normalise_vector(_model_feature_vector(example.features), means, scales)
+            for example in split.validation
+        )
+        validation_logits = tuple(
+            _linear_logits(direction_weights, vector) for vector in validation_vectors
+        )
+        validation_direction_labels = tuple(
+            _DIRECTION_ORDER.index(example.outcome.direction)
+            for example in split.validation
+        )
+        validation_surge_logits = tuple(
+            _dot(surge_weights, vector) for vector in validation_vectors
+        )
+        validation_surge_labels = tuple(
+            int(example.outcome.is_surge) for example in split.validation
+        )
+        direction_temperature = self._calibrate_multiclass(
+            validation_logits,
+            validation_direction_labels,
+        )
+        surge_temperature = self._calibrate_binary(
+            validation_surge_logits,
+            validation_surge_labels,
+        )
+
+        validation_residuals: list[float] = []
+        for example, vector in zip(split.validation, validation_vectors, strict=True):
+            predicted = _dot(return_weights, vector)
+            validation_residuals.append(
+                abs(predicted - float(example.outcome.realised_return))
+            )
+        interval_radius = self._quantile(validation_residuals, 0.90)
+        calibrated = (
+            len(set(validation_direction_labels)) >= 2
+            and len(set(validation_surge_labels)) == 2
+            and len(split.validation) >= self.config.minimum_calibration_samples
+        )
+        artifact = LinearModelArtifact(
+            model_id=model_id,
+            model_version=model_version,
+            horizon=horizon,
+            training_data_cutoff=training_cutoff,
+            feature_names=_LINEAR_FEATURE_NAMES,
+            feature_means=means,
+            feature_scales=scales,
+            direction_weights=direction_weights,
+            surge_weights=surge_weights,
+            return_weights=return_weights,
+            direction_temperature=direction_temperature,
+            surge_temperature=surge_temperature,
+            interval_radius=interval_radius,
+            calibrated=calibrated,
+            training_sample_count=len(split.training),
+            calibration_sample_count=len(split.validation),
+        )
+        model = LinearPredictionModel(artifact)
+        test_evaluations = tuple(
+            ForecastEvaluationExample(
+                features=example.features,
+                forecast=model.predict(example.features, horizon),
+                outcome=example.outcome,
+            )
+            for example in split.test
+        )
+        metrics = ForecastEvaluator().evaluate(test_evaluations)
+        return ModelTrainingCandidate(
+            model=model,
+            test_metrics=metrics,
+            training_sample_count=len(split.training),
+            validation_sample_count=len(split.validation),
+            test_sample_count=len(split.test),
+        )
+
+    def _fit_softmax(
+        self,
+        vectors: Sequence[Sequence[float]],
+        labels: Sequence[int],
+    ) -> tuple[tuple[float, ...], ...]:
+        feature_count = len(_LINEAR_FEATURE_NAMES) + 1
+        weights = [[0.0] * feature_count for _ in _DIRECTION_ORDER]
+        sample_count = len(vectors)
+        for epoch in range(self.config.epochs):
+            gradients = [[0.0] * feature_count for _ in _DIRECTION_ORDER]
+            for vector, label in zip(vectors, labels, strict=True):
+                extended = (1.0, *vector)
+                probabilities = _softmax(_linear_logits(weights, vector))
+                for class_index in range(len(_DIRECTION_ORDER)):
+                    error = probabilities[class_index] - float(class_index == label)
+                    for feature_index, value in enumerate(extended):
+                        gradients[class_index][feature_index] += error * value
+            rate = self.config.learning_rate / math.sqrt(1.0 + epoch / 100.0)
+            for class_index in range(len(_DIRECTION_ORDER)):
+                for feature_index in range(feature_count):
+                    gradient = gradients[class_index][feature_index] / sample_count
+                    if feature_index:
+                        gradient += self.config.l2_penalty * weights[class_index][feature_index]
+                    weights[class_index][feature_index] -= rate * gradient
+        return tuple(tuple(row) for row in weights)
+
+    def _fit_binary(
+        self,
+        vectors: Sequence[Sequence[float]],
+        labels: Sequence[int],
+    ) -> tuple[float, ...]:
+        feature_count = len(_LINEAR_FEATURE_NAMES) + 1
+        weights = [0.0] * feature_count
+        sample_count = len(vectors)
+        for epoch in range(self.config.epochs):
+            gradients = [0.0] * feature_count
+            for vector, label in zip(vectors, labels, strict=True):
+                extended = (1.0, *vector)
+                error = _sigmoid(_dot(weights, vector)) - float(label)
+                for feature_index, value in enumerate(extended):
+                    gradients[feature_index] += error * value
+            rate = self.config.learning_rate / math.sqrt(1.0 + epoch / 100.0)
+            for feature_index in range(feature_count):
+                gradient = gradients[feature_index] / sample_count
+                if feature_index:
+                    gradient += self.config.l2_penalty * weights[feature_index]
+                weights[feature_index] -= rate * gradient
+        return tuple(weights)
+
+    def _fit_regression(
+        self,
+        vectors: Sequence[Sequence[float]],
+        labels: Sequence[float],
+    ) -> tuple[float, ...]:
+        feature_count = len(_LINEAR_FEATURE_NAMES) + 1
+        weights = [0.0] * feature_count
+        sample_count = len(vectors)
+        for epoch in range(self.config.epochs):
+            gradients = [0.0] * feature_count
+            for vector, label in zip(vectors, labels, strict=True):
+                extended = (1.0, *vector)
+                error = _dot(weights, vector) - label
+                for feature_index, value in enumerate(extended):
+                    gradients[feature_index] += 2.0 * error * value
+            rate = self.config.learning_rate / math.sqrt(1.0 + epoch / 100.0)
+            for feature_index in range(feature_count):
+                gradient = gradients[feature_index] / sample_count
+                if feature_index:
+                    gradient += self.config.l2_penalty * weights[feature_index]
+                weights[feature_index] -= rate * gradient
+        return tuple(weights)
+
+    def _calibrate_multiclass(
+        self,
+        logits: Sequence[Sequence[float]],
+        labels: Sequence[int],
+    ) -> float:
+        if len(set(labels)) < 2:
+            return 1.0
+        best_temperature = 1.0
+        best_loss = math.inf
+        for temperature in self._TEMPERATURES:
+            loss = 0.0
+            for row, label in zip(logits, labels, strict=True):
+                probability = max(1e-12, _softmax(row, temperature)[label])
+                loss -= math.log(probability)
+            loss /= len(labels)
+            if loss < best_loss:
+                best_loss = loss
+                best_temperature = temperature
+        return best_temperature
+
+    def _calibrate_binary(
+        self,
+        logits: Sequence[float],
+        labels: Sequence[int],
+    ) -> float:
+        if len(set(labels)) < 2:
+            return 1.0
+        best_temperature = 1.0
+        best_loss = math.inf
+        for temperature in self._TEMPERATURES:
+            loss = sum(
+                (_sigmoid(logit / temperature) - float(label)) ** 2
+                for logit, label in zip(logits, labels, strict=True)
+            ) / len(labels)
+            if loss < best_loss:
+                best_loss = loss
+                best_temperature = temperature
+        return best_temperature
+
+    @staticmethod
+    def _quantile(values: Sequence[float], quantile: float) -> float:
+        if not values:
+            return 0.0
+        ordered = sorted(values)
+        index = max(0, min(len(ordered) - 1, math.ceil(quantile * len(ordered)) - 1))
+        return ordered[index]
+
+
+@dataclass(frozen=True, slots=True)
+class ModelPromotionPolicy:
+    """Conservative held-out quality gate; passing is not a profitability claim."""
+
+    minimum_test_samples: int = 30
+    maximum_directional_brier_score: Decimal = Decimal("0.60")
+    maximum_surge_brier_score: Decimal = Decimal("0.25")
+    minimum_prediction_interval_coverage: Decimal = Decimal("0.70")
+
+    def __post_init__(self) -> None:
+        if self.minimum_test_samples < 1:
+            raise ValueError("Minimum test sample count must be positive.")
+        _finite_decimal(
+            self.maximum_directional_brier_score,
+            "maximum_directional_brier_score",
+        )
+        if self.maximum_directional_brier_score < _ZERO or (
+            self.maximum_directional_brier_score > Decimal("2")
+        ):
+            raise ValueError("Maximum directional Brier score must be between zero and two.")
+        _probability(self.maximum_surge_brier_score, "maximum_surge_brier_score")
+        _probability(
+            self.minimum_prediction_interval_coverage,
+            "minimum_prediction_interval_coverage",
+        )
+
+
+class SQLiteModelRegistry:
+    """Persistent JSON model registry with explicit candidate/active states."""
+
+    def __init__(self, database_path: str = "data/model_registry.sqlite3") -> None:
+        if not database_path.strip():
+            raise ValueError("Model registry database path cannot be empty.")
+        if database_path != ":memory:":
+            Path(database_path).expanduser().parent.mkdir(parents=True, exist_ok=True)
+        self.database_path = database_path
+        self._connection = sqlite3.connect(
+            database_path,
+            check_same_thread=False,
+            timeout=10.0,
+        )
+        self._connection.row_factory = sqlite3.Row
+        self._connection.execute("PRAGMA busy_timeout = 10000")
+        if database_path != ":memory:":
+            self._connection.execute("PRAGMA journal_mode = WAL")
+        self._connection.executescript(
+            """
+            CREATE TABLE IF NOT EXISTS model_versions (
+                model_id TEXT NOT NULL,
+                model_version TEXT NOT NULL,
+                horizon_name TEXT NOT NULL,
+                status TEXT NOT NULL,
+                artifact_json TEXT NOT NULL,
+                metrics_json TEXT NOT NULL,
+                created_at TEXT NOT NULL,
+                promoted_at TEXT,
+                PRIMARY KEY (model_id, model_version)
+            );
+            CREATE INDEX IF NOT EXISTS idx_model_versions_horizon_status
+                ON model_versions (horizon_name, status, created_at DESC);
+            """
+        )
+        self._lock = threading.RLock()
+        self._closed = False
+
+    def register_candidate(self, candidate: ModelTrainingCandidate) -> None:
+        artifact = candidate.artifact
+        metrics = candidate.test_metrics
+        metrics_json = json.dumps(
+            {
+                "sample_count": metrics.sample_count,
+                "directional_accuracy": str(metrics.directional_accuracy),
+                "directional_brier_score": str(metrics.directional_brier_score),
+                "surge_brier_score": str(metrics.surge_brier_score),
+                "expected_return_mean_absolute_error": str(
+                    metrics.expected_return_mean_absolute_error
+                ),
+                "prediction_interval_coverage": str(metrics.prediction_interval_coverage),
+                "surge_precision": (
+                    str(metrics.surge_precision) if metrics.surge_precision is not None else None
+                ),
+                "surge_recall": (
+                    str(metrics.surge_recall) if metrics.surge_recall is not None else None
+                ),
+            },
+            separators=(",", ":"),
+            sort_keys=True,
+        )
+        with self._lock:
+            self._ensure_open()
+            try:
+                with self._connection:
+                    self._connection.execute(
+                        """
+                        INSERT INTO model_versions (
+                            model_id, model_version, horizon_name, status,
+                            artifact_json, metrics_json, created_at
+                        ) VALUES (?, ?, ?, 'candidate', ?, ?, ?)
+                        """,
+                        (
+                            artifact.model_id,
+                            artifact.model_version,
+                            artifact.horizon.name,
+                            artifact.to_json(),
+                            metrics_json,
+                            datetime.now(UTC).isoformat(),
+                        ),
+                    )
+            except sqlite3.IntegrityError as exc:
+                raise LearningApplicationError(
+                    "A model with this id and version is already registered."
+                ) from exc
+            except sqlite3.Error as exc:
+                raise LearningApplicationError("Could not register model candidate.") from exc
+
+    def promote_candidate(
+        self,
+        model_id: str,
+        model_version: str,
+        policy: ModelPromotionPolicy | None = None,
+    ) -> LinearPredictionModel:
+        selected_policy = policy or ModelPromotionPolicy()
+        with self._lock:
+            self._ensure_open()
+            row = self._connection.execute(
+                """
+                SELECT * FROM model_versions
+                WHERE model_id = ? AND model_version = ?
+                """,
+                (model_id, model_version),
+            ).fetchone()
+            if row is None:
+                raise LearningApplicationError("Model candidate was not found.")
+            if str(row["status"]) != "candidate":
+                raise LearningApplicationError("Only an unpromoted candidate can be promoted.")
+            artifact = LinearModelArtifact.from_json(str(row["artifact_json"]))
+            metrics = json.loads(str(row["metrics_json"]))
+            rejection_reasons: list[str] = []
+            if not artifact.calibrated:
+                rejection_reasons.append("candidate_probabilities_are_not_calibrated")
+            if int(metrics["sample_count"]) < selected_policy.minimum_test_samples:
+                rejection_reasons.append("held_out_test_sample_count_below_minimum")
+            if Decimal(str(metrics["directional_brier_score"])) > (
+                selected_policy.maximum_directional_brier_score
+            ):
+                rejection_reasons.append("held_out_directional_brier_score_above_limit")
+            if Decimal(str(metrics["surge_brier_score"])) > (
+                selected_policy.maximum_surge_brier_score
+            ):
+                rejection_reasons.append("held_out_surge_brier_score_above_limit")
+            if Decimal(str(metrics["prediction_interval_coverage"])) < (
+                selected_policy.minimum_prediction_interval_coverage
+            ):
+                rejection_reasons.append("held_out_interval_coverage_below_minimum")
+            if rejection_reasons:
+                raise ModelPromotionRejectedError(
+                    "Candidate did not pass the promotion gate: "
+                    + ", ".join(rejection_reasons)
+                )
+
+            promoted_at = datetime.now(UTC).isoformat()
+            try:
+                with self._connection:
+                    self._connection.execute(
+                        """
+                        UPDATE model_versions
+                        SET status = 'archived'
+                        WHERE horizon_name = ? AND status = 'active'
+                        """,
+                        (artifact.horizon.name,),
+                    )
+                    self._connection.execute(
+                        """
+                        UPDATE model_versions
+                        SET status = 'active', promoted_at = ?
+                        WHERE model_id = ? AND model_version = ? AND status = 'candidate'
+                        """,
+                        (promoted_at, model_id, model_version),
+                    )
+            except sqlite3.Error as exc:
+                raise LearningApplicationError("Could not promote model candidate.") from exc
+            return LinearPredictionModel(artifact)
+
+    def get_active_model(self, horizon_name: str) -> LinearPredictionModel | None:
+        with self._lock:
+            self._ensure_open()
+            row = self._connection.execute(
+                """
+                SELECT artifact_json FROM model_versions
+                WHERE horizon_name = ? AND status = 'active'
+                ORDER BY promoted_at DESC LIMIT 1
+                """,
+                (horizon_name,),
+            ).fetchone()
+        if row is None:
+            return None
+        return LinearPredictionModel(
+            LinearModelArtifact.from_json(str(row["artifact_json"]))
+        )
+
+    def model_versions(self, horizon_name: str | None = None) -> tuple[dict[str, str], ...]:
+        with self._lock:
+            self._ensure_open()
+            if horizon_name is None:
+                rows = self._connection.execute(
+                    """
+                    SELECT model_id, model_version, horizon_name, status,
+                        created_at, promoted_at
+                    FROM model_versions ORDER BY created_at DESC
+                    """
+                ).fetchall()
+            else:
+                rows = self._connection.execute(
+                    """
+                    SELECT model_id, model_version, horizon_name, status,
+                        created_at, promoted_at
+                    FROM model_versions WHERE horizon_name = ?
+                    ORDER BY created_at DESC
+                    """,
+                    (horizon_name,),
+                ).fetchall()
+        return tuple(
+            {
+                "model_id": str(row["model_id"]),
+                "model_version": str(row["model_version"]),
+                "horizon_name": str(row["horizon_name"]),
+                "status": str(row["status"]),
+                "created_at": str(row["created_at"]),
+                "promoted_at": (
+                    str(row["promoted_at"]) if row["promoted_at"] is not None else ""
+                ),
+            }
+            for row in rows
+        )
+
+    def close(self) -> None:
+        with self._lock:
+            if not self._closed:
+                self._connection.close()
+                self._closed = True
+
+    def _ensure_open(self) -> None:
+        if self._closed:
+            raise LearningApplicationError("Model registry is closed.")
+
+
+
 
 class LearningApplicationModule:
-    """Entry point for the learning and application subsystem.
+    """Facade for deterministic historical labels, temporal splits and evaluation."""
 
-    The implementation is intentionally deferred to its assigned workstream.
+    def __init__(
+        self,
+        outcome_labeler: HistoricalOutcomeLabeler | None = None,
+        dataset_splitter: TemporalDatasetSplitter | None = None,
+        forecast_evaluator: ForecastEvaluator | None = None,
+        model_trainer: LinearModelTrainer | None = None,
+    ) -> None:
+        self.outcome_labeler = outcome_labeler or HistoricalOutcomeLabeler()
+        self.dataset_splitter = dataset_splitter or TemporalDatasetSplitter()
+        self.forecast_evaluator = forecast_evaluator or ForecastEvaluator()
+        self.model_trainer = model_trainer or LinearModelTrainer()
+        self.feature_engine = MarketFeatureEngine()
+        self.context_engine = MarketContextEngine()
+        self.quality_validator = MarketDataQualityValidator()
+
+    def build_historical_analysis(
+        self,
+        instrument: Instrument,
+        timeframe: str,
+        candles: Sequence[Candle],
+        minimum_history_candles: int = 21,
+        maximum_feature_lookback_candles: int = 100,
+    ) -> tuple[MarketAnalysis, ...]:
+        """Create rolling feature snapshots from bounded, past-only candle windows.
+
+        The bounded lookback prevents quadratic work and ensures each snapshot
+        contains no observations later than its own feature timestamp.
+        """
+        if minimum_history_candles < 21:
+            raise ValueError("At least 21 warm-up candles are required for current features.")
+        if maximum_feature_lookback_candles < minimum_history_candles:
+            raise ValueError("Maximum feature lookback cannot be shorter than warm-up history.")
+        report = self.quality_validator.validate_candles(instrument, timeframe, candles)
+        if not report.is_valid or report.missing_intervals:
+            raise InvalidTrainingDataError(
+                "Cannot build historical features from an invalid or incomplete candle series."
+            )
+        if _has_partial_candles(candles, timeframe):
+            raise InvalidTrainingDataError(
+                "Cannot build historical features from a series containing partial candles."
+            )
+
+        output: list[MarketAnalysis] = []
+        for index in range(minimum_history_candles, len(candles) + 1):
+            window_start = max(0, index - maximum_feature_lookback_candles)
+            history = candles[window_start:index]
+            features = self.feature_engine.calculate(instrument, timeframe, history)
+            context = self.context_engine.classify(features)
+            quality = self.quality_validator.validate_candles(
+                instrument,
+                timeframe,
+                history,
+            )
+            output.append(
+                MarketAnalysis(
+                    instrument=instrument,
+                    timeframe=timeframe,
+                    quality=quality,
+                    features=features,
+                    context=context,
+                )
+            )
+        return tuple(output)
+
+    def label_historical_examples(
+        self,
+        analyses: Sequence[MarketAnalysis],
+        candles: Sequence[Candle],
+        horizon: PredictionHorizon,
+    ) -> tuple[LabelledTrainingExample, ...]:
+        features = tuple(PredictionFeatures.from_analysis(item) for item in analyses)
+        return self.outcome_labeler.label_many(features, candles, horizon)
+
+    def create_walk_forward_split(
+        self,
+        examples: Sequence[LabelledTrainingExample],
+        training_fraction: float = 0.70,
+        validation_fraction: float = 0.15,
+        embargo: timedelta = timedelta(0),
+    ) -> WalkForwardSplit:
+        return self.dataset_splitter.split(
+            examples,
+            training_fraction=training_fraction,
+            validation_fraction=validation_fraction,
+            embargo=embargo,
+        )
+
+    def evaluate_forecasts(
+        self,
+        examples: Sequence[ForecastEvaluationExample],
+    ) -> ForecastEvaluationMetrics:
+        return self.forecast_evaluator.evaluate(examples)
+
+    def train_candidate(
+        self,
+        split: WalkForwardSplit,
+        *,
+        model_id: str,
+        model_version: str,
+    ) -> ModelTrainingCandidate:
+        """Train from the fit partition, calibrate on validation, and score test."""
+        return self.model_trainer.train_candidate(
+            split,
+            model_id=model_id,
+            model_version=model_version,
+        )
+
+    def build_and_train_candidate(
+        self,
+        instrument: Instrument,
+        timeframe: str,
+        candles: Sequence[Candle],
+        horizon: PredictionHorizon,
+        *,
+        model_id: str,
+        model_version: str,
+        minimum_history_candles: int = 21,
+        maximum_feature_lookback_candles: int = 100,
+        training_fraction: float = 0.70,
+        validation_fraction: float = 0.15,
+        embargo: timedelta = timedelta(0),
+    ) -> ModelTrainingCandidate:
+        """Run point-in-time features, future-only labels and a purged model split."""
+        analyses = self.build_historical_analysis(
+            instrument,
+            timeframe,
+            candles,
+            minimum_history_candles=minimum_history_candles,
+            maximum_feature_lookback_candles=maximum_feature_lookback_candles,
+        )
+        labelled = self.label_historical_examples(analyses, candles, horizon)
+        split = self.create_walk_forward_split(
+            labelled,
+            training_fraction=training_fraction,
+            validation_fraction=validation_fraction,
+            embargo=embargo,
+        )
+        return self.train_candidate(
+            split,
+            model_id=model_id,
+            model_version=model_version,
+        )
+
+
+# =============================================================================
+# 8. Local paper-application runtime and orchestration
+# =============================================================================
+
+
+@dataclass(frozen=True, slots=True)
+class ApplicationRuntimeConfig:
+    """Resource-aware local orchestration settings.
+
+    The universe is discovered dynamically on every cycle. The per-cycle
+    instrument count is a rotating work batch, not a permanent symbol allowlist.
     """
+
+    quote_asset: str = "USDT"
+    market_type: str = "crypto"
+    timeframe: str = "1m"
+    candle_history_limit: int = 100
+    minimum_history_candles: int = 21
+    maximum_instruments_per_cycle: int = 50
+    maximum_orders_per_cycle: int = 5
+    order_notional: Decimal = Decimal("50")
+    cycle_interval_seconds: float = 60.0
+    maximum_ticker_age_seconds: float = 5.0
+    stop_loss_fraction: Decimal | None = Decimal("0.03")
+    take_profit_fraction: Decimal | None = None
+    database_path: str = "data/application.sqlite3"
+    prediction_horizons: tuple[PredictionHorizon, ...] = (
+        PredictionHorizon("1h", timedelta(hours=1)),
+        PredictionHorizon("4h", timedelta(hours=4)),
+        PredictionHorizon("24h", timedelta(hours=24)),
+    )
+    exchange_id: str | None = None
+
+    def __post_init__(self) -> None:
+        quote = self.quote_asset.strip().upper()
+        market = self.market_type.strip().lower()
+        timeframe = self.timeframe.strip()
+        if not quote:
+            raise ValueError("application quote_asset cannot be empty.")
+        if not market:
+            raise ValueError("application market_type cannot be empty.")
+        _timeframe_duration(timeframe)
+        if self.minimum_history_candles < 21:
+            raise ValueError("application minimum history must be at least 21 candles.")
+        if self.candle_history_limit < self.minimum_history_candles:
+            raise ValueError("application candle history is shorter than minimum history.")
+        if self.maximum_instruments_per_cycle < 1:
+            raise ValueError("maximum_instruments_per_cycle must be positive.")
+        if self.maximum_orders_per_cycle < 1:
+            raise ValueError("maximum_orders_per_cycle must be positive.")
+        _finite_decimal(self.order_notional, "application order_notional")
+        if self.order_notional < _ZERO:
+            raise ValueError("application order_notional cannot be negative.")
+        if not math.isfinite(self.cycle_interval_seconds) or self.cycle_interval_seconds <= 0:
+            raise ValueError("cycle_interval_seconds must be finite and positive.")
+        if (
+            not math.isfinite(self.maximum_ticker_age_seconds)
+            or self.maximum_ticker_age_seconds <= 0
+        ):
+            raise ValueError("maximum_ticker_age_seconds must be finite and positive.")
+        for name, value in (
+            ("stop_loss_fraction", self.stop_loss_fraction),
+            ("take_profit_fraction", self.take_profit_fraction),
+        ):
+            if value is not None:
+                _finite_decimal(value, name)
+                if value <= _ZERO or value >= _ONE:
+                    raise ValueError(f"{name} must be greater than zero and less than one.")
+        if self.stop_loss_fraction is None and self.take_profit_fraction is None:
+            raise ValueError("At least one protective-exit fraction must be configured.")
+        if not self.database_path.strip():
+            raise ValueError("application database_path cannot be empty.")
+        if not self.prediction_horizons:
+            raise ValueError("At least one prediction horizon is required.")
+        horizon_names = [horizon.name for horizon in self.prediction_horizons]
+        if len(horizon_names) != len(set(horizon_names)):
+            raise ValueError("Prediction horizon names must be unique.")
+        object.__setattr__(self, "quote_asset", quote)
+        object.__setattr__(self, "market_type", market)
+        object.__setattr__(self, "timeframe", timeframe)
+        if self.exchange_id is not None:
+            exchange = self.exchange_id.strip().lower()
+            if not exchange:
+                raise ValueError("exchange_id cannot be empty when supplied.")
+            object.__setattr__(self, "exchange_id", exchange)
+
+    @classmethod
+    def from_env(cls, environ: Mapping[str, str]) -> ApplicationRuntimeConfig:
+        """Build explicit runtime settings from an environment mapping."""
+        try:
+            order_notional = Decimal(environ.get("APP_PAPER_ORDER_NOTIONAL", "50"))
+            cycle_interval = float(environ.get("APP_CYCLE_INTERVAL_SECONDS", "60"))
+            ticker_age = float(environ.get("APP_MAX_TICKER_AGE_SECONDS", "5"))
+            stop_text = environ.get("APP_STOP_LOSS_FRACTION", "0.03").strip()
+            take_profit_text = environ.get("APP_TAKE_PROFIT_FRACTION", "").strip()
+            stop_loss_fraction = Decimal(stop_text) if stop_text else None
+            take_profit_fraction = Decimal(take_profit_text) if take_profit_text else None
+            history_limit = int(environ.get("APP_CANDLE_HISTORY_LIMIT", "100"))
+            minimum_history = int(environ.get("APP_MINIMUM_HISTORY_CANDLES", "21"))
+            instruments_per_cycle = int(environ.get("APP_MAX_INSTRUMENTS_PER_CYCLE", "50"))
+            orders_per_cycle = int(environ.get("APP_MAX_ORDERS_PER_CYCLE", "5"))
+        except (ValueError, ArithmeticError) as exc:
+            message = "Application environment contains an invalid numeric setting."
+            raise ValueError(message) from exc
+
+        return cls(
+            quote_asset=environ.get("APP_QUOTE_ASSET", "USDT"),
+            market_type=environ.get("APP_MARKET_TYPE", "crypto"),
+            timeframe=environ.get("APP_TIMEFRAME", "1m"),
+            candle_history_limit=history_limit,
+            minimum_history_candles=minimum_history,
+            maximum_instruments_per_cycle=instruments_per_cycle,
+            maximum_orders_per_cycle=orders_per_cycle,
+            order_notional=order_notional,
+            cycle_interval_seconds=cycle_interval,
+            maximum_ticker_age_seconds=ticker_age,
+            stop_loss_fraction=stop_loss_fraction,
+            take_profit_fraction=take_profit_fraction,
+            database_path=environ.get(
+                "APP_DATABASE_PATH",
+                "data/application.sqlite3",
+            ),
+            exchange_id=environ.get("APP_EXCHANGE_ID") or None,
+        )
+
+
+def _application_instrument_key(instrument: Instrument) -> str:
+    """Canonical identity used for rotation and decision idempotency."""
+    return "|".join(
+        (
+            instrument.exchange_id,
+            instrument.market_type,
+            instrument.product_type,
+            instrument.symbol,
+        )
+    )
+
+
+def _application_milliseconds(value: datetime, name: str) -> int:
+    return int(_aware(value, name).timestamp() * 1000)
+
+
+def _application_datetime(value: int | None) -> datetime | None:
+    return datetime.fromtimestamp(value / 1000, tz=UTC) if value is not None else None
+
+
+def _estimate_round_trip_cost(
+    ticker: MarketTicker,
+    fee_rate: Decimal,
+    slippage_basis_points: Decimal,
+) -> Decimal | None:
+    """Estimate observable spread plus two-sided fee and slippage costs.
+
+    A missing or crossed bid/ask produces no estimate and therefore forces the
+    AI decision engine to abstain. The cost is a fraction, not a percentage.
+    """
+    if ticker.bid_price is None or ticker.ask_price is None:
+        return None
+    if ticker.bid_price <= _ZERO or ticker.ask_price < ticker.bid_price:
+        return None
+    midpoint = (ticker.bid_price + ticker.ask_price) / Decimal("2")
+    if midpoint <= _ZERO:
+        return None
+    spread_fraction = (ticker.ask_price - ticker.bid_price) / midpoint
+    two_sided_fees = fee_rate * Decimal("2")
+    two_sided_slippage = (
+        slippage_basis_points / Decimal("10000")
+    ) * Decimal("2")
+    return spread_fraction + two_sided_fees + two_sided_slippage
+
+
+def _application_round_down(quantity: Decimal, increment: Decimal | None) -> Decimal:
+    """Respect provider quantity precision without inventing a precision rule."""
+    if increment is None:
+        return quantity
+    steps = (quantity / increment).to_integral_value(rounding=ROUND_DOWN)
+    return steps * increment
+
+
+@dataclass(frozen=True, slots=True)
+class ApplicationDecisionRecord:
+    """Auditable model decision or explicit system NO_TRADE abstention."""
+
+    decision_id: str
+    cycle_id: str
+    instrument: Instrument
+    horizon_name: str
+    direction: TradeDirection
+    assessed_at: datetime
+    reasons: tuple[str, ...]
+    confidence: Decimal | None = None
+    expected_return: Decimal | None = None
+    probability_up: Decimal | None = None
+    probability_down: Decimal | None = None
+    surge_probability: Decimal | None = None
+    estimated_round_trip_cost: Decimal | None = None
+    model_id: str | None = None
+    model_version: str | None = None
+    client_order_id: str | None = None
+    order_status: OrderStatus | None = None
+
+    def __post_init__(self) -> None:
+        if not self.decision_id.strip() or not self.cycle_id.strip():
+            raise ValueError("Application decision and cycle IDs cannot be empty.")
+        if not self.horizon_name.strip():
+            raise ValueError("Application decision horizon cannot be empty.")
+        object.__setattr__(self, "assessed_at", _aware(self.assessed_at, "assessed_at"))
+        if not self.reasons:
+            raise ValueError("Every application decision requires at least one reason.")
+        for name in (
+            "confidence",
+            "probability_up",
+            "probability_down",
+            "surge_probability",
+        ):
+            value = getattr(self, name)
+            if value is not None:
+                _probability(value, name)
+        for name in ("expected_return", "estimated_round_trip_cost"):
+            value = getattr(self, name)
+            if value is not None:
+                _finite_decimal(value, name)
+        if self.estimated_round_trip_cost is not None and self.estimated_round_trip_cost < _ZERO:
+            raise ValueError("Estimated round-trip cost cannot be negative.")
+
+
+@dataclass(frozen=True, slots=True)
+class ApplicationIssue:
+    """Sanitised operational issue; exception messages/secrets are not persisted."""
+
+    cycle_id: str
+    stage: str
+    exception_type: str
+    occurred_at: datetime
+    instrument_key: str | None = None
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "occurred_at", _aware(self.occurred_at, "occurred_at"))
+        if not self.cycle_id or not self.stage or not self.exception_type:
+            raise ValueError("Application issue identity fields cannot be empty.")
+
+
+@dataclass(frozen=True, slots=True)
+class ApplicationCycleSummary:
+    """Immutable result of one application orchestration cycle."""
+
+    cycle_id: str
+    started_at: datetime
+    completed_at: datetime
+    status: str
+    discovered_instruments: int
+    selected_instruments: int
+    processed_instruments: int
+    decisions_recorded: int
+    no_trade_decisions: int
+    directional_decisions: int
+    orders_submitted: int
+    orders_filled: int
+    orders_rejected: int
+    execution_skips: int
+    protective_order_updates: int
+    error_count: int
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "started_at", _aware(self.started_at, "started_at"))
+        object.__setattr__(self, "completed_at", _aware(self.completed_at, "completed_at"))
+        if self.completed_at < self.started_at:
+            raise ValueError("Application cycle completion precedes its start.")
+        if self.status not in {"completed", "degraded", "failed"}:
+            raise ValueError("Application cycle status is unsupported.")
+        for name in (
+            "discovered_instruments",
+            "selected_instruments",
+            "processed_instruments",
+            "decisions_recorded",
+            "no_trade_decisions",
+            "directional_decisions",
+            "orders_submitted",
+            "orders_filled",
+            "orders_rejected",
+            "execution_skips",
+            "protective_order_updates",
+            "error_count",
+        ):
+            if getattr(self, name) < 0:
+                raise ValueError(f"{name} cannot be negative.")
+
+
+@dataclass(frozen=True, slots=True)
+class ApplicationHealthSnapshot:
+    """Real runtime status suitable for a future local dashboard/API."""
+
+    scheduler_running: bool
+    model_ready: bool
+    last_cycle: ApplicationCycleSummary | None
+    quote_asset: str
+
+
+class ApplicationRunStore:
+    """Separate local audit store for cycles, decisions, issues and rotation state."""
+
+    def __init__(self, database_path: str = "data/application.sqlite3") -> None:
+        if not database_path.strip():
+            raise ValueError("Application database path cannot be empty.")
+        self.database_path = database_path
+        if database_path != ":memory:":
+            Path(database_path).expanduser().parent.mkdir(parents=True, exist_ok=True)
+        try:
+            self._connection = sqlite3.connect(
+                database_path,
+                check_same_thread=False,
+                timeout=10.0,
+            )
+            self._connection.row_factory = sqlite3.Row
+            self._connection.execute("PRAGMA busy_timeout = 10000")
+            if database_path != ":memory:":
+                self._connection.execute("PRAGMA journal_mode = WAL")
+            self._connection.executescript(
+                """
+                CREATE TABLE IF NOT EXISTS application_cycles (
+                    cycle_id TEXT PRIMARY KEY,
+                    started_at_ms INTEGER NOT NULL,
+                    completed_at_ms INTEGER,
+                    status TEXT NOT NULL,
+                    discovered_instruments INTEGER NOT NULL DEFAULT 0,
+                    selected_instruments INTEGER NOT NULL DEFAULT 0,
+                    processed_instruments INTEGER NOT NULL DEFAULT 0,
+                    decisions_recorded INTEGER NOT NULL DEFAULT 0,
+                    no_trade_decisions INTEGER NOT NULL DEFAULT 0,
+                    directional_decisions INTEGER NOT NULL DEFAULT 0,
+                    orders_submitted INTEGER NOT NULL DEFAULT 0,
+                    orders_filled INTEGER NOT NULL DEFAULT 0,
+                    orders_rejected INTEGER NOT NULL DEFAULT 0,
+                    execution_skips INTEGER NOT NULL DEFAULT 0,
+                    protective_order_updates INTEGER NOT NULL DEFAULT 0,
+                    error_count INTEGER NOT NULL DEFAULT 0
+                );
+
+                CREATE TABLE IF NOT EXISTS application_decisions (
+                    decision_id TEXT PRIMARY KEY,
+                    cycle_id TEXT NOT NULL REFERENCES application_cycles(cycle_id),
+                    exchange_id TEXT NOT NULL,
+                    market_type TEXT NOT NULL,
+                    product_type TEXT NOT NULL,
+                    symbol TEXT NOT NULL,
+                    base_asset TEXT NOT NULL,
+                    quote_asset TEXT NOT NULL,
+                    horizon_name TEXT NOT NULL,
+                    direction TEXT NOT NULL,
+                    assessed_at_ms INTEGER NOT NULL,
+                    reasons_json TEXT NOT NULL,
+                    confidence TEXT,
+                    expected_return TEXT,
+                    probability_up TEXT,
+                    probability_down TEXT,
+                    surge_probability TEXT,
+                    estimated_round_trip_cost TEXT,
+                    model_id TEXT,
+                    model_version TEXT,
+                    client_order_id TEXT,
+                    order_status TEXT,
+                    UNIQUE(cycle_id, exchange_id, market_type, product_type, symbol, horizon_name)
+                );
+
+                CREATE TABLE IF NOT EXISTS application_issues (
+                    issue_id TEXT PRIMARY KEY,
+                    cycle_id TEXT NOT NULL REFERENCES application_cycles(cycle_id),
+                    stage TEXT NOT NULL,
+                    exception_type TEXT NOT NULL,
+                    occurred_at_ms INTEGER NOT NULL,
+                    instrument_key TEXT
+                );
+
+                CREATE TABLE IF NOT EXISTS application_state (
+                    state_key TEXT PRIMARY KEY,
+                    state_value TEXT NOT NULL,
+                    updated_at_ms INTEGER NOT NULL
+                );
+
+                CREATE INDEX IF NOT EXISTS idx_application_cycles_started
+                    ON application_cycles (started_at_ms DESC);
+                CREATE INDEX IF NOT EXISTS idx_application_decisions_cycle
+                    ON application_decisions (cycle_id, assessed_at_ms);
+                CREATE INDEX IF NOT EXISTS idx_application_issues_cycle
+                    ON application_issues (cycle_id, occurred_at_ms);
+                """
+            )
+        except sqlite3.Error as exc:
+            message = "Could not initialise the application audit store."
+            raise LearningApplicationError(message) from exc
+        self._lock = threading.RLock()
+        self._closed = False
+
+    def start_cycle(self, cycle_id: str, started_at: datetime) -> None:
+        with self._lock:
+            self._ensure_open()
+            try:
+                with self._connection:
+                    self._connection.execute(
+                        """
+                        INSERT INTO application_cycles (cycle_id, started_at_ms, status)
+                        VALUES (?, ?, 'running')
+                        """,
+                        (cycle_id, _application_milliseconds(started_at, "started_at")),
+                    )
+            except sqlite3.Error as exc:
+                message = "Could not persist application cycle start."
+                raise LearningApplicationError(message) from exc
+
+    def record_decision(self, record: ApplicationDecisionRecord) -> None:
+        instrument = record.instrument
+        with self._lock:
+            self._ensure_open()
+            try:
+                with self._connection:
+                    self._connection.execute(
+                        """
+                        INSERT OR REPLACE INTO application_decisions (
+                            decision_id, cycle_id, exchange_id, market_type,
+                            product_type, symbol, base_asset, quote_asset,
+                            horizon_name, direction, assessed_at_ms, reasons_json,
+                            confidence, expected_return, probability_up,
+                            probability_down, surge_probability,
+                            estimated_round_trip_cost, model_id, model_version,
+                            client_order_id, order_status
+                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        """,
+                        (
+                            record.decision_id,
+                            record.cycle_id,
+                            instrument.exchange_id,
+                            instrument.market_type,
+                            instrument.product_type,
+                            instrument.symbol,
+                            instrument.base_asset,
+                            instrument.quote_asset,
+                            record.horizon_name,
+                            record.direction.value,
+                            _application_milliseconds(record.assessed_at, "assessed_at"),
+                            json.dumps(record.reasons, separators=(",", ":")),
+                            str(record.confidence) if record.confidence is not None else None,
+                            str(record.expected_return)
+                            if record.expected_return is not None
+                            else None,
+                            (
+                                str(record.probability_up)
+                                if record.probability_up is not None
+                                else None
+                            ),
+                            str(record.probability_down)
+                            if record.probability_down is not None
+                            else None,
+                            str(record.surge_probability)
+                            if record.surge_probability is not None
+                            else None,
+                            str(record.estimated_round_trip_cost)
+                            if record.estimated_round_trip_cost is not None
+                            else None,
+                            record.model_id,
+                            record.model_version,
+                            record.client_order_id,
+                            record.order_status.value if record.order_status is not None else None,
+                        ),
+                    )
+            except sqlite3.Error as exc:
+                raise LearningApplicationError("Could not persist application decision.") from exc
+
+    def record_issue(self, issue: ApplicationIssue) -> None:
+        issue_id = uuid4().hex
+        with self._lock:
+            self._ensure_open()
+            try:
+                with self._connection:
+                    self._connection.execute(
+                        """
+                        INSERT INTO application_issues (
+                            issue_id, cycle_id, stage, exception_type,
+                            occurred_at_ms, instrument_key
+                        ) VALUES (?, ?, ?, ?, ?, ?)
+                        """,
+                        (
+                            issue_id,
+                            issue.cycle_id,
+                            issue.stage,
+                            issue.exception_type,
+                            _application_milliseconds(issue.occurred_at, "occurred_at"),
+                            issue.instrument_key,
+                        ),
+                    )
+            except sqlite3.Error as exc:
+                raise LearningApplicationError("Could not persist application issue.") from exc
+
+    def finish_cycle(self, summary: ApplicationCycleSummary) -> None:
+        with self._lock:
+            self._ensure_open()
+            try:
+                with self._connection:
+                    self._connection.execute(
+                        """
+                        UPDATE application_cycles SET
+                            completed_at_ms = ?, status = ?,
+                            discovered_instruments = ?, selected_instruments = ?,
+                            processed_instruments = ?, decisions_recorded = ?,
+                            no_trade_decisions = ?, directional_decisions = ?,
+                            orders_submitted = ?, orders_filled = ?, orders_rejected = ?,
+                            execution_skips = ?, protective_order_updates = ?, error_count = ?
+                        WHERE cycle_id = ?
+                        """,
+                        (
+                            _application_milliseconds(summary.completed_at, "completed_at"),
+                            summary.status,
+                            summary.discovered_instruments,
+                            summary.selected_instruments,
+                            summary.processed_instruments,
+                            summary.decisions_recorded,
+                            summary.no_trade_decisions,
+                            summary.directional_decisions,
+                            summary.orders_submitted,
+                            summary.orders_filled,
+                            summary.orders_rejected,
+                            summary.execution_skips,
+                            summary.protective_order_updates,
+                            summary.error_count,
+                            summary.cycle_id,
+                        ),
+                    )
+            except sqlite3.Error as exc:
+                message = "Could not persist application cycle result."
+                raise LearningApplicationError(message) from exc
+
+    def get_rotation_cursor(self, scope: str) -> str | None:
+        with self._lock:
+            self._ensure_open()
+            row = self._connection.execute(
+                "SELECT state_value FROM application_state WHERE state_key = ?",
+                (f"rotation:{scope}",),
+            ).fetchone()
+            return str(row["state_value"]) if row is not None else None
+
+    def set_rotation_cursor(self, scope: str, instrument_key: str, updated_at: datetime) -> None:
+        with self._lock:
+            self._ensure_open()
+            try:
+                with self._connection:
+                    self._connection.execute(
+                        """
+                        INSERT INTO application_state (state_key, state_value, updated_at_ms)
+                        VALUES (?, ?, ?)
+                        ON CONFLICT(state_key) DO UPDATE SET
+                            state_value = excluded.state_value,
+                            updated_at_ms = excluded.updated_at_ms
+                        """,
+                        (
+                            f"rotation:{scope}",
+                            instrument_key,
+                            _application_milliseconds(updated_at, "cursor updated_at"),
+                        ),
+                    )
+            except sqlite3.Error as exc:
+                raise LearningApplicationError("Could not persist market-universe cursor.") from exc
+
+    def latest_cycle(self) -> ApplicationCycleSummary | None:
+        with self._lock:
+            self._ensure_open()
+            row = self._connection.execute(
+                "SELECT * FROM application_cycles WHERE completed_at_ms IS NOT NULL "
+                "ORDER BY started_at_ms DESC LIMIT 1"
+            ).fetchone()
+        if row is None:
+            return None
+        return self._summary_from_row(row)
+
+    def recent_cycles(self, limit: int = 50) -> tuple[ApplicationCycleSummary, ...]:
+        if limit < 1:
+            raise ValueError("Cycle history limit must be positive.")
+        with self._lock:
+            self._ensure_open()
+            rows = self._connection.execute(
+                "SELECT * FROM application_cycles WHERE completed_at_ms IS NOT NULL "
+                "ORDER BY started_at_ms DESC LIMIT ?",
+                (limit,),
+            ).fetchall()
+        return tuple(self._summary_from_row(row) for row in rows)
+
+    def recent_decisions(self, limit: int = 100) -> tuple[dict[str, str | None], ...]:
+        """Return safe dashboard fields; no secrets or raw payloads are stored here."""
+        if limit < 1:
+            raise ValueError("Decision history limit must be positive.")
+        with self._lock:
+            self._ensure_open()
+            rows = self._connection.execute(
+                """
+                SELECT cycle_id, exchange_id, market_type, product_type,
+                    symbol, quote_asset, horizon_name, direction, assessed_at_ms,
+                    reasons_json, confidence, expected_return, surge_probability,
+                    model_id, model_version, client_order_id, order_status
+                FROM application_decisions
+                ORDER BY assessed_at_ms DESC
+                LIMIT ?
+                """,
+                (limit,),
+            ).fetchall()
+        return tuple(
+            {
+                "cycle_id": str(row["cycle_id"]),
+                "exchange_id": str(row["exchange_id"]),
+                "market_type": str(row["market_type"]),
+                "product_type": str(row["product_type"]),
+                "symbol": str(row["symbol"]),
+                "quote_asset": str(row["quote_asset"]),
+                "horizon_name": str(row["horizon_name"]),
+                "direction": str(row["direction"]),
+                "assessed_at": (
+                    datetime.fromtimestamp(
+                        int(row["assessed_at_ms"]) / 1000,
+                        tz=UTC,
+                    ).isoformat()
+                    if row["assessed_at_ms"] is not None
+                    else None
+                ),
+                "reasons_json": str(row["reasons_json"]),
+                "confidence": str(row["confidence"]) if row["confidence"] is not None else None,
+                "expected_return": (
+                    str(row["expected_return"]) if row["expected_return"] is not None else None
+                ),
+                "surge_probability": (
+                    str(row["surge_probability"])
+                    if row["surge_probability"] is not None
+                    else None
+                ),
+                "model_id": str(row["model_id"]) if row["model_id"] is not None else None,
+                "model_version": (
+                    str(row["model_version"]) if row["model_version"] is not None else None
+                ),
+                "client_order_id": (
+                    str(row["client_order_id"])
+                    if row["client_order_id"] is not None
+                    else None
+                ),
+                "order_status": (
+                    str(row["order_status"]) if row["order_status"] is not None else None
+                ),
+            }
+            for row in rows
+        )
+
+    def close(self) -> None:
+        with self._lock:
+            if not self._closed:
+                self._connection.close()
+                self._closed = True
+
+    def _ensure_open(self) -> None:
+        if self._closed:
+            raise LearningApplicationError("Application run store is closed.")
+
+    @staticmethod
+    def _summary_from_row(row: sqlite3.Row) -> ApplicationCycleSummary:
+        started_at = _application_datetime(int(row["started_at_ms"]))
+        completed_at = _application_datetime(int(row["completed_at_ms"]))
+        if started_at is None or completed_at is None:
+            raise LearningApplicationError("Stored application cycle timestamps are incomplete.")
+        return ApplicationCycleSummary(
+            cycle_id=str(row["cycle_id"]),
+            started_at=started_at,
+            completed_at=completed_at,
+            status=str(row["status"]),
+            discovered_instruments=int(row["discovered_instruments"]),
+            selected_instruments=int(row["selected_instruments"]),
+            processed_instruments=int(row["processed_instruments"]),
+            decisions_recorded=int(row["decisions_recorded"]),
+            no_trade_decisions=int(row["no_trade_decisions"]),
+            directional_decisions=int(row["directional_decisions"]),
+            orders_submitted=int(row["orders_submitted"]),
+            orders_filled=int(row["orders_filled"]),
+            orders_rejected=int(row["orders_rejected"]),
+            execution_skips=int(row["execution_skips"]),
+            protective_order_updates=int(row["protective_order_updates"]),
+            error_count=int(row["error_count"]),
+        )
+
+
+class LocalApplicationOrchestrator:
+    """Supervise data collection, inference, independent risk and paper execution.
+
+    All network and model work is delegated to the existing module ports.
+    Without a supplied prediction module, data capture and paper maintenance
+    continue while every candidate explicitly abstains with NO_TRADE.
+    """
+
+    def __init__(
+        self,
+        market: MarketIntelligenceModule,
+        trading: TradingExecutionModule,
+        prediction: AIPredictionDecisionModule | None = None,
+        config: ApplicationRuntimeConfig | None = None,
+        store: ApplicationRunStore | None = None,
+        clock: Clock | None = None,
+        logger: logging.Logger | None = None,
+    ) -> None:
+        self.market = market
+        self.trading = trading
+        self.prediction = prediction
+        self.config = config or ApplicationRuntimeConfig(
+            quote_asset=trading.config.quote_asset,
+            maximum_ticker_age_seconds=trading.config.maximum_ticker_age_seconds,
+        )
+        if self.config.quote_asset != trading.config.quote_asset:
+            raise ValueError(
+                "Application quote asset must match the paper account quote asset."
+            )
+        self.store = store or ApplicationRunStore(self.config.database_path)
+        self.clock = clock or SystemClock()
+        self.logger = logger or logging.getLogger("crypto_trader.application")
+        self._running = False
+        self._closed = False
+        self._stop_event = asyncio.Event()
+        self._last_cycle = self.store.latest_cycle()
+
+    @property
+    def is_running(self) -> bool:
+        return self._running
+
+    @property
+    def model_ready(self) -> bool:
+        if self.prediction is None:
+            return False
+        return bool(getattr(self.prediction.model, "calibrated", True))
+
+    def load_active_model(
+        self,
+        registry: SQLiteModelRegistry,
+        horizon_name: str,
+        prediction_config: PredictionConfig | None = None,
+        decision_policy: DecisionPolicy | None = None,
+    ) -> bool:
+        """Load a calibrated active registry model for a configured horizon."""
+        self._ensure_open()
+        if not any(horizon.name == horizon_name for horizon in self.config.prediction_horizons):
+            raise ValueError("Active model horizon is not configured for this application.")
+        model = registry.get_active_model(horizon_name)
+        if model is None or not model.calibrated:
+            return False
+        self.prediction = AIPredictionDecisionModule(
+            model=model,
+            config=prediction_config,
+            decision_policy=decision_policy,
+            clock=self.clock,
+        )
+        return self.model_ready
+
+    def health_snapshot(self) -> ApplicationHealthSnapshot:
+        return ApplicationHealthSnapshot(
+            scheduler_running=self._running,
+            model_ready=self.model_ready,
+            last_cycle=self._last_cycle,
+            quote_asset=self.config.quote_asset,
+        )
+
+    async def run_cycle(self) -> ApplicationCycleSummary:
+        """Run one bounded market-analysis and paper-management cycle."""
+        self._ensure_open()
+        started_at = _aware(self.clock.now_utc(), "cycle start")
+        cycle_id = uuid4().hex
+        self.store.start_cycle(cycle_id, started_at)
+        discovered = selected_count = processed = decisions = no_trade = directional = 0
+        submitted = filled = rejected = skipped = protective_updates = errors = 0
+        cursor_scope = "|".join(
+            (
+                self.config.exchange_id or self.market.settings.default_exchange,
+                self.config.market_type,
+                self.config.quote_asset,
+            )
+        )
+        last_cursor: str | None = None
+
+        try:
+            try:
+                protective_results = await self.trading.process_protective_exits()
+                protective_updates = len(protective_results)
+                portfolio = await self.trading.get_portfolio_snapshot()
+                if not portfolio.halted:
+                    for position in portfolio.positions:
+                        await self._ensure_protective_plan(position.instrument)
+            except Exception as exc:
+                errors += 1
+                self._record_issue(cycle_id, "paper_position_maintenance", exc)
+
+            instruments = await self.market.discover_instruments(
+                exchange_id=self.config.exchange_id,
+                market_type=self.config.market_type,
+                quote_asset=self.config.quote_asset,
+                active_only=True,
+            )
+            discovered = len(instruments)
+            selected = self._select_instrument_batch(instruments, cursor_scope)
+            selected_count = len(selected)
+
+            for instrument in selected:
+                last_cursor = _application_instrument_key(instrument)
+                processed += 1
+                try:
+                    ticker = await self.market.get_ticker(instrument, persist=True)
+                    candles = await self.market.get_candles(
+                        instrument,
+                        self.config.timeframe,
+                        limit=self.config.candle_history_limit,
+                        persist=True,
+                    )
+                    self._validate_live_inputs(instrument, ticker, candles)
+                    analysis = await self.market.analyse(
+                        instrument,
+                        self.config.timeframe,
+                        candles,
+                        ticker=ticker,
+                    )
+                except Exception as exc:
+                    errors += 1
+                    self._record_issue(
+                        cycle_id,
+                        "market_analysis",
+                        exc,
+                        _application_instrument_key(instrument),
+                    )
+                    for horizon in self.config.prediction_horizons:
+                        record = self._no_trade_record(
+                            cycle_id,
+                            instrument,
+                            horizon.name,
+                            "market_analysis_unavailable",
+                            started_at,
+                        )
+                        self.store.record_decision(record)
+                        decisions += 1
+                        no_trade += 1
+                    continue
+
+                if self.prediction is None:
+                    for horizon in self.config.prediction_horizons:
+                        record = self._no_trade_record(
+                            cycle_id,
+                            instrument,
+                            horizon.name,
+                            "validated_prediction_model_unavailable",
+                            started_at,
+                        )
+                        self.store.record_decision(record)
+                        decisions += 1
+                        no_trade += 1
+                    continue
+
+                cost = _estimate_round_trip_cost(
+                    ticker,
+                    self.trading.config.fee_rate,
+                    self.trading.config.slippage_basis_points,
+                )
+                assessments: list[PredictionAssessment] = []
+                for horizon in self.config.prediction_horizons:
+                    try:
+                        assessment = self.prediction.predict(analysis, horizon, cost)
+                    except PredictionError as exc:
+                        errors += 1
+                        self._record_issue(
+                            cycle_id,
+                            "prediction",
+                            exc,
+                            _application_instrument_key(instrument),
+                        )
+                        record = self._no_trade_record(
+                            cycle_id,
+                            instrument,
+                            horizon.name,
+                            f"prediction_rejected:{type(exc).__name__}",
+                            self.clock.now_utc(),
+                        )
+                        self.store.record_decision(record)
+                        decisions += 1
+                        no_trade += 1
+                        continue
+                    except Exception as exc:
+                        errors += 1
+                        self._record_issue(
+                            cycle_id,
+                            "prediction",
+                            exc,
+                            _application_instrument_key(instrument),
+                        )
+                        record = self._no_trade_record(
+                            cycle_id,
+                            instrument,
+                            horizon.name,
+                            f"prediction_error:{type(exc).__name__}",
+                            self.clock.now_utc(),
+                        )
+                        self.store.record_decision(record)
+                        decisions += 1
+                        no_trade += 1
+                        continue
+
+                    assessments.append(assessment)
+                    record = self._assessment_record(cycle_id, assessment, cost)
+                    self.store.record_decision(record)
+                    decisions += 1
+                    if assessment.decision.direction is TradeDirection.NO_TRADE:
+                        no_trade += 1
+                    else:
+                        directional += 1
+
+                directional_assessments = [
+                    item
+                    for item in assessments
+                    if item.decision.direction is not TradeDirection.NO_TRADE
+                ]
+                if not directional_assessments:
+                    continue
+
+                directions = {item.decision.direction for item in directional_assessments}
+                if len(directions) != 1:
+                    skipped += 1
+                    self._record_issue(
+                        cycle_id,
+                        "multi_horizon_consensus",
+                        ValueError("Prediction horizons disagree on trade direction."),
+                        _application_instrument_key(instrument),
+                    )
+                    continue
+
+                best = max(
+                    directional_assessments,
+                    key=lambda item: (
+                        abs(item.decision.expected_return)
+                        - (item.decision.estimated_round_trip_cost or _ZERO),
+                        item.decision.horizon.duration.total_seconds(),
+                    ),
+                )
+                if submitted >= self.config.maximum_orders_per_cycle:
+                    skipped += 1
+                    continue
+
+                try:
+                    position = await self.trading.get_position(instrument)
+                    if position.quantity != _ZERO:
+                        skipped += 1
+                        continue
+                    order = self._build_market_order(
+                        cycle_id,
+                        instrument,
+                        ticker,
+                        best.decision,
+                    )
+                    if order is None:
+                        skipped += 1
+                        continue
+                    self._update_decision_order_link(
+                        cycle_id,
+                        best,
+                        order.client_order_id,
+                        None,
+                    )
+                    result = await self.trading.submit_order(order)
+                    self._update_decision_order_link(
+                        cycle_id,
+                        best,
+                        order.client_order_id,
+                        result.status,
+                    )
+                    submitted += 1
+                    if result.status is OrderStatus.FILLED:
+                        filled += 1
+                    elif result.status is OrderStatus.REJECTED:
+                        rejected += 1
+                    if result.filled_quantity > _ZERO:
+                        try:
+                            await self._ensure_protective_plan(instrument)
+                        except Exception as exc:
+                            errors += 1
+                            self._record_issue(
+                                cycle_id,
+                                "protective_plan",
+                                exc,
+                                _application_instrument_key(instrument),
+                            )
+                except Exception as exc:
+                    errors += 1
+                    self._record_issue(
+                        cycle_id,
+                        "paper_order_submission",
+                        exc,
+                        _application_instrument_key(instrument),
+                    )
+
+            if last_cursor is not None:
+                self.store.set_rotation_cursor(cursor_scope, last_cursor, self.clock.now_utc())
+            completed_at = _aware(self.clock.now_utc(), "cycle completion")
+            status = "degraded" if errors else "completed"
+            summary = ApplicationCycleSummary(
+                cycle_id=cycle_id,
+                started_at=started_at,
+                completed_at=completed_at,
+                status=status,
+                discovered_instruments=discovered,
+                selected_instruments=selected_count,
+                processed_instruments=processed,
+                decisions_recorded=decisions,
+                no_trade_decisions=no_trade,
+                directional_decisions=directional,
+                orders_submitted=submitted,
+                orders_filled=filled,
+                orders_rejected=rejected,
+                execution_skips=skipped,
+                protective_order_updates=protective_updates,
+                error_count=errors,
+            )
+            self.store.finish_cycle(summary)
+            self._last_cycle = summary
+            return summary
+        except Exception as exc:
+            errors += 1
+            self._record_issue(cycle_id, "application_cycle", exc)
+            completed_at = _aware(self.clock.now_utc(), "cycle failure")
+            summary = ApplicationCycleSummary(
+                cycle_id=cycle_id,
+                started_at=started_at,
+                completed_at=max(started_at, completed_at),
+                status="failed",
+                discovered_instruments=discovered,
+                selected_instruments=selected_count,
+                processed_instruments=processed,
+                decisions_recorded=decisions,
+                no_trade_decisions=no_trade,
+                directional_decisions=directional,
+                orders_submitted=submitted,
+                orders_filled=filled,
+                orders_rejected=rejected,
+                execution_skips=skipped,
+                protective_order_updates=protective_updates,
+                error_count=errors,
+            )
+            self.store.finish_cycle(summary)
+            self._last_cycle = summary
+            return summary
+
+    async def run_forever(self) -> None:
+        """Run cycles on a local schedule until request_stop() or cancellation."""
+        self._ensure_open()
+        if self._running:
+            raise LearningApplicationError("Application scheduler is already running.")
+        self._running = True
+        self._stop_event.clear()
+        try:
+            while not self._stop_event.is_set():
+                await self.run_cycle()
+                if self._stop_event.is_set():
+                    break
+                try:
+                    await asyncio.wait_for(
+                        self._stop_event.wait(),
+                        timeout=self.config.cycle_interval_seconds,
+                    )
+                except TimeoutError:
+                    continue
+        finally:
+            self._running = False
+
+    def request_stop(self) -> None:
+        """Ask the scheduler to stop after the active cycle completes."""
+        self._stop_event.set()
+
+    def recent_cycles(self, limit: int = 50) -> tuple[ApplicationCycleSummary, ...]:
+        self._ensure_open()
+        return self.store.recent_cycles(limit)
+
+    def recent_decisions(self, limit: int = 100) -> tuple[dict[str, str | None], ...]:
+        self._ensure_open()
+        return self.store.recent_decisions(limit)
+
+    def close(self) -> None:
+        if not self._closed:
+            self.request_stop()
+            self.store.close()
+            self._closed = True
+
+    async def _ensure_protective_plan(self, instrument: Instrument) -> None:
+        """Attach configured protection to any open paper position lacking a plan."""
+        position = await self.trading.get_position(instrument)
+        if position.quantity == _ZERO:
+            return
+        current = await self.trading.get_exit_plan(instrument)
+        if current is not None:
+            return
+
+        stop_price: Decimal | None = None
+        target_price: Decimal | None = None
+        entry_price = position.average_entry_price
+        if position.quantity > _ZERO:
+            if self.config.stop_loss_fraction is not None:
+                stop_price = entry_price * (_ONE - self.config.stop_loss_fraction)
+            if self.config.take_profit_fraction is not None:
+                target_price = entry_price * (_ONE + self.config.take_profit_fraction)
+        else:
+            if self.config.stop_loss_fraction is not None:
+                stop_price = entry_price * (_ONE + self.config.stop_loss_fraction)
+            if self.config.take_profit_fraction is not None:
+                target_price = entry_price * (_ONE - self.config.take_profit_fraction)
+
+        if stop_price is None and target_price is None:
+            return
+        await self.trading.set_exit_plan(
+            instrument,
+            quantity=abs(position.quantity),
+            stop_loss_price=stop_price,
+            take_profit_price=target_price,
+        )
+
+    def _select_instrument_batch(
+        self,
+        instruments: Sequence[Instrument],
+        scope: str,
+    ) -> tuple[Instrument, ...]:
+        ordered = tuple(sorted(instruments, key=_application_instrument_key))
+        if not ordered:
+            return ()
+        cursor = self.store.get_rotation_cursor(scope)
+        if cursor is None:
+            start = 0
+        else:
+            start = next(
+                (
+                    index
+                    for index, instrument in enumerate(ordered)
+                    if _application_instrument_key(instrument) > cursor
+                ),
+                0,
+            )
+        rotated = ordered[start:] + ordered[:start]
+        return rotated[: self.config.maximum_instruments_per_cycle]
+
+    def _validate_live_inputs(
+        self,
+        instrument: Instrument,
+        ticker: MarketTicker,
+        candles: Sequence[Candle],
+    ) -> None:
+        if ticker.instrument != instrument:
+            raise InvalidTrainingDataError(
+                "Ticker instrument does not match the discovered market."
+            )
+        now = _aware(self.clock.now_utc(), "application clock")
+        ticker_age = (now - ticker.observed_at).total_seconds()
+        if ticker_age < -5:
+            raise InvalidTrainingDataError("Ticker timestamp is in the future.")
+        if ticker_age > self.config.maximum_ticker_age_seconds:
+            raise InvalidTrainingDataError("Ticker timestamp is stale.")
+        if len(candles) < self.config.minimum_history_candles:
+            raise InvalidTrainingDataError("Insufficient candles for baseline features.")
+        if not candles or any(item.instrument != instrument for item in candles):
+            raise InvalidTrainingDataError(
+                "Candle instrument does not match the discovered market."
+            )
+        if candles[-1].close_time < now - timedelta(seconds=(
+            self.config.maximum_ticker_age_seconds
+            + _timeframe_duration(self.config.timeframe).total_seconds()
+        )):
+            raise InvalidTrainingDataError("Latest candle is stale.")
+
+    def _no_trade_record(
+        self,
+        cycle_id: str,
+        instrument: Instrument,
+        horizon_name: str,
+        reason: str,
+        assessed_at: datetime,
+    ) -> ApplicationDecisionRecord:
+        digest = hashlib.sha256(
+            f"{cycle_id}|{_application_instrument_key(instrument)}|{horizon_name}".encode()
+        ).hexdigest()
+        return ApplicationDecisionRecord(
+            decision_id=digest,
+            cycle_id=cycle_id,
+            instrument=instrument,
+            horizon_name=horizon_name,
+            direction=TradeDirection.NO_TRADE,
+            assessed_at=_aware(assessed_at, "assessed_at"),
+            reasons=(reason,),
+        )
+
+    def _assessment_record(
+        self,
+        cycle_id: str,
+        assessment: PredictionAssessment,
+        cost: Decimal | None,
+    ) -> ApplicationDecisionRecord:
+        decision = assessment.decision
+        digest = hashlib.sha256(
+            (
+                f"{cycle_id}|{_application_instrument_key(decision.instrument)}|"
+                f"{decision.horizon.name}"
+            ).encode()
+        ).hexdigest()
+        return ApplicationDecisionRecord(
+            decision_id=digest,
+            cycle_id=cycle_id,
+            instrument=decision.instrument,
+            horizon_name=decision.horizon.name,
+            direction=decision.direction,
+            assessed_at=decision.assessed_at,
+            reasons=decision.reasons,
+            confidence=decision.confidence,
+            expected_return=decision.expected_return,
+            probability_up=decision.probability_up,
+            probability_down=decision.probability_down,
+            surge_probability=decision.surge_probability,
+            estimated_round_trip_cost=cost,
+            model_id=decision.model_id,
+            model_version=decision.model_version,
+        )
+
+    def _build_market_order(
+        self,
+        cycle_id: str,
+        instrument: Instrument,
+        ticker: MarketTicker,
+        decision: TradeDecision,
+    ) -> OrderRequest | None:
+        if self.config.order_notional <= _ZERO:
+            return None
+        if decision.direction is TradeDirection.LONG:
+            side = OrderSide.BUY
+            reference_price = ticker.ask_price or ticker.last_price
+        elif decision.direction is TradeDirection.SHORT:
+            side = OrderSide.SELL
+            reference_price = ticker.bid_price or ticker.last_price
+        else:
+            return None
+        if reference_price <= _ZERO:
+            return None
+        quantity = _application_round_down(
+            self.config.order_notional / reference_price,
+            instrument.quantity_increment,
+        )
+        if quantity <= _ZERO:
+            return None
+        if instrument.min_quantity is not None and quantity < instrument.min_quantity:
+            return None
+        if (
+            instrument.min_notional is not None
+            and quantity * reference_price < instrument.min_notional
+        ):
+            return None
+        identity = (
+            f"{cycle_id}|{_application_instrument_key(instrument)}|"
+            f"{decision.horizon.name}|{decision.direction.value}"
+        )
+        client_order_id = "app-" + hashlib.sha256(identity.encode()).hexdigest()[:28]
+        return OrderRequest(
+            instrument=instrument,
+            side=side,
+            order_type=OrderType.MARKET,
+            quantity=quantity,
+            client_order_id=client_order_id,
+            created_at=_aware(self.clock.now_utc(), "order creation"),
+        )
+
+    def _update_decision_order_link(
+        self,
+        cycle_id: str,
+        assessment: PredictionAssessment,
+        client_order_id: str,
+        status: OrderStatus | None,
+    ) -> None:
+        record = self._assessment_record(
+            cycle_id,
+            assessment,
+            assessment.decision.estimated_round_trip_cost,
+        )
+        self.store.record_decision(
+            ApplicationDecisionRecord(
+                decision_id=record.decision_id,
+                cycle_id=record.cycle_id,
+                instrument=record.instrument,
+                horizon_name=record.horizon_name,
+                direction=record.direction,
+                assessed_at=record.assessed_at,
+                reasons=record.reasons,
+                confidence=record.confidence,
+                expected_return=record.expected_return,
+                probability_up=record.probability_up,
+                probability_down=record.probability_down,
+                surge_probability=record.surge_probability,
+                estimated_round_trip_cost=record.estimated_round_trip_cost,
+                model_id=record.model_id,
+                model_version=record.model_version,
+                client_order_id=client_order_id,
+                order_status=status,
+            )
+        )
+
+    def _record_issue(
+        self,
+        cycle_id: str,
+        stage: str,
+        error: Exception,
+        instrument_key: str | None = None,
+    ) -> None:
+        self.logger.warning(
+            "Application cycle %s degraded at %s (%s).",
+            cycle_id,
+            stage,
+            type(error).__name__,
+        )
+        self.store.record_issue(
+            ApplicationIssue(
+                cycle_id=cycle_id,
+                stage=stage,
+                exception_type=type(error).__name__,
+                occurred_at=self.clock.now_utc(),
+                instrument_key=instrument_key,
+            )
+        )
+
+    def _ensure_open(self) -> None:
+        if self._closed:
+            raise LearningApplicationError("Application orchestrator is closed.")
+
+
+
+
+class RegistryPredictionModel:
+    """Route each configured horizon to its separately promoted registry model."""
+
+    def __init__(
+        self,
+        registry: SQLiteModelRegistry,
+        horizons: Sequence[PredictionHorizon],
+    ) -> None:
+        if not horizons:
+            raise ValueError("Registry prediction router requires at least one horizon.")
+        self.registry = registry
+        self.horizons = {horizon.name: horizon for horizon in horizons}
+
+    @property
+    def calibrated(self) -> bool:
+        return any(
+            (model := self.registry.get_active_model(name)) is not None
+            and model.calibrated
+            for name in self.horizons
+        )
+
+    def predict(
+        self,
+        features: PredictionFeatures,
+        horizon: PredictionHorizon,
+    ) -> ModelForecast:
+        if horizon.name not in self.horizons or self.horizons[horizon.name] != horizon:
+            raise ModelTrainingError("Requested horizon is not configured in the registry router.")
+        model = self.registry.get_active_model(horizon.name)
+        if model is None or not model.calibrated:
+            raise ModelTrainingError(
+                f"No calibrated active model is registered for horizon {horizon.name}."
+            )
+        return model.predict(features, horizon)
+
+
+class _ExecutionMarketDataSource:
+    """Adapt the market-intelligence facade to FOUNDATION's read-only data port."""
+
+    def __init__(self, market: MarketIntelligenceModule) -> None:
+        self.market = market
+
+    @property
+    def exchange_id(self) -> str:
+        return self.market.settings.default_exchange
+
+    async def list_instruments(
+        self,
+        market_type: str | None = None,
+    ) -> Sequence[Instrument]:
+        return await self.market.discover_instruments(
+            exchange_id=self.exchange_id,
+            market_type=market_type or "crypto",
+            active_only=True,
+        )
+
+    async def get_ticker(self, instrument: Instrument) -> MarketTicker:
+        return await self.market.get_ticker(instrument, persist=True)
+
+
+class LocalApplicationRuntime:
+    """Own the module dependencies for a local, paper-only application session."""
+
+    def __init__(
+        self,
+        *,
+        settings: AppSettings,
+        foundation: FoundationModule,
+        market: MarketIntelligenceModule,
+        trading: TradingExecutionModule,
+        registry: SQLiteModelRegistry,
+        orchestrator: LocalApplicationOrchestrator,
+        dashboard: LocalDashboardServer,
+        logger: logging.Logger,
+    ) -> None:
+        self.settings = settings
+        self.foundation = foundation
+        self.market = market
+        self.trading = trading
+        self.registry = registry
+        self.orchestrator = orchestrator
+        self.dashboard = dashboard
+        self.logger = logger
+        self._closed = False
+
+    @classmethod
+    def from_env(
+        cls,
+        environ: Mapping[str, str] | None = None,
+    ) -> LocalApplicationRuntime:
+        """Create the local paper platform from process variables or a mapping."""
+        if environ is None:
+            foundation = FoundationModule()
+            settings = foundation.settings
+            source: Mapping[str, str] = os.environ
+        else:
+            settings = AppSettings.from_env(environ)
+            foundation = FoundationModule(settings=settings)
+            source = environ
+        context = foundation.create_context()
+
+        market_config = MarketIntelligenceConfig.from_env(source)
+        paper_config = PaperExecutionConfig.from_env(source)
+        application_source = dict(source)
+        application_source.setdefault("APP_QUOTE_ASSET", paper_config.quote_asset)
+        runtime_config = ApplicationRuntimeConfig.from_env(application_source)
+        registry_path = source.get(
+            "APP_MODEL_REGISTRY_DATABASE_PATH",
+            "data/model_registry.sqlite3",
+        )
+        cls._validate_database_paths(
+            {
+                "market data": market_config.sqlite_database_path,
+                "paper trading": str(paper_config.database_path),
+                "application audit": runtime_config.database_path,
+                "model registry": registry_path,
+            }
+        )
+
+        market = MarketIntelligenceModule(
+            settings=settings,
+            config=market_config,
+            logger=context.logger,
+        )
+        execution_source = _ExecutionMarketDataSource(market)
+        trading = TradingExecutionModule(
+            market_data_source=execution_source,
+            config=paper_config,
+            clock=context.clock,
+        )
+        registry = SQLiteModelRegistry(registry_path)
+        app_store = ApplicationRunStore(runtime_config.database_path)
+
+        active_horizons = {
+            item["horizon_name"]
+            for item in registry.model_versions()
+            if item["status"] == "active"
+        }
+        prediction: AIPredictionDecisionModule | None = None
+        if active_horizons:
+            model_router = RegistryPredictionModel(
+                registry,
+                runtime_config.prediction_horizons,
+            )
+            prediction = AIPredictionDecisionModule(
+                model=model_router,
+                clock=context.clock,
+            )
+
+        orchestrator = LocalApplicationOrchestrator(
+            market=market,
+            trading=trading,
+            prediction=prediction,
+            config=runtime_config,
+            store=app_store,
+            clock=context.clock,
+            logger=context.logger,
+        )
+        dashboard_host = source.get("APP_DASHBOARD_HOST", "127.0.0.1")
+        dashboard_port = int(source.get("APP_DASHBOARD_PORT", "8765"))
+        dashboard = LocalDashboardServer(
+            orchestrator,
+            host=dashboard_host,
+            port=dashboard_port,
+        )
+        return cls(
+            settings=settings,
+            foundation=foundation,
+            market=market,
+            trading=trading,
+            registry=registry,
+            orchestrator=orchestrator,
+            dashboard=dashboard,
+            logger=context.logger,
+        )
+
+    @staticmethod
+    def _validate_database_paths(paths: Mapping[str, str]) -> None:
+        """Reject accidental sharing between the four local SQLite databases."""
+        resolved: dict[str, str] = {}
+        for label, path in paths.items():
+            if path == ":memory:":
+                continue
+            canonical = str(Path(path).expanduser().resolve())
+            if canonical in resolved:
+                raise ValueError(
+                    f"The {label} database must be separate from "
+                    f"the {resolved[canonical]} database."
+                )
+            resolved[canonical] = label
+
+    @property
+    def dashboard_url(self) -> str:
+        return self.dashboard.url
+
+    def start_dashboard(self) -> str:
+        """Start the loopback-only dashboard and return its local URL."""
+        self._ensure_open()
+        return self.dashboard.start()
+
+    async def run_forever(self) -> None:
+        """Start the dashboard and scheduled paper cycles until stopped."""
+        self._ensure_open()
+        url = self.start_dashboard()
+        self.logger.info("Local paper-trading dashboard available at %s", url)
+        try:
+            await self.orchestrator.run_forever()
+        finally:
+            await self.close()
+
+    def request_stop(self) -> None:
+        self.orchestrator.request_stop()
+
+    async def run_cycle(self) -> ApplicationCycleSummary:
+        self._ensure_open()
+        return await self.orchestrator.run_cycle()
+
+    async def close(self) -> None:
+        if self._closed:
+            return
+        self.dashboard.close()
+        self.orchestrator.close()
+        await self.trading.close()
+        await self.market.close()
+        self.registry.close()
+        self._closed = True
+
+    def _ensure_open(self) -> None:
+        if self._closed:
+            raise LearningApplicationError("Local application runtime is closed.")
+
+
+async def run_local_application(environ: Mapping[str, str] | None = None) -> None:
+    """Executable local paper application entry point."""
+    runtime = LocalApplicationRuntime.from_env(environ)
+    await runtime.run_forever()
+
+
+def main() -> None:
+    """Start the local application from a Python module invocation."""
+    asyncio.run(run_local_application())
+
+
+class LocalDashboardServer:
+    """Loopback-only, read-only HTTP dashboard for local monitoring."""
+
+    def __init__(
+        self,
+        application: LocalApplicationOrchestrator,
+        *,
+        host: str = "127.0.0.1",
+        port: int = 8765,
+    ) -> None:
+        if host not in {"127.0.0.1", "::1"}:
+            raise ValueError("The local dashboard may bind only to a loopback address.")
+        if not 0 <= port <= 65535:
+            raise ValueError("Dashboard port must be between zero and 65535.")
+        self.application = application
+        self.host = host
+
+        class RequestHandler(BaseHTTPRequestHandler):
+            """Read-only handlers bound to one orchestrator instance."""
+
+            def do_GET(self) -> None:
+                path = urlsplit(self.path).path
+                if path == "/":
+                    self._send(
+                        200,
+                        LocalDashboardServer._dashboard_html().encode("utf-8"),
+                        "text/html; charset=utf-8",
+                    )
+                    return
+                if path == "/api/health":
+                    snapshot = application.health_snapshot()
+                    last_cycle = snapshot.last_cycle
+                    self._send_json(
+                        200,
+                        {
+                            "scheduler_running": snapshot.scheduler_running,
+                            "model_ready": snapshot.model_ready,
+                            "quote_asset": snapshot.quote_asset,
+                            "trading_mode": "paper",
+                            "live_trading_enabled": False,
+                            "last_cycle": (
+                                LocalDashboardServer._cycle_payload(last_cycle)
+                                if last_cycle is not None
+                                else None
+                            ),
+                        },
+                    )
+                    return
+                if path == "/api/cycles":
+                    self._send_json(
+                        200,
+                        [
+                            LocalDashboardServer._cycle_payload(item)
+                            for item in application.recent_cycles()
+                        ],
+                    )
+                    return
+                if path == "/api/decisions":
+                    self._send_json(200, application.recent_decisions())
+                    return
+                self._send_json(404, {"error": "not_found"})
+
+            def do_POST(self) -> None:
+                self.send_response(405)
+                self.send_header("Allow", "GET")
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+
+            def _send_json(self, status: int, payload: object) -> None:
+                body = json.dumps(payload, separators=(",", ":")).encode("utf-8")
+                self._send(status, body, "application/json; charset=utf-8")
+
+            def _send(self, status: int, body: bytes, content_type: str) -> None:
+                self.send_response(status)
+                self.send_header("Content-Type", content_type)
+                self.send_header("Content-Length", str(len(body)))
+                self.send_header("Cache-Control", "no-store")
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, format_string: str, *args: object) -> None:
+                return
+
+        self._server = ThreadingHTTPServer((host, port), RequestHandler)
+        self._server.daemon_threads = True
+        self._thread: threading.Thread | None = None
+        self._closed = False
+
+    @property
+    def url(self) -> str:
+        host = f"[{self.host}]" if ":" in self.host else self.host
+        port = int(self._server.server_address[1])
+        return f"http://{host}:{port}"
+
+    @property
+    def is_running(self) -> bool:
+        return self._thread is not None and self._thread.is_alive()
+
+    def start(self) -> str:
+        if self._closed:
+            raise LearningApplicationError("Dashboard server is closed.")
+        if self.is_running:
+            raise LearningApplicationError("Dashboard server is already running.")
+        self._thread = threading.Thread(
+            target=self._server.serve_forever,
+            name="crypto-trader-local-dashboard",
+            daemon=True,
+        )
+        self._thread.start()
+        return self.url
+
+    def close(self) -> None:
+        if self._closed:
+            return
+        if self.is_running:
+            self._server.shutdown()
+        self._server.server_close()
+        if self._thread is not None:
+            self._thread.join(timeout=5)
+        self._closed = True
+
+    @staticmethod
+    def _cycle_payload(summary: ApplicationCycleSummary) -> dict[str, object]:
+        return {
+            "cycle_id": summary.cycle_id,
+            "started_at": summary.started_at.isoformat(),
+            "completed_at": summary.completed_at.isoformat(),
+            "status": summary.status,
+            "discovered_instruments": summary.discovered_instruments,
+            "selected_instruments": summary.selected_instruments,
+            "processed_instruments": summary.processed_instruments,
+            "decisions_recorded": summary.decisions_recorded,
+            "no_trade_decisions": summary.no_trade_decisions,
+            "directional_decisions": summary.directional_decisions,
+            "orders_submitted": summary.orders_submitted,
+            "orders_filled": summary.orders_filled,
+            "orders_rejected": summary.orders_rejected,
+            "execution_skips": summary.execution_skips,
+            "protective_order_updates": summary.protective_order_updates,
+            "error_count": summary.error_count,
+        }
+
+    @staticmethod
+    def _dashboard_html() -> str:
+        return """<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Crypto AI Trader — Paper Dashboard</title>
+<style>
+body{font:15px system-ui,sans-serif;max-width:1100px;margin:2rem auto;padding:0 1rem;color:#20242a}
+header{display:flex;justify-content:space-between;align-items:center;gap:1rem;flex-wrap:wrap}
+section{margin:1.5rem 0}table{width:100%;border-collapse:collapse}
+th,td{text-align:left;border-bottom:1px solid #ddd;padding:.55rem .4rem}
+small,.muted{color:#666}code{font-size:.9em}
+</style>
+</head>
+<body>
+<header>
+ <div>
+  <h1>Crypto AI Trader</h1>
+  <p class="muted">Local paper-trading monitor · read-only</p>
+ </div>
+ <p id="health">Connecting to local application…</p>
+</header>
+<section>
+ <h2>Recent cycles</h2>
+ <div id="cycles" class="muted">No completed cycles recorded.</div>
+</section>
+<section>
+ <h2>Recent decisions</h2>
+ <div id="decisions" class="muted">No decisions recorded.</div>
+</section>
+<script>
+function cell(value){const td=document.createElement("td");td.textContent=value??"";return td;}
+function table(headers,rows){const t=document.createElement("table"),h=document.createElement("tr");
+headers.forEach(x=>h.appendChild(cell(x)));t.appendChild(h);
+rows.forEach(row=>{
+ const tr=document.createElement("tr");
+ row.forEach(x=>tr.appendChild(cell(x)));
+ t.appendChild(tr);
+});
+return t;}
+async function refresh(){
+ try{
+  const [health,cycles,decisions]=await Promise.all([
+   fetch("/api/health",{cache:"no-store"}).then(r=>r.json()),
+   fetch("/api/cycles",{cache:"no-store"}).then(r=>r.json()),
+   fetch("/api/decisions",{cache:"no-store"}).then(r=>r.json())
+  ]);
+  document.getElementById("health").textContent=
+   (health.scheduler_running?"Scheduler running":"Scheduler stopped")+" · "+
+   (health.model_ready?"Model loaded":"No model — NO_TRADE")+" · "+
+   "Paper "+health.quote_asset+" · Live trading locked";
+  const cycleRows=cycles.map(x=>[x.started_at,x.status,x.processed_instruments,
+   x.decisions_recorded,x.orders_filled,x.error_count]);
+  const cycleNode=document.getElementById("cycles");cycleNode.replaceChildren(
+   cycleRows.length?table(["Started","Status","Processed","Decisions","Fills","Errors"],cycleRows):
+   document.createTextNode("No completed cycles recorded."));
+  const decisionRows=decisions.map(x=>[x.assessed_at,x.symbol,x.horizon_name,x.direction,
+   x.confidence,x.model_version,x.order_status]);
+  const decisionNode=document.getElementById("decisions");decisionNode.replaceChildren(
+   decisionRows.length?table(
+    ["Assessed","Instrument","Horizon","Direction","Confidence","Model","Order"],
+    decisionRows
+   ):document.createTextNode("No decisions recorded."));
+ }catch(_error){document.getElementById("health").textContent="Local application API unavailable";}
+}
+refresh();setInterval(refresh,5000);
+</script>
+</body>
+</html>"""
+
+
+
+
+
+__all__ = [
+    "MODULE_ID",
+    "MODULE_NAME",
+    "LearningApplicationError",
+    "InvalidTrainingDataError",
+    "IncompleteOutcomeWindowError",
+    "InvalidEvaluationDataError",
+    "OutcomeLabel",
+    "LabelledTrainingExample",
+    "HistoricalOutcomeLabeler",
+    "WalkForwardSplit",
+    "TemporalDatasetSplitter",
+    "ForecastEvaluationExample",
+    "ForecastEvaluationMetrics",
+    "ForecastEvaluator",
+    "LinearModelTrainingConfig",
+    "LinearModelArtifact",
+    "LinearPredictionModel",
+    "ModelTrainingCandidate",
+    "LinearModelTrainer",
+    "ModelPromotionPolicy",
+    "SQLiteModelRegistry",
+    "ModelTrainingError",
+    "ModelPromotionRejectedError",
+    "LearningApplicationModule",
+    "ApplicationRuntimeConfig",
+    "ApplicationDecisionRecord",
+    "ApplicationIssue",
+    "ApplicationCycleSummary",
+    "ApplicationHealthSnapshot",
+    "ApplicationRunStore",
+    "LocalApplicationOrchestrator",
+    "RegistryPredictionModel",
+    "LocalApplicationRuntime",
+    "LocalDashboardServer",
+    "run_local_application",
+    "main",
+]
+
+
+if __name__ == "__main__":
+    main()
