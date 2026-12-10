@@ -1807,8 +1807,15 @@ class TradingExecutionModule(OrderExecutor):
             return details.result
         execution_price = self._execution_price(order, ticker)
         if execution_price is None:
+            resting_status = (
+                OrderStatus.PARTIALLY_FILLED
+                if details.result.filled_quantity > _ZERO
+                else OrderStatus.OPEN
+            )
             self.store.set_order_state(
-                order.client_order_id, OrderStatus.OPEN, self.clock.now_utc()
+                order.client_order_id,
+                resting_status,
+                self.clock.now_utc(),
             )
             return self._require_result(order.client_order_id)
 
@@ -1929,6 +1936,30 @@ class TradingExecutionModule(OrderExecutor):
     async def get_order_details(self, client_order_id: str) -> PaperOrderDetails | None:
         self._ensure_open()
         return self.store.get_order_details(client_order_id)
+
+
+    async def _cancel_open_orders_for_instrument(
+        self,
+        instrument: Instrument,
+        reason: str,
+    ) -> tuple[OrderResult, ...]:
+        """Cancel every resting order for an instrument before a position exit."""
+        cancelled: list[OrderResult] = []
+        async with self._order_lock:
+            now = _aware_utc(self.clock.now_utc(), "clock time")
+            for details in self.store.list_open_orders():
+                if details.request.instrument != instrument:
+                    continue
+                self.store.set_order_state(
+                    details.request.client_order_id,
+                    OrderStatus.CANCELLED,
+                    now,
+                    (reason,),
+                )
+                cancelled.append(
+                    self._require_result(details.request.client_order_id)
+                )
+        return tuple(cancelled)
 
     async def cancel_order(self, client_order_id: str) -> OrderResult:
         self._ensure_open()
@@ -2103,6 +2134,18 @@ class TradingExecutionModule(OrderExecutor):
                     )
                 continue
 
+            await self._cancel_open_orders_for_instrument(
+                plan.instrument,
+                "protective_exit_triggered",
+            )
+            position = self.store.get_position(plan.instrument)
+            if position.quantity == _ZERO:
+                self.store.delete_exit_plan(plan.instrument)
+                continue
+            plan_quantity = min(plan.quantity, abs(position.quantity))
+            if plan_quantity <= _ZERO:
+                self.store.delete_exit_plan(plan.instrument)
+                continue
             now = _aware_utc(self.clock.now_utc(), "clock time")
             digest = hashlib.sha256(
                 _instrument_key(plan.instrument).encode("utf-8")
@@ -2148,8 +2191,12 @@ class TradingExecutionModule(OrderExecutor):
         instrument: Instrument,
         client_order_id: str,
     ) -> OrderResult:
-        """Submit a market reduce-only exit for the complete current position."""
+        """Submit a market reduce-only exit after cancelling resting orders."""
         self._ensure_open()
+        await self._cancel_open_orders_for_instrument(
+            instrument,
+            "cancelled_before_manual_position_exit",
+        )
         position = self.store.get_position(instrument)
         if position.quantity == _ZERO:
             raise PaperPortfolioError("No open paper position exists for this instrument.")
