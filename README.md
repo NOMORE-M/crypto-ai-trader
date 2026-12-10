@@ -556,3 +556,10 @@ The owner independently aggregated the 1m rows into hourly OHLCV and trade-count
 - No source rows were modified; both audits used the existing SQLite data read-only.
 
 This is a successful cross-timeframe consistency check for the ten-symbol, one-day 1m pilot. It does not establish long-term 1m reliability, execution quality, liquidity suitability or readiness to expand 1m collection across the full 1,390-symbol universe.
+
+
+## Owner-side 1m feature-engine runtime verification — Binance Spot (2026-12-10)
+
+The owner loaded the existing 1,440-minute series for each of the same ten pilot instruments from SQLite using a read-only connection, reconstructed the domain Candle objects, and invoked the production `MarketFeatureEngine.calculate()` directly. **All 10 of 10 calculations succeeded** with no missing feature results or insufficient-data errors. All feature sets use the latest fully closed candle, timestamped 2026-12-09 07:39:59.999 UTC. The run produced the configured return (1/3), SMA (5/20), RSI (14), ATR (14), realised-volatility (20) and volume-ratio (20) values for each symbol. No ticker/order-book inputs or trading decisions were introduced, and no SQLite rows were modified.
+
+This verifies that the feature engine can consume this one-day, ten-symbol 1m sample. It is a runtime/compatibility check only; the indicator values are not validated forecasts, trading signals, strategy results or evidence of profitability. The next validation layer is the full `MarketIntelligenceModule` analysis facade, including its data-quality report and market-context classification.
