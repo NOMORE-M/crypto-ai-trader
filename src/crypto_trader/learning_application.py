@@ -3229,23 +3229,26 @@ class LocalApplicationOrchestrator:
                                 None,
                             )
 
-                if promoted:
+                router = RegistryPredictionModel(
+                    self.model_registry,
+                    self.config.prediction_horizons,
+                )
+                active_horizon_count = sum(
+                    self.model_registry.get_active_model(horizon.name) is not None
+                    for horizon in self.config.prediction_horizons
+                )
+                if active_horizon_count:
                     self.prediction = AIPredictionDecisionModule(
-                        model=RegistryPredictionModel(
-                            self.model_registry,
-                            self.config.prediction_horizons,
-                        ),
+                        model=router,
                         clock=self.clock,
                     )
-                    status = (
-                        "promoted"
-                        if self.model_ready
-                        else "partial_promotion"
-                    )
+
+                if router.calibrated:
+                    status = "promoted" if promoted else "candidate_rejected"
+                elif active_horizon_count or promoted:
+                    status = "partial_promotion"
                 elif registered or rejections:
                     status = "candidate_rejected"
-                elif any(count > 0 for _, count in examples_counts):
-                    status = "insufficient_labels"
                 else:
                     status = "insufficient_labels"
 
