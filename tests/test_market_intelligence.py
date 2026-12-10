@@ -1739,6 +1739,77 @@ async def test_historical_coverage_audit_rejects_unaligned_start() -> None:
     await module.close()
 
 
+
+@pytest.mark.asyncio
+async def test_binance_sync_fetches_a_single_missing_candle_range() -> None:
+    selected = instrument()
+    existing = (candle(0), candle(2))
+    missing = candle(1)
+    request_urls: list[httpx.URL] = []
+
+    payload = [[
+        int(missing.open_time.timestamp() * 1000),
+        str(missing.open),
+        str(missing.high),
+        str(missing.low),
+        str(missing.close),
+        str(missing.base_volume),
+        int(missing.close_time.timestamp() * 1000),
+        str(missing.quote_volume),
+        missing.trade_count or 0,
+        str(missing.taker_buy_base_volume or Decimal("0")),
+        "0",
+    ]]
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        request_urls.append(request.url)
+        return httpx.Response(200, json=payload)
+
+    client = httpx.AsyncClient(
+        base_url="https://api.binance.com",
+        transport=httpx.MockTransport(handler),
+    )
+    adapter = BinanceSpotAdapter(client=client)
+    store = SQLiteMarketDataStore(":memory:")
+    await store.save_candles(existing)
+    module = MarketIntelligenceModule(
+        adapters=(adapter,),
+        repository=store,
+    )
+
+    start = existing[0].open_time
+    end = existing[-1].close_time
+    report = await module.sync_historical_data(
+        instruments=(selected,),
+        start_time=start,
+        end_time=end,
+        timeframes=("1m",),
+        page_size=10,
+        max_concurrent_series=1,
+    )
+
+    assert report.complete_series == 1
+    assert report.failed_series == 0
+    assert report.persisted_candles == 1
+    assert len(request_urls) == 1
+    assert int(request_urls[0].params["startTime"]) == int(
+        missing.open_time.timestamp() * 1000
+    )
+    assert int(request_urls[0].params["endTime"]) == int(
+        missing.close_time.timestamp() * 1000
+    )
+    stored = await store.get_candles(
+        selected,
+        "1m",
+        start_time=start,
+        end_time=end,
+    )
+    assert len(stored) == 3
+
+    await module.close()
+    await client.aclose()
+
+
 @pytest.mark.asyncio
 async def test_historical_sync_fills_only_missing_ranges_and_is_idempotent() -> None:
     selected = fixture_instrument("BTC", "USDT")
@@ -1775,8 +1846,14 @@ async def test_historical_sync_fills_only_missing_ranges_and_is_idempotent() -> 
     assert tuple(
         (window[2], window[3]) for window in adapter.requested_windows
     ) == (
-        (start, start),
-        (start + timedelta(minutes=3), start + timedelta(minutes=4)),
+        (
+            start,
+            start + timedelta(minutes=1) - timedelta(milliseconds=1),
+        ),
+        (
+            start + timedelta(minutes=3),
+            start + timedelta(minutes=5) - timedelta(milliseconds=1),
+        ),
     )
 
     request_count = len(adapter.requested_windows)
