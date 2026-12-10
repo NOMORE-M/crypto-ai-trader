@@ -120,6 +120,7 @@ The corresponding GET-only status endpoints are:
 curl --fail --silent http://127.0.0.1:8765/api/health | python -m json.tool
 curl --fail --silent http://127.0.0.1:8765/api/cycles | python -m json.tool
 curl --fail --silent http://127.0.0.1:8765/api/decisions | python -m json.tool
+curl --fail --silent http://127.0.0.1:8765/api/history-bootstrap | python -m json.tool
 curl --fail --silent http://127.0.0.1:8765/api/training | python -m json.tool
 curl --fail --silent http://127.0.0.1:8765/api/models | python -m json.tool
 ```
@@ -130,6 +131,7 @@ Check that:
 - `trading_mode` is `paper` and `live_trading_enabled` is `false`.
 - Cycle timestamps continue advancing.
 - The cycle `error_count` is understood and not persistently increasing.
+- Historical-bootstrap progress is advancing across the currently active quote-asset universe; failures remain pending for retry.
 - Market-data candles are being stored for the selected instruments.
 - Training attempts and their per-horizon label counts are visible.
 - Model versions show their real registry states; do not treat a candidate as an active model.
@@ -138,7 +140,9 @@ Check that:
 
 A new installation has no active calibrated model. It is therefore expected to report `model_ready=false` and record `NO_TRADE` while continuing market collection and paper-position maintenance. This is a safety feature, not a startup failure.
 
-The runtime uses the dynamic active instrument universe and rotates a bounded work batch. The sample `.env.example` defaults are 50 instruments per application cycle, 1-minute candles, and a 100-candle request window. Each cycle persists the candle window it retrieves. This is incremental collection; the current application startup does **not** perform a one-time full-history bootstrap.
+The runtime progressively backfills the dynamically discovered active universe. The sample `.env.example` defaults target 30,000 one-minute candles per instrument and bootstrap one instrument per scheduler cycle. Completion is persisted per instrument/timeframe/target, so restarts resume with pending instruments; failed requests remain pending and retries are safe because candle persistence is idempotent. New instruments discovered later are added to the pending bootstrap automatically. Normal cycle collection continues separately with 50 instruments per application cycle and a rolling 100-candle request window.
+
+The bootstrap is intentionally paced over many cycles to bound local resource and request load. The dashboard's **Historical bootstrap** section and `/api/history-bootstrap` endpoint show completed/pending instrument counts, the target window and the last result. The code path is now implemented, but the owner's PC still needs to execute it and verify the full universe completes.
 
 Scheduled training defaults to a 24-hour interval, with a one-hour retry after insufficient history, insufficient labels, training errors or incomplete promotion. Training uses completed local candles, future-only labels, chronological train/validation/test partitions and validation-only calibration. Candidate models are not automatically activated: they must pass the configured promotion policy.
 
@@ -181,7 +185,7 @@ Do not interpret the number of simulated orders, paper P&L or one successful tra
 
 Stop the process with Ctrl+C and wait for the application to exit before copying the SQLite files. Keep all four database files together with their configured paths; they are separate ledgers and must not be merged.
 
-For a diagnostic handover, provide the UTC time window, commit SHA, Python version, the five dashboard endpoint outputs, the candle-coverage query output and any relevant error messages. Redact machine usernames, tokens, passwords and any private information. Do not upload the database files unless specifically needed and reviewed.
+For a diagnostic handover, provide the UTC time window, commit SHA, Python version, the six dashboard endpoint outputs, the candle-coverage query output and any relevant error messages. Redact machine usernames, tokens, passwords and any private information. Do not upload the database files unless specifically needed and reviewed.
 
 ## 10. Current limitations this runbook does not resolve
 
