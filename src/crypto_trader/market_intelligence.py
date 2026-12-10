@@ -187,6 +187,36 @@ def _is_aligned_candle_open(open_time: datetime, timeframe: str) -> bool:
     return _to_milliseconds(value, "candle boundary") % duration_ms == 0
 
 
+
+def _missing_candle_intervals(
+    previous_open: datetime,
+    current_open: datetime,
+    timeframe: str,
+) -> int:
+    """Count expected candle openings strictly between two observations."""
+    if current_open <= previous_open:
+        return 0
+
+    amount = int(timeframe[:-1])
+    unit = timeframe[-1]
+    if unit == "M":
+        previous_value = previous_open.astimezone(UTC)
+        current_value = current_open.astimezone(UTC)
+        previous_month = previous_value.year * 12 + previous_value.month - 1
+        current_month = current_value.year * 12 + current_value.month - 1
+        month_delta = current_month - previous_month
+        interval_count = (month_delta + amount - 1) // amount
+        return max(interval_count - 1, 0)
+
+    duration_ms = int(_timeframe_duration(timeframe).total_seconds() * 1000)
+    elapsed_ms = (
+        _to_milliseconds(current_open, "current candle open")
+        - _to_milliseconds(previous_open, "previous candle open")
+    )
+    interval_count = (elapsed_ms + duration_ms - 1) // duration_ms
+    return max(interval_count - 1, 0)
+
+
 def _iter_expected_candle_opens(
     start_time: datetime,
     end_time: datetime,
@@ -1720,7 +1750,7 @@ class MarketDataQualityValidator:
         timeframe: str,
         candles: Sequence[Candle],
     ) -> DataQualityReport:
-        duration = _timeframe_duration(timeframe)
+        _timeframe_duration(timeframe)
         issues: list[DataQualityIssue] = []
         if not candles:
             issues.append(
@@ -1771,9 +1801,12 @@ class MarketDataQualityValidator:
             if previous is not None:
                 if candle.open_time <= previous.open_time:
                     out_of_order += 1
-                elif candle.open_time - previous.open_time > duration:
-                    gap = candle.open_time - previous.open_time
-                    missing_intervals += max(int(gap // duration) - 1, 0)
+                else:
+                    missing_intervals += _missing_candle_intervals(
+                        previous.open_time,
+                        candle.open_time,
+                        timeframe,
+                    )
             previous = candle
 
         if duplicates:
