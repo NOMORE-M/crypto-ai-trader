@@ -1105,3 +1105,29 @@ def test_paper_ledger_path_cannot_equal_market_history_database_path() -> None:
                 "MARKET_DATA_DATABASE_PATH": "data/market_data.sqlite3",
             }
         )
+
+
+@pytest.mark.asyncio
+async def test_ledger_reconciliation_detects_cash_balance_mismatch() -> None:
+    instrument = make_instrument()
+    clock = FakeClock()
+    module, _ = make_module(instrument, clock, fee_rate=Decimal("0"))
+    result = await module.submit_order(make_order(instrument, clock, "audit-cash"))
+    assert result.status is OrderStatus.FILLED
+    assert (await module.reconcile()).consistent
+
+    with module.store._transaction() as connection:
+        account = connection.execute(
+            "SELECT cash_balance FROM paper_account WHERE quote_asset = ?",
+            ("USDT",),
+        ).fetchone()
+        corrupted_cash = Decimal(account["cash_balance"]) + Decimal("1")
+        connection.execute(
+            "UPDATE paper_account SET cash_balance = ? WHERE quote_asset = ?",
+            (str(corrupted_cash), "USDT"),
+        )
+
+    report = await module.reconcile()
+    assert not report.consistent
+    assert "cash_balance_ledger_mismatch" in report.issues
+    await module.close()
