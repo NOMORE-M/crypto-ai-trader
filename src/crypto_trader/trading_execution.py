@@ -1463,11 +1463,12 @@ class SQLitePaperTradingStore:
                 _ZERO < stored_filled < requested
             ):
                 issues.append(f"partial_status_quantity_mismatch:{client_order_id}")
-                if stored_filled > _ZERO and order["average_fill_price"] is None:
+            if stored_filled == _ZERO:
+                if order["average_fill_price"] is not None:
+                    issues.append(f"unfilled_order_has_average_price:{client_order_id}")
+            elif order["average_fill_price"] is None:
                 issues.append(f"filled_order_missing_average_price:{client_order_id}")
-            if stored_filled == _ZERO and order["average_fill_price"] is not None:
-                issues.append(f"unfilled_order_has_average_price:{client_order_id}")
-            if stored_filled > _ZERO:
+            else:
                 expected_average = sum(
                     (
                         Decimal(row["price"]) * Decimal(row["quantity"])
