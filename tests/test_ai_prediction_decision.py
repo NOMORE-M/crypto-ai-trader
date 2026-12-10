@@ -476,6 +476,36 @@ def test_forecast_probabilities_cannot_sum_above_one() -> None:
 
 
 @pytest.mark.asyncio
+
+@pytest.mark.asyncio
+async def test_independent_risk_manager_rejects_opening_short_on_spot() -> None:
+    order = make_order(side=OrderSide.SELL)
+    decision = await make_risk_manager().evaluate(order)
+
+    assert decision.status is RiskDecisionStatus.REJECTED
+    assert decision.reasons == ("short_orders_not_supported_by_instrument",)
+
+
+@pytest.mark.asyncio
+async def test_independent_risk_manager_rejects_opening_long_when_unsupported() -> None:
+    selected = replace(make_instrument(), supports_long=False)
+    order = make_order(instrument=selected)
+    decision = await make_risk_manager().evaluate(order)
+
+    assert decision.status is RiskDecisionStatus.REJECTED
+    assert decision.reasons == ("long_orders_not_supported_by_instrument",)
+
+
+@pytest.mark.asyncio
+async def test_independent_risk_manager_rejects_inactive_instrument_orders() -> None:
+    selected = replace(make_instrument(), is_active=False)
+    order = make_order(instrument=selected)
+    decision = await make_risk_manager().evaluate(order)
+
+    assert decision.status is RiskDecisionStatus.REJECTED
+    assert decision.reasons == ("instrument_inactive",)
+
+
 async def test_independent_risk_manager_approves_order_within_limits() -> None:
     manager = make_risk_manager(ticker=make_ticker())
     result = await manager.evaluate(make_order())
