@@ -13,7 +13,6 @@ import asyncio
 import hashlib
 import json
 import logging
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import math
 import sqlite3
 import threading
@@ -21,6 +20,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from decimal import ROUND_DOWN, Decimal
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlsplit
 from uuid import uuid4
@@ -3134,15 +3134,30 @@ small,.muted{color:#666}code{font-size:.9em}
 </style>
 </head>
 <body>
-<header><div><h1>Crypto AI Trader</h1><p class="muted">Local paper-trading monitor · read-only</p></div>
-<p id="health">Connecting to local application…</p></header>
-<section><h2>Recent cycles</h2><div id="cycles" class="muted">No completed cycles recorded.</div></section>
-<section><h2>Recent decisions</h2><div id="decisions" class="muted">No decisions recorded.</div></section>
+<header>
+ <div>
+  <h1>Crypto AI Trader</h1>
+  <p class="muted">Local paper-trading monitor · read-only</p>
+ </div>
+ <p id="health">Connecting to local application…</p>
+</header>
+<section>
+ <h2>Recent cycles</h2>
+ <div id="cycles" class="muted">No completed cycles recorded.</div>
+</section>
+<section>
+ <h2>Recent decisions</h2>
+ <div id="decisions" class="muted">No decisions recorded.</div>
+</section>
 <script>
 function cell(value){const td=document.createElement("td");td.textContent=value??"";return td;}
 function table(headers,rows){const t=document.createElement("table"),h=document.createElement("tr");
 headers.forEach(x=>h.appendChild(cell(x)));t.appendChild(h);
-rows.forEach(row=>{const tr=document.createElement("tr");row.forEach(x=>tr.appendChild(cell(x)));t.appendChild(tr);});
+rows.forEach(row=>{
+ const tr=document.createElement("tr");
+ row.forEach(x=>tr.appendChild(cell(x)));
+ t.appendChild(tr);
+});
 return t;}
 async function refresh(){
  try{
@@ -3163,8 +3178,10 @@ async function refresh(){
   const decisionRows=decisions.map(x=>[x.assessed_at,x.symbol,x.horizon_name,x.direction,
    x.confidence,x.model_version,x.order_status]);
   const decisionNode=document.getElementById("decisions");decisionNode.replaceChildren(
-   decisionRows.length?table(["Assessed","Instrument","Horizon","Direction","Confidence","Model","Order"],
-   decisionRows):document.createTextNode("No decisions recorded."));
+   decisionRows.length?table(
+    ["Assessed","Instrument","Horizon","Direction","Confidence","Model","Order"],
+    decisionRows
+   ):document.createTextNode("No decisions recorded."));
  }catch(_error){document.getElementById("health").textContent="Local application API unavailable";}
 }
 refresh();setInterval(refresh,5000);
