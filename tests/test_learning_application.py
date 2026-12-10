@@ -1044,6 +1044,83 @@ async def test_scheduled_training_retries_insufficient_history_without_spamming(
 
 
 @pytest.mark.asyncio
+async def test_scheduled_training_builds_candidate_from_completed_stored_candles() -> None:
+    application, trading, selected = make_application_runtime(with_model=False)
+    registry = SQLiteModelRegistry(":memory:")
+    application.model_registry = registry
+    application.learning_module = LearningApplicationModule(
+        model_trainer=LinearModelTrainer(
+            LinearModelTrainingConfig(
+                epochs=30,
+                learning_rate=0.03,
+                l2_penalty=0.002,
+                minimum_training_samples=60,
+                minimum_calibration_samples=20,
+            )
+        )
+    )
+    application.model_training_config = ModelTrainingRuntimeConfig(
+        history_candle_limit=400,
+        maximum_instruments_per_run=1,
+        maximum_examples_per_horizon=300,
+        minimum_labelled_examples=200,
+        training_epochs=30,
+    )
+
+    price_pattern = (
+        Decimal("100"),
+        Decimal("102"),
+        Decimal("102"),
+        Decimal("98"),
+        Decimal("100"),
+        Decimal("100"),
+        Decimal("99"),
+        Decimal("99"),
+        Decimal("101"),
+        Decimal("100"),
+    )
+    history: list[Candle] = []
+    for index in range(360):
+        price = price_pattern[index % len(price_pattern)]
+        if index % 13 == 0:
+            high = price * Decimal("1.06")
+            low = price * Decimal("0.94")
+        else:
+            high = price * Decimal("1.002")
+            low = price * Decimal("0.998")
+        history.append(
+            candle(
+                index,
+                close=str(price),
+                high=str(high),
+                low=str(low),
+                selected_instrument=selected,
+            )
+        )
+    application.market.candles_by_symbol[selected.symbol] = tuple(history)
+    application.market.repository.candles_by_symbol = application.market.candles_by_symbol
+    application.clock.current = history[-1].close_time + timedelta(milliseconds=1)
+
+    result = await application.run_training_cycle(
+        (selected,),
+        cycle_id="training-stored-history-candidate",
+        force=True,
+    )
+
+    assert result is not None
+    assert result.instruments_with_history == 1
+    assert result.labelled_examples_by_horizon[0][1] >= 200
+    assert result.candidates_registered == 1
+    assert result.status in {"promoted", "candidate_rejected"}
+    versions = registry.model_versions(HORIZON_1M.name)
+    assert len(versions) == 1
+    assert versions[0]["status"] in {"candidate", "active"}
+    await trading.close()
+    application.close()
+    registry.close()
+
+
+@pytest.mark.asyncio
 async def test_scheduled_training_records_insufficient_labels_after_warmup() -> None:
     application, trading, selected = make_application_runtime(with_model=False)
     registry = SQLiteModelRegistry(":memory:")
