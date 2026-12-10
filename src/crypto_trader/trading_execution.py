@@ -1184,15 +1184,25 @@ class SQLitePaperTradingStore:
                 )
 
             previous_filled = Decimal(order_row["filled_quantity"])
-            previous_average = (
-                Decimal(order_row["average_fill_price"])
-                if order_row["average_fill_price"] is not None
-                else _ZERO
+            previous_fill_rows = connection.execute(
+                """
+                SELECT price, quantity FROM paper_fills
+                WHERE client_order_id = ?
+                ORDER BY fill_id
+                """,
+                (order.client_order_id,),
+            ).fetchall()
+            previous_quote_total = sum(
+                (
+                    Decimal(row["price"]) * Decimal(row["quantity"])
+                    for row in previous_fill_rows
+                ),
+                start=_ZERO,
             )
             total_filled = previous_filled + quantity
             average_fill = (
-                (previous_average * previous_filled + price * quantity) / total_filled
-            )
+                previous_quote_total + price * quantity
+            ) / total_filled
             total_fee = Decimal(order_row["fee_amount"]) + fee
             new_status = (
                 OrderStatus.FILLED
