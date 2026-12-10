@@ -515,3 +515,137 @@ def test_paper_execution_config_rejects_invalid_fees_and_slippage() -> None:
         PaperExecutionConfig(fee_rate=Decimal("0.1"))
     with pytest.raises(ValueError, match="slippage"):
         PaperExecutionConfig(slippage_basis_points=Decimal("10000"))
+
+
+@pytest.mark.asyncio
+async def test_long_stop_loss_triggers_reduce_only_market_exit() -> None:
+    instrument = make_instrument()
+    clock = FakeClock()
+    module, source = make_module(instrument, clock)
+    opened = await module.submit_order(make_order(instrument, clock, "stop-open"))
+    assert opened.status is OrderStatus.FILLED
+
+    plan = await module.set_exit_plan(
+        instrument,
+        stop_loss_price=Decimal("96"),
+    )
+    assert plan.quantity == Decimal("1")
+
+    source.set_quote(instrument, last="95", bid="94", ask="96")
+    results = await module.process_protective_exits()
+
+    assert len(results) == 1
+    assert results[0].status is OrderStatus.FILLED
+    position = await module.get_position(instrument)
+    assert position.quantity == Decimal("0")
+    assert position.realised_pnl == Decimal("-7")
+    assert await module.get_exit_plan(instrument) is None
+    await module.close()
+
+
+@pytest.mark.asyncio
+async def test_long_take_profit_triggers_reduce_only_market_exit() -> None:
+    instrument = make_instrument()
+    clock = FakeClock()
+    module, source = make_module(instrument, clock)
+    await module.submit_order(make_order(instrument, clock, "target-open"))
+    await module.set_exit_plan(
+        instrument,
+        take_profit_price=Decimal("105"),
+    )
+
+    source.set_quote(instrument, last="110", bid="109", ask="111")
+    results = await module.process_protective_exits()
+
+    assert len(results) == 1
+    assert results[0].status is OrderStatus.FILLED
+    position = await module.get_position(instrument)
+    assert position.quantity == Decimal("0")
+    assert position.realised_pnl == Decimal("8")
+    await module.close()
+
+
+@pytest.mark.asyncio
+async def test_short_stop_loss_triggers_buy_to_cover() -> None:
+    instrument = make_instrument(supports_short=True)
+    clock = FakeClock()
+    module, source = make_module(instrument, clock)
+    opened = await module.submit_order(
+        make_order(instrument, clock, "short-stop-open", side=OrderSide.SELL)
+    )
+    assert opened.status is OrderStatus.FILLED
+    await module.set_exit_plan(
+        instrument,
+        stop_loss_price=Decimal("105"),
+    )
+
+    source.set_quote(instrument, last="110", bid="109", ask="111")
+    results = await module.process_protective_exits()
+
+    assert len(results) == 1
+    assert results[0].status is OrderStatus.FILLED
+    position = await module.get_position(instrument)
+    assert position.quantity == Decimal("0")
+    assert position.realised_pnl == Decimal("-12")
+    await module.close()
+
+
+@pytest.mark.asyncio
+async def test_protective_exit_waits_for_trigger_and_validates_direction() -> None:
+    instrument = make_instrument()
+    clock = FakeClock()
+    module, source = make_module(instrument, clock)
+    await module.submit_order(make_order(instrument, clock, "plan-open"))
+
+    with pytest.raises(ValueError, match="below average entry"):
+        await module.set_exit_plan(
+            instrument,
+            stop_loss_price=Decimal("110"),
+        )
+
+    await module.set_exit_plan(
+        instrument,
+        stop_loss_price=Decimal("96"),
+    )
+    source.set_quote(instrument, last="100", bid="99", ask="101")
+    assert await module.process_protective_exits() == tuple()
+    assert await module.get_exit_plan(instrument) is not None
+    await module.close()
+
+
+@pytest.mark.asyncio
+async def test_partial_protective_exit_resumes_until_position_is_closed() -> None:
+    instrument = make_instrument()
+    clock = FakeClock()
+    module, source = make_module(
+        instrument,
+        clock,
+        maximum_fill_quantity_per_tick=Decimal("0.5"),
+    )
+    opened = await module.submit_order(
+        make_order(instrument, clock, "partial-exit-open", quantity="1")
+    )
+    assert opened.status is OrderStatus.PARTIALLY_FILLED
+    opened = (await module.process_open_orders())[0]
+    assert opened.status is OrderStatus.FILLED
+    await module.set_exit_plan(
+        instrument,
+        stop_loss_price=Decimal("96"),
+    )
+
+    source.set_quote(instrument, last="95", bid="94", ask="96")
+    first = (await module.process_protective_exits())[0]
+    assert first.status is OrderStatus.PARTIALLY_FILLED
+    assert (await module.get_position(instrument)).quantity == Decimal("0.5")
+    plan = await module.get_exit_plan(instrument)
+    assert plan is not None
+    assert plan.quantity == Decimal("0.5")
+
+    clock.advance(timedelta(seconds=1))
+    second = (await module.process_protective_exits())[0]
+    assert second.status is OrderStatus.FILLED
+    assert (await module.get_position(instrument)).quantity == Decimal("0")
+    assert await module.get_exit_plan(instrument) is None
+    await module.close()
+
+
