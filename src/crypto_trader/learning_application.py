@@ -1671,6 +1671,9 @@ class ApplicationRuntimeConfig:
     timeframe: str = "1m"
     candle_history_limit: int = 100
     minimum_history_candles: int = 21
+    history_bootstrap_enabled: bool = False
+    history_bootstrap_candles: int = 30000
+    history_bootstrap_instruments_per_cycle: int = 1
     maximum_instruments_per_cycle: int = 50
     maximum_orders_per_cycle: int = 5
     order_notional: Decimal = Decimal("50")
@@ -1699,6 +1702,10 @@ class ApplicationRuntimeConfig:
             raise ValueError("application minimum history must be at least 21 candles.")
         if self.candle_history_limit < self.minimum_history_candles:
             raise ValueError("application candle history is shorter than minimum history.")
+        if self.history_bootstrap_candles < self.minimum_history_candles:
+            raise ValueError("history bootstrap candle target is shorter than minimum history.")
+        if self.history_bootstrap_instruments_per_cycle < 1:
+            raise ValueError("history bootstrap instruments per cycle must be positive.")
         if self.maximum_instruments_per_cycle < 1:
             raise ValueError("maximum_instruments_per_cycle must be positive.")
         if self.maximum_orders_per_cycle < 1:
@@ -1754,6 +1761,16 @@ class ApplicationRuntimeConfig:
             minimum_history = int(environ.get("APP_MINIMUM_HISTORY_CANDLES", "21"))
             instruments_per_cycle = int(environ.get("APP_MAX_INSTRUMENTS_PER_CYCLE", "50"))
             orders_per_cycle = int(environ.get("APP_MAX_ORDERS_PER_CYCLE", "5"))
+            bootstrap_enabled_text = environ.get(
+                "APP_HISTORY_BOOTSTRAP_ENABLED",
+                "true",
+            ).strip().lower()
+            if bootstrap_enabled_text not in {"true", "false"}:
+                raise ValueError("APP_HISTORY_BOOTSTRAP_ENABLED must be true or false.")
+            bootstrap_candles = int(environ.get("APP_HISTORY_BOOTSTRAP_CANDLES", "30000"))
+            bootstrap_batch = int(
+                environ.get("APP_HISTORY_BOOTSTRAP_INSTRUMENTS_PER_CYCLE", "1")
+            )
         except (ValueError, ArithmeticError) as exc:
             message = "Application environment contains an invalid numeric setting."
             raise ValueError(message) from exc
@@ -1764,6 +1781,9 @@ class ApplicationRuntimeConfig:
             timeframe=environ.get("APP_TIMEFRAME", "1m"),
             candle_history_limit=history_limit,
             minimum_history_candles=minimum_history,
+            history_bootstrap_enabled=bootstrap_enabled_text == "true",
+            history_bootstrap_candles=bootstrap_candles,
+            history_bootstrap_instruments_per_cycle=bootstrap_batch,
             maximum_instruments_per_cycle=instruments_per_cycle,
             maximum_orders_per_cycle=orders_per_cycle,
             order_notional=order_notional,
@@ -2621,6 +2641,163 @@ class LocalApplicationOrchestrator:
         )
         return self.model_ready
 
+    def _history_bootstrap_marker_key(
+        self,
+        scope: str,
+        instrument: Instrument,
+    ) -> str:
+        return (
+            f"history-bootstrap:complete:{scope}:"
+            f"{_application_instrument_key(instrument)}"
+        )
+
+    def history_bootstrap_status(self) -> dict[str, object]:
+        """Return the persisted dynamic-universe historical bootstrap status."""
+        if not self.config.history_bootstrap_enabled:
+            return {"status": "disabled"}
+        raw = self.store.get_state_value("history-bootstrap:last-summary")
+        if raw is None:
+            return {"status": "not_started"}
+        try:
+            payload = json.loads(raw)
+        except json.JSONDecodeError:
+            return {"status": "unknown", "error": "stored_history_bootstrap_state_invalid"}
+        return payload if isinstance(payload, dict) else {"status": "unknown"}
+
+    async def _run_history_bootstrap(
+        self,
+        instruments: Sequence[Instrument],
+        cursor_scope: str,
+        cycle_id: str,
+        as_of: datetime,
+    ) -> int:
+        """Backfill one rotating batch of newly discovered instruments.
+
+        Completion is tracked per instrument and per target/timeframe. A restart
+        resumes with the next pending instrument; failed instruments remain
+        pending and can be retried without losing pages already persisted.
+        """
+        config = self.config
+        if not config.history_bootstrap_enabled or not instruments:
+            return 0
+
+        bootstrap_scope = "|".join(
+            (
+                "historical-bootstrap",
+                cursor_scope,
+                config.timeframe,
+                str(config.history_bootstrap_candles),
+            )
+        )
+        pending = tuple(
+            instrument
+            for instrument in instruments
+            if self.store.get_state_value(
+                self._history_bootstrap_marker_key(bootstrap_scope, instrument)
+            )
+            != "completed"
+        )
+        if not pending:
+            payload = {
+                "status": "completed",
+                "completed_instruments": len(instruments),
+                "pending_instruments": 0,
+                "total_instruments": len(instruments),
+                "target_candles_per_instrument": config.history_bootstrap_candles,
+                "timeframe": config.timeframe,
+                "updated_at": as_of.isoformat(),
+            }
+            self.store.set_state_value(
+                "history-bootstrap:last-summary",
+                json.dumps(payload, separators=(",", ":")),
+                as_of,
+            )
+            return 0
+
+        selected = self._select_instrument_batch(
+            pending,
+            bootstrap_scope,
+        )[: config.history_bootstrap_instruments_per_cycle]
+        if not selected:
+            return 0
+        self.store.set_rotation_cursor(
+            bootstrap_scope,
+            _application_instrument_key(selected[-1]),
+            as_of,
+        )
+
+        failures = 0
+        last_instrument: str | None = None
+        last_candles = 0
+        last_error: str | None = None
+        start_time = as_of - (
+            _timeframe_duration(config.timeframe) * config.history_bootstrap_candles
+        )
+        for instrument in selected:
+            instrument_key = _application_instrument_key(instrument)
+            last_instrument = instrument.symbol
+            try:
+                stored = await self.market.backfill_candles(
+                    instrument,
+                    config.timeframe,
+                    start_time=start_time,
+                    end_time=as_of,
+                    max_candles=config.history_bootstrap_candles,
+                    page_size=1000,
+                )
+                if stored < 1:
+                    raise InvalidTrainingDataError(
+                        "Historical bootstrap returned no candles for an active instrument."
+                    )
+                last_candles = stored
+                self.store.set_state_value(
+                    self._history_bootstrap_marker_key(bootstrap_scope, instrument),
+                    "completed",
+                    self.clock.now_utc(),
+                )
+            except Exception as exc:
+                failures += 1
+                last_error = f"{type(exc).__name__}: {str(exc)[:240]}"
+                self._record_issue(
+                    cycle_id,
+                    "historical_bootstrap",
+                    exc,
+                    instrument_key,
+                )
+
+        completed_count = sum(
+            self.store.get_state_value(
+                self._history_bootstrap_marker_key(bootstrap_scope, instrument)
+            )
+            == "completed"
+            for instrument in instruments
+        )
+        pending_count = len(instruments) - completed_count
+        payload = {
+            "status": (
+                "completed"
+                if pending_count == 0
+                else "degraded"
+                if failures
+                else "running"
+            ),
+            "completed_instruments": completed_count,
+            "pending_instruments": pending_count,
+            "total_instruments": len(instruments),
+            "target_candles_per_instrument": config.history_bootstrap_candles,
+            "timeframe": config.timeframe,
+            "last_instrument": last_instrument,
+            "last_candles_stored": last_candles,
+            "last_error": last_error,
+            "updated_at": self.clock.now_utc().isoformat(),
+        }
+        self.store.set_state_value(
+            "history-bootstrap:last-summary",
+            json.dumps(payload, separators=(",", ":")),
+            self.clock.now_utc(),
+        )
+        return failures
+
     def training_status(self) -> dict[str, object] | None:
         """Return the persisted last training result for the local dashboard."""
         raw = self.store.get_state_value("model-training:last-summary")
@@ -2681,6 +2858,12 @@ class LocalApplicationOrchestrator:
                 active_only=True,
             )
             discovered = len(instruments)
+            errors += await self._run_history_bootstrap(
+                instruments,
+                cursor_scope,
+                cycle_id,
+                started_at,
+            )
             selected = self._select_instrument_batch(instruments, cursor_scope)
             selected_count = len(selected)
 
@@ -3858,6 +4041,9 @@ class LocalDashboardServer:
                 if path == "/api/models":
                     self._send_json(200, application.model_versions())
                     return
+                if path == "/api/history-bootstrap":
+                    self._send_json(200, application.history_bootstrap_status())
+                    return
                 self._send_json(404, {"error": "not_found"})
 
             def do_POST(self) -> None:
@@ -3973,6 +4159,10 @@ small,.muted{color:#666}code{font-size:.9em}
  <div id="decisions" class="muted">No decisions recorded.</div>
 </section>
 <section>
+ <h2>Historical bootstrap</h2>
+ <div id="history" class="muted">No historical bootstrap status recorded.</div>
+</section>
+<section>
  <h2>Scheduled training</h2>
  <div id="training" class="muted">No training attempt recorded.</div>
 </section>
@@ -3992,10 +4182,11 @@ rows.forEach(row=>{
 return t;}
 async function refresh(){
  try{
-  const [health,cycles,decisions,training,models]=await Promise.all([
+  const [health,cycles,decisions,history,training,models]=await Promise.all([
    fetch("/api/health",{cache:"no-store"}).then(r=>r.json()),
    fetch("/api/cycles",{cache:"no-store"}).then(r=>r.json()),
    fetch("/api/decisions",{cache:"no-store"}).then(r=>r.json()),
+   fetch("/api/history-bootstrap",{cache:"no-store"}).then(r=>r.json()),
    fetch("/api/training",{cache:"no-store"}).then(r=>r.json()),
    fetch("/api/models",{cache:"no-store"}).then(r=>r.json())
   ]);
@@ -4015,6 +4206,18 @@ async function refresh(){
     ["Assessed","Instrument","Horizon","Direction","Confidence","Model","Order"],
     decisionRows
    ):document.createTextNode("No decisions recorded."));
+  const historyNode=document.getElementById("history");
+  historyNode.textContent=history.status==="not_started"?
+   "Waiting for first market-universe scan.":
+   history.status==="disabled"?
+   "Historical bootstrap is disabled.":
+   history.status+" · "+(history.completed_instruments??0)+"/"+
+   (history.total_instruments??0)+" instruments · "+
+   (history.pending_instruments??0)+" pending · target "+
+   (history.target_candles_per_instrument??0)+" "+(history.timeframe??"")+" candles"+
+   (history.last_instrument? " · last "+history.last_instrument+
+    " ("+(history.last_candles_stored??0)+" stored)":"")+
+   (history.last_error? " · "+history.last_error:"");
   const trainingNode=document.getElementById("training");
   trainingNode.textContent=training.status==="not_run"?
    "No training attempt recorded.":
