@@ -39,6 +39,7 @@ from .foundation import (
     OrderType,
     RiskDecisionStatus,
     SystemClock,
+    _normalise_timestamp as _aware_utc,
 )
 
 MODULE_ID = "04"
@@ -294,12 +295,6 @@ class PaperPortfolioSnapshot:
     open_positions_count: int
     halted: bool
     positions: tuple[PaperPosition, ...]
-
-
-def _aware_utc(value: datetime, name: str) -> datetime:
-    if value.tzinfo is None or value.utcoffset() is None:
-        raise ValueError(f"{name} must be timezone-aware.")
-    return value.astimezone(UTC)
 
 
 def _timestamp(value: datetime) -> str:

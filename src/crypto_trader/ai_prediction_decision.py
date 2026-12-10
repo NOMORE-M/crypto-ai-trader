@@ -24,6 +24,9 @@ from .foundation import (
     RiskDecisionStatus,
     SystemClock,
     TradeDirection,
+    _normalise_timestamp as _aware_utc,
+    _require_finite_decimal as _finite_decimal,
+    _require_probability as _probability,
 )
 from .market_intelligence import MarketAnalysis, TrendRegime, VolatilityRegime
 
@@ -45,23 +48,6 @@ class PredictionInputError(PredictionError):
 
 class ModelForecastError(PredictionError):
     """Raised when a model returns an invalid or temporally unsafe forecast."""
-
-
-def _aware_utc(value: datetime, name: str) -> datetime:
-    if value.tzinfo is None or value.utcoffset() is None:
-        raise ValueError(f"{name} must be timezone-aware.")
-    return value.astimezone(UTC)
-
-
-def _finite_decimal(value: Decimal, name: str) -> None:
-    if not isinstance(value, Decimal) or not value.is_finite():
-        raise ValueError(f"{name} must be a finite Decimal.")
-
-
-def _probability(value: Decimal, name: str) -> None:
-    _finite_decimal(value, name)
-    if value < _ZERO or value > _ONE:
-        raise ValueError(f"{name} must be between zero and one.")
 
 
 @dataclass(frozen=True, slots=True)

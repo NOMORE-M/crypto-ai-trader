@@ -299,6 +299,19 @@ def _require_non_negative_decimal(name: str, value: Decimal) -> None:
         raise DomainValidationError(f"{name} must be a finite non-negative Decimal.")
 
 
+def _require_finite_decimal(value: Decimal, name: str) -> None:
+    """Validate a finite Decimal used by prediction and learning contracts."""
+    if not isinstance(value, Decimal) or not value.is_finite():
+        raise DomainValidationError(f"{name} must be a finite Decimal.")
+
+
+def _require_probability(value: Decimal, name: str) -> None:
+    """Validate a Decimal probability in the inclusive [0, 1] interval."""
+    _require_finite_decimal(value, name)
+    if value < Decimal("0") or value > Decimal("1"):
+        raise DomainValidationError(f"{name} must be between zero and one.")
+
+
 def _normalise_timestamp(value: datetime, name: str) -> datetime:
     if value.tzinfo is None or value.utcoffset() is None:
         raise DomainValidationError(f"{name} must be timezone-aware.")
