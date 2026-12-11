@@ -171,7 +171,7 @@ Temperature calibration must be fitted on earlier validation observations and ch
 
 This is intentionally stricter: short or heavily overlapping validation histories will leave a horizon uncalibrated rather than allow an optimistic reliability score. Calibration-method version 1 artefacts are not eligible for promotion or runtime use; retrain them with the independent audit method.
 
-## 6.3. Label configuration provenance
+### Label configuration provenance
 
 The surge event uses the same initial stop fraction configured for paper position protection. Each model artefact stores a fingerprint of the target threshold, directional deadband, stop fraction and same-candle collision policy. The scheduled-training fingerprint includes that identity, so a change to `APP_STOP_LOSS_FRACTION` forces a fresh training cycle instead of reusing labels generated under a different stop. Runtime readiness also checks the fingerprint; an old model with unknown or mismatched label settings is not served.
 
@@ -211,7 +211,7 @@ The current label is a first-passage event: the +5% target must be observed befo
 
 This is more conservative than a maximum-high-only label, but it is not a full execution-path simulation. In particular, it does not model a trailing stop being activated and ratcheting intrabar after the +5% event, nor does it reconstruct bid/ask execution, fees, slippage, partial fills or the five-second observation delay. Continue to report time-to-first target, maximum adverse excursion before/after target, trailing-stop outcomes, horizon-close return and realised paper exits. These diagnostics reveal whether the model identifies a tradable path rather than merely a target touch.
 
-## 7. Resource-aware implementation sequence
+## 11. Resource-aware implementation sequence
 
 - **Broad scan:** existing candles plus taker-flow, participation, volatility, spread and data-quality features on the normal rolling universe.
 - **Opportunity watchlist:** subscribe to aggregate trades and order books only for instruments selected by a configurable scanner. Do not open hundreds of high-rate streams by default.
@@ -220,7 +220,7 @@ This is more conservative than a maximum-high-only label, but it is not a full e
 
 This sequence is designed for the current Ubuntu/local-first application and avoids assuming paid feeds or hosted AI services are already connected.
 
-## 8. References
+## 12. References
 
 1. Pindza, E. (2026), “Microstructure alpha: hierarchical learning and cross-asset transfer in cryptocurrency markets,” *Frontiers in Blockchain*, published 11 June 2026. https://doi.org/10.3389/fbloc.2026.1811716
 2. Anastasopoulos, A., Gradojevic, N., Liu, F., Maynard, A. and Tsiakas, I. (2026), “Order flow and cryptocurrency returns,” *Journal of Financial Markets*, 79, 101047. https://doi.org/10.1016/j.finmar.2026.101047
