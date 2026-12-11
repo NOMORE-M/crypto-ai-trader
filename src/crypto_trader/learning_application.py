@@ -501,11 +501,9 @@ class TemporalDatasetSplitter:
             maximum_holdout = len(available_instruments) - minimum_training_instruments
             if maximum_holdout < 1 or holdout_count > maximum_holdout:
                 raise InvalidTrainingDataError(
-                    (
-                        "Instrument holdout requires enough distinct markets to retain "
-                        f"{minimum_training_instruments} training instruments and at least "
-                        "one test instrument."
-                    )
+                    "Instrument holdout requires enough distinct markets to retain "
+                    f"{minimum_training_instruments} training instruments and at least "
+                    "one test instrument."
                 )
             holdout_order = sorted(
                 available_instruments,
