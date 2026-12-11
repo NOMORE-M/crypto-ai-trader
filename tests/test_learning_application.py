@@ -1313,9 +1313,9 @@ async def test_application_excludes_unfinished_candle_from_live_analysis() -> No
 async def test_application_skips_signal_after_forecast_horizon_has_expired() -> None:
     application, trading, selected = make_application_runtime(with_model=True)
     latest_feature_time = application.market.candles_by_symbol[selected.symbol][-1].close_time
-    # The model accepts features up to 120 seconds old, but this one-minute
-    # forecast's outcome window ended 15 seconds before order submission.
-    application.clock.current = latest_feature_time + timedelta(seconds=75)
+    # The candle and model freshness checks still pass, but this one-minute
+    # forecast's outcome window ended two seconds before order submission.
+    application.clock.current = latest_feature_time + timedelta(seconds=62)
 
     summary = await application.run_cycle()
 
