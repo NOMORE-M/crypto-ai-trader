@@ -4318,6 +4318,8 @@ class LocalApplicationOrchestrator:
                             instrument_holdout_fraction=config.instrument_holdout_fraction,
                             minimum_training_instruments=(
                                 config.promotion_policy.minimum_training_instruments
+                                if config.instrument_holdout_fraction > 0
+                                else 1
                             ),
                         )
                         model_id = (
