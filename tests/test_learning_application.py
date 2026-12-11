@@ -258,6 +258,22 @@ def test_large_forward_excursion_is_labelled_as_surge_without_a_hard_cap() -> No
     assert label.is_surge is True
 
 
+def test_large_downward_move_is_not_labelled_as_a_surge() -> None:
+    rows = (
+        candle(0, "100", "101", "99"),
+        candle(1, "85", "90", "70"),
+        candle(2, "80", "82", "75"),
+    )
+    features = PredictionFeatures.from_analysis(analysis_for(rows[0]))
+    label = HistoricalOutcomeLabeler(
+        surge_excursion_threshold=Decimal("0.05"),
+    ).label(features, rows, HORIZON_1M)
+    assert label.realised_return < Decimal("0")
+    assert label.maximum_adverse_return < Decimal("-0.05")
+    assert label.maximum_favourable_return < Decimal("0.05")
+    assert label.is_surge is False
+
+
 def test_direction_deadband_labels_small_moves_as_no_trade() -> None:
     rows = (
         candle(0, "100"),
@@ -1209,7 +1225,7 @@ async def test_application_without_model_collects_and_records_only_no_trade() ->
     assert application.health_snapshot().model_ready is False
     decision = application.recent_decisions()[0]
     assert decision["direction"] == TradeDirection.NO_TRADE.value
-    assert "validated_prediction_model_unavailable" in str(decision["reasons_json"])
+    assert "calibrated_upward_surge_model_unavailable" in str(decision["reasons_json"])
     await trading.close()
     application.close()
 
@@ -1420,6 +1436,7 @@ async def test_training_retries_immediately_when_horizon_configuration_changes()
             {
                 "status": "promoted",
                 "completed_at": now.isoformat(),
+                "surge_label_version": 2,
                 "labelled_examples_by_horizon": {
                     "1h": 300,
                     "4h": 300,
@@ -1435,6 +1452,54 @@ async def test_training_retries_immediately_when_horizon_configuration_changes()
         assert result is not None
         assert result.status == "insufficient_history"
         assert result.labelled_examples_by_horizon == (("1m", 0), ("90m", 0))
+    finally:
+        await trading.close()
+        application.close()
+        registry.close()
+
+
+@pytest.mark.asyncio
+async def test_training_retries_immediately_for_legacy_surge_label_version() -> None:
+    application, trading, _ = make_application_runtime(with_model=False)
+    registry = SQLiteModelRegistry(":memory:")
+    application.model_registry = registry
+    application.learning_module = LearningApplicationModule()
+    application.model_training_config = ModelTrainingRuntimeConfig(
+        interval_seconds=86400,
+        retry_interval_seconds=3600,
+        history_candle_limit=100,
+        maximum_instruments_per_run=1,
+    )
+    now = application.clock.now_utc()
+    application.store.set_state_value(
+        "model-training:last-summary",
+        json.dumps(
+            {
+                "status": "promoted",
+                "completed_at": now.isoformat(),
+                "labelled_examples_by_horizon": {
+                    "5m": 300,
+                    "30m": 300,
+                    "1h": 300,
+                    "4h": 300,
+                    "8h": 300,
+                    "12h": 300,
+                    "18h": 300,
+                    "24h": 300,
+                },
+                # Previous training summaries did not identify the surge definition.
+            }
+        ),
+        now,
+    )
+
+    try:
+        result = await application.run_training_cycle((), force=False)
+        assert result is not None
+        assert result.status == "insufficient_history"
+        assert result.labelled_examples_by_horizon == tuple(
+            (horizon.name, 0) for horizon in application.config.prediction_horizons
+        )
     finally:
         await trading.close()
         application.close()
@@ -1492,7 +1557,7 @@ async def test_partial_active_model_coverage_retries_on_short_interval() -> None
     assert first is not None
     assert first.status == "partial_promotion"
     assert application.prediction is not None
-    assert application.health_snapshot().model_ready is False
+    assert application.health_snapshot().model_ready is True
     assert registry.get_active_model(HORIZON_1M.name) is not None
     assert registry.get_active_model("1d") is None
 
@@ -1571,6 +1636,55 @@ async def test_application_cycle_invokes_persisted_training_scheduler() -> None:
     await trading.close()
     application.close()
     registry.close()
+
+
+@pytest.mark.asyncio
+async def test_continuous_runtime_does_not_wait_for_background_training(monkeypatch) -> None:
+    application, trading, _ = make_application_runtime(with_model=False)
+    registry = SQLiteModelRegistry(":memory:")
+    application.model_registry = registry
+    application.learning_module = LearningApplicationModule()
+    application.model_training_config = ModelTrainingRuntimeConfig(
+        history_candle_limit=100,
+        maximum_instruments_per_run=1,
+    )
+    application.config = replace(
+        application.config,
+        cycle_interval_seconds=0.01,
+    )
+
+    training_started = asyncio.Event()
+    release_training = asyncio.Event()
+    training_finished = asyncio.Event()
+
+    async def blocked_training(
+        instruments: tuple[Instrument, ...],
+        *,
+        cycle_id: str | None = None,
+        force: bool = False,
+    ) -> None:
+        training_started.set()
+        await release_training.wait()
+        training_finished.set()
+
+    monkeypatch.setattr(application, "run_training_cycle", blocked_training)
+    runtime_task = asyncio.create_task(application.run_forever())
+    try:
+        await asyncio.wait_for(training_started.wait(), timeout=5)
+
+        async def wait_for_another_cycle() -> None:
+            while len(application.recent_cycles()) < 2:
+                await asyncio.sleep(0.01)
+
+        await asyncio.wait_for(wait_for_another_cycle(), timeout=5)
+        assert not training_finished.is_set()
+    finally:
+        application.request_stop()
+        release_training.set()
+        await asyncio.wait_for(runtime_task, timeout=5)
+        await trading.close()
+        application.close()
+        registry.close()
 
 
 @pytest.mark.asyncio
@@ -1698,6 +1812,59 @@ def test_linear_model_trains_calibrates_and_serialises_without_test_leakage() ->
     assert forecast.expected_return <= forecast.upper_return_bound
 
 
+def test_surge_calibration_does_not_require_directional_class_diversity() -> None:
+    split = diverse_walk_forward_split()
+
+    def make_up_only(examples: tuple[LabelledTrainingExample, ...]):
+        return tuple(
+            replace(
+                example,
+                outcome=replace(example.outcome, direction=TradeDirection.LONG),
+            )
+            for example in examples
+        )
+
+    surge_only_split = replace(
+        split,
+        training=make_up_only(split.training),
+        validation=make_up_only(split.validation),
+        test=make_up_only(split.test),
+    )
+    candidate = LinearModelTrainer(
+        LinearModelTrainingConfig(
+            epochs=40,
+            minimum_training_samples=30,
+            minimum_calibration_samples=15,
+        )
+    ).train_candidate(
+        surge_only_split,
+        model_id="upward-surge-calibration-only",
+        model_version="1.0.0",
+    )
+
+    assert candidate.artifact.calibrated is True
+    assert candidate.artifact.surge_label_version == 2
+
+
+def test_legacy_surge_artifact_version_defaults_to_bidirectional_semantics() -> None:
+    candidate = LinearModelTrainer(
+        LinearModelTrainingConfig(
+            epochs=40,
+            minimum_training_samples=30,
+            minimum_calibration_samples=15,
+        )
+    ).train_candidate(
+        diverse_walk_forward_split(),
+        model_id="legacy-surges",
+        model_version="1.0.0",
+    )
+    payload = json.loads(candidate.artifact.to_json())
+    payload.pop("surge_label_version")
+    legacy = LinearModelArtifact.from_json(json.dumps(payload))
+
+    assert legacy.surge_label_version == 1
+
+
 def test_model_registry_rejects_undersized_test_then_promotes_and_reloads(tmp_path) -> None:
     split = diverse_walk_forward_split()
     candidate = LinearModelTrainer(
@@ -1781,8 +1948,30 @@ async def test_application_loads_only_an_active_calibrated_registry_model(tmp_pa
 
 
 @pytest.mark.asyncio
-async def test_partial_registry_horizon_coverage_abstains_for_all_horizons() -> None:
+async def test_partial_registry_coverage_trades_ready_horizon_without_waiting_for_others() -> None:
     split = diverse_walk_forward_split()
+    historical_offset = timedelta(days=365)
+
+    def move_example_into_past(example: LabelledTrainingExample) -> LabelledTrainingExample:
+        features = replace(
+            example.features,
+            as_of=example.features.as_of - historical_offset,
+        )
+        outcome = replace(
+            example.outcome,
+            feature_as_of=example.outcome.feature_as_of - historical_offset,
+            outcome_end_time=example.outcome.outcome_end_time - historical_offset,
+        )
+        return LabelledTrainingExample(features=features, outcome=outcome)
+
+    split = replace(
+        split,
+        training=tuple(move_example_into_past(item) for item in split.training),
+        validation=tuple(move_example_into_past(item) for item in split.validation),
+        test=tuple(move_example_into_past(item) for item in split.test),
+        validation_start=split.validation_start - historical_offset,
+        test_start=split.test_start - historical_offset,
+    )
     candidate = LinearModelTrainer(
         LinearModelTrainingConfig(
             epochs=80,
@@ -1813,23 +2002,27 @@ async def test_partial_registry_horizon_coverage_abstains_for_all_horizons() -> 
         application.config,
         prediction_horizons=(HORIZON_1M, second_horizon),
     )
-    assert application.load_active_model(registry, HORIZON_1M.name) is False
-    assert application.health_snapshot().model_ready is False
+    assert application.load_active_model(registry, HORIZON_1M.name) is True
+    assert application.health_snapshot().model_ready is True
 
     summary = await application.run_cycle()
 
     assert summary.status == "completed"
     assert summary.decisions_recorded == 2
-    assert summary.no_trade_decisions == 2
-    assert summary.directional_decisions == 0
-    assert summary.orders_submitted == 0
+    assert summary.error_count == 0
+    assert summary.orders_submitted <= 1
     decisions = application.recent_decisions()
-    assert {
-        item["direction"] for item in decisions
-    } == {TradeDirection.NO_TRADE.value}
-    assert all(
-        "calibrated_models_unavailable_for_all_horizons" in str(item["reasons_json"])
-        for item in decisions
+    ready_horizon = next(item for item in decisions if item["horizon_name"] == HORIZON_1M.name)
+    waiting_horizon = next(
+        item for item in decisions if item["horizon_name"] == second_horizon.name
+    )
+    assert ready_horizon["direction"] in {
+        TradeDirection.LONG.value,
+        TradeDirection.NO_TRADE.value,
+    }
+    assert waiting_horizon["direction"] == TradeDirection.NO_TRADE.value
+    assert "calibrated_upward_surge_model_not_yet_available_for_horizon" in str(
+        waiting_horizon["reasons_json"]
     )
     await trading.close()
     application.close()
@@ -2078,6 +2271,10 @@ def test_registry_accepts_an_injected_non_linear_model_family() -> None:
         @property
         def horizon(self):
             return self.inner.horizon
+
+        @property
+        def surge_label_version(self):
+            return self.inner.surge_label_version
 
         def predict(self, features, horizon):
             return self.inner.predict(features, horizon)

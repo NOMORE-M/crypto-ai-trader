@@ -8,6 +8,7 @@ import pytest
 
 from crypto_trader.ai_prediction_decision import (
     AIPredictionDecisionModule,
+    DecisionPolicy,
     IndependentRiskManager,
     ModelForecast,
     ModelForecastError,
@@ -362,6 +363,50 @@ def test_surge_probability_does_not_force_a_trade() -> None:
     )
     assert result.decision.is_surge is True
     assert result.decision.direction is TradeDirection.NO_TRADE
+
+
+def test_surge_only_mode_buys_calibrated_upward_surge_without_direction_vote() -> None:
+    forecast = make_forecast(
+        probability_up=Decimal("0.10"),
+        probability_down=Decimal("0.80"),
+        surge_probability=Decimal("0.95"),
+        expected_return=Decimal("0.03"),
+    )
+    module = AIPredictionDecisionModule(
+        FixedModel(forecast),
+        decision_policy=DecisionPolicy(signal_mode="surge_only"),
+        clock=FixedClock(),
+    )
+    result = module.predict(
+        make_analysis(),
+        HORIZON,
+        estimated_round_trip_cost=Decimal("0.005"),
+    )
+    assert result.decision.is_surge is True
+    assert result.decision.direction is TradeDirection.LONG
+    assert result.decision.confidence == Decimal("0.95")
+    assert "calibrated_upward_surge_and_after_cost_edge_met" in result.decision.reasons
+
+
+def test_surge_only_mode_never_shorts_and_rejects_surge_without_after_cost_edge() -> None:
+    forecast = make_forecast(
+        probability_up=Decimal("0.05"),
+        probability_down=Decimal("0.90"),
+        surge_probability=Decimal("0.95"),
+        expected_return=Decimal("-0.03"),
+    )
+    module = AIPredictionDecisionModule(
+        FixedModel(forecast),
+        decision_policy=DecisionPolicy(signal_mode="surge_only"),
+        clock=FixedClock(),
+    )
+    result = module.predict(
+        make_analysis(),
+        HORIZON,
+        estimated_round_trip_cost=Decimal("0.001"),
+    )
+    assert result.decision.direction is TradeDirection.NO_TRADE
+    assert "upward_surge_expected_return_does_not_cover_costs" in result.decision.reasons
 
 
 def test_forecast_return_has_no_fixed_upper_ceiling() -> None:

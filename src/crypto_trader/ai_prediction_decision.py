@@ -186,7 +186,8 @@ class ModelForecast:
 
     probability_up and probability_down are mutually exclusive directional
     probabilities and may sum to less than one, leaving a neutral probability.
-    surge_probability is independent because a surge may be upward or downward.
+    surge_probability estimates an upward-only surge: a large positive price
+    excursion within the requested horizon. Downward drops are not surges.
     expected_return and interval bounds are signed decimal returns with no
     fixed upper ceiling.
     """
@@ -255,11 +256,12 @@ class PredictionConfig:
 
 @dataclass(frozen=True, slots=True)
 class DecisionPolicy:
-    """Configurable probability and after-cost edge thresholds."""
+    """Configurable signal selection, probability and after-cost edge thresholds."""
 
     minimum_directional_probability: Decimal = Decimal("0.65")
     surge_probability_threshold: Decimal = Decimal("0.70")
     minimum_edge_after_costs: Decimal = _ZERO
+    signal_mode: str = "directional"
 
     def __post_init__(self) -> None:
         _probability(
@@ -272,6 +274,8 @@ class DecisionPolicy:
             raise ValueError("Minimum directional probability must exceed 0.5.")
         if self.minimum_edge_after_costs < _ZERO:
             raise ValueError("Minimum edge after costs cannot be negative.")
+        if self.signal_mode not in {"directional", "surge_only"}:
+            raise ValueError("Signal mode must be 'directional' or 'surge_only'.")
 
 
 @dataclass(frozen=True, slots=True)
@@ -332,7 +336,11 @@ class TradeDecisionEngine:
         is_surge = forecast.surge_probability >= self.policy.surge_probability_threshold
         direction = TradeDirection.NO_TRADE
         reasons: list[str] = []
-        confidence = max(forecast.probability_up, forecast.probability_down)
+        confidence = (
+            forecast.surge_probability
+            if self.policy.signal_mode == "surge_only"
+            else max(forecast.probability_up, forecast.probability_down)
+        )
 
         if not instrument.is_active:
             reasons.append("instrument_inactive")
@@ -342,7 +350,18 @@ class TradeDecisionEngine:
             reasons.append("round_trip_cost_estimate_unavailable")
         else:
             required_edge = estimated_round_trip_cost + self.policy.minimum_edge_after_costs
-            if (
+            if self.policy.signal_mode == "surge_only":
+                if not is_surge:
+                    reasons.append("upward_surge_probability_below_threshold")
+                elif not instrument.supports_long:
+                    reasons.append("long_not_supported_by_instrument")
+                elif forecast.expected_return <= required_edge:
+                    reasons.append("upward_surge_expected_return_does_not_cover_costs")
+                else:
+                    direction = TradeDirection.LONG
+                    confidence = forecast.surge_probability
+                    reasons.append("calibrated_upward_surge_and_after_cost_edge_met")
+            elif (
                 forecast.probability_up >= self.policy.minimum_directional_probability
                 and forecast.expected_return > required_edge
             ):
@@ -366,7 +385,7 @@ class TradeDecisionEngine:
                 reasons.append("directional_probability_or_after_cost_edge_not_met")
 
         if is_surge:
-            reasons.append("surge_probability_threshold_met")
+            reasons.append("upward_surge_probability_threshold_met")
         return TradeDecision(
             instrument=instrument,
             horizon=forecast.horizon,
