@@ -3,10 +3,10 @@
 from __future__ import annotations
 
 import asyncio
-from dataclasses import replace
 import os
 import sqlite3
 from collections.abc import Sequence
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
@@ -746,6 +746,7 @@ def test_quote_notional_flow_can_differ_from_base_quantity_flow() -> None:
 
 def test_candle_rejects_taker_buy_quote_volume_above_total_quote_volume() -> None:
     selected = candle(0)
+    assert selected.quote_volume is not None
     with pytest.raises(DomainValidationError, match="taker_buy_quote_volume"):
         replace(
             selected,
