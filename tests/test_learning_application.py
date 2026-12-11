@@ -1400,6 +1400,48 @@ async def test_scheduled_training_builds_candidate_from_completed_stored_candles
 
 
 @pytest.mark.asyncio
+async def test_training_retries_immediately_when_horizon_configuration_changes() -> None:
+    application, trading, _ = make_application_runtime(with_model=False)
+    registry = SQLiteModelRegistry(":memory:")
+    application.config = replace(
+        application.config,
+        prediction_horizons=(HORIZON_1M, HORIZON_90M),
+    )
+    application.model_registry = registry
+    application.learning_module = LearningApplicationModule()
+    application.model_training_config = ModelTrainingRuntimeConfig(
+        history_candle_limit=100,
+        maximum_instruments_per_run=1,
+    )
+    now = application.clock.now_utc()
+    application.store.set_state_value(
+        "model-training:last-summary",
+        json.dumps(
+            {
+                "status": "promoted",
+                "completed_at": now.isoformat(),
+                "labelled_examples_by_horizon": {
+                    "1h": 300,
+                    "4h": 300,
+                    "24h": 300,
+                },
+            }
+        ),
+        now,
+    )
+
+    try:
+        result = await application.run_training_cycle((), force=False)
+        assert result is not None
+        assert result.status == "insufficient_history"
+        assert result.labelled_examples_by_horizon == (("1m", 0), ("90m", 0))
+    finally:
+        await trading.close()
+        application.close()
+        registry.close()
+
+
+@pytest.mark.asyncio
 async def test_partial_active_model_coverage_retries_on_short_interval() -> None:
     candidate = LinearModelTrainer(
         LinearModelTrainingConfig(
@@ -1930,6 +1972,31 @@ def test_local_runtime_factory_rejects_database_path_collisions() -> None:
                 "model registry": "data/models.sqlite3",
             }
         )
+
+def test_application_runtime_config_defaults_to_eight_prediction_horizons() -> None:
+    config = ApplicationRuntimeConfig.from_env({})
+
+    assert [item.name for item in config.prediction_horizons] == [
+        "5m",
+        "30m",
+        "1h",
+        "4h",
+        "8h",
+        "12h",
+        "18h",
+        "24h",
+    ]
+    custom = ApplicationRuntimeConfig.from_env(
+        {"APP_PREDICTION_HORIZONS": "15m,2h"}
+    )
+    assert [item.name for item in custom.prediction_horizons] == ["15m", "2h"]
+    assert [item.duration for item in custom.prediction_horizons] == [
+        timedelta(minutes=15),
+        timedelta(hours=2),
+    ]
+    with pytest.raises(ValueError, match="APP_PREDICTION_HORIZONS"):
+        ApplicationRuntimeConfig.from_env({"APP_PREDICTION_HORIZONS": "soon"})
+
 
 def test_application_runtime_config_supports_multiple_or_all_market_quotes() -> None:
     selected = ApplicationRuntimeConfig.from_env({
