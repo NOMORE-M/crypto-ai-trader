@@ -367,8 +367,8 @@ class HistoricalOutcomeLabeler:
             )
         if not report.is_valid:
             raise InvalidTrainingDataError(
-                "Historical candle series contains invalid, duplicate, unordered, "
-                "or off-cadence rows."
+                "Historical candle series contains invalid, duplicate, or unordered rows, "
+                "or rows outside the expected timeframe cadence."
             )
         return {candle.close_time: index for index, candle in enumerate(candles)}
 
