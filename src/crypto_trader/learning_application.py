@@ -895,6 +895,25 @@ _LINEAR_FEATURE_NAMES: tuple[str, ...] = (
     "context_confidence",
     "data_quality_score",
 )
+_BASE_MISSINGNESS_SOURCE_NAMES: tuple[str, ...] = (
+    "return_1",
+    "return_3",
+    "sma_5_distance",
+    "sma_20_distance",
+    "rsi_fraction",
+    "atr_fraction",
+    "realised_volatility_20",
+    "log_volume_ratio_20",
+    "spread_fraction",
+    "order_book_imbalance",
+    "trend_regime",
+    "volatility_regime",
+    "trend_strength",
+)
+_BASE_MISSINGNESS_FEATURE_NAMES: tuple[str, ...] = tuple(
+    f"{name}.is_missing" for name in _BASE_MISSINGNESS_SOURCE_NAMES
+)
+_FEATURE_SCHEMA_VERSION = 3
 _CALIBRATION_METHOD_VERSION = 2
 _OUTCOME_SAMPLING_METHOD_VERSION = 2
 
@@ -949,7 +968,8 @@ def _model_feature_vector(
             if features.sma_20 is not None else 0.0
         ),
         "rsi_fraction": optional(features.rsi_14) / 100.0,
-        "atr_fraction": optional(features.atr_14) / close if features.atr_14 is not None else 0.0,
+        "atr_fraction": optional(features.atr_14) / close
+        if features.atr_14 is not None else 0.0,
         "realised_volatility_20": optional(features.realised_volatility_20),
         "log_volume_ratio_20": math.log1p(volume_ratio),
         "spread_fraction": optional(features.spread_percent),
@@ -960,11 +980,31 @@ def _model_feature_vector(
         "context_confidence": float(features.context_confidence),
         "data_quality_score": data_quality,
     }
+    missing_flags: dict[str, bool] = {
+        "return_1": features.return_1 is None,
+        "return_3": features.return_3 is None,
+        "sma_5_distance": features.sma_5 is None,
+        "sma_20_distance": features.sma_20 is None,
+        "rsi_fraction": features.rsi_14 is None,
+        "atr_fraction": features.atr_14 is None,
+        "realised_volatility_20": features.realised_volatility_20 is None,
+        "log_volume_ratio_20": features.volume_ratio_20 is None,
+        "spread_fraction": features.spread_percent is None,
+        "order_book_imbalance": features.order_book_imbalance is None,
+        "trend_regime": features.trend_regime.value == "unknown",
+        "volatility_regime": features.volatility_regime.value == "unknown",
+        "trend_strength": features.trend_strength is None,
+    }
     for name, value in features.additional_features.items():
+        if name in named or name.endswith(".is_missing"):
+            raise ModelTrainingError(
+                f"Additional feature {name!r} conflicts with a reserved model feature name."
+            )
         numeric = 0.0 if value is None else float(value)
         if not math.isfinite(numeric):
             raise ModelTrainingError(f"Model input feature {name!r} is non-finite.")
         named[name] = numeric
+        missing_flags[name] = value is None
 
     selected = tuple(feature_names)
     if selected[:len(_LINEAR_FEATURE_NAMES)] != _LINEAR_FEATURE_NAMES:
@@ -974,11 +1014,26 @@ def _model_feature_vector(
     if len(selected) != len(set(selected)):
         raise ModelTrainingError("Model feature schema contains duplicate names.")
     extras = selected[len(_LINEAR_FEATURE_NAMES):]
-    missing = tuple(name for name in extras if name not in named)
-    if missing and require_additional_features:
+    missing = tuple(
+        name for name in extras
+        if not name.endswith(".is_missing") and name not in named
+    )
+    unrepresented_missing = tuple(
+        name for name in missing if f"{name}.is_missing" not in extras
+    )
+    if unrepresented_missing and require_additional_features:
         raise ModelTrainingError(
-            "Required model features are unavailable: " + ", ".join(missing[:8])
+            "Required model features are unavailable: "
+            + ", ".join(unrepresented_missing[:8])
         )
+    for name in missing:
+        missing_flags[name] = True
+    for name in extras:
+        if name.endswith(".is_missing"):
+            source_name = name[:-len(".is_missing")]
+            named[name] = (
+                1.0 if missing_flags.get(source_name, source_name not in named) else 0.0
+            )
     values = tuple(named.get(name, 0.0) for name in selected)
     if not all(math.isfinite(value) for value in values):
         raise ModelTrainingError("Model input contains a non-finite or malformed feature.")
@@ -1116,8 +1171,18 @@ class LinearModelArtifact:
         extra_names = self.feature_names[len(_LINEAR_FEATURE_NAMES):]
         if any(not re.fullmatch(r"[a-z][a-z0-9_.-]{0,127}", name) for name in extra_names):
             raise ValueError("Model artifact contains an invalid additional feature name.")
-        if self.feature_schema_version != (2 if extra_names else 1):
+        has_missingness_columns = any(name.endswith(".is_missing") for name in extra_names)
+        expected_feature_schema = (
+            _FEATURE_SCHEMA_VERSION
+            if has_missingness_columns
+            else 2 if extra_names else 1
+        )
+        if self.feature_schema_version != expected_feature_schema:
             raise ValueError("Model artifact feature_schema_version does not match its fields.")
+        if has_missingness_columns and not set(_BASE_MISSINGNESS_FEATURE_NAMES).issubset(
+            extra_names
+        ):
+            raise ValueError("Model artifact is missing required base missingness columns.")
         if self.surge_label_version not in {1, 2, 3}:
             raise ValueError("Model artifact surge_label_version is unsupported.")
         if self.calibration_method_version not in {1, 2}:
@@ -1270,11 +1335,16 @@ class LinearPredictionModel:
             and self.artifact.calibration_method_version == _CALIBRATION_METHOD_VERSION
             and self.artifact.outcome_sampling_method_version
             == _OUTCOME_SAMPLING_METHOD_VERSION
+            and self.artifact.feature_schema_version == _FEATURE_SCHEMA_VERSION
         )
 
     @property
     def horizon(self) -> PredictionHorizon:
         return self.artifact.horizon
+
+    @property
+    def feature_schema_version(self) -> int:
+        return self.artifact.feature_schema_version
 
     @property
     def surge_label_version(self) -> int:
@@ -1347,7 +1417,7 @@ class LinearPredictionModel:
             upper_return_bound=Decimal(str(expected_return + radius)),
             model_id=self.artifact.model_id,
             model_version=self.artifact.model_version,
-            calibrated=self.artifact.calibrated,
+            calibrated=self.calibrated,
         )
 
 
@@ -1359,6 +1429,9 @@ class RegisteredPredictionModel(PredictionModel, Protocol):
 
     @property
     def horizon(self) -> PredictionHorizon: ...
+
+    @property
+    def feature_schema_version(self) -> int: ...
 
     @property
     def surge_label_version(self) -> int: ...
@@ -1471,9 +1544,26 @@ class LinearModelTrainer:
                 "Validation outcomes overlap the held-out test partition."
             )
 
-        extra_feature_names = tuple(sorted({
-            name for example in split.training for name in example.features.additional_features
-        }))
+        raw_extra_feature_names = {
+            name
+            for example in split.training
+            for name, value in example.features.additional_features.items()
+            if value is not None
+        }
+        if any(
+            name in _LINEAR_FEATURE_NAMES or name.endswith(".is_missing")
+            for name in raw_extra_feature_names
+        ):
+            raise ModelTrainingError(
+                "Additional feature names conflict with the reserved model feature schema."
+            )
+        missingness_feature_names = {
+            f"{name}.is_missing"
+            for name in (*_BASE_MISSINGNESS_SOURCE_NAMES, *raw_extra_feature_names)
+        }
+        extra_feature_names = tuple(sorted(
+            raw_extra_feature_names | missingness_feature_names
+        ))
         feature_names = (*_LINEAR_FEATURE_NAMES, *extra_feature_names)
         raw_training = tuple(
             _model_feature_vector(
@@ -1608,7 +1698,7 @@ class LinearModelTrainer:
             calibrated=calibrated,
             training_sample_count=len(split.training),
             calibration_sample_count=len(audit_examples),
-            feature_schema_version=2 if extra_feature_names else 1,
+            feature_schema_version=_FEATURE_SCHEMA_VERSION,
             surge_label_version=3,
             calibration_fit_sample_count=len(fit_examples),
             calibration_method_version=_CALIBRATION_METHOD_VERSION,
@@ -1945,6 +2035,8 @@ class SQLiteModelRegistry:
                             != _CALIBRATION_METHOD_VERSION
                             or getattr(model, "outcome_sampling_method_version", 1)
                             != _OUTCOME_SAMPLING_METHOD_VERSION
+                            or getattr(model, "feature_schema_version", 1)
+                            != _FEATURE_SCHEMA_VERSION
                             or calibration_ece is None
                             or calibration_positive
                             < ModelPromotionPolicy().minimum_calibration_class_samples
@@ -2143,6 +2235,8 @@ class SQLiteModelRegistry:
                 != _OUTCOME_SAMPLING_METHOD_VERSION
             ):
                 rejection_reasons.append("candidate_outcome_sampling_method_is_outdated")
+            if getattr(model, "feature_schema_version", 1) != _FEATURE_SCHEMA_VERSION:
+                rejection_reasons.append("candidate_feature_schema_is_outdated")
             calibration_ece = getattr(
                 model, "calibration_expected_calibration_error", None
             )
@@ -3544,6 +3638,7 @@ class LocalApplicationOrchestrator:
             != _CALIBRATION_METHOD_VERSION
             or getattr(model, "outcome_sampling_method_version", 1)
             != _OUTCOME_SAMPLING_METHOD_VERSION
+            or getattr(model, "feature_schema_version", 1) != _FEATURE_SCHEMA_VERSION
         ):
             return False
         self.prediction = AIPredictionDecisionModule(
@@ -4542,6 +4637,10 @@ class LocalApplicationOrchestrator:
                 and previous.get("outcome_sampling_method_version")
                 != _OUTCOME_SAMPLING_METHOD_VERSION
             )
+            feature_schema_configuration_changed = (
+                previous is not None
+                and previous.get("feature_schema_version") != _FEATURE_SCHEMA_VERSION
+            )
             horizon_configuration_changed = (
                 previous is not None
                 and (
@@ -4549,9 +4648,11 @@ class LocalApplicationOrchestrator:
                     or surge_label_configuration_changed
                     or calibration_method_configuration_changed
                     or outcome_sampling_configuration_changed
+                    or feature_schema_configuration_changed
                 )
             )
             training_config_payload = {
+                "feature_schema_version": _FEATURE_SCHEMA_VERSION,
                 "calibration_method_version": _CALIBRATION_METHOD_VERSION,
                 "outcome_sampling_method_version": _OUTCOME_SAMPLING_METHOD_VERSION,
                 "exchange_id": (
@@ -4696,6 +4797,7 @@ class LocalApplicationOrchestrator:
                         "training_id": training_id,
                         "status": "running",
                         "surge_label_version": 3,
+                        "feature_schema_version": _FEATURE_SCHEMA_VERSION,
                         "calibration_method_version": _CALIBRATION_METHOD_VERSION,
                         "outcome_sampling_method_version": _OUTCOME_SAMPLING_METHOD_VERSION,
                         "training_config_fingerprint": training_config_fingerprint,
@@ -4913,6 +5015,7 @@ class LocalApplicationOrchestrator:
             summary_payload["training_config_fingerprint"] = (
                 training_config_fingerprint
             )
+            summary_payload["feature_schema_version"] = _FEATURE_SCHEMA_VERSION
             summary_payload["calibration_method_version"] = (
                 _CALIBRATION_METHOD_VERSION
             )
@@ -5225,6 +5328,7 @@ class RegistryPredictionModel:
             == _CALIBRATION_METHOD_VERSION
             and getattr(model, "outcome_sampling_method_version", 1)
             == _OUTCOME_SAMPLING_METHOD_VERSION
+            and getattr(model, "feature_schema_version", 1) == _FEATURE_SCHEMA_VERSION
         )
 
     def predict(
@@ -5243,6 +5347,7 @@ class RegistryPredictionModel:
             != _CALIBRATION_METHOD_VERSION
             or getattr(model, "outcome_sampling_method_version", 1)
             != _OUTCOME_SAMPLING_METHOD_VERSION
+            or getattr(model, "feature_schema_version", 1) != _FEATURE_SCHEMA_VERSION
         ):
             raise ModelTrainingError(
                 f"No calibrated upward-surge model is registered for horizon {horizon.name}."
