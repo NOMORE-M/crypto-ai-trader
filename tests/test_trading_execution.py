@@ -843,7 +843,6 @@ async def test_expired_horizon_closes_position_through_reduce_only_path() -> Non
     expiry = clock.now_utc() + timedelta(minutes=1)
     await module.set_exit_plan(
         instrument,
-        stop_loss_price=Decimal("90"),
         horizon_exit_at=expiry,
     )
 
