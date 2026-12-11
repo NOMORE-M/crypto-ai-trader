@@ -4372,6 +4372,24 @@ class LocalApplicationOrchestrator:
                         item.decision.horizon.duration.total_seconds(),
                     ),
                 )
+                horizon_exit_at = (
+                    best.features.as_of + best.decision.horizon.duration
+                )
+                submission_time = _aware(
+                    self.clock.now_utc(),
+                    "paper order submission time",
+                )
+                if horizon_exit_at <= submission_time:
+                    skipped += 1
+                    self._record_issue(
+                        cycle_id,
+                        "expired_prediction_horizon",
+                        ValueError(
+                            "Forecast outcome window expired before paper order submission."
+                        ),
+                        _application_instrument_key(instrument),
+                    )
+                    continue
                 if submitted >= self.config.maximum_orders_per_cycle:
                     skipped += 1
                     continue
@@ -4415,9 +4433,7 @@ class LocalApplicationOrchestrator:
                         try:
                             await self._ensure_protective_plan(
                                 instrument,
-                                horizon_exit_at=(
-                                    best.features.as_of + best.decision.horizon.duration
-                                ),
+                                horizon_exit_at=horizon_exit_at,
                             )
                         except Exception as exc:
                             errors += 1
