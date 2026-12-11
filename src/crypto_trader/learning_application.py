@@ -502,7 +502,10 @@ class TemporalDatasetSplitter:
             if maximum_holdout < 1 or holdout_count > maximum_holdout:
                 raise InvalidTrainingDataError(
                     "Instrument holdout requires enough distinct markets to retain "
-                    f"{minimum_training_instruments} training instruments and at least one test instrument."
+                    (
+                        f"{minimum_training_instruments} training instruments and at least "
+                        "one test instrument."
+                    )
                 )
             holdout_order = sorted(
                 available_instruments,
@@ -567,7 +570,10 @@ class TemporalDatasetSplitter:
         }
         if len(training_instruments) < minimum_training_instruments:
             raise InvalidTrainingDataError(
-                "Training partition contains fewer distinct instruments than the configured minimum."
+                (
+                    "Training partition contains fewer distinct instruments than the "
+                    "configured minimum."
+                )
             )
         if not training or not validation or not test:
             raise InvalidTrainingDataError(
@@ -5293,7 +5299,10 @@ async function refresh(){
   ]);
   const modelNode=document.getElementById("models");modelNode.replaceChildren(
    modelRows.length?table(
-    ["Model","Version","Horizon","State","Training instruments","Test instruments","Surge Brier skill","Promoted"],
+    [
+     "Model","Version","Horizon","State","Training instruments",
+     "Test instruments","Surge Brier skill","Promoted"
+    ],
     modelRows
    ):document.createTextNode("No models registered."));
   const reconciliationNode=document.getElementById("reconciliation");

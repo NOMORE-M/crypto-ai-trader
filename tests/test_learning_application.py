@@ -2056,7 +2056,10 @@ def test_model_registry_rejects_candidate_without_positive_surge_brier_skill(tmp
         registry.promote_candidate(
             "no-skill-model",
             "1.0.0",
-            ModelPromotionPolicy(require_disjoint_test_instruments=False, minimum_training_instruments=1),
+            ModelPromotionPolicy(
+                require_disjoint_test_instruments=False,
+                minimum_training_instruments=1,
+            ),
         )
     assert registry.get_active_model(HORIZON_1M.name) is None
     registry.close()
@@ -2147,7 +2150,11 @@ def test_model_registry_rejects_undersized_test_then_promotes_and_reloads(tmp_pa
         registry.promote_candidate(
             "registry-test",
             "1.0.0",
-            ModelPromotionPolicy(require_disjoint_test_instruments=False, minimum_training_instruments=1, minimum_test_samples=31),
+            ModelPromotionPolicy(
+                require_disjoint_test_instruments=False,
+                minimum_training_instruments=1,
+                minimum_test_samples=31,
+            ),
         )
     assert registry.get_active_model(HORIZON_1M.name) is None
     active = registry.promote_candidate(
