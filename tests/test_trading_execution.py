@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import sqlite3
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 
@@ -21,6 +22,7 @@ from crypto_trader.trading_execution import (
     PaperExecutionConfig,
     PaperOrderNotFoundError,
     PaperPortfolioError,
+    SQLitePaperTradingStore,
     TradingExecutionModule,
 )
 
@@ -1201,3 +1203,32 @@ async def test_ledger_reconciliation_detects_position_realised_pnl_mismatch() ->
         for issue in report.issues
     )
     await module.close()
+
+def test_paper_ledger_rolls_back_when_sqlite_commit_fails(tmp_path) -> None:
+    store = SQLitePaperTradingStore(
+        tmp_path / "commit-failure.sqlite3",
+        quote_asset="USDT",
+        starting_cash=Decimal("1000"),
+    )
+
+    def deny_commit(action, first, second, database, source):
+        del first, second, database, source
+        if action == sqlite3.SQLITE_TRANSACTION and first == "COMMIT":
+            return sqlite3.SQLITE_DENY
+        return sqlite3.SQLITE_OK
+
+    store._connection.set_authorizer(deny_commit)
+    with pytest.raises(sqlite3.DatabaseError, match="not authorized"):
+        with store._transaction() as connection:
+            connection.execute(
+                "INSERT INTO paper_state (state_key, state_value) VALUES (?, ?)",
+                ("commit-failure-probe", "must-not-persist"),
+            )
+
+    assert store._connection.in_transaction is False
+    store._connection.set_authorizer(None)
+    assert store._connection.execute(
+        "SELECT state_value FROM paper_state WHERE state_key = ?",
+        ("commit-failure-probe",),
+    ).fetchone() is None
+    store.close()
