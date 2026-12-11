@@ -2455,12 +2455,20 @@ class ApplicationRuntimeConfig:
             ticker_age = float(environ.get("APP_MAX_TICKER_AGE_SECONDS", "5"))
             stop_text = environ.get("APP_STOP_LOSS_FRACTION", "0.06").strip()
             take_profit_text = environ.get("APP_TAKE_PROFIT_FRACTION", "").strip()
-            trailing_activation_text = environ.get("APP_TRAILING_ACTIVATION_FRACTION", "0.05").strip()
-            trailing_distance_text = environ.get("APP_TRAILING_DISTANCE_FRACTION", "0.02").strip()
+            trailing_activation_text = environ.get(
+                "APP_TRAILING_ACTIVATION_FRACTION", "0.05"
+            ).strip()
+            trailing_distance_text = environ.get(
+                "APP_TRAILING_DISTANCE_FRACTION", "0.02"
+            ).strip()
             stop_loss_fraction = Decimal(stop_text) if stop_text else None
             take_profit_fraction = Decimal(take_profit_text) if take_profit_text else None
-            trailing_activation_fraction = Decimal(trailing_activation_text) if trailing_activation_text else None
-            trailing_distance_fraction = Decimal(trailing_distance_text) if trailing_distance_text else None
+            trailing_activation_fraction = (
+                Decimal(trailing_activation_text) if trailing_activation_text else None
+            )
+            trailing_distance_fraction = (
+                Decimal(trailing_distance_text) if trailing_distance_text else None
+            )
             history_limit = int(environ.get("APP_CANDLE_HISTORY_LIMIT", "100"))
             minimum_history = int(environ.get("APP_MINIMUM_HISTORY_CANDLES", "21"))
             instruments_per_cycle = int(environ.get("APP_MAX_INSTRUMENTS_PER_CYCLE", "50"))

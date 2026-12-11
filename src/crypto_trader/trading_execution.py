@@ -1681,8 +1681,14 @@ class SQLitePaperTradingStore:
                     str(quantity),
                     str(stop_loss_price) if stop_loss_price is not None else None,
                     str(take_profit_price) if take_profit_price is not None else None,
-                    str(trailing_activation_price) if trailing_activation_price is not None else None,
-                    str(trailing_distance_fraction) if trailing_distance_fraction is not None else None,
+                    (
+                        str(trailing_activation_price)
+                        if trailing_activation_price is not None else None
+                    ),
+                    (
+                        str(trailing_distance_fraction)
+                        if trailing_distance_fraction is not None else None
+                    ),
                     None,
                     None,
                     _timestamp(now),
@@ -1798,7 +1804,11 @@ class SQLitePaperTradingStore:
                 if row["trailing_stop_price"] is not None else None
             )
             if previous_stop is not None:
-                stop_price = max(previous_stop, stop_price) if is_long else min(previous_stop, stop_price)
+                stop_price = (
+                    max(previous_stop, stop_price)
+                    if is_long
+                    else min(previous_stop, stop_price)
+                )
             connection.execute(
                 """
                 UPDATE paper_exit_plans
@@ -2470,7 +2480,11 @@ class TradingExecutionModule(OrderExecutor):
             raise PaperPortfolioError("Protective exits require the configured paper quote asset.")
         if (trailing_activation_price is None) != (trailing_distance_fraction is None):
             raise ValueError("Trailing activation and distance must be configured together.")
-        if stop_loss_price is None and take_profit_price is None and trailing_activation_price is None:
+        if (
+            stop_loss_price is None
+            and take_profit_price is None
+            and trailing_activation_price is None
+        ):
             raise ValueError("At least one protective exit instruction is required.")
         for name, value in (
             ("stop_loss_price", stop_loss_price),
@@ -2522,14 +2536,20 @@ class TradingExecutionModule(OrderExecutor):
             raise ValueError("Protective exit notional is below the instrument minimum.")
 
         if position.quantity > _ZERO:
-            if trailing_activation_price is not None and trailing_activation_price <= position.average_entry_price:
+            if (
+                trailing_activation_price is not None
+                and trailing_activation_price <= position.average_entry_price
+            ):
                 raise ValueError("A long trailing stop must activate above average entry.")
             if stop_loss_price is not None and stop_loss_price >= position.average_entry_price:
                 raise ValueError("A long-position stop-loss must be below average entry.")
             if take_profit_price is not None and take_profit_price <= position.average_entry_price:
                 raise ValueError("A long-position take-profit must be above average entry.")
         else:
-            if trailing_activation_price is not None and trailing_activation_price >= position.average_entry_price:
+            if (
+                trailing_activation_price is not None
+                and trailing_activation_price >= position.average_entry_price
+            ):
                 raise ValueError("A short trailing stop must activate below average entry.")
             if stop_loss_price is not None and stop_loss_price <= position.average_entry_price:
                 raise ValueError("A short-position stop-loss must be above average entry.")
@@ -2612,8 +2632,12 @@ class TradingExecutionModule(OrderExecutor):
                     elif ticker.last_price > trailing_extreme:
                         trailing_extreme = ticker.last_price
                         candidate = trailing_extreme * (_ONE - distance)
-                        trailing_stop = candidate if trailing_stop is None else max(trailing_stop, candidate)
-                    trailing_triggered = trailing_stop is not None and ticker.last_price <= trailing_stop
+                        trailing_stop = (
+                            candidate if trailing_stop is None else max(trailing_stop, candidate)
+                        )
+                    trailing_triggered = (
+                        trailing_stop is not None and ticker.last_price <= trailing_stop
+                    )
                 else:
                     if trailing_extreme is None:
                         if ticker.last_price <= plan.trailing_activation_price:
@@ -2622,8 +2646,12 @@ class TradingExecutionModule(OrderExecutor):
                     elif ticker.last_price < trailing_extreme:
                         trailing_extreme = ticker.last_price
                         candidate = trailing_extreme * (_ONE + distance)
-                        trailing_stop = candidate if trailing_stop is None else min(trailing_stop, candidate)
-                    trailing_triggered = trailing_stop is not None and ticker.last_price >= trailing_stop
+                        trailing_stop = (
+                            candidate if trailing_stop is None else min(trailing_stop, candidate)
+                        )
+                    trailing_triggered = (
+                        trailing_stop is not None and ticker.last_price >= trailing_stop
+                    )
                 if (
                     trailing_extreme != plan.trailing_extreme_price
                     or trailing_stop != plan.trailing_stop_price

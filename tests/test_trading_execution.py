@@ -1265,7 +1265,13 @@ async def test_long_trailing_stop_ratchets_up_and_closes_position_in_profit() ->
     tightened_stop = new_high * Decimal("0.98")
     assert plan.trailing_stop_price == tightened_stop
 
-    source.set_quote(instrument, last=str(tightened_stop - Decimal("0.01")), bid=str(tightened_stop - Decimal("0.01")), ask=str(tightened_stop))
+    exit_price = tightened_stop - Decimal("0.01")
+    source.set_quote(
+        instrument,
+        last=str(exit_price),
+        bid=str(exit_price),
+        ask=str(tightened_stop),
+    )
     results = await module.process_protective_exits()
     assert len(results) == 1
     assert results[0].status is OrderStatus.FILLED
