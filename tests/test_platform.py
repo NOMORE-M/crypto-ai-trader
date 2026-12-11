@@ -17,7 +17,6 @@ from crypto_trader.foundation import (
     AppEnvironment,
     AppSettings,
     ConfigurationError,
-    configure_logging,
     DomainValidationError,
     FoundationModule,
     Instrument,
