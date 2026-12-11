@@ -2220,6 +2220,7 @@ class ModelTrainingCycleSummary:
         return {
             "training_id": self.training_id,
             "status": self.status,
+            "surge_label_version": 2,
             "started_at": self.started_at.isoformat(),
             "completed_at": self.completed_at.isoformat(),
             "instruments_considered": self.instruments_considered,
@@ -3732,8 +3733,15 @@ class LocalApplicationOrchestrator:
                 if isinstance(previous_counts, dict)
                 else set()
             )
+            surge_label_configuration_changed = (
+                previous is not None and previous.get("surge_label_version") != 2
+            )
             horizon_configuration_changed = (
-                previous is not None and previous_horizons != expected_horizons
+                previous is not None
+                and (
+                    previous_horizons != expected_horizons
+                    or surge_label_configuration_changed
+                )
             )
             if not force and previous is not None and not horizon_configuration_changed:
                 previous_status = str(previous.get("status", "unknown"))
@@ -3784,6 +3792,7 @@ class LocalApplicationOrchestrator:
                     {
                         "training_id": training_id,
                         "status": "running",
+                        "surge_label_version": 2,
                         "started_at": started_at.isoformat(),
                         "completed_at": started_at.isoformat(),
                         "instruments_considered": len(selected),
