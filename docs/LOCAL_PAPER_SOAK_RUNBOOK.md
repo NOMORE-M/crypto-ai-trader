@@ -108,7 +108,15 @@ The first launch creates four separate local SQLite stores under `data/`:
 - `application.sqlite3` — cycle history, decisions and runtime issues
 - `model_registry.sqlite3` — model candidates and active model versions
 
-Each store runs SQLite `quick_check` and `foreign_key_check` during startup before application writes begin. A failed check stops startup; the application does not try to repair or silently recreate a database.
+Each store performs a bounded startup validation before application writes begin: SQLite must open the database, read its schema metadata, access the schema root page, and have foreign-key enforcement enabled on the connection. This is deliberately not a full scan of every database page, so startup time does not grow linearly with the size of the market-history database. It detects an unreadable database/header/schema but does not certify every table or index page.
+
+The exhaustive `PRAGMA quick_check` and `PRAGMA foreign_key_check` scans remain available through the maintenance command. Run them while the application is stopped, after an unclean shutdown or storage incident, and periodically as an offline health audit:
+
+```bash
+python -m crypto_trader.sqlite_maintenance check --data-dir /path/to/actual/runtime/data
+```
+
+The backup command and `verify-backup` also perform exhaustive checks on the copied databases. A passing startup check is not a substitute for a full integrity audit; a deeper damaged page may only be detected when read or during the offline audit.
 
 These paths must remain separate. The `data/` directory is git-ignored and must not be committed or deleted during a run.
 
