@@ -1310,6 +1310,30 @@ async def test_application_excludes_unfinished_candle_from_live_analysis() -> No
 
 
 @pytest.mark.asyncio
+async def test_application_skips_signal_after_forecast_horizon_has_expired() -> None:
+    application, trading, selected = make_application_runtime(with_model=True)
+    latest_feature_time = application.market.candles_by_symbol[selected.symbol][-1].close_time
+    # The candle and model freshness checks still pass, but this one-minute
+    # forecast's outcome window ended two seconds before order submission.
+    application.clock.current = latest_feature_time + timedelta(seconds=62)
+
+    summary = await application.run_cycle()
+
+    assert summary.status == "completed"
+    assert summary.directional_decisions == 1
+    assert summary.execution_skips == 1
+    assert summary.orders_submitted == 0
+    assert (await trading.get_position(selected)).quantity == Decimal("0")
+    issue = application.store._connection.execute(
+        "SELECT stage FROM application_issues ORDER BY occurred_at_ms DESC LIMIT 1"
+    ).fetchone()
+    assert issue is not None
+    assert issue["stage"] == "expired_prediction_horizon"
+    await trading.close()
+    application.close()
+
+
+@pytest.mark.asyncio
 async def test_application_model_decision_submits_paper_order_and_attaches_stop() -> None:
     application, trading, selected = make_application_runtime(with_model=True)
 
