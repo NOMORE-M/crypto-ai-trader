@@ -183,7 +183,13 @@ Optional model inputs are no longer represented only by numeric zero. Feature sc
 
 Feature schema version 1/2 artefacts do not contain these indicators and are no longer eligible for promotion or runtime use. They remain in registry history but need retraining using schema version 3.
 
-## 9. Evaluation plan — how we decide a feature actually helps
+## 9. Paper holding-period alignment
+
+Model-opened paper positions now carry a persisted horizon expiry at the exact forecast boundary: feature `as_of` plus the selected prediction horizon. The independent protective monitor closes the remaining position through a reduce-only market order when that timestamp is reached. Existing stop-loss, trailing-stop and take-profit triggers take precedence at the same observation. Manually opened and pre-existing positions without a known forecast horizon retain no inferred time exit.
+
+This makes paper holding periods consistent with the outcome window used to evaluate the forecast. It does not guarantee execution at the expiry price: the paper engine still needs a fresh ticker and applies its simulated fill assumptions.
+
+## 10. Evaluation plan — how we decide a feature actually helps
 
 1. **Freeze the target and baseline.** Preserve the current upward-only 5% future-high event definition for the first comparison. Keep the existing model and current feature set as the benchmark.
 2. **Measure the event base rate.** Report positive/negative counts per horizon, asset and time period. Surge events may be rare; accuracy alone can look high when a model mostly predicts no surge.

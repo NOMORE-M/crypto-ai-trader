@@ -1325,6 +1325,10 @@ async def test_application_model_decision_submits_paper_order_and_attaches_stop(
     plan = await trading.get_exit_plan(selected)
     assert plan is not None
     assert plan.stop_loss_price == position.average_entry_price * Decimal("0.94")
+    latest_feature_time = application.market.candles_by_symbol[selected.symbol][-1].close_time
+    assert plan.horizon_exit_at == (
+        latest_feature_time + application.config.prediction_horizons[0].duration
+    )
     decision = application.recent_decisions()[0]
     assert decision["direction"] == TradeDirection.LONG.value
     assert decision["order_status"] == OrderStatus.FILLED.value
