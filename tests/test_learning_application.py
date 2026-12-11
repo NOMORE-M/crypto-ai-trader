@@ -1361,6 +1361,8 @@ def test_model_training_runtime_config_loads_and_validates_schedule() -> None:
             "APP_MODEL_TRAINING_MAX_INSTRUMENTS": "3",
             "APP_MODEL_TRAINING_MAX_EXAMPLES": "1000",
             "APP_MODEL_TRAINING_MIN_LABELLED": "1000",
+            "APP_MODEL_MINIMUM_CALIBRATION_CLASS_SAMPLES": "7",
+            "APP_MODEL_MAXIMUM_CALIBRATION_ECE": "0.12",
             "APP_MODEL_TRAINING_EPOCHS": "40",
         }
     )
@@ -1372,10 +1374,16 @@ def test_model_training_runtime_config_loads_and_validates_schedule() -> None:
     assert config.maximum_instruments_per_run == 3
     assert config.maximum_examples_per_horizon == 1000
     assert config.instrument_holdout_fraction == 0.20
+    assert config.promotion_policy.minimum_calibration_class_samples == 7
+    assert config.promotion_policy.maximum_calibration_ece == Decimal("0.12")
     assert config.training_epochs == 40
 
     with pytest.raises(ValueError, match="true or false"):
         ModelTrainingRuntimeConfig.from_env({"APP_MODEL_TRAINING_ENABLED": "yes"})
+    with pytest.raises(ValueError, match="invalid numeric setting"):
+        ModelTrainingRuntimeConfig.from_env({
+            "APP_MODEL_MAXIMUM_CALIBRATION_ECE": "1.5",
+        })
     with pytest.raises(ValueError, match="retry_interval_seconds"):
         ModelTrainingRuntimeConfig(instrument_holdout_fraction=0.0, retry_interval_seconds=0)
     with pytest.raises(ValueError, match="split fractions"):
