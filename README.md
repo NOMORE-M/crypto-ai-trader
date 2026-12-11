@@ -10,7 +10,7 @@ Build a reliable local application that:
 
 1. Discovers eligible instruments dynamically across supported crypto markets.
 2. Collects and stores market history while the application operates.
-3. Produces calibrated, multi-horizon LONG / SHORT / NO TRADE assessments.
+3. Produces calibrated, multi-horizon upward-surge assessments for LONG / NO TRADE paper decisions.
 4. Applies an independent risk gate before simulated execution.
 5. Manages paper orders, fills, positions, protective exits and accounting.
 6. Records outcomes and trains/evaluates candidate models using point-in-time data.
@@ -42,7 +42,7 @@ Do not use VPNs, proxies or misleading location information to bypass geographic
 | Five-module application | Integrated on `main` |
 | Public market data | Binance Spot adapter implemented; multi-venue adapter registry and multi-quote discovery supported, additional venue adapters still need to be supplied |
 | Historical data | SQLite persistence and progressive, resumable instrument bootstrap implemented |
-| Prediction and decisions | Multi-horizon forecast contracts, cost-aware direction policy and independent risk gate implemented |
+| Prediction and decisions | Multi-horizon upward-surge forecasts, after-cost LONG-only paper policy and independent risk gate implemented |
 | Paper execution | Persistent paper ledger, order/fill lifecycle, fee/slippage assumptions, protective exits, halt and reconciliation implemented |
 | Learning | Future-only labels, purged chronological splits, variable named feature schemas, model-family artifact adapters, validation-only calibration, held-out evaluation and gated SQLite registry implemented |
 | Runtime and dashboard | Local scheduler, startup factory and loopback-only GET dashboard implemented |
@@ -62,7 +62,7 @@ The operator surface now includes a read-only paper-ledger reconciliation endpoi
 3. Confirm market discovery and historical-bootstrap progress; inspect errors and SQLite growth.
 4. Confirm the paper-ledger reconciliation endpoint reports `consistent: true` and no issues.
 5. Allow local history to accumulate; verify training attempts and per-horizon sample counts.
-6. Promote no model unless its validation and held-out test gates pass. Directional operation stays at NO_TRADE until every configured horizon has an active calibrated model.
+6. Promote no model unless its upward-surge calibration and held-out quality gates pass. Each horizon becomes eligible for LONG-only paper entries as soon as its own upward-surge model is promoted; other horizons remain NO_TRADE while they train.
 7. Complete the sustained paper soak described in the [operator runbook](docs/LOCAL_PAPER_SOAK_RUNBOOK.md).
 
 Market observations and feature providers are extensible: an adapter can persist arbitrary timestamped JSON data, a provider can derive namespaced numeric features, and the model artefact records the exact input feature schema. Model-family adapters let additional inference algorithms be loaded through the same promotion gate. New integrations must still be implemented and validated before they supply real data.
@@ -100,7 +100,7 @@ LEARNING & APPLICATION
   ↓ orchestration, future outcome labels, model evaluation and monitoring
 ```
 
-A prediction is not an order or a risk approval. Every order must pass the independent risk gate. A model with insufficient data, invalid calibration or incomplete horizon coverage must abstain with NO_TRADE.
+A prediction is not an order or a risk approval. The production paper policy uses upward-only surge probability and an after-cost positive expected-return check; it never opens SHORT positions. Every order must pass the independent risk gate. Each horizon abstains with NO_TRADE until that horizon has a calibrated, promoted upward-surge model. The other horizons do not block it.
 
 ## 4. Architecture and safety rules
 
@@ -108,7 +108,7 @@ A prediction is not an order or a risk approval. Every order must pass the indep
 2. Shared interfaces and common domain primitives belong in FOUNDATION. Preserve clear ownership and avoid circular imports.
 3. Use `Decimal` for monetary quantities and timezone-aware UTC timestamps at module boundaries.
 4. Validate instrument capabilities before proposing or executing a direction. Binance Spot does not support short positions.
-5. Directional decisions require an active calibrated model, matching horizon, fresh quality-checked inputs and an explicit round-trip cost estimate.
+5. Upward-surge paper entries require a current upward-only calibrated model for that horizon, fresh quality-checked inputs, a surge probability above threshold, positive expected return after estimated round-trip costs and independent risk approval.
 6. Risk approval is independent from prediction. Risk limits cannot be changed or bypassed by the model.
 7. Use idempotent `client_order_id` values for order submission and reconciliation.
 8. Use future-only labels, chronological validation, purging of overlapping outcome windows, validation-only calibration and untouched held-out testing.
@@ -132,7 +132,7 @@ Important behaviour:
 - Market-data ingestion is read-only and separate from order execution.
 - The paper ledger is separate from market history and is reconciled read-only.
 - The dashboard binds only to `127.0.0.1` or `::1`, accepts GET requests only, and exposes no order or live-mode controls.
-- A partial set of active horizon models is not enough to trade; all configured horizons must be ready.
+- Each configured horizon is evaluated independently. A promoted upward-surge model may trade LONG in paper mode while the remaining horizons continue training; missing horizons remain NO_TRADE.
 
 ## 6. Complete tracked file map
 
@@ -227,9 +227,9 @@ Open the local dashboard at [http://127.0.0.1:8765](http://127.0.0.1:8765). Its 
 - `/api/models` — registered model versions and states.
 - `/api/reconciliation` — read-only paper-ledger consistency and audit counts.
 
-**Cold start:** no validated model is expected on a new installation. The application should keep collecting history and maintaining paper positions while all decisions remain NO_TRADE. Do not weaken sample, calibration, risk or promotion gates to make a model appear ready.
+**Cold start:** no current upward-only surge model is expected on a new installation. The application keeps collecting history and running its paper cycle. Each horizon remains NO_TRADE until its own model is calibrated and passes held-out promotion; the first promoted horizon can begin LONG-only paper trading without waiting for the others. Legacy artifacts used the older bidirectional surge label and are not eligible for the current strategy. Do not weaken sample, calibration, risk or promotion gates to make a model appear ready.
 
-**Paper soak:** target a continuous 72-hour observation period after initial bootstrap is progressing reliably. Record the current commit, scheduler state, cycle progression, errors, bootstrap progress, training status, active model versions and ledger reconciliation. A model promotion is not a prerequisite for demonstrating stable data collection and paper-mode operation.
+**Paper soak:** target a continuous 72-hour observation period after initial bootstrap is progressing reliably. Record the current commit, scheduler state, cycle progression, errors, bootstrap progress, training status, per-horizon active model versions and ledger reconciliation. The first promoted upward-surge horizon may enter paper trading while other horizons continue training. A model promotion is not a prerequisite for demonstrating stable data collection and paper-mode operation.
 
 ## 9. Verification and external connectivity
 
