@@ -1697,6 +1697,57 @@ async def test_training_retries_immediately_after_training_config_changes() -> N
 
 
 @pytest.mark.asyncio
+async def test_training_retries_immediately_when_market_feature_definition_changes() -> None:
+    application, trading, _ = make_application_runtime(with_model=False)
+    registry = SQLiteModelRegistry(":memory:")
+    labeler = HistoricalOutcomeLabeler()
+    application.model_registry = registry
+    application.learning_module = LearningApplicationModule(outcome_labeler=labeler)
+    application.model_training_config = ModelTrainingRuntimeConfig(
+        instrument_holdout_fraction=0.0,
+        interval_seconds=86400,
+        retry_interval_seconds=3600,
+        history_candle_limit=100,
+        maximum_instruments_per_run=1,
+    )
+    now = application.clock.now_utc()
+    application.store.set_state_value(
+        "model-training:last-summary",
+        json.dumps(
+            {
+                "status": "insufficient_labels",
+                "surge_label_version": 3,
+                "surge_label_configuration_fingerprint": labeler.configuration_fingerprint,
+                "feature_schema_version": 3,
+                "calibration_method_version": 2,
+                "outcome_sampling_method_version": 2,
+                "market_feature_definition_version": 1,
+                "training_config_fingerprint": "0" * 64,
+                "completed_at": now.isoformat(),
+                "labelled_examples_by_horizon": {
+                    horizon.name: 300
+                    for horizon in application.config.prediction_horizons
+                },
+            }
+        ),
+        now,
+    )
+
+    try:
+        result = await application.run_training_cycle((), force=False)
+        assert result is not None
+        assert result.status == "insufficient_history"
+        status = application.training_status()
+        assert status is not None
+        assert status["market_feature_definition_version"] == 2
+        assert status["training_config_fingerprint"] != "0" * 64
+    finally:
+        await trading.close()
+        application.close()
+        registry.close()
+
+
+@pytest.mark.asyncio
 async def test_training_retries_immediately_when_surge_stop_configuration_changes() -> None:
     application, trading, _ = make_application_runtime(with_model=False)
     registry = SQLiteModelRegistry(":memory:")
@@ -2356,6 +2407,48 @@ def test_model_registry_rejects_in_sample_calibration_method(tmp_path) -> None:
     registry.close()
 
 
+def test_model_registry_rejects_outdated_market_feature_definition(tmp_path) -> None:
+    candidate = LinearModelTrainer(
+        LinearModelTrainingConfig(
+            epochs=40,
+            minimum_training_samples=30,
+            minimum_calibration_samples=15,
+        )
+    ).train_candidate(
+        diverse_walk_forward_split(),
+        model_id="old-market-feature-definition",
+        model_version="1.0.0",
+    )
+    legacy_artifact = replace(
+        candidate.artifact,
+        market_feature_definition_version=1,
+    )
+    legacy_candidate = replace(
+        candidate,
+        model=LinearPredictionModel(legacy_artifact),
+    )
+    registry = SQLiteModelRegistry(str(tmp_path / "old-market-feature-definition.sqlite3"))
+    registry.register_candidate(legacy_candidate)
+
+    assert legacy_candidate.model.calibrated is False
+    with pytest.raises(
+        ModelPromotionRejectedError,
+        match="candidate_market_feature_definition_is_outdated",
+    ):
+        registry.promote_candidate(
+            "old-market-feature-definition",
+            "1.0.0",
+            ModelPromotionPolicy(
+                require_disjoint_test_instruments=False,
+                minimum_training_instruments=1,
+                maximum_directional_brier_score=Decimal("2"),
+                maximum_surge_brier_score=Decimal("1"),
+                minimum_prediction_interval_coverage=Decimal("0"),
+            ),
+        )
+    registry.close()
+
+
 def test_model_registry_rejects_candidate_with_poor_calibration_reliability(tmp_path) -> None:
     candidate = LinearModelTrainer(
         LinearModelTrainingConfig(
@@ -2483,6 +2576,7 @@ def test_legacy_surge_artifact_version_defaults_to_bidirectional_semantics() -> 
     payload.pop("calibration_surge_negative_count")
     payload.pop("outcome_sampling_method_version")
     payload.pop("surge_label_configuration_fingerprint")
+    payload.pop("market_feature_definition_version")
     legacy = LinearModelArtifact.from_json(json.dumps(payload))
 
     assert legacy.surge_label_version == 1
@@ -2491,6 +2585,7 @@ def test_legacy_surge_artifact_version_defaults_to_bidirectional_semantics() -> 
     assert legacy.calibration_surge_negative_count == 0
     assert legacy.outcome_sampling_method_version == 1
     assert legacy.surge_label_configuration_fingerprint == ""
+    assert legacy.market_feature_definition_version == 1
     assert LinearPredictionModel(legacy).calibrated is False
 
 
@@ -2943,12 +3038,14 @@ def test_linear_model_trains_and_round_trips_expanded_feature_schema() -> None:
     ).train_candidate(expanded, model_id="extended-linear", model_version="2")
     artifact = candidate.artifact
     assert artifact.feature_schema_version == 3
+    assert artifact.market_feature_definition_version == 2
     assert "derivatives.funding_rate" in artifact.feature_names
     assert "onchain.active_addresses" in artifact.feature_names
     assert "derivatives.funding_rate.is_missing" in artifact.feature_names
     assert set(_BASE_MISSINGNESS_FEATURE_NAMES).issubset(artifact.feature_names)
     restored = LinearModelArtifact.from_json(artifact.to_json())
     assert restored == artifact
+    assert restored.market_feature_definition_version == 2
     assert candidate.model.predict(expanded.test[0].features, HORIZON_1M).calibrated
 
 
@@ -2981,6 +3078,10 @@ def test_registry_accepts_an_injected_non_linear_model_family() -> None:
         @property
         def surge_label_configuration_fingerprint(self):
             return self.inner.surge_label_configuration_fingerprint
+
+        @property
+        def market_feature_definition_version(self):
+            return self.inner.market_feature_definition_version
 
         @property
         def calibration_method_version(self):
