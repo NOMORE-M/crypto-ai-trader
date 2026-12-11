@@ -570,10 +570,8 @@ class TemporalDatasetSplitter:
         }
         if len(training_instruments) < minimum_training_instruments:
             raise InvalidTrainingDataError(
-                (
-                    "Training partition contains fewer distinct instruments than the "
-                    "configured minimum."
-                )
+                "Training partition contains fewer distinct instruments than the "
+                "configured minimum."
             )
         if not training or not validation or not test:
             raise InvalidTrainingDataError(
