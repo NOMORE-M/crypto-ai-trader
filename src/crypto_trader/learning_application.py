@@ -329,6 +329,10 @@ class HistoricalOutcomeLabeler:
         if not candles:
             raise InvalidTrainingDataError("Historical candle series is empty.")
         report = self.quality_validator.validate_candles(instrument, timeframe, candles)
+        if report.duplicate_timestamps or report.out_of_order_records:
+            raise InvalidTrainingDataError(
+                "Historical candle series contains invalid, duplicate, or unordered rows."
+            )
         if report.missing_intervals:
             raise InvalidTrainingDataError(
                 "Historical candle series has missing intervals and cannot be safely labelled."

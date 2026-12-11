@@ -1189,7 +1189,7 @@ def test_feature_engine_uses_spread_and_rejects_mismatched_ticker() -> None:
     selected = instrument()
     ticker = MarketTicker(
         instrument=selected,
-        observed_at=datetime.now(UTC),
+        observed_at=candle(4).close_time,
         last_price=Decimal("100"),
         bid_price=Decimal("99"),
         ask_price=Decimal("101"),
@@ -1408,7 +1408,7 @@ def test_market_feature_engine_uses_order_book_imbalance() -> None:
     selected = instrument()
     book = OrderBookSnapshot(
         instrument=selected,
-        observed_at=datetime.now(UTC),
+        observed_at=candle(4).close_time,
         bids=(OrderBookLevel(Decimal("99"), Decimal("3")),),
         asks=(OrderBookLevel(Decimal("101"), Decimal("1")),),
     )
