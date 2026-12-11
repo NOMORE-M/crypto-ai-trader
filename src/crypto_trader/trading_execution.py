@@ -1676,8 +1676,14 @@ class SQLitePaperTradingStore:
                     take_profit_price = excluded.take_profit_price,
                     trailing_activation_price = excluded.trailing_activation_price,
                     trailing_distance_fraction = excluded.trailing_distance_fraction,
-                    trailing_extreme_price = NULL,
-                    trailing_stop_price = NULL,
+                    trailing_extreme_price = COALESCE(
+                        paper_exit_plans.trailing_extreme_price,
+                        excluded.trailing_extreme_price
+                    ),
+                    trailing_stop_price = COALESCE(
+                        paper_exit_plans.trailing_stop_price,
+                        excluded.trailing_stop_price
+                    ),
                     horizon_exit_at = COALESCE(
                         paper_exit_plans.horizon_exit_at,
                         excluded.horizon_exit_at
