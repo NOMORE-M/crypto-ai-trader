@@ -27,7 +27,6 @@ from crypto_trader.foundation import (
 from crypto_trader.learning_application import (
     _BASE_MISSINGNESS_FEATURE_NAMES,
     _LINEAR_FEATURE_NAMES,
-    _model_feature_vector,
     ApplicationRunStore,
     ApplicationRuntimeConfig,
     ForecastEvaluationExample,
@@ -53,6 +52,7 @@ from crypto_trader.learning_application import (
     SQLiteModelRegistry,
     TemporalDatasetSplitter,
     WalkForwardSplit,
+    _model_feature_vector,
 )
 from crypto_trader.market_intelligence import (
     Candle,
