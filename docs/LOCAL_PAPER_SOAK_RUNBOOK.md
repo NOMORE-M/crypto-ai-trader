@@ -117,13 +117,13 @@ Open [http://127.0.0.1:8765](http://127.0.0.1:8765) from the same Ubuntu environ
 The corresponding GET-only status endpoints are:
 
 ```bash
-curl --fail --silent http://127.0.0.1:8765/api/health | python -m json.tool
-curl --fail --silent http://127.0.0.1:8765/api/cycles | python -m json.tool
-curl --fail --silent http://127.0.0.1:8765/api/decisions | python -m json.tool
-curl --fail --silent http://127.0.0.1:8765/api/history-bootstrap | python -m json.tool
-curl --fail --silent http://127.0.0.1:8765/api/training | python -m json.tool
-curl --fail --silent http://127.0.0.1:8765/api/models | python -m json.tool
-curl --fail --silent http://127.0.0.1:8765/api/reconciliation | python -m json.tool
+curl --show-error --fail --silent --max-time 5 http://127.0.0.1:8765/api/health | python -m json.tool
+curl --show-error --fail --silent --max-time 5 http://127.0.0.1:8765/api/cycles | python -m json.tool
+curl --show-error --fail --silent --max-time 5 http://127.0.0.1:8765/api/decisions | python -m json.tool
+curl --show-error --fail --silent --max-time 5 http://127.0.0.1:8765/api/history-bootstrap | python -m json.tool
+curl --show-error --fail --silent --max-time 5 http://127.0.0.1:8765/api/training | python -m json.tool
+curl --show-error --fail --silent --max-time 5 http://127.0.0.1:8765/api/models | python -m json.tool
+curl --show-error --fail --silent --max-time 5 http://127.0.0.1:8765/api/reconciliation | python -m json.tool
 ```
 
 Check that:
@@ -155,7 +155,7 @@ The bootstrap remains intentionally paced over many cycles to bound local reques
 
 Scheduled training defaults to a 24-hour interval, with a one-hour retry after insufficient history, insufficient labels, training errors or incomplete promotion. Training uses completed local candles, future-only labels, chronological train/validation/test partitions and validation-only calibration. Candidate models are not automatically activated: they must pass the configured promotion policy.
 
-The configured horizons are 1 hour, 4 hours and 24 hours. Directional operation remains blocked until every configured horizon has an active calibrated model. A partial set must continue to resolve to `NO_TRADE`. Do not lower data, calibration, sample-size or risk thresholds just to make the dashboard show a ready model.
+The default configured horizons are 5 minutes, 30 minutes, 1 hour, 4 hours, 8 hours, 12 hours, 18 hours and 24 hours. Override them with `APP_PREDICTION_HORIZONS` as a comma-separated list using `m`, `h` or `d` units. Each horizon is trained, calibrated and promoted independently. The 5-minute horizon is especially sensitive to spread, fees and slippage; it must pass the same after-cost decision and held-out promotion gates as every other horizon. Directional operation remains blocked until every configured horizon has an active calibrated model. A partial set must continue to resolve to `NO_TRADE`. Do not lower data, calibration, sample-size or risk thresholds just to make the dashboard show a ready model.
 
 Paper account amounts are simulated values only. The sample configuration starts with 10,000 USDT of paper cash and proposes 50 USDT paper orders when all decision and risk gates approve. These values do not represent real funds or expected results.
 
