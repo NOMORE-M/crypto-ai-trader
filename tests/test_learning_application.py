@@ -2925,6 +2925,15 @@ def test_application_runtime_defaults_to_six_percent_stop_and_profit_trail() -> 
     assert config.stop_loss_fraction == Decimal("0.06")
     assert config.trailing_activation_fraction == Decimal("0.05")
     assert config.trailing_distance_fraction == Decimal("0.02")
+    assert config.protective_exit_check_interval_seconds == 5.0
+
+    configured = ApplicationRuntimeConfig.from_env(
+        {"APP_PROTECTIVE_EXIT_CHECK_INTERVAL_SECONDS": "2.5"}
+    )
+    assert configured.protective_exit_check_interval_seconds == 2.5
+
+    with pytest.raises(ValueError, match="between 1 and 60"):
+        ApplicationRuntimeConfig(protective_exit_check_interval_seconds=0.5)
 
 
 def test_registry_rejects_model_trained_with_overlapping_horizon_samples(tmp_path) -> None:
