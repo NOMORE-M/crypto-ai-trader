@@ -187,7 +187,7 @@ Feature schema version 1/2 artefacts do not contain these indicators and are no 
 
 Model-opened paper positions now carry a persisted horizon expiry at the exact forecast boundary: feature `as_of` plus the selected prediction horizon. The independent protective monitor closes the remaining position through a reduce-only market order when that timestamp is reached. Existing stop-loss, trailing-stop and take-profit triggers take precedence at the same observation. Manually opened and pre-existing positions without a known forecast horizon retain no inferred time exit.
 
-This makes paper holding periods consistent with the outcome window used to evaluate the forecast. It does not guarantee execution at the expiry price: the paper engine still needs a fresh ticker and applies its simulated fill assumptions.
+This makes paper holding periods consistent with the outcome window used to evaluate the forecast. Before submitting an entry, the runtime also checks that the forecast window has not already expired; an otherwise-fresh feature set can still be too old for a short horizon. Expired signals are recorded as skipped executions rather than opened and immediately closed. This does not guarantee execution at the expiry price: the paper engine still needs a fresh ticker and applies its simulated fill assumptions.
 
 ## 10. Evaluation plan — how we decide a feature actually helps
 
