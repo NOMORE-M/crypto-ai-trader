@@ -1995,6 +1995,51 @@ def test_legacy_surge_artifact_version_defaults_to_bidirectional_semantics() -> 
     assert legacy.surge_label_version == 1
 
 
+def test_registry_archives_legacy_active_models_without_instrument_provenance(tmp_path) -> None:
+    candidate = LinearModelTrainer(
+        LinearModelTrainingConfig(
+            epochs=60,
+            minimum_training_samples=30,
+            minimum_calibration_samples=15,
+        )
+    ).train_candidate(
+        diverse_walk_forward_split(),
+        model_id="legacy-active",
+        model_version="1.0.0",
+    )
+    path = str(tmp_path / "legacy-active-registry.sqlite3")
+    registry = SQLiteModelRegistry(path)
+    registry.register_candidate(candidate)
+    registry.promote_candidate(
+        "legacy-active",
+        "1.0.0",
+        ModelPromotionPolicy(
+            minimum_training_instruments=1,
+            minimum_test_samples=30,
+            maximum_directional_brier_score=Decimal("2"),
+            maximum_surge_brier_score=Decimal("1"),
+            minimum_prediction_interval_coverage=Decimal("0"),
+        ),
+    )
+
+    legacy_payload = json.loads(candidate.artifact.to_json())
+    legacy_payload.pop("training_instruments")
+    registry._connection.execute(
+        """
+        UPDATE model_versions SET artifact_json = ?
+        WHERE model_id = ? AND model_version = ?
+        """,
+        (json.dumps(legacy_payload), "legacy-active", "1.0.0"),
+    )
+    registry._connection.commit()
+    registry.close()
+
+    reopened = SQLiteModelRegistry(path)
+    assert reopened.get_active_model(HORIZON_1M.name) is None
+    assert reopened.model_versions(HORIZON_1M.name)[0]["status"] == "archived"
+    reopened.close()
+
+
 def test_model_registry_rejects_undersized_test_then_promotes_and_reloads(tmp_path) -> None:
     split = diverse_walk_forward_split()
     candidate = LinearModelTrainer(

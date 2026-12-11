@@ -1562,6 +1562,49 @@ class SQLiteModelRegistry:
             )
         self._lock = threading.RLock()
         self._closed = False
+        self._archive_unproven_active_models()
+
+    def _archive_unproven_active_models(self) -> None:
+        """Disable active legacy artefacts that lack immutable training provenance.
+
+        Older registry rows predate training-instrument metadata. They remain in
+        history as archived candidates, but must not continue serving predictions
+        under a promotion policy that now requires cross-instrument evidence.
+        """
+        with self._lock, self._connection:
+            rows = self._connection.execute(
+                """
+                SELECT model_id, model_version, model_family, artifact_json
+                FROM model_versions
+                WHERE status = 'active'
+                """
+            ).fetchall()
+            for row in rows:
+                adapter = self._model_artifact_adapters.get(str(row["model_family"]))
+                proven_instruments: tuple[str, ...] = ()
+                if adapter is not None:
+                    try:
+                        model = adapter.load_model(str(row["artifact_json"]))
+                        provenance = getattr(model, "training_instruments", ())
+                        if isinstance(provenance, (tuple, list)):
+                            proven_instruments = tuple(
+                                item.strip()
+                                for item in provenance
+                                if isinstance(item, str) and item.strip()
+                            )
+                    except Exception:
+                        # An active model that cannot be decoded or audited is not
+                        # safe to serve. The archived JSON remains available for review.
+                        proven_instruments = ()
+                if not proven_instruments:
+                    self._connection.execute(
+                        """
+                        UPDATE model_versions
+                        SET status = 'archived'
+                        WHERE model_id = ? AND model_version = ? AND status = 'active'
+                        """,
+                        (str(row["model_id"]), str(row["model_version"])),
+                    )
 
     def register_candidate(self, candidate: ModelTrainingCandidate) -> None:
         artifact = candidate.artifact
