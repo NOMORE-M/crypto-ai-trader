@@ -150,11 +150,15 @@ The following table matches the tracked files on `main`. Update it in the same c
 | `src/crypto_trader/ai_prediction_decision.py` | Primary module 03 |
 | `src/crypto_trader/trading_execution.py` | Primary module 04 |
 | `src/crypto_trader/learning_application.py` | Primary module 05 |
+| `src/crypto_trader/sqlite_maintenance.py` | Supporting offline SQLite integrity, backup and backup-verification CLI; not a sixth primary module |
 | `tests/test_platform.py` | Cross-module contracts, FOUNDATION configuration, domain and safety tests |
 | `tests/test_market_intelligence.py` | Market adapter, storage, quality, features, WebSocket and opt-in connectivity tests |
 | `tests/test_ai_prediction_decision.py` | Forecast validation, decisions, costs, capabilities and independent risk-gate tests |
 | `tests/test_trading_execution.py` | Paper order lifecycle, accounting, protective exits, halt and reconciliation tests |
 | `tests/test_learning_application.py` | Labels, temporal validation, training, registry, orchestration, runtime and dashboard tests |
+| `tests/test_sqlite_maintenance.py` | Offline SQLite store verification, backup manifests and CLI tests |
+| `tests/test_sqlite_startup_integrity.py` | Bounded SQLite startup verification and database-integrity failure tests |
+| `docs/LOCAL_FIRST_ARCHITECTURE_RESEARCH.md` | Local-first architecture, integration constraints, data/model storage and phased acceptance research |
 | `docs/LOCAL_PAPER_SOAK_RUNBOOK.md` | Local installation, paper-mode checks, monitoring, bootstrap and soak procedure |
 | `docs/DIRECTION_FEATURE_RESEARCH.md` | Post-integration feature/data/model research backlog; not a current release blocker |
 | `docs/UPWARD_SURGE_FEATURE_RESEARCH.md` | Evidence review and prioritised feature programme for the current upward-only surge target |
@@ -237,7 +241,7 @@ Open the local dashboard at [http://127.0.0.1:8765](http://127.0.0.1:8765). Its 
 
 GitHub Actions runs the quality workflow on every push to `main`, on Python 3.11 and 3.12. The workflow runs Ruff, strict mypy and pytest with coverage. Use the [main quality workflow](https://github.com/NOMORE-M/crypto-ai-trader/actions/workflows/quality.yml) for the authoritative result for the latest commit; do not treat a previous green run as verification of later changes.
 
-The immediately preceding main commit [`267ecb5`](https://github.com/NOMORE-M/crypto-ai-trader/commit/267ecb53ba4592435c0c44e6676af5851c58016d), Actions run [48775833360](https://github.com/NOMORE-M/crypto-ai-trader/actions/runs/48775833360), passed on Python 3.11 and 3.12 with **249 passed, 1 skipped** in each job. This fix commit must pass its own workflow before it is considered verified.
+The latest verified main commit [`3af35aa`](https://github.com/NOMORE-M/crypto-ai-trader/commit/3af35aa690c718f7547b15e9a0406d1ae9ee0aaf), Actions run [48840066193](https://github.com/NOMORE-M/crypto-ai-trader/actions/runs/48840066193), passed on Python 3.11 and 3.12 with **300 passed, 1 skipped** in each job. Ruff and strict mypy also passed; total source coverage was 85%. The skipped test is the opt-in public Binance connectivity test.
 
 The skipped test is the opt-in public Binance connectivity test. It calls public Spot market-data endpoints only and uses no credentials or order endpoints.
 
