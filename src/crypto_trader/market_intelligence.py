@@ -664,6 +664,24 @@ class BinanceSpotAdapter:
             exchange_symbol = str(item.get("symbol", "")).upper()
             if not base_asset or not quote_asset or not exchange_symbol:
                 continue
+            # exchangeInfo is the source of truth for the Spot universe. Reject
+            # malformed provider metadata here rather than allowing an invalid
+            # Instrument to reach ticker, candle, or bootstrap requests.
+            expected_symbol = f"{base_asset}{quote_asset}"
+            if (
+                not _BINANCE_SYMBOL_PATTERN.fullmatch(base_asset)
+                or not _BINANCE_SYMBOL_PATTERN.fullmatch(quote_asset)
+                or not _BINANCE_SYMBOL_PATTERN.fullmatch(exchange_symbol)
+                or exchange_symbol != expected_symbol
+            ):
+                self._logger.warning(
+                    "Skipping Binance Spot exchangeInfo entry with invalid symbol "
+                    "metadata (base=%r, quote=%r, symbol=%r).",
+                    base_asset,
+                    quote_asset,
+                    exchange_symbol,
+                )
+                continue
 
             filters = {
                 str(exchange_filter.get("filterType")): exchange_filter
