@@ -39,8 +39,8 @@ from .foundation import (
     OrderType,
     RiskDecisionStatus,
     SystemClock,
-    verify_sqlite_connection,
     _round_down_to_increment,
+    verify_sqlite_connection,
 )
 from .foundation import _normalise_timestamp as _aware_utc
 
