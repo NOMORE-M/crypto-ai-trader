@@ -1764,6 +1764,59 @@ def test_linear_model_trains_calibrates_and_serialises_without_test_leakage() ->
     assert forecast.expected_return <= forecast.upper_return_bound
 
 
+def test_surge_calibration_does_not_require_directional_class_diversity() -> None:
+    split = diverse_walk_forward_split()
+
+    def make_up_only(examples: tuple[LabelledTrainingExample, ...]):
+        return tuple(
+            replace(
+                example,
+                outcome=replace(example.outcome, direction=TradeDirection.LONG),
+            )
+            for example in examples
+        )
+
+    surge_only_split = replace(
+        split,
+        training=make_up_only(split.training),
+        validation=make_up_only(split.validation),
+        test=make_up_only(split.test),
+    )
+    candidate = LinearModelTrainer(
+        LinearModelTrainingConfig(
+            epochs=40,
+            minimum_training_samples=30,
+            minimum_calibration_samples=15,
+        )
+    ).train_candidate(
+        surge_only_split,
+        model_id="upward-surge-calibration-only",
+        model_version="1.0.0",
+    )
+
+    assert candidate.artifact.calibrated is True
+    assert candidate.artifact.surge_label_version == 2
+
+
+def test_legacy_surge_artifact_version_defaults_to_bidirectional_semantics() -> None:
+    candidate = LinearModelTrainer(
+        LinearModelTrainingConfig(
+            epochs=40,
+            minimum_training_samples=30,
+            minimum_calibration_samples=15,
+        )
+    ).train_candidate(
+        diverse_walk_forward_split(),
+        model_id="legacy-surges",
+        model_version="1.0.0",
+    )
+    payload = json.loads(candidate.artifact.to_json())
+    payload.pop("surge_label_version")
+    legacy = LinearModelArtifact.from_json(json.dumps(payload))
+
+    assert legacy.surge_label_version == 1
+
+
 def test_model_registry_rejects_undersized_test_then_promotes_and_reloads(tmp_path) -> None:
     split = diverse_walk_forward_split()
     candidate = LinearModelTrainer(
@@ -1849,6 +1902,28 @@ async def test_application_loads_only_an_active_calibrated_registry_model(tmp_pa
 @pytest.mark.asyncio
 async def test_partial_registry_coverage_trades_ready_horizon_without_waiting_for_others() -> None:
     split = diverse_walk_forward_split()
+    historical_offset = timedelta(days=365)
+
+    def move_example_into_past(example: LabelledTrainingExample) -> LabelledTrainingExample:
+        features = replace(
+            example.features,
+            as_of=example.features.as_of - historical_offset,
+        )
+        outcome = replace(
+            example.outcome,
+            feature_as_of=example.outcome.feature_as_of - historical_offset,
+            outcome_end_time=example.outcome.outcome_end_time - historical_offset,
+        )
+        return LabelledTrainingExample(features=features, outcome=outcome)
+
+    split = replace(
+        split,
+        training=tuple(move_example_into_past(item) for item in split.training),
+        validation=tuple(move_example_into_past(item) for item in split.validation),
+        test=tuple(move_example_into_past(item) for item in split.test),
+        validation_start=split.validation_start - historical_offset,
+        test_start=split.test_start - historical_offset,
+    )
     candidate = LinearModelTrainer(
         LinearModelTrainingConfig(
             epochs=80,
