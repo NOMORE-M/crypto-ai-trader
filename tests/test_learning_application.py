@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import json
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
@@ -748,6 +749,9 @@ class ApplicationFixtureMarket:
         self.backfill_calls: list[tuple[str, str, datetime, int]] = []
         self.backfill_failures_remaining = 0
         self.candle_fetch_delay_seconds = 0.0
+        self.backfill_delay_seconds = 0.0
+        self._active_backfills = 0
+        self.maximum_concurrent_backfills = 0
         self.tickers = {
             selected.symbol: MarketTicker(
                 instrument=selected,
@@ -820,25 +824,35 @@ class ApplicationFixtureMarket:
         end_time: datetime | None = None,
         max_candles: int | None = None,
         page_size: int = 1000,
-    ) -> int:
+    ) -> CandleBackfillResult:
         assert timeframe == "1m"
         self.backfill_calls.append(
             (selected.symbol, timeframe, start_time, max_candles or 0)
         )
-        if self.backfill_failures_remaining:
-            self.backfill_failures_remaining -= 1
-            raise ConnectionError("simulated historical backfill interruption")
-        rows = tuple(
-            item
-            for item in self.candles_by_symbol[selected.symbol]
-            if item.open_time >= start_time
-            and (end_time is None or item.open_time <= end_time)
+        self._active_backfills += 1
+        self.maximum_concurrent_backfills = max(
+            self.maximum_concurrent_backfills,
+            self._active_backfills,
         )
-        returned = len(rows) if max_candles is None else min(len(rows), max_candles)
-        return CandleBackfillResult(
-            candles_received=returned,
-            history_exhausted=max_candles is None or len(rows) < max_candles,
-        )
+        try:
+            if self.backfill_delay_seconds:
+                await asyncio.sleep(self.backfill_delay_seconds)
+            if self.backfill_failures_remaining:
+                self.backfill_failures_remaining -= 1
+                raise ConnectionError("simulated historical backfill interruption")
+            rows = tuple(
+                item
+                for item in self.candles_by_symbol[selected.symbol]
+                if item.open_time >= start_time
+                and (end_time is None or item.open_time <= end_time)
+            )
+            returned = len(rows) if max_candles is None else min(len(rows), max_candles)
+            return CandleBackfillResult(
+                candles_received=returned,
+                history_exhausted=max_candles is None or len(rows) < max_candles,
+            )
+        finally:
+            self._active_backfills -= 1
 
     async def analyse(
         self,
@@ -969,14 +983,98 @@ def test_application_runtime_config_loads_protective_stop_settings() -> None:
     assert config.order_notional == Decimal("75")
     assert config.history_bootstrap_enabled is True
     assert config.history_bootstrap_candles == 30000
+    assert config.history_bootstrap_workers == 6
     assert config.history_bootstrap_instruments_per_cycle == 1
+    assert ApplicationRuntimeConfig.from_env(
+        {"APP_HISTORY_BOOTSTRAP_WORKERS": "3"}
+    ).history_bootstrap_workers == 3
 
     with pytest.raises(ValueError, match="stop_loss_fraction"):
         ApplicationRuntimeConfig(stop_loss_fraction=Decimal("1"))
     with pytest.raises(ValueError, match="instruments per cycle"):
         ApplicationRuntimeConfig(history_bootstrap_instruments_per_cycle=0)
+    with pytest.raises(ValueError, match="history bootstrap workers"):
+        ApplicationRuntimeConfig(history_bootstrap_workers=0)
+    with pytest.raises(ValueError, match="history bootstrap workers"):
+        ApplicationRuntimeConfig(history_bootstrap_workers=33)
     with pytest.raises(ValueError, match="APP_HISTORY_BOOTSTRAP_ENABLED"):
         ApplicationRuntimeConfig.from_env({"APP_HISTORY_BOOTSTRAP_ENABLED": "yes"})
+
+
+@pytest.mark.asyncio
+async def test_history_bootstrap_uses_six_parallel_instrument_workers() -> None:
+    application, trading, selected = make_application_runtime(with_model=False)
+    instruments = tuple(
+        replace(
+            selected,
+            symbol=f"COIN{index}/USDT",
+            base_asset=f"COIN{index}",
+        )
+        for index in range(6)
+    )
+    rows = {
+        item.symbol: tuple(
+            candle(index, selected_instrument=item) for index in range(25)
+        )
+        for item in instruments
+    }
+    market = application.market
+    market.instruments = instruments
+    market.candles_by_symbol = rows
+    market.repository = ApplicationFixtureRepository(rows)
+    market.tickers = {
+        item.symbol: MarketTicker(
+            instrument=item,
+            observed_at=market.clock.now_utc(),
+            last_price=Decimal("100"),
+            bid_price=Decimal("99"),
+            ask_price=Decimal("101"),
+        )
+        for item in instruments
+    }
+    market.backfill_delay_seconds = 0.03
+    application.config = replace(
+        application.config,
+        history_bootstrap_enabled=True,
+        history_bootstrap_candles=25,
+        history_bootstrap_workers=6,
+    )
+
+    await application.run_cycle()
+
+    assert len(market.backfill_calls) == 6
+    assert market.maximum_concurrent_backfills == 6
+    status = application.history_bootstrap_status()
+    assert status["status"] == "completed"
+    assert status["completed_instruments"] == 6
+    assert status["pending_instruments"] == 0
+    await trading.close()
+    application.close()
+
+
+@pytest.mark.asyncio
+async def test_scheduled_cycle_does_not_wait_for_background_history_bootstrap() -> None:
+    application, trading, _ = make_application_runtime(with_model=False)
+    application.config = replace(
+        application.config,
+        history_bootstrap_enabled=True,
+        history_bootstrap_candles=25,
+        history_bootstrap_workers=6,
+    )
+    application.market.backfill_delay_seconds = 0.3
+    application._running = True
+
+    summary = await application.run_cycle()
+
+    task = application._history_bootstrap_task
+    assert summary.status == "completed"
+    assert task is not None
+    assert not task.done()
+    await task
+    application._running = False
+    assert application.history_bootstrap_status()["status"] == "completed"
+    await trading.close()
+    application.close()
 
 
 @pytest.mark.asyncio
