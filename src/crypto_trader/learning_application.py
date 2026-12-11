@@ -3321,11 +3321,20 @@ class LocalApplicationOrchestrator:
                     # Candle retrieval can involve slow local or remote I/O. Fetch the
                     # ticker afterward so the freshness check measures a recent snapshot.
                     ticker = await self.market.get_ticker(instrument, persist=True)
-                    self._validate_live_inputs(instrument, ticker, candles)
+                    # Exchanges may return the currently-forming candle. Its scheduled
+                    # close_time is in the future, so it must not anchor live features.
+                    analysis_as_of = _aware(
+                        self.clock.now_utc(),
+                        "live analysis timestamp",
+                    )
+                    completed_candles = tuple(
+                        candle for candle in candles if candle.close_time <= analysis_as_of
+                    )
+                    self._validate_live_inputs(instrument, ticker, completed_candles)
                     analysis = await self.market.analyse(
                         instrument,
                         self.config.timeframe,
-                        candles,
+                        completed_candles,
                         ticker=ticker,
                     )
                 except Exception as exc:

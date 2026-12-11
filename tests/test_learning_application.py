@@ -768,6 +768,7 @@ class ApplicationFixtureMarket:
         self.backfill_delay_seconds = 0.0
         self._active_backfills = 0
         self.maximum_concurrent_backfills = 0
+        self.analysis_latest_candle_times: list[datetime] = []
         self.tickers = {
             selected.symbol: MarketTicker(
                 instrument=selected,
@@ -880,6 +881,7 @@ class ApplicationFixtureMarket:
     ) -> MarketAnalysis:
         assert timeframe == "1m"
         assert ticker.instrument == selected
+        self.analysis_latest_candle_times.append(candles[-1].close_time)
         return analysis_for(candles[-1])
 
 
@@ -1226,6 +1228,29 @@ async def test_application_without_model_collects_and_records_only_no_trade() ->
     decision = application.recent_decisions()[0]
     assert decision["direction"] == TradeDirection.NO_TRADE.value
     assert "calibrated_upward_surge_model_unavailable" in str(decision["reasons_json"])
+    await trading.close()
+    application.close()
+
+
+@pytest.mark.asyncio
+async def test_application_excludes_unfinished_candle_from_live_analysis() -> None:
+    application, trading, selected = make_application_runtime(with_model=True)
+    completed_candles = application.market.candles_by_symbol[selected.symbol]
+    unfinished_candle = candle(25, selected_instrument=selected)
+    application.market.candles_by_symbol[selected.symbol] = (
+        *completed_candles,
+        unfinished_candle,
+    )
+
+    summary = await application.run_cycle()
+
+    assert summary.status == "completed"
+    assert summary.error_count == 0
+    assert application.market.analysis_latest_candle_times == [
+        completed_candles[-1].close_time
+    ]
+    decision = application.recent_decisions()[0]
+    assert decision["direction"] == TradeDirection.LONG.value
     await trading.close()
     application.close()
 
