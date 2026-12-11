@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from dataclasses import replace
 import os
 import sqlite3
 from collections.abc import Sequence
@@ -74,6 +75,7 @@ def candle(index: int, close: str | None = None) -> Candle:
         quote_volume=price * (Decimal("10") + Decimal(index)),
         trade_count=10 + index,
         taker_buy_base_volume=Decimal("5"),
+        taker_buy_quote_volume=price * Decimal("5"),
     )
 
 
@@ -396,6 +398,7 @@ async def test_sqlite_store_round_trips_ticker_and_candles() -> None:
     loaded = await store.get_candles(selected, "1m")
     assert len(loaded) == 2
     assert loaded[0].open == candles[0].open
+    assert loaded[0].taker_buy_quote_volume == candles[0].taker_buy_quote_volume
     await store.close()
 
 
@@ -478,7 +481,9 @@ async def test_sqlite_store_migrates_legacy_candle_schema_without_scope_columns(
             str(row["name"])
             for row in store._connection.execute("PRAGMA table_info(market_candles)")
         }
-        assert {"market_type", "product_type"}.issubset(columns)
+        assert {"market_type", "product_type", "taker_buy_quote_volume"}.issubset(
+            columns
+        )
         selected_candle = candle(1)
         await store.save_candles((selected_candle,))
         assert await store.get_candles(instrument(), "1m") == (selected_candle,)
@@ -700,6 +705,54 @@ async def test_binance_request_retries_transport_error() -> None:
     await client.aclose()
 
 
+def test_quote_notional_flow_can_differ_from_base_quantity_flow() -> None:
+    history = tuple(
+        replace(
+            candle(index),
+            base_volume=Decimal("10"),
+            taker_buy_base_volume=Decimal("5"),
+            quote_volume=Decimal(str((index + 1) * 100)),
+            taker_buy_quote_volume=Decimal(str((80, 60, 60)[index])),
+        )
+        for index in range(3)
+    )
+    features = MarketFeatureEngine().calculate(instrument(), "1m", history)
+
+    # Base quantity is exactly 50/50, while taker buys represent only 200 of
+    # the 600 quote units traded over these candles.
+    assert features.additional_features["spot_flow.imbalance_3_bars"] == Decimal("0")
+    assert features.additional_features["spot_flow.quote_imbalance_3_bars"] == (
+        Decimal("-1") / Decimal("3")
+    )
+    assert features.additional_features[
+        "spot_flow.quote_imbalance_3_bars_available"
+    ] == Decimal("1")
+    assert features.additional_features["spot_flow.quote_imbalance_1_bars"] == (
+        Decimal("-0.6")
+    )
+
+    partial = (
+        history[0],
+        replace(history[1], taker_buy_quote_volume=None),
+        history[2],
+    )
+    partial_features = MarketFeatureEngine().calculate(instrument(), "1m", partial)
+    assert partial_features.additional_features["spot_flow.imbalance_3_bars"] is not None
+    assert partial_features.additional_features["spot_flow.quote_imbalance_3_bars"] is None
+    assert partial_features.additional_features[
+        "spot_flow.quote_imbalance_3_bars_available"
+    ] == Decimal("0")
+
+
+def test_candle_rejects_taker_buy_quote_volume_above_total_quote_volume() -> None:
+    selected = candle(0)
+    with pytest.raises(DomainValidationError, match="taker_buy_quote_volume"):
+        replace(
+            selected,
+            taker_buy_quote_volume=selected.quote_volume + Decimal("1"),
+        )
+
+
 @pytest.mark.asyncio
 async def test_binance_rate_limit_retries_and_exhaustion() -> None:
     attempts = 0
@@ -814,6 +867,8 @@ async def test_binance_order_book_and_ohlcv_normalise_public_payloads() -> None:
     assert rows[0].open == Decimal("100")
     assert rows[0].close == Decimal("101")
     assert rows[0].trade_count == 50
+    assert rows[0].taker_buy_base_volume == Decimal("6.25")
+    assert rows[0].taker_buy_quote_volume == Decimal("631.25")
     await adapter.close()
     await client.aclose()
 
@@ -1613,3 +1668,7 @@ def test_market_features_derive_taker_flow_and_missingness_flags() -> None:
     legacy = MarketFeatureEngine().calculate(instrument(), "1m", legacy_history)
     assert legacy.additional_features["spot_flow.imbalance_1_bars"] is None
     assert legacy.additional_features["spot_flow.imbalance_1_bars_available"] == Decimal("0")
+    assert legacy.additional_features["spot_flow.quote_imbalance_1_bars"] is None
+    assert legacy.additional_features[
+        "spot_flow.quote_imbalance_1_bars_available"
+    ] == Decimal("0")
