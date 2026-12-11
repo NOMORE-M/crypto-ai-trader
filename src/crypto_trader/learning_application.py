@@ -4406,21 +4406,18 @@ class LocalApplicationRuntime:
         registry = SQLiteModelRegistry(registry_path, artifact_adapters=model_artifact_adapters)
         app_store = ApplicationRunStore(runtime_config.database_path)
 
-        active_horizons = {
-            item["horizon_name"]
-            for item in registry.model_versions()
-            if item["status"] == "active"
-        }
-        prediction: AIPredictionDecisionModule | None = None
-        if active_horizons:
-            model_router = RegistryPredictionModel(
-                registry,
-                runtime_config.prediction_horizons,
-            )
-            prediction = AIPredictionDecisionModule(
-                model=model_router,
-                clock=context.clock,
-            )
+        # Keep a live registry router attached even before its first model is
+        # promoted. It observes newly promoted horizons independently while the
+        # background trainer continues with the remaining horizons.
+        model_router = RegistryPredictionModel(
+            registry,
+            runtime_config.prediction_horizons,
+        )
+        prediction: AIPredictionDecisionModule | None = AIPredictionDecisionModule(
+            model=model_router,
+            decision_policy=DecisionPolicy(signal_mode="surge_only"),
+            clock=context.clock,
+        )
 
         orchestrator = LocalApplicationOrchestrator(
             market=market,
