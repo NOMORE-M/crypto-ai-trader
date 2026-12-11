@@ -178,7 +178,12 @@ def _is_valid_candle_open_time(open_time: datetime, timeframe: str) -> bool:
     if unit == "w":
         epoch_monday = datetime(1970, 1, 5, tzinfo=UTC).date()
         elapsed_days = (value.date() - epoch_monday).days
-        return midnight and elapsed_days >= 0 and (elapsed_days // 7) % amount == 0
+        return (
+            midnight
+            and value.weekday() == 0
+            and elapsed_days >= 0
+            and (elapsed_days // 7) % amount == 0
+        )
     month_index = value.year * 12 + value.month - 1
     epoch_month_index = 1970 * 12
     return (
