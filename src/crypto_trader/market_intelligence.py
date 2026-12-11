@@ -616,7 +616,7 @@ class BinanceSpotAdapter:
                     raise ExchangeRateLimitError(
                         f"Binance rate-limited a public data request (HTTP {response.status_code})."
                     )
-                await asyncio.sleep(min(delay, 30.0))
+                await asyncio.sleep(max(0.0, delay))
                 continue
 
             if response.status_code in _TRANSIENT_HTTP_STATUSES:
@@ -1770,6 +1770,44 @@ class MarketFeatureEngine:
             and (item.instrument is None or item.instrument == instrument)
         )
         extra: dict[str, Decimal | None] = {}
+        # Binance Spot klines already contain taker-buy base volume and trade
+        # count. Derive signed aggressive flow locally; availability flags keep
+        # missing legacy data distinct from observed neutral flow.
+        for window in (1, 3, 5, 15, 60):
+            window_candles = candles[-window:]
+            imbalance: Decimal | None = None
+            if len(window_candles) == window and all(
+                item.taker_buy_base_volume is not None
+                and item.taker_buy_base_volume <= item.base_volume
+                for item in window_candles
+            ):
+                total_volume = sum(
+                    (item.base_volume for item in window_candles), start=_ZERO
+                )
+                if total_volume > _ZERO:
+                    taker_buys = sum(
+                        (item.taker_buy_base_volume or _ZERO for item in window_candles),
+                        start=_ZERO,
+                    )
+                    imbalance = (Decimal("2") * taker_buys - total_volume) / total_volume
+            extra[f"spot_flow.imbalance_{window}_bars"] = imbalance
+            extra[f"spot_flow.imbalance_{window}_bars_available"] = (
+                _ONE if imbalance is not None else _ZERO
+            )
+
+        trade_count_ratio: Decimal | None = None
+        if len(candles) >= 21 and all(item.trade_count is not None for item in candles[-21:]):
+            baseline = sum(
+                (Decimal(item.trade_count or 0) for item in candles[-21:-1]),
+                start=_ZERO,
+            ) / Decimal("20")
+            if baseline > _ZERO:
+                trade_count_ratio = Decimal(candles[-1].trade_count or 0) / baseline
+        extra["spot_flow.trade_count_ratio_20"] = trade_count_ratio
+        extra["spot_flow.trade_count_ratio_20_available"] = (
+            _ONE if trade_count_ratio is not None else _ZERO
+        )
+
         for namespace, provider in self._providers.items():
             for key, value in provider.calculate(
                 instrument, timeframe, candles, ticker, order_book, available_observations

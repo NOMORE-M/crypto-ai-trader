@@ -257,22 +257,28 @@ class LabelledTrainingExample:
 
 
 class HistoricalOutcomeLabeler:
-    """Create forward labels from complete, normalised candle history."""
+    """Label completed price paths, requiring the upside target to beat the stop."""
 
     def __init__(
         self,
         surge_excursion_threshold: Decimal = _DEFAULT_SURGE_THRESHOLD,
         directional_deadband: Decimal = _DEFAULT_DIRECTIONAL_DEADBAND,
         quality_validator: MarketDataQualityValidator | None = None,
+        surge_stop_loss_fraction: Decimal | None = Decimal("0.06"),
     ) -> None:
         _finite_decimal(surge_excursion_threshold, "surge excursion threshold")
         _finite_decimal(directional_deadband, "directional deadband")
+        if surge_stop_loss_fraction is not None:
+            _finite_decimal(surge_stop_loss_fraction, "surge stop-loss fraction")
+            if surge_stop_loss_fraction <= _ZERO or surge_stop_loss_fraction >= _ONE:
+                raise ValueError("Surge stop-loss fraction must be in (0, 1).")
         if surge_excursion_threshold <= _ZERO:
             raise ValueError("Surge excursion threshold must be positive.")
         if directional_deadband < _ZERO or directional_deadband >= _ONE:
             raise ValueError("Directional deadband must be in [0, 1).")
         self.surge_excursion_threshold = surge_excursion_threshold
         self.directional_deadband = directional_deadband
+        self.surge_stop_loss_fraction = surge_stop_loss_fraction
         self.quality_validator = quality_validator or MarketDataQualityValidator()
 
     def label(
@@ -348,6 +354,25 @@ class HistoricalOutcomeLabeler:
             )
         return {candle.close_time: index for index, candle in enumerate(candles)}
 
+    def _surge_reached_before_stop(
+        self,
+        future_candles: Sequence[Candle],
+        entry_price: Decimal,
+    ) -> bool:
+        target_price = entry_price * (_ONE + self.surge_excursion_threshold)
+        stop_price = (
+            entry_price * (_ONE - self.surge_stop_loss_fraction)
+            if self.surge_stop_loss_fraction is not None else None
+        )
+        for candle in future_candles:
+            # OHLC cannot reveal intrabar sequencing. A same-candle collision
+            # is resolved against the strategy to avoid optimistic target labels.
+            if stop_price is not None and candle.low <= stop_price:
+                return False
+            if candle.high >= target_price:
+                return True
+        return False
+
     def _label_validated(
         self,
         features: PredictionFeatures,
@@ -411,7 +436,7 @@ class HistoricalOutcomeLabeler:
             maximum_favourable_return=favourable,
             maximum_adverse_return=adverse,
             direction=direction,
-            is_surge=favourable >= self.surge_excursion_threshold,
+            is_surge=self._surge_reached_before_stop(future_candles, entry_price),
         )
 
 
@@ -1003,7 +1028,7 @@ class LinearModelArtifact:
     training_sample_count: int
     calibration_sample_count: int
     feature_schema_version: int = 1
-    surge_label_version: int = 2
+    surge_label_version: int = 3
     training_instruments: tuple[str, ...] = ()
     calibration_expected_calibration_error: float | None = None
     calibration_surge_positive_count: int = 0
@@ -1032,7 +1057,7 @@ class LinearModelArtifact:
             raise ValueError("Model artifact contains an invalid additional feature name.")
         if self.feature_schema_version != (2 if extra_names else 1):
             raise ValueError("Model artifact feature_schema_version does not match its fields.")
-        if self.surge_label_version not in {1, 2}:
+        if self.surge_label_version not in {1, 2, 3}:
             raise ValueError("Model artifact surge_label_version is unsupported.")
         feature_count = len(self.feature_names)
         if len(self.feature_means) != feature_count or len(self.feature_scales) != feature_count:
@@ -1462,7 +1487,7 @@ class LinearModelTrainer:
             training_sample_count=len(split.training),
             calibration_sample_count=len(split.validation),
             feature_schema_version=2 if extra_feature_names else 1,
-            surge_label_version=2,
+            surge_label_version=3,
             training_instruments=tuple(sorted({
                 "|".join((
                     example.features.instrument.exchange_id,
@@ -1993,7 +2018,7 @@ class SQLiteModelRegistry:
                 < selected_policy.minimum_calibration_class_samples
             ):
                 rejection_reasons.append("candidate_calibration_class_count_below_minimum")
-            if getattr(model, "surge_label_version", 0) != 2:
+            if getattr(model, "surge_label_version", 0) != 3:
                 rejection_reasons.append("candidate_does_not_use_upward_only_surge_labels")
             if int(metrics["sample_count"]) < selected_policy.minimum_test_samples:
                 rejection_reasons.append("held_out_test_sample_count_below_minimum")
@@ -2329,8 +2354,10 @@ class ApplicationRuntimeConfig:
     order_notional: Decimal = Decimal("50")
     cycle_interval_seconds: float = 60.0
     maximum_ticker_age_seconds: float = 5.0
-    stop_loss_fraction: Decimal | None = Decimal("0.03")
+    stop_loss_fraction: Decimal | None = Decimal("0.06")
     take_profit_fraction: Decimal | None = None
+    trailing_activation_fraction: Decimal | None = Decimal("0.05")
+    trailing_distance_fraction: Decimal | None = Decimal("0.02")
     database_path: str = "data/application.sqlite3"
     prediction_horizons: tuple[PredictionHorizon, ...] = _DEFAULT_PREDICTION_HORIZONS
     exchange_id: str | None = None
@@ -2378,12 +2405,24 @@ class ApplicationRuntimeConfig:
         for name, value in (
             ("stop_loss_fraction", self.stop_loss_fraction),
             ("take_profit_fraction", self.take_profit_fraction),
+            ("trailing_activation_fraction", self.trailing_activation_fraction),
+            ("trailing_distance_fraction", self.trailing_distance_fraction),
         ):
             if value is not None:
                 _finite_decimal(value, name)
                 if value <= _ZERO or value >= _ONE:
                     raise ValueError(f"{name} must be greater than zero and less than one.")
-        if self.stop_loss_fraction is None and self.take_profit_fraction is None:
+        if (self.trailing_activation_fraction is None) != (
+            self.trailing_distance_fraction is None
+        ):
+            raise ValueError(
+                "Trailing activation and trailing distance fractions must be configured together."
+            )
+        if (
+            self.stop_loss_fraction is None
+            and self.take_profit_fraction is None
+            and self.trailing_activation_fraction is None
+        ):
             raise ValueError("At least one protective-exit fraction must be configured.")
         if not self.database_path.strip():
             raise ValueError("application database_path cannot be empty.")
@@ -2414,10 +2453,14 @@ class ApplicationRuntimeConfig:
             order_notional = Decimal(environ.get("APP_PAPER_ORDER_NOTIONAL", "50"))
             cycle_interval = float(environ.get("APP_CYCLE_INTERVAL_SECONDS", "60"))
             ticker_age = float(environ.get("APP_MAX_TICKER_AGE_SECONDS", "5"))
-            stop_text = environ.get("APP_STOP_LOSS_FRACTION", "0.03").strip()
+            stop_text = environ.get("APP_STOP_LOSS_FRACTION", "0.06").strip()
             take_profit_text = environ.get("APP_TAKE_PROFIT_FRACTION", "").strip()
+            trailing_activation_text = environ.get("APP_TRAILING_ACTIVATION_FRACTION", "0.05").strip()
+            trailing_distance_text = environ.get("APP_TRAILING_DISTANCE_FRACTION", "0.02").strip()
             stop_loss_fraction = Decimal(stop_text) if stop_text else None
             take_profit_fraction = Decimal(take_profit_text) if take_profit_text else None
+            trailing_activation_fraction = Decimal(trailing_activation_text) if trailing_activation_text else None
+            trailing_distance_fraction = Decimal(trailing_distance_text) if trailing_distance_text else None
             history_limit = int(environ.get("APP_CANDLE_HISTORY_LIMIT", "100"))
             minimum_history = int(environ.get("APP_MINIMUM_HISTORY_CANDLES", "21"))
             instruments_per_cycle = int(environ.get("APP_MAX_INSTRUMENTS_PER_CYCLE", "50"))
@@ -2457,6 +2500,8 @@ class ApplicationRuntimeConfig:
             maximum_ticker_age_seconds=ticker_age,
             stop_loss_fraction=stop_loss_fraction,
             take_profit_fraction=take_profit_fraction,
+            trailing_activation_fraction=trailing_activation_fraction,
+            trailing_distance_fraction=trailing_distance_fraction,
             database_path=environ.get(
                 "APP_DATABASE_PATH",
                 "data/application.sqlite3",
@@ -2672,7 +2717,7 @@ class ModelTrainingCycleSummary:
         return {
             "training_id": self.training_id,
             "status": self.status,
-            "surge_label_version": 2,
+            "surge_label_version": 3,
             "started_at": self.started_at.isoformat(),
             "completed_at": self.completed_at.isoformat(),
             "instruments_considered": self.instruments_considered,
@@ -3338,7 +3383,7 @@ class LocalApplicationOrchestrator:
         if (
             model is None
             or not model.calibrated
-            or getattr(model, "surge_label_version", 0) != 2
+            or getattr(model, "surge_label_version", 0) != 3
         ):
             return False
         self.prediction = AIPredictionDecisionModule(
@@ -4241,12 +4286,30 @@ class LocalApplicationOrchestrator:
         if position.quantity == _ZERO:
             return
         current = await self.trading.get_exit_plan(instrument)
+        entry_price = position.average_entry_price
+        trailing_activation_price: Decimal | None = None
+        if self.config.trailing_activation_fraction is not None:
+            trailing_activation_price = (
+                entry_price * (_ONE + self.config.trailing_activation_fraction)
+                if position.quantity > _ZERO
+                else entry_price * (_ONE - self.config.trailing_activation_fraction)
+            )
         if current is not None:
+            # Upgrade existing stop-only positions without removing their
+            # original protection or triggering a reset of an existing trail.
+            if trailing_activation_price is not None and current.trailing_activation_price is None:
+                await self.trading.set_exit_plan(
+                    instrument,
+                    quantity=min(current.quantity, abs(position.quantity)),
+                    stop_loss_price=current.stop_loss_price,
+                    take_profit_price=current.take_profit_price,
+                    trailing_activation_price=trailing_activation_price,
+                    trailing_distance_fraction=self.config.trailing_distance_fraction,
+                )
             return
 
         stop_price: Decimal | None = None
         target_price: Decimal | None = None
-        entry_price = position.average_entry_price
         if position.quantity > _ZERO:
             if self.config.stop_loss_fraction is not None:
                 stop_price = entry_price * (_ONE - self.config.stop_loss_fraction)
@@ -4265,6 +4328,8 @@ class LocalApplicationOrchestrator:
             quantity=abs(position.quantity),
             stop_loss_price=stop_price,
             take_profit_price=target_price,
+            trailing_activation_price=trailing_activation_price,
+            trailing_distance_fraction=self.config.trailing_distance_fraction,
         )
 
     async def run_training_cycle(
@@ -4305,7 +4370,7 @@ class LocalApplicationOrchestrator:
                 else set()
             )
             surge_label_configuration_changed = (
-                previous is not None and previous.get("surge_label_version") != 2
+                previous is not None and previous.get("surge_label_version") != 3
             )
             horizon_configuration_changed = (
                 previous is not None
@@ -4456,7 +4521,7 @@ class LocalApplicationOrchestrator:
                     {
                         "training_id": training_id,
                         "status": "running",
-                        "surge_label_version": 2,
+                        "surge_label_version": 3,
                         "training_config_fingerprint": training_config_fingerprint,
                         "started_at": started_at.isoformat(),
                         "completed_at": started_at.isoformat(),
@@ -4957,7 +5022,7 @@ class RegistryPredictionModel:
         return (
             model is not None
             and model.calibrated
-            and getattr(model, "surge_label_version", 0) == 2
+            and getattr(model, "surge_label_version", 0) == 3
         )
 
     def predict(
@@ -4971,7 +5036,7 @@ class RegistryPredictionModel:
         if (
             model is None
             or not model.calibrated
-            or getattr(model, "surge_label_version", 0) != 2
+            or getattr(model, "surge_label_version", 0) != 3
         ):
             raise ModelTrainingError(
                 f"No calibrated upward-surge model is registered for horizon {horizon.name}."
@@ -5072,6 +5137,9 @@ class LocalApplicationRuntime:
             logger=context.logger, feature_providers=feature_providers,
         )
         learning_module = LearningApplicationModule(
+            outcome_labeler=HistoricalOutcomeLabeler(
+                surge_stop_loss_fraction=runtime_config.stop_loss_fraction
+            ),
             model_trainer=LinearModelTrainer(LinearModelTrainingConfig(
                 epochs=training_runtime_config.training_epochs,
                 minimum_training_samples=training_runtime_config.minimum_training_samples,

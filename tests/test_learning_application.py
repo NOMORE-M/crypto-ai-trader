@@ -2789,3 +2789,32 @@ def test_registry_accepts_an_injected_non_linear_model_family() -> None:
     assert registry.model_versions()[0]["model_family"] == "ensemble"
     registry.close()
 
+
+
+def test_surge_label_requires_target_before_six_percent_stop() -> None:
+    collision_rows = (
+        candle(0, "100", "101", "99"),
+        candle(1, "106", "107", "93"),
+    )
+    collision_features = PredictionFeatures.from_analysis(analysis_for(collision_rows[0]))
+    collision = HistoricalOutcomeLabeler().label(collision_features, collision_rows, HORIZON_1M)
+    assert collision.maximum_favourable_return >= Decimal("0.05")
+    assert collision.maximum_adverse_return <= Decimal("-0.06")
+    assert collision.is_surge is False
+
+    horizon = PredictionHorizon("2m", timedelta(minutes=2))
+    ordered_rows = (
+        candle(0, "100", "101", "99"),
+        candle(1, "106", "107", "99"),
+        candle(2, "95", "100", "90"),
+    )
+    ordered_features = PredictionFeatures.from_analysis(analysis_for(ordered_rows[0]))
+    ordered = HistoricalOutcomeLabeler().label(ordered_features, ordered_rows, horizon)
+    assert ordered.is_surge is True
+
+
+def test_application_runtime_defaults_to_six_percent_stop_and_profit_trail() -> None:
+    config = ApplicationRuntimeConfig()
+    assert config.stop_loss_fraction == Decimal("0.06")
+    assert config.trailing_activation_fraction == Decimal("0.05")
+    assert config.trailing_distance_fraction == Decimal("0.02")

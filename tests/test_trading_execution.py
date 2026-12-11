@@ -1232,3 +1232,45 @@ def test_paper_ledger_rolls_back_when_sqlite_commit_fails(tmp_path) -> None:
         ("commit-failure-probe",),
     ).fetchone() is None
     store.close()
+
+
+@pytest.mark.asyncio
+async def test_long_trailing_stop_ratchets_up_and_closes_position_in_profit() -> None:
+    instrument = make_instrument()
+    clock = FakeClock()
+    module, source = make_module(instrument, clock)
+    opened = await module.submit_order(make_order(instrument, clock, "trail-open"))
+    assert opened.status is OrderStatus.FILLED
+    entry = (await module.get_position(instrument)).average_entry_price
+
+    await module.set_exit_plan(
+        instrument,
+        trailing_activation_price=entry * Decimal("1.05"),
+        trailing_distance_fraction=Decimal("0.02"),
+    )
+    first_high = entry * Decimal("1.07")
+    source.set_quote(instrument, last=str(first_high), bid=str(first_high), ask=str(first_high))
+    assert await module.process_protective_exits() == tuple()
+    plan = await module.get_exit_plan(instrument)
+    assert plan is not None
+    assert plan.trailing_extreme_price == first_high
+    assert plan.trailing_stop_price == first_high * Decimal("0.98")
+
+    new_high = entry * Decimal("1.10")
+    source.set_quote(instrument, last=str(new_high), bid=str(new_high), ask=str(new_high))
+    assert await module.process_protective_exits() == tuple()
+    plan = await module.get_exit_plan(instrument)
+    assert plan is not None
+    assert plan.trailing_extreme_price == new_high
+    tightened_stop = new_high * Decimal("0.98")
+    assert plan.trailing_stop_price == tightened_stop
+
+    source.set_quote(instrument, last=str(tightened_stop - Decimal("0.01")), bid=str(tightened_stop - Decimal("0.01")), ask=str(tightened_stop))
+    results = await module.process_protective_exits()
+    assert len(results) == 1
+    assert results[0].status is OrderStatus.FILLED
+    closed = await module.get_position(instrument)
+    assert closed.quantity == Decimal("0")
+    assert closed.realised_pnl > Decimal("0")
+    assert await module.get_exit_plan(instrument) is None
+    await module.close()

@@ -257,7 +257,7 @@ class PaperOrderDetails:
 
 @dataclass(frozen=True, slots=True)
 class PaperExitPlan:
-    """Persistent stop-loss/take-profit instructions for a net paper position."""
+    """Persistent static and trailing exit instructions for a net paper position."""
 
     instrument: Instrument
     quantity: Decimal
@@ -265,6 +265,10 @@ class PaperExitPlan:
     take_profit_price: Decimal | None
     created_at: datetime
     updated_at: datetime
+    trailing_activation_price: Decimal | None = None
+    trailing_distance_fraction: Decimal | None = None
+    trailing_extreme_price: Decimal | None = None
+    trailing_stop_price: Decimal | None = None
 
 
 
@@ -641,11 +645,33 @@ class SQLitePaperTradingStore:
                 quantity TEXT NOT NULL,
                 stop_loss_price TEXT,
                 take_profit_price TEXT,
+                trailing_activation_price TEXT,
+                trailing_distance_fraction TEXT,
+                trailing_extreme_price TEXT,
+                trailing_stop_price TEXT,
                 created_at TEXT NOT NULL,
                 updated_at TEXT NOT NULL
             );
             """
         )
+        self._ensure_exit_plan_trailing_columns()
+
+    def _ensure_exit_plan_trailing_columns(self) -> None:
+        """Add trailing state without dropping existing paper protective plans."""
+        columns = {
+            str(row["name"])
+            for row in self._connection.execute("PRAGMA table_info(paper_exit_plans)")
+        }
+        for name in (
+            "trailing_activation_price",
+            "trailing_distance_fraction",
+            "trailing_extreme_price",
+            "trailing_stop_price",
+        ):
+            if name not in columns:
+                self._connection.execute(
+                    f"ALTER TABLE paper_exit_plans ADD COLUMN {name} TEXT"
+                )
 
     @staticmethod
     def _row_to_request(row: sqlite3.Row) -> OrderRequest:
@@ -1622,6 +1648,9 @@ class SQLitePaperTradingStore:
         stop_loss_price: Decimal | None,
         take_profit_price: Decimal | None,
         now: datetime,
+        *,
+        trailing_activation_price: Decimal | None = None,
+        trailing_distance_fraction: Decimal | None = None,
     ) -> PaperExitPlan:
         key = _instrument_key(instrument)
         values = _instrument_values(instrument)
@@ -1632,12 +1661,18 @@ class SQLitePaperTradingStore:
                     instrument_key, exchange_id, market_type, product_type, symbol,
                     base_asset, quote_asset, supports_long, supports_short, is_active,
                     min_quantity, min_notional, price_increment, quantity_increment,
-                    quantity, stop_loss_price, take_profit_price, created_at, updated_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    quantity, stop_loss_price, take_profit_price,
+                    trailing_activation_price, trailing_distance_fraction,
+                    trailing_extreme_price, trailing_stop_price, created_at, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(instrument_key) DO UPDATE SET
                     quantity = excluded.quantity,
                     stop_loss_price = excluded.stop_loss_price,
                     take_profit_price = excluded.take_profit_price,
+                    trailing_activation_price = excluded.trailing_activation_price,
+                    trailing_distance_fraction = excluded.trailing_distance_fraction,
+                    trailing_extreme_price = NULL,
+                    trailing_stop_price = NULL,
                     updated_at = excluded.updated_at
                 """,
                 (
@@ -1646,6 +1681,10 @@ class SQLitePaperTradingStore:
                     str(quantity),
                     str(stop_loss_price) if stop_loss_price is not None else None,
                     str(take_profit_price) if take_profit_price is not None else None,
+                    str(trailing_activation_price) if trailing_activation_price is not None else None,
+                    str(trailing_distance_fraction) if trailing_distance_fraction is not None else None,
+                    None,
+                    None,
                     _timestamp(now),
                     _timestamp(now),
                 ),
@@ -1672,6 +1711,22 @@ class SQLitePaperTradingStore:
                 Decimal(row["take_profit_price"])
                 if row["take_profit_price"] is not None
                 else None
+            ),
+            trailing_activation_price=(
+                Decimal(row["trailing_activation_price"])
+                if row["trailing_activation_price"] is not None else None
+            ),
+            trailing_distance_fraction=(
+                Decimal(row["trailing_distance_fraction"])
+                if row["trailing_distance_fraction"] is not None else None
+            ),
+            trailing_extreme_price=(
+                Decimal(row["trailing_extreme_price"])
+                if row["trailing_extreme_price"] is not None else None
+            ),
+            trailing_stop_price=(
+                Decimal(row["trailing_stop_price"])
+                if row["trailing_stop_price"] is not None else None
             ),
             created_at=_parse_timestamp(str(row["created_at"])) or datetime.now(UTC),
             updated_at=_parse_timestamp(str(row["updated_at"])) or datetime.now(UTC),
@@ -1717,6 +1772,46 @@ class SQLitePaperTradingStore:
                     """,
                     (str(quantity), _timestamp(now), _instrument_key(instrument)),
                 )
+
+    def update_trailing_state(
+        self,
+        instrument: Instrument,
+        extreme_price: Decimal,
+        stop_price: Decimal,
+        now: datetime,
+    ) -> None:
+        """Persist a trailing watermark and prevent the stop from widening."""
+        with self._transaction() as connection:
+            row = connection.execute(
+                "SELECT trailing_stop_price FROM paper_exit_plans WHERE instrument_key = ?",
+                (_instrument_key(instrument),),
+            ).fetchone()
+            position = connection.execute(
+                "SELECT quantity FROM paper_positions WHERE instrument_key = ?",
+                (_instrument_key(instrument),),
+            ).fetchone()
+            if row is None or position is None:
+                raise PaperPortfolioError("Cannot update a missing trailing position or plan.")
+            is_long = Decimal(position["quantity"]) > _ZERO
+            previous_stop = (
+                Decimal(row["trailing_stop_price"])
+                if row["trailing_stop_price"] is not None else None
+            )
+            if previous_stop is not None:
+                stop_price = max(previous_stop, stop_price) if is_long else min(previous_stop, stop_price)
+            connection.execute(
+                """
+                UPDATE paper_exit_plans
+                SET trailing_extreme_price = ?, trailing_stop_price = ?, updated_at = ?
+                WHERE instrument_key = ?
+                """,
+                (
+                    str(extreme_price),
+                    str(stop_price),
+                    _timestamp(now),
+                    _instrument_key(instrument),
+                ),
+            )
 
     def delete_exit_plan(self, instrument: Instrument) -> None:
         with self._transaction() as connection:
@@ -2361,21 +2456,26 @@ class TradingExecutionModule(OrderExecutor):
         stop_loss_price: Decimal | None = None,
         take_profit_price: Decimal | None = None,
         quantity: Decimal | None = None,
+        trailing_activation_price: Decimal | None = None,
+        trailing_distance_fraction: Decimal | None = None,
     ) -> PaperExitPlan:
-        """Persist a stop-loss/take-profit plan for the current net position.
+        """Persist static protection and an optional ratcheting trailing stop.
 
-        A long stop must be below entry and its target above entry. Short plans
-        use the inverse ordering. Trigger execution is market/reduce-only and is
-        performed by process_protective_exits() when the caller schedules it.
+        A long trail activates above entry and follows the highest observed
+        price; a short trail activates below entry and follows the lowest.
+        The trail may tighten but never widen. Execution remains paper-only.
         """
         self._ensure_open()
         if instrument.quote_asset != self.config.quote_asset:
             raise PaperPortfolioError("Protective exits require the configured paper quote asset.")
-        if stop_loss_price is None and take_profit_price is None:
-            raise ValueError("At least one protective exit price is required.")
+        if (trailing_activation_price is None) != (trailing_distance_fraction is None):
+            raise ValueError("Trailing activation and distance must be configured together.")
+        if stop_loss_price is None and take_profit_price is None and trailing_activation_price is None:
+            raise ValueError("At least one protective exit instruction is required.")
         for name, value in (
             ("stop_loss_price", stop_loss_price),
             ("take_profit_price", take_profit_price),
+            ("trailing_activation_price", trailing_activation_price),
         ):
             if value is not None and (
                 not isinstance(value, Decimal)
@@ -2384,6 +2484,13 @@ class TradingExecutionModule(OrderExecutor):
             ):
                 raise ValueError(f"{name} must be a positive finite Decimal.")
 
+        if trailing_distance_fraction is not None and (
+            not isinstance(trailing_distance_fraction, Decimal)
+            or not trailing_distance_fraction.is_finite()
+            or trailing_distance_fraction <= _ZERO
+            or trailing_distance_fraction >= _ONE
+        ):
+            raise ValueError("trailing_distance_fraction must be between zero and one.")
         position = self.store.get_position(instrument)
         if position.quantity == _ZERO:
             raise PaperPortfolioError("A protective exit requires an open position.")
@@ -2415,11 +2522,15 @@ class TradingExecutionModule(OrderExecutor):
             raise ValueError("Protective exit notional is below the instrument minimum.")
 
         if position.quantity > _ZERO:
+            if trailing_activation_price is not None and trailing_activation_price <= position.average_entry_price:
+                raise ValueError("A long trailing stop must activate above average entry.")
             if stop_loss_price is not None and stop_loss_price >= position.average_entry_price:
                 raise ValueError("A long-position stop-loss must be below average entry.")
             if take_profit_price is not None and take_profit_price <= position.average_entry_price:
                 raise ValueError("A long-position take-profit must be above average entry.")
         else:
+            if trailing_activation_price is not None and trailing_activation_price >= position.average_entry_price:
+                raise ValueError("A short trailing stop must activate below average entry.")
             if stop_loss_price is not None and stop_loss_price <= position.average_entry_price:
                 raise ValueError("A short-position stop-loss must be above average entry.")
             if take_profit_price is not None and take_profit_price >= position.average_entry_price:
@@ -2432,6 +2543,8 @@ class TradingExecutionModule(OrderExecutor):
             stop_loss_price,
             take_profit_price,
             now,
+            trailing_activation_price=trailing_activation_price,
+            trailing_distance_fraction=trailing_distance_fraction,
         )
 
     async def get_exit_plan(self, instrument: Instrument) -> PaperExitPlan | None:
@@ -2483,6 +2596,46 @@ class TradingExecutionModule(OrderExecutor):
             self.store.update_mark(
                 plan.instrument, ticker.last_price, ticker.observed_at
             )
+            trailing_triggered = False
+            trailing_extreme = plan.trailing_extreme_price
+            trailing_stop = plan.trailing_stop_price
+            if (
+                plan.trailing_activation_price is not None
+                and plan.trailing_distance_fraction is not None
+            ):
+                distance = plan.trailing_distance_fraction
+                if position.quantity > _ZERO:
+                    if trailing_extreme is None:
+                        if ticker.last_price >= plan.trailing_activation_price:
+                            trailing_extreme = ticker.last_price
+                            trailing_stop = ticker.last_price * (_ONE - distance)
+                    elif ticker.last_price > trailing_extreme:
+                        trailing_extreme = ticker.last_price
+                        candidate = trailing_extreme * (_ONE - distance)
+                        trailing_stop = candidate if trailing_stop is None else max(trailing_stop, candidate)
+                    trailing_triggered = trailing_stop is not None and ticker.last_price <= trailing_stop
+                else:
+                    if trailing_extreme is None:
+                        if ticker.last_price <= plan.trailing_activation_price:
+                            trailing_extreme = ticker.last_price
+                            trailing_stop = ticker.last_price * (_ONE + distance)
+                    elif ticker.last_price < trailing_extreme:
+                        trailing_extreme = ticker.last_price
+                        candidate = trailing_extreme * (_ONE + distance)
+                        trailing_stop = candidate if trailing_stop is None else min(trailing_stop, candidate)
+                    trailing_triggered = trailing_stop is not None and ticker.last_price >= trailing_stop
+                if (
+                    trailing_extreme != plan.trailing_extreme_price
+                    or trailing_stop != plan.trailing_stop_price
+                ):
+                    assert trailing_extreme is not None and trailing_stop is not None
+                    self.store.update_trailing_state(
+                        plan.instrument,
+                        trailing_extreme,
+                        trailing_stop,
+                        self.clock.now_utc(),
+                    )
+
             trigger: str | None = None
             if position.quantity > _ZERO:
                 if (
@@ -2490,6 +2643,8 @@ class TradingExecutionModule(OrderExecutor):
                     and ticker.last_price <= plan.stop_loss_price
                 ):
                     trigger = "stop-loss"
+                elif trailing_triggered:
+                    trigger = "trailing-stop"
                 elif (
                     plan.take_profit_price is not None
                     and ticker.last_price >= plan.take_profit_price
@@ -2502,6 +2657,8 @@ class TradingExecutionModule(OrderExecutor):
                     and ticker.last_price >= plan.stop_loss_price
                 ):
                     trigger = "stop-loss"
+                elif trailing_triggered:
+                    trigger = "trailing-stop"
                 elif (
                     plan.take_profit_price is not None
                     and ticker.last_price <= plan.take_profit_price
