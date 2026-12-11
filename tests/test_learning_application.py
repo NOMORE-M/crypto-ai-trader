@@ -2915,7 +2915,7 @@ def test_application_runtime_defaults_to_six_percent_stop_and_profit_trail() -> 
     assert config.trailing_distance_fraction == Decimal("0.02")
 
 
-def test_non_overlapping_outcome_sampler_keeps_cross_asset_rows_but_purges_same_asset_overlap() -> None:
+def test_non_overlapping_outcome_sampler_keeps_cross_asset_rows() -> None:
     first_asset = instrument()
     second_asset = replace(first_asset, symbol="ETH/USDT", base_asset="ETH")
     examples: list[LabelledTrainingExample] = []
