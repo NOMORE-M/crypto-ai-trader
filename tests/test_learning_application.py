@@ -1859,7 +1859,8 @@ def diverse_labelled_example(index: int) -> LabelledTrainingExample:
         maximum_favourable_return=high_excursion,
         maximum_adverse_return=low_excursion,
         direction=direction,
-        is_surge=index % 2 == 0,
+        # Keep the synthetic surge target learnable from the feature pattern.
+        is_surge=class_index == 0,
     )
     return LabelledTrainingExample(features=features, outcome=outcome)
 
@@ -2156,6 +2157,9 @@ def test_legacy_surge_artifact_version_defaults_to_bidirectional_semantics() -> 
     )
     payload = json.loads(candidate.artifact.to_json())
     payload.pop("surge_label_version")
+    payload.pop("calibration_expected_calibration_error")
+    payload.pop("calibration_surge_positive_count")
+    payload.pop("calibration_surge_negative_count")
     legacy = LinearModelArtifact.from_json(json.dumps(payload))
 
     assert legacy.surge_label_version == 1
