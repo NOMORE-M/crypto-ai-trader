@@ -20,7 +20,6 @@ from crypto_trader.market_intelligence import MarketDataStoreError, SQLiteMarket
 from crypto_trader.trading_execution import SQLitePaperTradingStore
 
 
-
 def test_startup_verification_does_not_run_full_database_scans(
     tmp_path: Path,
 ) -> None:
