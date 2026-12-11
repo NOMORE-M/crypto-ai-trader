@@ -2343,8 +2343,13 @@ class TradingExecutionModule(OrderExecutor):
             return self._require_result(order.client_order_id)
         return updated.result
 
-    async def process_open_orders(self) -> tuple[OrderResult, ...]:
-        """Refresh pending limits/partial fills; re-run risk checks before each fill."""
+    async def process_open_orders(
+        self,
+        *,
+        instruments: set[Instrument] | None = None,
+        reduce_only_only: bool = False,
+    ) -> tuple[OrderResult, ...]:
+        """Refresh pending orders, optionally restricting them to protected exits."""
         self._ensure_open()
         if self.store.is_halted():
             return tuple()
@@ -2352,6 +2357,10 @@ class TradingExecutionModule(OrderExecutor):
         async with self._order_lock:
             for details in self.store.list_open_orders():
                 order = details.request
+                if instruments is not None and order.instrument not in instruments:
+                    continue
+                if reduce_only_only and not order.reduce_only:
+                    continue
                 now = _aware_utc(self.clock.now_utc(), "clock time")
                 if (
                     now - order.created_at
@@ -2601,6 +2610,19 @@ class TradingExecutionModule(OrderExecutor):
         results: list[OrderResult] = []
         if advance_open_orders:
             results.extend(await self.process_open_orders())
+        else:
+            protected_instruments = {
+                plan.instrument for plan in self.store.list_exit_plans()
+            }
+            if protected_instruments:
+                # Continue partial reduce-only exits for protected positions, but
+                # do not advance unrelated entry orders or other instruments.
+                results.extend(
+                    await self.process_open_orders(
+                        instruments=protected_instruments,
+                        reduce_only_only=True,
+                    )
+                )
         if self.store.is_halted():
             return tuple(results)
         open_reduce_keys = {
