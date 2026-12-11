@@ -1611,6 +1611,53 @@ async def test_training_retries_immediately_for_legacy_surge_label_version() -> 
 
 
 @pytest.mark.asyncio
+async def test_training_retries_when_promoted_models_are_missing_from_registry() -> None:
+    application, trading, _ = make_application_runtime(with_model=False)
+    registry = SQLiteModelRegistry(":memory:")
+    application.model_registry = registry
+    application.learning_module = LearningApplicationModule()
+    application.model_training_config = ModelTrainingRuntimeConfig(
+        instrument_holdout_fraction=0.0,
+        interval_seconds=86400,
+        retry_interval_seconds=3600,
+        history_candle_limit=100,
+        maximum_instruments_per_run=1,
+    )
+    now = application.clock.now_utc()
+    application.store.set_state_value(
+        "model-training:last-summary",
+        json.dumps(
+            {
+                "status": "promoted",
+                "surge_label_version": 2,
+                "completed_at": now.isoformat(),
+                "labelled_examples_by_horizon": {
+                    "5m": 300,
+                    "30m": 300,
+                    "1h": 300,
+                    "4h": 300,
+                    "8h": 300,
+                    "12h": 300,
+                    "18h": 300,
+                    "24h": 300,
+                },
+            }
+        ),
+        now,
+    )
+
+    try:
+        result = await application.run_training_cycle((), force=False)
+        assert result is not None
+        assert result.status == "insufficient_history"
+        assert result.training_id != ""
+    finally:
+        await trading.close()
+        application.close()
+        registry.close()
+
+
+@pytest.mark.asyncio
 async def test_partial_active_model_coverage_retries_on_short_interval() -> None:
     candidate = LinearModelTrainer(
         LinearModelTrainingConfig(

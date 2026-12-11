@@ -4314,7 +4314,25 @@ class LocalApplicationOrchestrator:
                     or surge_label_configuration_changed
                 )
             )
-            if not force and previous is not None and not horizon_configuration_changed:
+            registry_router = RegistryPredictionModel(
+                self.model_registry,
+                self.config.prediction_horizons,
+            )
+            active_horizon_count = sum(
+                registry_router.is_calibrated_for(horizon)
+                for horizon in self.config.prediction_horizons
+            )
+            previously_promoted_models_missing = (
+                previous is not None
+                and str(previous.get("status", "unknown")) == "promoted"
+                and active_horizon_count < len(self.config.prediction_horizons)
+            )
+            if (
+                not force
+                and previous is not None
+                and not horizon_configuration_changed
+                and not previously_promoted_models_missing
+            ):
                 previous_status = str(previous.get("status", "unknown"))
                 completed_text = previous.get("completed_at")
                 if isinstance(completed_text, str):
