@@ -110,7 +110,9 @@ def backup_stores(source_directory: Path, destination_directory: Path) -> Path:
     source = source_directory.expanduser().resolve()
     destination = destination_directory.expanduser().resolve()
     if source == destination or source in destination.parents:
-        raise SQLiteMaintenanceError("Backup destination must be outside the source data directory.")
+        raise SQLiteMaintenanceError(
+            "Backup destination must be outside the source data directory."
+        )
     if destination.exists():
         raise FileExistsError(f"Backup destination already exists: {destination}")
     if not source.is_dir():
