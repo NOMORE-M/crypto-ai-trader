@@ -63,7 +63,7 @@ Aggregate trades allow a finer-grained version. In the aggTrade payload, m=false
 **Implication:** test multi-window signed flow, buyer share, cumulative volume delta (CVD) slope/acceleration and flow/price divergence. Preserve event time and local receipt time. Do not classify every green candle as aggressive buying.
 
 Official sources:
-- https://developers.binance.info/en/docs/catalog/core-trading-spot-trading/api/ws-streams/~
+- https://github.com/binance/binance-spot-api-docs/blob/master/web-socket-streams.md
 - https://github.com/binance/binance-spot-api-docs/blob/master/web-socket-streams.md
 
 ### 3.3 Liquidity determines whether momentum continues or reverses
