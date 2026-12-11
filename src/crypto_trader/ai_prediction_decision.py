@@ -336,7 +336,11 @@ class TradeDecisionEngine:
         is_surge = forecast.surge_probability >= self.policy.surge_probability_threshold
         direction = TradeDirection.NO_TRADE
         reasons: list[str] = []
-        confidence = max(forecast.probability_up, forecast.probability_down)
+        confidence = (
+            forecast.surge_probability
+            if self.policy.signal_mode == "surge_only"
+            else max(forecast.probability_up, forecast.probability_down)
+        )
 
         if not instrument.is_active:
             reasons.append("instrument_inactive")
@@ -381,7 +385,7 @@ class TradeDecisionEngine:
                 reasons.append("directional_probability_or_after_cost_edge_not_met")
 
         if is_surge:
-            reasons.append("surge_probability_threshold_met")
+            reasons.append("upward_surge_probability_threshold_met")
         return TradeDecision(
             instrument=instrument,
             horizon=forecast.horizon,
