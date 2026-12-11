@@ -14,7 +14,10 @@ import json
 import logging
 import os
 import re
+import sqlite3
 import sys
+import tempfile
+import shutil
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -50,6 +53,91 @@ class LiveTradingNotApprovedError(ConfigurationError):
 
 class DomainValidationError(FoundationError, ValueError):
     """Raised when a shared domain object contains invalid data."""
+
+
+class SQLiteIntegrityError(FoundationError, sqlite3.DatabaseError):
+    """Raised when a local SQLite database fails structural or foreign-key checks."""
+
+
+def verify_sqlite_connection(
+    connection: sqlite3.Connection,
+    database_label: str = "local store",
+) -> None:
+    """Run SQLite's fast structural and foreign-key checks on an open connection.
+
+    Call before migrations or application writes. This does not repair a damaged
+    database; it fails startup so that a corrupt ledger is never silently used.
+    """
+    label = database_label.strip() or "local store"
+    try:
+        quick_check = connection.execute("PRAGMA quick_check").fetchall()
+        foreign_key_errors = connection.execute("PRAGMA foreign_key_check").fetchall()
+    except sqlite3.Error as exc:
+        raise SQLiteIntegrityError(
+            f"SQLite integrity verification could not read {label}."
+        ) from exc
+
+    quick_errors = tuple(
+        str(row[0]) for row in quick_check if len(row) == 0 or str(row[0]).lower() != "ok"
+    )
+    if len(quick_check) != 1 or quick_errors:
+        detail = "; ".join(quick_errors[:3]) or "unexpected quick_check response"
+        raise SQLiteIntegrityError(
+            f"SQLite integrity verification failed for {label}: {detail}."
+        )
+    if foreign_key_errors:
+        raise SQLiteIntegrityError(
+            f"SQLite foreign-key verification failed for {label} "
+            f"({len(foreign_key_errors)} violation(s))."
+        )
+
+
+def backup_sqlite_database(
+    source_path: str,
+    destination_path: str,
+) -> str:
+    """Create and verify a consistent SQLite backup using the backup API.
+
+    The destination must not already exist. A temporary database is fully
+    backed up and checked before it is atomically moved into place. The SQLite
+    backup API includes committed WAL content in a consistent snapshot.
+    """
+    source = __import__("pathlib").Path(source_path).expanduser().resolve()
+    destination = __import__("pathlib").Path(destination_path).expanduser().resolve()
+    if source == destination:
+        raise ValueError("SQLite backup source and destination must be different.")
+    if not source.is_file():
+        raise FileNotFoundError(f"SQLite backup source does not exist: {source}")
+    if destination.exists():
+        raise FileExistsError(f"SQLite backup destination already exists: {destination}")
+    destination.parent.mkdir(parents=True, exist_ok=True)
+
+    file_descriptor, temporary_name = tempfile.mkstemp(
+        prefix=f".{destination.name}.",
+        suffix=".tmp",
+        dir=destination.parent,
+    )
+    os.close(file_descriptor)
+    temporary = __import__("pathlib").Path(temporary_name)
+    source_connection: sqlite3.Connection | None = None
+    destination_connection: sqlite3.Connection | None = None
+    try:
+        source_connection = sqlite3.connect(str(source), timeout=10.0)
+        destination_connection = sqlite3.connect(str(temporary), timeout=10.0)
+        source_connection.backup(destination_connection, pages=256, sleep=0.05)
+        verify_sqlite_connection(destination_connection, destination.name)
+        destination_connection.close()
+        destination_connection = None
+        os.replace(temporary, destination)
+        return str(destination)
+    except (OSError, sqlite3.Error, SQLiteIntegrityError):
+        raise
+    finally:
+        if destination_connection is not None:
+            destination_connection.close()
+        if source_connection is not None:
+            source_connection.close()
+        temporary.unlink(missing_ok=True)
 
 
 # =============================================================================
