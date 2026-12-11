@@ -507,7 +507,7 @@ class MarketAnalysis:
 
 
 class AsyncRequestPacer:
-    """Bounds concurrent HTTP calls and spaces request starts."""
+    """Bounds concurrent HTTP calls, spaces starts and shares server cooldowns."""
 
     def __init__(self, max_concurrent_requests: int, requests_per_second: float) -> None:
         if max_concurrent_requests < 1 or requests_per_second <= 0:
@@ -516,17 +516,36 @@ class AsyncRequestPacer:
         self._minimum_interval = 1.0 / requests_per_second
         self._lock = asyncio.Lock()
         self._last_request_started = 0.0
+        self._not_before = 0.0
+
+    async def defer_for(self, delay_seconds: float) -> None:
+        """Pause every future request slot for at least the supplied duration."""
+        if not math.isfinite(delay_seconds) or delay_seconds < 0:
+            raise DomainValidationError("Request cooldown must be finite and non-negative.")
+        if delay_seconds == 0:
+            return
+        loop = asyncio.get_running_loop()
+        async with self._lock:
+            self._not_before = max(self._not_before, loop.time() + delay_seconds)
 
     @asynccontextmanager
     async def request_slot(self) -> AsyncIterator[None]:
         async with self._semaphore:
-            async with self._lock:
-                loop = asyncio.get_running_loop()
-                now = loop.time()
-                wait_seconds = self._minimum_interval - (now - self._last_request_started)
-                if wait_seconds > 0:
-                    await asyncio.sleep(wait_seconds)
-                self._last_request_started = loop.time()
+            loop = asyncio.get_running_loop()
+            while True:
+                async with self._lock:
+                    now = loop.time()
+                    next_allowed = max(
+                        self._not_before,
+                        self._last_request_started + self._minimum_interval,
+                    )
+                    wait_seconds = next_allowed - now
+                    if wait_seconds <= 0:
+                        self._last_request_started = now
+                        break
+                # Release the lock while waiting. A new 429/418 can extend the
+                # shared deadline, which every waiter re-checks before starting.
+                await asyncio.sleep(wait_seconds)
             yield
 
 
@@ -612,11 +631,14 @@ class BinanceSpotAdapter:
                         delay = max(delay, float(retry_after))
                     except ValueError:
                         pass
+                # Binance request-weight limits are shared across all concurrent
+                # calls from this adapter. Extend one common deadline instead of
+                # sleeping only this coroutine while sibling calls keep polling.
+                await self._pacer.defer_for(max(0.0, delay))
                 if attempt >= self._config.max_retries:
                     raise ExchangeRateLimitError(
                         f"Binance rate-limited a public data request (HTTP {response.status_code})."
                     )
-                await asyncio.sleep(max(0.0, delay))
                 continue
 
             if response.status_code in _TRANSIENT_HTTP_STATUSES:

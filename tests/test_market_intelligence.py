@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import os
 import sqlite3
 from collections.abc import Sequence
@@ -1540,10 +1541,6 @@ async def test_binance_honours_retry_after_longer_than_thirty_seconds(monkeypatc
             return httpx.Response(429, headers={"Retry-After": "45"})
         return httpx.Response(200, json={"ok": True})
 
-    async def record_sleep(delay: float) -> None:
-        delays.append(delay)
-
-    monkeypatch.setattr("crypto_trader.market_intelligence.asyncio.sleep", record_sleep)
     client = httpx.AsyncClient(
         base_url="https://api.binance.com",
         transport=httpx.MockTransport(handler),
@@ -1556,11 +1553,43 @@ async def test_binance_honours_retry_after_longer_than_thirty_seconds(monkeypatc
         ),
         client=client,
     )
+
+    async def record_cooldown(delay: float) -> None:
+        delays.append(delay)
+
+    monkeypatch.setattr(adapter._pacer, "defer_for", record_cooldown)
     assert await adapter._request_json("/test") == {"ok": True}
     assert attempts == 2
     assert 45.0 in delays
     await adapter.close()
     await client.aclose()
+
+
+@pytest.mark.asyncio
+async def test_request_pacer_shares_and_extends_server_cooldown() -> None:
+    pacer = AsyncRequestPacer(
+        max_concurrent_requests=3,
+        requests_per_second=1_000_000,
+    )
+    loop = asyncio.get_running_loop()
+    deferred_at = loop.time()
+    await pacer.defer_for(0.05)
+
+    async def take_slot() -> float:
+        async with pacer.request_slot():
+            return loop.time()
+
+    starts = await asyncio.gather(*(take_slot() for _ in range(3)))
+    assert min(starts) >= deferred_at + 0.04
+    assert max(starts) - min(starts) < 0.04
+
+    await pacer.defer_for(0.02)
+    waiting_request = asyncio.create_task(take_slot())
+    await asyncio.sleep(0.005)
+    extension_started = loop.time()
+    await pacer.defer_for(0.04)
+    actual_start = await waiting_request
+    assert actual_start >= extension_started + 0.035
 
 
 def test_market_features_derive_taker_flow_and_missingness_flags() -> None:
