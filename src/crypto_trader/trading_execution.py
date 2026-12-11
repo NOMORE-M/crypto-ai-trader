@@ -2541,6 +2541,7 @@ class TradingExecutionModule(OrderExecutor):
             stop_loss_price is None
             and take_profit_price is None
             and trailing_activation_price is None
+            and horizon_exit_at is None
         ):
             raise ValueError("At least one protective exit instruction is required.")
         for name, value in (
