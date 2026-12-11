@@ -1654,6 +1654,11 @@ def test_market_features_derive_taker_flow_and_missingness_flags() -> None:
     assert features.additional_features["spot_flow.imbalance_1_bars_available"] == Decimal("1")
     assert features.additional_features["spot_flow.imbalance_60_bars"] is not None
     assert features.additional_features["spot_flow.trade_count_ratio_20"] is not None
+    assert features.additional_features["spot_flow.quote_imbalance_1_bars"] is not None
+    assert features.additional_features[
+        "spot_flow.quote_imbalance_1_bars_available"
+    ] == Decimal("1")
+    assert features.additional_features["spot_flow.quote_imbalance_60_bars"] is not None
 
     legacy_history = tuple(
         Candle(
