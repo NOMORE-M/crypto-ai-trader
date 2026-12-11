@@ -269,6 +269,7 @@ class PaperExitPlan:
     trailing_distance_fraction: Decimal | None = None
     trailing_extreme_price: Decimal | None = None
     trailing_stop_price: Decimal | None = None
+    horizon_exit_at: datetime | None = None
 
 
 
@@ -649,6 +650,7 @@ class SQLitePaperTradingStore:
                 trailing_distance_fraction TEXT,
                 trailing_extreme_price TEXT,
                 trailing_stop_price TEXT,
+                horizon_exit_at TEXT,
                 created_at TEXT NOT NULL,
                 updated_at TEXT NOT NULL
             );
@@ -667,6 +669,7 @@ class SQLitePaperTradingStore:
             "trailing_distance_fraction",
             "trailing_extreme_price",
             "trailing_stop_price",
+            "horizon_exit_at",
         ):
             if name not in columns:
                 self._connection.execute(
@@ -1651,6 +1654,7 @@ class SQLitePaperTradingStore:
         *,
         trailing_activation_price: Decimal | None = None,
         trailing_distance_fraction: Decimal | None = None,
+        horizon_exit_at: datetime | None = None,
     ) -> PaperExitPlan:
         key = _instrument_key(instrument)
         values = _instrument_values(instrument)
@@ -1663,8 +1667,9 @@ class SQLitePaperTradingStore:
                     min_quantity, min_notional, price_increment, quantity_increment,
                     quantity, stop_loss_price, take_profit_price,
                     trailing_activation_price, trailing_distance_fraction,
-                    trailing_extreme_price, trailing_stop_price, created_at, updated_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    trailing_extreme_price, trailing_stop_price, horizon_exit_at,
+                    created_at, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(instrument_key) DO UPDATE SET
                     quantity = excluded.quantity,
                     stop_loss_price = excluded.stop_loss_price,
@@ -1673,6 +1678,10 @@ class SQLitePaperTradingStore:
                     trailing_distance_fraction = excluded.trailing_distance_fraction,
                     trailing_extreme_price = NULL,
                     trailing_stop_price = NULL,
+                    horizon_exit_at = COALESCE(
+                        paper_exit_plans.horizon_exit_at,
+                        excluded.horizon_exit_at
+                    ),
                     updated_at = excluded.updated_at
                 """,
                 (
@@ -1691,6 +1700,7 @@ class SQLitePaperTradingStore:
                     ),
                     None,
                     None,
+                    _timestamp(horizon_exit_at) if horizon_exit_at is not None else None,
                     _timestamp(now),
                     _timestamp(now),
                 ),
@@ -1734,9 +1744,37 @@ class SQLitePaperTradingStore:
                 Decimal(row["trailing_stop_price"])
                 if row["trailing_stop_price"] is not None else None
             ),
+            horizon_exit_at=_parse_timestamp(row["horizon_exit_at"]),
             created_at=_parse_timestamp(str(row["created_at"])) or datetime.now(UTC),
             updated_at=_parse_timestamp(str(row["updated_at"])) or datetime.now(UTC),
         )
+
+    def tighten_horizon_exit_at(
+        self,
+        instrument: Instrument,
+        horizon_exit_at: datetime,
+        now: datetime,
+    ) -> None:
+        """Set a missing horizon expiry or move it earlier; never extend a plan."""
+        expiry_text = _timestamp(horizon_exit_at)
+        with self._transaction() as connection:
+            connection.execute(
+                """
+                UPDATE paper_exit_plans
+                SET horizon_exit_at = CASE
+                    WHEN horizon_exit_at IS NULL OR horizon_exit_at > ?
+                    THEN ? ELSE horizon_exit_at
+                END,
+                updated_at = ?
+                WHERE instrument_key = ?
+                """,
+                (
+                    expiry_text,
+                    expiry_text,
+                    _timestamp(now),
+                    _instrument_key(instrument),
+                ),
+            )
 
     def get_exit_plan(self, instrument: Instrument) -> PaperExitPlan | None:
         with self._lock:
@@ -2477,8 +2515,9 @@ class TradingExecutionModule(OrderExecutor):
         quantity: Decimal | None = None,
         trailing_activation_price: Decimal | None = None,
         trailing_distance_fraction: Decimal | None = None,
+        horizon_exit_at: datetime | None = None,
     ) -> PaperExitPlan:
-        """Persist static protection and an optional ratcheting trailing stop.
+        """Persist static/trailing protection and an optional forecast-horizon exit.
 
         A long trail activates above entry and follows the highest observed
         price; a short trail activates below entry and follows the lowest.
@@ -2565,7 +2604,11 @@ class TradingExecutionModule(OrderExecutor):
             if take_profit_price is not None and take_profit_price >= position.average_entry_price:
                 raise ValueError("A short-position take-profit must be below average entry.")
 
-        now = self.clock.now_utc()
+        now = _aware_utc(self.clock.now_utc(), "clock time")
+        normalised_horizon_exit_at = (
+            _aware_utc(horizon_exit_at, "horizon_exit_at")
+            if horizon_exit_at is not None else None
+        )
         return self.store.set_exit_plan(
             instrument,
             protected_quantity,
@@ -2574,6 +2617,23 @@ class TradingExecutionModule(OrderExecutor):
             now,
             trailing_activation_price=trailing_activation_price,
             trailing_distance_fraction=trailing_distance_fraction,
+            horizon_exit_at=normalised_horizon_exit_at,
+        )
+
+    async def tighten_horizon_exit_at(
+        self,
+        instrument: Instrument,
+        horizon_exit_at: datetime,
+    ) -> None:
+        """Set a missing expiry or tighten it without resetting trailing state."""
+        self._ensure_open()
+        normalised_expiry = _aware_utc(horizon_exit_at, "horizon_exit_at")
+        if self.store.get_exit_plan(instrument) is None:
+            raise PaperPortfolioError("A horizon exit requires an existing protective plan.")
+        self.store.tighten_horizon_exit_at(
+            instrument,
+            normalised_expiry,
+            _aware_utc(self.clock.now_utc(), "clock time"),
         )
 
     async def get_exit_plan(self, instrument: Instrument) -> PaperExitPlan | None:
@@ -2711,6 +2771,12 @@ class TradingExecutionModule(OrderExecutor):
                     and ticker.last_price >= plan.take_profit_price
                 ):
                     trigger = "take-profit"
+                elif (
+                    plan.horizon_exit_at is not None
+                    and _aware_utc(self.clock.now_utc(), "clock time")
+                    >= plan.horizon_exit_at
+                ):
+                    trigger = "horizon-expiry"
                 exit_side = OrderSide.SELL
             else:
                 if (
@@ -2725,6 +2791,12 @@ class TradingExecutionModule(OrderExecutor):
                     and ticker.last_price <= plan.take_profit_price
                 ):
                     trigger = "take-profit"
+                elif (
+                    plan.horizon_exit_at is not None
+                    and _aware_utc(self.clock.now_utc(), "clock time")
+                    >= plan.horizon_exit_at
+                ):
+                    trigger = "horizon-expiry"
                 exit_side = OrderSide.BUY
             if trigger is None:
                 if plan_quantity != plan.quantity:

@@ -4041,6 +4041,11 @@ class LocalApplicationOrchestrator:
                         str(plan.take_profit_price) if plan is not None
                         and plan.take_profit_price is not None else None
                     ),
+                    "horizon_exit_at": (
+                        plan.horizon_exit_at.isoformat()
+                        if plan is not None and plan.horizon_exit_at is not None
+                        else None
+                    ),
                 }
             )
 
@@ -4408,7 +4413,12 @@ class LocalApplicationOrchestrator:
                         rejected += 1
                     if result.filled_quantity > _ZERO:
                         try:
-                            await self._ensure_protective_plan(instrument)
+                            await self._ensure_protective_plan(
+                                instrument,
+                                horizon_exit_at=(
+                                    best.features.as_of + best.decision.horizon.duration
+                                ),
+                            )
                         except Exception as exc:
                             errors += 1
                             self._record_issue(
@@ -4615,8 +4625,13 @@ class LocalApplicationOrchestrator:
             self.store.close()
             self._closed = True
 
-    async def _ensure_protective_plan(self, instrument: Instrument) -> None:
-        """Attach configured protection to any open paper position lacking a plan."""
+    async def _ensure_protective_plan(
+        self,
+        instrument: Instrument,
+        *,
+        horizon_exit_at: datetime | None = None,
+    ) -> None:
+        """Attach configured protection and optional forecast-window expiry."""
         position = await self.trading.get_position(instrument)
         if position.quantity == _ZERO:
             return
@@ -4630,8 +4645,22 @@ class LocalApplicationOrchestrator:
                 else entry_price * (_ONE - self.config.trailing_activation_fraction)
             )
         if current is not None:
-            # Upgrade existing stop-only positions without removing their
-            # original protection or triggering a reset of an existing trail.
+            # Only model-created positions receive a horizon expiry. Existing
+            # manually-opened/legacy positions keep their original no-expiry plan.
+            if (
+                horizon_exit_at is not None
+                and (
+                    current.horizon_exit_at is None
+                    or horizon_exit_at < current.horizon_exit_at
+                )
+            ):
+                await self.trading.tighten_horizon_exit_at(
+                    instrument,
+                    horizon_exit_at,
+                )
+                current = await self.trading.get_exit_plan(instrument)
+                assert current is not None
+            # Upgrade old stop-only plans without discarding their horizon expiry.
             if trailing_activation_price is not None and current.trailing_activation_price is None:
                 await self.trading.set_exit_plan(
                     instrument,
@@ -4640,6 +4669,7 @@ class LocalApplicationOrchestrator:
                     take_profit_price=current.take_profit_price,
                     trailing_activation_price=trailing_activation_price,
                     trailing_distance_fraction=self.config.trailing_distance_fraction,
+                    horizon_exit_at=current.horizon_exit_at,
                 )
             return
 
@@ -4665,6 +4695,7 @@ class LocalApplicationOrchestrator:
             take_profit_price=target_price,
             trailing_activation_price=trailing_activation_price,
             trailing_distance_fraction=self.config.trailing_distance_fraction,
+            horizon_exit_at=horizon_exit_at,
         )
 
     async def run_training_cycle(
