@@ -244,3 +244,10 @@ For a diagnostic handover, provide the UTC time window, commit SHA, Python versi
 - Binance Spot public market-data connectivity does not validate Binance Australia private account, product availability or order APIs. No live execution gateway is present.
 
 **Live trading remains locked.** No step in this runbook authorises private exchange access, real order placement or a live-mode release.
+
+
+## Independent protective-exit monitoring
+
+While the scheduler is running, the paper runtime evaluates open protective plans on a separate interval, defaulting to 5 seconds. Set `APP_PROTECTIVE_EXIT_CHECK_INTERVAL_SECONDS` between 1 and 60 to tune the polling frequency. The monitor queries only instruments with open protective plans, shares a lock with the normal application cycle, and does not advance unrelated pending orders. The GET-only `/api/health` endpoint reports whether the monitor is running, its interval, check/error counts and last check time.
+
+This reduces (but does not eliminate) the delay between a price crossing a simulated stop and the paper engine observing it. The monitor still depends on public ticker polling, exchange request limits, network availability and simulated market fills; it is not a venue-hosted stop or a guarantee that the crossed level is the execution price.
