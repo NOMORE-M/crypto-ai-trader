@@ -1,6 +1,5 @@
 """Fail-closed startup checks for each independent SQLite store."""
 
-import sqlite3
 from decimal import Decimal
 from pathlib import Path
 
