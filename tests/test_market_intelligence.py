@@ -721,16 +721,24 @@ async def test_binance_order_book_and_ohlcv_reject_invalid_requests() -> None:
 
 
 @pytest.mark.asyncio
-async def test_binance_ticker_requires_timestamp() -> None:
+async def test_binance_ticker_uses_receipt_time_not_rolling_window_close_time() -> None:
+    stale_window_close = 1735689600000
     client = httpx.AsyncClient(
         base_url="https://api.binance.com",
         transport=httpx.MockTransport(
-            lambda request: httpx.Response(200, json={"lastPrice": "100"})
+            lambda request: httpx.Response(
+                200,
+                json={"closeTime": stale_window_close, "lastPrice": "100"},
+            )
         ),
     )
     adapter = BinanceSpotAdapter(client=client)
-    with pytest.raises(MarketDataNormalizationError):
-        await adapter.get_ticker(instrument())
+    before = datetime.now(UTC)
+    ticker = await adapter.get_ticker(instrument())
+    after = datetime.now(UTC)
+
+    assert before <= ticker.observed_at <= after
+    assert ticker.observed_at.timestamp() * 1000 > stale_window_close
     await adapter.close()
     await client.aclose()
 
