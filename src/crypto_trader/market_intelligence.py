@@ -1825,9 +1825,9 @@ class MarketFeatureEngine:
             and (item.instrument is None or item.instrument == instrument)
         )
         extra: dict[str, Decimal | None] = {}
-        # Binance Spot klines already contain taker-buy base volume and trade
-        # count. Derive signed aggressive flow locally; availability flags keep
-        # missing legacy data distinct from observed neutral flow.
+        # Binance Spot klines contain taker-buy base and quote volumes plus
+        # trade count. Derive signed aggressive flow locally; availability flags
+        # keep missing legacy data distinct from observed neutral flow.
         for window in (1, 3, 5, 15, 60):
             window_candles = candles[-window:]
             base_imbalance: Decimal | None = None
