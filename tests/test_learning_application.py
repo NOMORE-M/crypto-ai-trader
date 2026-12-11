@@ -1563,6 +1563,53 @@ async def test_training_retries_immediately_when_horizon_configuration_changes()
 
 
 @pytest.mark.asyncio
+async def test_training_retries_immediately_after_training_config_changes() -> None:
+    application, trading, _ = make_application_runtime(with_model=False)
+    registry = SQLiteModelRegistry(":memory:")
+    application.model_registry = registry
+    application.learning_module = LearningApplicationModule()
+    application.model_training_config = ModelTrainingRuntimeConfig(
+        instrument_holdout_fraction=0.20,
+        interval_seconds=86400,
+        retry_interval_seconds=3600,
+        history_candle_limit=100,
+        maximum_instruments_per_run=10,
+    )
+    now = application.clock.now_utc()
+    application.store.set_state_value(
+        "model-training:last-summary",
+        json.dumps(
+            {
+                "status": "insufficient_labels",
+                "surge_label_version": 2,
+                "completed_at": now.isoformat(),
+                "labelled_examples_by_horizon": {
+                    horizon.name: 300
+                    for horizon in application.config.prediction_horizons
+                },
+                # A result without a configuration fingerprint predates this safeguard.
+            }
+        ),
+        now,
+    )
+
+    try:
+        result = await application.run_training_cycle((), force=False)
+        assert result is not None
+        assert result.status == "insufficient_history"
+        assert result.training_id != ""
+        training_status = application.training_status()
+        assert training_status is not None
+        fingerprint = training_status["training_config_fingerprint"]
+        assert isinstance(fingerprint, str)
+        assert len(fingerprint) == 64
+    finally:
+        await trading.close()
+        application.close()
+        registry.close()
+
+
+@pytest.mark.asyncio
 async def test_training_retries_immediately_for_legacy_surge_label_version() -> None:
     application, trading, _ = make_application_runtime(with_model=False)
     registry = SQLiteModelRegistry(":memory:")
