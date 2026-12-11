@@ -4923,13 +4923,15 @@ async function refresh(){
     " · Realised: "+money(portfolio.realised_pnl)+
     " · Unrealised: "+money(portfolio.unrealised_pnl)+
     " · Fees paid: "+money(portfolio.fees_paid);
+    portfolioSummary.title="P/L uses paper fills, fees and the latest persisted marks. Open-position summary P/L is net of opening fees; future exit fees are not estimated.";
    const openRows=(portfolio.open_positions??[]).map(x=>[
     x.symbol,x.side,x.quantity,x.average_entry_price,x.mark_price,
-    x.unrealised_pnl_gross,x.stop_loss_price,x.take_profit_price,x.mark_observed_at
+     x.unrealised_pnl_gross,x.stop_loss_price,x.take_profit_price,
+     x.mark_observed_at,x.mark_age_seconds
    ]);
    const openNode=document.getElementById("open-positions");
    openNode.replaceChildren(openRows.length?table(
-    ["Instrument","Side","Quantity","Entry","Mark","Unrealised P/L (gross)","Stop","Target","Mark time"],
+     ["Instrument","Side","Quantity","Entry","Mark","Unrealised P/L (gross)","Stop","Target","Mark time","Mark age (s)"],
     openRows
    ):document.createTextNode("No open paper positions."));
    const closedRows=(portfolio.closed_positions??[]).map(x=>[
