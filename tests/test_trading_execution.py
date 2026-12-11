@@ -220,7 +220,7 @@ async def test_dashboard_snapshot_reports_fee_aware_open_and_closed_position_pnl
     assert closed_snapshot.open_positions == ()
     assert len(closed_snapshot.closed_positions) == 1
     trade = closed_snapshot.closed_positions[0]
-    assert trade.symbol if hasattr(trade, "symbol") else trade.instrument.symbol == "BTC/USDT"
+    assert trade.instrument.symbol == "BTC/USDT"
     assert trade.side == "LONG"
     assert trade.quantity == Decimal("1")
     assert trade.average_entry_price == Decimal("101")
