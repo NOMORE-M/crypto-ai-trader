@@ -122,10 +122,10 @@ def _utc_from_milliseconds(value: object, field_name: str) -> datetime:
 
 
 def _timeframe_duration(timeframe: str) -> timedelta:
-    """Convert a Binance candle interval into an approximate duration.
+    """Return the fixed duration used for non-calendar Binance intervals.
 
-    Month intervals use 30 days for gap scoring only. The exchange's returned
-    candle timestamps remain authoritative for persistence and pagination.
+    Month intervals are calendar-based and must use the candle timestamps
+    rather than an approximate 30-day duration.
     """
     if not _BINANCE_INTERVAL_PATTERN.fullmatch(timeframe):
         raise DomainValidationError(f"Unsupported candle timeframe: {timeframe!r}.")
@@ -140,6 +140,94 @@ def _timeframe_duration(timeframe: str) -> timedelta:
         "M": 30 * 24 * 60 * 60,
     }
     return timedelta(seconds=amount * factors[unit])
+
+
+def _is_valid_candle_open_time(open_time: datetime, timeframe: str) -> bool:
+    """Check that a candle opens on the UTC boundary for its timeframe."""
+    amount = int(timeframe[:-1])
+    unit = timeframe[-1]
+    value = open_time.astimezone(UTC)
+    midnight = (
+        value.hour == 0
+        and value.minute == 0
+        and value.second == 0
+        and value.microsecond == 0
+    )
+    if unit == "s":
+        return value.microsecond == 0 and value.second % amount == 0
+    if unit == "m":
+        return midnight if amount >= 60 else (
+            value.second == 0
+            and value.microsecond == 0
+            and value.minute % amount == 0
+        )
+    if unit == "h":
+        return (
+            value.minute == 0
+            and value.second == 0
+            and value.microsecond == 0
+            and value.hour % amount == 0
+        )
+    if unit == "d":
+        epoch = datetime(1970, 1, 1, tzinfo=UTC).date()
+        return midnight and (value.date() - epoch).days % amount == 0
+    if unit == "w":
+        epoch_monday = datetime(1970, 1, 5, tzinfo=UTC).date()
+        elapsed_days = (value.date() - epoch_monday).days
+        return midnight and elapsed_days >= 0 and (elapsed_days // 7) % amount == 0
+    month_index = value.year * 12 + value.month - 1
+    epoch_month_index = 1970 * 12
+    return (
+        midnight
+        and value.day == 1
+        and (month_index - epoch_month_index) % amount == 0
+    )
+
+
+def _advance_candle_open_time(open_time: datetime, timeframe: str) -> datetime:
+    """Advance one candle interval, using calendar arithmetic for months."""
+    amount = int(timeframe[:-1])
+    if timeframe[-1] != "M":
+        return open_time + _timeframe_duration(timeframe)
+    month_index = open_time.year * 12 + open_time.month - 1 + amount
+    year, month_zero = divmod(month_index, 12)
+    return datetime(year, month_zero + 1, 1, tzinfo=UTC)
+
+
+def _candle_interval_gap(
+    previous_open: datetime,
+    current_open: datetime,
+    timeframe: str,
+) -> tuple[int, bool]:
+    """Return missing expected opens and whether the current open is off-cadence."""
+    amount = int(timeframe[:-1])
+    if timeframe[-1] == "M":
+        previous_month = previous_open.year * 12 + previous_open.month - 1
+        current_month = current_open.year * 12 + current_open.month - 1
+        month_delta = current_month - previous_month
+        steps, _ = divmod(month_delta, amount)
+        expected_open = _advance_candle_open_time(
+            previous_open.replace(day=1, hour=0, minute=0, second=0, microsecond=0),
+            f"{amount}M",
+        )
+        if steps > 1:
+            expected_open = _advance_candle_open_time(
+                previous_open.replace(day=1, hour=0, minute=0, second=0, microsecond=0),
+                f"{steps * amount}M",
+            )
+        aligned = (
+            month_delta >= 0
+            and month_delta % amount == 0
+            and current_open == expected_open
+        )
+        missing = max(steps - 1, 0) if aligned else max(steps, 0)
+        return missing, not aligned
+
+    delta = current_open - previous_open
+    steps, remainder = divmod(delta, _timeframe_duration(timeframe))
+    if remainder == timedelta(0):
+        return max(steps - 1, 0), False
+    return max(steps, 0), True
 
 
 def _binance_symbol(instrument: Instrument) -> str:
@@ -447,6 +535,8 @@ class DataQualityReport:
     score: Decimal
     is_valid: bool
     issues: tuple[DataQualityIssue, ...]
+    irregular_intervals: int = 0
+    misaligned_timestamps: int = 0
 
 
 class TrendRegime(StrEnum):
@@ -1617,7 +1707,7 @@ class SQLiteMarketDataStore(HistoricalMarketDataRepository):
 
 
 class MarketDataQualityValidator:
-    """Checks candle ordering, repeated timestamps, gaps and empty datasets."""
+    """Checks candle ordering, alignment, cadence, gaps and empty datasets."""
 
     def validate_candles(
         self,
@@ -1625,7 +1715,7 @@ class MarketDataQualityValidator:
         timeframe: str,
         candles: Sequence[Candle],
     ) -> DataQualityReport:
-        duration = _timeframe_duration(timeframe)
+        _timeframe_duration(timeframe)
         issues: list[DataQualityIssue] = []
         if not candles:
             issues.append(
@@ -1647,6 +1737,8 @@ class MarketDataQualityValidator:
         duplicates = 0
         out_of_order = 0
         missing_intervals = 0
+        irregular_intervals = 0
+        misaligned_timestamps = 0
         previous: Candle | None = None
 
         for candle in candles:
@@ -1658,6 +1750,8 @@ class MarketDataQualityValidator:
                         "error",
                     )
                 )
+            if not _is_valid_candle_open_time(candle.open_time, timeframe):
+                misaligned_timestamps += 1
             if candle.open_time in seen:
                 duplicates += 1
             seen.add(candle.open_time)
@@ -1665,9 +1759,12 @@ class MarketDataQualityValidator:
             if previous is not None:
                 if candle.open_time <= previous.open_time:
                     out_of_order += 1
-                elif candle.open_time - previous.open_time > duration:
-                    gap = candle.open_time - previous.open_time
-                    missing_intervals += max(int(gap // duration) - 1, 0)
+                else:
+                    missing, irregular = _candle_interval_gap(
+                        previous.open_time, candle.open_time, timeframe
+                    )
+                    missing_intervals += missing
+                    irregular_intervals += int(irregular)
             previous = candle
 
         if duplicates:
@@ -1694,18 +1791,38 @@ class MarketDataQualityValidator:
                     "error",
                 )
             )
+        if irregular_intervals:
+            issues.append(
+                DataQualityIssue(
+                    "irregular_intervals",
+                    f"Found {irregular_intervals} candle transitions off the expected timeframe cadence.",
+                    "error",
+                )
+            )
+        if misaligned_timestamps:
+            issues.append(
+                DataQualityIssue(
+                    "misaligned_timestamps",
+                    f"Found {misaligned_timestamps} candle opens outside their UTC timeframe boundary.",
+                    "error",
+                )
+            )
 
         score = max(
             _ZERO,
             _HUNDRED
             - Decimal(duplicates * 25)
             - Decimal(out_of_order * 25)
-            - Decimal(missing_intervals * 2),
+            - Decimal(missing_intervals * 2)
+            - Decimal(irregular_intervals * 25)
+            - Decimal(misaligned_timestamps * 25),
         )
         is_valid = (
             duplicates == 0
             and out_of_order == 0
             and missing_intervals == 0
+            and irregular_intervals == 0
+            and misaligned_timestamps == 0
             and not any(issue.severity == "error" for issue in issues)
         )
         return DataQualityReport(
@@ -1718,6 +1835,8 @@ class MarketDataQualityValidator:
             score=score,
             is_valid=is_valid,
             issues=tuple(issues),
+            irregular_intervals=irregular_intervals,
+            misaligned_timestamps=misaligned_timestamps,
         )
 
 
