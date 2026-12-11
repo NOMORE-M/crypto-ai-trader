@@ -4,6 +4,13 @@
 
 **Safety boundary:** this procedure uses public market data and the local paper ledger only. Do not add Binance API credentials. Live trading is not implemented or enabled.
 
+## Updated paper exit configuration
+
+The improvement branch changes the default protective stop from 3% to **6%**. It also adds a persisted trailing-profit stop that activates after a 5% favourable move and follows the best observed price at a 2% distance. Configure these with `APP_STOP_LOSS_FRACTION=0.06`, `APP_TRAILING_ACTIVATION_FRACTION=0.05`, and `APP_TRAILING_DISTANCE_FRACTION=0.02`.
+
+Trailing stops are evaluated by the local paper scheduler against observed ticker prices; they are not exchange-hosted conditional orders. Moves between scheduler observations, spreads, gaps, fees and slippage can make actual paper exits worse than the nominal stop. Existing static-only paper exit plans are upgraded additively when the updated application next runs. The surge training label is versioned and requires the +5% target to occur before the configured stop; a candle touching both is treated conservatively as stop-first.
+
+
 ## 1. Confirm the safety settings
 
 The initial configuration must remain:

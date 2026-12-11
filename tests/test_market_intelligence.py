@@ -1526,3 +1526,61 @@ async def test_market_discovery_can_include_multiple_or_all_quote_assets() -> No
     await market.close()
     await client.aclose()
 
+
+
+@pytest.mark.asyncio
+async def test_binance_honours_retry_after_longer_than_thirty_seconds(monkeypatch) -> None:
+    attempts = 0
+    delays: list[float] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal attempts
+        attempts += 1
+        if attempts == 1:
+            return httpx.Response(429, headers={"Retry-After": "45"})
+        return httpx.Response(200, json={"ok": True})
+
+    async def record_sleep(delay: float) -> None:
+        delays.append(delay)
+
+    monkeypatch.setattr("crypto_trader.market_intelligence.asyncio.sleep", record_sleep)
+    client = httpx.AsyncClient(
+        base_url="https://api.binance.com",
+        transport=httpx.MockTransport(handler),
+    )
+    adapter = BinanceSpotAdapter(
+        config=MarketIntelligenceConfig(
+            max_retries=1,
+            retry_backoff_seconds=0.1,
+            requests_per_second=1_000_000,
+        ),
+        client=client,
+    )
+    assert await adapter._request_json("/test") == {"ok": True}
+    assert attempts == 2
+    assert 45.0 in delays
+    await adapter.close()
+    await client.aclose()
+
+
+def test_market_features_derive_taker_flow_and_missingness_flags() -> None:
+    history = tuple(candle(index) for index in range(60))
+    features = MarketFeatureEngine().calculate(instrument(), "1m", history)
+    assert features.additional_features["spot_flow.imbalance_1_bars"] is not None
+    assert features.additional_features["spot_flow.imbalance_1_bars_available"] == Decimal("1")
+    assert features.additional_features["spot_flow.imbalance_60_bars"] is not None
+    assert features.additional_features["spot_flow.trade_count_ratio_20"] is not None
+
+    legacy_history = tuple(
+        Candle(
+            instrument=item.instrument, timeframe=item.timeframe,
+            open_time=item.open_time, close_time=item.close_time,
+            open=item.open, high=item.high, low=item.low, close=item.close,
+            base_volume=item.base_volume, quote_volume=item.quote_volume,
+            trade_count=item.trade_count, taker_buy_base_volume=None,
+        )
+        for item in history
+    )
+    legacy = MarketFeatureEngine().calculate(instrument(), "1m", legacy_history)
+    assert legacy.additional_features["spot_flow.imbalance_1_bars"] is None
+    assert legacy.additional_features["spot_flow.imbalance_1_bars_available"] == Decimal("0")
