@@ -39,6 +39,7 @@ from .foundation import (
     OrderType,
     RiskDecisionStatus,
     SystemClock,
+    verify_sqlite_connection,
     _round_down_to_increment,
 )
 from .foundation import _normalise_timestamp as _aware_utc
@@ -425,6 +426,7 @@ class SQLitePaperTradingStore:
         self._lock = threading.RLock()
         self._closed = False
         self._connection.execute("PRAGMA foreign_keys = ON")
+        verify_sqlite_connection(self._connection, "paper-trading ledger")
         self._connection.execute("PRAGMA busy_timeout = 10000")
         if self.database_path != ":memory:":
             self._connection.execute("PRAGMA journal_mode = WAL")
