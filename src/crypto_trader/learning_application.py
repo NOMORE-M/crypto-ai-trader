@@ -3992,7 +3992,7 @@ class LocalApplicationOrchestrator:
         error: Exception,
         instrument_key: str | None = None,
     ) -> None:
-        root_cause = error
+        root_cause: BaseException = error
         while root_cause.__cause__ is not None:
             root_cause = root_cause.__cause__
         detail = str(error).strip()
