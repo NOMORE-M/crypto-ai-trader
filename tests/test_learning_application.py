@@ -986,7 +986,7 @@ async def test_history_bootstrap_runs_once_and_persists_completion_per_instrumen
     first = await application.run_cycle()
     assert first.status == "completed"
     assert application.market.backfill_calls == [
-        (selected.symbol, "1m", BASE, 25)
+        (selected.symbol, "1m", BASE, 26)
     ]
     status = application.history_bootstrap_status()
     assert status["status"] == "completed"
