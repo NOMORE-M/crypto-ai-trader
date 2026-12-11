@@ -1180,11 +1180,12 @@ class SQLiteMarketDataStore(HistoricalMarketDataRepository):
         self._ensure_candle_scope_columns()
 
     def _ensure_candle_scope_columns(self) -> None:
-        """Add scope columns to databases created by the earlier candle schema.
+        """Add scope and taker-quote columns to databases from earlier schemas.
 
-        Older local databases stored only one market/product per symbol. Their
-        historical rows therefore receive the original Spot defaults while
-        remaining fully available to readers.
+        Older local databases stored only one market/product per symbol and did
+        not retain taker-buy quote volume. Scope defaults preserve old rows;
+        the newly-added quote-flow column remains NULL until refreshed candles
+        supply the actual exchange value.
         """
         columns = {
             str(row["name"])
