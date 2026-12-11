@@ -1246,11 +1246,19 @@ async def test_protective_monitor_mode_does_not_advance_open_orders(monkeypatch)
     )
     source.set_quote(instrument, last="100", bid="99", ask="101")
 
-    async def unexpected_order_advancement():
-        pytest.fail("Protective monitor must not advance unrelated open orders.")
+    observed_filters: list[tuple[set[Instrument] | None, bool]] = []
 
-    monkeypatch.setattr(module, "process_open_orders", unexpected_order_advancement)
+    async def record_order_filter(
+        *,
+        instruments: set[Instrument] | None = None,
+        reduce_only_only: bool = False,
+    ):
+        observed_filters.append((instruments, reduce_only_only))
+        return tuple()
+
+    monkeypatch.setattr(module, "process_open_orders", record_order_filter)
     assert await module.process_protective_exits(advance_open_orders=False) == tuple()
+    assert observed_filters == [({instrument}, True)]
     assert await module.get_exit_plan(instrument) is not None
     await module.close()
 
