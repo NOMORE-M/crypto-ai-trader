@@ -465,7 +465,62 @@ class WalkForwardSplit:
 
 
 class TemporalDatasetSplitter:
-    """Split by unique timestamps and purge labels crossing partition boundaries."""
+    """Split point-in-time examples and enforce independent horizon outcomes."""
+
+    @staticmethod
+    def purge_overlapping_outcomes(
+        examples: Sequence[LabelledTrainingExample],
+    ) -> tuple[tuple[LabelledTrainingExample, ...], int]:
+        """Keep non-overlapping forward outcome windows per instrument/timeframe.
+
+        Other instruments at the same time remain eligible. Within one market,
+        the next feature timestamp must be at or after the previous retained
+        outcome end. This prevents the same future price path from being counted
+        repeatedly as independent training evidence.
+        """
+        if not examples:
+            return (), 0
+        horizons = {example.outcome.horizon for example in examples}
+        if len(horizons) != 1:
+            raise InvalidTrainingDataError(
+                "Non-overlap sampling requires exactly one prediction horizon."
+            )
+
+        groups: dict[tuple[str, str], list[LabelledTrainingExample]] = {}
+        for example in examples:
+            key = (
+                _instrument_provenance_key(example.features.instrument),
+                example.features.timeframe,
+            )
+            groups.setdefault(key, []).append(example)
+
+        retained: list[LabelledTrainingExample] = []
+        purged_count = 0
+        for key in sorted(groups):
+            ordered = sorted(groups[key], key=lambda item: item.features.as_of)
+            previous_as_of: datetime | None = None
+            previous_outcome_end: datetime | None = None
+            for example in ordered:
+                as_of = example.features.as_of
+                if previous_as_of is not None and as_of <= previous_as_of:
+                    raise InvalidTrainingDataError(
+                        "Duplicate or unordered per-instrument feature timestamps in "
+                        "non-overlap sampling."
+                    )
+                previous_as_of = as_of
+                if previous_outcome_end is not None and as_of < previous_outcome_end:
+                    purged_count += 1
+                    continue
+                retained.append(example)
+                previous_outcome_end = example.outcome.outcome_end_time
+
+        retained.sort(
+            key=lambda item: (
+                item.features.as_of,
+                _instrument_provenance_key(item.features.instrument),
+            )
+        )
+        return tuple(retained), purged_count
 
     def split(
         self,
@@ -841,6 +896,7 @@ _LINEAR_FEATURE_NAMES: tuple[str, ...] = (
     "data_quality_score",
 )
 _CALIBRATION_METHOD_VERSION = 2
+_OUTCOME_SAMPLING_METHOD_VERSION = 2
 
 _DIRECTION_ORDER: tuple[TradeDirection, ...] = (
     TradeDirection.LONG,
@@ -1037,6 +1093,7 @@ class LinearModelArtifact:
     calibration_surge_negative_count: int = 0
     calibration_fit_sample_count: int = 0
     calibration_method_version: int = _CALIBRATION_METHOD_VERSION
+    outcome_sampling_method_version: int = _OUTCOME_SAMPLING_METHOD_VERSION
 
     def __post_init__(self) -> None:
         normalized_instruments = tuple(sorted({
@@ -1065,6 +1122,8 @@ class LinearModelArtifact:
             raise ValueError("Model artifact surge_label_version is unsupported.")
         if self.calibration_method_version not in {1, 2}:
             raise ValueError("Model artifact calibration_method_version is unsupported.")
+        if self.outcome_sampling_method_version not in {1, 2}:
+            raise ValueError("Model artifact outcome_sampling_method_version is unsupported.")
         feature_count = len(self.feature_names)
         if len(self.feature_means) != feature_count or len(self.feature_scales) != feature_count:
             raise ValueError("Model artifact normalisation dimensions are invalid.")
@@ -1126,6 +1185,7 @@ class LinearModelArtifact:
             "calibration_surge_negative_count": self.calibration_surge_negative_count,
             "calibration_fit_sample_count": self.calibration_fit_sample_count,
             "calibration_method_version": self.calibration_method_version,
+            "outcome_sampling_method_version": self.outcome_sampling_method_version,
             "feature_means": list(self.feature_means),
             "feature_scales": list(self.feature_scales),
             "direction_weights": [list(row) for row in self.direction_weights],
@@ -1190,6 +1250,10 @@ class LinearModelArtifact:
             ),
             # Artifacts created before the independent audit are deliberately legacy.
             calibration_method_version=int(payload.get("calibration_method_version", 1)),
+            # Older candidates did not purge overlapping forward outcome windows.
+            outcome_sampling_method_version=int(
+                payload.get("outcome_sampling_method_version", 1)
+            ),
         )
 
 
@@ -1204,6 +1268,8 @@ class LinearPredictionModel:
         return (
             self.artifact.calibrated
             and self.artifact.calibration_method_version == _CALIBRATION_METHOD_VERSION
+            and self.artifact.outcome_sampling_method_version
+            == _OUTCOME_SAMPLING_METHOD_VERSION
         )
 
     @property
@@ -1221,6 +1287,10 @@ class LinearPredictionModel:
     @property
     def calibration_fit_sample_count(self) -> int:
         return self.artifact.calibration_fit_sample_count
+
+    @property
+    def outcome_sampling_method_version(self) -> int:
+        return self.artifact.outcome_sampling_method_version
 
     @property
     def training_instruments(self) -> tuple[str, ...]:
@@ -1298,6 +1368,9 @@ class RegisteredPredictionModel(PredictionModel, Protocol):
 
     @property
     def calibration_fit_sample_count(self) -> int: ...
+
+    @property
+    def outcome_sampling_method_version(self) -> int: ...
 
     @property
     def training_instruments(self) -> tuple[str, ...]: ...
@@ -1539,6 +1612,7 @@ class LinearModelTrainer:
             surge_label_version=3,
             calibration_fit_sample_count=len(fit_examples),
             calibration_method_version=_CALIBRATION_METHOD_VERSION,
+            outcome_sampling_method_version=_OUTCOME_SAMPLING_METHOD_VERSION,
             training_instruments=tuple(sorted({
                 "|".join((
                     example.features.instrument.exchange_id,
@@ -1869,6 +1943,8 @@ class SQLiteModelRegistry:
                             not model.calibrated
                             or getattr(model, "calibration_method_version", 1)
                             != _CALIBRATION_METHOD_VERSION
+                            or getattr(model, "outcome_sampling_method_version", 1)
+                            != _OUTCOME_SAMPLING_METHOD_VERSION
                             or calibration_ece is None
                             or calibration_positive
                             < ModelPromotionPolicy().minimum_calibration_class_samples
@@ -2062,6 +2138,11 @@ class SQLiteModelRegistry:
                 != _CALIBRATION_METHOD_VERSION
             ):
                 rejection_reasons.append("candidate_calibration_method_is_outdated")
+            if (
+                getattr(model, "outcome_sampling_method_version", 1)
+                != _OUTCOME_SAMPLING_METHOD_VERSION
+            ):
+                rejection_reasons.append("candidate_outcome_sampling_method_is_outdated")
             calibration_ece = getattr(
                 model, "calibration_expected_calibration_error", None
             )
@@ -2753,6 +2834,8 @@ class ModelTrainingCycleSummary:
     models_promoted: int
     rejections: tuple[str, ...] = ()
     issues: tuple[str, ...] = ()
+    non_overlapping_examples_by_horizon: tuple[tuple[str, int], ...] = ()
+    overlapping_outcome_windows_purged_by_horizon: tuple[tuple[str, int], ...] = ()
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "started_at", _aware(self.started_at, "training started_at"))
@@ -2790,6 +2873,13 @@ class ModelTrainingCycleSummary:
             "instruments_with_history": self.instruments_with_history,
             "labelled_examples_by_horizon": {
                 name: count for name, count in self.labelled_examples_by_horizon
+            },
+            "non_overlapping_examples_by_horizon": {
+                name: count for name, count in self.non_overlapping_examples_by_horizon
+            },
+            "overlapping_outcome_windows_purged_by_horizon": {
+                name: count
+                for name, count in self.overlapping_outcome_windows_purged_by_horizon
             },
             "candidates_registered": self.candidates_registered,
             "models_promoted": self.models_promoted,
@@ -3452,6 +3542,8 @@ class LocalApplicationOrchestrator:
             or getattr(model, "surge_label_version", 0) != 3
             or getattr(model, "calibration_method_version", 1)
             != _CALIBRATION_METHOD_VERSION
+            or getattr(model, "outcome_sampling_method_version", 1)
+            != _OUTCOME_SAMPLING_METHOD_VERSION
         ):
             return False
         self.prediction = AIPredictionDecisionModule(
@@ -4445,16 +4537,23 @@ class LocalApplicationOrchestrator:
                 and previous.get("calibration_method_version")
                 != _CALIBRATION_METHOD_VERSION
             )
+            outcome_sampling_configuration_changed = (
+                previous is not None
+                and previous.get("outcome_sampling_method_version")
+                != _OUTCOME_SAMPLING_METHOD_VERSION
+            )
             horizon_configuration_changed = (
                 previous is not None
                 and (
                     previous_horizons != expected_horizons
                     or surge_label_configuration_changed
                     or calibration_method_configuration_changed
+                    or outcome_sampling_configuration_changed
                 )
             )
             training_config_payload = {
                 "calibration_method_version": _CALIBRATION_METHOD_VERSION,
+                "outcome_sampling_method_version": _OUTCOME_SAMPLING_METHOD_VERSION,
                 "exchange_id": (
                     self.config.exchange_id or self.market.settings.default_exchange
                 ),
@@ -4598,12 +4697,15 @@ class LocalApplicationOrchestrator:
                         "status": "running",
                         "surge_label_version": 3,
                         "calibration_method_version": _CALIBRATION_METHOD_VERSION,
+                        "outcome_sampling_method_version": _OUTCOME_SAMPLING_METHOD_VERSION,
                         "training_config_fingerprint": training_config_fingerprint,
                         "started_at": started_at.isoformat(),
                         "completed_at": started_at.isoformat(),
                         "instruments_considered": len(selected),
                         "instruments_with_history": 0,
                         "labelled_examples_by_horizon": {},
+                        "non_overlapping_examples_by_horizon": {},
+                        "overlapping_outcome_windows_purged_by_horizon": {},
                         "candidates_registered": 0,
                         "models_promoted": 0,
                         "rejections": [],
@@ -4699,12 +4801,24 @@ class LocalApplicationOrchestrator:
                 (name, len(examples))
                 for name, examples in labelled_by_horizon.items()
             )
+            non_overlapping_by_horizon: dict[
+                str, list[LabelledTrainingExample]
+            ] = {}
+            non_overlapping_counts: list[tuple[str, int]] = []
+            overlap_purged_counts: list[tuple[str, int]] = []
+            for horizon in self.config.prediction_horizons:
+                retained, purged_count = TemporalDatasetSplitter.purge_overlapping_outcomes(
+                    labelled_by_horizon[horizon.name]
+                )
+                non_overlapping_by_horizon[horizon.name] = list(retained)
+                non_overlapping_counts.append((horizon.name, len(retained)))
+                overlap_purged_counts.append((horizon.name, purged_count))
             if instruments_with_history == 0:
                 status = "insufficient_history"
             else:
                 for horizon in self.config.prediction_horizons:
                     selected_examples = self._sample_training_examples(
-                        labelled_by_horizon[horizon.name],
+                        non_overlapping_by_horizon[horizon.name],
                         config.maximum_examples_per_horizon,
                     )
                     if len(selected_examples) < config.minimum_labelled_examples:
@@ -4792,6 +4906,8 @@ class LocalApplicationOrchestrator:
                 models_promoted=promoted,
                 rejections=tuple(rejections),
                 issues=tuple(issues),
+                non_overlapping_examples_by_horizon=tuple(non_overlapping_counts),
+                overlapping_outcome_windows_purged_by_horizon=tuple(overlap_purged_counts),
             )
             summary_payload = summary.to_payload()
             summary_payload["training_config_fingerprint"] = (
@@ -4799,6 +4915,9 @@ class LocalApplicationOrchestrator:
             )
             summary_payload["calibration_method_version"] = (
                 _CALIBRATION_METHOD_VERSION
+            )
+            summary_payload["outcome_sampling_method_version"] = (
+                _OUTCOME_SAMPLING_METHOD_VERSION
             )
             self.store.set_state_value(
                 "model-training:last-summary",
@@ -5104,6 +5223,8 @@ class RegistryPredictionModel:
             and getattr(model, "surge_label_version", 0) == 3
             and getattr(model, "calibration_method_version", 1)
             == _CALIBRATION_METHOD_VERSION
+            and getattr(model, "outcome_sampling_method_version", 1)
+            == _OUTCOME_SAMPLING_METHOD_VERSION
         )
 
     def predict(
@@ -5120,6 +5241,8 @@ class RegistryPredictionModel:
             or getattr(model, "surge_label_version", 0) != 3
             or getattr(model, "calibration_method_version", 1)
             != _CALIBRATION_METHOD_VERSION
+            or getattr(model, "outcome_sampling_method_version", 1)
+            != _OUTCOME_SAMPLING_METHOD_VERSION
         ):
             raise ModelTrainingError(
                 f"No calibrated upward-surge model is registered for horizon {horizon.name}."

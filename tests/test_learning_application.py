@@ -1509,6 +1509,15 @@ async def test_scheduled_training_builds_candidate_from_completed_stored_candles
     assert result is not None
     assert result.instruments_with_history == 1
     assert result.labelled_examples_by_horizon[0][1] >= 200
+    assert (
+        result.non_overlapping_examples_by_horizon[0][1]
+        <= result.labelled_examples_by_horizon[0][1]
+    )
+    assert (
+        result.overlapping_outcome_windows_purged_by_horizon[0][1]
+        == result.labelled_examples_by_horizon[0][1]
+        - result.non_overlapping_examples_by_horizon[0][1]
+    )
     assert result.candidates_registered == 1
     assert result.status in {"promoted", "candidate_rejected"}
     versions = registry.model_versions(HORIZON_1M.name)
@@ -2326,12 +2335,14 @@ def test_legacy_surge_artifact_version_defaults_to_bidirectional_semantics() -> 
     payload.pop("calibration_expected_calibration_error")
     payload.pop("calibration_surge_positive_count")
     payload.pop("calibration_surge_negative_count")
+    payload.pop("outcome_sampling_method_version")
     legacy = LinearModelArtifact.from_json(json.dumps(payload))
 
     assert legacy.surge_label_version == 1
     assert legacy.calibration_expected_calibration_error is None
     assert legacy.calibration_surge_positive_count == 0
     assert legacy.calibration_surge_negative_count == 0
+    assert legacy.outcome_sampling_method_version == 1
 
 
 def test_registry_archives_legacy_active_models_without_instrument_provenance(tmp_path) -> None:
@@ -2819,6 +2830,10 @@ def test_registry_accepts_an_injected_non_linear_model_family() -> None:
             return self.inner.calibration_fit_sample_count
 
         @property
+        def outcome_sampling_method_version(self):
+            return self.inner.outcome_sampling_method_version
+
+        @property
         def training_instruments(self):
             return self.inner.training_instruments
 
@@ -2898,3 +2913,64 @@ def test_application_runtime_defaults_to_six_percent_stop_and_profit_trail() -> 
     assert config.stop_loss_fraction == Decimal("0.06")
     assert config.trailing_activation_fraction == Decimal("0.05")
     assert config.trailing_distance_fraction == Decimal("0.02")
+
+
+def test_non_overlapping_outcome_sampler_keeps_cross_asset_rows_but_purges_same_asset_overlap() -> None:
+    first_asset = instrument()
+    second_asset = replace(first_asset, symbol="ETH/USDT", base_asset="ETH")
+    examples: list[LabelledTrainingExample] = []
+    for selected_instrument in (first_asset, second_asset):
+        for index in range(6):
+            example = labelled_example(index, horizon=HORIZON_90M)
+            examples.append(
+                LabelledTrainingExample(
+                    features=replace(example.features, instrument=selected_instrument),
+                    outcome=replace(example.outcome, instrument=selected_instrument),
+                )
+            )
+
+    retained, purged = TemporalDatasetSplitter.purge_overlapping_outcomes(examples)
+
+    assert len(examples) == 12
+    assert len(retained) == 6
+    assert purged == 6
+    for selected_instrument in (first_asset, second_asset):
+        selected = [
+            item for item in retained
+            if item.features.instrument == selected_instrument
+        ]
+        assert len(selected) == 3
+        assert all(
+            right.features.as_of >= left.outcome.outcome_end_time
+            for left, right in zip(selected, selected[1:], strict=False)
+        )
+    assert len({item.features.as_of for item in retained}) == 3
+
+
+def test_non_overlapping_outcome_sampler_rejects_duplicate_instrument_timestamps() -> None:
+    example = labelled_example(0, horizon=HORIZON_90M)
+    duplicate = replace(
+        example,
+        outcome=replace(example.outcome, exit_price=Decimal("101")),
+    )
+    with pytest.raises(InvalidTrainingDataError, match="Duplicate or unordered"):
+        TemporalDatasetSplitter.purge_overlapping_outcomes((example, duplicate))
+
+
+def test_old_model_artifact_sampling_method_defaults_to_legacy() -> None:
+    candidate = LinearModelTrainer(
+        LinearModelTrainingConfig(
+            epochs=40,
+            minimum_training_samples=30,
+            minimum_calibration_samples=15,
+        )
+    ).train_candidate(
+        diverse_walk_forward_split(),
+        model_id="legacy-sample-method",
+        model_version="1.0.0",
+    )
+    payload = json.loads(candidate.artifact.to_json())
+    payload.pop("outcome_sampling_method_version")
+    legacy = LinearModelArtifact.from_json(json.dumps(payload))
+    assert legacy.outcome_sampling_method_version == 1
+    assert LinearPredictionModel(legacy).calibrated is False
