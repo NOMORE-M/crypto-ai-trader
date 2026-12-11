@@ -806,6 +806,100 @@ def test_paper_execution_config_loads_and_validates_environment() -> None:
 
 
 @pytest.mark.asyncio
+async def test_horizon_exit_timestamp_survives_paper_store_restart(tmp_path) -> None:
+    instrument = make_instrument()
+    clock = FakeClock()
+    path = str(tmp_path / "paper-horizon-expiry.sqlite3")
+    module, _ = make_module(instrument, clock, database_path=path)
+    opened = await module.submit_order(
+        make_order(instrument, clock, "horizon-persist-open")
+    )
+    assert opened.status is OrderStatus.FILLED
+    expected_expiry = clock.now_utc() + timedelta(minutes=30)
+    await module.set_exit_plan(
+        instrument,
+        stop_loss_price=Decimal("90"),
+        horizon_exit_at=expected_expiry,
+    )
+    await module.close()
+
+    reopened, _ = make_module(instrument, clock, database_path=path)
+    plan = await reopened.get_exit_plan(instrument)
+    assert plan is not None
+    assert plan.horizon_exit_at == expected_expiry
+    assert plan.stop_loss_price == Decimal("90")
+    await reopened.close()
+
+
+@pytest.mark.asyncio
+async def test_expired_horizon_closes_position_through_reduce_only_path() -> None:
+    instrument = make_instrument()
+    clock = FakeClock()
+    module, source = make_module(instrument, clock)
+    opened = await module.submit_order(
+        make_order(instrument, clock, "horizon-expiry-open")
+    )
+    assert opened.status is OrderStatus.FILLED
+    expiry = clock.now_utc() + timedelta(minutes=1)
+    await module.set_exit_plan(
+        instrument,
+        horizon_exit_at=expiry,
+    )
+
+    clock.advance(timedelta(minutes=1, seconds=1))
+    source.set_quote(instrument, last="100", bid="99", ask="101")
+    results = await module.process_protective_exits()
+
+    assert len(results) == 1
+    assert results[0].status is OrderStatus.FILLED
+    assert "horizon-expiry" in results[0].client_order_id
+    assert (await module.get_position(instrument)).quantity == Decimal("0")
+    assert await module.get_exit_plan(instrument) is None
+    report = await module.reconcile()
+    assert report.consistent
+    await module.close()
+
+
+@pytest.mark.asyncio
+async def test_horizon_expiry_partial_reduce_only_order_resumes_in_monitor_mode() -> None:
+    instrument = make_instrument()
+    clock = FakeClock()
+    module, source = make_module(
+        instrument,
+        clock,
+        maximum_fill_quantity_per_tick=Decimal("0.5"),
+    )
+    opening = await module.submit_order(
+        make_order(instrument, clock, "horizon-partial-open")
+    )
+    assert opening.status is OrderStatus.PARTIALLY_FILLED
+    opening = (await module.process_open_orders())[0]
+    assert opening.status is OrderStatus.FILLED
+    expiry = clock.now_utc() + timedelta(seconds=1)
+    await module.set_exit_plan(
+        instrument,
+        stop_loss_price=Decimal("90"),
+        horizon_exit_at=expiry,
+    )
+
+    clock.advance(timedelta(seconds=2))
+    source.set_quote(instrument, last="100", bid="99", ask="101")
+    first = await module.process_protective_exits(advance_open_orders=False)
+    assert len(first) == 1
+    assert first[0].status is OrderStatus.PARTIALLY_FILLED
+    remaining_plan = await module.get_exit_plan(instrument)
+    assert remaining_plan is not None
+    assert remaining_plan.quantity == Decimal("0.5")
+
+    second = await module.process_protective_exits(advance_open_orders=False)
+    assert len(second) == 1
+    assert second[0].status is OrderStatus.FILLED
+    assert (await module.get_position(instrument)).quantity == Decimal("0")
+    assert await module.get_exit_plan(instrument) is None
+    await module.close()
+
+
+@pytest.mark.asyncio
 async def test_read_only_ledger_reconciliation_passes_after_long_round_trip() -> None:
     instrument = make_instrument()
     clock = FakeClock()
@@ -1284,6 +1378,19 @@ async def test_long_trailing_stop_ratchets_up_and_closes_position_in_profit() ->
     assert plan is not None
     assert plan.trailing_extreme_price == first_high
     assert plan.trailing_stop_price == first_high * Decimal("0.98")
+
+    horizon_exit_at = clock.now_utc() + timedelta(minutes=5)
+    await module.set_exit_plan(
+        instrument,
+        trailing_activation_price=entry * Decimal("1.05"),
+        trailing_distance_fraction=Decimal("0.02"),
+        horizon_exit_at=horizon_exit_at,
+    )
+    plan = await module.get_exit_plan(instrument)
+    assert plan is not None
+    assert plan.trailing_extreme_price == first_high
+    assert plan.trailing_stop_price == first_high * Decimal("0.98")
+    assert plan.horizon_exit_at == horizon_exit_at
 
     new_high = entry * Decimal("1.10")
     source.set_quote(instrument, last=str(new_high), bid=str(new_high), ask=str(new_high))
