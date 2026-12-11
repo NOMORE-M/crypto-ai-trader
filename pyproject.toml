@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "crypto-ai-trader"
 version = "0.1.0"
-description = "Modular AI-powered cryptocurrency trading platform"
+description = "Local-first cryptocurrency market intelligence, prediction, and paper-trading platform"
 readme = "README.md"
 requires-python = ">=3.11"
 
