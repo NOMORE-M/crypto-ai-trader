@@ -1321,7 +1321,7 @@ async def test_application_model_decision_submits_paper_order_and_attaches_stop(
     assert position.quantity > Decimal("0")
     plan = await trading.get_exit_plan(selected)
     assert plan is not None
-    assert plan.stop_loss_price == position.average_entry_price * Decimal("0.97")
+    assert plan.stop_loss_price == position.average_entry_price * Decimal("0.94")
     decision = application.recent_decisions()[0]
     assert decision["direction"] == TradeDirection.LONG.value
     assert decision["order_status"] == OrderStatus.FILLED.value
@@ -2126,7 +2126,7 @@ def test_surge_calibration_does_not_require_directional_class_diversity() -> Non
     )
 
     assert candidate.artifact.calibrated is True
-    assert candidate.artifact.surge_label_version == 2
+    assert candidate.artifact.surge_label_version == 3
 
 
 def test_model_registry_rejects_candidate_with_poor_calibration_reliability(tmp_path) -> None:
