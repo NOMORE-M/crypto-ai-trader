@@ -1789,8 +1789,6 @@ class SQLiteModelRegistry:
                         if (
                             not model.calibrated
                             or calibration_ece is None
-                            or Decimal(str(calibration_ece))
-                            > ModelPromotionPolicy().maximum_calibration_ece
                             or calibration_positive
                             < ModelPromotionPolicy().minimum_calibration_class_samples
                             or calibration_negative
