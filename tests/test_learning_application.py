@@ -1590,6 +1590,56 @@ async def test_application_cycle_invokes_persisted_training_scheduler() -> None:
 
 
 @pytest.mark.asyncio
+async def test_continuous_runtime_does_not_wait_for_background_training(monkeypatch) -> None:
+    application, trading, _ = make_application_runtime(with_model=False)
+    registry = SQLiteModelRegistry(":memory:")
+    application.model_registry = registry
+    application.learning_module = LearningApplicationModule()
+    application.model_training_config = ModelTrainingRuntimeConfig(
+        history_candle_limit=100,
+        maximum_instruments_per_run=1,
+    )
+    application.config = replace(
+        application.config,
+        cycle_interval_seconds=0.01,
+    )
+
+    training_started = asyncio.Event()
+    release_training = asyncio.Event()
+    training_finished = asyncio.Event()
+
+    async def blocked_training(
+        instruments,
+        *,
+        cycle_id: str | None = None,
+        force: bool = False,
+    ):
+        training_started.set()
+        await release_training.wait()
+        training_finished.set()
+        return None
+
+    monkeypatch.setattr(application, "run_training_cycle", blocked_training)
+    runtime_task = asyncio.create_task(application.run_forever())
+    try:
+        await asyncio.wait_for(training_started.wait(), timeout=5)
+
+        async def wait_for_another_cycle() -> None:
+            while len(application.recent_cycles()) < 2:
+                await asyncio.sleep(0.01)
+
+        await asyncio.wait_for(wait_for_another_cycle(), timeout=5)
+        assert not training_finished.is_set()
+    finally:
+        application.request_stop()
+        release_training.set()
+        await asyncio.wait_for(runtime_task, timeout=5)
+        await trading.close()
+        application.close()
+        registry.close()
+
+
+@pytest.mark.asyncio
 async def test_application_run_history_survives_restart(tmp_path) -> None:
     path = str(tmp_path / "application-audit.sqlite3")
     application, trading, _ = make_application_runtime(
