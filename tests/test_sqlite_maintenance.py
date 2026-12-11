@@ -4,7 +4,6 @@ import sqlite3
 from pathlib import Path
 
 import pytest
-
 from scripts.sqlite_maintenance import (
     DATABASE_FILES,
     SQLiteMaintenanceError,
