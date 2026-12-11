@@ -312,6 +312,7 @@ class Candle:
     quote_volume: Decimal | None = None
     trade_count: int | None = None
     taker_buy_base_volume: Decimal | None = None
+    taker_buy_quote_volume: Decimal | None = None
 
     def __post_init__(self) -> None:
         _timeframe_duration(self.timeframe)
@@ -345,9 +346,23 @@ class Candle:
             if (
                 not self.taker_buy_base_volume.is_finite()
                 or self.taker_buy_base_volume < _ZERO
+                or self.taker_buy_base_volume > self.base_volume
             ):
                 raise DomainValidationError(
-                    "Candle taker_buy_base_volume must be non-negative."
+                    "Candle taker_buy_base_volume must be between zero and base_volume."
+                )
+        if self.taker_buy_quote_volume is not None:
+            if (
+                not self.taker_buy_quote_volume.is_finite()
+                or self.taker_buy_quote_volume < _ZERO
+                or (
+                    self.quote_volume is not None
+                    and self.taker_buy_quote_volume > self.quote_volume
+                )
+            ):
+                raise DomainValidationError(
+                    "Candle taker_buy_quote_volume must be non-negative and no greater "
+                    "than quote_volume when quote_volume is available."
                 )
 
 
@@ -853,6 +868,9 @@ class BinanceSpotAdapter:
                     quote_volume=_decimal(item[7], "quote volume"),
                     trade_count=int(item[8]),
                     taker_buy_base_volume=_decimal(item[9], "taker buy base volume"),
+                    taker_buy_quote_volume=_decimal(
+                        item[10], "taker buy quote volume"
+                    ),
                 )
             )
         return tuple(candles)
@@ -1140,6 +1158,7 @@ class SQLiteMarketDataStore(HistoricalMarketDataRepository):
                 quote_volume TEXT,
                 trade_count INTEGER,
                 taker_buy_base_volume TEXT,
+                taker_buy_quote_volume TEXT,
                 PRIMARY KEY (
                     exchange_id, market_type, product_type, symbol, timeframe, open_time_ms
                 )
@@ -1180,6 +1199,10 @@ class SQLiteMarketDataStore(HistoricalMarketDataRepository):
             self._connection.execute(
                 "ALTER TABLE market_candles "
                 "ADD COLUMN product_type TEXT NOT NULL DEFAULT 'spot'"
+            )
+        if "taker_buy_quote_volume" not in columns:
+            self._connection.execute(
+                "ALTER TABLE market_candles ADD COLUMN taker_buy_quote_volume TEXT"
             )
 
     def _ensure_open(self) -> None:
@@ -1304,6 +1327,9 @@ class SQLiteMarketDataStore(HistoricalMarketDataRepository):
                     str(candle.taker_buy_base_volume)
                     if candle.taker_buy_base_volume is not None
                     else None,
+                    str(candle.taker_buy_quote_volume)
+                    if candle.taker_buy_quote_volume is not None
+                    else None,
                 )
                 for candle in candles
             ]
@@ -1314,8 +1340,9 @@ class SQLiteMarketDataStore(HistoricalMarketDataRepository):
                         INSERT OR REPLACE INTO market_candles (
                             exchange_id, market_type, product_type, symbol, timeframe,
                             open_time_ms, close_time_ms, open, high, low, close,
-                            base_volume, quote_volume, trade_count, taker_buy_base_volume
-                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                            base_volume, quote_volume, trade_count, taker_buy_base_volume,
+                            taker_buy_quote_volume
+                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                         """,
                         rows,
                     )
@@ -1405,6 +1432,11 @@ class SQLiteMarketDataStore(HistoricalMarketDataRepository):
                 taker_buy_base_volume=(
                     Decimal(row["taker_buy_base_volume"])
                     if row["taker_buy_base_volume"] is not None
+                    else None
+                ),
+                taker_buy_quote_volume=(
+                    Decimal(row["taker_buy_quote_volume"])
+                    if row["taker_buy_quote_volume"] is not None
                     else None
                 ),
             )
@@ -1797,24 +1829,56 @@ class MarketFeatureEngine:
         # missing legacy data distinct from observed neutral flow.
         for window in (1, 3, 5, 15, 60):
             window_candles = candles[-window:]
-            imbalance: Decimal | None = None
+            base_imbalance: Decimal | None = None
             if len(window_candles) == window and all(
                 item.taker_buy_base_volume is not None
                 and item.taker_buy_base_volume <= item.base_volume
                 for item in window_candles
             ):
-                total_volume = sum(
+                total_base_volume = sum(
                     (item.base_volume for item in window_candles), start=_ZERO
                 )
-                if total_volume > _ZERO:
-                    taker_buys = sum(
+                if total_base_volume > _ZERO:
+                    taker_buy_base = sum(
                         (item.taker_buy_base_volume or _ZERO for item in window_candles),
                         start=_ZERO,
                     )
-                    imbalance = (Decimal("2") * taker_buys - total_volume) / total_volume
-            extra[f"spot_flow.imbalance_{window}_bars"] = imbalance
+                    base_imbalance = (
+                        Decimal("2") * taker_buy_base - total_base_volume
+                    ) / total_base_volume
+            extra[f"spot_flow.imbalance_{window}_bars"] = base_imbalance
             extra[f"spot_flow.imbalance_{window}_bars_available"] = (
-                _ONE if imbalance is not None else _ZERO
+                _ONE if base_imbalance is not None else _ZERO
+            )
+
+            # Quote-notional imbalance weights aggressive buying by traded value
+            # rather than base quantity. It remains unavailable for legacy rows
+            # or partially missing windows; never substitute a guessed price.
+            quote_imbalance: Decimal | None = None
+            if len(window_candles) == window and all(
+                item.quote_volume is not None
+                and item.taker_buy_quote_volume is not None
+                and item.taker_buy_quote_volume <= item.quote_volume
+                for item in window_candles
+            ):
+                total_quote_volume = sum(
+                    (item.quote_volume or _ZERO for item in window_candles),
+                    start=_ZERO,
+                )
+                if total_quote_volume > _ZERO:
+                    taker_buy_quote = sum(
+                        (
+                            item.taker_buy_quote_volume or _ZERO
+                            for item in window_candles
+                        ),
+                        start=_ZERO,
+                    )
+                    quote_imbalance = (
+                        Decimal("2") * taker_buy_quote - total_quote_volume
+                    ) / total_quote_volume
+            extra[f"spot_flow.quote_imbalance_{window}_bars"] = quote_imbalance
+            extra[f"spot_flow.quote_imbalance_{window}_bars_available"] = (
+                _ONE if quote_imbalance is not None else _ZERO
             )
 
         trade_count_ratio: Decimal | None = None
