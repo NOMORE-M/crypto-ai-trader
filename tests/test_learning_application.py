@@ -747,6 +747,7 @@ class ApplicationFixtureMarket:
         self.settings = AppSettings()
         self.backfill_calls: list[tuple[str, str, datetime, int]] = []
         self.backfill_failures_remaining = 0
+        self.candle_fetch_delay_seconds = 0.0
         self.tickers = {
             selected.symbol: MarketTicker(
                 instrument=selected,
@@ -773,7 +774,10 @@ class ApplicationFixtureMarket:
         selected: Instrument,
         persist: bool = True,
     ) -> MarketTicker:
-        return self.tickers[selected.symbol]
+        return replace(
+            self.tickers[selected.symbol],
+            observed_at=self.clock.now_utc(),
+        )
 
     async def discover_instruments(
         self,
@@ -804,6 +808,8 @@ class ApplicationFixtureMarket:
     ) -> tuple[Candle, ...]:
         assert timeframe == "1m"
         assert persist
+        if self.candle_fetch_delay_seconds:
+            self.clock.current += timedelta(seconds=self.candle_fetch_delay_seconds)
         return self.candles_by_symbol[selected.symbol][-limit:]
 
     async def backfill_candles(
@@ -1070,6 +1076,20 @@ async def test_history_bootstrap_failure_remains_pending_and_is_retried(
     assert completed_status["completed_instruments"] == 1
     assert completed_status["pending_instruments"] == 0
     assert len(application.market.backfill_calls) == 2
+    await trading.close()
+    application.close()
+
+
+@pytest.mark.asyncio
+async def test_application_fetches_ticker_after_slow_candle_load() -> None:
+    application, trading, _ = make_application_runtime(with_model=False)
+    application.market.candle_fetch_delay_seconds = 6.0
+
+    summary = await application.run_cycle()
+
+    assert summary.status == "completed"
+    assert summary.error_count == 0
+    assert summary.processed_instruments == 1
     await trading.close()
     application.close()
 
