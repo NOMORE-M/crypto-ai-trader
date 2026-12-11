@@ -1,7 +1,7 @@
 # Upward-Surge Feature Research and Implementation Roadmap
 
 **Research cut-off:** 11 December 2026  
-**Current strategy:** upward-only LONG paper entries. A surge label means a future candle high reaches at least 5% above the feature-time entry price within the configured horizon. Current horizons are 5m, 30m, 1h, 4h, 8h, 12h, 18h and 24h.  
+**Current strategy:** upward-only LONG paper entries. A surge label means the +5% target is reached before the configured initial stop within the forecast horizon. Future candles are processed chronologically; if one OHLC candle touches both target and stop, the label resolves conservatively as stop-first because intrabar ordering is unknown. The initial stop defaults to 6% and follows `APP_STOP_LOSS_FRACTION`. Current horizons are 5m, 30m, 1h, 4h, 8h, 12h, 18h and 24h.  
 **Status:** research recommendations only. No feature is an approved signal until it passes point-in-time and held-out promotion gates.
 
 ## 1. Executive conclusion
@@ -171,6 +171,10 @@ Temperature calibration must be fitted on earlier validation observations and ch
 
 This is intentionally stricter: short or heavily overlapping validation histories will leave a horizon uncalibrated rather than allow an optimistic reliability score. Calibration-method version 1 artefacts are not eligible for promotion or runtime use; retrain them with the independent audit method.
 
+## 6.3. Label configuration provenance
+
+The surge event uses the same initial stop fraction configured for paper position protection. Each model artefact stores a fingerprint of the target threshold, directional deadband, stop fraction and same-candle collision policy. The scheduled-training fingerprint includes that identity, so a change to `APP_STOP_LOSS_FRACTION` forces a fresh training cycle instead of reusing labels generated under a different stop. Runtime readiness also checks the fingerprint; an old model with unknown or mismatched label settings is not served.
+
 ## 7. Independent outcome samples
 
 Row counts are not independent observations when adjacent labels use overlapping future price paths. The scheduled trainer now retains non-overlapping forward outcome windows per instrument and timeframe before temporal and instrument holdout splitting. Other instruments at the same timestamp remain eligible. The training summary reports raw labelled rows, retained non-overlapping rows, and rows purged because their forward outcomes overlap.
@@ -203,7 +207,9 @@ This makes paper holding periods consistent with the outcome window used to eval
 
 ### Important target diagnostic
 
-The current maximum-future-high label correctly avoids calling a downward move a surge, but a single later wick can satisfy the +5% target even if price subsequently reverses sharply. Without changing the current label, log and evaluate time-to-first +5% excursion, maximum adverse excursion before/after the hit, and close/return after the event. This will show whether the model is finding tradable upward surges or merely isolated intraperiod highs. Do not change the label until those diagnostics justify a versioned target change and a fresh training run.
+The current label is a first-passage event: the +5% target must be observed before the configured fixed stop. A same-candle target/stop collision is labelled negative. The stop fraction, target fraction, directional deadband and same-candle policy are fingerprinted into each newly trained model artefact. Changing any of these settings forces retraining, and the runtime router refuses to serve an active model whose label fingerprint differs from the current configuration.
+
+This is more conservative than a maximum-high-only label, but it is not a full execution-path simulation. In particular, it does not model a trailing stop being activated and ratcheting intrabar after the +5% event, nor does it reconstruct bid/ask execution, fees, slippage, partial fills or the five-second observation delay. Continue to report time-to-first target, maximum adverse excursion before/after target, trailing-stop outcomes, horizon-close return and realised paper exits. These diagnostics reveal whether the model identifies a tradable path rather than merely a target touch.
 
 ## 7. Resource-aware implementation sequence
 
