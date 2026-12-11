@@ -35,6 +35,7 @@ from .ai_prediction_decision import (
     PredictionError,
     PredictionFeatures,
     PredictionHorizon,
+    PredictionModel,
     TradeDecision,
 )
 from .foundation import (
@@ -58,6 +59,9 @@ from .foundation import _to_milliseconds as _application_milliseconds
 from .market_intelligence import (
     Candle,
     MarketAnalysis,
+    MarketObservation,
+    MarketExchangeAdapter,
+    MarketFeatureProvider,
     MarketContextEngine,
     MarketDataQualityValidator,
     MarketFeatureEngine,
@@ -662,8 +666,13 @@ class ModelPromotionRejectedError(LearningApplicationError):
     """Raised when held-out metrics do not satisfy the promotion policy."""
 
 
-def _model_feature_vector(features: PredictionFeatures) -> tuple[float, ...]:
-    """Map the current version-neutral prediction contract into numeric inputs."""
+def _model_feature_vector(
+    features: PredictionFeatures,
+    feature_names: Sequence[str] = _LINEAR_FEATURE_NAMES,
+    *,
+    require_additional_features: bool = True,
+) -> tuple[float, ...]:
+    """Build a named extensible feature vector while preserving legacy base columns."""
     close = float(features.latest_close)
     if not math.isfinite(close) or close <= 0:
         raise ModelTrainingError("Model input latest_close must be finite and positive.")
@@ -671,45 +680,44 @@ def _model_feature_vector(features: PredictionFeatures) -> tuple[float, ...]:
     def optional(value: Decimal | None) -> float:
         return float(value) if value is not None else 0.0
 
-    rsi_fraction = optional(features.rsi_14) / 100.0
     volume_ratio = max(0.0, optional(features.volume_ratio_20))
     data_quality = optional(features.data_quality_score)
     if data_quality > 1.0:
         data_quality /= 100.0
+    named: dict[str, float] = {
+        "return_1": optional(features.return_1),
+        "return_3": optional(features.return_3),
+        "sma_5_distance": optional(features.sma_5) / close - 1.0 if features.sma_5 is not None else 0.0,
+        "sma_20_distance": optional(features.sma_20) / close - 1.0 if features.sma_20 is not None else 0.0,
+        "rsi_fraction": optional(features.rsi_14) / 100.0,
+        "atr_fraction": optional(features.atr_14) / close if features.atr_14 is not None else 0.0,
+        "realised_volatility_20": optional(features.realised_volatility_20),
+        "log_volume_ratio_20": math.log1p(volume_ratio),
+        "spread_fraction": optional(features.spread_percent),
+        "order_book_imbalance": optional(features.order_book_imbalance),
+        "trend_regime": {"bullish": 1.0, "bearish": -1.0, "sideways": 0.0, "unknown": 0.0}[features.trend_regime.value],
+        "volatility_regime": {"low": -1.0, "normal": 0.0, "high": 1.0, "unknown": 0.0}[features.volatility_regime.value],
+        "trend_strength": optional(features.trend_strength),
+        "context_confidence": float(features.context_confidence),
+        "data_quality_score": data_quality,
+    }
+    for name, value in features.additional_features.items():
+        numeric = 0.0 if value is None else float(value)
+        if not math.isfinite(numeric):
+            raise ModelTrainingError(f"Model input feature {name!r} is non-finite.")
+        named[name] = numeric
 
-    trend_value = {
-        "bullish": 1.0,
-        "bearish": -1.0,
-        "sideways": 0.0,
-        "unknown": 0.0,
-    }[features.trend_regime.value]
-    volatility_value = {
-        "low": -1.0,
-        "normal": 0.0,
-        "high": 1.0,
-        "unknown": 0.0,
-    }[features.volatility_regime.value]
-
-    values = (
-        optional(features.return_1),
-        optional(features.return_3),
-        (optional(features.sma_5) / close) - 1.0 if features.sma_5 is not None else 0.0,
-        (optional(features.sma_20) / close) - 1.0 if features.sma_20 is not None else 0.0,
-        rsi_fraction,
-        optional(features.atr_14) / close if features.atr_14 is not None else 0.0,
-        optional(features.realised_volatility_20),
-        math.log1p(volume_ratio),
-        optional(features.spread_percent),
-        optional(features.order_book_imbalance),
-        trend_value,
-        volatility_value,
-        optional(features.trend_strength),
-        float(features.context_confidence),
-        data_quality,
-    )
-    if len(values) != len(_LINEAR_FEATURE_NAMES) or not all(
-        math.isfinite(value) for value in values
-    ):
+    selected = tuple(feature_names)
+    if selected[:len(_LINEAR_FEATURE_NAMES)] != _LINEAR_FEATURE_NAMES:
+        raise ModelTrainingError("Model feature schema does not preserve the base feature contract.")
+    if len(selected) != len(set(selected)):
+        raise ModelTrainingError("Model feature schema contains duplicate names.")
+    extras = selected[len(_LINEAR_FEATURE_NAMES):]
+    missing = tuple(name for name in extras if name not in named)
+    if missing and require_additional_features:
+        raise ModelTrainingError("Required model features are unavailable: " + ", ".join(missing[:8]))
+    values = tuple(named.get(name, 0.0) for name in selected)
+    if not all(math.isfinite(value) for value in values):
         raise ModelTrainingError("Model input contains a non-finite or malformed feature.")
     return values
 
@@ -804,6 +812,7 @@ class LinearModelArtifact:
     calibrated: bool
     training_sample_count: int
     calibration_sample_count: int
+    feature_schema_version: int = 1
 
     def __post_init__(self) -> None:
         object.__setattr__(
@@ -813,8 +822,15 @@ class LinearModelArtifact:
         )
         if not self.model_id.strip() or not self.model_version.strip():
             raise ValueError("Model artifact identity cannot be empty.")
-        if self.feature_names != _LINEAR_FEATURE_NAMES:
-            raise ValueError("Model artifact feature schema is unsupported.")
+        if self.feature_names[:len(_LINEAR_FEATURE_NAMES)] != _LINEAR_FEATURE_NAMES:
+            raise ValueError("Model artifact does not preserve the base feature schema.")
+        if len(self.feature_names) != len(set(self.feature_names)):
+            raise ValueError("Model artifact feature names must be unique.")
+        extra_names = self.feature_names[len(_LINEAR_FEATURE_NAMES):]
+        if any(not re.fullmatch(r"[a-z][a-z0-9_.-]{0,127}", name) for name in extra_names):
+            raise ValueError("Model artifact contains an invalid additional feature name.")
+        if self.feature_schema_version != (2 if extra_names else 1):
+            raise ValueError("Model artifact feature_schema_version does not match its fields.")
         feature_count = len(self.feature_names)
         if len(self.feature_means) != feature_count or len(self.feature_scales) != feature_count:
             raise ValueError("Model artifact normalisation dimensions are invalid.")
@@ -855,6 +871,7 @@ class LinearModelArtifact:
             "horizon_seconds": self.horizon.duration.total_seconds(),
             "training_data_cutoff": self.training_data_cutoff.isoformat(),
             "feature_names": list(self.feature_names),
+            "feature_schema_version": self.feature_schema_version,
             "feature_means": list(self.feature_means),
             "feature_scales": list(self.feature_scales),
             "direction_weights": [list(row) for row in self.direction_weights],
@@ -897,6 +914,7 @@ class LinearModelArtifact:
             calibrated=bool(payload["calibrated"]),
             training_sample_count=int(payload["training_sample_count"]),
             calibration_sample_count=int(payload["calibration_sample_count"]),
+            feature_schema_version=int(payload.get("feature_schema_version", 1)),
         )
 
 
@@ -910,6 +928,10 @@ class LinearPredictionModel:
     def calibrated(self) -> bool:
         return self.artifact.calibrated
 
+    @property
+    def horizon(self) -> PredictionHorizon:
+        return self.artifact.horizon
+
     def predict(
         self,
         features: PredictionFeatures,
@@ -920,7 +942,7 @@ class LinearPredictionModel:
                 "Active linear model does not support the requested prediction horizon."
             )
         vector = _normalise_vector(
-            _model_feature_vector(features),
+            _model_feature_vector(features, self.artifact.feature_names),
             self.artifact.feature_means,
             self.artifact.feature_scales,
         )
@@ -951,6 +973,36 @@ class LinearPredictionModel:
             model_version=self.artifact.model_version,
             calibrated=self.artifact.calibrated,
         )
+
+
+class RegisteredPredictionModel(PredictionModel, Protocol):
+    """Runtime contract for an active model loaded by the model registry."""
+
+    @property
+    def calibrated(self) -> bool: ...
+
+    @property
+    def horizon(self) -> PredictionHorizon: ...
+
+
+class ModelArtifactAdapter(Protocol):
+    """Portable artifact decoder registered for one model algorithm family."""
+
+    @property
+    def family_id(self) -> str: ...
+
+    def load_model(self, artifact_json: str) -> RegisteredPredictionModel: ...
+
+
+class LinearModelArtifactAdapter:
+    """Built-in adapter for the deterministic linear baseline family."""
+
+    @property
+    def family_id(self) -> str:
+        return "linear"
+
+    def load_model(self, artifact_json: str) -> RegisteredPredictionModel:
+        return LinearPredictionModel(LinearModelArtifact.from_json(artifact_json))
 
 
 @dataclass(frozen=True, slots=True)
@@ -1019,17 +1071,22 @@ class LinearModelTrainer:
                 "Validation outcomes overlap the held-out test partition."
             )
 
+        extra_feature_names = tuple(sorted({
+            name for example in split.training for name in example.features.additional_features
+        }))
+        feature_names = (*_LINEAR_FEATURE_NAMES, *extra_feature_names)
         raw_training = tuple(
-            _model_feature_vector(example.features) for example in split.training
+            _model_feature_vector(example.features, feature_names, require_additional_features=False)
+            for example in split.training
         )
         means = tuple(
             sum(row[column] for row in raw_training) / len(raw_training)
-            for column in range(len(_LINEAR_FEATURE_NAMES))
+            for column in range(len(feature_names))
         )
         variances = tuple(
             sum((row[column] - means[column]) ** 2 for row in raw_training)
             / len(raw_training)
-            for column in range(len(_LINEAR_FEATURE_NAMES))
+            for column in range(len(feature_names))
         )
         scales = tuple(
             math.sqrt(value) if value > 1e-12 else 1.0
@@ -1053,7 +1110,10 @@ class LinearModelTrainer:
         return_weights = self._fit_regression(training_vectors, return_labels)
 
         validation_vectors = tuple(
-            _normalise_vector(_model_feature_vector(example.features), means, scales)
+            _normalise_vector(
+                _model_feature_vector(example.features, feature_names, require_additional_features=False),
+                means, scales
+            )
             for example in split.validation
         )
         validation_logits = tuple(
@@ -1095,7 +1155,7 @@ class LinearModelTrainer:
             model_version=model_version,
             horizon=horizon,
             training_data_cutoff=training_cutoff,
-            feature_names=_LINEAR_FEATURE_NAMES,
+            feature_names=feature_names,
             feature_means=means,
             feature_scales=scales,
             direction_weights=direction_weights,
@@ -1107,6 +1167,7 @@ class LinearModelTrainer:
             calibrated=calibrated,
             training_sample_count=len(split.training),
             calibration_sample_count=len(split.validation),
+            feature_schema_version=2 if extra_feature_names else 1,
         )
         model = LinearPredictionModel(artifact)
         test_evaluations = tuple(
@@ -1131,7 +1192,7 @@ class LinearModelTrainer:
         vectors: Sequence[Sequence[float]],
         labels: Sequence[int],
     ) -> tuple[tuple[float, ...], ...]:
-        feature_count = len(_LINEAR_FEATURE_NAMES) + 1
+        feature_count = len(vectors[0]) + 1
         weights = [[0.0] * feature_count for _ in _DIRECTION_ORDER]
         sample_count = len(vectors)
         for epoch in range(self.config.epochs):
@@ -1157,7 +1218,7 @@ class LinearModelTrainer:
         vectors: Sequence[Sequence[float]],
         labels: Sequence[int],
     ) -> tuple[float, ...]:
-        feature_count = len(_LINEAR_FEATURE_NAMES) + 1
+        feature_count = len(vectors[0]) + 1
         weights = [0.0] * feature_count
         sample_count = len(vectors)
         for epoch in range(self.config.epochs):
@@ -1180,7 +1241,7 @@ class LinearModelTrainer:
         vectors: Sequence[Sequence[float]],
         labels: Sequence[float],
     ) -> tuple[float, ...]:
-        feature_count = len(_LINEAR_FEATURE_NAMES) + 1
+        feature_count = len(vectors[0]) + 1
         weights = [0.0] * feature_count
         sample_count = len(vectors)
         for epoch in range(self.config.epochs):
@@ -1276,12 +1337,25 @@ class ModelPromotionPolicy:
 class SQLiteModelRegistry:
     """Persistent JSON model registry with explicit candidate/active states."""
 
-    def __init__(self, database_path: str = "data/model_registry.sqlite3") -> None:
+    def __init__(
+        self, database_path: str = "data/model_registry.sqlite3",
+        artifact_adapters: Sequence[ModelArtifactAdapter] = (),
+    ) -> None:
         if not database_path.strip():
             raise ValueError("Model registry database path cannot be empty.")
         if database_path != ":memory:":
             Path(database_path).expanduser().parent.mkdir(parents=True, exist_ok=True)
         self.database_path = database_path
+        self._model_artifact_adapters: dict[str, ModelArtifactAdapter] = {
+            "linear": LinearModelArtifactAdapter()
+        }
+        for adapter in artifact_adapters:
+            family = adapter.family_id.strip().lower()
+            if not re.fullmatch(r"[a-z][a-z0-9_-]{0,47}", family):
+                raise ValueError("Model artifact adapter family_id is invalid.")
+            if family in self._model_artifact_adapters:
+                raise ValueError(f"Model artifact adapter family {family!r} is already registered.")
+            self._model_artifact_adapters[family] = adapter
         self._connection = sqlite3.connect(
             database_path,
             check_same_thread=False,
@@ -1297,6 +1371,7 @@ class SQLiteModelRegistry:
                 model_id TEXT NOT NULL,
                 model_version TEXT NOT NULL,
                 horizon_name TEXT NOT NULL,
+                model_family TEXT NOT NULL DEFAULT 'linear',
                 status TEXT NOT NULL,
                 artifact_json TEXT NOT NULL,
                 metrics_json TEXT NOT NULL,
@@ -1308,6 +1383,13 @@ class SQLiteModelRegistry:
                 ON model_versions (horizon_name, status, created_at DESC);
             """
         )
+        columns = {
+            str(row["name"]) for row in self._connection.execute("PRAGMA table_info(model_versions)").fetchall()
+        }
+        if "model_family" not in columns:
+            self._connection.execute(
+                "ALTER TABLE model_versions ADD COLUMN model_family TEXT NOT NULL DEFAULT 'linear'"
+            )
         self._lock = threading.RLock()
         self._closed = False
 
@@ -1341,9 +1423,9 @@ class SQLiteModelRegistry:
                     self._connection.execute(
                         """
                         INSERT INTO model_versions (
-                            model_id, model_version, horizon_name, status,
+                            model_id, model_version, horizon_name, model_family, status,
                             artifact_json, metrics_json, created_at
-                        ) VALUES (?, ?, ?, 'candidate', ?, ?, ?)
+                        ) VALUES (?, ?, ?, 'linear', 'candidate', ?, ?, ?)
                         """,
                         (
                             artifact.model_id,
@@ -1361,12 +1443,53 @@ class SQLiteModelRegistry:
             except sqlite3.Error as exc:
                 raise LearningApplicationError("Could not register model candidate.") from exc
 
+    def register_external_candidate(
+        self, *, model_id: str, model_version: str, horizon_name: str,
+        model_family: str, artifact_json: str, test_metrics: ForecastEvaluationMetrics,
+    ) -> None:
+        """Register a JSON artefact from an injected non-linear model trainer."""
+        family = model_family.strip().lower()
+        if not model_id.strip() or not model_version.strip() or not horizon_name.strip():
+            raise LearningApplicationError("External model identity and horizon cannot be empty.")
+        if family not in self._model_artifact_adapters:
+            raise LearningApplicationError(f"No artifact adapter is registered for model family {family!r}.")
+        try:
+            json.loads(artifact_json)
+        except (TypeError, ValueError) as exc:
+            raise LearningApplicationError("External model artefact must be valid JSON.") from exc
+        metrics_json = json.dumps({
+            "sample_count": test_metrics.sample_count,
+            "directional_accuracy": str(test_metrics.directional_accuracy),
+            "directional_brier_score": str(test_metrics.directional_brier_score),
+            "surge_brier_score": str(test_metrics.surge_brier_score),
+            "expected_return_mean_absolute_error": str(test_metrics.expected_return_mean_absolute_error),
+            "prediction_interval_coverage": str(test_metrics.prediction_interval_coverage),
+            "surge_precision": str(test_metrics.surge_precision) if test_metrics.surge_precision is not None else None,
+            "surge_recall": str(test_metrics.surge_recall) if test_metrics.surge_recall is not None else None,
+        }, separators=(",", ":"), sort_keys=True)
+        with self._lock:
+            self._ensure_open()
+            try:
+                with self._connection:
+                    self._connection.execute(
+                        """INSERT INTO model_versions (
+                            model_id, model_version, horizon_name, model_family, status,
+                            artifact_json, metrics_json, created_at
+                        ) VALUES (?, ?, ?, ?, 'candidate', ?, ?, ?)""",
+                        (model_id, model_version, horizon_name, family, artifact_json,
+                         metrics_json, datetime.now(UTC).isoformat()),
+                    )
+            except sqlite3.IntegrityError as exc:
+                raise LearningApplicationError("A model with this id and version is already registered.") from exc
+            except sqlite3.Error as exc:
+                raise LearningApplicationError("Could not register external model candidate.") from exc
+
     def promote_candidate(
         self,
         model_id: str,
         model_version: str,
         policy: ModelPromotionPolicy | None = None,
-    ) -> LinearPredictionModel:
+    ) -> RegisteredPredictionModel:
         selected_policy = policy or ModelPromotionPolicy()
         with self._lock:
             self._ensure_open()
@@ -1381,10 +1504,16 @@ class SQLiteModelRegistry:
                 raise LearningApplicationError("Model candidate was not found.")
             if str(row["status"]) != "candidate":
                 raise LearningApplicationError("Only an unpromoted candidate can be promoted.")
-            artifact = LinearModelArtifact.from_json(str(row["artifact_json"]))
+            family = str(row["model_family"])
+            adapter = self._model_artifact_adapters.get(family)
+            if adapter is None:
+                raise LearningApplicationError(f"No artifact adapter is registered for model family {family!r}.")
+            model = adapter.load_model(str(row["artifact_json"]))
+            if model.horizon.name != str(row["horizon_name"]):
+                raise LearningApplicationError("Model artifact horizon does not match its registry record.")
             metrics = json.loads(str(row["metrics_json"]))
             rejection_reasons: list[str] = []
-            if not artifact.calibrated:
+            if not model.calibrated:
                 rejection_reasons.append("candidate_probabilities_are_not_calibrated")
             if int(metrics["sample_count"]) < selected_policy.minimum_test_samples:
                 rejection_reasons.append("held_out_test_sample_count_below_minimum")
@@ -1427,14 +1556,14 @@ class SQLiteModelRegistry:
                     )
             except sqlite3.Error as exc:
                 raise LearningApplicationError("Could not promote model candidate.") from exc
-            return LinearPredictionModel(artifact)
+            return model
 
-    def get_active_model(self, horizon_name: str) -> LinearPredictionModel | None:
+    def get_active_model(self, horizon_name: str) -> RegisteredPredictionModel | None:
         with self._lock:
             self._ensure_open()
             row = self._connection.execute(
                 """
-                SELECT artifact_json FROM model_versions
+                SELECT artifact_json, model_family, horizon_name FROM model_versions
                 WHERE horizon_name = ? AND status = 'active'
                 ORDER BY promoted_at DESC LIMIT 1
                 """,
@@ -1442,9 +1571,14 @@ class SQLiteModelRegistry:
             ).fetchone()
         if row is None:
             return None
-        return LinearPredictionModel(
-            LinearModelArtifact.from_json(str(row["artifact_json"]))
-        )
+        family = str(row["model_family"])
+        adapter = self._model_artifact_adapters.get(family)
+        if adapter is None:
+            raise LearningApplicationError(f"No artifact adapter is registered for model family {family!r}.")
+        model = adapter.load_model(str(row["artifact_json"]))
+        if model.horizon.name != str(row["horizon_name"]):
+            raise LearningApplicationError("Active model artefact horizon does not match its registry record.")
+        return model
 
     def model_versions(self, horizon_name: str | None = None) -> tuple[dict[str, str], ...]:
         with self._lock:
@@ -1452,7 +1586,7 @@ class SQLiteModelRegistry:
             if horizon_name is None:
                 rows = self._connection.execute(
                     """
-                    SELECT model_id, model_version, horizon_name, status,
+                    SELECT model_id, model_version, horizon_name, model_family, status,
                         created_at, promoted_at
                     FROM model_versions ORDER BY created_at DESC
                     """
@@ -1460,7 +1594,7 @@ class SQLiteModelRegistry:
             else:
                 rows = self._connection.execute(
                     """
-                    SELECT model_id, model_version, horizon_name, status,
+                    SELECT model_id, model_version, horizon_name, model_family, status,
                         created_at, promoted_at
                     FROM model_versions WHERE horizon_name = ?
                     ORDER BY created_at DESC
@@ -1472,6 +1606,7 @@ class SQLiteModelRegistry:
                 "model_id": str(row["model_id"]),
                 "model_version": str(row["model_version"]),
                 "horizon_name": str(row["horizon_name"]),
+                "model_family": str(row["model_family"]),
                 "status": str(row["status"]),
                 "created_at": str(row["created_at"]),
                 "promoted_at": (
@@ -1503,14 +1638,17 @@ class LearningApplicationModule:
         dataset_splitter: TemporalDatasetSplitter | None = None,
         forecast_evaluator: ForecastEvaluator | None = None,
         model_trainer: LinearModelTrainer | None = None,
+        feature_engine: MarketFeatureEngine | None = None,
+        context_engine: MarketContextEngine | None = None,
+        quality_validator: MarketDataQualityValidator | None = None,
     ) -> None:
         self.outcome_labeler = outcome_labeler or HistoricalOutcomeLabeler()
         self.dataset_splitter = dataset_splitter or TemporalDatasetSplitter()
         self.forecast_evaluator = forecast_evaluator or ForecastEvaluator()
         self.model_trainer = model_trainer or LinearModelTrainer()
-        self.feature_engine = MarketFeatureEngine()
-        self.context_engine = MarketContextEngine()
-        self.quality_validator = MarketDataQualityValidator()
+        self.feature_engine = feature_engine or MarketFeatureEngine()
+        self.context_engine = context_engine or MarketContextEngine()
+        self.quality_validator = quality_validator or MarketDataQualityValidator()
 
     def build_historical_analysis(
         self,
@@ -1519,6 +1657,7 @@ class LearningApplicationModule:
         candles: Sequence[Candle],
         minimum_history_candles: int = 21,
         maximum_feature_lookback_candles: int = 100,
+        observations: Sequence[MarketObservation] = (),
     ) -> tuple[MarketAnalysis, ...]:
         """Create rolling feature snapshots from bounded, past-only candle windows.
 
@@ -1543,7 +1682,12 @@ class LearningApplicationModule:
         for index in range(minimum_history_candles, len(candles) + 1):
             window_start = max(0, index - maximum_feature_lookback_candles)
             history = candles[window_start:index]
-            features = self.feature_engine.calculate(instrument, timeframe, history)
+            point_in_time_observations = tuple(
+                item for item in observations if item.observed_at <= history[-1].close_time
+            )
+            features = self.feature_engine.calculate(
+                instrument, timeframe, history, observations=point_in_time_observations
+            )
             context = self.context_engine.classify(features)
             quality = self.quality_validator.validate_candles(
                 instrument,
@@ -1655,6 +1799,7 @@ class ApplicationRuntimeConfig:
     """
 
     quote_asset: str = "USDT"
+    market_quote_assets: tuple[str, ...] | None = None
     market_type: str = "crypto"
     timeframe: str = "1m"
     candle_history_limit: int = 100
@@ -1683,6 +1828,13 @@ class ApplicationRuntimeConfig:
         timeframe = self.timeframe.strip()
         if not quote:
             raise ValueError("application quote_asset cannot be empty.")
+        if self.market_quote_assets is not None:
+            quote_assets = tuple(item.strip().upper() for item in self.market_quote_assets)
+            if any(not item or not item.isalnum() for item in quote_assets):
+                raise ValueError("market_quote_assets must contain alphanumeric quote codes.")
+            if len(quote_assets) != len(set(quote_assets)):
+                raise ValueError("market_quote_assets cannot contain duplicates.")
+            object.__setattr__(self, "market_quote_assets", quote_assets)
         if not market:
             raise ValueError("application market_type cannot be empty.")
         _timeframe_duration(timeframe)
@@ -1759,12 +1911,18 @@ class ApplicationRuntimeConfig:
             bootstrap_batch = int(
                 environ.get("APP_HISTORY_BOOTSTRAP_INSTRUMENTS_PER_CYCLE", "1")
             )
+            quote_filter = environ.get("APP_MARKET_QUOTE_ASSETS", "").strip()
         except (ValueError, ArithmeticError) as exc:
             message = "Application environment contains an invalid numeric setting."
             raise ValueError(message) from exc
 
         return cls(
             quote_asset=environ.get("APP_QUOTE_ASSET", "USDT"),
+            market_quote_assets=(
+                () if quote_filter == "*" else
+                tuple(item.strip() for item in quote_filter.split(",") if item.strip())
+                if quote_filter else None
+            ),
             market_type=environ.get("APP_MARKET_TYPE", "crypto"),
             timeframe=environ.get("APP_TIMEFRAME", "1m"),
             candle_history_limit=history_limit,
@@ -1797,6 +1955,7 @@ class ModelTrainingRuntimeConfig:
     history_candle_limit: int = 30000
     maximum_instruments_per_run: int = 5
     maximum_examples_per_horizon: int = 5000
+    maximum_observations_per_instrument: int = 5000
     minimum_labelled_examples: int = 200
     minimum_feature_history: int = 21
     maximum_feature_lookback: int = 100
@@ -1819,6 +1978,8 @@ class ModelTrainingRuntimeConfig:
             raise ValueError("Training candle history is shorter than feature warm-up.")
         if self.maximum_instruments_per_run < 1:
             raise ValueError("Training instrument batch size must be positive.")
+        if self.maximum_observations_per_instrument < 1:
+            raise ValueError("Training observation limit must be positive.")
         if self.maximum_examples_per_horizon < self.minimum_labelled_examples:
             raise ValueError("Maximum training examples cannot be below the minimum label count.")
         if self.minimum_feature_history < 21:
@@ -1872,6 +2033,9 @@ class ModelTrainingRuntimeConfig:
                 ),
                 maximum_examples_per_horizon=int(
                     environ.get("APP_MODEL_TRAINING_MAX_EXAMPLES", "5000")
+                ),
+                maximum_observations_per_instrument=int(
+                    environ.get("APP_MODEL_TRAINING_MAX_OBSERVATIONS", "5000")
                 ),
                 minimum_labelled_examples=int(
                     environ.get("APP_MODEL_TRAINING_MIN_LABELLED", "200")
@@ -2825,7 +2989,9 @@ class LocalApplicationOrchestrator:
             (
                 self.config.exchange_id or self.market.settings.default_exchange,
                 self.config.market_type,
-                self.config.quote_asset,
+                ",".join(self.config.market_quote_assets)
+                if self.config.market_quote_assets else
+                "*" if self.config.market_quote_assets == () else self.config.quote_asset,
             )
         )
         last_cursor: str | None = None
@@ -2845,8 +3011,9 @@ class LocalApplicationOrchestrator:
             instruments = await self.market.discover_instruments(
                 exchange_id=self.config.exchange_id,
                 market_type=self.config.market_type,
-                quote_asset=self.config.quote_asset,
+                quote_asset=None,
                 active_only=True,
+                quote_assets=self.config.market_quote_assets,
             )
             discovered = len(instruments)
             errors += await self._run_history_bootstrap(
@@ -3004,6 +3171,9 @@ class LocalApplicationOrchestrator:
                     skipped += 1
                     continue
 
+                if instrument.quote_asset != self.trading.config.quote_asset:
+                    skipped += 1
+                    continue
                 try:
                     position = await self.trading.get_position(instrument)
                     if position.quantity != _ZERO:
@@ -3243,7 +3413,9 @@ class LocalApplicationOrchestrator:
                     "model-training",
                     self.config.exchange_id or self.market.settings.default_exchange,
                     self.config.market_type,
-                    self.config.quote_asset,
+                    ",".join(self.config.market_quote_assets)
+                    if self.config.market_quote_assets else
+                    "*" if self.config.market_quote_assets == () else self.config.quote_asset,
                     self.config.timeframe,
                 )
             )
@@ -3304,6 +3476,10 @@ class LocalApplicationOrchestrator:
                             start_time=history_start,
                             end_time=started_at,
                         )
+                        observations = await repository.get_observations(
+                            instrument=instrument, start_time=history_start, end_time=started_at,
+                            limit=config.maximum_observations_per_instrument,
+                        )
                         completed_candles = tuple(
                             sorted(
                                 (
@@ -3323,6 +3499,7 @@ class LocalApplicationOrchestrator:
                             completed_candles,
                             minimum_history_candles=config.minimum_feature_history,
                             maximum_feature_lookback_candles=config.maximum_feature_lookback,
+                            observations=observations,
                         )
                         instruments_with_history += 1
                         for horizon in self.config.prediction_horizons:
@@ -3799,6 +3976,10 @@ class LocalApplicationRuntime:
     def from_env(
         cls,
         environ: Mapping[str, str] | None = None,
+        *,
+        market_adapters: Sequence[MarketExchangeAdapter] | None = None,
+        feature_providers: Sequence[MarketFeatureProvider] = (),
+        model_artifact_adapters: Sequence[ModelArtifactAdapter] = (),
     ) -> LocalApplicationRuntime:
         """Create the local paper platform from process variables or a mapping."""
         if environ is None:
@@ -3817,17 +3998,6 @@ class LocalApplicationRuntime:
         application_source.setdefault("APP_QUOTE_ASSET", paper_config.quote_asset)
         runtime_config = ApplicationRuntimeConfig.from_env(application_source)
         training_runtime_config = ModelTrainingRuntimeConfig.from_env(source)
-        learning_module = LearningApplicationModule(
-            model_trainer=LinearModelTrainer(
-                LinearModelTrainingConfig(
-                    epochs=training_runtime_config.training_epochs,
-                    minimum_training_samples=training_runtime_config.minimum_training_samples,
-                    minimum_calibration_samples=(
-                        training_runtime_config.minimum_calibration_samples
-                    ),
-                )
-            )
-        )
         registry_path = source.get(
             "APP_MODEL_REGISTRY_DATABASE_PATH",
             "data/model_registry.sqlite3",
@@ -3842,9 +4012,18 @@ class LocalApplicationRuntime:
         )
 
         market = MarketIntelligenceModule(
-            settings=settings,
-            config=market_config,
-            logger=context.logger,
+            settings=settings, config=market_config, adapters=market_adapters,
+            logger=context.logger, feature_providers=feature_providers,
+        )
+        learning_module = LearningApplicationModule(
+            model_trainer=LinearModelTrainer(LinearModelTrainingConfig(
+                epochs=training_runtime_config.training_epochs,
+                minimum_training_samples=training_runtime_config.minimum_training_samples,
+                minimum_calibration_samples=training_runtime_config.minimum_calibration_samples,
+            )),
+            feature_engine=market.feature_engine,
+            context_engine=market.context_engine,
+            quality_validator=market.quality_validator,
         )
         execution_source = _ExecutionMarketDataSource(market)
         trading = TradingExecutionModule(
@@ -3852,7 +4031,7 @@ class LocalApplicationRuntime:
             config=paper_config,
             clock=context.clock,
         )
-        registry = SQLiteModelRegistry(registry_path)
+        registry = SQLiteModelRegistry(registry_path, artifact_adapters=model_artifact_adapters)
         app_store = ApplicationRunStore(runtime_config.database_path)
 
         active_horizons = {
@@ -4296,6 +4475,9 @@ __all__ = [
     "LinearModelTrainingConfig",
     "LinearModelArtifact",
     "LinearPredictionModel",
+    "ModelArtifactAdapter",
+    "LinearModelArtifactAdapter",
+    "RegisteredPredictionModel",
     "ModelTrainingCandidate",
     "LinearModelTrainer",
     "ModelPromotionPolicy",
