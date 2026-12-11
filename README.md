@@ -245,19 +245,21 @@ The latest fully checked project snapshot [`f71d005`](https://github.com/NOMORE-
 
 **Connectivity evidence (location-specific):** the Australian VMware Ubuntu public Spot check was reported as passing on 9 December 2026 (`1 passed, 64 deselected`). A separate GitHub-hosted US West run received HTTP 451 on its first `exchangeInfo` request; its response body was not captured, so the precise reason is unknown. Neither result verifies Binance Australia private account APIs, private order placement, sustained WebSocket reliability or additional providers.
 
-## 10. Main-only development and handover
+## 10. Short-lived development branches and handover
 
-`main` is the only active development branch.
+`main` is the permanent integration branch. Development branches are temporary workspaces: create them when a task benefits from isolation, merge completed and verified work into `main`, then delete the branch. Do not keep merged or inactive development branches around.
 
-1. Fetch and fast-forward `main` before every task.
-2. Commit directly to `main`; do not create feature branches or pull-request workflows.
-3. Inspect the relevant production module and tests before editing.
-4. Preserve shared contracts and keep the five-module boundary.
-5. Update this README and the operator runbook when their instructions or status change.
-6. Run Ruff, strict mypy and pytest. Verify the GitHub Actions run for the resulting commit.
-7. Keep changes coherent; repair or revert a failed main commit rather than hiding it on another branch.
+1. Fetch and fast-forward `main` before starting a task.
+2. For isolated work, create a short-lived `feature/<task>` or `fix/<task>` branch from the updated `main`. Small, low-risk documentation changes may be committed directly to `main` when appropriate.
+3. Inspect the relevant production module and tests before editing. Preserve shared contracts and the five-module boundary.
+4. Run Ruff, strict mypy and pytest. Review the diff and verify the GitHub Actions result before merging.
+5. Merge the completed branch into `main` (prefer a reviewed pull request when practical).
+6. After the merge succeeds, switch back to `main`, pull the merged result, then delete both the remote branch and the local branch. Never reuse a completed branch for another task.
+7. Update this README and the operator runbook when their instructions or status change. Repair or revert failed work; do not leave abandoned branches as a substitute for resolving it.
 
-The remote `feature/market-intelligence` branch is retained only as the historical snapshot of closed, unmerged PR #7 (head `6c715a4744ee874cfec6979cc81c9ae3395f84f1`). A comparison against the pre-cleanup `main` snapshot (`abbdf16`) found 78 archive-only commits and 281 commits on the active `main` side of the divergence; it is not a continuation of the active codebase. Its unique work includes versioned market-data provenance/raw-event contracts, append-only SQLite event storage, bounded replay and raw Binance REST/ticker-stream capture. Treat this ref as read-only. Do not merge it wholesale, rebase `main` onto it, or develop on it. Any reuse must be a separately reviewed selective port, including backup and migration review for the additive SQLite event table. Keep the archive until that work is either deliberately ported or explicitly abandoned.
+`main` should be the only permanent remote branch. Use an annotated tag only when a specific historical snapshot is worth preserving; tags are not development workspaces and do not replace branch deletion.
+
+The closed, unmerged PR #7 snapshot is preserved by the annotated tag `archive/market-intelligence-pr-7` at commit `6c715a4744ee874cfec6979cc81c9ae3395f84f1`; its former `feature/market-intelligence` branch has been deleted. The archived work includes versioned market-data provenance/raw-event contracts, append-only SQLite event storage, bounded replay and raw Binance REST/ticker-stream capture. Do not merge the snapshot wholesale or reset `main` to it. Any reuse must be a separately reviewed selective port, including backup and migration review for the additive SQLite event table. Keep the tag only as long as this historical work remains useful to recover or inspect.
 
 ## 11. Local-first architecture research
 
