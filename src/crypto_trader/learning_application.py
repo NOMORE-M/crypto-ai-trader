@@ -196,9 +196,9 @@ class OutcomeLabel:
 
     Returns are signed decimal fractions. A 0.05 value represents +5%; no
     arbitrary upper ceiling is imposed. Maximum favourable excursion is
-    non-negative, while maximum adverse excursion is non-positive. A SHORT
-    label means the market price moved down; it does not assert that the
-    instrument or venue supports opening a short position.
+    non-negative, while maximum adverse excursion is non-positive. The surge
+    flag means a future candle high rose by the configured threshold from
+    entry. Large downward moves are explicitly not surges.
     """
 
     instrument: Instrument
@@ -392,7 +392,6 @@ class HistoricalOutcomeLabeler:
         else:
             direction = TradeDirection.NO_TRADE
 
-        surge_magnitude = max(favourable, abs(adverse), abs(realised_return))
         return OutcomeLabel(
             instrument=features.instrument,
             timeframe=features.timeframe,
@@ -405,7 +404,7 @@ class HistoricalOutcomeLabeler:
             maximum_favourable_return=favourable,
             maximum_adverse_return=adverse,
             direction=direction,
-            is_surge=surge_magnitude >= self.surge_excursion_threshold,
+            is_surge=favourable >= self.surge_excursion_threshold,
         )
 
 
@@ -866,6 +865,7 @@ class LinearModelArtifact:
     training_sample_count: int
     calibration_sample_count: int
     feature_schema_version: int = 1
+    surge_label_version: int = 2
 
     def __post_init__(self) -> None:
         object.__setattr__(
@@ -884,6 +884,8 @@ class LinearModelArtifact:
             raise ValueError("Model artifact contains an invalid additional feature name.")
         if self.feature_schema_version != (2 if extra_names else 1):
             raise ValueError("Model artifact feature_schema_version does not match its fields.")
+        if self.surge_label_version not in {1, 2}:
+            raise ValueError("Model artifact surge_label_version is unsupported.")
         feature_count = len(self.feature_names)
         if len(self.feature_means) != feature_count or len(self.feature_scales) != feature_count:
             raise ValueError("Model artifact normalisation dimensions are invalid.")
@@ -925,6 +927,7 @@ class LinearModelArtifact:
             "training_data_cutoff": self.training_data_cutoff.isoformat(),
             "feature_names": list(self.feature_names),
             "feature_schema_version": self.feature_schema_version,
+            "surge_label_version": self.surge_label_version,
             "feature_means": list(self.feature_means),
             "feature_scales": list(self.feature_scales),
             "direction_weights": [list(row) for row in self.direction_weights],
@@ -968,11 +971,13 @@ class LinearModelArtifact:
             training_sample_count=int(payload["training_sample_count"]),
             calibration_sample_count=int(payload["calibration_sample_count"]),
             feature_schema_version=int(payload.get("feature_schema_version", 1)),
+            # Historical artifacts did not distinguish upward surges from drops.
+            surge_label_version=int(payload.get("surge_label_version", 1)),
         )
 
 
 class LinearPredictionModel:
-    """Read-only three-class direction, surge and return inference model."""
+    """Read-only directional, upward-surge and return inference model."""
 
     def __init__(self, artifact: LinearModelArtifact) -> None:
         self.artifact = artifact
@@ -984,6 +989,10 @@ class LinearPredictionModel:
     @property
     def horizon(self) -> PredictionHorizon:
         return self.artifact.horizon
+
+    @property
+    def surge_label_version(self) -> int:
+        return self.artifact.surge_label_version
 
     def predict(
         self,
@@ -1207,7 +1216,7 @@ class LinearModelTrainer:
             )
         interval_radius = self._quantile(validation_residuals, 0.90)
         calibrated = (
-            len(set(validation_direction_labels)) >= 2
+            len(set(surge_labels)) == 2
             and len(set(validation_surge_labels)) == 2
             and len(split.validation) >= self.config.minimum_calibration_samples
         )
@@ -1229,6 +1238,7 @@ class LinearModelTrainer:
             training_sample_count=len(split.training),
             calibration_sample_count=len(split.validation),
             feature_schema_version=2 if extra_feature_names else 1,
+            surge_label_version=2,
         )
         model = LinearPredictionModel(artifact)
         test_evaluations = tuple(
@@ -1596,13 +1606,12 @@ class SQLiteModelRegistry:
             metrics = json.loads(str(row["metrics_json"]))
             rejection_reasons: list[str] = []
             if not model.calibrated:
-                rejection_reasons.append("candidate_probabilities_are_not_calibrated")
+                rejection_reasons.append("candidate_surge_probabilities_are_not_calibrated")
+            if getattr(model, "surge_label_version", 0) != 2:
+                rejection_reasons.append("candidate_does_not_use_upward_only_surge_labels")
             if int(metrics["sample_count"]) < selected_policy.minimum_test_samples:
                 rejection_reasons.append("held_out_test_sample_count_below_minimum")
-            if Decimal(str(metrics["directional_brier_score"])) > (
-                selected_policy.maximum_directional_brier_score
-            ):
-                rejection_reasons.append("held_out_directional_brier_score_above_limit")
+            # Directional accuracy is not part of the active surge-only strategy.
             if Decimal(str(metrics["surge_brier_score"])) > (
                 selected_policy.maximum_surge_brier_score
             ):
@@ -2846,6 +2855,7 @@ class LocalApplicationOrchestrator:
         self._stop_event = asyncio.Event()
         self._history_bootstrap_stop_event = asyncio.Event()
         self._history_bootstrap_task: asyncio.Task[int] | None = None
+        self._training_task: asyncio.Task[None] | None = None
         self._last_cycle = self.store.latest_cycle()
 
     @property
@@ -2870,12 +2880,16 @@ class LocalApplicationOrchestrator:
         if not any(horizon.name == horizon_name for horizon in self.config.prediction_horizons):
             raise ValueError("Active model horizon is not configured for this application.")
         model = registry.get_active_model(horizon_name)
-        if model is None or not model.calibrated:
+        if (
+            model is None
+            or not model.calibrated
+            or getattr(model, "surge_label_version", 0) != 2
+        ):
             return False
         self.prediction = AIPredictionDecisionModule(
             model=RegistryPredictionModel(registry, self.config.prediction_horizons),
             config=prediction_config,
-            decision_policy=decision_policy,
+            decision_policy=decision_policy or DecisionPolicy(signal_mode="surge_only"),
             clock=self.clock,
         )
         return self.model_ready
@@ -3332,17 +3346,12 @@ class LocalApplicationOrchestrator:
                     continue
 
                 if self.prediction is None or not self.model_ready:
-                    unavailable_reason = (
-                        "validated_prediction_model_unavailable"
-                        if self.prediction is None
-                        else "calibrated_models_unavailable_for_all_horizons"
-                    )
                     for horizon in self.config.prediction_horizons:
                         record = self._no_trade_record(
                             cycle_id,
                             instrument,
                             horizon.name,
-                            unavailable_reason,
+                            "calibrated_upward_surge_model_unavailable",
                             started_at,
                         )
                         self.store.record_decision(record)
@@ -3357,6 +3366,23 @@ class LocalApplicationOrchestrator:
                 )
                 assessments: list[PredictionAssessment] = []
                 for horizon in self.config.prediction_horizons:
+                    is_calibrated_for = getattr(
+                        self.prediction.model,
+                        "is_calibrated_for",
+                        None,
+                    )
+                    if callable(is_calibrated_for) and not is_calibrated_for(horizon):
+                        record = self._no_trade_record(
+                            cycle_id,
+                            instrument,
+                            horizon.name,
+                            "calibrated_upward_surge_model_not_yet_available_for_horizon",
+                            self.clock.now_utc(),
+                        )
+                        self.store.record_decision(record)
+                        decisions += 1
+                        no_trade += 1
+                        continue
                     try:
                         assessment = self.prediction.predict(analysis, horizon, cost)
                     except PredictionError as exc:
@@ -3501,11 +3527,17 @@ class LocalApplicationOrchestrator:
                 and self.learning_module is not None
                 and self.model_registry is not None
             ):
-                try:
-                    await self.run_training_cycle(instruments, cycle_id=cycle_id)
-                except Exception as exc:
-                    errors += 1
-                    self._record_issue(cycle_id, "scheduled_model_training", exc)
+                if self._running:
+                    if self._training_task is None or self._training_task.done():
+                        self._training_task = asyncio.create_task(
+                            self._run_training_background(instruments, cycle_id)
+                        )
+                else:
+                    try:
+                        await self.run_training_cycle(instruments, cycle_id=cycle_id)
+                    except Exception as exc:
+                        errors += 1
+                        self._record_issue(cycle_id, "scheduled_model_training", exc)
             completed_at = _aware(self.clock.now_utc(), "cycle completion")
             status = "degraded" if errors else "completed"
             summary = ApplicationCycleSummary(
@@ -3590,7 +3622,28 @@ class LocalApplicationOrchestrator:
                         str(exc)[:500],
                     )
                 self._history_bootstrap_task = None
+            training_task = self._training_task
+            if training_task is not None:
+                try:
+                    await training_task
+                except asyncio.CancelledError:
+                    pass
+                self._training_task = None
             self._running = False
+
+    async def _run_training_background(
+        self,
+        instruments: Sequence[Instrument],
+        cycle_id: str,
+    ) -> None:
+        """Train in the background so each promoted horizon can trade independently."""
+        try:
+            await self.run_training_cycle(instruments, cycle_id=cycle_id)
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            self.logger.exception("Background model training failed.")
+            self._record_issue(cycle_id, "scheduled_model_training", exc)
 
     def request_stop(self) -> None:
         """Ask the scheduler to stop after the active cycle completes."""
@@ -3850,7 +3903,7 @@ class LocalApplicationOrchestrator:
                             embargo=timedelta(seconds=config.embargo_seconds),
                         )
                         model_id = (
-                            f"linear-baseline-{self.config.timeframe}-{horizon.name}"
+                            f"linear-upward-surge-{self.config.timeframe}-{horizon.name}"
                         )
                         model_version = started_at.strftime("%Y%m%dT%H%M%S%fZ")
                         candidate = await asyncio.to_thread(
@@ -3886,18 +3939,19 @@ class LocalApplicationOrchestrator:
                     self.config.prediction_horizons,
                 )
                 active_horizon_count = sum(
-                    self.model_registry.get_active_model(horizon.name) is not None
+                    router.is_calibrated_for(horizon)
                     for horizon in self.config.prediction_horizons
                 )
-                if active_horizon_count:
+                if self.prediction is None and active_horizon_count:
                     self.prediction = AIPredictionDecisionModule(
                         model=router,
+                        decision_policy=DecisionPolicy(signal_mode="surge_only"),
                         clock=self.clock,
                     )
 
-                if router.calibrated:
+                if active_horizon_count == len(self.config.prediction_horizons):
                     status = "promoted" if promoted else "candidate_rejected"
-                elif active_horizon_count or promoted:
+                elif active_horizon_count:
                     status = "partial_promotion"
                 elif registered or rejections:
                     status = "candidate_rejected"
@@ -4193,7 +4247,7 @@ class LocalApplicationOrchestrator:
 
 
 class RegistryPredictionModel:
-    """Route each configured horizon to its separately promoted registry model."""
+    """Route each horizon only to a calibrated current upward-surge model."""
 
     def __init__(
         self,
@@ -4207,11 +4261,19 @@ class RegistryPredictionModel:
 
     @property
     def calibrated(self) -> bool:
-        """True only when every configured prediction horizon is ready."""
-        return all(
-            (model := self.registry.get_active_model(name)) is not None
+        """True when at least one configured horizon can trade upward surges."""
+        return any(self.is_calibrated_for(name) for name in self.horizons)
+
+    def is_calibrated_for(self, horizon: PredictionHorizon | str) -> bool:
+        """Check one horizon without depending on readiness of other horizons."""
+        name = horizon.name if isinstance(horizon, PredictionHorizon) else horizon
+        if name not in self.horizons:
+            return False
+        model = self.registry.get_active_model(name)
+        return (
+            model is not None
             and model.calibrated
-            for name in self.horizons
+            and getattr(model, "surge_label_version", 0) == 2
         )
 
     def predict(
@@ -4222,9 +4284,13 @@ class RegistryPredictionModel:
         if horizon.name not in self.horizons or self.horizons[horizon.name] != horizon:
             raise ModelTrainingError("Requested horizon is not configured in the registry router.")
         model = self.registry.get_active_model(horizon.name)
-        if model is None or not model.calibrated:
+        if (
+            model is None
+            or not model.calibrated
+            or getattr(model, "surge_label_version", 0) != 2
+        ):
             raise ModelTrainingError(
-                f"No calibrated active model is registered for horizon {horizon.name}."
+                f"No calibrated upward-surge model is registered for horizon {horizon.name}."
             )
         return model.predict(features, horizon)
 
