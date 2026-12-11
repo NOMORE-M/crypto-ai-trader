@@ -54,6 +54,7 @@ from .foundation import (
     OrderType,
     SystemClock,
     TradeDirection,
+    verify_sqlite_connection,
 )
 from .foundation import _normalise_timestamp as _aware
 from .foundation import _require_finite_decimal as _finite_decimal
@@ -1714,6 +1715,8 @@ class SQLiteModelRegistry:
             timeout=10.0,
         )
         self._connection.row_factory = sqlite3.Row
+        self._connection.execute("PRAGMA foreign_keys = ON")
+        verify_sqlite_connection(self._connection, "model registry")
         self._connection.execute("PRAGMA busy_timeout = 10000")
         if database_path != ":memory:":
             self._connection.execute("PRAGMA journal_mode = WAL")
@@ -2862,6 +2865,8 @@ class ApplicationRunStore:
                 timeout=10.0,
             )
             self._connection.row_factory = sqlite3.Row
+            self._connection.execute("PRAGMA foreign_keys = ON")
+            verify_sqlite_connection(self._connection, "application audit store")
             self._connection.execute("PRAGMA busy_timeout = 10000")
             if database_path != ":memory:":
                 self._connection.execute("PRAGMA journal_mode = WAL")
