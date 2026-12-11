@@ -54,7 +54,7 @@ def _verify_file(path: Path) -> None:
             verify_sqlite_connection(connection, path.name)
         finally:
             connection.close()
-    except (OSError, sqlite3.Error, SQLiteIntegrityError) as exc:
+    except (OSError, sqlite3.Error) as exc:
         raise SQLiteMaintenanceError(f"Integrity check failed for {path.name}.") from exc
 
 
@@ -190,7 +190,7 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"  OK  {name}")
             print(f"  OK  {MANIFEST_NAME}")
         return 0
-    except (FileExistsError, FileNotFoundError, SQLiteMaintenanceError, OSError) as exc:
+    except (SQLiteMaintenanceError, OSError, sqlite3.Error, ValueError) as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
         return 1
 
