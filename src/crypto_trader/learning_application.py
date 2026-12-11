@@ -1858,6 +1858,9 @@ class ApplicationRuntimeConfig:
     minimum_history_candles: int = 21
     history_bootstrap_enabled: bool = False
     history_bootstrap_candles: int = 30000
+    history_bootstrap_workers: int = 6
+    # Retained for compatibility with older configuration files; background bootstrap
+    # now drains all pending instruments with the worker limit above.
     history_bootstrap_instruments_per_cycle: int = 1
     maximum_instruments_per_cycle: int = 50
     maximum_orders_per_cycle: int = 5
@@ -1896,6 +1899,8 @@ class ApplicationRuntimeConfig:
             raise ValueError("application candle history is shorter than minimum history.")
         if self.history_bootstrap_candles < self.minimum_history_candles:
             raise ValueError("history bootstrap candle target is shorter than minimum history.")
+        if not 1 <= self.history_bootstrap_workers <= 32:
+            raise ValueError("history bootstrap workers must be between 1 and 32.")
         if self.history_bootstrap_instruments_per_cycle < 1:
             raise ValueError("history bootstrap instruments per cycle must be positive.")
         if self.maximum_instruments_per_cycle < 1:
@@ -1960,6 +1965,7 @@ class ApplicationRuntimeConfig:
             instruments_per_cycle = int(environ.get("APP_MAX_INSTRUMENTS_PER_CYCLE", "50"))
             orders_per_cycle = int(environ.get("APP_MAX_ORDERS_PER_CYCLE", "5"))
             bootstrap_candles = int(environ.get("APP_HISTORY_BOOTSTRAP_CANDLES", "30000"))
+            bootstrap_workers = int(environ.get("APP_HISTORY_BOOTSTRAP_WORKERS", "6"))
             bootstrap_batch = int(
                 environ.get("APP_HISTORY_BOOTSTRAP_INSTRUMENTS_PER_CYCLE", "1")
             )
@@ -1981,6 +1987,7 @@ class ApplicationRuntimeConfig:
             minimum_history_candles=minimum_history,
             history_bootstrap_enabled=bootstrap_enabled_text == "true",
             history_bootstrap_candles=bootstrap_candles,
+            history_bootstrap_workers=bootstrap_workers,
             history_bootstrap_instruments_per_cycle=bootstrap_batch,
             maximum_instruments_per_cycle=instruments_per_cycle,
             maximum_orders_per_cycle=orders_per_cycle,
@@ -2799,6 +2806,8 @@ class LocalApplicationOrchestrator:
         self._running = False
         self._closed = False
         self._stop_event = asyncio.Event()
+        self._history_bootstrap_stop_event = asyncio.Event()
+        self._history_bootstrap_task: asyncio.Task[int] | None = None
         self._last_cycle = self.store.latest_cycle()
 
     @property
@@ -2863,12 +2872,12 @@ class LocalApplicationOrchestrator:
         cycle_id: str,
         as_of: datetime,
     ) -> int:
-        """Backfill and audit one rotating batch of the discovered universe.
+        """Backfill every pending instrument with a bounded async worker pool.
 
-        An instrument is complete only when the requested count of closed
-        candles is persisted, or the exchange has exhausted the requested
-        historical window. The marker is versioned so older one-candle
-        completion markers are not mistaken for audited coverage.
+        Each instrument is marked complete only after its requested closed-candle
+        coverage has been persisted and validated. SQLite writes remain serialized
+        by the repository lock, while network requests share the adapter's existing
+        process-wide concurrency and request-rate limits.
         """
         config = self.config
         if not config.history_bootstrap_enabled or not instruments:
@@ -2891,11 +2900,10 @@ class LocalApplicationOrchestrator:
                 )
                 for instrument in instruments
             )
-            target_met = sum(marker == "target_met" for marker in markers)
-            history_exhausted = sum(
-                marker == "available_history_exhausted" for marker in markers
+            return (
+                sum(marker == "target_met" for marker in markers),
+                sum(marker == "available_history_exhausted" for marker in markers),
             )
-            return target_met, history_exhausted
 
         pending = tuple(
             instrument
@@ -2925,12 +2933,17 @@ class LocalApplicationOrchestrator:
             )
             return 0
 
-        selected = self._select_instrument_batch(
-            pending,
-            bootstrap_scope,
-        )[: config.history_bootstrap_instruments_per_cycle]
-        if not selected:
-            return 0
+        ordered = tuple(sorted(pending, key=_application_instrument_key))
+        cursor = self.store.get_rotation_cursor(bootstrap_scope)
+        start = next(
+            (
+                index
+                for index, instrument in enumerate(ordered)
+                if _application_instrument_key(instrument) > cursor
+            ),
+            0,
+        ) if cursor is not None else 0
+        selected = ordered[start:] + ordered[:start]
         self.store.set_rotation_cursor(
             bootstrap_scope,
             _application_instrument_key(selected[-1]),
@@ -2947,122 +2960,198 @@ class LocalApplicationOrchestrator:
         last_last_candle: str | None = None
         last_disposition = "pending"
         last_error: str | None = None
+        progress_lock = asyncio.Lock()
+        worker_limit = asyncio.Semaphore(config.history_bootstrap_workers)
         duration = _timeframe_duration(config.timeframe)
         # Fetch one extra interval so an in-progress final candle cannot make
         # the completed-candle target short by one.
         request_candles = config.history_bootstrap_candles + 1
         start_time = as_of - (duration * request_candles)
 
-        for instrument in selected:
-            instrument_key = _application_instrument_key(instrument)
-            last_instrument = instrument.symbol
-            try:
-                backfill_result = await self.market.backfill_candles(
-                    instrument,
-                    config.timeframe,
-                    start_time=start_time,
-                    end_time=as_of,
-                    max_candles=request_candles,
-                    page_size=1000,
-                )
-                if not isinstance(backfill_result, CandleBackfillResult):
-                    raise InvalidTrainingDataError(
-                        "Historical backfill did not return a coverage report."
+        def persist_progress() -> None:
+            target_met_count, history_exhausted_count = marker_counts()
+            completed_count = target_met_count + history_exhausted_count
+            pending_count = len(instruments) - completed_count
+            stopped = self._history_bootstrap_stop_event.is_set()
+            payload = {
+                "status": (
+                    "completed"
+                    if pending_count == 0
+                    else "paused"
+                    if stopped
+                    else "degraded"
+                    if failures
+                    else "running"
+                ),
+                "completed_instruments": completed_count,
+                "target_met_instruments": target_met_count,
+                "available_history_exhausted_instruments": history_exhausted_count,
+                "pending_instruments": pending_count,
+                "total_instruments": len(instruments),
+                "target_candles_per_instrument": config.history_bootstrap_candles,
+                "timeframe": config.timeframe,
+                "last_instrument": last_instrument,
+                "last_backfill_disposition": last_disposition,
+                "last_request_candles_received": last_request_candles,
+                "last_history_candles": last_history_candles,
+                "last_missing_intervals": last_missing_intervals,
+                "last_history_quality_score": last_quality_score,
+                "last_history_first_candle": last_first_candle,
+                "last_history_last_candle": last_last_candle,
+                "last_error": last_error,
+                "updated_at": self.clock.now_utc().isoformat(),
+            }
+            self.store.set_state_value(
+                "history-bootstrap:last-summary",
+                json.dumps(payload, separators=(",", ":")),
+                self.clock.now_utc(),
+            )
+
+        async with progress_lock:
+            persist_progress()
+
+        async def process_instrument(instrument: Instrument) -> int:
+            nonlocal failures
+            nonlocal last_instrument, last_request_candles, last_history_candles
+            nonlocal last_missing_intervals, last_quality_score
+            nonlocal last_first_candle, last_last_candle, last_disposition, last_error
+
+            if self._history_bootstrap_stop_event.is_set():
+                return 0
+            async with worker_limit:
+                if self._history_bootstrap_stop_event.is_set():
+                    return 0
+                instrument_key = _application_instrument_key(instrument)
+                request_count = 0
+                history_count = 0
+                missing_intervals = 0
+                quality_score: str | None = None
+                first_candle: str | None = None
+                last_candle: str | None = None
+                disposition = "pending"
+                error_message: str | None = None
+                try:
+                    backfill_result = await self.market.backfill_candles(
+                        instrument,
+                        config.timeframe,
+                        start_time=start_time,
+                        end_time=as_of,
+                        max_candles=request_candles,
+                        page_size=1000,
                     )
-                last_request_candles = backfill_result.candles_received
-                stored_history = await self.market.repository.get_candles(
-                    instrument,
-                    config.timeframe,
-                    start_time=start_time,
-                    end_time=as_of,
-                )
-                completed_history = tuple(
-                    candle for candle in stored_history if candle.close_time <= as_of
-                )
-                last_history_candles = len(completed_history)
-                if not completed_history:
-                    raise InvalidTrainingDataError(
-                        "Historical bootstrap returned no completed candles for an active "
-                        "instrument."
+                    if not isinstance(backfill_result, CandleBackfillResult):
+                        raise InvalidTrainingDataError(
+                            "Historical backfill did not return a coverage report."
+                        )
+                    request_count = backfill_result.candles_received
+                    stored_history = await self.market.repository.get_candles(
+                        instrument,
+                        config.timeframe,
+                        start_time=start_time,
+                        end_time=as_of,
+                    )
+                    completed_history = tuple(
+                        candle for candle in stored_history if candle.close_time <= as_of
+                    )
+                    history_count = len(completed_history)
+                    if not completed_history:
+                        raise InvalidTrainingDataError(
+                            "Historical bootstrap returned no completed candles for an active "
+                            "instrument."
+                        )
+
+                    quality = self.market.quality_validator.validate_candles(
+                        instrument,
+                        config.timeframe,
+                        completed_history,
+                    )
+                    missing_intervals = quality.missing_intervals
+                    quality_score = str(quality.score)
+                    first_candle = completed_history[0].open_time.isoformat()
+                    last_candle = completed_history[-1].open_time.isoformat()
+                    if not quality.is_valid:
+                        raise InvalidTrainingDataError(
+                            "Persisted historical candles failed ordering or duplicate checks."
+                        )
+
+                    target_met = history_count >= config.history_bootstrap_candles
+                    if not target_met and not backfill_result.history_exhausted:
+                        raise InvalidTrainingDataError(
+                            "Historical bootstrap stopped before the closed-candle target and "
+                            "before the requested history window was exhausted."
+                        )
+
+                    disposition = (
+                        "target_met" if target_met else "available_history_exhausted"
+                    )
+                    self.store.set_state_value(
+                        self._history_bootstrap_marker_key(bootstrap_scope, instrument),
+                        disposition,
+                        self.clock.now_utc(),
+                    )
+                except Exception as exc:
+                    error_message = f"{type(exc).__name__}: {str(exc)[:240]}"
+                    self._record_issue(
+                        cycle_id,
+                        "historical_bootstrap",
+                        exc,
+                        instrument_key,
                     )
 
-                quality = self.market.quality_validator.validate_candles(
-                    instrument,
-                    config.timeframe,
-                    completed_history,
-                )
-                last_missing_intervals = quality.missing_intervals
-                last_quality_score = str(quality.score)
-                last_first_candle = completed_history[0].open_time.isoformat()
-                last_last_candle = completed_history[-1].open_time.isoformat()
-                if not quality.is_valid:
-                    raise InvalidTrainingDataError(
-                        "Persisted historical candles failed ordering or duplicate checks."
-                    )
+                async with progress_lock:
+                    if error_message is not None:
+                        failures += 1
+                        last_error = error_message
+                    last_instrument = instrument.symbol
+                    last_request_candles = request_count
+                    last_history_candles = history_count
+                    last_missing_intervals = missing_intervals
+                    last_quality_score = quality_score
+                    last_first_candle = first_candle
+                    last_last_candle = last_candle
+                    last_disposition = disposition
+                    persist_progress()
+                return int(error_message is not None)
 
-                target_met = (
-                    len(completed_history) >= config.history_bootstrap_candles
-                )
-                if not target_met and not backfill_result.history_exhausted:
-                    raise InvalidTrainingDataError(
-                        "Historical bootstrap stopped before the closed-candle target and "
-                        "before the requested history window was exhausted."
-                    )
-
-                last_disposition = (
-                    "target_met" if target_met else "available_history_exhausted"
-                )
-                self.store.set_state_value(
-                    self._history_bootstrap_marker_key(bootstrap_scope, instrument),
-                    last_disposition,
-                    self.clock.now_utc(),
-                )
-            except Exception as exc:
-                failures += 1
-                last_disposition = "pending"
-                last_error = f"{type(exc).__name__}: {str(exc)[:240]}"
-                self._record_issue(
-                    cycle_id,
-                    "historical_bootstrap",
-                    exc,
-                    instrument_key,
-                )
-
-        target_met_count, history_exhausted_count = marker_counts()
-        completed_count = target_met_count + history_exhausted_count
-        pending_count = len(instruments) - completed_count
-        payload = {
-            "status": (
-                "completed"
-                if pending_count == 0
-                else "degraded"
-                if failures
-                else "running"
-            ),
-            "completed_instruments": completed_count,
-            "target_met_instruments": target_met_count,
-            "available_history_exhausted_instruments": history_exhausted_count,
-            "pending_instruments": pending_count,
-            "total_instruments": len(instruments),
-            "target_candles_per_instrument": config.history_bootstrap_candles,
-            "timeframe": config.timeframe,
-            "last_instrument": last_instrument,
-            "last_backfill_disposition": last_disposition,
-            "last_request_candles_received": last_request_candles,
-            "last_history_candles": last_history_candles,
-            "last_missing_intervals": last_missing_intervals,
-            "last_history_quality_score": last_quality_score,
-            "last_history_first_candle": last_first_candle,
-            "last_history_last_candle": last_last_candle,
-            "last_error": last_error,
-            "updated_at": self.clock.now_utc().isoformat(),
-        }
-        self.store.set_state_value(
-            "history-bootstrap:last-summary",
-            json.dumps(payload, separators=(",", ":")),
-            self.clock.now_utc(),
+        results = await asyncio.gather(
+            *(process_instrument(instrument) for instrument in selected)
         )
-        return failures
+        async with progress_lock:
+            persist_progress()
+        return sum(results)
+
+    def _schedule_history_bootstrap(
+        self,
+        instruments: Sequence[Instrument],
+        cursor_scope: str,
+        cycle_id: str,
+        as_of: datetime,
+    ) -> None:
+        """Start or restart the non-blocking bootstrap task for the current universe."""
+        if not self.config.history_bootstrap_enabled or not instruments:
+            return
+        current = self._history_bootstrap_task
+        if current is not None and not current.done():
+            return
+        self._history_bootstrap_stop_event.clear()
+        task = asyncio.create_task(
+            self._run_history_bootstrap(instruments, cursor_scope, cycle_id, as_of),
+            name="historical-market-data-bootstrap",
+        )
+        self._history_bootstrap_task = task
+        task.add_done_callback(self._history_bootstrap_task_finished)
+
+    def _history_bootstrap_task_finished(self, task: asyncio.Task[int]) -> None:
+        """Consume and log unexpected background-task failures."""
+        if task.cancelled():
+            return
+        error = task.exception()
+        if error is not None:
+            self.logger.error(
+                "Historical bootstrap background task failed (%s: %s).",
+                type(error).__name__,
+                str(error)[:500],
+            )
 
     def training_status(self) -> dict[str, object] | None:
         """Return the persisted last training result for the local dashboard."""
@@ -3145,12 +3234,21 @@ class LocalApplicationOrchestrator:
                 quote_assets=self.config.market_quote_assets,
             )
             discovered = len(instruments)
-            errors += await self._run_history_bootstrap(
-                instruments,
-                cursor_scope,
-                cycle_id,
-                started_at,
-            )
+            if self._running:
+                self._schedule_history_bootstrap(
+                    instruments,
+                    cursor_scope,
+                    cycle_id,
+                    started_at,
+                )
+            else:
+                self._history_bootstrap_stop_event.clear()
+                errors += await self._run_history_bootstrap(
+                    instruments,
+                    cursor_scope,
+                    cycle_id,
+                    started_at,
+                )
             selected = self._select_instrument_batch(instruments, cursor_scope)
             selected_count = len(selected)
 
@@ -3439,6 +3537,21 @@ class LocalApplicationOrchestrator:
                 except TimeoutError:
                     continue
         finally:
+            self._history_bootstrap_stop_event.set()
+            bootstrap_task = self._history_bootstrap_task
+            if bootstrap_task is not None:
+                try:
+                    # Let active instrument/page writes finish before the stores close.
+                    await bootstrap_task
+                except asyncio.CancelledError:
+                    pass
+                except Exception as exc:
+                    self.logger.error(
+                        "Historical bootstrap stopped with an error (%s: %s).",
+                        type(exc).__name__,
+                        str(exc)[:500],
+                    )
+                self._history_bootstrap_task = None
             self._running = False
 
     def request_stop(self) -> None:
