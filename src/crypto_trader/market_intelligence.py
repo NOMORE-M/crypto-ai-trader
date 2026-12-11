@@ -173,8 +173,8 @@ def _is_valid_candle_open_time(open_time: datetime, timeframe: str) -> bool:
             and elapsed_hours % amount == 0
         )
     if unit == "d":
-        epoch = datetime(1970, 1, 1, tzinfo=UTC).date()
-        return midnight and (value.date() - epoch).days % amount == 0
+        epoch_date = datetime(1970, 1, 1, tzinfo=UTC).date()
+        return midnight and (value.date() - epoch_date).days % amount == 0
     if unit == "w":
         epoch_monday = datetime(1970, 1, 5, tzinfo=UTC).date()
         elapsed_days = (value.date() - epoch_monday).days
