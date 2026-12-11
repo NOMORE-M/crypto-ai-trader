@@ -22,9 +22,9 @@ The initial configuration must remain:
 
 The dashboard is intentionally bound to loopback. Open it from a browser inside the same Ubuntu environment; do not change the host to `0.0.0.0` to make it remotely accessible.
 
-## 2. Update the single active branch
+## 2. Update the runtime checkout
 
-For an existing checkout:
+This runbook is for operating and validating the application from the integrated `main` branch, not for developing code. For an existing checkout:
 
 ```bash
 cd /path/to/crypto-ai-trader
@@ -34,7 +34,7 @@ git pull --ff-only origin main
 git status --short --branch
 ```
 
-The current development branch must be `main`. Do not create a feature branch.
+Keep the owner-operated runtime checkout on `main` so the tested application version is unambiguous. For code changes, use the short-lived development-branch workflow in the README: create a task branch from current `main`, merge verified work, then delete the local and remote branch after the merge.
 
 For a new checkout:
 
