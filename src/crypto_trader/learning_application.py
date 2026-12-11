@@ -414,6 +414,16 @@ class HistoricalOutcomeLabeler:
         )
 
 
+def _instrument_provenance_key(instrument: Instrument) -> str:
+    """Canonical venue/product/symbol identity used for group holdouts."""
+    return "|".join((
+        instrument.exchange_id,
+        instrument.market_type,
+        instrument.product_type,
+        instrument.symbol,
+    ))
+
+
 @dataclass(frozen=True, slots=True)
 class WalkForwardSplit:
     """Chronological train/validation/test partitions after overlap purging."""
@@ -425,6 +435,7 @@ class WalkForwardSplit:
     purged_validation_count: int
     validation_start: datetime
     test_start: datetime
+    held_out_instruments: tuple[str, ...] = ()
 
 
 class TemporalDatasetSplitter:
@@ -436,6 +447,8 @@ class TemporalDatasetSplitter:
         training_fraction: float = 0.70,
         validation_fraction: float = 0.15,
         embargo: timedelta = timedelta(0),
+        instrument_holdout_fraction: float = 0.0,
+        minimum_training_instruments: int = 1,
     ) -> WalkForwardSplit:
         if not math.isfinite(training_fraction) or not math.isfinite(validation_fraction):
             raise ValueError("Split fractions must be finite.")
@@ -445,6 +458,14 @@ class TemporalDatasetSplitter:
             raise ValueError("Training and validation fractions must sum to less than one.")
         if embargo < timedelta(0):
             raise ValueError("Embargo cannot be negative.")
+        if (
+            not math.isfinite(instrument_holdout_fraction)
+            or instrument_holdout_fraction < 0
+            or instrument_holdout_fraction >= 1
+        ):
+            raise ValueError("Instrument holdout fraction must be finite and in [0, 1).")
+        if minimum_training_instruments < 1:
+            raise ValueError("Minimum training instrument count must be positive.")
         if not examples:
             raise InvalidTrainingDataError("Cannot split an empty training dataset.")
 
@@ -466,7 +487,34 @@ class TemporalDatasetSplitter:
                 raise InvalidTrainingDataError("Duplicate feature timestamp in training dataset.")
             identities.add(identity)
 
-        timestamps = sorted({example.features.as_of for example in ordered})
+        available_instruments = tuple(sorted({
+            _instrument_provenance_key(example.features.instrument)
+            for example in ordered
+        }))
+        held_out_instruments: tuple[str, ...] = ()
+        fit_examples = ordered
+        if instrument_holdout_fraction > 0:
+            holdout_count = max(
+                1,
+                math.ceil(len(available_instruments) * instrument_holdout_fraction),
+            )
+            maximum_holdout = len(available_instruments) - minimum_training_instruments
+            if maximum_holdout < 1 or holdout_count > maximum_holdout:
+                raise InvalidTrainingDataError(
+                    "Instrument holdout requires enough distinct markets to retain "
+                    f"{minimum_training_instruments} training instruments and at least one test instrument."
+                )
+            holdout_order = sorted(
+                available_instruments,
+                key=lambda key: hashlib.sha256(key.encode("utf-8")).hexdigest(),
+            )
+            held_out_instruments = tuple(sorted(holdout_order[:holdout_count]))
+            holdout_set = set(held_out_instruments)
+            fit_examples = tuple(
+                example for example in ordered
+                if _instrument_provenance_key(example.features.instrument) not in holdout_set
+            )
+        timestamps = sorted({example.features.as_of for example in fit_examples})
         if len(timestamps) < 4:
             raise InvalidTrainingDataError(
                 "At least four unique timestamps are required for train/validation/test splits."
@@ -484,12 +532,22 @@ class TemporalDatasetSplitter:
         validation_start = timestamps[validation_index]
         test_start = timestamps[test_index]
         initial_training = tuple(
-            item for item in ordered if item.features.as_of < validation_start
+            item for item in fit_examples if item.features.as_of < validation_start
         )
         initial_validation = tuple(
-            item for item in ordered if validation_start <= item.features.as_of < test_start
+            item for item in fit_examples
+            if validation_start <= item.features.as_of < test_start
         )
-        test = tuple(item for item in ordered if item.features.as_of >= test_start)
+        test_pool = (
+            tuple(
+                item for item in ordered
+                if _instrument_provenance_key(item.features.instrument)
+                in set(held_out_instruments)
+            )
+            if held_out_instruments
+            else fit_examples
+        )
+        test = tuple(item for item in test_pool if item.features.as_of >= test_start)
 
         training = tuple(
             item
@@ -504,6 +562,13 @@ class TemporalDatasetSplitter:
         purged_training = len(initial_training) - len(training)
         purged_validation = len(initial_validation) - len(validation)
 
+        training_instruments = {
+            _instrument_provenance_key(item.features.instrument) for item in training
+        }
+        if len(training_instruments) < minimum_training_instruments:
+            raise InvalidTrainingDataError(
+                "Training partition contains fewer distinct instruments than the configured minimum."
+            )
         if not training or not validation or not test:
             raise InvalidTrainingDataError(
                 "Purging removed an entire partition; collect more history or revise split ratios."
@@ -516,6 +581,7 @@ class TemporalDatasetSplitter:
             purged_validation_count=purged_validation,
             validation_start=validation_start,
             test_start=test_start,
+            held_out_instruments=held_out_instruments,
         )
 
 
@@ -562,6 +628,7 @@ class ForecastEvaluationMetrics:
     surge_log_loss: Decimal
     surge_positive_count: int
     surge_negative_count: int
+    tested_instruments: tuple[str, ...] = ()
 
 
 class ForecastEvaluator:
@@ -716,6 +783,10 @@ class ForecastEvaluator:
             surge_log_loss=Decimal(str(surge_log_loss / len(examples))),
             surge_positive_count=surge_positive_count,
             surge_negative_count=surge_negative_count,
+            tested_instruments=tuple(sorted({
+                _instrument_provenance_key(example.features.instrument)
+                for example in examples
+            })),
         )
 
 
@@ -1472,6 +1543,8 @@ class ModelPromotionPolicy:
 
     minimum_test_samples: int = 30
     minimum_training_instruments: int = 5
+    minimum_test_instruments: int = 1
+    require_disjoint_test_instruments: bool = True
     maximum_directional_brier_score: Decimal = Decimal("0.60")
     maximum_surge_brier_score: Decimal = Decimal("0.25")
     minimum_prediction_interval_coverage: Decimal = Decimal("0.70")
@@ -1482,6 +1555,10 @@ class ModelPromotionPolicy:
             raise ValueError("Minimum test sample count must be positive.")
         if self.minimum_training_instruments < 1:
             raise ValueError("Minimum training instrument count must be positive.")
+        if self.minimum_test_instruments < 1:
+            raise ValueError("Minimum held-out test instrument count must be positive.")
+        if not isinstance(self.require_disjoint_test_instruments, bool):
+            raise ValueError("require_disjoint_test_instruments must be boolean.")
         _probability(
             self.minimum_surge_brier_skill_score,
             "minimum_surge_brier_skill_score",
@@ -1622,6 +1699,7 @@ class SQLiteModelRegistry:
                 "surge_log_loss": str(metrics.surge_log_loss),
                 "surge_positive_count": metrics.surge_positive_count,
                 "surge_negative_count": metrics.surge_negative_count,
+                "tested_instruments": list(metrics.tested_instruments),
                 "expected_return_mean_absolute_error": str(
                     metrics.expected_return_mean_absolute_error
                 ),
@@ -1691,6 +1769,7 @@ class SQLiteModelRegistry:
             "surge_log_loss": str(test_metrics.surge_log_loss),
             "surge_positive_count": test_metrics.surge_positive_count,
             "surge_negative_count": test_metrics.surge_negative_count,
+            "tested_instruments": list(test_metrics.tested_instruments),
             "expected_return_mean_absolute_error": str(
                 test_metrics.expected_return_mean_absolute_error
             ),
@@ -1761,6 +1840,14 @@ class SQLiteModelRegistry:
             training_instruments = tuple(getattr(model, "training_instruments", ()))
             if len(set(training_instruments)) < selected_policy.minimum_training_instruments:
                 rejection_reasons.append("training_instrument_count_below_minimum")
+            tested_instruments = tuple(metrics.get("tested_instruments", ()))
+            if len(set(tested_instruments)) < selected_policy.minimum_test_instruments:
+                rejection_reasons.append("held_out_test_instrument_count_below_minimum")
+            if (
+                selected_policy.require_disjoint_test_instruments
+                and set(training_instruments).intersection(tested_instruments)
+            ):
+                rejection_reasons.append("held_out_test_instruments_overlap_training")
             if not model.calibrated:
                 rejection_reasons.append("candidate_surge_probabilities_are_not_calibrated")
             if getattr(model, "surge_label_version", 0) != 2:
@@ -1866,6 +1953,9 @@ class SQLiteModelRegistry:
                 "status": str(row["status"]),
                 "training_instrument_count": str(
                     len(json.loads(str(row["artifact_json"])).get("training_instruments", ()))
+                ),
+                "test_instrument_count": str(
+                    len(json.loads(str(row["metrics_json"])).get("tested_instruments", ()))
                 ),
                 "surge_brier_skill_score": str(
                     json.loads(str(row["metrics_json"])).get("surge_brier_skill_score") or ""
@@ -1982,12 +2072,16 @@ class LearningApplicationModule:
         training_fraction: float = 0.70,
         validation_fraction: float = 0.15,
         embargo: timedelta = timedelta(0),
+        instrument_holdout_fraction: float = 0.0,
+        minimum_training_instruments: int = 1,
     ) -> WalkForwardSplit:
         return self.dataset_splitter.split(
             examples,
             training_fraction=training_fraction,
             validation_fraction=validation_fraction,
             embargo=embargo,
+            instrument_holdout_fraction=instrument_holdout_fraction,
+            minimum_training_instruments=minimum_training_instruments,
         )
 
     def evaluate_forecasts(
@@ -2229,7 +2323,8 @@ class ModelTrainingRuntimeConfig:
     maximum_instruments_per_run: int = 10
     maximum_examples_per_horizon: int = 5000
     maximum_observations_per_instrument: int = 5000
-    minimum_labelled_examples: int = 200
+    minimum_labelled_examples: int = 1000
+    instrument_holdout_fraction: float = 0.20
     minimum_feature_history: int = 21
     maximum_feature_lookback: int = 100
     training_fraction: float = 0.70
@@ -2261,17 +2356,38 @@ class ModelTrainingRuntimeConfig:
             raise ValueError("Training feature lookback cannot be below warm-up history.")
         if not 0 < self.training_fraction < 1:
             raise ValueError("Training fraction must be between zero and one.")
+        if (
+            not math.isfinite(self.instrument_holdout_fraction)
+            or self.instrument_holdout_fraction < 0
+            or self.instrument_holdout_fraction >= 1
+        ):
+            raise ValueError("Instrument holdout fraction must be finite and in [0, 1).")
         if not 0 < self.validation_fraction < 1:
             raise ValueError("Validation fraction must be between zero and one.")
         if self.training_fraction + self.validation_fraction >= 1:
             raise ValueError("Training and validation fractions must leave a test partition.")
         if self.minimum_training_samples < 10 or self.minimum_calibration_samples < 10:
             raise ValueError("Training and calibration minima must each be at least ten.")
-        test_fraction = 1.0 - self.training_fraction - self.validation_fraction
+        remaining_time_fraction = 1.0 - self.training_fraction - self.validation_fraction
+        fit_instrument_fraction = 1.0 - self.instrument_holdout_fraction
+        test_instrument_fraction = (
+            self.instrument_holdout_fraction
+            if self.instrument_holdout_fraction > 0
+            else 1.0
+        )
         minimum_required_examples = max(
-            math.ceil(self.minimum_training_samples / self.training_fraction),
-            math.ceil(self.minimum_calibration_samples / self.validation_fraction),
-            math.ceil(self.promotion_policy.minimum_test_samples / test_fraction),
+            math.ceil(
+                self.minimum_training_samples
+                / (fit_instrument_fraction * self.training_fraction)
+            ),
+            math.ceil(
+                self.minimum_calibration_samples
+                / (fit_instrument_fraction * self.validation_fraction)
+            ),
+            math.ceil(
+                self.promotion_policy.minimum_test_samples
+                / (test_instrument_fraction * remaining_time_fraction)
+            ),
         )
         if self.minimum_labelled_examples < minimum_required_examples:
             raise ValueError(
@@ -2302,7 +2418,7 @@ class ModelTrainingRuntimeConfig:
                     environ.get("APP_MODEL_TRAINING_HISTORY_CANDLE_LIMIT", "30000")
                 ),
                 maximum_instruments_per_run=int(
-                    environ.get("APP_MODEL_TRAINING_MAX_INSTRUMENTS", "5")
+                    environ.get("APP_MODEL_TRAINING_MAX_INSTRUMENTS", "10")
                 ),
                 maximum_examples_per_horizon=int(
                     environ.get("APP_MODEL_TRAINING_MAX_EXAMPLES", "5000")
@@ -2311,7 +2427,10 @@ class ModelTrainingRuntimeConfig:
                     environ.get("APP_MODEL_TRAINING_MAX_OBSERVATIONS", "5000")
                 ),
                 minimum_labelled_examples=int(
-                    environ.get("APP_MODEL_TRAINING_MIN_LABELLED", "200")
+                    environ.get("APP_MODEL_TRAINING_MIN_LABELLED", "1000")
+                ),
+                instrument_holdout_fraction=float(
+                    environ.get("APP_MODEL_INSTRUMENT_HOLDOUT_FRACTION", "0.20")
                 ),
                 minimum_feature_history=int(
                     environ.get("APP_MODEL_TRAINING_MINIMUM_HISTORY", "21")
@@ -4194,6 +4313,10 @@ class LocalApplicationOrchestrator:
                             training_fraction=config.training_fraction,
                             validation_fraction=config.validation_fraction,
                             embargo=timedelta(seconds=config.embargo_seconds),
+                            instrument_holdout_fraction=config.instrument_holdout_fraction,
+                            minimum_training_instruments=(
+                                config.promotion_policy.minimum_training_instruments
+                            ),
                         )
                         model_id = (
                             f"linear-upward-surge-{self.config.timeframe}-{horizon.name}"
@@ -5165,11 +5288,12 @@ async function refresh(){
    "Last attempt: "+training.status+" · "+(training.completed_at??"");
   const modelRows=models.map(x=>[
    x.model_id,x.model_version,x.horizon_name,x.status,
-   x.training_instrument_count??"0",x.surge_brier_skill_score||"—",x.promoted_at
+   x.training_instrument_count??"0",x.test_instrument_count??"0",
+   x.surge_brier_skill_score||"—",x.promoted_at
   ]);
   const modelNode=document.getElementById("models");modelNode.replaceChildren(
    modelRows.length?table(
-    ["Model","Version","Horizon","State","Training instruments","Surge Brier skill","Promoted"],
+    ["Model","Version","Horizon","State","Training instruments","Test instruments","Surge Brier skill","Promoted"],
     modelRows
    ):document.createTextNode("No models registered."));
   const reconciliationNode=document.getElementById("reconciliation");

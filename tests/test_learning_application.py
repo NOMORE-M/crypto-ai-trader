@@ -1360,7 +1360,7 @@ def test_model_training_runtime_config_loads_and_validates_schedule() -> None:
             "APP_MODEL_TRAINING_HISTORY_CANDLE_LIMIT": "12000",
             "APP_MODEL_TRAINING_MAX_INSTRUMENTS": "3",
             "APP_MODEL_TRAINING_MAX_EXAMPLES": "1000",
-            "APP_MODEL_TRAINING_MIN_LABELLED": "200",
+            "APP_MODEL_TRAINING_MIN_LABELLED": "1000",
             "APP_MODEL_TRAINING_EPOCHS": "40",
         }
     )
@@ -1371,16 +1371,17 @@ def test_model_training_runtime_config_loads_and_validates_schedule() -> None:
     assert config.history_candle_limit == 12000
     assert config.maximum_instruments_per_run == 3
     assert config.maximum_examples_per_horizon == 1000
+    assert config.instrument_holdout_fraction == 0.20
     assert config.training_epochs == 40
 
     with pytest.raises(ValueError, match="true or false"):
         ModelTrainingRuntimeConfig.from_env({"APP_MODEL_TRAINING_ENABLED": "yes"})
     with pytest.raises(ValueError, match="retry_interval_seconds"):
-        ModelTrainingRuntimeConfig(retry_interval_seconds=0)
+        ModelTrainingRuntimeConfig(instrument_holdout_fraction=0.0, retry_interval_seconds=0)
     with pytest.raises(ValueError, match="split fractions"):
-        ModelTrainingRuntimeConfig(minimum_labelled_examples=110)
+        ModelTrainingRuntimeConfig(instrument_holdout_fraction=0.0, minimum_labelled_examples=110)
 
-    alternate_split = ModelTrainingRuntimeConfig(
+    alternate_split = ModelTrainingRuntimeConfig(instrument_holdout_fraction=0.0, 
         minimum_labelled_examples=150,
         training_fraction=0.6,
         validation_fraction=0.2,
@@ -1394,7 +1395,7 @@ async def test_scheduled_training_retries_insufficient_history_without_spamming(
     registry = SQLiteModelRegistry(":memory:")
     application.model_registry = registry
     application.learning_module = LearningApplicationModule()
-    application.model_training_config = ModelTrainingRuntimeConfig(
+    application.model_training_config = ModelTrainingRuntimeConfig(instrument_holdout_fraction=0.0, 
         interval_seconds=86400,
         retry_interval_seconds=3600,
         history_candle_limit=100,
@@ -1449,7 +1450,7 @@ async def test_scheduled_training_builds_candidate_from_completed_stored_candles
             )
         )
     )
-    application.model_training_config = ModelTrainingRuntimeConfig(
+    application.model_training_config = ModelTrainingRuntimeConfig(instrument_holdout_fraction=0.0, 
         history_candle_limit=400,
         maximum_instruments_per_run=1,
         maximum_examples_per_horizon=300,
@@ -1520,7 +1521,7 @@ async def test_training_retries_immediately_when_horizon_configuration_changes()
     )
     application.model_registry = registry
     application.learning_module = LearningApplicationModule()
-    application.model_training_config = ModelTrainingRuntimeConfig(
+    application.model_training_config = ModelTrainingRuntimeConfig(instrument_holdout_fraction=0.0, 
         history_candle_limit=100,
         maximum_instruments_per_run=1,
     )
@@ -1559,7 +1560,7 @@ async def test_training_retries_immediately_for_legacy_surge_label_version() -> 
     registry = SQLiteModelRegistry(":memory:")
     application.model_registry = registry
     application.learning_module = LearningApplicationModule()
-    application.model_training_config = ModelTrainingRuntimeConfig(
+    application.model_training_config = ModelTrainingRuntimeConfig(instrument_holdout_fraction=0.0, 
         interval_seconds=86400,
         retry_interval_seconds=3600,
         history_candle_limit=100,
@@ -1619,7 +1620,7 @@ async def test_partial_active_model_coverage_retries_on_short_interval() -> None
     registry.promote_candidate(
         "partial-schedule-model",
         "1.0.0",
-        ModelPromotionPolicy(
+        ModelPromotionPolicy(require_disjoint_test_instruments=False, 
             minimum_training_instruments=1,
             minimum_test_samples=30,
             maximum_directional_brier_score=Decimal("2"),
@@ -1638,7 +1639,7 @@ async def test_partial_active_model_coverage_retries_on_short_interval() -> None
     )
     application.model_registry = registry
     application.learning_module = LearningApplicationModule()
-    application.model_training_config = ModelTrainingRuntimeConfig(
+    application.model_training_config = ModelTrainingRuntimeConfig(instrument_holdout_fraction=0.0, 
         interval_seconds=86400,
         retry_interval_seconds=3600,
         history_candle_limit=100,
@@ -1682,7 +1683,7 @@ async def test_scheduled_training_records_insufficient_labels_after_warmup() -> 
     registry = SQLiteModelRegistry(":memory:")
     application.model_registry = registry
     application.learning_module = LearningApplicationModule()
-    application.model_training_config = ModelTrainingRuntimeConfig(
+    application.model_training_config = ModelTrainingRuntimeConfig(instrument_holdout_fraction=0.0, 
         history_candle_limit=30,
         maximum_instruments_per_run=1,
         minimum_labelled_examples=200,
@@ -1712,7 +1713,7 @@ async def test_application_cycle_invokes_persisted_training_scheduler() -> None:
     registry = SQLiteModelRegistry(":memory:")
     application.model_registry = registry
     application.learning_module = LearningApplicationModule()
-    application.model_training_config = ModelTrainingRuntimeConfig(
+    application.model_training_config = ModelTrainingRuntimeConfig(instrument_holdout_fraction=0.0, 
         interval_seconds=86400,
         retry_interval_seconds=3600,
         history_candle_limit=100,
@@ -1740,7 +1741,7 @@ async def test_continuous_runtime_does_not_wait_for_background_training(monkeypa
     registry = SQLiteModelRegistry(":memory:")
     application.model_registry = registry
     application.learning_module = LearningApplicationModule()
-    application.model_training_config = ModelTrainingRuntimeConfig(
+    application.model_training_config = ModelTrainingRuntimeConfig(instrument_holdout_fraction=0.0, 
         history_candle_limit=100,
         maximum_instruments_per_run=1,
     )
@@ -1870,6 +1871,57 @@ def diverse_walk_forward_split() -> WalkForwardSplit:
     )
 
 
+def test_temporal_splitter_keeps_held_out_instruments_out_of_fit_and_validation() -> None:
+    examples: list[LabelledTrainingExample] = []
+    for asset_index in range(8):
+        selected = Instrument(
+            exchange_id="binance",
+            symbol=f"COIN{asset_index}/USDT",
+            base_asset=f"COIN{asset_index}",
+            quote_asset="USDT",
+            product_type="spot",
+            supports_long=True,
+            supports_short=False,
+        )
+        for index in range(120):
+            example = diverse_labelled_example(index)
+            examples.append(
+                LabelledTrainingExample(
+                    features=replace(example.features, instrument=selected),
+                    outcome=replace(example.outcome, instrument=selected),
+                )
+            )
+
+    split = TemporalDatasetSplitter().split(
+        tuple(examples),
+        instrument_holdout_fraction=0.25,
+        minimum_training_instruments=5,
+    )
+    training_ids = {
+        _instrument_key_for_test(item.features.instrument) for item in split.training
+    }
+    validation_ids = {
+        _instrument_key_for_test(item.features.instrument) for item in split.validation
+    }
+    test_ids = {
+        _instrument_key_for_test(item.features.instrument) for item in split.test
+    }
+    assert len(training_ids) >= 5
+    assert training_ids.isdisjoint(test_ids)
+    assert validation_ids.isdisjoint(test_ids)
+    assert set(split.held_out_instruments) == test_ids
+    assert len(test_ids) == 2
+
+
+def _instrument_key_for_test(selected: Instrument) -> str:
+    return "|".join((
+        selected.exchange_id,
+        selected.market_type,
+        selected.product_type,
+        selected.symbol,
+    ))
+
+
 def test_linear_model_trains_calibrates_and_serialises_without_test_leakage() -> None:
     split = diverse_walk_forward_split()
     trainer = LinearModelTrainer(
@@ -1943,6 +1995,40 @@ def test_surge_calibration_does_not_require_directional_class_diversity() -> Non
     assert candidate.artifact.surge_label_version == 2
 
 
+def test_registry_rejects_candidate_without_unseen_instrument_test(tmp_path) -> None:
+    candidate = LinearModelTrainer(
+        LinearModelTrainingConfig(
+            epochs=50,
+            minimum_training_samples=30,
+            minimum_calibration_samples=15,
+        )
+    ).train_candidate(
+        diverse_walk_forward_split(),
+        model_id="same-asset-test",
+        model_version="1.0.0",
+    )
+    registry = SQLiteModelRegistry(str(tmp_path / "same-asset-registry.sqlite3"))
+    registry.register_candidate(candidate)
+
+    with pytest.raises(
+        ModelPromotionRejectedError,
+        match="held_out_test_instruments_overlap_training",
+    ):
+        registry.promote_candidate(
+            "same-asset-test",
+            "1.0.0",
+            ModelPromotionPolicy(
+                minimum_training_instruments=1,
+                minimum_test_instruments=1,
+                require_disjoint_test_instruments=True,
+                maximum_directional_brier_score=Decimal("2"),
+                maximum_surge_brier_score=Decimal("1"),
+                minimum_prediction_interval_coverage=Decimal("0"),
+            ),
+        )
+    registry.close()
+
+
 def test_model_registry_rejects_candidate_without_positive_surge_brier_skill(tmp_path) -> None:
     candidate = LinearModelTrainer(
         LinearModelTrainingConfig(
@@ -1970,7 +2056,7 @@ def test_model_registry_rejects_candidate_without_positive_surge_brier_skill(tmp
         registry.promote_candidate(
             "no-skill-model",
             "1.0.0",
-            ModelPromotionPolicy(minimum_training_instruments=1),
+            ModelPromotionPolicy(require_disjoint_test_instruments=False, minimum_training_instruments=1),
         )
     assert registry.get_active_model(HORIZON_1M.name) is None
     registry.close()
@@ -2013,7 +2099,7 @@ def test_registry_archives_legacy_active_models_without_instrument_provenance(tm
     registry.promote_candidate(
         "legacy-active",
         "1.0.0",
-        ModelPromotionPolicy(
+        ModelPromotionPolicy(require_disjoint_test_instruments=False, 
             minimum_training_instruments=1,
             minimum_test_samples=30,
             maximum_directional_brier_score=Decimal("2"),
@@ -2061,13 +2147,13 @@ def test_model_registry_rejects_undersized_test_then_promotes_and_reloads(tmp_pa
         registry.promote_candidate(
             "registry-test",
             "1.0.0",
-            ModelPromotionPolicy(minimum_training_instruments=1, minimum_test_samples=31),
+            ModelPromotionPolicy(require_disjoint_test_instruments=False, minimum_training_instruments=1, minimum_test_samples=31),
         )
     assert registry.get_active_model(HORIZON_1M.name) is None
     active = registry.promote_candidate(
         "registry-test",
         "1.0.0",
-        ModelPromotionPolicy(
+        ModelPromotionPolicy(require_disjoint_test_instruments=False, 
             minimum_training_instruments=1,
             minimum_test_samples=30,
             maximum_directional_brier_score=Decimal("2"),
@@ -2101,7 +2187,7 @@ async def test_application_loads_only_an_active_calibrated_registry_model(tmp_pa
         model_version="1.0.0",
     )
     registry = SQLiteModelRegistry(str(tmp_path / "active-models.sqlite3"))
-    with_model_policy = ModelPromotionPolicy(
+    with_model_policy = ModelPromotionPolicy(require_disjoint_test_instruments=False, 
         minimum_training_instruments=1,
         minimum_test_samples=30,
         maximum_directional_brier_score=Decimal("2"),
@@ -2165,7 +2251,7 @@ async def test_partial_registry_coverage_trades_ready_horizon_without_waiting_fo
     registry.promote_candidate(
         "partial-horizon-test",
         "1.0.0",
-        ModelPromotionPolicy(
+        ModelPromotionPolicy(require_disjoint_test_instruments=False, 
             minimum_training_instruments=1,
             minimum_test_samples=30,
             maximum_directional_brier_score=Decimal("2"),
@@ -2490,7 +2576,7 @@ def test_registry_accepts_an_injected_non_linear_model_family() -> None:
     active = registry.promote_candidate(
         "ensemble-direction",
         "1.0",
-        ModelPromotionPolicy(
+        ModelPromotionPolicy(require_disjoint_test_instruments=False, 
             minimum_training_instruments=1,
             minimum_test_samples=1,
             maximum_directional_brier_score=Decimal("1"),
