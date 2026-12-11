@@ -47,7 +47,8 @@ Do not use VPNs, proxies or misleading location information to bypass geographic
 | Learning | Future-only labels, purged chronological splits, variable named feature schemas, model-family artifact adapters, validation-only calibration, held-out evaluation and gated SQLite registry implemented |
 | Runtime and dashboard | Local scheduler, startup factory and loopback-only GET dashboard implemented |
 | Owner-PC validation | Installation and basic local quality checks reported successful; full-universe history bootstrap and sustained runtime remain unverified |
-| Extensible data/model inputs | Source-neutral versioned observations, namespaced feature-provider interfaces and versioned model-family adapters are implemented; no on-chain, funding, sentiment or news feed is connected by default |\n| Owner-data model | No model trained and promoted from the owner's complete local history has yet been verified |
+| Extensible data/model inputs | Source-neutral versioned observations, namespaced feature-provider interfaces and versioned model-family adapters are implemented; no on-chain, funding, sentiment or news feed is connected by default |
+| Owner-data model | No model trained and promoted from the owner's complete local history has yet been verified |
 | Live execution | Not implemented; remains locked |
 
 The progressive history bootstrap currently targets **30,000 one-minute candles per instrument**, processing a configurable number of instruments per application cycle. It stores progress and resumes after restarts. The sample runtime also continues its ordinary rolling market collection. The owner must confirm that the full discovered universe completes on the local machine.
@@ -64,7 +65,9 @@ The operator surface now includes a read-only paper-ledger reconciliation endpoi
 6. Promote no model unless its validation and held-out test gates pass. Directional operation stays at NO_TRADE until every configured horizon has an active calibrated model.
 7. Complete the sustained paper soak described in the [operator runbook](docs/LOCAL_PAPER_SOAK_RUNBOOK.md).
 
-Market observations and feature providers are extensible: an adapter can persist arbitrary timestamped JSON data, a provider can derive namespaced numeric features, and the model artefact records the exact input feature schema. Model-family adapters let additional inference algorithms be loaded through the same promotion gate. New integrations must still be implemented and validated before they supply real data.\n\nThe market universe can be configured with `APP_MARKET_QUOTE_ASSETS=USDT,USDC` or `APP_MARKET_QUOTE_ASSETS=*`; use `APP_EXCHANGE_ID=*` to discover from every registered adapter. The paper wallet itself remains single-quote (`PAPER_TRADING_QUOTE_ASSET`): other quote markets are collected and modelled but cannot submit paper orders into that wallet.\n\nSynthetic examples in automated tests verify the training implementation; they are not owner market data and are not evidence of a profitable or production-ready model.
+Market observations and feature providers are extensible: an adapter can persist arbitrary timestamped JSON data, a provider can derive namespaced numeric features, and the model artefact records the exact input feature schema. Model-family adapters let additional inference algorithms be loaded through the same promotion gate. New integrations must still be implemented and validated before they supply real data.
+
+The market universe can be configured with `APP_MARKET_QUOTE_ASSETS=USDT,USDC` or `APP_MARKET_QUOTE_ASSETS=*`; use `APP_EXCHANGE_ID=*` to discover from every registered adapter. The paper wallet itself remains single-quote (`PAPER_TRADING_QUOTE_ASSET`): other quote markets are collected and modelled but cannot submit paper orders into that wallet.\n\nSynthetic examples in automated tests verify the training implementation; they are not owner market data and are not evidence of a profitable or production-ready model.
 
 ## 3. Five-module architecture
 

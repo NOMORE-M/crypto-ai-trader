@@ -436,21 +436,34 @@ class MarketObservation:
         source, dataset = self.source_id.strip().lower(), self.dataset.strip().lower()
         pattern = r"[a-z0-9][a-z0-9_.-]{0,63}"
         if not re.fullmatch(pattern, source) or not re.fullmatch(pattern, dataset):
-            raise DomainValidationError("Observation source_id and dataset must be valid identifiers.")
+            raise DomainValidationError(
+                "Observation source_id and dataset must be valid identifiers."
+            )
         if self.schema_version < 1:
             raise DomainValidationError("Observation schema_version must be positive.")
         if not isinstance(self.payload, Mapping) or not self.payload:
             raise DomainValidationError("Observation payload must be a non-empty mapping.")
         try:
-            encoded = json.dumps(dict(self.payload), allow_nan=False, sort_keys=True, separators=(",", ":"))
+            encoded = json.dumps(
+                dict(self.payload),
+                allow_nan=False,
+                sort_keys=True,
+                separators=(",", ":"),
+            )
         except (TypeError, ValueError) as exc:
-            raise DomainValidationError("Observation payload must contain finite JSON-compatible values.") from exc
+            raise DomainValidationError(
+                "Observation payload must contain finite JSON-compatible values."
+            ) from exc
         if len(encoded.encode("utf-8")) > 1_000_000:
             raise DomainValidationError("Observation payload exceeds the 1 MB limit.")
         external_id = self.external_id.strip() if self.external_id is not None else None
         object.__setattr__(self, "source_id", source)
         object.__setattr__(self, "dataset", dataset)
-        object.__setattr__(self, "observed_at", _normalise_timestamp(self.observed_at, "observation observed_at"))
+        object.__setattr__(
+            self,
+            "observed_at",
+            _normalise_timestamp(self.observed_at, "observation observed_at"),
+        )
         object.__setattr__(self, "payload", MappingProxyType(dict(self.payload)))
         object.__setattr__(self, "external_id", external_id or None)
 

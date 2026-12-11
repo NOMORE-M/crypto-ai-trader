@@ -24,8 +24,8 @@ from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import urlsplit
 from typing import Protocol
+from urllib.parse import urlsplit
 from uuid import uuid4
 
 from .ai_prediction_decision import (
@@ -686,19 +686,31 @@ def _model_feature_vector(
     data_quality = optional(features.data_quality_score)
     if data_quality > 1.0:
         data_quality /= 100.0
+    trend_values = {
+        "bullish": 1.0, "bearish": -1.0, "sideways": 0.0, "unknown": 0.0,
+    }
+    volatility_values = {
+        "low": -1.0, "normal": 0.0, "high": 1.0, "unknown": 0.0,
+    }
     named: dict[str, float] = {
         "return_1": optional(features.return_1),
         "return_3": optional(features.return_3),
-        "sma_5_distance": optional(features.sma_5) / close - 1.0 if features.sma_5 is not None else 0.0,
-        "sma_20_distance": optional(features.sma_20) / close - 1.0 if features.sma_20 is not None else 0.0,
+        "sma_5_distance": (
+            optional(features.sma_5) / close - 1.0
+            if features.sma_5 is not None else 0.0
+        ),
+        "sma_20_distance": (
+            optional(features.sma_20) / close - 1.0
+            if features.sma_20 is not None else 0.0
+        ),
         "rsi_fraction": optional(features.rsi_14) / 100.0,
         "atr_fraction": optional(features.atr_14) / close if features.atr_14 is not None else 0.0,
         "realised_volatility_20": optional(features.realised_volatility_20),
         "log_volume_ratio_20": math.log1p(volume_ratio),
         "spread_fraction": optional(features.spread_percent),
         "order_book_imbalance": optional(features.order_book_imbalance),
-        "trend_regime": {"bullish": 1.0, "bearish": -1.0, "sideways": 0.0, "unknown": 0.0}[features.trend_regime.value],
-        "volatility_regime": {"low": -1.0, "normal": 0.0, "high": 1.0, "unknown": 0.0}[features.volatility_regime.value],
+        "trend_regime": trend_values[features.trend_regime.value],
+        "volatility_regime": volatility_values[features.volatility_regime.value],
         "trend_strength": optional(features.trend_strength),
         "context_confidence": float(features.context_confidence),
         "data_quality_score": data_quality,
@@ -711,13 +723,17 @@ def _model_feature_vector(
 
     selected = tuple(feature_names)
     if selected[:len(_LINEAR_FEATURE_NAMES)] != _LINEAR_FEATURE_NAMES:
-        raise ModelTrainingError("Model feature schema does not preserve the base feature contract.")
+        raise ModelTrainingError(
+            "Model feature schema does not preserve the base feature contract."
+        )
     if len(selected) != len(set(selected)):
         raise ModelTrainingError("Model feature schema contains duplicate names.")
     extras = selected[len(_LINEAR_FEATURE_NAMES):]
     missing = tuple(name for name in extras if name not in named)
     if missing and require_additional_features:
-        raise ModelTrainingError("Required model features are unavailable: " + ", ".join(missing[:8]))
+        raise ModelTrainingError(
+            "Required model features are unavailable: " + ", ".join(missing[:8])
+        )
     values = tuple(named.get(name, 0.0) for name in selected)
     if not all(math.isfinite(value) for value in values):
         raise ModelTrainingError("Model input contains a non-finite or malformed feature.")
@@ -1078,7 +1094,11 @@ class LinearModelTrainer:
         }))
         feature_names = (*_LINEAR_FEATURE_NAMES, *extra_feature_names)
         raw_training = tuple(
-            _model_feature_vector(example.features, feature_names, require_additional_features=False)
+            _model_feature_vector(
+                example.features,
+                feature_names,
+                require_additional_features=False,
+            )
             for example in split.training
         )
         means = tuple(
@@ -1113,7 +1133,11 @@ class LinearModelTrainer:
 
         validation_vectors = tuple(
             _normalise_vector(
-                _model_feature_vector(example.features, feature_names, require_additional_features=False),
+                _model_feature_vector(
+                example.features,
+                feature_names,
+                require_additional_features=False,
+            ),
                 means, scales
             )
             for example in split.validation
@@ -1386,7 +1410,10 @@ class SQLiteModelRegistry:
             """
         )
         columns = {
-            str(row["name"]) for row in self._connection.execute("PRAGMA table_info(model_versions)").fetchall()
+            str(row["name"])
+            for row in self._connection.execute(
+                "PRAGMA table_info(model_versions)"
+            ).fetchall()
         }
         if "model_family" not in columns:
             self._connection.execute(
@@ -1454,7 +1481,9 @@ class SQLiteModelRegistry:
         if not model_id.strip() or not model_version.strip() or not horizon_name.strip():
             raise LearningApplicationError("External model identity and horizon cannot be empty.")
         if family not in self._model_artifact_adapters:
-            raise LearningApplicationError(f"No artifact adapter is registered for model family {family!r}.")
+            raise LearningApplicationError(
+                f"No artifact adapter is registered for model family {family!r}."
+            )
         try:
             json.loads(artifact_json)
         except (TypeError, ValueError) as exc:
@@ -1464,10 +1493,18 @@ class SQLiteModelRegistry:
             "directional_accuracy": str(test_metrics.directional_accuracy),
             "directional_brier_score": str(test_metrics.directional_brier_score),
             "surge_brier_score": str(test_metrics.surge_brier_score),
-            "expected_return_mean_absolute_error": str(test_metrics.expected_return_mean_absolute_error),
+            "expected_return_mean_absolute_error": str(
+                test_metrics.expected_return_mean_absolute_error
+            ),
             "prediction_interval_coverage": str(test_metrics.prediction_interval_coverage),
-            "surge_precision": str(test_metrics.surge_precision) if test_metrics.surge_precision is not None else None,
-            "surge_recall": str(test_metrics.surge_recall) if test_metrics.surge_recall is not None else None,
+            "surge_precision": (
+                str(test_metrics.surge_precision)
+                if test_metrics.surge_precision is not None else None
+            ),
+            "surge_recall": (
+                str(test_metrics.surge_recall)
+                if test_metrics.surge_recall is not None else None
+            ),
         }, separators=(",", ":"), sort_keys=True)
         with self._lock:
             self._ensure_open()
@@ -1482,9 +1519,13 @@ class SQLiteModelRegistry:
                          metrics_json, datetime.now(UTC).isoformat()),
                     )
             except sqlite3.IntegrityError as exc:
-                raise LearningApplicationError("A model with this id and version is already registered.") from exc
+                raise LearningApplicationError(
+                    "A model with this id and version is already registered."
+                ) from exc
             except sqlite3.Error as exc:
-                raise LearningApplicationError("Could not register external model candidate.") from exc
+                raise LearningApplicationError(
+                    "Could not register external model candidate."
+                ) from exc
 
     def promote_candidate(
         self,
@@ -1509,10 +1550,14 @@ class SQLiteModelRegistry:
             family = str(row["model_family"])
             adapter = self._model_artifact_adapters.get(family)
             if adapter is None:
-                raise LearningApplicationError(f"No artifact adapter is registered for model family {family!r}.")
+                raise LearningApplicationError(
+                    f"No artifact adapter is registered for model family {family!r}."
+                )
             model = adapter.load_model(str(row["artifact_json"]))
             if model.horizon.name != str(row["horizon_name"]):
-                raise LearningApplicationError("Model artifact horizon does not match its registry record.")
+                raise LearningApplicationError(
+                    "Model artifact horizon does not match its registry record."
+                )
             metrics = json.loads(str(row["metrics_json"]))
             rejection_reasons: list[str] = []
             if not model.calibrated:
@@ -1546,7 +1591,7 @@ class SQLiteModelRegistry:
                         SET status = 'archived'
                         WHERE horizon_name = ? AND status = 'active'
                         """,
-                        (artifact.horizon.name,),
+                        (model.horizon.name,),
                     )
                     self._connection.execute(
                         """
@@ -1576,10 +1621,14 @@ class SQLiteModelRegistry:
         family = str(row["model_family"])
         adapter = self._model_artifact_adapters.get(family)
         if adapter is None:
-            raise LearningApplicationError(f"No artifact adapter is registered for model family {family!r}.")
+            raise LearningApplicationError(
+                f"No artifact adapter is registered for model family {family!r}."
+            )
         model = adapter.load_model(str(row["artifact_json"]))
         if model.horizon.name != str(row["horizon_name"]):
-            raise LearningApplicationError("Active model artefact horizon does not match its registry record.")
+            raise LearningApplicationError(
+                "Active model artefact horizon does not match its registry record."
+            )
         return model
 
     def model_versions(self, horizon_name: str | None = None) -> tuple[dict[str, str], ...]:
@@ -3013,7 +3062,10 @@ class LocalApplicationOrchestrator:
             instruments = await self.market.discover_instruments(
                 exchange_id=self.config.exchange_id,
                 market_type=self.config.market_type,
-                quote_asset=self.config.quote_asset,
+                quote_asset=(
+                    None if self.config.market_quote_assets is not None
+                    else self.config.quote_asset
+                ),
                 active_only=True,
                 quote_assets=self.config.market_quote_assets,
             )

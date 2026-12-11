@@ -456,7 +456,9 @@ class MarketFeatureSet:
             if not re.fullmatch(r"[a-z][a-z0-9_.-]{0,127}", name):
                 raise DomainValidationError(f"Additional feature name is invalid: {name!r}.")
             if value is not None and (not isinstance(value, Decimal) or not value.is_finite()):
-                raise DomainValidationError(f"Additional feature {name!r} must be a finite Decimal or None.")
+                raise DomainValidationError(
+                    f"Additional feature {name!r} must be a finite Decimal or None."
+                )
             values[name] = value
         object.__setattr__(self, "additional_features", MappingProxyType(values))
 
@@ -1325,21 +1327,45 @@ class SQLiteMarketDataStore(HistoricalMarketDataRepository):
                     "exchange_id": inst.exchange_id, "symbol": inst.symbol,
                     "base_asset": inst.base_asset, "quote_asset": inst.quote_asset,
                     "market_type": inst.market_type, "product_type": inst.product_type,
-                    "supports_long": inst.supports_long, "supports_short": inst.supports_short,
+                    "supports_long": inst.supports_long,
+                    "supports_short": inst.supports_short,
                     "is_active": inst.is_active,
-                    "min_quantity": str(inst.min_quantity) if inst.min_quantity is not None else None,
-                    "min_notional": str(inst.min_notional) if inst.min_notional is not None else None,
-                    "price_increment": str(inst.price_increment) if inst.price_increment is not None else None,
-                    "quantity_increment": str(inst.quantity_increment) if inst.quantity_increment is not None else None,
+                    "min_quantity": (
+                        str(inst.min_quantity) if inst.min_quantity is not None else None
+                    ),
+                    "min_notional": (
+                        str(inst.min_notional) if inst.min_notional is not None else None
+                    ),
+                    "price_increment": (
+                        str(inst.price_increment) if inst.price_increment is not None else None
+                    ),
+                    "quantity_increment": (
+                        str(inst.quantity_increment)
+                        if inst.quantity_increment is not None else None
+                    ),
                 }
-            identity = "|".join((item.source_id, item.dataset, str(item.schema_version),
-                                 instrument_key, item.external_id or item.observed_at.isoformat()))
+            identity = "|".join((
+                item.source_id,
+                item.dataset,
+                str(item.schema_version),
+                instrument_key,
+                item.external_id or item.observed_at.isoformat(),
+            ))
             rows.append((
                 hashlib.sha256(identity.encode()).hexdigest(), item.source_id, item.dataset,
                 item.schema_version, exchange_id, symbol,
-                json.dumps(data, separators=(",", ":"), sort_keys=True) if data is not None else None,
-                _to_milliseconds(item.observed_at, "observation observed_at"), item.external_id,
-                json.dumps(dict(item.payload), allow_nan=False, separators=(",", ":"), sort_keys=True),
+                (
+                    json.dumps(data, separators=(",", ":"), sort_keys=True)
+                    if data is not None else None
+                ),
+                _to_milliseconds(item.observed_at, "observation observed_at"),
+                item.external_id,
+                json.dumps(
+                    dict(item.payload),
+                    allow_nan=False,
+                    separators=(",", ":"),
+                    sort_keys=True,
+                ),
             ))
         if not rows:
             return
@@ -1363,8 +1389,12 @@ class SQLiteMarketDataStore(HistoricalMarketDataRepository):
         limit: int = 1000,
     ) -> tuple[MarketObservation, ...]:
         return await asyncio.to_thread(
-            self._get_observations_sync, instrument, tuple(datasets) if datasets is not None else None,
-            start_time, end_time, limit,
+            self._get_observations_sync,
+            instrument,
+            tuple(datasets) if datasets is not None else None,
+            start_time,
+            end_time,
+            limit,
         )
 
     def _get_observations_sync(
@@ -1404,14 +1434,29 @@ class SQLiteMarketDataStore(HistoricalMarketDataRepository):
             if raw is not None:
                 stored_instrument = Instrument(
                     exchange_id=str(raw["exchange_id"]), symbol=str(raw["symbol"]),
-                    base_asset=str(raw["base_asset"]), quote_asset=str(raw["quote_asset"]),
-                    market_type=str(raw["market_type"]), product_type=str(raw["product_type"]),
-                    supports_long=bool(raw["supports_long"]), supports_short=bool(raw["supports_short"]),
+                    base_asset=str(raw["base_asset"]),
+                    quote_asset=str(raw["quote_asset"]),
+                    market_type=str(raw["market_type"]),
+                    product_type=str(raw["product_type"]),
+                    supports_long=bool(raw["supports_long"]),
+                    supports_short=bool(raw["supports_short"]),
                     is_active=bool(raw["is_active"]),
-                    min_quantity=Decimal(str(raw["min_quantity"])) if raw["min_quantity"] is not None else None,
-                    min_notional=Decimal(str(raw["min_notional"])) if raw["min_notional"] is not None else None,
-                    price_increment=Decimal(str(raw["price_increment"])) if raw["price_increment"] is not None else None,
-                    quantity_increment=Decimal(str(raw["quantity_increment"])) if raw["quantity_increment"] is not None else None,
+                    min_quantity=(
+                        Decimal(str(raw["min_quantity"]))
+                        if raw["min_quantity"] is not None else None
+                    ),
+                    min_notional=(
+                        Decimal(str(raw["min_notional"]))
+                        if raw["min_notional"] is not None else None
+                    ),
+                    price_increment=(
+                        Decimal(str(raw["price_increment"]))
+                        if raw["price_increment"] is not None else None
+                    ),
+                    quantity_increment=(
+                        Decimal(str(raw["quantity_increment"]))
+                        if raw["quantity_increment"] is not None else None
+                    ),
                 )
             result.append(MarketObservation(
                 source_id=str(row["source_id"]), dataset=str(row["dataset"]),
@@ -1641,12 +1686,16 @@ class MarketFeatureEngine:
                 instrument, timeframe, candles, ticker, order_book, available_observations
             ).items():
                 if not re.fullmatch(r"[a-z][a-z0-9_]{0,63}", key):
-                    raise DomainValidationError(f"Feature provider {namespace!r} returned an invalid key.")
+                    raise DomainValidationError(
+                        f"Feature provider {namespace!r} returned an invalid key."
+                    )
                 name = f"{namespace}.{key}"
                 if name in extra or (value is not None and (
                     not isinstance(value, Decimal) or not value.is_finite()
                 )):
-                    raise DomainValidationError(f"Feature provider returned invalid or duplicate value for {name!r}.")
+                    raise DomainValidationError(
+                        f"Feature provider returned invalid or duplicate value for {name!r}."
+                    )
                 extra[name] = value
         return MarketFeatureSet(
             instrument=instrument,

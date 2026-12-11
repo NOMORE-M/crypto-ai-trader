@@ -103,7 +103,9 @@ class PredictionFeatures:
             if not re.fullmatch(r"[a-z][a-z0-9_.-]{0,127}", name):
                 raise PredictionInputError(f"Additional feature name is invalid: {name!r}.")
             if value is not None and (not isinstance(value, Decimal) or not value.is_finite()):
-                raise PredictionInputError(f"Additional feature {name!r} must be a finite Decimal or None.")
+                raise PredictionInputError(
+                    f"Additional feature {name!r} must be a finite Decimal or None."
+                )
             values[name] = value
         object.__setattr__(self, "additional_features", MappingProxyType(values))
 

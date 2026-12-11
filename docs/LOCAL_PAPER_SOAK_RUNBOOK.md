@@ -192,7 +192,8 @@ For a diagnostic handover, provide the UTC time window, commit SHA, Python versi
 ## 10. Current limitations this runbook does not resolve
 
 - The runtime currently collects its configured rolling candle window incrementally; a complete initial full-universe historical bootstrap is still outstanding.
-- The baseline CPU model is not yet proven on the owner's full historical dataset. All-horizon readiness and held-out promotion must be demonstrated from real persisted data.\n- External data ingestion is generic and extensible, but on-chain, derivatives funding, sentiment, news and additional venue adapters are not connected until their provider implementations are supplied.
+- The baseline CPU model is not yet proven on the owner's full historical dataset. All-horizon readiness and held-out promotion must be demonstrated from real persisted data.
+- External data ingestion is generic and extensible, but on-chain, derivatives funding, sentiment, news and additional venue adapters are not connected until their provider implementations are supplied.
 - A sustained paper soak has not yet been reported as completed.
 - Paper fills use the simulator's market-data and fee/slippage assumptions. They are not evidence of real exchange queue position, fill quality or venue execution.
 - Binance Spot public market-data connectivity does not validate Binance Australia private account, product availability or order APIs. No live execution gateway is present.
