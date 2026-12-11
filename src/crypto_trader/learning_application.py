@@ -3158,13 +3158,15 @@ class LocalApplicationOrchestrator:
                 last_cursor = _application_instrument_key(instrument)
                 processed += 1
                 try:
-                    ticker = await self.market.get_ticker(instrument, persist=True)
                     candles = await self.market.get_candles(
                         instrument,
                         self.config.timeframe,
                         limit=self.config.candle_history_limit,
                         persist=True,
                     )
+                    # Candle retrieval can involve slow local or remote I/O. Fetch the
+                    # ticker afterward so the freshness check measures a recent snapshot.
+                    ticker = await self.market.get_ticker(instrument, persist=True)
                     self._validate_live_inputs(instrument, ticker, candles)
                     analysis = await self.market.analyse(
                         instrument,
