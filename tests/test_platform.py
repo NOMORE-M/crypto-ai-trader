@@ -34,6 +34,7 @@ from crypto_trader.foundation import (
     SystemClock,
     TradeDirection,
     TradingMode,
+    configure_logging,
 )
 
 
