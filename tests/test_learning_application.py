@@ -2915,6 +2915,47 @@ def test_application_runtime_defaults_to_six_percent_stop_and_profit_trail() -> 
     assert config.trailing_distance_fraction == Decimal("0.02")
 
 
+def test_registry_rejects_model_trained_with_overlapping_horizon_samples(tmp_path) -> None:
+    candidate = LinearModelTrainer(
+        LinearModelTrainingConfig(
+            epochs=40,
+            minimum_training_samples=30,
+            minimum_calibration_samples=15,
+        )
+    ).train_candidate(
+        diverse_walk_forward_split(),
+        model_id="legacy-overlapping-samples",
+        model_version="1.0.0",
+    )
+    legacy_artifact = replace(
+        candidate.artifact,
+        outcome_sampling_method_version=1,
+    )
+    legacy_candidate = replace(
+        candidate,
+        model=LinearPredictionModel(legacy_artifact),
+    )
+    registry = SQLiteModelRegistry(str(tmp_path / "legacy-overlap-registry.sqlite3"))
+    registry.register_candidate(legacy_candidate)
+
+    with pytest.raises(
+        ModelPromotionRejectedError,
+        match="candidate_outcome_sampling_method_is_outdated",
+    ):
+        registry.promote_candidate(
+            "legacy-overlapping-samples",
+            "1.0.0",
+            ModelPromotionPolicy(
+                require_disjoint_test_instruments=False,
+                minimum_training_instruments=1,
+                maximum_directional_brier_score=Decimal("2"),
+                maximum_surge_brier_score=Decimal("1"),
+                minimum_prediction_interval_coverage=Decimal("0"),
+            ),
+        )
+    registry.close()
+
+
 def test_non_overlapping_outcome_sampler_keeps_cross_asset_rows() -> None:
     first_asset = instrument()
     second_asset = replace(first_asset, symbol="ETH/USDT", base_asset="ETH")
