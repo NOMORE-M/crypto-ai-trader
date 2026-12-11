@@ -165,7 +165,13 @@ For relative volume, compare current completed-bar quote volume with a causal se
 
 For price structure, calculate rolling breakout distance and candle close-location value from completed OHLC data. Keep all transformations causal and normalise returns/ranges by lagged realised volatility or ATR where appropriate.
 
-## 6. Evaluation plan — how we decide a feature actually helps
+## 6. Calibration and evidence integrity
+
+Temperature calibration must be fitted on earlier validation observations and checked on later, untouched observations. The trainer now fits directional/surge temperatures and the prediction interval on the earlier validation segment, purges fit examples whose forward outcome windows reach into the later segment, and calculates expected calibration error (ECE) and class counts only on that later audit segment. A model is marked calibrated only when both partitions meet their independent minimum sample and class-count requirements.
+
+This is intentionally stricter: short or heavily overlapping validation histories will leave a horizon uncalibrated rather than allow an optimistic reliability score. Calibration-method version 1 artefacts are not eligible for promotion or runtime use; retrain them with the independent audit method.
+
+## 7. Evaluation plan — how we decide a feature actually helps
 
 1. **Freeze the target and baseline.** Preserve the current upward-only 5% future-high event definition for the first comparison. Keep the existing model and current feature set as the benchmark.
 2. **Measure the event base rate.** Report positive/negative counts per horizon, asset and time period. Surge events may be rare; accuracy alone can look high when a model mostly predicts no surge.

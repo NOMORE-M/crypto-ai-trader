@@ -840,6 +840,8 @@ _LINEAR_FEATURE_NAMES: tuple[str, ...] = (
     "context_confidence",
     "data_quality_score",
 )
+_CALIBRATION_METHOD_VERSION = 2
+
 _DIRECTION_ORDER: tuple[TradeDirection, ...] = (
     TradeDirection.LONG,
     TradeDirection.SHORT,
@@ -1033,6 +1035,8 @@ class LinearModelArtifact:
     calibration_expected_calibration_error: float | None = None
     calibration_surge_positive_count: int = 0
     calibration_surge_negative_count: int = 0
+    calibration_fit_sample_count: int = 0
+    calibration_method_version: int = _CALIBRATION_METHOD_VERSION
 
     def __post_init__(self) -> None:
         normalized_instruments = tuple(sorted({
@@ -1059,6 +1063,8 @@ class LinearModelArtifact:
             raise ValueError("Model artifact feature_schema_version does not match its fields.")
         if self.surge_label_version not in {1, 2, 3}:
             raise ValueError("Model artifact surge_label_version is unsupported.")
+        if self.calibration_method_version not in {1, 2}:
+            raise ValueError("Model artifact calibration_method_version is unsupported.")
         feature_count = len(self.feature_names)
         if len(self.feature_means) != feature_count or len(self.feature_scales) != feature_count:
             raise ValueError("Model artifact normalisation dimensions are invalid.")
@@ -1096,8 +1102,9 @@ class LinearModelArtifact:
         if (
             self.calibration_surge_positive_count < 0
             or self.calibration_surge_negative_count < 0
+            or self.calibration_fit_sample_count < 0
         ):
-            raise ValueError("Model calibration class counts cannot be negative.")
+            raise ValueError("Model calibration counts cannot be negative.")
         if self.training_sample_count < 1 or self.calibration_sample_count < 0:
             raise ValueError("Model artifact sample counts are invalid.")
 
@@ -1117,6 +1124,8 @@ class LinearModelArtifact:
             ),
             "calibration_surge_positive_count": self.calibration_surge_positive_count,
             "calibration_surge_negative_count": self.calibration_surge_negative_count,
+            "calibration_fit_sample_count": self.calibration_fit_sample_count,
+            "calibration_method_version": self.calibration_method_version,
             "feature_means": list(self.feature_means),
             "feature_scales": list(self.feature_scales),
             "direction_weights": [list(row) for row in self.direction_weights],
@@ -1176,6 +1185,11 @@ class LinearModelArtifact:
             calibration_surge_negative_count=int(
                 payload.get("calibration_surge_negative_count", 0)
             ),
+            calibration_fit_sample_count=int(
+                payload.get("calibration_fit_sample_count", 0)
+            ),
+            # Artifacts created before the independent audit are deliberately legacy.
+            calibration_method_version=int(payload.get("calibration_method_version", 1)),
         )
 
 
@@ -1187,7 +1201,10 @@ class LinearPredictionModel:
 
     @property
     def calibrated(self) -> bool:
-        return self.artifact.calibrated
+        return (
+            self.artifact.calibrated
+            and self.artifact.calibration_method_version == _CALIBRATION_METHOD_VERSION
+        )
 
     @property
     def horizon(self) -> PredictionHorizon:
@@ -1196,6 +1213,14 @@ class LinearPredictionModel:
     @property
     def surge_label_version(self) -> int:
         return self.artifact.surge_label_version
+
+    @property
+    def calibration_method_version(self) -> int:
+        return self.artifact.calibration_method_version
+
+    @property
+    def calibration_fit_sample_count(self) -> int:
+        return self.artifact.calibration_fit_sample_count
 
     @property
     def training_instruments(self) -> tuple[str, ...]:
@@ -1267,6 +1292,12 @@ class RegisteredPredictionModel(PredictionModel, Protocol):
 
     @property
     def surge_label_version(self) -> int: ...
+
+    @property
+    def calibration_method_version(self) -> int: ...
+
+    @property
+    def calibration_fit_sample_count(self) -> int: ...
 
     @property
     def training_instruments(self) -> tuple[str, ...]: ...
@@ -1420,53 +1451,71 @@ class LinearModelTrainer:
             )
             for example in split.validation
         )
-        validation_logits = tuple(
-            _linear_logits(direction_weights, vector) for vector in validation_vectors
+        # Fit calibration on earlier validation rows and assess reliability on
+        # later rows. Purge fit labels whose forward outcome windows reach into
+        # the audit period so the two partitions do not share outcome candles.
+        calibration_split_index = len(split.validation) // 2
+        initial_fit_examples = split.validation[:calibration_split_index]
+        audit_examples = split.validation[calibration_split_index:]
+        audit_start = (
+            min(example.features.as_of for example in audit_examples)
+            if audit_examples else None
         )
-        validation_direction_labels = tuple(
-            _DIRECTION_ORDER.index(example.outcome.direction)
-            for example in split.validation
+        fit_indices = tuple(
+            index
+            for index, example in enumerate(initial_fit_examples)
+            if audit_start is not None and example.outcome.outcome_end_time < audit_start
         )
-        validation_surge_logits = tuple(
-            _dot(surge_weights, vector) for vector in validation_vectors
-        )
-        validation_surge_labels = tuple(
-            int(example.outcome.is_surge) for example in split.validation
-        )
-        direction_temperature = self._calibrate_multiclass(
-            validation_logits,
-            validation_direction_labels,
-        )
-        surge_temperature = self._calibrate_binary(
-            validation_surge_logits,
-            validation_surge_labels,
-        )
+        fit_examples = tuple(initial_fit_examples[index] for index in fit_indices)
+        fit_vectors = tuple(validation_vectors[index] for index in fit_indices)
+        audit_vectors = validation_vectors[calibration_split_index:]
 
-        validation_residuals: list[float] = []
-        for example, vector in zip(split.validation, validation_vectors, strict=True):
-            predicted = _dot(return_weights, vector)
-            validation_residuals.append(
-                abs(predicted - float(example.outcome.realised_return))
-            )
-        interval_radius = self._quantile(validation_residuals, 0.90)
+        fit_direction_labels = tuple(
+            _DIRECTION_ORDER.index(example.outcome.direction)
+            for example in fit_examples
+        )
+        fit_surge_labels = tuple(int(example.outcome.is_surge) for example in fit_examples)
+        audit_surge_labels = tuple(int(example.outcome.is_surge) for example in audit_examples)
+        fit_direction_logits = tuple(
+            _linear_logits(direction_weights, vector) for vector in fit_vectors
+        )
+        fit_surge_logits = tuple(_dot(surge_weights, vector) for vector in fit_vectors)
+        audit_surge_logits = tuple(_dot(surge_weights, vector) for vector in audit_vectors)
+
+        direction_temperature = self._calibrate_multiclass(
+            fit_direction_logits, fit_direction_labels
+        )
+        surge_temperature = self._calibrate_binary(fit_surge_logits, fit_surge_labels)
+
+        # Return-interval radius is fitted only on the calibration-fit partition.
+        fit_residuals = [
+            abs(_dot(return_weights, vector) - float(example.outcome.realised_return))
+            for example, vector in zip(fit_examples, fit_vectors, strict=True)
+        ]
+        interval_radius = self._quantile(fit_residuals, 0.90) if fit_residuals else 0.0
+
+        # ECE and reported calibration class counts use only untouched audit rows.
         calibration_probabilities = tuple(
-            _sigmoid(logit / surge_temperature) for logit in validation_surge_logits
+            _sigmoid(logit / surge_temperature) for logit in audit_surge_logits
         )
         calibration_ece = self._expected_calibration_error(
-            calibration_probabilities,
-            validation_surge_labels,
+            calibration_probabilities, audit_surge_labels
         )
-        calibration_positive_count = sum(validation_surge_labels)
-        calibration_negative_count = (
-            len(validation_surge_labels) - calibration_positive_count
-        )
+        calibration_positive_count = sum(audit_surge_labels)
+        calibration_negative_count = len(audit_surge_labels) - calibration_positive_count
+        fit_positive_count = sum(fit_surge_labels)
+        fit_negative_count = len(fit_surge_labels) - fit_positive_count
         minimum_class_samples = self.config.minimum_calibration_class_samples
+        minimum_partition_samples = self.config.minimum_calibration_samples
         calibrated = (
             sum(surge_labels) >= minimum_class_samples
             and len(surge_labels) - sum(surge_labels) >= minimum_class_samples
+            and len(fit_examples) >= minimum_partition_samples
+            and len(audit_examples) >= minimum_partition_samples
+            and fit_positive_count >= minimum_class_samples
+            and fit_negative_count >= minimum_class_samples
             and calibration_positive_count >= minimum_class_samples
             and calibration_negative_count >= minimum_class_samples
-            and len(split.validation) >= self.config.minimum_calibration_samples
             and calibration_ece <= self.config.maximum_calibration_ece
         )
         artifact = LinearModelArtifact(
@@ -1485,9 +1534,11 @@ class LinearModelTrainer:
             interval_radius=interval_radius,
             calibrated=calibrated,
             training_sample_count=len(split.training),
-            calibration_sample_count=len(split.validation),
+            calibration_sample_count=len(audit_examples),
             feature_schema_version=2 if extra_feature_names else 1,
             surge_label_version=3,
+            calibration_fit_sample_count=len(fit_examples),
+            calibration_method_version=_CALIBRATION_METHOD_VERSION,
             training_instruments=tuple(sorted({
                 "|".join((
                     example.features.instrument.exchange_id,
@@ -1816,6 +1867,8 @@ class SQLiteModelRegistry:
                             )
                         if (
                             not model.calibrated
+                            or getattr(model, "calibration_method_version", 1)
+                            != _CALIBRATION_METHOD_VERSION
                             or calibration_ece is None
                             or calibration_positive
                             < ModelPromotionPolicy().minimum_calibration_class_samples
@@ -2004,6 +2057,11 @@ class SQLiteModelRegistry:
                 rejection_reasons.append("held_out_test_instruments_overlap_training")
             if not model.calibrated:
                 rejection_reasons.append("candidate_surge_probabilities_are_not_calibrated")
+            if (
+                getattr(model, "calibration_method_version", 1)
+                != _CALIBRATION_METHOD_VERSION
+            ):
+                rejection_reasons.append("candidate_calibration_method_is_outdated")
             calibration_ece = getattr(
                 model, "calibration_expected_calibration_error", None
             )
@@ -3392,6 +3450,8 @@ class LocalApplicationOrchestrator:
             model is None
             or not model.calibrated
             or getattr(model, "surge_label_version", 0) != 3
+            or getattr(model, "calibration_method_version", 1)
+            != _CALIBRATION_METHOD_VERSION
         ):
             return False
         self.prediction = AIPredictionDecisionModule(
@@ -4380,14 +4440,21 @@ class LocalApplicationOrchestrator:
             surge_label_configuration_changed = (
                 previous is not None and previous.get("surge_label_version") != 3
             )
+            calibration_method_configuration_changed = (
+                previous is not None
+                and previous.get("calibration_method_version")
+                != _CALIBRATION_METHOD_VERSION
+            )
             horizon_configuration_changed = (
                 previous is not None
                 and (
                     previous_horizons != expected_horizons
                     or surge_label_configuration_changed
+                    or calibration_method_configuration_changed
                 )
             )
             training_config_payload = {
+                "calibration_method_version": _CALIBRATION_METHOD_VERSION,
                 "exchange_id": (
                     self.config.exchange_id or self.market.settings.default_exchange
                 ),
@@ -4530,6 +4597,7 @@ class LocalApplicationOrchestrator:
                         "training_id": training_id,
                         "status": "running",
                         "surge_label_version": 3,
+                        "calibration_method_version": _CALIBRATION_METHOD_VERSION,
                         "training_config_fingerprint": training_config_fingerprint,
                         "started_at": started_at.isoformat(),
                         "completed_at": started_at.isoformat(),
@@ -4728,6 +4796,9 @@ class LocalApplicationOrchestrator:
             summary_payload = summary.to_payload()
             summary_payload["training_config_fingerprint"] = (
                 training_config_fingerprint
+            )
+            summary_payload["calibration_method_version"] = (
+                _CALIBRATION_METHOD_VERSION
             )
             self.store.set_state_value(
                 "model-training:last-summary",
@@ -5031,6 +5102,8 @@ class RegistryPredictionModel:
             model is not None
             and model.calibrated
             and getattr(model, "surge_label_version", 0) == 3
+            and getattr(model, "calibration_method_version", 1)
+            == _CALIBRATION_METHOD_VERSION
         )
 
     def predict(
@@ -5045,6 +5118,8 @@ class RegistryPredictionModel:
             model is None
             or not model.calibrated
             or getattr(model, "surge_label_version", 0) != 3
+            or getattr(model, "calibration_method_version", 1)
+            != _CALIBRATION_METHOD_VERSION
         ):
             raise ModelTrainingError(
                 f"No calibrated upward-surge model is registered for horizon {horizon.name}."
