@@ -59,14 +59,53 @@ class SQLiteIntegrityError(FoundationError, sqlite3.DatabaseError):
     """Raised when a local SQLite database fails structural or foreign-key checks."""
 
 
+def verify_sqlite_startup_connection(
+    connection: sqlite3.Connection,
+    database_label: str = "local store",
+) -> None:
+    """Perform bounded SQLite header/schema checks without scanning every data page.
+
+    This detects an unreadable database header or schema and confirms that
+    foreign-key enforcement is enabled on the connection. It is intentionally
+    not a whole-database integrity audit: use verify_sqlite_connection during
+    offline maintenance and backup verification for exhaustive page and
+    foreign-key checks.
+    """
+    label = database_label.strip() or "local store"
+    try:
+        schema_version = connection.execute("PRAGMA schema_version").fetchone()
+        user_version = connection.execute("PRAGMA user_version").fetchone()
+        # The sqlite_schema root page is small; LIMIT 1 avoids walking user tables.
+        connection.execute(
+            "SELECT type, name FROM sqlite_schema LIMIT 1"
+        ).fetchone()
+        foreign_keys = connection.execute("PRAGMA foreign_keys").fetchone()
+    except sqlite3.Error as exc:
+        raise SQLiteIntegrityError(
+            f"SQLite startup verification could not read {label}."
+        ) from exc
+
+    if schema_version is None or user_version is None or foreign_keys is None:
+        raise SQLiteIntegrityError(
+            f"SQLite startup verification failed for {label}: "
+            "unexpected database metadata response."
+        )
+    if not foreign_keys or int(foreign_keys[0]) != 1:
+        raise SQLiteIntegrityError(
+            f"SQLite startup verification failed for {label}: "
+            "foreign-key enforcement is disabled."
+        )
+
+
 def verify_sqlite_connection(
     connection: sqlite3.Connection,
     database_label: str = "local store",
 ) -> None:
-    """Run SQLite's fast structural and foreign-key checks on an open connection.
+    """Run exhaustive SQLite page and foreign-key checks on an open connection.
 
-    Call before migrations or application writes. This does not repair a damaged
-    database; it fails startup so that a corrupt ledger is never silently used.
+    This scans the database rather than only its header/schema. Keep it for
+    explicit offline maintenance and backup verification, not routine startup.
+    It does not repair a damaged database.
     """
     label = database_label.strip() or "local store"
     try:
