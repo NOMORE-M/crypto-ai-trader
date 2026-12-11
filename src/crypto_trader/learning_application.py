@@ -3220,6 +3220,102 @@ class LocalApplicationOrchestrator:
             return {"status": "unknown", "error": "stored_training_state_invalid"}
         return payload if isinstance(payload, dict) else None
 
+    def paper_portfolio_status(self) -> dict[str, object]:
+        """Return read-only paper account P&L and open/closed position history."""
+        snapshot = self.trading.get_dashboard_snapshot()
+        now = _aware(self.clock.now_utc(), "dashboard portfolio time")
+        open_positions: list[dict[str, str | None]] = []
+        for position in snapshot.open_positions:
+            quantity = abs(position.quantity)
+            gross_unrealised = (
+                (position.mark_price - position.average_entry_price) * position.quantity
+                if position.quantity > _ZERO
+                else (position.average_entry_price - position.mark_price) * quantity
+            )
+            entry_notional = position.average_entry_price * quantity
+            plan = self.trading.store.get_exit_plan(position.instrument)
+            open_positions.append(
+                {
+                    "symbol": position.instrument.symbol,
+                    "side": "LONG" if position.quantity > _ZERO else "SHORT",
+                    "quantity": str(quantity),
+                    "quote_asset": position.instrument.quote_asset,
+                    "average_entry_price": str(position.average_entry_price),
+                    "mark_price": str(position.mark_price),
+                    "market_value": str(position.notional_exposure),
+                    "unrealised_pnl_gross": str(gross_unrealised),
+                    "unrealised_return_percent": (
+                        str((gross_unrealised / entry_notional) * Decimal("100"))
+                        if entry_notional > _ZERO else "0"
+                    ),
+                    "mark_observed_at": (
+                        position.mark_observed_at.isoformat()
+                        if position.mark_observed_at is not None else None
+                    ),
+                    "mark_age_seconds": (
+                        str(max(
+                            0.0,
+                            (now - position.mark_observed_at).total_seconds(),
+                        ))
+                        if position.mark_observed_at is not None else None
+                    ),
+                    "stop_loss_price": (
+                        str(plan.stop_loss_price) if plan is not None
+                        and plan.stop_loss_price is not None else None
+                    ),
+                    "take_profit_price": (
+                        str(plan.take_profit_price) if plan is not None
+                        and plan.take_profit_price is not None else None
+                    ),
+                }
+            )
+
+        closed_positions = [
+            {
+                "symbol": item.instrument.symbol,
+                "side": item.side,
+                "quantity": str(item.quantity),
+                "average_entry_price": str(item.average_entry_price),
+                "average_exit_price": str(item.average_exit_price),
+                "realised_pnl": str(item.realised_pnl),
+                "return_percent": str(item.return_fraction * Decimal("100")),
+                "fees_paid": str(item.fees_paid),
+                "opened_at": item.opened_at.isoformat(),
+                "closed_at": item.closed_at.isoformat(),
+            }
+            for item in snapshot.closed_positions
+        ]
+        pnl_percent = (
+            snapshot.total_pnl / snapshot.initial_cash * Decimal("100")
+            if snapshot.initial_cash > _ZERO else _ZERO
+        )
+        return {
+            "status": "available",
+            "quote_asset": snapshot.quote_asset,
+            "initial_cash": str(snapshot.initial_cash),
+            "cash_balance": str(snapshot.cash_balance),
+            "equity": str(snapshot.equity),
+            "total_pnl": str(snapshot.total_pnl),
+            "total_pnl_percent": str(pnl_percent),
+            "realised_pnl": str(snapshot.realised_pnl),
+            "unrealised_pnl": str(snapshot.unrealised_pnl),
+            "fees_paid": str(snapshot.fees_paid),
+            "open_positions_count": len(open_positions),
+            "open_positions": open_positions,
+            "closed_positions": closed_positions,
+            "mark_updated_at": (
+                snapshot.mark_updated_at.isoformat()
+                if snapshot.mark_updated_at is not None else None
+            ),
+            "pnl_definitions": {
+                "total_pnl": "Current equity minus original paper-account funding; includes all filled fees.",
+                "realised_pnl": "Closed quantity P/L after allocated entry and exit fees.",
+                "unrealised_pnl": "Open-position mark-to-market P/L after entry fees; excludes hypothetical future exit costs.",
+                "fees_paid": "All simulated fill fees paid to date.",
+                "position_mark": "Most recently persisted mark from the paper runtime; not a guaranteed executable fill.",
+            },
+        }
+
     def paper_reconciliation_status(self) -> dict[str, object]:
         """Return safe, read-only paper-ledger integrity details for operators."""
         report = self.trading.reconciliation_report()
@@ -4607,6 +4703,18 @@ class LocalDashboardServer:
                 if path == "/api/models":
                     self._send_json(200, application.model_versions())
                     return
+                if path == "/api/portfolio":
+                    try:
+                        self._send_json(200, application.paper_portfolio_status())
+                    except Exception:
+                        self._send_json(
+                            503,
+                            {
+                                "status": "unavailable",
+                                "error": "paper_portfolio_unavailable",
+                            },
+                        )
+                    return
                 if path == "/api/reconciliation":
                     try:
                         payload = application.paper_reconciliation_status()
@@ -4743,6 +4851,18 @@ small,.muted{color:#666}code{font-size:.9em}
  <p id="health">Connecting to local application…</p>
 </header>
 <section>
+ <h2>Paper account</h2>
+ <div id="portfolio-summary" class="muted">Loading paper account…</div>
+</section>
+<section>
+ <h2>Open positions</h2>
+ <div id="open-positions" class="muted">No open paper positions.</div>
+</section>
+<section>
+ <h2>Closed positions</h2>
+ <div id="closed-positions" class="muted">No closed paper positions recorded.</div>
+</section>
+<section>
  <h2>Recent cycles</h2>
  <div id="cycles" class="muted">No completed cycles recorded.</div>
 </section>
@@ -4778,8 +4898,9 @@ rows.forEach(row=>{
 return t;}
 async function refresh(){
  try{
-  const [health,cycles,decisions,history,training,models,reconciliation]=await Promise.all([
+  const [health,portfolio,cycles,decisions,history,training,models,reconciliation]=await Promise.all([
    fetch("/api/health",{cache:"no-store"}).then(r=>r.json()),
+   fetch("/api/portfolio",{cache:"no-store"}).then(r=>r.json()),
    fetch("/api/cycles",{cache:"no-store"}).then(r=>r.json()),
    fetch("/api/decisions",{cache:"no-store"}).then(r=>r.json()),
    fetch("/api/history-bootstrap",{cache:"no-store"}).then(r=>r.json()),
@@ -4791,6 +4912,40 @@ async function refresh(){
    (health.scheduler_running?"Scheduler running":"Scheduler stopped")+" · "+
    (health.model_ready?"Model loaded":"No model — NO_TRADE")+" · "+
    "Paper "+health.quote_asset+" · Live trading locked";
+  const portfolioSummary=document.getElementById("portfolio-summary");
+  const money=value=>value===null||value===undefined?"—":
+   Number(value).toFixed(4)+" "+(portfolio.quote_asset??"");
+  if(portfolio.status==="available"){
+   portfolioSummary.textContent=
+    "Equity: "+money(portfolio.equity)+" · Cash: "+money(portfolio.cash_balance)+
+    " · Total P/L: "+money(portfolio.total_pnl)+
+    " ("+Number(portfolio.total_pnl_percent).toFixed(2)+"%)"+
+    " · Realised: "+money(portfolio.realised_pnl)+
+    " · Unrealised: "+money(portfolio.unrealised_pnl)+
+    " · Fees paid: "+money(portfolio.fees_paid);
+   const openRows=(portfolio.open_positions??[]).map(x=>[
+    x.symbol,x.side,x.quantity,x.average_entry_price,x.mark_price,
+    x.unrealised_pnl_gross,x.stop_loss_price,x.take_profit_price,x.mark_observed_at
+   ]);
+   const openNode=document.getElementById("open-positions");
+   openNode.replaceChildren(openRows.length?table(
+    ["Instrument","Side","Quantity","Entry","Mark","Unrealised P/L (gross)","Stop","Target","Mark time"],
+    openRows
+   ):document.createTextNode("No open paper positions."));
+   const closedRows=(portfolio.closed_positions??[]).map(x=>[
+    x.symbol,x.side,x.quantity,x.opened_at,x.closed_at,
+    x.average_entry_price,x.average_exit_price,x.realised_pnl,x.return_percent,x.fees_paid
+   ]);
+   const closedNode=document.getElementById("closed-positions");
+   closedNode.replaceChildren(closedRows.length?table(
+    ["Instrument","Side","Quantity","Opened","Closed","Avg entry","Avg exit","Net P/L","Return %","Fees"],
+    closedRows
+   ):document.createTextNode("No closed paper positions recorded."));
+  }else{
+   portfolioSummary.textContent="Paper portfolio data unavailable.";
+   document.getElementById("open-positions").textContent="Position data unavailable.";
+   document.getElementById("closed-positions").textContent="Position history unavailable.";
+  }
   const cycleRows=cycles.map(x=>[x.started_at,x.status,x.processed_instruments,
    x.decisions_recorded,x.orders_filled,x.error_count]);
   const cycleNode=document.getElementById("cycles");cycleNode.replaceChildren(
