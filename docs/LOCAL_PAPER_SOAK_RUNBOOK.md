@@ -108,6 +108,8 @@ The first launch creates four separate local SQLite stores under `data/`:
 - `application.sqlite3` — cycle history, decisions and runtime issues
 - `model_registry.sqlite3` — model candidates and active model versions
 
+Each store runs SQLite `quick_check` and `foreign_key_check` during startup before application writes begin. A failed check stops startup; the application does not try to repair or silently recreate a database.
+
 These paths must remain separate. The `data/` directory is git-ignored and must not be committed or deleted during a run.
 
 ## 6. Monitor the local dashboard
@@ -194,11 +196,26 @@ For an initial pass, the important evidence is continuous cycle operation, stead
 
 Do not interpret the number of simulated orders, paper P&L or one successful training run as evidence of future profitability.
 
-## 9. Stop, preserve and report
+## 9. Stop, verify, back up and report
 
-Stop the process with Ctrl+C and wait for the application to exit before copying the SQLite files. Keep all four database files together with their configured paths; they are separate ledgers and must not be merged.
+Stop the process with Ctrl+C and wait for the application to exit before creating a coordinated four-store backup. The backup utility uses SQLite's backup API (so WAL content is included), verifies every copied database, and writes a SHA-256 manifest. The destination must be a new directory outside `data/`; use a separate disk or owner-controlled backup location.
 
-For a diagnostic handover, provide the UTC time window, commit SHA, Python version, the six dashboard endpoint outputs, the candle-coverage query output and any relevant error messages. Redact machine usernames, tokens, passwords and any private information. Do not upload the database files unless specifically needed and reviewed.
+Run the checks before and after the backup:
+
+```bash
+python scripts/sqlite_maintenance.py check --data-dir data
+python scripts/sqlite_maintenance.py backup \
+  --data-dir data \
+  --destination /path/to/separate-disk/crypto-ai-trader-backup-YYYYMMDD-HHMM
+python scripts/sqlite_maintenance.py verify-backup \
+  --backup-dir /path/to/separate-disk/crypto-ai-trader-backup-YYYYMMDD-HHMM
+```
+
+The backup command refuses to overwrite an existing destination. Keep the four databases and `manifest.json` together; they are separate stores and must not be merged or selectively mixed between backup generations. The SQLite backup API gives each database a consistent snapshot, but the four databases are not a single cross-database transaction, which is why the application must be stopped during the coordinated backup.
+
+**Restore procedure:** stop the application; move the current `data/` directory aside rather than deleting it; copy the complete verified backup directory to a new `data/`; run `python scripts/sqlite_maintenance.py check --data-dir data`; only then restart the app. Keep the previous directory until the restored application has been checked. Do not merge databases from different backups.
+
+For a diagnostic handover, provide the UTC time window, commit SHA, Python version, the dashboard endpoint outputs, the SQLite check results, the backup manifest and the candle-coverage query output. Redact machine usernames, tokens, passwords and any private information. Do not upload the database files unless specifically needed and reviewed.
 
 ## 10. Current limitations this runbook does not resolve
 
