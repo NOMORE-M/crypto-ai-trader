@@ -257,7 +257,11 @@ The skipped test is the opt-in public Binance connectivity test. **Latest main v
 
 The retained `feature/market-intelligence` ref is an inactive archive for the closed, unmerged PR #7 only. Do not develop on it or merge it without a separate owner decision and review of its data contracts and SQLite migration impact.
 
-## 11. Remaining work
+## 11. Local-first architecture research
+
+The self-hosted design, current integration gaps, local data/model strategy and phased acceptance criteria are documented in [Local-first architecture research and integration plan](docs/LOCAL_FIRST_ARCHITECTURE_RESEARCH.md). The application is designed to avoid paid data vendors, hosted databases and hosted AI APIs. Public exchange market data still requires a network connection to the exchange itself.
+
+## 12. Remaining work
 
 **Required before the first sustained paper test**
 
