@@ -1078,6 +1078,8 @@ class SQLiteMarketDataStore(HistoricalMarketDataRepository):
 
             CREATE TABLE IF NOT EXISTS market_candles (
                 exchange_id TEXT NOT NULL,
+                market_type TEXT NOT NULL,
+                product_type TEXT NOT NULL,
                 symbol TEXT NOT NULL,
                 timeframe TEXT NOT NULL,
                 open_time_ms INTEGER NOT NULL,
@@ -1090,7 +1092,9 @@ class SQLiteMarketDataStore(HistoricalMarketDataRepository):
                 quote_volume TEXT,
                 trade_count INTEGER,
                 taker_buy_base_volume TEXT,
-                PRIMARY KEY (exchange_id, symbol, timeframe, open_time_ms)
+                PRIMARY KEY (
+                    exchange_id, market_type, product_type, symbol, timeframe, open_time_ms
+                )
             );
             CREATE INDEX IF NOT EXISTS idx_candles_range
                 ON market_candles (exchange_id, symbol, timeframe, open_time_ms);
@@ -1106,6 +1110,29 @@ class SQLiteMarketDataStore(HistoricalMarketDataRepository):
                 ON market_observations (dataset, observed_at_ms);
             """
         )
+        self._ensure_candle_scope_columns()
+
+    def _ensure_candle_scope_columns(self) -> None:
+        """Add scope columns to databases created by the earlier candle schema.
+
+        Older local databases stored only one market/product per symbol. Their
+        historical rows therefore receive the original Spot defaults while
+        remaining fully available to readers.
+        """
+        columns = {
+            str(row["name"])
+            for row in self._connection.execute("PRAGMA table_info(market_candles)")
+        }
+        if "market_type" not in columns:
+            self._connection.execute(
+                "ALTER TABLE market_candles "
+                "ADD COLUMN market_type TEXT NOT NULL DEFAULT 'crypto'"
+            )
+        if "product_type" not in columns:
+            self._connection.execute(
+                "ALTER TABLE market_candles "
+                "ADD COLUMN product_type TEXT NOT NULL DEFAULT 'spot'"
+            )
 
     def _ensure_open(self) -> None:
         if self._closed:
@@ -1213,6 +1240,8 @@ class SQLiteMarketDataStore(HistoricalMarketDataRepository):
             rows = [
                 (
                     candle.instrument.exchange_id,
+                    candle.instrument.market_type,
+                    candle.instrument.product_type,
                     candle.instrument.symbol,
                     candle.timeframe,
                     _to_milliseconds(candle.open_time, "candle open_time"),
@@ -1235,10 +1264,10 @@ class SQLiteMarketDataStore(HistoricalMarketDataRepository):
                     self._connection.executemany(
                         """
                         INSERT OR REPLACE INTO market_candles (
-                            exchange_id, symbol, timeframe, open_time_ms, close_time_ms,
-                            open, high, low, close, base_volume, quote_volume,
-                            trade_count, taker_buy_base_volume
-                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                            exchange_id, market_type, product_type, symbol, timeframe,
+                            open_time_ms, close_time_ms, open, high, low, close,
+                            base_volume, quote_volume, trade_count, taker_buy_base_volume
+                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                         """,
                         rows,
                     )
@@ -1273,8 +1302,20 @@ class SQLiteMarketDataStore(HistoricalMarketDataRepository):
         _timeframe_duration(timeframe)
         if limit is not None and limit < 1:
             raise DomainValidationError("Candle query limit must be positive.")
-        clauses = ["exchange_id = ?", "symbol = ?", "timeframe = ?"]
-        values: list[object] = [instrument.exchange_id, instrument.symbol, timeframe]
+        clauses = [
+            "exchange_id = ?",
+            "market_type = ?",
+            "product_type = ?",
+            "symbol = ?",
+            "timeframe = ?",
+        ]
+        values: list[object] = [
+            instrument.exchange_id,
+            instrument.market_type,
+            instrument.product_type,
+            instrument.symbol,
+            timeframe,
+        ]
         if start_time is not None:
             clauses.append("open_time_ms >= ?")
             values.append(_to_milliseconds(start_time, "start_time"))

@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import os
+import sqlite3
 from collections.abc import Sequence
+from pathlib import Path
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 
@@ -297,6 +299,93 @@ async def test_sqlite_store_round_trips_ticker_and_candles() -> None:
     assert len(loaded) == 2
     assert loaded[0].open == candles[0].open
     await store.close()
+
+
+@pytest.mark.asyncio
+async def test_sqlite_store_writes_to_existing_market_scoped_candle_schema(
+    tmp_path: Path,
+) -> None:
+    database_path = tmp_path / "market_scoped.sqlite3"
+    with sqlite3.connect(database_path) as connection:
+        connection.execute(
+            """
+            CREATE TABLE market_candles (
+                exchange_id TEXT NOT NULL,
+                market_type TEXT NOT NULL,
+                product_type TEXT NOT NULL,
+                symbol TEXT NOT NULL,
+                timeframe TEXT NOT NULL,
+                open_time_ms INTEGER NOT NULL,
+                close_time_ms INTEGER NOT NULL,
+                open TEXT NOT NULL,
+                high TEXT NOT NULL,
+                low TEXT NOT NULL,
+                close TEXT NOT NULL,
+                base_volume TEXT NOT NULL,
+                quote_volume TEXT,
+                trade_count INTEGER,
+                taker_buy_base_volume TEXT,
+                PRIMARY KEY (
+                    exchange_id, market_type, product_type, symbol, timeframe, open_time_ms
+                )
+            )
+            """
+        )
+
+    store = SQLiteMarketDataStore(database_path)
+    try:
+        selected_candle = candle(0)
+        await store.save_candles((selected_candle,))
+        loaded = await store.get_candles(instrument(), "1m")
+        assert loaded == (selected_candle,)
+        scope = store._connection.execute(
+            "SELECT market_type, product_type FROM market_candles"
+        ).fetchone()
+        assert scope is not None
+        assert tuple(scope) == ("crypto", "spot")
+    finally:
+        await store.close()
+
+
+@pytest.mark.asyncio
+async def test_sqlite_store_migrates_legacy_candle_schema_without_scope_columns(
+    tmp_path: Path,
+) -> None:
+    database_path = tmp_path / "legacy_market.sqlite3"
+    with sqlite3.connect(database_path) as connection:
+        connection.execute(
+            """
+            CREATE TABLE market_candles (
+                exchange_id TEXT NOT NULL,
+                symbol TEXT NOT NULL,
+                timeframe TEXT NOT NULL,
+                open_time_ms INTEGER NOT NULL,
+                close_time_ms INTEGER NOT NULL,
+                open TEXT NOT NULL,
+                high TEXT NOT NULL,
+                low TEXT NOT NULL,
+                close TEXT NOT NULL,
+                base_volume TEXT NOT NULL,
+                quote_volume TEXT,
+                trade_count INTEGER,
+                taker_buy_base_volume TEXT,
+                PRIMARY KEY (exchange_id, symbol, timeframe, open_time_ms)
+            )
+            """
+        )
+
+    store = SQLiteMarketDataStore(database_path)
+    try:
+        columns = {
+            str(row["name"])
+            for row in store._connection.execute("PRAGMA table_info(market_candles)")
+        }
+        assert {"market_type", "product_type"}.issubset(columns)
+        selected_candle = candle(1)
+        await store.save_candles((selected_candle,))
+        assert await store.get_candles(instrument(), "1m") == (selected_candle,)
+    finally:
+        await store.close()
 
 
 @pytest.mark.asyncio
