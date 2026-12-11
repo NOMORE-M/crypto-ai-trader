@@ -295,6 +295,104 @@ def test_quality_validator_accepts_ordered_complete_series() -> None:
     assert report.score == Decimal("100")
 
 
+def test_quality_validator_rejects_irregular_candle_cadence() -> None:
+    first = candle(0)
+    next_candle = candle(1)
+    shifted = replace(
+        next_candle,
+        open_time=next_candle.open_time + timedelta(seconds=10),
+    )
+
+    report = MarketDataQualityValidator().validate_candles(
+        instrument(), "1m", (first, shifted)
+    )
+
+    assert report.is_valid is False
+    assert report.irregular_intervals == 1
+    assert report.misaligned_timestamps == 1
+    assert any(issue.code == "irregular_intervals" for issue in report.issues)
+    assert any(issue.code == "misaligned_timestamps" for issue in report.issues)
+
+
+def test_quality_validator_counts_calendar_month_gaps() -> None:
+    def monthly_candle(open_time: datetime) -> Candle:
+        return Candle(
+            instrument=instrument(),
+            timeframe="1M",
+            open_time=open_time,
+            close_time=open_time + timedelta(days=1) - timedelta(milliseconds=1),
+            open=Decimal("100"),
+            high=Decimal("102"),
+            low=Decimal("99"),
+            close=Decimal("101"),
+            base_volume=Decimal("10"),
+            quote_volume=Decimal("1000"),
+        )
+
+    # A normal January-to-February transition is 31 days, not a missing candle.
+    consecutive = MarketDataQualityValidator().validate_candles(
+        instrument(),
+        "1M",
+        (
+            monthly_candle(datetime(2025, 1, 1, tzinfo=UTC)),
+            monthly_candle(datetime(2025, 2, 1, tzinfo=UTC)),
+        ),
+    )
+    assert consecutive.is_valid is True
+    assert consecutive.missing_intervals == 0
+
+    # February-to-April is 59 days. The March candle is missing even though
+    # a fixed 30-day approximation would under-count the gap.
+    missing = MarketDataQualityValidator().validate_candles(
+        instrument(),
+        "1M",
+        (
+            monthly_candle(datetime(2025, 2, 1, tzinfo=UTC)),
+            monthly_candle(datetime(2025, 4, 1, tzinfo=UTC)),
+        ),
+    )
+    assert missing.is_valid is False
+    assert missing.missing_intervals == 1
+    assert any(issue.code == "missing_intervals" for issue in missing.issues)
+
+
+def test_quality_validator_requires_monday_weekly_boundaries() -> None:
+    def weekly_candle(open_time: datetime) -> Candle:
+        return Candle(
+            instrument=instrument(),
+            timeframe="1w",
+            open_time=open_time,
+            close_time=open_time + timedelta(weeks=1) - timedelta(milliseconds=1),
+            open=Decimal("100"),
+            high=Decimal("102"),
+            low=Decimal("99"),
+            close=Decimal("101"),
+            base_volume=Decimal("10"),
+            quote_volume=Decimal("1000"),
+        )
+
+    valid = MarketDataQualityValidator().validate_candles(
+        instrument(),
+        "1w",
+        (
+            weekly_candle(datetime(2025, 1, 6, tzinfo=UTC)),
+            weekly_candle(datetime(2025, 1, 13, tzinfo=UTC)),
+        ),
+    )
+    assert valid.is_valid is True
+
+    shifted = MarketDataQualityValidator().validate_candles(
+        instrument(),
+        "1w",
+        (
+            weekly_candle(datetime(2025, 1, 7, tzinfo=UTC)),
+            weekly_candle(datetime(2025, 1, 14, tzinfo=UTC)),
+        ),
+    )
+    assert shifted.is_valid is False
+    assert shifted.misaligned_timestamps == 2
+
+
 def test_feature_engine_excludes_quote_and_order_book_after_feature_as_of() -> None:
     rows = tuple(candle(index) for index in range(25))
     as_of = rows[-1].close_time
