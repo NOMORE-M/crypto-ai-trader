@@ -1040,7 +1040,9 @@ async def test_history_bootstrap_records_short_but_exhausted_market_history() ->
 
 
 @pytest.mark.asyncio
-async def test_history_bootstrap_failure_remains_pending_and_is_retried() -> None:
+async def test_history_bootstrap_failure_remains_pending_and_is_retried(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
     application, trading, _ = make_application_runtime(with_model=False)
     application.config = replace(
         application.config,
@@ -1049,8 +1051,10 @@ async def test_history_bootstrap_failure_remains_pending_and_is_retried() -> Non
         history_bootstrap_instruments_per_cycle=1,
     )
     application.market.backfill_failures_remaining = 1
+    caplog.set_level("WARNING", logger="crypto_trader.application")
 
     failed = await application.run_cycle()
+    assert "simulated historical backfill interruption" in caplog.text
     assert failed.status == "degraded"
     assert failed.error_count == 1
     failed_status = application.history_bootstrap_status()
