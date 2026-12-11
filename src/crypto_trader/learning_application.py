@@ -281,6 +281,23 @@ class HistoricalOutcomeLabeler:
         self.surge_stop_loss_fraction = surge_stop_loss_fraction
         self.quality_validator = quality_validator or MarketDataQualityValidator()
 
+    @property
+    def configuration_fingerprint(self) -> str:
+        """Fingerprint every parameter that defines the historical surge event."""
+        payload = {
+            "surge_label_version": 3,
+            "surge_excursion_threshold": str(self.surge_excursion_threshold),
+            "directional_deadband": str(self.directional_deadband),
+            "surge_stop_loss_fraction": (
+                str(self.surge_stop_loss_fraction)
+                if self.surge_stop_loss_fraction is not None else None
+            ),
+            "same_candle_collision_policy": "stop_first",
+        }
+        return hashlib.sha256(
+            json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
+        ).hexdigest()
+
     def label(
         self,
         features: PredictionFeatures,
@@ -438,6 +455,11 @@ class HistoricalOutcomeLabeler:
             direction=direction,
             is_surge=self._surge_reached_before_stop(future_candles, entry_price),
         )
+
+
+_DEFAULT_SURGE_LABEL_CONFIGURATION_FINGERPRINT = (
+    HistoricalOutcomeLabeler().configuration_fingerprint
+)
 
 
 def _instrument_provenance_key(instrument: Instrument) -> str:
@@ -1149,6 +1171,9 @@ class LinearModelArtifact:
     calibration_fit_sample_count: int = 0
     calibration_method_version: int = _CALIBRATION_METHOD_VERSION
     outcome_sampling_method_version: int = _OUTCOME_SAMPLING_METHOD_VERSION
+    surge_label_configuration_fingerprint: str = (
+        _DEFAULT_SURGE_LABEL_CONFIGURATION_FINGERPRINT
+    )
 
     def __post_init__(self) -> None:
         normalized_instruments = tuple(sorted({
@@ -1189,6 +1214,10 @@ class LinearModelArtifact:
             raise ValueError("Model artifact calibration_method_version is unsupported.")
         if self.outcome_sampling_method_version not in {1, 2}:
             raise ValueError("Model artifact outcome_sampling_method_version is unsupported.")
+        if self.surge_label_configuration_fingerprint and not re.fullmatch(
+            r"[a-f0-9]{64}", self.surge_label_configuration_fingerprint
+        ):
+            raise ValueError("Model artifact surge label configuration fingerprint is invalid.")
         feature_count = len(self.feature_names)
         if len(self.feature_means) != feature_count or len(self.feature_scales) != feature_count:
             raise ValueError("Model artifact normalisation dimensions are invalid.")
@@ -1251,6 +1280,9 @@ class LinearModelArtifact:
             "calibration_fit_sample_count": self.calibration_fit_sample_count,
             "calibration_method_version": self.calibration_method_version,
             "outcome_sampling_method_version": self.outcome_sampling_method_version,
+            "surge_label_configuration_fingerprint": (
+                self.surge_label_configuration_fingerprint
+            ),
             "feature_means": list(self.feature_means),
             "feature_scales": list(self.feature_scales),
             "direction_weights": [list(row) for row in self.direction_weights],
@@ -1319,6 +1351,10 @@ class LinearModelArtifact:
             outcome_sampling_method_version=int(
                 payload.get("outcome_sampling_method_version", 1)
             ),
+            # Pre-existing artefacts cannot prove which stop/deadband generated labels.
+            surge_label_configuration_fingerprint=str(
+                payload.get("surge_label_configuration_fingerprint", "")
+            ),
         )
 
 
@@ -1336,6 +1372,7 @@ class LinearPredictionModel:
             and self.artifact.outcome_sampling_method_version
             == _OUTCOME_SAMPLING_METHOD_VERSION
             and self.artifact.feature_schema_version == _FEATURE_SCHEMA_VERSION
+            and bool(self.artifact.surge_label_configuration_fingerprint)
         )
 
     @property
@@ -1349,6 +1386,10 @@ class LinearPredictionModel:
     @property
     def surge_label_version(self) -> int:
         return self.artifact.surge_label_version
+
+    @property
+    def surge_label_configuration_fingerprint(self) -> str:
+        return self.artifact.surge_label_configuration_fingerprint
 
     @property
     def calibration_method_version(self) -> int:
@@ -1437,6 +1478,9 @@ class RegisteredPredictionModel(PredictionModel, Protocol):
     def surge_label_version(self) -> int: ...
 
     @property
+    def surge_label_configuration_fingerprint(self) -> str: ...
+
+    @property
     def calibration_method_version(self) -> int: ...
 
     @property
@@ -1517,7 +1561,14 @@ class LinearModelTrainer:
         *,
         model_id: str,
         model_version: str,
+        surge_label_configuration_fingerprint: str = (
+            _DEFAULT_SURGE_LABEL_CONFIGURATION_FINGERPRINT
+        ),
     ) -> ModelTrainingCandidate:
+        if not surge_label_configuration_fingerprint or not re.fullmatch(
+            r"[a-f0-9]{64}", surge_label_configuration_fingerprint
+        ):
+            raise ModelTrainingError("Surge label configuration fingerprint is invalid.")
         if not model_id.strip() or not model_version.strip():
             raise ModelTrainingError("Candidate model identity cannot be empty.")
         if len(split.training) < self.config.minimum_training_samples:
@@ -1703,6 +1754,9 @@ class LinearModelTrainer:
             calibration_fit_sample_count=len(fit_examples),
             calibration_method_version=_CALIBRATION_METHOD_VERSION,
             outcome_sampling_method_version=_OUTCOME_SAMPLING_METHOD_VERSION,
+            surge_label_configuration_fingerprint=(
+                surge_label_configuration_fingerprint
+            ),
             training_instruments=tuple(sorted({
                 "|".join((
                     example.features.instrument.exchange_id,
@@ -2037,6 +2091,7 @@ class SQLiteModelRegistry:
                             != _OUTCOME_SAMPLING_METHOD_VERSION
                             or getattr(model, "feature_schema_version", 1)
                             != _FEATURE_SCHEMA_VERSION
+                            or not getattr(model, "surge_label_configuration_fingerprint", "")
                             or calibration_ece is None
                             or calibration_positive
                             < ModelPromotionPolicy().minimum_calibration_class_samples
@@ -2237,6 +2292,8 @@ class SQLiteModelRegistry:
                 rejection_reasons.append("candidate_outcome_sampling_method_is_outdated")
             if getattr(model, "feature_schema_version", 1) != _FEATURE_SCHEMA_VERSION:
                 rejection_reasons.append("candidate_feature_schema_is_outdated")
+            if not getattr(model, "surge_label_configuration_fingerprint", ""):
+                rejection_reasons.append("candidate_surge_label_configuration_is_unknown")
             calibration_ece = getattr(
                 model, "calibration_expected_calibration_error", None
             )
@@ -2518,6 +2575,9 @@ class LearningApplicationModule:
             split,
             model_id=model_id,
             model_version=model_version,
+            surge_label_configuration_fingerprint=(
+                self.outcome_labeler.configuration_fingerprint
+            ),
         )
 
     def build_and_train_candidate(
@@ -3652,9 +3712,16 @@ class LocalApplicationOrchestrator:
         if not any(horizon.name == horizon_name for horizon in self.config.prediction_horizons):
             raise ValueError("Active model horizon is not configured for this application.")
         model = registry.get_active_model(horizon_name)
+        expected_label_fingerprint = (
+            self.learning_module.outcome_labeler.configuration_fingerprint
+            if self.learning_module is not None
+            else _DEFAULT_SURGE_LABEL_CONFIGURATION_FINGERPRINT
+        )
         if (
             model is None
             or not model.calibrated
+            or getattr(model, "surge_label_configuration_fingerprint", "")
+            != expected_label_fingerprint
             or getattr(model, "surge_label_version", 0) != 3
             or getattr(model, "calibration_method_version", 1)
             != _CALIBRATION_METHOD_VERSION
@@ -3664,7 +3731,11 @@ class LocalApplicationOrchestrator:
         ):
             return False
         self.prediction = AIPredictionDecisionModule(
-            model=RegistryPredictionModel(registry, self.config.prediction_horizons),
+            model=RegistryPredictionModel(
+                registry,
+                self.config.prediction_horizons,
+                surge_label_configuration_fingerprint=expected_label_fingerprint,
+            ),
             config=prediction_config,
             decision_policy=decision_policy or DecisionPolicy(signal_mode="surge_only"),
             clock=self.clock,
@@ -4751,8 +4822,16 @@ class LocalApplicationOrchestrator:
                 if isinstance(previous_counts, dict)
                 else set()
             )
+            surge_label_configuration_fingerprint = (
+                self.learning_module.outcome_labeler.configuration_fingerprint
+            )
             surge_label_configuration_changed = (
-                previous is not None and previous.get("surge_label_version") != 3
+                previous is not None
+                and (
+                    previous.get("surge_label_version") != 3
+                    or previous.get("surge_label_configuration_fingerprint")
+                    != surge_label_configuration_fingerprint
+                )
             )
             calibration_method_configuration_changed = (
                 previous is not None
@@ -4779,6 +4858,9 @@ class LocalApplicationOrchestrator:
                 )
             )
             training_config_payload = {
+                "surge_label_configuration_fingerprint": (
+                    surge_label_configuration_fingerprint
+                ),
                 "feature_schema_version": _FEATURE_SCHEMA_VERSION,
                 "calibration_method_version": _CALIBRATION_METHOD_VERSION,
                 "outcome_sampling_method_version": _OUTCOME_SAMPLING_METHOD_VERSION,
@@ -4858,6 +4940,9 @@ class LocalApplicationOrchestrator:
             registry_router = RegistryPredictionModel(
                 self.model_registry,
                 self.config.prediction_horizons,
+                surge_label_configuration_fingerprint=(
+                    self.learning_module.outcome_labeler.configuration_fingerprint
+                ),
             )
             active_horizon_count = sum(
                 registry_router.is_calibrated_for(horizon)
@@ -4924,6 +5009,9 @@ class LocalApplicationOrchestrator:
                         "training_id": training_id,
                         "status": "running",
                         "surge_label_version": 3,
+                        "surge_label_configuration_fingerprint": (
+                            surge_label_configuration_fingerprint
+                        ),
                         "feature_schema_version": _FEATURE_SCHEMA_VERSION,
                         "calibration_method_version": _CALIBRATION_METHOD_VERSION,
                         "outcome_sampling_method_version": _OUTCOME_SAMPLING_METHOD_VERSION,
@@ -5101,6 +5189,9 @@ class LocalApplicationOrchestrator:
                 router = RegistryPredictionModel(
                     self.model_registry,
                     self.config.prediction_horizons,
+                    surge_label_configuration_fingerprint=(
+                        self.learning_module.outcome_labeler.configuration_fingerprint
+                    ),
                 )
                 active_horizon_count = sum(
                     router.is_calibrated_for(horizon)
@@ -5141,6 +5232,9 @@ class LocalApplicationOrchestrator:
             summary_payload = summary.to_payload()
             summary_payload["training_config_fingerprint"] = (
                 training_config_fingerprint
+            )
+            summary_payload["surge_label_configuration_fingerprint"] = (
+                surge_label_configuration_fingerprint
             )
             summary_payload["feature_schema_version"] = _FEATURE_SCHEMA_VERSION
             summary_payload["calibration_method_version"] = (
@@ -5430,11 +5524,21 @@ class RegistryPredictionModel:
         self,
         registry: SQLiteModelRegistry,
         horizons: Sequence[PredictionHorizon],
+        surge_label_configuration_fingerprint: str = (
+            _DEFAULT_SURGE_LABEL_CONFIGURATION_FINGERPRINT
+        ),
     ) -> None:
         if not horizons:
             raise ValueError("Registry prediction router requires at least one horizon.")
+        if not surge_label_configuration_fingerprint or not re.fullmatch(
+            r"[a-f0-9]{64}", surge_label_configuration_fingerprint
+        ):
+            raise ValueError("Registry router surge label configuration fingerprint is invalid.")
         self.registry = registry
         self.horizons = {horizon.name: horizon for horizon in horizons}
+        self.surge_label_configuration_fingerprint = (
+            surge_label_configuration_fingerprint
+        )
 
     @property
     def calibrated(self) -> bool:
@@ -5456,6 +5560,8 @@ class RegistryPredictionModel:
             and getattr(model, "outcome_sampling_method_version", 1)
             == _OUTCOME_SAMPLING_METHOD_VERSION
             and getattr(model, "feature_schema_version", 1) == _FEATURE_SCHEMA_VERSION
+            and getattr(model, "surge_label_configuration_fingerprint", "")
+            == self.surge_label_configuration_fingerprint
         )
 
     def predict(
@@ -5475,6 +5581,8 @@ class RegistryPredictionModel:
             or getattr(model, "outcome_sampling_method_version", 1)
             != _OUTCOME_SAMPLING_METHOD_VERSION
             or getattr(model, "feature_schema_version", 1) != _FEATURE_SCHEMA_VERSION
+            or getattr(model, "surge_label_configuration_fingerprint", "")
+            != self.surge_label_configuration_fingerprint
         ):
             raise ModelTrainingError(
                 f"No calibrated upward-surge model is registered for horizon {horizon.name}."
@@ -5608,6 +5716,9 @@ class LocalApplicationRuntime:
         model_router = RegistryPredictionModel(
             registry,
             runtime_config.prediction_horizons,
+            surge_label_configuration_fingerprint=(
+                learning_module.outcome_labeler.configuration_fingerprint
+            ),
         )
         prediction: AIPredictionDecisionModule | None = AIPredictionDecisionModule(
             model=model_router,
