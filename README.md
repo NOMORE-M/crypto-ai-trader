@@ -241,9 +241,7 @@ Open the local dashboard at [http://127.0.0.1:8765](http://127.0.0.1:8765). Its 
 
 GitHub Actions runs the quality workflow on every push to `main`, on Python 3.11 and 3.12. The workflow runs Ruff, strict mypy and pytest with coverage. Use the [main quality workflow](https://github.com/NOMORE-M/crypto-ai-trader/actions/workflows/quality.yml) for the authoritative result for the latest commit; do not treat a previous green run as verification of later changes.
 
-The latest verified main commit [`3af35aa`](https://github.com/NOMORE-M/crypto-ai-trader/commit/3af35aa690c718f7547b15e9a0406d1ae9ee0aaf), Actions run [48840066193](https://github.com/NOMORE-M/crypto-ai-trader/actions/runs/48840066193), passed on Python 3.11 and 3.12 with **300 passed, 1 skipped** in each job. Ruff and strict mypy also passed; total source coverage was 85%. The skipped test is the opt-in public Binance connectivity test.
-
-The skipped test is the opt-in public Binance connectivity test. It calls public Spot market-data endpoints only and uses no credentials or order endpoints.
+The latest verified `main` commit [`abbdf16`](https://github.com/NOMORE-M/crypto-ai-trader/commit/abbdf162df6aa6c98b090ebd9d211a93d3a3d5d1), Actions run [48898688823](https://github.com/NOMORE-M/crypto-ai-trader/actions/runs/48898688823), passed on Python 3.11 and 3.12 with **300 passed, 1 skipped** in each job. Ruff and strict mypy also passed, with no issues reported across 7 source files. The one skipped test is the opt-in public Binance connectivity test, which calls public Spot market-data endpoints only and uses no credentials or order endpoints.
 
 **Connectivity evidence (location-specific):** the Australian VMware Ubuntu public Spot check was reported as passing on 9 December 2026 (`1 passed, 64 deselected`). A separate GitHub-hosted US West run received HTTP 451 on its first `exchangeInfo` request; its response body was not captured, so the precise reason is unknown. Neither result verifies Binance Australia private account APIs, private order placement, sustained WebSocket reliability or additional providers.
 
@@ -259,7 +257,7 @@ The skipped test is the opt-in public Binance connectivity test. It calls public
 6. Run Ruff, strict mypy and pytest. Verify the GitHub Actions run for the resulting commit.
 7. Keep changes coherent; repair or revert a failed main commit rather than hiding it on another branch.
 
-The retained `feature/market-intelligence` ref is an inactive archive for the closed, unmerged PR #7 only. Do not develop on it or merge it without a separate owner decision and review of its data contracts and SQLite migration impact.
+The remote `feature/market-intelligence` branch is retained only as the historical snapshot of closed, unmerged PR #7 (head `6c715a4744ee874cfec6979cc81c9ae3395f84f1`). It is 78 commits ahead of and 281 commits behind current `main`; it is not a continuation of the active codebase. Its unique work includes versioned market-data provenance/raw-event contracts, append-only SQLite event storage, bounded replay and raw Binance REST/ticker-stream capture. Treat this ref as read-only. Do not merge it wholesale, rebase `main` onto it, or develop on it. Any reuse must be a separately reviewed selective port, including backup and migration review for the additive SQLite event table. Keep the archive until that work is either deliberately ported or explicitly abandoned.
 
 ## 11. Local-first architecture research
 
