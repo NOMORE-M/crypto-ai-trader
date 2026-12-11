@@ -1378,7 +1378,10 @@ async def test_run_forever_runs_independent_protective_monitor(monkeypatch) -> N
     scheduler_task = asyncio.create_task(application.run_forever())
     try:
         async def wait_for_monitor_pass() -> None:
-            while False not in observed_modes:
+            while (
+                False not in observed_modes
+                or application.health_snapshot().protective_exit_monitor_checks < 1
+            ):
                 await asyncio.sleep(0.01)
 
         await asyncio.wait_for(wait_for_monitor_pass(), timeout=4)
