@@ -3308,11 +3308,22 @@ class LocalApplicationOrchestrator:
                 if snapshot.mark_updated_at is not None else None
             ),
             "pnl_definitions": {
-                "total_pnl": "Current equity minus original paper-account funding; includes all filled fees.",
-                "realised_pnl": "Closed quantity P/L after allocated entry and exit fees.",
-                "unrealised_pnl": "Open-position mark-to-market P/L after entry fees; excludes hypothetical future exit costs.",
+                "total_pnl": (
+                    "Current equity minus original paper-account funding; "
+                    "includes all filled fees."
+                ),
+                "realised_pnl": (
+                    "Closed quantity P/L after allocated entry and exit fees."
+                ),
+                "unrealised_pnl": (
+                    "Open-position mark-to-market P/L after entry fees; "
+                    "excludes hypothetical future exit costs."
+                ),
                 "fees_paid": "All simulated fill fees paid to date.",
-                "position_mark": "Most recently persisted mark from the paper runtime; not a guaranteed executable fill.",
+                "position_mark": (
+                    "Most recently persisted mark from the paper runtime; "
+                    "not a guaranteed executable fill."
+                ),
             },
         }
 
@@ -4898,7 +4909,9 @@ rows.forEach(row=>{
 return t;}
 async function refresh(){
  try{
-  const [health,portfolio,cycles,decisions,history,training,models,reconciliation]=await Promise.all([
+  const [
+   health,portfolio,cycles,decisions,history,training,models,reconciliation
+  ]=await Promise.all([
    fetch("/api/health",{cache:"no-store"}).then(r=>r.json()),
    fetch("/api/portfolio",{cache:"no-store"}).then(r=>r.json()),
    fetch("/api/cycles",{cache:"no-store"}).then(r=>r.json()),
@@ -4923,7 +4936,10 @@ async function refresh(){
     " · Realised: "+money(portfolio.realised_pnl)+
     " · Unrealised: "+money(portfolio.unrealised_pnl)+
     " · Fees paid: "+money(portfolio.fees_paid);
-    portfolioSummary.title="P/L uses paper fills, fees and the latest persisted marks. Open-position summary P/L is net of opening fees; future exit fees are not estimated.";
+    portfolioSummary.title=
+     "P/L uses paper fills, fees and the latest persisted marks. "+
+     "Open-position summary P/L is net of opening fees; "+
+     "future exit fees are not estimated.";
    const openRows=(portfolio.open_positions??[]).map(x=>[
     x.symbol,x.side,x.quantity,x.average_entry_price,x.mark_price,
      x.unrealised_pnl_gross,x.stop_loss_price,x.take_profit_price,
@@ -4931,7 +4947,10 @@ async function refresh(){
    ]);
    const openNode=document.getElementById("open-positions");
    openNode.replaceChildren(openRows.length?table(
-     ["Instrument","Side","Quantity","Entry","Mark","Unrealised P/L (gross)","Stop","Target","Mark time","Mark age (s)"],
+     [
+      "Instrument","Side","Quantity","Entry","Mark","Unrealised P/L (gross)",
+      "Stop","Target","Mark time","Mark age (s)"
+     ],
     openRows
    ):document.createTextNode("No open paper positions."));
    const closedRows=(portfolio.closed_positions??[]).map(x=>[
