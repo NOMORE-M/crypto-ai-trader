@@ -203,17 +203,17 @@ Stop the process with Ctrl+C and wait for the application to exit before creatin
 Run the checks before and after the backup:
 
 ```bash
-python scripts/sqlite_maintenance.py check --data-dir data
-python scripts/sqlite_maintenance.py backup \
+python -m crypto_trader.sqlite_maintenance check --data-dir data
+python -m crypto_trader.sqlite_maintenance backup \
   --data-dir data \
   --destination /path/to/separate-disk/crypto-ai-trader-backup-YYYYMMDD-HHMM
-python scripts/sqlite_maintenance.py verify-backup \
+python -m crypto_trader.sqlite_maintenance verify-backup \
   --backup-dir /path/to/separate-disk/crypto-ai-trader-backup-YYYYMMDD-HHMM
 ```
 
 The backup command refuses to overwrite an existing destination. Keep the four databases and `manifest.json` together; they are separate stores and must not be merged or selectively mixed between backup generations. The SQLite backup API gives each database a consistent snapshot, but the four databases are not a single cross-database transaction, which is why the application must be stopped during the coordinated backup.
 
-**Restore procedure:** stop the application; move the current `data/` directory aside rather than deleting it; copy the complete verified backup directory to a new `data/`; run `python scripts/sqlite_maintenance.py check --data-dir data`; only then restart the app. Keep the previous directory until the restored application has been checked. Do not merge databases from different backups.
+**Restore procedure:** stop the application; move the current `data/` directory aside rather than deleting it; copy the complete verified backup directory to a new `data/`; run `python -m crypto_trader.sqlite_maintenance check --data-dir data`; only then restart the app. Keep the previous directory until the restored application has been checked. Do not merge databases from different backups.
 
 For a diagnostic handover, provide the UTC time window, commit SHA, Python version, the dashboard endpoint outputs, the SQLite check results, the backup manifest and the candle-coverage query output. Redact machine usernames, tokens, passwords and any private information. Do not upload the database files unless specifically needed and reviewed.
 

@@ -17,6 +17,7 @@ dependencies = [
 
 [project.scripts]
 crypto-ai-trader = "crypto_trader.learning_application:main"
+crypto-ai-trader-sqlite = "crypto_trader.sqlite_maintenance:main"
 
 [project.optional-dependencies]
 dev = [
