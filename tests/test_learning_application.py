@@ -49,6 +49,7 @@ from crypto_trader.learning_application import (
     ModelPromotionRejectedError,
     ModelTrainingRuntimeConfig,
     OutcomeLabel,
+    RegistryPredictionModel,
     SQLiteModelRegistry,
     TemporalDatasetSplitter,
     WalkForwardSplit,
@@ -1696,6 +1697,69 @@ async def test_training_retries_immediately_after_training_config_changes() -> N
 
 
 @pytest.mark.asyncio
+async def test_training_retries_immediately_when_surge_stop_configuration_changes() -> None:
+    application, trading, _ = make_application_runtime(with_model=False)
+    registry = SQLiteModelRegistry(":memory:")
+    original_labeler = HistoricalOutcomeLabeler(
+        surge_stop_loss_fraction=Decimal("0.06")
+    )
+    application.model_registry = registry
+    application.learning_module = LearningApplicationModule(
+        outcome_labeler=original_labeler
+    )
+    application.model_training_config = ModelTrainingRuntimeConfig(
+        instrument_holdout_fraction=0.0,
+        interval_seconds=86400,
+        retry_interval_seconds=3600,
+        history_candle_limit=100,
+        maximum_instruments_per_run=1,
+    )
+    now = application.clock.now_utc()
+    application.store.set_state_value(
+        "model-training:last-summary",
+        json.dumps(
+            {
+                "status": "insufficient_labels",
+                "surge_label_version": 3,
+                "surge_label_configuration_fingerprint": (
+                    original_labeler.configuration_fingerprint
+                ),
+                "training_config_fingerprint": "0" * 64,
+                "completed_at": now.isoformat(),
+                "labelled_examples_by_horizon": {
+                    horizon.name: 300
+                    for horizon in application.config.prediction_horizons
+                },
+            }
+        ),
+        now,
+    )
+
+    changed_labeler = HistoricalOutcomeLabeler(
+        surge_stop_loss_fraction=Decimal("0.03")
+    )
+    application.config = replace(
+        application.config,
+        stop_loss_fraction=Decimal("0.03"),
+    )
+    application.learning_module.outcome_labeler = changed_labeler
+    try:
+        result = await application.run_training_cycle((), force=False)
+        assert result is not None
+        assert result.status == "insufficient_history"
+        status = application.training_status()
+        assert status is not None
+        assert status["surge_label_configuration_fingerprint"] == (
+            changed_labeler.configuration_fingerprint
+        )
+        assert status["training_config_fingerprint"] != "0" * 64
+    finally:
+        await trading.close()
+        application.close()
+        registry.close()
+
+
+@pytest.mark.asyncio
 async def test_training_retries_immediately_for_legacy_surge_label_version() -> None:
     application, trading, _ = make_application_runtime(with_model=False)
     registry = SQLiteModelRegistry(":memory:")
@@ -2418,6 +2482,7 @@ def test_legacy_surge_artifact_version_defaults_to_bidirectional_semantics() -> 
     payload.pop("calibration_surge_positive_count")
     payload.pop("calibration_surge_negative_count")
     payload.pop("outcome_sampling_method_version")
+    payload.pop("surge_label_configuration_fingerprint")
     legacy = LinearModelArtifact.from_json(json.dumps(payload))
 
     assert legacy.surge_label_version == 1
@@ -2425,6 +2490,8 @@ def test_legacy_surge_artifact_version_defaults_to_bidirectional_semantics() -> 
     assert legacy.calibration_surge_positive_count == 0
     assert legacy.calibration_surge_negative_count == 0
     assert legacy.outcome_sampling_method_version == 1
+    assert legacy.surge_label_configuration_fingerprint == ""
+    assert LinearPredictionModel(legacy).calibrated is False
 
 
 def test_registry_archives_legacy_active_models_without_instrument_provenance(tmp_path) -> None:
@@ -2558,6 +2625,14 @@ async def test_application_loads_only_an_active_calibrated_registry_model(tmp_pa
     assert application.health_snapshot().model_ready is False
     assert application.load_active_model(registry, HORIZON_1M.name)
     assert application.health_snapshot().model_ready is True
+    mismatched_router = RegistryPredictionModel(
+        registry,
+        (HORIZON_1M,),
+        surge_label_configuration_fingerprint=HistoricalOutcomeLabeler(
+            surge_stop_loss_fraction=Decimal("0.03")
+        ).configuration_fingerprint,
+    )
+    assert mismatched_router.is_calibrated_for(HORIZON_1M) is False
     await trading.close()
     application.close()
     registry.close()
@@ -2904,6 +2979,10 @@ def test_registry_accepts_an_injected_non_linear_model_family() -> None:
             return self.inner.surge_label_version
 
         @property
+        def surge_label_configuration_fingerprint(self):
+            return self.inner.surge_label_configuration_fingerprint
+
+        @property
         def calibration_method_version(self):
             return self.inner.calibration_method_version
 
@@ -2992,6 +3071,30 @@ def test_surge_label_requires_target_before_six_percent_stop() -> None:
     ordered_features = PredictionFeatures.from_analysis(analysis_for(ordered_rows[0]))
     ordered = HistoricalOutcomeLabeler().label(ordered_features, ordered_rows, horizon)
     assert ordered.is_surge is True
+
+
+def test_surge_label_configuration_fingerprint_tracks_stop_and_target_settings() -> None:
+    default_labeler = HistoricalOutcomeLabeler()
+    same_configuration = HistoricalOutcomeLabeler()
+    tighter_stop = HistoricalOutcomeLabeler(
+        surge_stop_loss_fraction=Decimal("0.03")
+    )
+    no_stop = HistoricalOutcomeLabeler(surge_stop_loss_fraction=None)
+    different_target = HistoricalOutcomeLabeler(
+        surge_excursion_threshold=Decimal("0.08")
+    )
+
+    assert default_labeler.configuration_fingerprint == (
+        same_configuration.configuration_fingerprint
+    )
+    assert default_labeler.configuration_fingerprint != (
+        tighter_stop.configuration_fingerprint
+    )
+    assert default_labeler.configuration_fingerprint != no_stop.configuration_fingerprint
+    assert default_labeler.configuration_fingerprint != (
+        different_target.configuration_fingerprint
+    )
+    assert len(default_labeler.configuration_fingerprint) == 64
 
 
 def test_application_runtime_defaults_to_six_percent_stop_and_profit_trail() -> None:
