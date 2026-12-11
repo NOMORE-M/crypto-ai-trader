@@ -11,6 +11,7 @@ belong in this module.
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import logging
 import math
@@ -19,11 +20,12 @@ import sqlite3
 import threading
 from collections.abc import AsyncIterator, Iterable, Mapping, Sequence
 from contextlib import asynccontextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal, InvalidOperation
 from enum import StrEnum
 from pathlib import Path
+from types import MappingProxyType
 from typing import Any, Protocol
 
 import httpx
@@ -35,6 +37,7 @@ from .foundation import (
     Instrument,
     MarketDataRepository,
     MarketDataSource,
+    MarketObservation,
     MarketTicker,
     _to_milliseconds,
 )
@@ -445,6 +448,17 @@ class MarketFeatureSet:
     volume_ratio_20: Decimal | None
     latest_spread_percent: Decimal | None = None
     order_book_imbalance: Decimal | None = None
+    additional_features: Mapping[str, Decimal | None] = field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        values: dict[str, Decimal | None] = {}
+        for name, value in self.additional_features.items():
+            if not re.fullmatch(r"[a-z][a-z0-9_.-]{0,127}", name):
+                raise DomainValidationError(f"Additional feature name is invalid: {name!r}.")
+            if value is not None and (not isinstance(value, Decimal) or not value.is_finite()):
+                raise DomainValidationError(f"Additional feature {name!r} must be a finite Decimal or None.")
+            values[name] = value
+        object.__setattr__(self, "additional_features", MappingProxyType(values))
 
 
 @dataclass(frozen=True, slots=True)
@@ -979,6 +993,17 @@ class HistoricalMarketDataRepository(MarketDataRepository, Protocol):
     ) -> tuple[Candle, ...]:
         """Read a time-bounded sequence of normalised candles."""
 
+    async def save_observations(self, observations: Sequence[MarketObservation]) -> None:
+        """Persist generic, point-in-time source data."""
+
+    async def get_observations(
+        self, instrument: Instrument | None = None,
+        datasets: Sequence[str] | None = None,
+        start_time: datetime | None = None, end_time: datetime | None = None,
+        limit: int = 1000,
+    ) -> tuple[MarketObservation, ...]:
+        """Read global and/or instrument-scoped observations in time order."""
+
     async def close(self) -> None:
         """Release repository resources."""
 
@@ -1055,6 +1080,16 @@ class SQLiteMarketDataStore(HistoricalMarketDataRepository):
             );
             CREATE INDEX IF NOT EXISTS idx_candles_range
                 ON market_candles (exchange_id, symbol, timeframe, open_time_ms);
+            CREATE TABLE IF NOT EXISTS market_observations (
+                observation_id TEXT PRIMARY KEY, source_id TEXT NOT NULL,
+                dataset TEXT NOT NULL, schema_version INTEGER NOT NULL,
+                exchange_id TEXT, symbol TEXT, instrument_json TEXT,
+                observed_at_ms INTEGER NOT NULL, external_id TEXT, payload_json TEXT NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS idx_observations_scope_time
+                ON market_observations (source_id, dataset, exchange_id, symbol, observed_at_ms);
+            CREATE INDEX IF NOT EXISTS idx_observations_dataset_time
+                ON market_observations (dataset, observed_at_ms);
             """
         )
 
@@ -1273,6 +1308,120 @@ class SQLiteMarketDataStore(HistoricalMarketDataRepository):
             for row in rows
         )
 
+    async def save_observations(self, observations: Sequence[MarketObservation]) -> None:
+        await asyncio.to_thread(self._save_observations_sync, tuple(observations))
+
+    def _save_observations_sync(self, observations: tuple[MarketObservation, ...]) -> None:
+        rows: list[tuple[object, ...]] = []
+        for item in observations:
+            inst = item.instrument
+            data = None
+            exchange_id = symbol = None
+            instrument_key = "global"
+            if inst is not None:
+                exchange_id, symbol = inst.exchange_id, inst.symbol
+                instrument_key = f"{exchange_id}|{symbol}"
+                data = {
+                    "exchange_id": inst.exchange_id, "symbol": inst.symbol,
+                    "base_asset": inst.base_asset, "quote_asset": inst.quote_asset,
+                    "market_type": inst.market_type, "product_type": inst.product_type,
+                    "supports_long": inst.supports_long, "supports_short": inst.supports_short,
+                    "is_active": inst.is_active,
+                    "min_quantity": str(inst.min_quantity) if inst.min_quantity is not None else None,
+                    "min_notional": str(inst.min_notional) if inst.min_notional is not None else None,
+                    "price_increment": str(inst.price_increment) if inst.price_increment is not None else None,
+                    "quantity_increment": str(inst.quantity_increment) if inst.quantity_increment is not None else None,
+                }
+            identity = "|".join((item.source_id, item.dataset, str(item.schema_version),
+                                 instrument_key, item.external_id or item.observed_at.isoformat()))
+            rows.append((
+                hashlib.sha256(identity.encode()).hexdigest(), item.source_id, item.dataset,
+                item.schema_version, exchange_id, symbol,
+                json.dumps(data, separators=(",", ":"), sort_keys=True) if data is not None else None,
+                _to_milliseconds(item.observed_at, "observation observed_at"), item.external_id,
+                json.dumps(dict(item.payload), allow_nan=False, separators=(",", ":"), sort_keys=True),
+            ))
+        if not rows:
+            return
+        with self._lock:
+            self._ensure_open()
+            try:
+                with self._connection:
+                    self._connection.executemany(
+                        """INSERT OR REPLACE INTO market_observations
+                        (observation_id,source_id,dataset,schema_version,exchange_id,symbol,
+                         instrument_json,observed_at_ms,external_id,payload_json)
+                        VALUES (?,?,?,?,?,?,?,?,?,?)""", rows,
+                    )
+            except (sqlite3.Error, TypeError, ValueError) as exc:
+                raise MarketDataStoreError("Could not save market observations.") from exc
+
+    async def get_observations(
+        self, instrument: Instrument | None = None,
+        datasets: Sequence[str] | None = None,
+        start_time: datetime | None = None, end_time: datetime | None = None,
+        limit: int = 1000,
+    ) -> tuple[MarketObservation, ...]:
+        return await asyncio.to_thread(
+            self._get_observations_sync, instrument, tuple(datasets) if datasets is not None else None,
+            start_time, end_time, limit,
+        )
+
+    def _get_observations_sync(
+        self, instrument: Instrument | None, datasets: tuple[str, ...] | None,
+        start_time: datetime | None, end_time: datetime | None, limit: int,
+    ) -> tuple[MarketObservation, ...]:
+        if not 1 <= limit <= 100_000:
+            raise DomainValidationError("Observation query limit must be between 1 and 100000.")
+        clauses: list[str] = []
+        values: list[object] = []
+        if instrument is None:
+            clauses.append("instrument_json IS NULL")
+        else:
+            clauses.append("(instrument_json IS NULL OR (exchange_id=? AND symbol=?))")
+            values.extend((instrument.exchange_id, instrument.symbol))
+        if datasets is not None:
+            if not datasets:
+                return ()
+            clauses.append("dataset IN (" + ",".join("?" for _ in datasets) + ")")
+            values.extend(item.strip().lower() for item in datasets)
+        if start_time is not None:
+            clauses.append("observed_at_ms>=?")
+            values.append(_to_milliseconds(start_time, "observation start_time"))
+        if end_time is not None:
+            clauses.append("observed_at_ms<=?")
+            values.append(_to_milliseconds(end_time, "observation end_time"))
+        with self._lock:
+            self._ensure_open()
+            rows = self._connection.execute(
+                "SELECT * FROM market_observations WHERE " + (" AND ".join(clauses) or "1=1")
+                + " ORDER BY observed_at_ms DESC LIMIT ?", (*values, limit),
+            ).fetchall()
+        result: list[MarketObservation] = []
+        for row in reversed(rows):
+            raw = json.loads(str(row["instrument_json"])) if row["instrument_json"] else None
+            stored_instrument = None
+            if raw is not None:
+                stored_instrument = Instrument(
+                    exchange_id=str(raw["exchange_id"]), symbol=str(raw["symbol"]),
+                    base_asset=str(raw["base_asset"]), quote_asset=str(raw["quote_asset"]),
+                    market_type=str(raw["market_type"]), product_type=str(raw["product_type"]),
+                    supports_long=bool(raw["supports_long"]), supports_short=bool(raw["supports_short"]),
+                    is_active=bool(raw["is_active"]),
+                    min_quantity=Decimal(str(raw["min_quantity"])) if raw["min_quantity"] is not None else None,
+                    min_notional=Decimal(str(raw["min_notional"])) if raw["min_notional"] is not None else None,
+                    price_increment=Decimal(str(raw["price_increment"])) if raw["price_increment"] is not None else None,
+                    quantity_increment=Decimal(str(raw["quantity_increment"])) if raw["quantity_increment"] is not None else None,
+                )
+            result.append(MarketObservation(
+                source_id=str(row["source_id"]), dataset=str(row["dataset"]),
+                observed_at=_utc_from_milliseconds(row["observed_at_ms"], "observation timestamp"),
+                payload=json.loads(str(row["payload_json"])), instrument=stored_instrument,
+                schema_version=int(row["schema_version"]),
+                external_id=str(row["external_id"]) if row["external_id"] is not None else None,
+            ))
+        return tuple(result)
+
     async def close(self) -> None:
         await asyncio.to_thread(self._close_sync)
 
@@ -1401,8 +1550,38 @@ def _mean(values: Sequence[Decimal]) -> Decimal | None:
     return sum(values, start=_ZERO) / Decimal(len(values))
 
 
+class MarketFeatureProvider(Protocol):
+    """Plug-in that maps source observations to namespaced numeric features."""
+
+    @property
+    def namespace(self) -> str: ...
+
+    def calculate(
+        self, instrument: Instrument, timeframe: str, candles: Sequence[Candle],
+        ticker: MarketTicker | None, order_book: OrderBookSnapshot | None,
+        observations: Sequence[MarketObservation],
+    ) -> Mapping[str, Decimal | None]: ...
+
+
 class MarketFeatureEngine:
-    """Calculate deterministic, explainable features from validated OHLCV."""
+    """Calculate built-in features plus registered namespaced feature providers."""
+
+    def __init__(self, providers: Iterable[MarketFeatureProvider] = ()) -> None:
+        self._providers: dict[str, MarketFeatureProvider] = {}
+        for provider in providers:
+            self.register_provider(provider)
+
+    def register_provider(self, provider: MarketFeatureProvider) -> None:
+        namespace = provider.namespace.strip().lower()
+        if not re.fullmatch(r"[a-z][a-z0-9_-]{0,47}", namespace):
+            raise DomainValidationError("Feature provider namespace is invalid.")
+        if namespace in self._providers:
+            raise DomainValidationError(f"Feature provider namespace {namespace!r} is duplicated.")
+        self._providers[namespace] = provider
+
+    @property
+    def provider_namespaces(self) -> tuple[str, ...]:
+        return tuple(sorted(self._providers))
 
     def calculate(
         self,
@@ -1411,6 +1590,7 @@ class MarketFeatureEngine:
         candles: Sequence[Candle],
         ticker: MarketTicker | None = None,
         order_book: OrderBookSnapshot | None = None,
+        observations: Sequence[MarketObservation] = (),
     ) -> MarketFeatureSet:
         if not candles:
             raise InsufficientMarketDataError("At least one candle is required.")
@@ -1450,6 +1630,24 @@ class MarketFeatureEngine:
                 if midpoint > _ZERO:
                     spread = ((ticker.ask_price - ticker.bid_price) / midpoint) * _HUNDRED
 
+        available_observations = tuple(
+            item for item in observations
+            if item.observed_at <= latest.close_time
+            and (item.instrument is None or item.instrument == instrument)
+        )
+        extra: dict[str, Decimal | None] = {}
+        for namespace, provider in self._providers.items():
+            for key, value in provider.calculate(
+                instrument, timeframe, candles, ticker, order_book, available_observations
+            ).items():
+                if not re.fullmatch(r"[a-z][a-z0-9_]{0,63}", key):
+                    raise DomainValidationError(f"Feature provider {namespace!r} returned an invalid key.")
+                name = f"{namespace}.{key}"
+                if name in extra or (value is not None and (
+                    not isinstance(value, Decimal) or not value.is_finite()
+                )):
+                    raise DomainValidationError(f"Feature provider returned invalid or duplicate value for {name!r}.")
+                extra[name] = value
         return MarketFeatureSet(
             instrument=instrument,
             timeframe=timeframe,
@@ -1465,6 +1663,7 @@ class MarketFeatureEngine:
             volume_ratio_20=volume_ratio_20,
             latest_spread_percent=spread,
             order_book_imbalance=order_book.quantity_imbalance if order_book else None,
+            additional_features=extra,
         )
 
     @staticmethod
@@ -1633,6 +1832,7 @@ class MarketIntelligenceModule:
         adapters: Iterable[MarketExchangeAdapter] | None = None,
         repository: HistoricalMarketDataRepository | None = None,
         logger: logging.Logger | None = None,
+        feature_providers: Iterable[MarketFeatureProvider] = (),
     ) -> None:
         self.settings = settings or AppSettings.from_env({})
         self.config = config or MarketIntelligenceConfig()
@@ -1642,7 +1842,7 @@ class MarketIntelligenceModule:
             self.config.sqlite_database_path
         )
         self.quality_validator = MarketDataQualityValidator()
-        self.feature_engine = MarketFeatureEngine()
+        self.feature_engine = MarketFeatureEngine(feature_providers)
         self.context_engine = MarketContextEngine()
 
         if adapters is None:
@@ -1671,29 +1871,31 @@ class MarketIntelligenceModule:
         )
 
     async def discover_instruments(
-        self,
-        exchange_id: str | None = None,
-        market_type: str = "crypto",
-        quote_asset: str | None = None,
-        active_only: bool = True,
+        self, exchange_id: str | None = None, market_type: str = "crypto",
+        quote_asset: str | None = None, active_only: bool = True,
+        quote_assets: Sequence[str] | None = None,
     ) -> tuple[Instrument, ...]:
-        adapter = self.select_adapter(exchange_id, market_type)
-        instruments = await adapter.list_instruments(market_type=market_type)
-        selected_quote = quote_asset or self.settings.default_quote_currency
-        return tuple(
-            sorted(
-                (
-                    instrument
-                    for instrument in instruments
-                    if (not active_only or instrument.is_active)
-                    and (
-                        selected_quote is None
-                        or instrument.quote_asset == selected_quote.upper()
-                    )
-                ),
-                key=lambda instrument: instrument.symbol,
-            )
+        """Discover one venue or all registered venues; empty quote_assets means all quotes."""
+        selected_quotes = (
+            {(quote_asset or self.settings.default_quote_currency).upper()}
+            if quote_assets is None else {item.strip().upper() for item in quote_assets}
         )
+        if any(not item or not item.isalnum() for item in selected_quotes):
+            raise DomainValidationError("Quote-asset filters must be alphanumeric codes.")
+        exchange_ids = self.registry.exchange_ids if exchange_id == "*" else (
+            self.select_adapter(exchange_id, market_type).exchange_id,
+        )
+        found: list[Instrument] = []
+        for venue in exchange_ids:
+            adapter = self.registry.get(venue)
+            if market_type not in adapter.capabilities.market_types:
+                continue
+            found.extend(
+                item for item in await adapter.list_instruments(market_type=market_type)
+                if (not active_only or item.is_active)
+                and (not selected_quotes or item.quote_asset in selected_quotes)
+            )
+        return tuple(sorted(found, key=lambda item: (item.exchange_id, item.symbol)))
 
     async def get_ticker(
         self,
@@ -1817,13 +2019,22 @@ class MarketIntelligenceModule:
                 break
         return stored_count
 
+    async def save_observations(self, observations: Sequence[MarketObservation]) -> None:
+        await self.repository.save_observations(observations)
+
+    async def get_observations(
+        self, instrument: Instrument | None = None, datasets: Sequence[str] | None = None,
+        start_time: datetime | None = None, end_time: datetime | None = None, limit: int = 1000,
+    ) -> tuple[MarketObservation, ...]:
+        return await self.repository.get_observations(
+            instrument=instrument, datasets=datasets, start_time=start_time,
+            end_time=end_time, limit=limit,
+        )
+
     async def analyse(
-        self,
-        instrument: Instrument,
-        timeframe: str,
-        candles: Sequence[Candle],
-        ticker: MarketTicker | None = None,
-        order_book: OrderBookSnapshot | None = None,
+        self, instrument: Instrument, timeframe: str, candles: Sequence[Candle],
+        ticker: MarketTicker | None = None, order_book: OrderBookSnapshot | None = None,
+        observations: Sequence[MarketObservation] | None = None,
     ) -> MarketAnalysis:
         quality = self.quality_validator.validate_candles(
             instrument,
@@ -1834,12 +2045,16 @@ class MarketIntelligenceModule:
             raise InsufficientMarketDataError(
                 "Candle series failed data-quality validation; see the report before analysis."
             )
+        selected_observations = (
+            tuple(observations) if observations is not None
+            else await self.repository.get_observations(
+                instrument=instrument, start_time=candles[0].open_time,
+                end_time=candles[-1].close_time, limit=1000,
+            )
+        )
         features = self.feature_engine.calculate(
-            instrument,
-            timeframe,
-            candles,
-            ticker=ticker,
-            order_book=order_book,
+            instrument, timeframe, candles, ticker=ticker,
+            order_book=order_book, observations=selected_observations,
         )
         context = self.context_engine.classify(features)
         return MarketAnalysis(
@@ -1865,6 +2080,7 @@ __all__ = [
     "ExchangeCapabilities",
     "MarketExchangeAdapter",
     "Candle",
+    "MarketObservation",
     "OrderBookLevel",
     "OrderBookSnapshot",
     "DataQualityIssue",
@@ -1872,6 +2088,7 @@ __all__ = [
     "TrendRegime",
     "VolatilityRegime",
     "MarketFeatureSet",
+    "MarketFeatureProvider",
     "MarketContext",
     "MarketAnalysis",
     "AsyncRequestPacer",

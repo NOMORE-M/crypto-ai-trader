@@ -9,9 +9,12 @@ belong to LEARNING & APPLICATION; this module never trains or promotes models.
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
+import re
+from collections.abc import Mapping
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from decimal import Decimal
+from types import MappingProxyType
 from typing import Protocol
 
 from .foundation import (
@@ -92,6 +95,17 @@ class PredictionFeatures:
     trend_strength: Decimal | None
     context_confidence: Decimal
     data_quality_score: Decimal
+    additional_features: Mapping[str, Decimal | None] = field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        values: dict[str, Decimal | None] = {}
+        for name, value in self.additional_features.items():
+            if not re.fullmatch(r"[a-z][a-z0-9_.-]{0,127}", name):
+                raise PredictionInputError(f"Additional feature name is invalid: {name!r}.")
+            if value is not None and (not isinstance(value, Decimal) or not value.is_finite()):
+                raise PredictionInputError(f"Additional feature {name!r} must be a finite Decimal or None.")
+            values[name] = value
+        object.__setattr__(self, "additional_features", MappingProxyType(values))
 
     @classmethod
     def from_analysis(cls, analysis: MarketAnalysis) -> PredictionFeatures:
@@ -160,6 +174,7 @@ class PredictionFeatures:
             trend_strength=context.trend_strength,
             context_confidence=context.confidence,
             data_quality_score=normalised_quality_score,
+            additional_features=features.additional_features,
         )
 
 
