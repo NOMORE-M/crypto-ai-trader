@@ -710,12 +710,12 @@ class BinanceSpotAdapter:
         payload = await self._request_json("/api/v3/ticker/24hr", {"symbol": symbol})
         if not isinstance(payload, dict):
             raise MarketDataNormalizationError("Binance ticker response is malformed.")
-        observed_value = payload.get("closeTime", payload.get("E"))
-        if observed_value is None:
-            raise MarketDataNormalizationError("Binance ticker response has no timestamp.")
+        # Binance closeTime is the end of the 24-hour statistics window, not
+        # the time this snapshot was received. Record local receipt time here;
+        # candle timestamps are validated separately for underlying market activity.
         return MarketTicker(
             instrument=instrument,
-            observed_at=_utc_from_milliseconds(observed_value, "ticker time"),
+            observed_at=datetime.now(UTC),
             last_price=_decimal(payload.get("lastPrice"), "lastPrice"),
             bid_price=_optional_positive_decimal(payload.get("bidPrice", "0"), "bidPrice"),
             ask_price=_optional_positive_decimal(payload.get("askPrice", "0"), "askPrice"),
