@@ -2013,7 +2013,9 @@ async def test_partial_registry_coverage_trades_ready_horizon_without_waiting_fo
     assert summary.orders_submitted <= 1
     decisions = application.recent_decisions()
     ready_horizon = next(item for item in decisions if item["horizon_name"] == HORIZON_1M.name)
-    waiting_horizon = next(item for item in decisions if item["horizon_name"] == second_horizon.name)
+    waiting_horizon = next(
+        item for item in decisions if item["horizon_name"] == second_horizon.name
+    )
     assert ready_horizon["direction"] in {
         TradeDirection.LONG.value,
         TradeDirection.NO_TRADE.value,
