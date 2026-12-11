@@ -705,14 +705,15 @@ async def test_market_module_backfill_persists_pages_and_supports_recent_window(
 
     monkeypatch.setattr(adapter, "get_ohlcv", fake_get_ohlcv)
     try:
-        stored_count = await market.backfill_candles(
+        backfill_result = await market.backfill_candles(
             selected,
             "1m",
             rows[0].open_time,
             max_candles=5,
             page_size=2,
         )
-        assert stored_count == 5
+        assert backfill_result.candles_received == 5
+        assert backfill_result.history_exhausted is False
         assert len(calls) == 3
 
         restored = await store.get_candles(selected, "1m")
@@ -723,6 +724,45 @@ async def test_market_module_backfill_persists_pages_and_supports_recent_window(
             start_time=rows[-2].open_time,
         )
         assert latest == rows[-2:]
+    finally:
+        await market.close()
+
+
+
+@pytest.mark.asyncio
+async def test_market_backfill_reports_when_available_history_is_exhausted(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    selected = instrument()
+    rows = tuple(candle(index) for index in range(5))
+    adapter = BinanceSpotAdapter()
+    store = SQLiteMarketDataStore(":memory:")
+    market = MarketIntelligenceModule(adapters=(adapter,), repository=store)
+
+    async def fake_get_ohlcv(
+        requested: Instrument,
+        timeframe: str,
+        start_time: datetime | None = None,
+        end_time: datetime | None = None,
+        limit: int = 500,
+    ) -> Sequence[Candle]:
+        assert requested == selected
+        assert start_time is not None
+        matching = tuple(item for item in rows if item.open_time >= start_time)
+        return matching[:limit]
+
+    monkeypatch.setattr(adapter, "get_ohlcv", fake_get_ohlcv)
+    try:
+        result = await market.backfill_candles(
+            selected,
+            "1m",
+            rows[0].open_time,
+            max_candles=10,
+            page_size=2,
+        )
+        assert result.candles_received == 5
+        assert result.history_exhausted is True
+        assert await store.get_candles(selected, "1m") == rows
     finally:
         await market.close()
 

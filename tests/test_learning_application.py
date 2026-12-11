@@ -52,6 +52,7 @@ from crypto_trader.learning_application import (
 )
 from crypto_trader.market_intelligence import (
     Candle,
+    CandleBackfillResult,
     DataQualityReport,
     MarketAnalysis,
     MarketContext,
@@ -825,7 +826,11 @@ class ApplicationFixtureMarket:
             if item.open_time >= start_time
             and (end_time is None or item.open_time <= end_time)
         )
-        return len(rows) if max_candles is None else min(len(rows), max_candles)
+        returned = len(rows) if max_candles is None else min(len(rows), max_candles)
+        return CandleBackfillResult(
+            candles_received=returned,
+            history_exhausted=max_candles is None or len(rows) < max_candles,
+        )
 
     async def analyse(
         self,
@@ -985,10 +990,49 @@ async def test_history_bootstrap_runs_once_and_persists_completion_per_instrumen
     assert status["status"] == "completed"
     assert status["completed_instruments"] == 1
     assert status["pending_instruments"] == 0
-    assert status["last_candles_stored"] == 25
+    assert status["target_met_instruments"] == 1
+    assert status["available_history_exhausted_instruments"] == 0
+    assert status["last_backfill_disposition"] == "target_met"
+    assert status["last_request_candles_received"] == 25
+    assert status["last_history_candles"] == 25
+    assert status["last_missing_intervals"] == 0
 
     await application.run_cycle()
     assert len(application.market.backfill_calls) == 1
+    await trading.close()
+    application.close()
+
+
+
+@pytest.mark.asyncio
+async def test_history_bootstrap_records_short_but_exhausted_market_history() -> None:
+    application, trading, selected = make_application_runtime(with_model=False)
+    application.config = replace(
+        application.config,
+        history_bootstrap_enabled=True,
+        history_bootstrap_candles=30,
+        history_bootstrap_instruments_per_cycle=1,
+    )
+
+    result = await application.run_cycle()
+
+    assert result.error_count == 0
+    assert application.market.backfill_calls == [
+        (selected.symbol, "1m", BASE - timedelta(minutes=6), 31)
+    ]
+    status = application.history_bootstrap_status()
+    assert status["status"] == "completed"
+    assert status["completed_instruments"] == 1
+    assert status["target_met_instruments"] == 0
+    assert status["available_history_exhausted_instruments"] == 1
+    assert status["pending_instruments"] == 0
+    assert status["last_backfill_disposition"] == "available_history_exhausted"
+    assert status["last_request_candles_received"] == 25
+    assert status["last_history_candles"] == 25
+    assert status["last_history_first_candle"] == BASE.isoformat()
+    assert status["last_history_last_candle"] == (
+        BASE + timedelta(minutes=24)
+    ).isoformat()
     await trading.close()
     application.close()
 

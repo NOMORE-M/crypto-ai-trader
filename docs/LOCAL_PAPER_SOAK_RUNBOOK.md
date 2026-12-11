@@ -142,9 +142,16 @@ Check that:
 
 A new installation has no active calibrated model. It is therefore expected to report `model_ready=false` and record `NO_TRADE` while continuing market collection and paper-position maintenance. This is a safety feature, not a startup failure.
 
-The runtime progressively backfills the dynamically discovered active universe (including the configured quote set and registered exchanges). The sample `.env.example` defaults target 30,000 one-minute candles per instrument and bootstrap one instrument per scheduler cycle. Completion is persisted per instrument/timeframe/target, so restarts resume with pending instruments; failed requests remain pending and retries are safe because candle persistence is idempotent. New instruments discovered later are added to the pending bootstrap automatically. Normal cycle collection continues separately with 50 instruments per application cycle and a rolling 100-candle request window.
+The runtime progressively backfills the dynamically discovered active universe (including the configured quote set and registered exchanges). The sample `.env.example` targets 30,000 **closed** one-minute candles per instrument and bootstraps one instrument per scheduler cycle. It requests one extra interval so an in-progress final candle cannot make the closed-candle target short.
 
-The bootstrap is intentionally paced over many cycles to bound local resource and request load. The dashboard's **Historical bootstrap** section and `/api/history-bootstrap` endpoint show completed/pending instrument counts, the target window and the last result. The code path is now implemented, but the owner's PC still needs to execute it and verify the full universe completes.
+Completion has two evidence-based dispositions:
+
+- `target_met`: at least 30,000 completed candles are present in the local database for the requested window.
+- `available_history_exhausted`: the public endpoint returned all candles available in the requested history window, but fewer than the target exist. This can happen for newer instruments. It is not equivalent to meeting the target and may not provide enough data for training.
+
+The dashboard's **Historical bootstrap** section and `/api/history-bootstrap` endpoint report the number of instruments in each disposition, the actual closed-candle count for the latest instrument, the first/last candle times and detected missing intervals. Instruments with request failures or incomplete pagination remain pending and retry on later cycles. New instruments discovered later are added automatically. A versioned audit marker intentionally re-audits instruments previously marked complete by older code; it does not delete or rewrite existing candles. Normal cycle collection continues separately with 50 instruments per application cycle and a rolling 100-candle request window.
+
+The bootstrap remains intentionally paced over many cycles to bound local request load. The owner's PC still needs to execute it and confirm actual local coverage and data quality.
 
 Scheduled training defaults to a 24-hour interval, with a one-hour retry after insufficient history, insufficient labels, training errors or incomplete promotion. Training uses completed local candles, future-only labels, chronological train/validation/test partitions and validation-only calibration. Candidate models are not automatically activated: they must pass the configured promotion policy.
 
@@ -179,7 +186,7 @@ LIMIT 20;
 "
 ```
 
-For an initial pass, the important evidence is continuous cycle operation, steadily accumulating valid market history, understandable error handling, intact SQLite stores and accurate paper-only status. A model promotion is a separate data-quality and evaluation outcome, not a prerequisite for proving that the collector is running.
+For an initial pass, the important evidence is continuous cycle operation, steadily accumulating valid market history, understandable error handling, intact SQLite stores and accurate paper-only status. Review both bootstrap dispositions: a high `available_history_exhausted` count means the endpoint has no more candles in the requested period, not that every instrument has the 30,000-candle target. Review actual candle counts and missing-interval counts before treating a market as training-eligible. A model promotion is a separate data-quality and evaluation outcome, not a prerequisite for proving that the collector is running.
 
 Do not interpret the number of simulated orders, paper P&L or one successful training run as evidence of future profitability.
 

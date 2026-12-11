@@ -51,7 +51,7 @@ Do not use VPNs, proxies or misleading location information to bypass geographic
 | Owner-data model | No model trained and promoted from the owner's complete local history has yet been verified |
 | Live execution | Not implemented; remains locked |
 
-The progressive history bootstrap currently targets **30,000 one-minute candles per instrument**, processing a configurable number of instruments per application cycle. It stores progress and resumes after restarts. The sample runtime also continues its ordinary rolling market collection. The owner must confirm that the full discovered universe completes on the local machine.
+The progressive history bootstrap targets **30,000 completed candles per instrument** by default, processing a configurable number of instruments per application cycle. It records whether each instrument met the target or the exchange exhausted the requested history window; a short available history is not reported as 30,000 candles. The dashboard also reports the actual closed-candle count and missing-interval count for the most recently audited instrument. The sample runtime continues its ordinary rolling market collection. The owner must confirm the full discovered universe and data quality on the local machine.
 
 The operator surface now includes a read-only paper-ledger reconciliation endpoint and dashboard panel. This makes the existing consistency audit visible while the paper runtime is operating; the endpoint and its dashboard regression test pass in the current CI run.
 
@@ -233,13 +233,11 @@ Open the local dashboard at [http://127.0.0.1:8765](http://127.0.0.1:8765). Its 
 
 ## 9. Verification and external connectivity
 
-The owner reported on **11 December 2026** that the local checkout passed:
+GitHub Actions runs the quality workflow on every push to `main`, on Python 3.11 and 3.12. The workflow runs Ruff, strict mypy and pytest with coverage. Use the [main quality workflow](https://github.com/NOMORE-M/crypto-ai-trader/actions/workflows/quality.yml) for the authoritative result for the latest commit; do not treat a previous green run as verification of later changes.
 
-- `ruff check .` — all checks passed.
-- `mypy src` — no issues in six source files.
-- `python -m pytest -q` — **220 passed, 1 skipped**.
+The latest verified baseline before the current bootstrap-audit maintenance change was commit [`9f0641c`](https://github.com/NOMORE-M/crypto-ai-trader/commit/9f0641cde276052a841d14b35dec1ead17fca202), Actions run [48685211112](https://github.com/NOMORE-M/crypto-ai-trader/actions/runs/48685211112): both Python jobs passed with **227 passed, 1 skipped** and **85% total source coverage**. The current maintenance commit must pass its own workflow before it is considered verified.
 
-The skipped test is the opt-in public Binance connectivity test. **Latest main verification — PASS:** GitHub Actions [run 48676075082](https://github.com/NOMORE-M/crypto-ai-trader/actions/runs/48676075082) for commit [`3d71b94`](https://github.com/NOMORE-M/crypto-ai-trader/commit/3d71b942c02c0c749807ad1ac2e8c5de312b9256) completed successfully on Python 3.11 and 3.12. Both jobs passed Ruff, strict mypy and pytest (**220 passed, 1 skipped**). The skipped test remains the opt-in public Binance connectivity check.
+The skipped test is the opt-in public Binance connectivity test. It calls public Spot market-data endpoints only and uses no credentials or order endpoints.
 
 **Connectivity evidence (location-specific):** the Australian VMware Ubuntu public Spot check was reported as passing on 9 December 2026 (`1 passed, 64 deselected`). A separate GitHub-hosted US West run received HTTP 451 on its first `exchangeInfo` request; its response body was not captured, so the precise reason is unknown. Neither result verifies Binance Australia private account APIs, private order placement, sustained WebSocket reliability or additional providers.
 

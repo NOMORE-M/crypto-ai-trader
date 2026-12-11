@@ -60,6 +60,7 @@ from .foundation import _round_down_to_increment as _application_round_down
 from .foundation import _to_milliseconds as _application_milliseconds
 from .market_intelligence import (
     Candle,
+    CandleBackfillResult,
     MarketAnalysis,
     MarketContextEngine,
     MarketDataQualityValidator,
@@ -2862,11 +2863,12 @@ class LocalApplicationOrchestrator:
         cycle_id: str,
         as_of: datetime,
     ) -> int:
-        """Backfill one rotating batch of newly discovered instruments.
+        """Backfill and audit one rotating batch of the discovered universe.
 
-        Completion is tracked per instrument and per target/timeframe. A restart
-        resumes with the next pending instrument; failed instruments remain
-        pending and can be retried without losing pages already persisted.
+        An instrument is complete only when the requested count of closed
+        candles is persisted, or the exchange has exhausted the requested
+        historical window. The marker is versioned so older one-candle
+        completion markers are not mistaken for audited coverage.
         """
         config = self.config
         if not config.history_bootstrap_enabled or not instruments:
@@ -2874,24 +2876,42 @@ class LocalApplicationOrchestrator:
 
         bootstrap_scope = "|".join(
             (
-                "historical-bootstrap",
+                "historical-bootstrap-coverage-v2",
                 cursor_scope,
                 config.timeframe,
                 str(config.history_bootstrap_candles),
             )
         )
+        completed_states = {"target_met", "available_history_exhausted"}
+
+        def marker_counts() -> tuple[int, int]:
+            markers = tuple(
+                self.store.get_state_value(
+                    self._history_bootstrap_marker_key(bootstrap_scope, instrument)
+                )
+                for instrument in instruments
+            )
+            target_met = sum(marker == "target_met" for marker in markers)
+            history_exhausted = sum(
+                marker == "available_history_exhausted" for marker in markers
+            )
+            return target_met, history_exhausted
+
         pending = tuple(
             instrument
             for instrument in instruments
             if self.store.get_state_value(
                 self._history_bootstrap_marker_key(bootstrap_scope, instrument)
             )
-            != "completed"
+            not in completed_states
         )
         if not pending:
+            target_met_count, history_exhausted_count = marker_counts()
             payload = {
                 "status": "completed",
-                "completed_instruments": len(instruments),
+                "completed_instruments": target_met_count + history_exhausted_count,
+                "target_met_instruments": target_met_count,
+                "available_history_exhausted_instruments": history_exhausted_count,
                 "pending_instruments": 0,
                 "total_instruments": len(instruments),
                 "target_candles_per_instrument": config.history_bootstrap_candles,
@@ -2919,35 +2939,87 @@ class LocalApplicationOrchestrator:
 
         failures = 0
         last_instrument: str | None = None
-        last_candles = 0
+        last_request_candles = 0
+        last_history_candles = 0
+        last_missing_intervals = 0
+        last_quality_score: str | None = None
+        last_first_candle: str | None = None
+        last_last_candle: str | None = None
+        last_disposition = "pending"
         last_error: str | None = None
-        start_time = as_of - (
-            _timeframe_duration(config.timeframe) * config.history_bootstrap_candles
-        )
+        duration = _timeframe_duration(config.timeframe)
+        # Fetch one extra interval so an in-progress final candle cannot make
+        # the completed-candle target short by one.
+        request_candles = config.history_bootstrap_candles + 1
+        start_time = as_of - (duration * request_candles)
+
         for instrument in selected:
             instrument_key = _application_instrument_key(instrument)
             last_instrument = instrument.symbol
             try:
-                stored = await self.market.backfill_candles(
+                backfill_result = await self.market.backfill_candles(
                     instrument,
                     config.timeframe,
                     start_time=start_time,
                     end_time=as_of,
-                    max_candles=config.history_bootstrap_candles,
+                    max_candles=request_candles,
                     page_size=1000,
                 )
-                if stored < 1:
+                if not isinstance(backfill_result, CandleBackfillResult):
                     raise InvalidTrainingDataError(
-                        "Historical bootstrap returned no candles for an active instrument."
+                        "Historical backfill did not return a coverage report."
                     )
-                last_candles = stored
+                last_request_candles = backfill_result.candles_received
+                stored_history = await self.market.repository.get_candles(
+                    instrument,
+                    config.timeframe,
+                    start_time=start_time,
+                    end_time=as_of,
+                )
+                completed_history = tuple(
+                    candle for candle in stored_history if candle.close_time <= as_of
+                )
+                last_history_candles = len(completed_history)
+                if not completed_history:
+                    raise InvalidTrainingDataError(
+                        "Historical bootstrap returned no completed candles for an active "
+                        "instrument."
+                    )
+
+                quality = self.market.quality_validator.validate_candles(
+                    instrument,
+                    config.timeframe,
+                    completed_history,
+                )
+                last_missing_intervals = quality.missing_intervals
+                last_quality_score = str(quality.score)
+                last_first_candle = completed_history[0].open_time.isoformat()
+                last_last_candle = completed_history[-1].open_time.isoformat()
+                if not quality.is_valid:
+                    raise InvalidTrainingDataError(
+                        "Persisted historical candles failed ordering or duplicate checks."
+                    )
+
+                target_met = (
+                    len(completed_history) >= config.history_bootstrap_candles
+                )
+                if not target_met and not backfill_result.history_exhausted:
+                    raise InvalidTrainingDataError(
+                        "Historical bootstrap stopped before the closed-candle target and "
+                        "before the requested history window was exhausted."
+                    )
+
+                last_disposition = (
+                    "target_met" if target_met else "available_history_exhausted"
+                )
                 self.store.set_state_value(
                     self._history_bootstrap_marker_key(bootstrap_scope, instrument),
-                    "completed",
+                    last_disposition,
                     self.clock.now_utc(),
                 )
             except Exception as exc:
                 failures += 1
+                last_disposition = "pending"
                 last_error = f"{type(exc).__name__}: {str(exc)[:240]}"
                 self._record_issue(
                     cycle_id,
@@ -2956,13 +3028,8 @@ class LocalApplicationOrchestrator:
                     instrument_key,
                 )
 
-        completed_count = sum(
-            self.store.get_state_value(
-                self._history_bootstrap_marker_key(bootstrap_scope, instrument)
-            )
-            == "completed"
-            for instrument in instruments
-        )
+        target_met_count, history_exhausted_count = marker_counts()
+        completed_count = target_met_count + history_exhausted_count
         pending_count = len(instruments) - completed_count
         payload = {
             "status": (
@@ -2973,12 +3040,20 @@ class LocalApplicationOrchestrator:
                 else "running"
             ),
             "completed_instruments": completed_count,
+            "target_met_instruments": target_met_count,
+            "available_history_exhausted_instruments": history_exhausted_count,
             "pending_instruments": pending_count,
             "total_instruments": len(instruments),
             "target_candles_per_instrument": config.history_bootstrap_candles,
             "timeframe": config.timeframe,
             "last_instrument": last_instrument,
-            "last_candles_stored": last_candles,
+            "last_backfill_disposition": last_disposition,
+            "last_request_candles_received": last_request_candles,
+            "last_history_candles": last_history_candles,
+            "last_missing_intervals": last_missing_intervals,
+            "last_history_quality_score": last_quality_score,
+            "last_history_first_candle": last_first_candle,
+            "last_history_last_candle": last_last_candle,
             "last_error": last_error,
             "updated_at": self.clock.now_utc().isoformat(),
         }

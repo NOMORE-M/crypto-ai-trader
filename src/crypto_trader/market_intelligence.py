@@ -346,6 +346,18 @@ class Candle:
 
 
 @dataclass(frozen=True, slots=True)
+class CandleBackfillResult:
+    """Evidence returned by a bounded historical-candle backfill."""
+
+    candles_received: int
+    history_exhausted: bool
+
+    def __post_init__(self) -> None:
+        if self.candles_received < 0:
+            raise DomainValidationError("Backfill candle count cannot be negative.")
+
+
+@dataclass(frozen=True, slots=True)
 class OrderBookLevel:
     price: Decimal
     quantity: Decimal
@@ -1992,12 +2004,13 @@ class MarketIntelligenceModule:
         end_time: datetime | None = None,
         max_candles: int | None = None,
         page_size: int = 1000,
-    ) -> int:
-        """Fetch and persist historical candles page by page.
+    ) -> CandleBackfillResult:
+        """Fetch historical candles page by page and report why pagination ended.
 
-        The repository is updated after each successful page so a later
-        network failure does not discard already downloaded history. Repeating
-        a backfill is safe because the SQLite candle key is idempotent.
+        Each successful page is persisted immediately. Repeating a backfill is
+        safe because the SQLite candle key is idempotent. The history_exhausted
+        flag distinguishes a short, fully queried history window from a run
+        that stopped only because its configured candle cap was reached.
         """
         _timeframe_duration(timeframe)
         cursor = _to_milliseconds(start_time, "start_time")
@@ -2015,6 +2028,7 @@ class MarketIntelligenceModule:
             require_historical_ohlcv=True,
         )
         stored_count = 0
+        history_exhausted = False
         while max_candles is None or stored_count < max_candles:
             request_limit = (
                 page_size
@@ -2031,6 +2045,7 @@ class MarketIntelligenceModule:
                 )
             )
             if not page:
+                history_exhausted = True
                 break
 
             valid_page: list[Candle] = []
@@ -2051,6 +2066,7 @@ class MarketIntelligenceModule:
                 previous_open_ms = opened_ms
 
             if not valid_page:
+                history_exhausted = True
                 break
             await self.repository.save_candles(valid_page)
             stored_count += len(valid_page)
@@ -2063,10 +2079,15 @@ class MarketIntelligenceModule:
             cursor = next_cursor
 
             if len(page) < request_limit:
+                history_exhausted = True
                 break
             if end_ms is not None and cursor > end_ms:
+                history_exhausted = True
                 break
-        return stored_count
+        return CandleBackfillResult(
+            candles_received=stored_count,
+            history_exhausted=history_exhausted,
+        )
 
     async def save_observations(self, observations: Sequence[MarketObservation]) -> None:
         await self.repository.save_observations(observations)
@@ -2129,6 +2150,7 @@ __all__ = [
     "ExchangeCapabilities",
     "MarketExchangeAdapter",
     "Candle",
+    "CandleBackfillResult",
     "MarketObservation",
     "OrderBookLevel",
     "OrderBookSnapshot",
