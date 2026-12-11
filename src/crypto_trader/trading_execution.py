@@ -2575,8 +2575,17 @@ class TradingExecutionModule(OrderExecutor):
         self._ensure_open()
         self.store.delete_exit_plan(instrument)
 
-    async def process_protective_exits(self) -> tuple[OrderResult, ...]:
-        """Advance protected positions without allowing resting entries to reopen them."""
+    async def process_protective_exits(
+        self,
+        *,
+        advance_open_orders: bool = True,
+    ) -> tuple[OrderResult, ...]:
+        """Evaluate protective plans and optionally advance other open orders.
+
+        The normal application cycle keeps the default order-processing behaviour.
+        A dedicated protective monitor passes False to avoid advancing unrelated
+        pending orders on its shorter polling interval.
+        """
         self._ensure_open()
         if self.store.is_halted():
             return tuple()
@@ -2589,7 +2598,9 @@ class TradingExecutionModule(OrderExecutor):
                 "entry_order_cancelled_while_protective_plan_active",
                 include_reduce_only=False,
             )
-        results = list(await self.process_open_orders())
+        results: list[OrderResult] = []
+        if advance_open_orders:
+            results.extend(await self.process_open_orders())
         if self.store.is_halted():
             return tuple(results)
         open_reduce_keys = {
