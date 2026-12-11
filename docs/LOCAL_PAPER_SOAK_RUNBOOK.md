@@ -6,7 +6,7 @@
 
 ## Updated paper exit configuration
 
-The improvement branch changes the default protective stop from 3% to **6%**. It also adds a persisted trailing-profit stop that activates after a 5% favourable move and follows the best observed price at a 2% distance. Configure these with `APP_STOP_LOSS_FRACTION=0.06`, `APP_TRAILING_ACTIVATION_FRACTION=0.05`, and `APP_TRAILING_DISTANCE_FRACTION=0.02`.
+The current `main` implementation uses a default protective stop of **6%**. It also persists a trailing-profit stop that activates after a 5% favourable move and follows the best observed price at a 2% distance. Configure these with `APP_STOP_LOSS_FRACTION=0.06`, `APP_TRAILING_ACTIVATION_FRACTION=0.05`, and `APP_TRAILING_DISTANCE_FRACTION=0.02`.
 
 Trailing stops are evaluated by the local paper scheduler against observed ticker prices; they are not exchange-hosted conditional orders. Moves between scheduler observations, spreads, gaps, fees and slippage can make actual paper exits worse than the nominal stop. Existing static-only paper exit plans are upgraded additively when the updated application next runs. The surge training label is versioned and requires the +5% target to occur before the configured stop; a candle touching both is treated conservatively as stop-first.
 
@@ -236,7 +236,7 @@ For a diagnostic handover, provide the UTC time window, commit SHA, Python versi
 
 ## 10. Current limitations this runbook does not resolve
 
-- The runtime currently collects its configured rolling candle window incrementally; a complete initial full-universe historical bootstrap is still outstanding.
+- Full-universe historical bootstrap is implemented as a bounded, resumable background worker pool with per-instrument coverage audits and retryable incomplete instruments. Its actual completion, gaps, rate-limit behaviour and database growth still need to be observed on the owner's local machine.
 - The baseline CPU model is not yet proven on the owner's full historical dataset. All-horizon readiness and held-out promotion must be demonstrated from real persisted data.
 - External data ingestion is generic and extensible, but on-chain, derivatives funding, sentiment, news and additional venue adapters are not connected until their provider implementations are supplied.
 - A sustained paper soak has not yet been reported as completed.
