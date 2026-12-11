@@ -1277,6 +1277,25 @@ async def test_application_model_decision_submits_paper_order_and_attaches_stop(
     assert decision["client_order_id"] is not None
     report = await trading.reconcile()
     assert report.consistent
+
+    portfolio = application.paper_portfolio_status()
+    assert portfolio["status"] == "available"
+    assert portfolio["open_positions_count"] == 1
+    assert abs(
+        Decimal(str(portfolio["total_pnl"]))
+        - Decimal(str(portfolio["unrealised_pnl"]))
+    ) < Decimal("1e-20")
+    assert len(portfolio["open_positions"]) == 1
+
+    close_result = await trading.close_position(selected, "dashboard-manual-close")
+    assert close_result.status is OrderStatus.FILLED
+    closed_portfolio = application.paper_portfolio_status()
+    assert closed_portfolio["open_positions_count"] == 0
+    assert len(closed_portfolio["closed_positions"]) == 1
+    assert abs(
+        Decimal(str(closed_portfolio["total_pnl"]))
+        - Decimal(str(closed_portfolio["realised_pnl"]))
+    ) < Decimal("1e-20")
     await trading.close()
     application.close()
 
@@ -2073,6 +2092,13 @@ async def test_local_dashboard_is_loopback_only_and_get_only() -> None:
         assert health["live_trading_enabled"] is False
         assert health["model_ready"] is False
 
+        with urlopen(f"{base_url}/api/portfolio", timeout=3) as response:
+            portfolio = json.loads(response.read())
+        assert portfolio["status"] == "available"
+        assert portfolio["open_positions_count"] == 0
+        assert portfolio["open_positions"] == []
+        assert portfolio["closed_positions"] == []
+
         with urlopen(f"{base_url}/api/decisions", timeout=3) as response:
             decisions = json.loads(response.read())
         assert decisions[0]["direction"] == TradeDirection.NO_TRADE.value
@@ -2097,6 +2123,9 @@ async def test_local_dashboard_is_loopback_only_and_get_only() -> None:
         assert "read-only" in page
         assert "/api/health" in page
         assert "/api/reconciliation" in page
+        assert "/api/portfolio" in page
+        assert "Open positions" in page
+        assert "Closed positions" in page
         assert "Paper ledger integrity" in page
 
         request = Request(f"{base_url}/api/health", method="POST")

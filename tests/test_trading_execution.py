@@ -192,6 +192,47 @@ async def test_market_buy_uses_ask_slippage_fee_and_updates_portfolio() -> None:
 
 
 @pytest.mark.asyncio
+async def test_dashboard_snapshot_reports_fee_aware_open_and_closed_position_pnl() -> None:
+    instrument = make_instrument()
+    clock = FakeClock()
+    module, source = make_module(
+        instrument,
+        clock,
+        fee_rate=Decimal("0.001"),
+    )
+
+    opened = await module.submit_order(make_order(instrument, clock, "dashboard-open"))
+    assert opened.status is OrderStatus.FILLED
+
+    open_snapshot = module.get_dashboard_snapshot()
+    assert len(open_snapshot.open_positions) == 1
+    assert open_snapshot.closed_positions == ()
+    assert open_snapshot.unrealised_pnl == Decimal("-1.101")
+    assert open_snapshot.total_pnl == Decimal("-1.101")
+    assert open_snapshot.fees_paid == Decimal("0.101")
+
+    clock.advance(timedelta(minutes=1))
+    source.set_quote(instrument, last="110", bid="109", ask="111")
+    closed = await module.close_position(instrument, "dashboard-close")
+    assert closed.status is OrderStatus.FILLED
+
+    closed_snapshot = module.get_dashboard_snapshot()
+    assert closed_snapshot.open_positions == ()
+    assert len(closed_snapshot.closed_positions) == 1
+    trade = closed_snapshot.closed_positions[0]
+    assert trade.instrument.symbol == "BTC/USDT"
+    assert trade.side == "LONG"
+    assert trade.quantity == Decimal("1")
+    assert trade.average_entry_price == Decimal("101")
+    assert trade.average_exit_price == Decimal("109")
+    assert trade.realised_pnl == Decimal("7.790")
+    assert closed_snapshot.realised_pnl == Decimal("7.790")
+    assert closed_snapshot.total_pnl == Decimal("7.790")
+    assert closed_snapshot.fees_paid == Decimal("0.210")
+    await module.close()
+
+
+@pytest.mark.asyncio
 async def test_client_order_id_is_idempotent_and_payload_conflicts_reject() -> None:
     instrument = make_instrument()
     clock = FakeClock()

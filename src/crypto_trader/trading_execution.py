@@ -297,6 +297,38 @@ class PaperPortfolioSnapshot:
     halted: bool
     positions: tuple[PaperPosition, ...]
 
+@dataclass(frozen=True, slots=True)
+class PaperClosedPosition:
+    """One fully closed position cycle, with entry and exit fees allocated."""
+
+    instrument: Instrument
+    side: str
+    quantity: Decimal
+    average_entry_price: Decimal
+    average_exit_price: Decimal
+    realised_pnl: Decimal
+    return_fraction: Decimal
+    fees_paid: Decimal
+    opened_at: datetime
+    closed_at: datetime
+
+
+@dataclass(frozen=True, slots=True)
+class PaperDashboardSnapshot:
+    """Read-only paper account and position data for the local dashboard."""
+
+    quote_asset: str
+    initial_cash: Decimal
+    cash_balance: Decimal
+    equity: Decimal
+    total_pnl: Decimal
+    realised_pnl: Decimal
+    unrealised_pnl: Decimal
+    fees_paid: Decimal
+    open_positions: tuple[PaperPosition, ...]
+    closed_positions: tuple[PaperClosedPosition, ...]
+    mark_updated_at: datetime | None
+
 
 def _timestamp(value: datetime) -> str:
     return _aware_utc(value, "timestamp").isoformat()
@@ -840,6 +872,264 @@ class SQLitePaperTradingStore:
             position
             for row in rows
             if (position := self._row_to_position(row)).quantity != _ZERO
+        )
+
+    def initial_cash(self, quote_asset: str) -> Decimal:
+        """Return the original paper-account funding baseline."""
+        with self._lock:
+            if self._closed:
+                raise TradingExecutionError("Paper trading store is closed.")
+            row = self._connection.execute(
+                "SELECT initial_cash FROM paper_account_baseline WHERE quote_asset = ?",
+                (quote_asset.strip().upper(),),
+            ).fetchone()
+        if row is None:
+            raise PaperPortfolioError("Paper account baseline does not exist.")
+        return Decimal(row["initial_cash"])
+
+    def list_fills(self, quote_asset: str) -> tuple[PaperFill, ...]:
+        """Return all quote-account fills in execution order for P&L attribution."""
+        with self._lock:
+            if self._closed:
+                raise TradingExecutionError("Paper trading store is closed.")
+            rows = self._connection.execute(
+                """
+                SELECT
+                    f.fill_id AS fill_id,
+                    f.client_order_id AS fill_client_order_id,
+                    f.side AS fill_side,
+                    f.quantity AS fill_quantity,
+                    f.price AS fill_price,
+                    f.fee_amount AS fill_fee_amount,
+                    f.fee_currency AS fill_fee_currency,
+                    f.realised_pnl AS fill_realised_pnl,
+                    f.filled_at AS fill_filled_at,
+                    o.*
+                FROM paper_fills AS f
+                JOIN paper_orders AS o ON o.client_order_id = f.client_order_id
+                WHERE o.quote_asset = ?
+                ORDER BY f.fill_id ASC
+                """,
+                (quote_asset.strip().upper(),),
+            ).fetchall()
+        return tuple(
+            PaperFill(
+                fill_id=int(row["fill_id"]),
+                client_order_id=str(row["fill_client_order_id"]),
+                instrument=_instrument_from_row(row),
+                side=OrderSide(str(row["fill_side"])),
+                quantity=Decimal(row["fill_quantity"]),
+                price=Decimal(row["fill_price"]),
+                fee_amount=Decimal(row["fill_fee_amount"]),
+                fee_currency=str(row["fill_fee_currency"]),
+                realised_pnl=Decimal(row["fill_realised_pnl"]),
+                filled_at=_parse_timestamp(str(row["fill_filled_at"])) or datetime.now(UTC),
+            )
+            for row in rows
+        )
+
+    @staticmethod
+    def _closed_position_history(
+        fills: Sequence[PaperFill],
+    ) -> tuple[tuple[PaperClosedPosition, ...], Decimal, Decimal]:
+        """Rebuild completed position cycles and fee-aware realised P&L from fills."""
+        states: dict[str, dict[str, object]] = {}
+        completed: list[PaperClosedPosition] = []
+        realised_total = _ZERO
+        open_entry_fees = _ZERO
+
+        for fill in fills:
+            key = _instrument_key(fill.instrument)
+            state = states.get(key)
+            signed_fill_quantity = (
+                fill.quantity if fill.side is OrderSide.BUY else -fill.quantity
+            )
+            fee_remaining = fill.fee_amount
+
+            if state is None or Decimal(str(state["quantity"])) == _ZERO:
+                states[key] = {
+                    "instrument": fill.instrument,
+                    "quantity": signed_fill_quantity,
+                    "average_entry": fill.price,
+                    "entry_fees": fee_remaining,
+                    "opened_at": fill.filled_at,
+                    "side": "LONG" if signed_fill_quantity > _ZERO else "SHORT",
+                    "realised": _ZERO,
+                    "closed_quantity": _ZERO,
+                    "entry_notional_closed": _ZERO,
+                    "exit_notional": _ZERO,
+                    "fees_closed": _ZERO,
+                    "last_closed_at": fill.filled_at,
+                }
+                continue
+
+            quantity = Decimal(str(state["quantity"]))
+            average_entry = Decimal(str(state["average_entry"]))
+            entry_fees = Decimal(str(state["entry_fees"]))
+
+            if quantity * signed_fill_quantity > _ZERO:
+                old_abs = abs(quantity)
+                new_abs = old_abs + abs(signed_fill_quantity)
+                state["average_entry"] = (
+                    (old_abs * average_entry + abs(signed_fill_quantity) * fill.price)
+                    / new_abs
+                )
+                state["quantity"] = quantity + signed_fill_quantity
+                state["entry_fees"] = entry_fees + fee_remaining
+                continue
+
+            close_quantity = min(abs(quantity), abs(signed_fill_quantity))
+            entry_fee_allocated = (
+                entry_fees * close_quantity / abs(quantity)
+            )
+            exit_fee_allocated = (
+                fee_remaining * close_quantity / abs(signed_fill_quantity)
+            )
+            gross_realised = (
+                (fill.price - average_entry) * close_quantity
+                if quantity > _ZERO
+                else (average_entry - fill.price) * close_quantity
+            )
+            net_realised = gross_realised - entry_fee_allocated - exit_fee_allocated
+            realised_total += net_realised
+            state["realised"] = Decimal(str(state["realised"])) + net_realised
+            state["closed_quantity"] = (
+                Decimal(str(state["closed_quantity"])) + close_quantity
+            )
+            state["entry_notional_closed"] = (
+                Decimal(str(state["entry_notional_closed"]))
+                + average_entry * close_quantity
+            )
+            state["exit_notional"] = (
+                Decimal(str(state["exit_notional"])) + fill.price * close_quantity
+            )
+            state["fees_closed"] = (
+                Decimal(str(state["fees_closed"]))
+                + entry_fee_allocated
+                + exit_fee_allocated
+            )
+            state["last_closed_at"] = fill.filled_at
+
+            remaining_quantity = abs(quantity) - close_quantity
+            remaining_entry_fees = entry_fees - entry_fee_allocated
+            fill_left = abs(signed_fill_quantity) - close_quantity
+            fee_remaining -= exit_fee_allocated
+            if remaining_quantity == _ZERO:
+                closed_quantity = Decimal(str(state["closed_quantity"]))
+                entry_notional = Decimal(str(state["entry_notional_closed"]))
+                exit_notional = Decimal(str(state["exit_notional"]))
+                realised = Decimal(str(state["realised"]))
+                opened_at = state["opened_at"]
+                closed_at = state["last_closed_at"]
+                if not isinstance(opened_at, datetime) or not isinstance(closed_at, datetime):
+                    raise TradingExecutionError("Paper fill history contains invalid timestamps.")
+                completed.append(
+                    PaperClosedPosition(
+                        instrument=fill.instrument,
+                        side=str(state["side"]),
+                        quantity=closed_quantity,
+                        average_entry_price=(
+                            entry_notional / closed_quantity
+                            if closed_quantity > _ZERO else _ZERO
+                        ),
+                        average_exit_price=(
+                            exit_notional / closed_quantity
+                            if closed_quantity > _ZERO else _ZERO
+                        ),
+                        realised_pnl=realised,
+                        return_fraction=(
+                            realised / entry_notional if entry_notional > _ZERO else _ZERO
+                        ),
+                        fees_paid=Decimal(str(state["fees_closed"])),
+                        opened_at=opened_at,
+                        closed_at=closed_at,
+                    )
+                )
+                if fill_left > _ZERO:
+                    opposite_quantity = (
+                        fill_left if signed_fill_quantity > _ZERO else -fill_left
+                    )
+                    states[key] = {
+                        "instrument": fill.instrument,
+                        "quantity": opposite_quantity,
+                        "average_entry": fill.price,
+                        "entry_fees": fee_remaining,
+                        "opened_at": fill.filled_at,
+                        "side": "LONG" if opposite_quantity > _ZERO else "SHORT",
+                        "realised": _ZERO,
+                        "closed_quantity": _ZERO,
+                        "entry_notional_closed": _ZERO,
+                        "exit_notional": _ZERO,
+                        "fees_closed": _ZERO,
+                        "last_closed_at": fill.filled_at,
+                    }
+                else:
+                    state["quantity"] = _ZERO
+                    state["entry_fees"] = _ZERO
+            else:
+                state["quantity"] = (
+                    remaining_quantity if quantity > _ZERO else -remaining_quantity
+                )
+                state["entry_fees"] = remaining_entry_fees
+
+        open_entry_fees = sum(
+            (
+                Decimal(str(state["entry_fees"]))
+                for state in states.values()
+                if Decimal(str(state["quantity"])) != _ZERO
+            ),
+            start=_ZERO,
+        )
+        ordered_completed = tuple(
+            sorted(completed, key=lambda item: item.closed_at, reverse=True)
+        )
+        return ordered_completed, realised_total, open_entry_fees
+
+    def dashboard_snapshot(
+        self,
+        quote_asset: str,
+        now: datetime,
+    ) -> PaperDashboardSnapshot:
+        """Build an account snapshot using persisted marks; performs no network I/O."""
+        quote = quote_asset.strip().upper()
+        positions = self.list_positions(quote)
+        account = self.account_values(quote, now)
+        initial_cash = self.initial_cash(quote)
+        fills = self.list_fills(quote)
+        closed, realised_pnl, open_entry_fees = self._closed_position_history(fills)
+        fees_paid = sum((fill.fee_amount for fill in fills), start=_ZERO)
+        unrealised_gross = sum(
+            (
+                (position.mark_price - position.average_entry_price) * position.quantity
+                if position.quantity > _ZERO
+                else (position.average_entry_price - position.mark_price) * abs(position.quantity)
+                for position in positions
+            ),
+            start=_ZERO,
+        )
+        unrealised_net = unrealised_gross - open_entry_fees
+        equity = account["cash_balance"] + sum(
+            (position.market_value for position in positions),
+            start=_ZERO,
+        )
+        mark_times = [
+            position.mark_observed_at
+            for position in positions
+            if position.mark_observed_at is not None
+        ]
+        latest_mark = max(mark_times) if mark_times else None
+        return PaperDashboardSnapshot(
+            quote_asset=quote,
+            initial_cash=initial_cash,
+            cash_balance=account["cash_balance"],
+            equity=equity,
+            total_pnl=equity - initial_cash,
+            realised_pnl=realised_pnl,
+            unrealised_pnl=unrealised_net,
+            fees_paid=fees_paid,
+            open_positions=positions,
+            closed_positions=closed[:50],
+            mark_updated_at=latest_mark,
         )
 
     def update_mark(self, instrument: Instrument, price: Decimal, observed_at: datetime) -> None:
@@ -2310,6 +2600,14 @@ class TradingExecutionModule(OrderExecutor):
         """Return a read-only consistency audit of the configured paper account."""
         return self.reconciliation_report()
 
+    def get_dashboard_snapshot(self) -> PaperDashboardSnapshot:
+        """Return persisted paper P&L and position history without a network request."""
+        self._ensure_open()
+        return self.store.dashboard_snapshot(
+            self.config.quote_asset,
+            self.clock.now_utc(),
+        )
+
     async def get_portfolio_snapshot(self) -> PaperPortfolioSnapshot:
         self._ensure_open()
         positions = self.store.list_positions(self.config.quote_asset)
@@ -2400,6 +2698,8 @@ __all__ = [
     "PaperExitPlan",
     "PaperReconciliationReport",
     "PaperPortfolioSnapshot",
+    "PaperClosedPosition",
+    "PaperDashboardSnapshot",
     "SQLitePaperTradingStore",
     "TradingExecutionModule",
 ]
