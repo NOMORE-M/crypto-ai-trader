@@ -1225,7 +1225,7 @@ async def test_application_without_model_collects_and_records_only_no_trade() ->
     assert application.health_snapshot().model_ready is False
     decision = application.recent_decisions()[0]
     assert decision["direction"] == TradeDirection.NO_TRADE.value
-    assert "validated_prediction_model_unavailable" in str(decision["reasons_json"])
+    assert "calibrated_upward_surge_model_unavailable" in str(decision["reasons_json"])
     await trading.close()
     application.close()
 
@@ -2271,6 +2271,10 @@ def test_registry_accepts_an_injected_non_linear_model_family() -> None:
         @property
         def horizon(self):
             return self.inner.horizon
+
+        @property
+        def surge_label_version(self):
+            return self.inner.surge_label_version
 
         def predict(self, features, horizon):
             return self.inner.predict(features, horizon)
