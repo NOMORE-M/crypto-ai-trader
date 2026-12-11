@@ -15,6 +15,7 @@ import json
 import logging
 import math
 import os
+import re
 import sqlite3
 import threading
 from collections.abc import Mapping, Sequence
@@ -24,6 +25,7 @@ from decimal import Decimal
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlsplit
+from typing import Protocol
 from uuid import uuid4
 
 from .ai_prediction_decision import (
@@ -3011,7 +3013,7 @@ class LocalApplicationOrchestrator:
             instruments = await self.market.discover_instruments(
                 exchange_id=self.config.exchange_id,
                 market_type=self.config.market_type,
-                quote_asset=None,
+                quote_asset=self.config.quote_asset,
                 active_only=True,
                 quote_assets=self.config.market_quote_assets,
             )

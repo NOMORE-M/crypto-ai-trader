@@ -680,3 +680,20 @@ def test_risk_limits_reject_unbounded_exposure_fractions() -> None:
             maximum_drawdown_fraction=Decimal("0.2"),
             maximum_open_positions=5,
         )
+
+def test_prediction_features_preserve_namespaced_market_features() -> None:
+    analysis = make_analysis()
+    enriched = replace(
+        analysis,
+        features=replace(
+            analysis.features,
+            additional_features={
+                "onchain.active_addresses": Decimal("1234"),
+                "derivatives.funding_rate": Decimal("0.0002"),
+            },
+        ),
+    )
+    prediction_features = PredictionFeatures.from_analysis(enriched)
+    assert prediction_features.additional_features["onchain.active_addresses"] == Decimal("1234")
+    assert prediction_features.additional_features["derivatives.funding_rate"] == Decimal("0.0002")
+

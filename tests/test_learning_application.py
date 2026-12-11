@@ -717,6 +717,14 @@ class ApplicationFixtureRepository:
         )
         return filtered[-limit:] if limit is not None else filtered
 
+    async def get_observations(
+        self, instrument: Instrument | None = None,
+        datasets: tuple[str, ...] | None = None,
+        start_time: datetime | None = None, end_time: datetime | None = None,
+        limit: int = 1000,
+    ) -> tuple[object, ...]:
+        return ()
+
 
 class ApplicationFixtureMarket:
     """Small dynamic market provider used to exercise the application coordinator."""
@@ -771,6 +779,7 @@ class ApplicationFixtureMarket:
         market_type: str = "crypto",
         quote_asset: str | None = None,
         active_only: bool = True,
+        quote_assets: tuple[str, ...] | None = None,
     ) -> tuple[Instrument, ...]:
         return tuple(
             selected
@@ -778,6 +787,7 @@ class ApplicationFixtureMarket:
             if (exchange_id is None or selected.exchange_id == exchange_id)
             and selected.market_type == market_type
             and (quote_asset is None or selected.quote_asset == quote_asset.upper())
+            and (quote_assets is None or not quote_assets or selected.quote_asset in quote_assets)
             and (not active_only or selected.is_active)
         )
 
@@ -1752,3 +1762,119 @@ def test_local_runtime_factory_rejects_database_path_collisions() -> None:
                 "model registry": "data/models.sqlite3",
             }
         )
+
+def test_application_runtime_config_supports_multiple_or_all_market_quotes() -> None:
+    selected = ApplicationRuntimeConfig.from_env({
+        "APP_MARKET_QUOTE_ASSETS": "usdt, usdc",
+    })
+    all_quotes = ApplicationRuntimeConfig.from_env({
+        "APP_MARKET_QUOTE_ASSETS": "*",
+    })
+    default = ApplicationRuntimeConfig.from_env({})
+    assert selected.market_quote_assets == ("USDT", "USDC")
+    assert all_quotes.market_quote_assets == ()
+    assert default.market_quote_assets is None
+    with pytest.raises(ValueError, match="duplicates"):
+        ApplicationRuntimeConfig(market_quote_assets=("USDT", "usdt"))
+
+
+def test_linear_model_trains_and_round_trips_expanded_feature_schema() -> None:
+    split = diverse_walk_forward_split()
+
+    def enrich(partition):
+        return tuple(
+            replace(
+                example,
+                features=replace(
+                    example.features,
+                    additional_features={
+                        "onchain.active_addresses": Decimal(index + 10),
+                        "derivatives.funding_rate": Decimal(index % 7) / Decimal("10000"),
+                    },
+                ),
+            )
+            for index, example in enumerate(partition)
+        )
+
+    expanded = replace(
+        split,
+        training=enrich(split.training),
+        validation=enrich(split.validation),
+        test=enrich(split.test),
+    )
+    candidate = LinearModelTrainer(
+        LinearModelTrainingConfig(
+            epochs=50,
+            learning_rate=0.04,
+            l2_penalty=0.002,
+            minimum_training_samples=30,
+            minimum_calibration_samples=15,
+        )
+    ).train_candidate(expanded, model_id="extended-linear", model_version="2")
+    artifact = candidate.artifact
+    assert artifact.feature_schema_version == 2
+    assert artifact.feature_names[-2:] == (
+        "derivatives.funding_rate",
+        "onchain.active_addresses",
+    )
+    restored = LinearModelArtifact.from_json(artifact.to_json())
+    assert restored == artifact
+    assert candidate.model.predict(expanded.test[0].features, HORIZON_1M).calibrated
+
+
+def test_registry_accepts_an_injected_non_linear_model_family() -> None:
+    split = diverse_walk_forward_split()
+    candidate = LinearModelTrainer(
+        LinearModelTrainingConfig(
+            epochs=60,
+            minimum_training_samples=30,
+            minimum_calibration_samples=15,
+        )
+    ).train_candidate(split, model_id="adapter-seed", model_version="1")
+    
+    class WrappedModel:
+        def __init__(self, inner):
+            self.inner = inner
+
+        @property
+        def calibrated(self):
+            return self.inner.calibrated
+
+        @property
+        def horizon(self):
+            return self.inner.horizon
+
+        def predict(self, features, horizon):
+            return self.inner.predict(features, horizon)
+
+    class EnsembleAdapter:
+        family_id = "ensemble"
+
+        def load_model(self, artifact_json):
+            assert json.loads(artifact_json)["family"] == "ensemble"
+            return WrappedModel(candidate.model)
+
+    registry = SQLiteModelRegistry(":memory:", artifact_adapters=(EnsembleAdapter(),))
+    registry.register_external_candidate(
+        model_id="ensemble-direction",
+        model_version="1.0",
+        horizon_name=HORIZON_1M.name,
+        model_family="ensemble",
+        artifact_json=json.dumps({"family": "ensemble", "weights": [0.1, 0.9]}),
+        test_metrics=candidate.test_metrics,
+    )
+    active = registry.promote_candidate(
+        "ensemble-direction",
+        "1.0",
+        ModelPromotionPolicy(
+            minimum_test_samples=1,
+            maximum_directional_brier_score=Decimal("2"),
+            maximum_surge_brier_score=Decimal("2"),
+            minimum_prediction_interval_coverage=Decimal("0"),
+        ),
+    )
+    assert active.horizon == HORIZON_1M
+    assert registry.get_active_model(HORIZON_1M.name) is not None
+    assert registry.model_versions()[0]["model_family"] == "ensemble"
+    registry.close()
+

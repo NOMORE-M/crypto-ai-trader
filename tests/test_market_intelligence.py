@@ -13,6 +13,7 @@ import pytest
 from crypto_trader.foundation import (
     DomainValidationError,
     Instrument,
+    MarketObservation,
     MarketTicker,
 )
 from crypto_trader.market_intelligence import (
@@ -1141,4 +1142,100 @@ def test_market_context_classifies_high_volatility() -> None:
     features = MarketFeatureEngine().calculate(instrument(), "1m", oscillating)
     context = MarketContextEngine().classify(features)
     assert context.volatility_regime is VolatilityRegime.HIGH
+
+@pytest.mark.asyncio
+async def test_market_observation_store_round_trips_global_and_instrument_data() -> None:
+    store = SQLiteMarketDataStore(":memory:")
+    timestamp = candle(3).close_time
+    global_observation = MarketObservation(
+        source_id="chain-data",
+        dataset="network_metrics",
+        observed_at=timestamp,
+        payload={"active_addresses": 1200, "transaction_count": 4200},
+        schema_version=2,
+        external_id="block-123",
+    )
+    scoped_observation = MarketObservation(
+        source_id="derivatives-feed",
+        dataset="funding_rates",
+        observed_at=timestamp,
+        payload={"funding_rate": "0.0001"},
+        instrument=instrument(),
+    )
+    await store.save_observations((global_observation, scoped_observation))
+    selected = await store.get_observations(instrument=instrument())
+    global_only = await store.get_observations()
+    assert len(selected) == 2
+    assert {item.dataset for item in selected} == {"network_metrics", "funding_rates"}
+    assert len(global_only) == 1
+    assert global_only[0].schema_version == 2
+    assert global_only[0].payload["active_addresses"] == 1200
+    await store.close()
+
+
+def test_market_feature_provider_adds_namespaced_point_in_time_features() -> None:
+    class OnChainProvider:
+        namespace = "onchain"
+
+        def calculate(self, selected, timeframe, candles, ticker, order_book, observations):
+            return {"active_addresses": Decimal(len(observations))}
+
+    candles = tuple(candle(index) for index in range(25))
+    in_range = MarketObservation(
+        source_id="chain-data",
+        dataset="network_metrics",
+        observed_at=candles[-1].close_time,
+        payload={"active_addresses": 123},
+        instrument=instrument(),
+    )
+    future = MarketObservation(
+        source_id="chain-data",
+        dataset="network_metrics",
+        observed_at=candles[-1].close_time + timedelta(seconds=1),
+        payload={"active_addresses": 999},
+        instrument=instrument(),
+    )
+    engine = MarketFeatureEngine(providers=(OnChainProvider(),))
+    features = engine.calculate(
+        instrument(), "1m", candles, observations=(in_range, future)
+    )
+    assert engine.provider_namespaces == ("onchain",)
+    assert features.additional_features["onchain.active_addresses"] == Decimal("1")
+    assert "onchain.active_addresses" in features.additional_features
+
+
+@pytest.mark.asyncio
+async def test_market_discovery_can_include_multiple_or_all_quote_assets() -> None:
+    symbols = []
+    for base, quote in (("BTC", "USDT"), ("ETH", "USDC"), ("ADA", "FDUSD")):
+        symbols.append({
+            "symbol": f"{base}{quote}",
+            "baseAsset": base,
+            "quoteAsset": quote,
+            "status": "TRADING",
+            "isSpotTradingAllowed": True,
+            "filters": [],
+        })
+    client = httpx.AsyncClient(
+        base_url="https://api.binance.com",
+        transport=httpx.MockTransport(
+            lambda request: httpx.Response(200, json={"symbols": symbols})
+        ),
+    )
+    adapter = BinanceSpotAdapter(client=client)
+    market = MarketIntelligenceModule(
+        config=MarketIntelligenceConfig(),
+        adapters=(adapter,),
+        repository=SQLiteMarketDataStore(":memory:"),
+    )
+    selected = await market.discover_instruments(
+        exchange_id="binance", quote_assets=("USDT", "USDC")
+    )
+    all_quotes = await market.discover_instruments(
+        exchange_id="binance", quote_assets=()
+    )
+    assert {item.quote_asset for item in selected} == {"USDT", "USDC"}
+    assert {item.quote_asset for item in all_quotes} == {"USDT", "USDC", "FDUSD"}
+    await market.close()
+    await client.aclose()
 

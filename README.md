@@ -23,12 +23,12 @@ Predictions are probabilistic. The system must account for fees, spread, slippag
 | Area | Decision |
 |---|---|
 | Operating environment | Local Ubuntu/VMware PC, initially operated from Australia |
-| Market coverage | Global cryptocurrency instruments; Australia is not an asset-universe filter |
+| Market coverage | Global cryptocurrency instruments discovered from registered adapters; Australia is not an asset-universe filter |
 | Initial execution venue | Binance Australia is the intended account-specific venue, subject to separate product, account and private-API verification |
 | Current market-data adapter | Public Binance Spot endpoints; this does not verify Binance Australia private endpoints or order support |
-| Quote currency | USDT by default; configurable where supported |
+| Quote currency | USDT paper wallet by default; market collection supports a quote list or all discovered quote assets |
 | Instrument universe | Dynamically discovered; no permanent hardcoded coin allowlist |
-| Runtime | Local-first, portable design; additional venues are a later extension |
+| Runtime | Local-first; extra exchange adapters and feature providers are injectable through the five-module runtime |
 | Trading | Paper only; live mode is rejected and unavailable |
 
 Do not use VPNs, proxies or misleading location information to bypass geographic, legal or service restrictions. A configurable endpoint does not establish service availability in a jurisdiction.
@@ -40,14 +40,14 @@ Do not use VPNs, proxies or misleading location information to bypass geographic
 | Capability | Current state |
 |---|---|
 | Five-module application | Integrated on `main` |
-| Public market data | Binance Spot discovery, ticker, order book, OHLCV and optional ticker WebSocket support implemented |
+| Public market data | Binance Spot adapter implemented; multi-venue adapter registry and multi-quote discovery supported, additional venue adapters still need to be supplied |
 | Historical data | SQLite persistence and progressive, resumable instrument bootstrap implemented |
 | Prediction and decisions | Multi-horizon forecast contracts, cost-aware direction policy and independent risk gate implemented |
 | Paper execution | Persistent paper ledger, order/fill lifecycle, fee/slippage assumptions, protective exits, halt and reconciliation implemented |
-| Learning | Future-only labels, purged chronological splits, candidate training, validation-only calibration, held-out evaluation and gated SQLite model registry implemented |
+| Learning | Future-only labels, purged chronological splits, variable named feature schemas, model-family artifact adapters, validation-only calibration, held-out evaluation and gated SQLite registry implemented |
 | Runtime and dashboard | Local scheduler, startup factory and loopback-only GET dashboard implemented |
 | Owner-PC validation | Installation and basic local quality checks reported successful; full-universe history bootstrap and sustained runtime remain unverified |
-| Owner-data model | No model trained and promoted from the owner's complete local history has yet been verified |
+| Extensible data/model inputs | Source-neutral versioned observations, namespaced feature-provider interfaces and versioned model-family adapters are implemented; no on-chain, funding, sentiment or news feed is connected by default |\n| Owner-data model | No model trained and promoted from the owner's complete local history has yet been verified |
 | Live execution | Not implemented; remains locked |
 
 The progressive history bootstrap currently targets **30,000 one-minute candles per instrument**, processing a configurable number of instruments per application cycle. It stores progress and resumes after restarts. The sample runtime also continues its ordinary rolling market collection. The owner must confirm that the full discovered universe completes on the local machine.
@@ -64,7 +64,7 @@ The operator surface now includes a read-only paper-ledger reconciliation endpoi
 6. Promote no model unless its validation and held-out test gates pass. Directional operation stays at NO_TRADE until every configured horizon has an active calibrated model.
 7. Complete the sustained paper soak described in the [operator runbook](docs/LOCAL_PAPER_SOAK_RUNBOOK.md).
 
-Synthetic examples in automated tests verify the training implementation; they are not owner market data and are not evidence of a profitable or production-ready model.
+Market observations and feature providers are extensible: an adapter can persist arbitrary timestamped JSON data, a provider can derive namespaced numeric features, and the model artefact records the exact input feature schema. Model-family adapters let additional inference algorithms be loaded through the same promotion gate. New integrations must still be implemented and validated before they supply real data.\n\nThe market universe can be configured with `APP_MARKET_QUOTE_ASSETS=USDT,USDC` or `APP_MARKET_QUOTE_ASSETS=*`; use `APP_EXCHANGE_ID=*` to discover from every registered adapter. The paper wallet itself remains single-quote (`PAPER_TRADING_QUOTE_ASSET`): other quote markets are collected and modelled but cannot submit paper orders into that wallet.\n\nSynthetic examples in automated tests verify the training implementation; they are not owner market data and are not evidence of a profitable or production-ready model.
 
 ## 3. Five-module architecture
 

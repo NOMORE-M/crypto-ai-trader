@@ -57,7 +57,7 @@ Create the local environment file without overwriting an existing one:
 cp -n .env.example .env
 ```
 
-The application loads `.env` automatically at startup. Review the safety-related values before launching:
+The application loads `.env` automatically at startup. Review the safety-related values before launching. `APP_MARKET_QUOTE_ASSETS` controls the collection universe (a comma-separated list or `*` for all quotes); `APP_EXCHANGE_ID=*` scans all registered adapters. The paper wallet remains one quote asset only, so markets quoted in other currencies are collected and analysed but cannot place paper orders. `APP_MODEL_TRAINING_MAX_OBSERVATIONS` bounds how many non-candle data points are read per instrument during a training cycle:
 
 ```bash
 grep -E '^(TRADING_MODE|LIVE_TRADING_ENABLED|APP_DASHBOARD_HOST|BINANCE_API_KEY|BINANCE_API_SECRET)=' .env
@@ -142,7 +142,7 @@ Check that:
 
 A new installation has no active calibrated model. It is therefore expected to report `model_ready=false` and record `NO_TRADE` while continuing market collection and paper-position maintenance. This is a safety feature, not a startup failure.
 
-The runtime progressively backfills the dynamically discovered active universe. The sample `.env.example` defaults target 30,000 one-minute candles per instrument and bootstrap one instrument per scheduler cycle. Completion is persisted per instrument/timeframe/target, so restarts resume with pending instruments; failed requests remain pending and retries are safe because candle persistence is idempotent. New instruments discovered later are added to the pending bootstrap automatically. Normal cycle collection continues separately with 50 instruments per application cycle and a rolling 100-candle request window.
+The runtime progressively backfills the dynamically discovered active universe (including the configured quote set and registered exchanges). The sample `.env.example` defaults target 30,000 one-minute candles per instrument and bootstrap one instrument per scheduler cycle. Completion is persisted per instrument/timeframe/target, so restarts resume with pending instruments; failed requests remain pending and retries are safe because candle persistence is idempotent. New instruments discovered later are added to the pending bootstrap automatically. Normal cycle collection continues separately with 50 instruments per application cycle and a rolling 100-candle request window.
 
 The bootstrap is intentionally paced over many cycles to bound local resource and request load. The dashboard's **Historical bootstrap** section and `/api/history-bootstrap` endpoint show completed/pending instrument counts, the target window and the last result. The code path is now implemented, but the owner's PC still needs to execute it and verify the full universe completes.
 
@@ -192,7 +192,7 @@ For a diagnostic handover, provide the UTC time window, commit SHA, Python versi
 ## 10. Current limitations this runbook does not resolve
 
 - The runtime currently collects its configured rolling candle window incrementally; a complete initial full-universe historical bootstrap is still outstanding.
-- The baseline CPU model is not yet proven on the owner's full historical dataset. All-horizon readiness and held-out promotion must be demonstrated from real persisted data.
+- The baseline CPU model is not yet proven on the owner's full historical dataset. All-horizon readiness and held-out promotion must be demonstrated from real persisted data.\n- External data ingestion is generic and extensible, but on-chain, derivatives funding, sentiment, news and additional venue adapters are not connected until their provider implementations are supplied.
 - A sustained paper soak has not yet been reported as completed.
 - Paper fills use the simulator's market-data and fee/slippage assumptions. They are not evidence of real exchange queue position, fill quality or venue execution.
 - Binance Spot public market-data connectivity does not validate Binance Australia private account, product availability or order APIs. No live execution gateway is present.
