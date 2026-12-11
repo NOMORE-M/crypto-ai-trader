@@ -82,6 +82,40 @@ _ONE = Decimal("1")
 _DEFAULT_SURGE_THRESHOLD = Decimal("0.05")
 _DEFAULT_DIRECTIONAL_DEADBAND = Decimal("0.001")
 _DEFAULT_INFERENCE_DELAY = timedelta(seconds=5)
+_DEFAULT_PREDICTION_HORIZONS: tuple[PredictionHorizon, ...] = (
+    PredictionHorizon("5m", timedelta(minutes=5)),
+    PredictionHorizon("30m", timedelta(minutes=30)),
+    PredictionHorizon("1h", timedelta(hours=1)),
+    PredictionHorizon("4h", timedelta(hours=4)),
+    PredictionHorizon("8h", timedelta(hours=8)),
+    PredictionHorizon("12h", timedelta(hours=12)),
+    PredictionHorizon("18h", timedelta(hours=18)),
+    PredictionHorizon("24h", timedelta(hours=24)),
+)
+
+
+def _parse_prediction_horizons(value: str) -> tuple[PredictionHorizon, ...]:
+    """Parse comma-separated minute, hour, or day prediction horizons."""
+    horizons: list[PredictionHorizon] = []
+    for raw_name in value.split(","):
+        name = raw_name.strip().lower()
+        match = re.fullmatch(r"([1-9][0-9]*)(m|h|d)", name)
+        if match is None:
+            raise ValueError(
+                "APP_PREDICTION_HORIZONS must be comma-separated positive durations "
+                "using m, h, or d (for example: 5m,30m,1h)."
+            )
+        amount = int(match.group(1))
+        unit = match.group(2)
+        duration = (
+            timedelta(minutes=amount)
+            if unit == "m"
+            else timedelta(hours=amount)
+            if unit == "h"
+            else timedelta(days=amount)
+        )
+        horizons.append(PredictionHorizon(name, duration))
+    return tuple(horizons)
 
 
 def _has_partial_candles(candles: Sequence[Candle], timeframe: str) -> bool:
@@ -1870,11 +1904,7 @@ class ApplicationRuntimeConfig:
     stop_loss_fraction: Decimal | None = Decimal("0.03")
     take_profit_fraction: Decimal | None = None
     database_path: str = "data/application.sqlite3"
-    prediction_horizons: tuple[PredictionHorizon, ...] = (
-        PredictionHorizon("1h", timedelta(hours=1)),
-        PredictionHorizon("4h", timedelta(hours=4)),
-        PredictionHorizon("24h", timedelta(hours=24)),
-    )
+    prediction_horizons: tuple[PredictionHorizon, ...] = _DEFAULT_PREDICTION_HORIZONS
     exchange_id: str | None = None
 
     def __post_init__(self) -> None:
@@ -1970,6 +2000,9 @@ class ApplicationRuntimeConfig:
                 environ.get("APP_HISTORY_BOOTSTRAP_INSTRUMENTS_PER_CYCLE", "1")
             )
             quote_filter = environ.get("APP_MARKET_QUOTE_ASSETS", "").strip()
+            prediction_horizons_text = environ.get(
+                "APP_PREDICTION_HORIZONS", ""
+            ).strip()
         except (ValueError, ArithmeticError) as exc:
             message = "Application environment contains an invalid numeric setting."
             raise ValueError(message) from exc
@@ -1999,6 +2032,11 @@ class ApplicationRuntimeConfig:
             database_path=environ.get(
                 "APP_DATABASE_PATH",
                 "data/application.sqlite3",
+            ),
+            prediction_horizons=(
+                _parse_prediction_horizons(prediction_horizons_text)
+                if prediction_horizons_text
+                else _DEFAULT_PREDICTION_HORIZONS
             ),
             exchange_id=environ.get("APP_EXCHANGE_ID") or None,
         )
@@ -3630,7 +3668,21 @@ class LocalApplicationOrchestrator:
         async with self._training_lock:
             started_at = _aware(self.clock.now_utc(), "training start")
             previous = self.training_status()
-            if not force and previous is not None:
+            expected_horizons = {horizon.name for horizon in self.config.prediction_horizons}
+            previous_counts = (
+                previous.get("labelled_examples_by_horizon")
+                if previous is not None
+                else None
+            )
+            previous_horizons = (
+                set(previous_counts)
+                if isinstance(previous_counts, dict)
+                else set()
+            )
+            horizon_configuration_changed = (
+                previous is not None and previous_horizons != expected_horizons
+            )
+            if not force and previous is not None and not horizon_configuration_changed:
                 previous_status = str(previous.get("status", "unknown"))
                 completed_text = previous.get("completed_at")
                 if isinstance(completed_text, str):

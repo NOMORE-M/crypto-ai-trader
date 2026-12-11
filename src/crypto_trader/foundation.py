@@ -644,6 +644,11 @@ def configure_logging(level: str | int = "INFO") -> logging.Logger:
     root_logger = logging.getLogger()
     root_logger.setLevel(numeric_level)
 
+    # HTTPX logs every successful request at INFO, which overwhelms the
+    # operator console during market collection. Keep warnings and errors.
+    for library_logger in ("httpx", "httpcore"):
+        logging.getLogger(library_logger).setLevel(logging.WARNING)
+
     has_stream_handler = any(
         isinstance(handler, logging.StreamHandler) for handler in root_logger.handlers
     )
