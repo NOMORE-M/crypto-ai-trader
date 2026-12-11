@@ -17,12 +17,12 @@ import re
 import sqlite3
 import sys
 import tempfile
-import shutil
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from decimal import ROUND_DOWN, Decimal
 from enum import StrEnum
+from pathlib import Path
 from types import MappingProxyType
 from typing import Protocol
 
@@ -102,8 +102,8 @@ def backup_sqlite_database(
     backed up and checked before it is atomically moved into place. The SQLite
     backup API includes committed WAL content in a consistent snapshot.
     """
-    source = __import__("pathlib").Path(source_path).expanduser().resolve()
-    destination = __import__("pathlib").Path(destination_path).expanduser().resolve()
+    source = Path(source_path).expanduser().resolve()
+    destination = Path(destination_path).expanduser().resolve()
     if source == destination:
         raise ValueError("SQLite backup source and destination must be different.")
     if not source.is_file():
@@ -118,7 +118,7 @@ def backup_sqlite_database(
         dir=destination.parent,
     )
     os.close(file_descriptor)
-    temporary = __import__("pathlib").Path(temporary_name)
+    temporary = Path(temporary_name)
     source_connection: sqlite3.Connection | None = None
     destination_connection: sqlite3.Connection | None = None
     try:
