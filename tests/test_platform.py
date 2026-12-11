@@ -1,6 +1,7 @@
 """Automated tests for the five-module contract and FOUNDATION boundaries."""
 
 import logging
+import sqlite3
 from datetime import UTC, datetime, timedelta, timezone
 from decimal import Decimal
 
@@ -30,10 +31,13 @@ from crypto_trader.foundation import (
     RiskDecision,
     RiskDecisionStatus,
     SecretValue,
+    SQLiteIntegrityError,
     SystemClock,
     TradeDirection,
     TradingMode,
+    backup_sqlite_database,
     configure_logging,
+    verify_sqlite_connection,
 )
 
 
@@ -319,3 +323,50 @@ def test_initial_live_trading_defaults_remain_locked() -> None:
     settings = AppSettings.from_env({})
     assert settings.trading_mode is TradingMode.PAPER
     assert settings.live_trading_enabled is False
+
+def test_sqlite_integrity_check_accepts_valid_store_and_rejects_fk_orphans() -> None:
+    connection = sqlite3.connect(":memory:")
+    try:
+        connection.execute("PRAGMA foreign_keys = OFF")
+        connection.execute("CREATE TABLE parent (id INTEGER PRIMARY KEY)")
+        connection.execute(
+            "CREATE TABLE child (parent_id INTEGER REFERENCES parent(id))"
+        )
+        connection.execute("INSERT INTO child (parent_id) VALUES (999)")
+        with pytest.raises(SQLiteIntegrityError, match="foreign-key verification"):
+            verify_sqlite_connection(connection, "test ledger")
+
+        connection.execute("DELETE FROM child")
+        verify_sqlite_connection(connection, "test ledger")
+    finally:
+        connection.close()
+
+
+def test_sqlite_backup_api_creates_verified_snapshot_and_never_overwrites(
+    tmp_path,
+) -> None:
+    source = tmp_path / "source.sqlite3"
+    destination = tmp_path / "backup" / "source.sqlite3"
+    connection = sqlite3.connect(source)
+    try:
+        connection.execute("PRAGMA journal_mode = WAL")
+        connection.execute("CREATE TABLE ledger (id INTEGER PRIMARY KEY, value TEXT NOT NULL)")
+        connection.execute("INSERT INTO ledger (value) VALUES ('committed in WAL')")
+        connection.commit()
+
+        saved = backup_sqlite_database(str(source), str(destination))
+        assert saved == str(destination)
+
+        restored = sqlite3.connect(destination)
+        try:
+            assert restored.execute("PRAGMA quick_check").fetchone()[0] == "ok"
+            assert restored.execute(
+                "SELECT value FROM ledger"
+            ).fetchone()[0] == "committed in WAL"
+        finally:
+            restored.close()
+
+        with pytest.raises(FileExistsError):
+            backup_sqlite_database(str(source), str(destination))
+    finally:
+        connection.close()
