@@ -4959,7 +4959,10 @@ async function refresh(){
    ]);
    const closedNode=document.getElementById("closed-positions");
    closedNode.replaceChildren(closedRows.length?table(
-    ["Instrument","Side","Quantity","Opened","Closed","Avg entry","Avg exit","Net P/L","Return %","Fees"],
+     [
+      "Instrument","Side","Quantity","Opened","Closed","Avg entry",
+      "Avg exit","Net P/L","Return %","Fees"
+     ],
     closedRows
    ):document.createTextNode("No closed paper positions recorded."));
   }else{
