@@ -1799,7 +1799,10 @@ class MarketDataQualityValidator:
             issues.append(
                 DataQualityIssue(
                     "irregular_intervals",
-                    f"Found {irregular_intervals} candle transitions off the expected timeframe cadence.",
+                    (
+                        f"Found {irregular_intervals} candle transitions off the expected "
+                        "timeframe cadence."
+                    ),
                     "error",
                 )
             )
@@ -1807,7 +1810,10 @@ class MarketDataQualityValidator:
             issues.append(
                 DataQualityIssue(
                     "misaligned_timestamps",
-                    f"Found {misaligned_timestamps} candle opens outside their UTC timeframe boundary.",
+                    (
+                        f"Found {misaligned_timestamps} candle opens outside their UTC "
+                        "timeframe boundary."
+                    ),
                     "error",
                 )
             )
