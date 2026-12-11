@@ -1380,6 +1380,19 @@ async def test_long_trailing_stop_ratchets_up_and_closes_position_in_profit() ->
     assert plan.trailing_extreme_price == first_high
     assert plan.trailing_stop_price == first_high * Decimal("0.98")
 
+    horizon_exit_at = clock.now_utc() + timedelta(minutes=5)
+    await module.set_exit_plan(
+        instrument,
+        trailing_activation_price=entry * Decimal("1.05"),
+        trailing_distance_fraction=Decimal("0.02"),
+        horizon_exit_at=horizon_exit_at,
+    )
+    plan = await module.get_exit_plan(instrument)
+    assert plan is not None
+    assert plan.trailing_extreme_price == first_high
+    assert plan.trailing_stop_price == first_high * Decimal("0.98")
+    assert plan.horizon_exit_at == horizon_exit_at
+
     new_high = entry * Decimal("1.10")
     source.set_quote(instrument, last=str(new_high), bid=str(new_high), ask=str(new_high))
     assert await module.process_protective_exits() == tuple()
