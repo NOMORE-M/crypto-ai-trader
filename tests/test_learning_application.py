@@ -1868,8 +1868,8 @@ def test_registry_accepts_an_injected_non_linear_model_family() -> None:
         "1.0",
         ModelPromotionPolicy(
             minimum_test_samples=1,
-            maximum_directional_brier_score=Decimal("2"),
-            maximum_surge_brier_score=Decimal("2"),
+            maximum_directional_brier_score=Decimal("1"),
+            maximum_surge_brier_score=Decimal("1"),
             minimum_prediction_interval_coverage=Decimal("0"),
         ),
     )
