@@ -1080,7 +1080,10 @@ class SQLitePaperTradingStore:
             ),
             start=_ZERO,
         )
-        return tuple(sorted(completed, key=lambda item: item.closed_at, reverse=True)), realised_total, open_entry_fees
+        ordered_completed = tuple(
+            sorted(completed, key=lambda item: item.closed_at, reverse=True)
+        )
+        return ordered_completed, realised_total, open_entry_fees
 
     def dashboard_snapshot(
         self,
