@@ -3992,11 +3992,21 @@ class LocalApplicationOrchestrator:
         error: Exception,
         instrument_key: str | None = None,
     ) -> None:
+        root_cause = error
+        while root_cause.__cause__ is not None:
+            root_cause = root_cause.__cause__
+        detail = str(error).strip()
+        if root_cause is not error:
+            detail = (
+                f"{detail} | caused by {type(root_cause).__name__}: "
+                f"{str(root_cause).strip()}"
+            )
         self.logger.warning(
-            "Application cycle %s degraded at %s (%s).",
+            "Application cycle %s degraded at %s (%s: %s).",
             cycle_id,
             stage,
             type(error).__name__,
+            detail[:500],
         )
         self.store.record_issue(
             ApplicationIssue(
