@@ -1762,25 +1762,28 @@ class SQLitePaperTradingStore:
         now: datetime,
     ) -> None:
         """Set a missing horizon expiry or move it earlier; never extend a plan."""
-        expiry_text = _timestamp(horizon_exit_at)
+        normalised_expiry = _aware_utc(horizon_exit_at, "horizon_exit_at")
         with self._transaction() as connection:
-            connection.execute(
-                """
-                UPDATE paper_exit_plans
-                SET horizon_exit_at = CASE
-                    WHEN horizon_exit_at IS NULL OR horizon_exit_at > ?
-                    THEN ? ELSE horizon_exit_at
-                END,
-                updated_at = ?
-                WHERE instrument_key = ?
-                """,
-                (
-                    expiry_text,
-                    expiry_text,
-                    _timestamp(now),
-                    _instrument_key(instrument),
-                ),
-            )
+            row = connection.execute(
+                "SELECT horizon_exit_at FROM paper_exit_plans WHERE instrument_key = ?",
+                (_instrument_key(instrument),),
+            ).fetchone()
+            if row is None:
+                return
+            current_expiry = _parse_timestamp(row["horizon_exit_at"])
+            if current_expiry is None or normalised_expiry < current_expiry:
+                connection.execute(
+                    """
+                    UPDATE paper_exit_plans
+                    SET horizon_exit_at = ?, updated_at = ?
+                    WHERE instrument_key = ?
+                    """,
+                    (
+                        _timestamp(normalised_expiry),
+                        _timestamp(now),
+                        _instrument_key(instrument),
+                    ),
+                )
 
     def get_exit_plan(self, instrument: Instrument) -> PaperExitPlan | None:
         with self._lock:
