@@ -30,7 +30,7 @@ The current built-in feature engine calculates:
 - Current spread estimate from ticker bid/ask, when available.
 - Trend and volatility regimes, trend strength, market-context confidence and data-quality score.
 
-The candle data model also stores Binance OHLCV, quote volume, trade count and taker-buy base volume. **The feature engine currently does not turn the taker-buy field or trade count into model features.** Those are high-value first experiments because they do not require a new vendor or collection service.
+The candle data model stores Binance OHLCV, quote volume, trade count, taker-buy base volume and taker-buy quote volume. The current feature engine already derives signed base-quantity imbalance over 1/3/5/15/60-candle windows, quote-notional imbalance over the same windows, and a 20-candle trade-count ratio. Quote-notional features remain unavailable when the source field or a complete window is missing; they are not estimated from candle close prices. These features are integrated into market-feature definition version 2, so older model artifacts must be retrained before use. Further experiments should test these features and their incremental value on genuinely held-out data rather than treating them as unimplemented work.
 
 The training response shared during local testing reported 5 instruments considered and 5 with history. That is a narrow asset sample compared with the discovered universe. Model promotion means the model passed configured sample/calibration/held-out gates; it does not establish broad cross-asset generalisation or profitability.
 
