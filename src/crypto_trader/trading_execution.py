@@ -500,11 +500,15 @@ class SQLitePaperTradingStore:
             self._connection.execute("BEGIN IMMEDIATE")
             try:
                 yield self._connection
-            except Exception:
-                self._connection.rollback()
-                raise
-            else:
                 self._connection.commit()
+            except BaseException:
+                # A COMMIT can fail too (for example SQLITE_FULL). Roll back
+                # that still-open transaction before the next ledger operation.
+                try:
+                    self._connection.rollback()
+                except sqlite3.Error:
+                    pass
+                raise
 
     def _create_schema(self) -> None:
         self._connection.executescript(
