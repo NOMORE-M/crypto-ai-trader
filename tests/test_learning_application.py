@@ -2091,8 +2091,10 @@ def test_calibration_requires_minimum_positive_and_negative_validation_examples(
         model_version="1.0.0",
     )
     assert candidate.artifact.calibrated is False
-    assert candidate.artifact.calibration_surge_positive_count == 1
-    assert candidate.artifact.calibration_surge_negative_count == 29
+    assert candidate.artifact.calibration_surge_positive_count == 0
+    assert candidate.artifact.calibration_surge_negative_count == 15
+    assert candidate.artifact.calibration_fit_sample_count == 15
+    assert candidate.artifact.calibration_sample_count == 15
 
 
 def test_surge_calibration_does_not_require_directional_class_diversity() -> None:
@@ -2127,6 +2129,76 @@ def test_surge_calibration_does_not_require_directional_class_diversity() -> Non
 
     assert candidate.artifact.calibrated is True
     assert candidate.artifact.surge_label_version == 3
+    assert candidate.artifact.calibration_method_version == 2
+    assert candidate.artifact.calibration_fit_sample_count == 15
+    assert candidate.artifact.calibration_sample_count == 15
+
+
+def test_calibration_fit_purges_outcomes_overlapping_the_audit_partition() -> None:
+    split = diverse_walk_forward_split()
+    validation = list(split.validation)
+    audit_start = validation[15].features.as_of
+    overlapping = validation[14]
+    validation[14] = replace(
+        overlapping,
+        outcome=replace(overlapping.outcome, outcome_end_time=audit_start),
+    )
+    purged_split = replace(split, validation=tuple(validation))
+
+    candidate = LinearModelTrainer(
+        LinearModelTrainingConfig(
+            epochs=40,
+            minimum_training_samples=30,
+            minimum_calibration_samples=14,
+            minimum_calibration_class_samples=5,
+        )
+    ).train_candidate(
+        purged_split,
+        model_id="purged-calibration",
+        model_version="1.0.0",
+    )
+
+    assert candidate.artifact.calibration_fit_sample_count == 14
+    assert candidate.artifact.calibration_sample_count == 15
+    assert candidate.artifact.calibration_method_version == 2
+
+
+def test_model_registry_rejects_in_sample_calibration_method(tmp_path) -> None:
+    candidate = LinearModelTrainer(
+        LinearModelTrainingConfig(
+            epochs=40,
+            minimum_training_samples=30,
+            minimum_calibration_samples=15,
+        )
+    ).train_candidate(
+        diverse_walk_forward_split(),
+        model_id="legacy-calibration",
+        model_version="1.0.0",
+    )
+    legacy_artifact = replace(candidate.artifact, calibration_method_version=1)
+    legacy_candidate = replace(
+        candidate,
+        model=LinearPredictionModel(legacy_artifact),
+    )
+    registry = SQLiteModelRegistry(str(tmp_path / "legacy-calibration.sqlite3"))
+    registry.register_candidate(legacy_candidate)
+
+    with pytest.raises(
+        ModelPromotionRejectedError,
+        match="candidate_calibration_method_is_outdated",
+    ):
+        registry.promote_candidate(
+            "legacy-calibration",
+            "1.0.0",
+            ModelPromotionPolicy(
+                require_disjoint_test_instruments=False,
+                minimum_training_instruments=1,
+                maximum_directional_brier_score=Decimal("2"),
+                maximum_surge_brier_score=Decimal("1"),
+                minimum_prediction_interval_coverage=Decimal("0"),
+            ),
+        )
+    registry.close()
 
 
 def test_model_registry_rejects_candidate_with_poor_calibration_reliability(tmp_path) -> None:
@@ -2737,6 +2809,14 @@ def test_registry_accepts_an_injected_non_linear_model_family() -> None:
         @property
         def surge_label_version(self):
             return self.inner.surge_label_version
+
+        @property
+        def calibration_method_version(self):
+            return self.inner.calibration_method_version
+
+        @property
+        def calibration_fit_sample_count(self):
+            return self.inner.calibration_fit_sample_count
 
         @property
         def training_instruments(self):
