@@ -4,6 +4,7 @@ from decimal import Decimal
 from pathlib import Path
 
 import pytest
+
 from crypto_trader.foundation import SQLiteIntegrityError
 from crypto_trader.learning_application import (
     ApplicationRunStore,
