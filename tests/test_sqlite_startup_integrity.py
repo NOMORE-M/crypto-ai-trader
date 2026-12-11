@@ -75,7 +75,7 @@ def test_corrupt_database_prevents_store_startup(
         with pytest.raises(MarketDataStoreError, match="Could not initialise"):
             SQLiteMarketDataStore(corrupt_database)
     elif store_kind == "paper_ledger":
-        with pytest.raises(SQLiteIntegrityError, match="integrity verification"):
+        with pytest.raises(SQLiteIntegrityError, match="startup verification"):
             SQLitePaperTradingStore(
                 corrupt_database,
                 quote_asset="USDT",
@@ -85,7 +85,7 @@ def test_corrupt_database_prevents_store_startup(
         with pytest.raises(LearningApplicationError, match="Could not initialise"):
             ApplicationRunStore(str(corrupt_database))
     else:
-        with pytest.raises(SQLiteIntegrityError, match="integrity verification"):
+        with pytest.raises(SQLiteIntegrityError, match="startup verification"):
             SQLiteModelRegistry(str(corrupt_database))
 
 
@@ -95,7 +95,7 @@ def test_corrupt_backup_source_is_not_replaced_by_a_fresh_empty_store(
     corrupt_database = tmp_path / "paper_trading.sqlite3"
     corrupt_database.write_bytes(b"not a valid SQLite database")
 
-    with pytest.raises(SQLiteIntegrityError, match="integrity verification"):
+    with pytest.raises(SQLiteIntegrityError, match="startup verification"):
         SQLitePaperTradingStore(
             corrupt_database,
             quote_asset="USDT",
