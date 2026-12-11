@@ -123,6 +123,22 @@ async def test_binance_list_instruments_normalises_exchange_info() -> None:
                 "isSpotTradingAllowed": False,
                 "filters": [],
             },
+            {
+                "symbol": "NIULAIUSDT",
+                "baseAsset": "牛来",
+                "quoteAsset": "USDT",
+                "status": "TRADING",
+                "isSpotTradingAllowed": True,
+                "filters": [],
+            },
+            {
+                "symbol": "WRONGUSDT",
+                "baseAsset": "OTHER",
+                "quoteAsset": "USDT",
+                "status": "TRADING",
+                "isSpotTradingAllowed": True,
+                "filters": [],
+            },
         ]
     }
     client = httpx.AsyncClient(
