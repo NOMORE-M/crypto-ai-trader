@@ -1046,6 +1046,9 @@ class RegisteredPredictionModel(PredictionModel, Protocol):
     @property
     def horizon(self) -> PredictionHorizon: ...
 
+    @property
+    def surge_label_version(self) -> int: ...
+
 
 class ModelArtifactAdapter(Protocol):
     """Portable artifact decoder registered for one model algorithm family."""
