@@ -1235,6 +1235,35 @@ def test_paper_ledger_rolls_back_when_sqlite_commit_fails(tmp_path) -> None:
 
 
 @pytest.mark.asyncio
+async def test_protective_monitor_mode_does_not_advance_open_orders(monkeypatch) -> None:
+    instrument = make_instrument()
+    clock = FakeClock()
+    module, source = make_module(instrument, clock)
+    await module.submit_order(make_order(instrument, clock, "monitor-open"))
+    await module.set_exit_plan(
+        instrument,
+        stop_loss_price=Decimal("94"),
+    )
+    source.set_quote(instrument, last="100", bid="99", ask="101")
+
+    observed_filters: list[tuple[set[Instrument] | None, bool]] = []
+
+    async def record_order_filter(
+        *,
+        instruments: set[Instrument] | None = None,
+        reduce_only_only: bool = False,
+    ):
+        observed_filters.append((instruments, reduce_only_only))
+        return tuple()
+
+    monkeypatch.setattr(module, "process_open_orders", record_order_filter)
+    assert await module.process_protective_exits(advance_open_orders=False) == tuple()
+    assert observed_filters == [({instrument}, True)]
+    assert await module.get_exit_plan(instrument) is not None
+    await module.close()
+
+
+@pytest.mark.asyncio
 async def test_long_trailing_stop_ratchets_up_and_closes_position_in_profit() -> None:
     instrument = make_instrument()
     clock = FakeClock()

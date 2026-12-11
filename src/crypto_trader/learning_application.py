@@ -2587,6 +2587,7 @@ class ApplicationRuntimeConfig:
     order_notional: Decimal = Decimal("50")
     cycle_interval_seconds: float = 60.0
     maximum_ticker_age_seconds: float = 5.0
+    protective_exit_check_interval_seconds: float = 5.0
     stop_loss_fraction: Decimal | None = Decimal("0.06")
     take_profit_fraction: Decimal | None = None
     trailing_activation_fraction: Decimal | None = Decimal("0.05")
@@ -2635,6 +2636,13 @@ class ApplicationRuntimeConfig:
             or self.maximum_ticker_age_seconds <= 0
         ):
             raise ValueError("maximum_ticker_age_seconds must be finite and positive.")
+        if (
+            not math.isfinite(self.protective_exit_check_interval_seconds)
+            or not 1.0 <= self.protective_exit_check_interval_seconds <= 60.0
+        ):
+            raise ValueError(
+                "protective_exit_check_interval_seconds must be between 1 and 60."
+            )
         for name, value in (
             ("stop_loss_fraction", self.stop_loss_fraction),
             ("take_profit_fraction", self.take_profit_fraction),
@@ -2686,6 +2694,9 @@ class ApplicationRuntimeConfig:
             order_notional = Decimal(environ.get("APP_PAPER_ORDER_NOTIONAL", "50"))
             cycle_interval = float(environ.get("APP_CYCLE_INTERVAL_SECONDS", "60"))
             ticker_age = float(environ.get("APP_MAX_TICKER_AGE_SECONDS", "5"))
+            protective_exit_interval = float(
+                environ.get("APP_PROTECTIVE_EXIT_CHECK_INTERVAL_SECONDS", "5")
+            )
             stop_text = environ.get("APP_STOP_LOSS_FRACTION", "0.06").strip()
             take_profit_text = environ.get("APP_TAKE_PROFIT_FRACTION", "").strip()
             trailing_activation_text = environ.get(
@@ -2739,6 +2750,7 @@ class ApplicationRuntimeConfig:
             order_notional=order_notional,
             cycle_interval_seconds=cycle_interval,
             maximum_ticker_age_seconds=ticker_age,
+            protective_exit_check_interval_seconds=protective_exit_interval,
             stop_loss_fraction=stop_loss_fraction,
             take_profit_fraction=take_profit_fraction,
             trailing_activation_fraction=trailing_activation_fraction,
@@ -3136,12 +3148,17 @@ class ApplicationCycleSummary:
 
 @dataclass(frozen=True, slots=True)
 class ApplicationHealthSnapshot:
-    """Real runtime status suitable for a future local dashboard/API."""
+    """Real runtime status suitable for the local dashboard/API."""
 
     scheduler_running: bool
     model_ready: bool
     last_cycle: ApplicationCycleSummary | None
     quote_asset: str
+    protective_exit_monitor_running: bool = False
+    protective_exit_monitor_interval_seconds: float = 0.0
+    protective_exit_monitor_checks: int = 0
+    protective_exit_monitor_errors: int = 0
+    protective_exit_monitor_last_checked_at: datetime | None = None
 
 
 class ApplicationRunStore:
@@ -3589,6 +3606,11 @@ class LocalApplicationOrchestrator:
         self.model_registry = model_registry
         self.model_training_config = model_training_config
         self._training_lock = asyncio.Lock()
+        self._protective_exit_lock = asyncio.Lock()
+        self._protective_exit_monitor_task: asyncio.Task[None] | None = None
+        self._protective_exit_monitor_checks = 0
+        self._protective_exit_monitor_errors = 0
+        self._protective_exit_monitor_last_checked_at: datetime | None = None
         self.config = config or ApplicationRuntimeConfig(
             quote_asset=trading.config.quote_asset,
             maximum_ticker_age_seconds=trading.config.maximum_ticker_age_seconds,
@@ -4100,11 +4122,23 @@ class LocalApplicationOrchestrator:
         return self.model_registry.model_versions()
 
     def health_snapshot(self) -> ApplicationHealthSnapshot:
+        monitor_task = self._protective_exit_monitor_task
         return ApplicationHealthSnapshot(
             scheduler_running=self._running,
             model_ready=self.model_ready,
             last_cycle=self._last_cycle,
             quote_asset=self.config.quote_asset,
+            protective_exit_monitor_running=(
+                monitor_task is not None and not monitor_task.done()
+            ),
+            protective_exit_monitor_interval_seconds=(
+                self.config.protective_exit_check_interval_seconds
+            ),
+            protective_exit_monitor_checks=self._protective_exit_monitor_checks,
+            protective_exit_monitor_errors=self._protective_exit_monitor_errors,
+            protective_exit_monitor_last_checked_at=(
+                self._protective_exit_monitor_last_checked_at
+            ),
         )
 
     async def run_cycle(self) -> ApplicationCycleSummary:
@@ -4128,7 +4162,8 @@ class LocalApplicationOrchestrator:
 
         try:
             try:
-                protective_results = await self.trading.process_protective_exits()
+                async with self._protective_exit_lock:
+                    protective_results = await self.trading.process_protective_exits()
                 protective_updates = len(protective_results)
                 portfolio = await self.trading.get_portfolio_snapshot()
                 if not portfolio.halted:
@@ -4459,13 +4494,51 @@ class LocalApplicationOrchestrator:
             self._last_cycle = summary
             return summary
 
+    async def _run_protective_exit_monitor(self) -> None:
+        """Poll only open protective plans independently of the normal cycle."""
+        interval = self.config.protective_exit_check_interval_seconds
+        while not self._stop_event.is_set():
+            try:
+                if (
+                    not self.trading.store.is_halted()
+                    and self.trading.store.list_exit_plans()
+                ):
+                    async with self._protective_exit_lock:
+                        if not self._stop_event.is_set():
+                            await self.trading.process_protective_exits(
+                                advance_open_orders=False
+                            )
+                self._protective_exit_monitor_checks += 1
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:
+                self._protective_exit_monitor_errors += 1
+                self.logger.warning(
+                    "Protective-exit monitor iteration failed (%s: %s).",
+                    type(exc).__name__,
+                    str(exc)[:300],
+                )
+            finally:
+                self._protective_exit_monitor_last_checked_at = (
+                    _aware(self.clock.now_utc(), "protective monitor check time")
+                )
+            try:
+                await asyncio.wait_for(self._stop_event.wait(), timeout=interval)
+            except TimeoutError:
+                continue
+
     async def run_forever(self) -> None:
-        """Run cycles on a local schedule until request_stop() or cancellation."""
+        """Run normal cycles and an independent protective-exit monitor."""
         self._ensure_open()
         if self._running:
             raise LearningApplicationError("Application scheduler is already running.")
         self._running = True
         self._stop_event.clear()
+        monitor_task = asyncio.create_task(
+            self._run_protective_exit_monitor(),
+            name="paper-protective-exit-monitor",
+        )
+        self._protective_exit_monitor_task = monitor_task
         try:
             while not self._stop_event.is_set():
                 await self.run_cycle()
@@ -4479,6 +4552,13 @@ class LocalApplicationOrchestrator:
                 except TimeoutError:
                     continue
         finally:
+            self._stop_event.set()
+            if monitor_task is not None:
+                try:
+                    await monitor_task
+                except asyncio.CancelledError:
+                    pass
+                self._protective_exit_monitor_task = None
             self._history_bootstrap_stop_event.set()
             bootstrap_task = self._history_bootstrap_task
             if bootstrap_task is not None:
@@ -5624,6 +5704,23 @@ class LocalDashboardServer:
                             "scheduler_running": snapshot.scheduler_running,
                             "model_ready": snapshot.model_ready,
                             "quote_asset": snapshot.quote_asset,
+                            "protective_exit_monitor_running": (
+                                snapshot.protective_exit_monitor_running
+                            ),
+                            "protective_exit_monitor_interval_seconds": (
+                                snapshot.protective_exit_monitor_interval_seconds
+                            ),
+                            "protective_exit_monitor_checks": (
+                                snapshot.protective_exit_monitor_checks
+                            ),
+                            "protective_exit_monitor_errors": (
+                                snapshot.protective_exit_monitor_errors
+                            ),
+                            "protective_exit_monitor_last_checked_at": (
+                                snapshot.protective_exit_monitor_last_checked_at.isoformat()
+                                if snapshot.protective_exit_monitor_last_checked_at is not None
+                                else None
+                            ),
                             "trading_mode": "paper",
                             "live_trading_enabled": False,
                             "last_cycle": (

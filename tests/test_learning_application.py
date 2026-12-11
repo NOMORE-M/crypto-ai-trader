@@ -1354,6 +1354,52 @@ async def test_application_model_decision_submits_paper_order_and_attaches_stop(
     application.close()
 
 
+
+@pytest.mark.asyncio
+async def test_run_forever_runs_independent_protective_monitor(monkeypatch) -> None:
+    application, trading, _ = make_application_runtime(with_model=True)
+    first_cycle = await application.run_cycle()
+    assert first_cycle.orders_filled == 1
+    assert len(trading.store.list_exit_plans()) == 1
+
+    application.config = replace(
+        application.config,
+        cycle_interval_seconds=60.0,
+        protective_exit_check_interval_seconds=1.0,
+    )
+    original_process = trading.process_protective_exits
+    observed_modes: list[bool] = []
+
+    async def record_monitor_mode(*, advance_open_orders: bool = True):
+        observed_modes.append(advance_open_orders)
+        return await original_process(advance_open_orders=advance_open_orders)
+
+    monkeypatch.setattr(trading, "process_protective_exits", record_monitor_mode)
+    scheduler_task = asyncio.create_task(application.run_forever())
+    try:
+        async def wait_for_monitor_pass() -> None:
+            while (
+                False not in observed_modes
+                or application.health_snapshot().protective_exit_monitor_checks < 1
+            ):
+                await asyncio.sleep(0.01)
+
+        await asyncio.wait_for(wait_for_monitor_pass(), timeout=4)
+        health = application.health_snapshot()
+        assert health.protective_exit_monitor_running is True
+        assert health.protective_exit_monitor_interval_seconds == 1.0
+        assert health.protective_exit_monitor_checks >= 1
+        assert health.protective_exit_monitor_errors == 0
+    finally:
+        application.request_stop()
+        await asyncio.wait_for(scheduler_task, timeout=5)
+        await trading.close()
+        application.close()
+
+    assert False in observed_modes
+    assert application.health_snapshot().protective_exit_monitor_running is False
+
+
 def test_model_training_runtime_config_loads_and_validates_schedule() -> None:
     config = ModelTrainingRuntimeConfig.from_env(
         {
@@ -2925,6 +2971,15 @@ def test_application_runtime_defaults_to_six_percent_stop_and_profit_trail() -> 
     assert config.stop_loss_fraction == Decimal("0.06")
     assert config.trailing_activation_fraction == Decimal("0.05")
     assert config.trailing_distance_fraction == Decimal("0.02")
+    assert config.protective_exit_check_interval_seconds == 5.0
+
+    configured = ApplicationRuntimeConfig.from_env(
+        {"APP_PROTECTIVE_EXIT_CHECK_INTERVAL_SECONDS": "2.5"}
+    )
+    assert configured.protective_exit_check_interval_seconds == 2.5
+
+    with pytest.raises(ValueError, match="between 1 and 60"):
+        ApplicationRuntimeConfig(protective_exit_check_interval_seconds=0.5)
 
 
 def test_registry_rejects_model_trained_with_overlapping_horizon_samples(tmp_path) -> None:
