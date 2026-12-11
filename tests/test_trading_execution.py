@@ -1212,7 +1212,7 @@ def test_paper_ledger_rolls_back_when_sqlite_commit_fails(tmp_path) -> None:
     )
 
     def deny_commit(action, first, second, database, source):
-        del first, second, database, source
+        del second, database, source
         if action == sqlite3.SQLITE_TRANSACTION and first == "COMMIT":
             return sqlite3.SQLITE_DENY
         return sqlite3.SQLITE_OK
