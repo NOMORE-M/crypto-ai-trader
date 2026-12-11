@@ -171,7 +171,13 @@ Temperature calibration must be fitted on earlier validation observations and ch
 
 This is intentionally stricter: short or heavily overlapping validation histories will leave a horizon uncalibrated rather than allow an optimistic reliability score. Calibration-method version 1 artefacts are not eligible for promotion or runtime use; retrain them with the independent audit method.
 
-## 7. Evaluation plan — how we decide a feature actually helps
+## 7. Independent outcome samples
+
+Row counts are not independent observations when adjacent labels use overlapping future price paths. The scheduled trainer now retains non-overlapping forward outcome windows per instrument and timeframe before temporal and instrument holdout splitting. Other instruments at the same timestamp remain eligible. The training summary reports raw labelled rows, retained non-overlapping rows, and rows purged because their forward outcomes overlap.
+
+This intentionally reduces the available evidence for long horizons. A 24-hour target needs roughly a day between retained samples from the same instrument; a few weeks of one-minute candles cannot support thousands of independent 24-hour outcomes per asset. If retained counts fall below training, calibration or held-out promotion requirements, the horizon remains unavailable until more history accumulates. Do not lower those evidence gates merely to make a horizon trade.
+
+## 8. Evaluation plan — how we decide a feature actually helps
 
 1. **Freeze the target and baseline.** Preserve the current upward-only 5% future-high event definition for the first comparison. Keep the existing model and current feature set as the benchmark.
 2. **Measure the event base rate.** Report positive/negative counts per horizon, asset and time period. Surge events may be rare; accuracy alone can look high when a model mostly predicts no surge.
