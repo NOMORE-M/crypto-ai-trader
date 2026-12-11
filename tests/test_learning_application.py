@@ -258,6 +258,22 @@ def test_large_forward_excursion_is_labelled_as_surge_without_a_hard_cap() -> No
     assert label.is_surge is True
 
 
+def test_large_downward_move_is_not_labelled_as_a_surge() -> None:
+    rows = (
+        candle(0, "100", "101", "99"),
+        candle(1, "85", "90", "70"),
+        candle(2, "80", "82", "75"),
+    )
+    features = PredictionFeatures.from_analysis(analysis_for(rows[0]))
+    label = HistoricalOutcomeLabeler(
+        surge_excursion_threshold=Decimal("0.05"),
+    ).label(features, rows, HORIZON_1M)
+    assert label.realised_return < Decimal("0")
+    assert label.maximum_adverse_return < Decimal("-0.05")
+    assert label.maximum_favourable_return < Decimal("0.05")
+    assert label.is_surge is False
+
+
 def test_direction_deadband_labels_small_moves_as_no_trade() -> None:
     rows = (
         candle(0, "100"),
@@ -1492,7 +1508,7 @@ async def test_partial_active_model_coverage_retries_on_short_interval() -> None
     assert first is not None
     assert first.status == "partial_promotion"
     assert application.prediction is not None
-    assert application.health_snapshot().model_ready is False
+    assert application.health_snapshot().model_ready is True
     assert registry.get_active_model(HORIZON_1M.name) is not None
     assert registry.get_active_model("1d") is None
 
@@ -1781,7 +1797,7 @@ async def test_application_loads_only_an_active_calibrated_registry_model(tmp_pa
 
 
 @pytest.mark.asyncio
-async def test_partial_registry_horizon_coverage_abstains_for_all_horizons() -> None:
+async def test_partial_registry_coverage_trades_ready_horizon_without_waiting_for_others() -> None:
     split = diverse_walk_forward_split()
     candidate = LinearModelTrainer(
         LinearModelTrainingConfig(
@@ -1813,23 +1829,25 @@ async def test_partial_registry_horizon_coverage_abstains_for_all_horizons() -> 
         application.config,
         prediction_horizons=(HORIZON_1M, second_horizon),
     )
-    assert application.load_active_model(registry, HORIZON_1M.name) is False
-    assert application.health_snapshot().model_ready is False
+    assert application.load_active_model(registry, HORIZON_1M.name) is True
+    assert application.health_snapshot().model_ready is True
 
     summary = await application.run_cycle()
 
     assert summary.status == "completed"
     assert summary.decisions_recorded == 2
-    assert summary.no_trade_decisions == 2
-    assert summary.directional_decisions == 0
-    assert summary.orders_submitted == 0
+    assert summary.error_count == 0
+    assert summary.orders_submitted <= 1
     decisions = application.recent_decisions()
-    assert {
-        item["direction"] for item in decisions
-    } == {TradeDirection.NO_TRADE.value}
-    assert all(
-        "calibrated_models_unavailable_for_all_horizons" in str(item["reasons_json"])
-        for item in decisions
+    ready_horizon = next(item for item in decisions if item["horizon_name"] == HORIZON_1M.name)
+    waiting_horizon = next(item for item in decisions if item["horizon_name"] == second_horizon.name)
+    assert ready_horizon["direction"] in {
+        TradeDirection.LONG.value,
+        TradeDirection.NO_TRADE.value,
+    }
+    assert waiting_horizon["direction"] == TradeDirection.NO_TRADE.value
+    assert "calibrated_upward_surge_model_not_yet_available_for_horizon" in str(
+        waiting_horizon["reasons_json"]
     )
     await trading.close()
     application.close()
