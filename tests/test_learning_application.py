@@ -56,6 +56,7 @@ from crypto_trader.market_intelligence import (
     DataQualityReport,
     MarketAnalysis,
     MarketContext,
+    MarketDataQualityValidator,
     MarketFeatureSet,
     TrendRegime,
     VolatilityRegime,
@@ -742,6 +743,7 @@ class ApplicationFixtureMarket:
         self.instruments = instruments
         self.candles_by_symbol = candles_by_symbol
         self.repository = ApplicationFixtureRepository(candles_by_symbol)
+        self.quality_validator = MarketDataQualityValidator()
         self.settings = AppSettings()
         self.backfill_calls: list[tuple[str, str, datetime, int]] = []
         self.backfill_failures_remaining = 0
