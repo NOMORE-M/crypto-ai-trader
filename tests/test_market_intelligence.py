@@ -124,8 +124,16 @@ async def test_binance_list_instruments_normalises_exchange_info() -> None:
                 "filters": [],
             },
             {
-                "symbol": "NIULAIUSDT",
+                "symbol": "牛来USDT",
                 "baseAsset": "牛来",
+                "quoteAsset": "USDT",
+                "status": "TRADING",
+                "isSpotTradingAllowed": True,
+                "filters": [],
+            },
+            {
+                "symbol": "币安人生USDT",
+                "baseAsset": "币安人生",
                 "quoteAsset": "USDT",
                 "status": "TRADING",
                 "isSpotTradingAllowed": True,
@@ -149,10 +157,18 @@ async def test_binance_list_instruments_normalises_exchange_info() -> None:
     )
     adapter = BinanceSpotAdapter(client=client)
     found = await adapter.list_instruments("crypto")
-    assert len(found) == 1
-    assert found[0].symbol == "BTC/USDT"
+    assert len(found) == 3
+    assert [item.symbol for item in found] == [
+        "BTC/USDT",
+        "牛来/USDT",
+        "币安人生/USDT",
+    ]
     assert found[0].min_notional == Decimal("5")
     assert found[0].supports_short is False
+    from crypto_trader.market_intelligence import _binance_symbol
+
+    assert _binance_symbol(found[1]) == "牛来USDT"
+    assert _binance_symbol(found[2]) == "币安人生USDT"
     await adapter.close()
     await client.aclose()
 
@@ -517,6 +533,25 @@ def test_binance_symbol_guard_rejects_other_exchange_and_product() -> None:
         _binance_symbol(other)
     with pytest.raises(UnsupportedInstrumentError):
         _binance_symbol(future)
+
+
+@pytest.mark.parametrize(
+    ("base_asset", "quote_asset"),
+    [("牛来", "USDT"), ("币安人生", "USDT")],
+)
+def test_binance_symbol_supports_unicode_spot_assets(
+    base_asset: str,
+    quote_asset: str,
+) -> None:
+    from crypto_trader.market_intelligence import _binance_symbol
+
+    selected = Instrument(
+        exchange_id="binance",
+        symbol=f"{base_asset}/{quote_asset}",
+        base_asset=base_asset,
+        quote_asset=quote_asset,
+    )
+    assert _binance_symbol(selected) == f"{base_asset}{quote_asset}"
 
 
 @pytest.mark.asyncio
@@ -934,6 +969,40 @@ async def test_websocket_stream_emits_ticker_and_reports_clean_close(
     assert ticker.last_price == Decimal("100.5")
     with pytest.raises(ExchangeAdapterError, match="closed cleanly"):
         await anext(stream)
+    await stream.aclose()
+    await adapter.close()
+
+
+@pytest.mark.asyncio
+async def test_websocket_stream_percent_encodes_unicode_binance_symbol(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    payload = (
+        '{"E":1735689600000,"c":"100.5","b":"100.4","a":"100.6",'
+        '"v":"12","q":"1206"}'
+    )
+    endpoints: list[str] = []
+
+    def fake_connect(endpoint: str, **kwargs: object) -> _TestWebSocket:
+        endpoints.append(endpoint)
+        return _TestWebSocket([payload])
+
+    monkeypatch.setattr(
+        "crypto_trader.market_intelligence.websockets.connect",
+        fake_connect,
+    )
+    selected = Instrument(
+        exchange_id="binance",
+        symbol="牛来/USDT",
+        base_asset="牛来",
+        quote_asset="USDT",
+    )
+    adapter = BinanceSpotAdapter()
+    stream = adapter.stream_ticker(selected, reconnect=False)
+    ticker = await anext(stream)
+    assert ticker.instrument == selected
+    assert ticker.last_price == Decimal("100.5")
+    assert endpoints[0].endswith("/ws/%E7%89%9B%E6%9D%A5usdt@ticker")
     await stream.aclose()
     await adapter.close()
 

@@ -27,6 +27,7 @@ from enum import StrEnum
 from pathlib import Path
 from types import MappingProxyType
 from typing import Any, Protocol
+from urllib.parse import quote
 
 import httpx
 import websockets
@@ -45,11 +46,15 @@ from .foundation import (
 MODULE_ID = "02"
 MODULE_NAME = "MARKET INTELLIGENCE"
 _BINANCE_INTERVAL_PATTERN = re.compile(r"^[1-9][0-9]*(?:s|m|h|d|w|M)$")
-_BINANCE_SYMBOL_PATTERN = re.compile(r"^[A-Z0-9]{2,30}$")
 _TRANSIENT_HTTP_STATUSES = frozenset({500, 502, 503, 504})
 _ZERO = Decimal("0")
 _ONE = Decimal("1")
 _HUNDRED = Decimal("100")
+
+
+def _is_valid_binance_symbol(value: str) -> bool:
+    """Accept Unicode letters and digits used by Binance Spot asset symbols."""
+    return 1 <= len(value) <= 30 and value.isalnum()
 
 
 # =============================================================================
@@ -146,7 +151,7 @@ def _binance_symbol(instrument: Instrument) -> str:
             f"Binance Spot adapter cannot query product type {instrument.product_type!r}."
         )
     symbol = f"{instrument.base_asset}{instrument.quote_asset}".upper()
-    if not _BINANCE_SYMBOL_PATTERN.fullmatch(symbol):
+    if not _is_valid_binance_symbol(symbol):
         raise UnsupportedInstrumentError("Instrument symbol is not a valid Binance Spot symbol.")
     return symbol
 
@@ -669,9 +674,9 @@ class BinanceSpotAdapter:
             # Instrument to reach ticker, candle, or bootstrap requests.
             expected_symbol = f"{base_asset}{quote_asset}"
             if (
-                not _BINANCE_SYMBOL_PATTERN.fullmatch(base_asset)
-                or not _BINANCE_SYMBOL_PATTERN.fullmatch(quote_asset)
-                or not _BINANCE_SYMBOL_PATTERN.fullmatch(exchange_symbol)
+                not _is_valid_binance_symbol(base_asset)
+                or not _is_valid_binance_symbol(quote_asset)
+                or not _is_valid_binance_symbol(exchange_symbol)
                 or exchange_symbol != expected_symbol
             ):
                 self._logger.warning(
@@ -890,7 +895,7 @@ class BinanceSpotAdapter:
         The caller controls how many instrument streams are active. This avoids
         silently subscribing the local PC to every discovered market at once.
         """
-        symbol = _binance_symbol(instrument).lower()
+        symbol = quote(_binance_symbol(instrument).lower(), safe="")
         endpoint = f"{self._config.websocket_base_url.rstrip('/')}/ws/{symbol}@ticker"
         while True:
             try:
