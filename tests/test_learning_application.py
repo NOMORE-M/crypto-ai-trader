@@ -50,6 +50,9 @@ from crypto_trader.learning_application import (
     SQLiteModelRegistry,
     TemporalDatasetSplitter,
     WalkForwardSplit,
+    _BASE_MISSINGNESS_FEATURE_NAMES,
+    _LINEAR_FEATURE_NAMES,
+    _model_feature_vector,
 )
 from crypto_trader.market_intelligence import (
     Candle,
@@ -2057,6 +2060,11 @@ def test_linear_model_trains_calibrates_and_serialises_without_test_leakage() ->
     assert candidate.validation_sample_count == 30
     assert candidate.test_sample_count == 30
     assert candidate.artifact.training_data_cutoff < split.test[0].features.as_of
+    assert candidate.artifact.feature_schema_version == 3
+    assert set(_BASE_MISSINGNESS_FEATURE_NAMES).issubset(
+        candidate.artifact.feature_names
+    )
+    assert "order_book_imbalance.is_missing" in candidate.artifact.feature_names
     assert candidate.artifact.calibration_expected_calibration_error is not None
     assert candidate.artifact.calibration_expected_calibration_error <= 0.20
     assert candidate.artifact.calibration_surge_positive_count >= 5
@@ -2785,11 +2793,11 @@ def test_linear_model_trains_and_round_trips_expanded_feature_schema() -> None:
         )
     ).train_candidate(expanded, model_id="extended-linear", model_version="2")
     artifact = candidate.artifact
-    assert artifact.feature_schema_version == 2
-    assert artifact.feature_names[-2:] == (
-        "derivatives.funding_rate",
-        "onchain.active_addresses",
-    )
+    assert artifact.feature_schema_version == 3
+    assert "derivatives.funding_rate" in artifact.feature_names
+    assert "onchain.active_addresses" in artifact.feature_names
+    assert "derivatives.funding_rate.is_missing" in artifact.feature_names
+    assert set(_BASE_MISSINGNESS_FEATURE_NAMES).issubset(artifact.feature_names)
     restored = LinearModelArtifact.from_json(artifact.to_json())
     assert restored == artifact
     assert candidate.model.predict(expanded.test[0].features, HORIZON_1M).calibrated
@@ -2832,6 +2840,10 @@ def test_registry_accepts_an_injected_non_linear_model_family() -> None:
         @property
         def outcome_sampling_method_version(self):
             return self.inner.outcome_sampling_method_version
+
+        @property
+        def feature_schema_version(self):
+            return self.inner.feature_schema_version
 
         @property
         def training_instruments(self):
@@ -2956,6 +2968,56 @@ def test_registry_rejects_model_trained_with_overlapping_horizon_samples(tmp_pat
     registry.close()
 
 
+def test_registry_rejects_model_without_missingness_feature_schema(tmp_path) -> None:
+    candidate = LinearModelTrainer(
+        LinearModelTrainingConfig(
+            epochs=40,
+            minimum_training_samples=30,
+            minimum_calibration_samples=15,
+        )
+    ).train_candidate(
+        diverse_walk_forward_split(),
+        model_id="legacy-feature-schema",
+        model_version="1.0.0",
+    )
+    base_count = len(_LINEAR_FEATURE_NAMES)
+    legacy_artifact = replace(
+        candidate.artifact,
+        feature_names=candidate.artifact.feature_names[:base_count],
+        feature_means=candidate.artifact.feature_means[:base_count],
+        feature_scales=candidate.artifact.feature_scales[:base_count],
+        direction_weights=tuple(
+            row[:base_count + 1] for row in candidate.artifact.direction_weights
+        ),
+        surge_weights=candidate.artifact.surge_weights[:base_count + 1],
+        return_weights=candidate.artifact.return_weights[:base_count + 1],
+        feature_schema_version=1,
+    )
+    legacy_candidate = replace(
+        candidate,
+        model=LinearPredictionModel(legacy_artifact),
+    )
+    registry = SQLiteModelRegistry(str(tmp_path / "legacy-feature-schema.sqlite3"))
+    registry.register_candidate(legacy_candidate)
+
+    with pytest.raises(
+        ModelPromotionRejectedError,
+        match="candidate_feature_schema_is_outdated",
+    ):
+        registry.promote_candidate(
+            "legacy-feature-schema",
+            "1.0.0",
+            ModelPromotionPolicy(
+                require_disjoint_test_instruments=False,
+                minimum_training_instruments=1,
+                maximum_directional_brier_score=Decimal("2"),
+                maximum_surge_brier_score=Decimal("1"),
+                minimum_prediction_interval_coverage=Decimal("0"),
+            ),
+        )
+    registry.close()
+
+
 def test_non_overlapping_outcome_sampler_keeps_cross_asset_rows() -> None:
     first_asset = instrument()
     second_asset = replace(first_asset, symbol="ETH/USDT", base_asset="ETH")
@@ -3015,3 +3077,61 @@ def test_old_model_artifact_sampling_method_defaults_to_legacy() -> None:
     legacy = LinearModelArtifact.from_json(json.dumps(payload))
     assert legacy.outcome_sampling_method_version == 1
     assert LinearPredictionModel(legacy).calibrated is False
+
+
+def test_model_feature_vector_distinguishes_missing_from_neutral_values() -> None:
+    features = PredictionFeatures.from_analysis(analysis_for(candle(0)))
+    feature_names = (
+        *_LINEAR_FEATURE_NAMES,
+        *_BASE_MISSINGNESS_FEATURE_NAMES,
+        "custom.flow",
+        "custom.flow.is_missing",
+    )
+    missing_features = replace(
+        features,
+        order_book_imbalance=None,
+        additional_features={"custom.flow": None},
+    )
+    neutral_features = replace(
+        features,
+        order_book_imbalance=Decimal("0"),
+        additional_features={"custom.flow": Decimal("0")},
+    )
+
+    missing_vector = dict(zip(
+        feature_names,
+        _model_feature_vector(
+            missing_features,
+            feature_names,
+            require_additional_features=True,
+        ),
+        strict=True,
+    ))
+    neutral_vector = dict(zip(
+        feature_names,
+        _model_feature_vector(
+            neutral_features,
+            feature_names,
+            require_additional_features=True,
+        ),
+        strict=True,
+    ))
+
+    assert missing_vector["order_book_imbalance"] == neutral_vector["order_book_imbalance"] == 0
+    assert missing_vector["order_book_imbalance.is_missing"] == 1
+    assert neutral_vector["order_book_imbalance.is_missing"] == 0
+    assert missing_vector["custom.flow"] == neutral_vector["custom.flow"] == 0
+    assert missing_vector["custom.flow.is_missing"] == 1
+    assert neutral_vector["custom.flow.is_missing"] == 0
+
+    absent_dynamic_features = replace(features, additional_features={})
+    absent_vector = dict(zip(
+        feature_names,
+        _model_feature_vector(
+            absent_dynamic_features,
+            feature_names,
+            require_additional_features=True,
+        ),
+        strict=True,
+    ))
+    assert absent_vector["custom.flow.is_missing"] == 1
