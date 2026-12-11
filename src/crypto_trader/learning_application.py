@@ -4314,6 +4314,80 @@ class LocalApplicationOrchestrator:
                     or surge_label_configuration_changed
                 )
             )
+            training_config_payload = {
+                "exchange_id": (
+                    self.config.exchange_id or self.market.settings.default_exchange
+                ),
+                "market_type": self.config.market_type,
+                "market_quote_assets": (
+                    list(self.config.market_quote_assets)
+                    if self.config.market_quote_assets is not None
+                    else None
+                ),
+                "timeframe": self.config.timeframe,
+                "prediction_horizons": [
+                    [horizon.name, horizon.duration.total_seconds()]
+                    for horizon in self.config.prediction_horizons
+                ],
+                "maximum_instruments_per_run": config.maximum_instruments_per_run,
+                "history_candle_limit": config.history_candle_limit,
+                "maximum_examples_per_horizon": config.maximum_examples_per_horizon,
+                "maximum_observations_per_instrument": (
+                    config.maximum_observations_per_instrument
+                ),
+                "minimum_labelled_examples": config.minimum_labelled_examples,
+                "instrument_holdout_fraction": config.instrument_holdout_fraction,
+                "minimum_feature_history": config.minimum_feature_history,
+                "maximum_feature_lookback": config.maximum_feature_lookback,
+                "training_fraction": config.training_fraction,
+                "validation_fraction": config.validation_fraction,
+                "embargo_seconds": config.embargo_seconds,
+                "training_epochs": config.training_epochs,
+                "minimum_training_samples": config.minimum_training_samples,
+                "minimum_calibration_samples": config.minimum_calibration_samples,
+                "promotion_policy": {
+                    "minimum_test_samples": config.promotion_policy.minimum_test_samples,
+                    "minimum_training_instruments": (
+                        config.promotion_policy.minimum_training_instruments
+                    ),
+                    "minimum_test_instruments": (
+                        config.promotion_policy.minimum_test_instruments
+                    ),
+                    "require_disjoint_test_instruments": (
+                        config.promotion_policy.require_disjoint_test_instruments
+                    ),
+                    "minimum_calibration_class_samples": (
+                        config.promotion_policy.minimum_calibration_class_samples
+                    ),
+                    "maximum_calibration_ece": str(
+                        config.promotion_policy.maximum_calibration_ece
+                    ),
+                    "maximum_directional_brier_score": str(
+                        config.promotion_policy.maximum_directional_brier_score
+                    ),
+                    "maximum_surge_brier_score": str(
+                        config.promotion_policy.maximum_surge_brier_score
+                    ),
+                    "minimum_prediction_interval_coverage": str(
+                        config.promotion_policy.minimum_prediction_interval_coverage
+                    ),
+                    "minimum_surge_brier_skill_score": str(
+                        config.promotion_policy.minimum_surge_brier_skill_score
+                    ),
+                },
+            }
+            training_config_fingerprint = hashlib.sha256(
+                json.dumps(
+                    training_config_payload,
+                    sort_keys=True,
+                    separators=(",", ":"),
+                ).encode("utf-8")
+            ).hexdigest()
+            training_configuration_changed = (
+                previous is not None
+                and previous.get("training_config_fingerprint")
+                != training_config_fingerprint
+            )
             registry_router = RegistryPredictionModel(
                 self.model_registry,
                 self.config.prediction_horizons,
@@ -4331,6 +4405,7 @@ class LocalApplicationOrchestrator:
                 not force
                 and previous is not None
                 and not horizon_configuration_changed
+                and not training_configuration_changed
                 and not previously_promoted_models_missing
             ):
                 previous_status = str(previous.get("status", "unknown"))
@@ -4382,6 +4457,7 @@ class LocalApplicationOrchestrator:
                         "training_id": training_id,
                         "status": "running",
                         "surge_label_version": 2,
+                        "training_config_fingerprint": training_config_fingerprint,
                         "started_at": started_at.isoformat(),
                         "completed_at": started_at.isoformat(),
                         "instruments_considered": len(selected),
@@ -4576,9 +4652,13 @@ class LocalApplicationOrchestrator:
                 rejections=tuple(rejections),
                 issues=tuple(issues),
             )
+            summary_payload = summary.to_payload()
+            summary_payload["training_config_fingerprint"] = (
+                training_config_fingerprint
+            )
             self.store.set_state_value(
                 "model-training:last-summary",
-                json.dumps(summary.to_payload(), separators=(",", ":")),
+                json.dumps(summary_payload, separators=(",", ":")),
                 completed_at,
             )
             self.logger.info(
