@@ -1256,24 +1256,6 @@ async def test_protective_monitor_mode_does_not_advance_open_orders(monkeypatch)
 
 
 @pytest.mark.asyncio
-async def test_protective_monitor_mode_does_not_advance_open_orders(monkeypatch) -> None:
-    instrument = make_instrument()
-    clock = FakeClock()
-    module, source = make_module(instrument, clock)
-    await module.submit_order(make_order(instrument, clock, "monitor-open"))
-    await module.set_exit_plan(instrument, stop_loss_price=Decimal("94"))
-    source.set_quote(instrument, last="100", bid="99", ask="101")
-
-    async def unexpected_order_advancement():
-        pytest.fail("Protective monitor must not advance unrelated open orders.")
-
-    monkeypatch.setattr(module, "process_open_orders", unexpected_order_advancement)
-    assert await module.process_protective_exits(advance_open_orders=False) == tuple()
-    assert await module.get_exit_plan(instrument) is not None
-    await module.close()
-
-
-@pytest.mark.asyncio
 async def test_long_trailing_stop_ratchets_up_and_closes_position_in_profit() -> None:
     instrument = make_instrument()
     clock = FakeClock()
