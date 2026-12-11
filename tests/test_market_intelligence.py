@@ -292,6 +292,59 @@ def test_quality_validator_accepts_ordered_complete_series() -> None:
     assert report.score == Decimal("100")
 
 
+def test_feature_engine_excludes_quote_and_order_book_after_feature_as_of() -> None:
+    rows = tuple(candle(index) for index in range(25))
+    as_of = rows[-1].close_time
+    future_time = as_of + timedelta(seconds=1)
+    quote = MarketTicker(
+        instrument=instrument(),
+        observed_at=future_time,
+        last_price=Decimal("125"),
+        bid_price=Decimal("124"),
+        ask_price=Decimal("126"),
+    )
+    book = OrderBookSnapshot(
+        instrument=instrument(),
+        observed_at=future_time,
+        bids=(OrderBookLevel(Decimal("124"), Decimal("10")),),
+        asks=(OrderBookLevel(Decimal("126"), Decimal("5")),),
+    )
+
+    features = MarketFeatureEngine().calculate(
+        instrument(), "1m", rows, ticker=quote, order_book=book
+    )
+
+    assert features.as_of == as_of
+    assert features.latest_spread_percent is None
+    assert features.order_book_imbalance is None
+
+
+def test_feature_engine_accepts_quote_and_order_book_available_at_as_of() -> None:
+    rows = tuple(candle(index) for index in range(25))
+    as_of = rows[-1].close_time
+    quote = MarketTicker(
+        instrument=instrument(),
+        observed_at=as_of,
+        last_price=Decimal("125"),
+        bid_price=Decimal("124"),
+        ask_price=Decimal("126"),
+    )
+    book = OrderBookSnapshot(
+        instrument=instrument(),
+        observed_at=as_of,
+        bids=(OrderBookLevel(Decimal("124"), Decimal("10")),),
+        asks=(OrderBookLevel(Decimal("126"), Decimal("5")),),
+    )
+
+    features = MarketFeatureEngine().calculate(
+        instrument(), "1m", rows, ticker=quote, order_book=book
+    )
+
+    assert features.as_of == as_of
+    assert features.latest_spread_percent == book.spread_percent
+    assert features.order_book_imbalance == book.quantity_imbalance
+
+
 def test_feature_engine_calculates_indicators_after_warmup() -> None:
     candles = tuple(candle(index) for index in range(25))
     features = MarketFeatureEngine().calculate(instrument(), "1m", candles)

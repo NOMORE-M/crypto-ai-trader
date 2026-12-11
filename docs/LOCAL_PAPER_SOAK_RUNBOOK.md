@@ -151,6 +151,8 @@ Completion has two evidence-based dispositions:
 
 A series with any missing interval is **not complete**. It remains pending for retry and is excluded from historical training and live prediction until the gap is repaired. The data-quality validator treats missing intervals as a blocking error, not a score-only warning.
 
+The model feature timestamp is the close time of the latest completed candle. Ticker and order-book snapshots observed after that timestamp are excluded from predictive features to preserve point-in-time parity with historical training. The separately fetched live ticker remains available to execution and risk checks for freshness and transaction-cost estimates; it is not silently attached to an earlier model-feature timestamp.
+
 The dashboard's **Historical bootstrap** section and `/api/history-bootstrap` endpoint report the number of instruments in each disposition, the actual closed-candle count for the latest instrument, the first/last candle times and detected missing intervals. Instruments with request failures or incomplete pagination remain pending and retry on later cycles. New instruments discovered later are added automatically. A versioned audit marker intentionally re-audits instruments previously marked complete by older code; it does not delete or rewrite existing candles. Normal cycle collection continues separately with 50 instruments per application cycle and a rolling 100-candle request window.
 
 The bootstrap remains intentionally paced over many cycles to bound local request load. The owner's PC still needs to execute it and confirm actual local coverage and data quality.

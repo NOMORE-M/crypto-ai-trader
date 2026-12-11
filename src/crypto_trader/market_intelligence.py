@@ -1738,6 +1738,13 @@ class MarketFeatureEngine:
         closes = [candle.close for candle in candles]
         volumes = [candle.base_volume for candle in candles]
         latest = candles[-1]
+        # Keep live inference point-in-time consistent with historical feature building.
+        # A fresh ticker may still be used separately by execution/risk cost checks,
+        # but it cannot be attached to an older completed-candle feature timestamp.
+        if ticker is not None and ticker.observed_at > latest.close_time:
+            ticker = None
+        if order_book is not None and order_book.observed_at > latest.close_time:
+            order_book = None
 
         return_1 = self._return(closes, 1)
         return_3 = self._return(closes, 3)
