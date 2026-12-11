@@ -41,6 +41,7 @@ from .foundation import (
     MarketObservation,
     MarketTicker,
     _to_milliseconds,
+    verify_sqlite_connection,
 )
 
 MODULE_ID = "02"
@@ -1064,6 +1065,8 @@ class SQLiteMarketDataStore(HistoricalMarketDataRepository):
                 timeout=10.0,
             )
             self._connection.row_factory = sqlite3.Row
+            self._connection.execute("PRAGMA foreign_keys = ON")
+            verify_sqlite_connection(self._connection, "market-data store")
             self._connection.execute("PRAGMA busy_timeout = 10000")
             if self._database_path != ":memory:":
                 self._connection.execute("PRAGMA journal_mode = WAL")
