@@ -936,6 +936,7 @@ _BASE_MISSINGNESS_FEATURE_NAMES: tuple[str, ...] = tuple(
     f"{name}.is_missing" for name in _BASE_MISSINGNESS_SOURCE_NAMES
 )
 _FEATURE_SCHEMA_VERSION = 3
+_MARKET_FEATURE_DEFINITION_VERSION = 2
 _CALIBRATION_METHOD_VERSION = 2
 _OUTCOME_SAMPLING_METHOD_VERSION = 2
 
@@ -1174,6 +1175,7 @@ class LinearModelArtifact:
     surge_label_configuration_fingerprint: str = (
         _DEFAULT_SURGE_LABEL_CONFIGURATION_FINGERPRINT
     )
+    market_feature_definition_version: int = _MARKET_FEATURE_DEFINITION_VERSION
 
     def __post_init__(self) -> None:
         normalized_instruments = tuple(sorted({
@@ -1214,6 +1216,8 @@ class LinearModelArtifact:
             raise ValueError("Model artifact calibration_method_version is unsupported.")
         if self.outcome_sampling_method_version not in {1, 2}:
             raise ValueError("Model artifact outcome_sampling_method_version is unsupported.")
+        if self.market_feature_definition_version not in {1, 2}:
+            raise ValueError("Model artifact market_feature_definition_version is unsupported.")
         if self.surge_label_configuration_fingerprint and not re.fullmatch(
             r"[a-f0-9]{64}", self.surge_label_configuration_fingerprint
         ):
@@ -1283,6 +1287,7 @@ class LinearModelArtifact:
             "surge_label_configuration_fingerprint": (
                 self.surge_label_configuration_fingerprint
             ),
+            "market_feature_definition_version": self.market_feature_definition_version,
             "feature_means": list(self.feature_means),
             "feature_scales": list(self.feature_scales),
             "direction_weights": [list(row) for row in self.direction_weights],
@@ -1355,6 +1360,10 @@ class LinearModelArtifact:
             surge_label_configuration_fingerprint=str(
                 payload.get("surge_label_configuration_fingerprint", "")
             ),
+            # Older artefacts predate quote-notional taker-flow features.
+            market_feature_definition_version=int(
+                payload.get("market_feature_definition_version", 1)
+            ),
         )
 
 
@@ -1372,6 +1381,8 @@ class LinearPredictionModel:
             and self.artifact.outcome_sampling_method_version
             == _OUTCOME_SAMPLING_METHOD_VERSION
             and self.artifact.feature_schema_version == _FEATURE_SCHEMA_VERSION
+            and self.artifact.market_feature_definition_version
+            == _MARKET_FEATURE_DEFINITION_VERSION
             and bool(self.artifact.surge_label_configuration_fingerprint)
         )
 
@@ -1390,6 +1401,10 @@ class LinearPredictionModel:
     @property
     def surge_label_configuration_fingerprint(self) -> str:
         return self.artifact.surge_label_configuration_fingerprint
+
+    @property
+    def market_feature_definition_version(self) -> int:
+        return self.artifact.market_feature_definition_version
 
     @property
     def calibration_method_version(self) -> int:
@@ -1481,6 +1496,9 @@ class RegisteredPredictionModel(PredictionModel, Protocol):
     def surge_label_configuration_fingerprint(self) -> str: ...
 
     @property
+    def market_feature_definition_version(self) -> int: ...
+
+    @property
     def calibration_method_version(self) -> int: ...
 
     @property
@@ -1564,7 +1582,10 @@ class LinearModelTrainer:
         surge_label_configuration_fingerprint: str = (
             _DEFAULT_SURGE_LABEL_CONFIGURATION_FINGERPRINT
         ),
+        market_feature_definition_version: int = _MARKET_FEATURE_DEFINITION_VERSION,
     ) -> ModelTrainingCandidate:
+        if market_feature_definition_version != _MARKET_FEATURE_DEFINITION_VERSION:
+            raise ModelTrainingError("Market feature definition version is outdated.")
         if not surge_label_configuration_fingerprint or not re.fullmatch(
             r"[a-f0-9]{64}", surge_label_configuration_fingerprint
         ):
@@ -1757,6 +1778,7 @@ class LinearModelTrainer:
             surge_label_configuration_fingerprint=(
                 surge_label_configuration_fingerprint
             ),
+            market_feature_definition_version=market_feature_definition_version,
             training_instruments=tuple(sorted({
                 "|".join((
                     example.features.instrument.exchange_id,
@@ -2091,6 +2113,8 @@ class SQLiteModelRegistry:
                             != _OUTCOME_SAMPLING_METHOD_VERSION
                             or getattr(model, "feature_schema_version", 1)
                             != _FEATURE_SCHEMA_VERSION
+                            or getattr(model, "market_feature_definition_version", 1)
+                            != _MARKET_FEATURE_DEFINITION_VERSION
                             or not getattr(model, "surge_label_configuration_fingerprint", "")
                             or calibration_ece is None
                             or calibration_positive
@@ -2292,6 +2316,11 @@ class SQLiteModelRegistry:
                 rejection_reasons.append("candidate_outcome_sampling_method_is_outdated")
             if getattr(model, "feature_schema_version", 1) != _FEATURE_SCHEMA_VERSION:
                 rejection_reasons.append("candidate_feature_schema_is_outdated")
+            if (
+                getattr(model, "market_feature_definition_version", 1)
+                != _MARKET_FEATURE_DEFINITION_VERSION
+            ):
+                rejection_reasons.append("candidate_market_feature_definition_is_outdated")
             if not getattr(model, "surge_label_configuration_fingerprint", ""):
                 rejection_reasons.append("candidate_surge_label_configuration_is_unknown")
             calibration_ece = getattr(
@@ -2578,6 +2607,7 @@ class LearningApplicationModule:
             surge_label_configuration_fingerprint=(
                 self.outcome_labeler.configuration_fingerprint
             ),
+            market_feature_definition_version=_MARKET_FEATURE_DEFINITION_VERSION,
         )
 
     def build_and_train_candidate(
@@ -3728,6 +3758,8 @@ class LocalApplicationOrchestrator:
             or getattr(model, "outcome_sampling_method_version", 1)
             != _OUTCOME_SAMPLING_METHOD_VERSION
             or getattr(model, "feature_schema_version", 1) != _FEATURE_SCHEMA_VERSION
+            or getattr(model, "market_feature_definition_version", 1)
+            != _MARKET_FEATURE_DEFINITION_VERSION
         ):
             return False
         self.prediction = AIPredictionDecisionModule(
@@ -4847,6 +4879,11 @@ class LocalApplicationOrchestrator:
                 previous is not None
                 and previous.get("feature_schema_version") != _FEATURE_SCHEMA_VERSION
             )
+            market_feature_definition_changed = (
+                previous is not None
+                and previous.get("market_feature_definition_version")
+                != _MARKET_FEATURE_DEFINITION_VERSION
+            )
             horizon_configuration_changed = (
                 previous is not None
                 and (
@@ -4855,9 +4892,11 @@ class LocalApplicationOrchestrator:
                     or calibration_method_configuration_changed
                     or outcome_sampling_configuration_changed
                     or feature_schema_configuration_changed
+                    or market_feature_definition_changed
                 )
             )
             training_config_payload = {
+                "market_feature_definition_version": _MARKET_FEATURE_DEFINITION_VERSION,
                 "surge_label_configuration_fingerprint": (
                     surge_label_configuration_fingerprint
                 ),
@@ -5013,6 +5052,9 @@ class LocalApplicationOrchestrator:
                             surge_label_configuration_fingerprint
                         ),
                         "feature_schema_version": _FEATURE_SCHEMA_VERSION,
+                        "market_feature_definition_version": (
+                            _MARKET_FEATURE_DEFINITION_VERSION
+                        ),
                         "calibration_method_version": _CALIBRATION_METHOD_VERSION,
                         "outcome_sampling_method_version": _OUTCOME_SAMPLING_METHOD_VERSION,
                         "training_config_fingerprint": training_config_fingerprint,
@@ -5237,6 +5279,9 @@ class LocalApplicationOrchestrator:
                 surge_label_configuration_fingerprint
             )
             summary_payload["feature_schema_version"] = _FEATURE_SCHEMA_VERSION
+            summary_payload["market_feature_definition_version"] = (
+                _MARKET_FEATURE_DEFINITION_VERSION
+            )
             summary_payload["calibration_method_version"] = (
                 _CALIBRATION_METHOD_VERSION
             )
@@ -5560,6 +5605,8 @@ class RegistryPredictionModel:
             and getattr(model, "outcome_sampling_method_version", 1)
             == _OUTCOME_SAMPLING_METHOD_VERSION
             and getattr(model, "feature_schema_version", 1) == _FEATURE_SCHEMA_VERSION
+            and getattr(model, "market_feature_definition_version", 1)
+            == _MARKET_FEATURE_DEFINITION_VERSION
             and getattr(model, "surge_label_configuration_fingerprint", "")
             == self.surge_label_configuration_fingerprint
         )
@@ -5581,6 +5628,8 @@ class RegistryPredictionModel:
             or getattr(model, "outcome_sampling_method_version", 1)
             != _OUTCOME_SAMPLING_METHOD_VERSION
             or getattr(model, "feature_schema_version", 1) != _FEATURE_SCHEMA_VERSION
+            or getattr(model, "market_feature_definition_version", 1)
+            != _MARKET_FEATURE_DEFINITION_VERSION
             or getattr(model, "surge_label_configuration_fingerprint", "")
             != self.surge_label_configuration_fingerprint
         ):
