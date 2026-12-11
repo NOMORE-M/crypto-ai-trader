@@ -157,6 +157,7 @@ The following table matches the tracked files on `main`. Update it in the same c
 | `tests/test_learning_application.py` | Labels, temporal validation, training, registry, orchestration, runtime and dashboard tests |
 | `docs/LOCAL_PAPER_SOAK_RUNBOOK.md` | Local installation, paper-mode checks, monitoring, bootstrap and soak procedure |
 | `docs/DIRECTION_FEATURE_RESEARCH.md` | Post-integration feature/data/model research backlog; not a current release blocker |
+| `docs/UPWARD_SURGE_FEATURE_RESEARCH.md` | Evidence review and prioritised feature programme for the current upward-only surge target |
 | `docs/multi_strategy_research_specification.md` | Draft multi-strategy research specification; not an approved strategy implementation |
 | `.github/workflows/quality.yml` | Main-only CI matrix: Ruff, strict mypy and pytest on Python 3.11/3.12 |
 | `.github/workflows/binance-public-connectivity.yml` | Manually triggered, credential-free, read-only public Binance smoke test |
@@ -226,6 +227,7 @@ Open the local dashboard at [http://127.0.0.1:8765](http://127.0.0.1:8765). Its 
 - `/api/training` — last training attempt and per-horizon sample counts.
 - `/api/models` — registered model versions and states.
 - `/api/reconciliation` — read-only paper-ledger consistency and audit counts.
+- `/api/portfolio` — paper-account equity, cash, total/realised/unrealised P&L, fees, open positions and recent closed positions.
 
 **Cold start:** no current upward-only surge model is expected on a new installation. The application keeps collecting history and running its paper cycle. Each horizon remains NO_TRADE until its own model is calibrated and passes held-out promotion; the first promoted horizon can begin LONG-only paper trading without waiting for the others. Legacy artifacts used the older bidirectional surge label and are not eligible for the current strategy. Do not weaken sample, calibration, risk or promotion gates to make a model appear ready.
 
