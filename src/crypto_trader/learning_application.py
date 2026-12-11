@@ -957,6 +957,8 @@ class LinearModelTrainingConfig:
     l2_penalty: float = 0.001
     minimum_training_samples: int = 60
     minimum_calibration_samples: int = 20
+    minimum_calibration_class_samples: int = 5
+    maximum_calibration_ece: float = 0.20
 
     def __post_init__(self) -> None:
         if self.epochs < 1:
@@ -969,6 +971,14 @@ class LinearModelTrainingConfig:
             raise ValueError("At least ten training samples are required.")
         if self.minimum_calibration_samples < 10:
             raise ValueError("At least ten calibration samples are required.")
+        if self.minimum_calibration_class_samples < 1:
+            raise ValueError("At least one calibration sample per class is required.")
+        if (
+            not math.isfinite(self.maximum_calibration_ece)
+            or self.maximum_calibration_ece < 0
+            or self.maximum_calibration_ece > 1
+        ):
+            raise ValueError("Maximum calibration ECE must be between zero and one.")
 
 
 @dataclass(frozen=True, slots=True)
@@ -994,6 +1004,9 @@ class LinearModelArtifact:
     feature_schema_version: int = 1
     surge_label_version: int = 2
     training_instruments: tuple[str, ...] = ()
+    calibration_expected_calibration_error: float | None = None
+    calibration_surge_positive_count: int = 0
+    calibration_surge_negative_count: int = 0
 
     def __post_init__(self) -> None:
         normalized_instruments = tuple(sorted({
@@ -1049,6 +1062,16 @@ class LinearModelArtifact:
             raise ValueError("Model calibration temperatures must be positive.")
         if self.interval_radius < 0:
             raise ValueError("Model interval radius cannot be negative.")
+        calibration_ece = self.calibration_expected_calibration_error
+        if calibration_ece is not None and (
+            not math.isfinite(calibration_ece) or calibration_ece < 0 or calibration_ece > 1
+        ):
+            raise ValueError("Model calibration ECE must be between zero and one.")
+        if (
+            self.calibration_surge_positive_count < 0
+            or self.calibration_surge_negative_count < 0
+        ):
+            raise ValueError("Model calibration class counts cannot be negative.")
         if self.training_sample_count < 1 or self.calibration_sample_count < 0:
             raise ValueError("Model artifact sample counts are invalid.")
 
@@ -1063,6 +1086,11 @@ class LinearModelArtifact:
             "feature_schema_version": self.feature_schema_version,
             "surge_label_version": self.surge_label_version,
             "training_instruments": list(self.training_instruments),
+            "calibration_expected_calibration_error": (
+                self.calibration_expected_calibration_error
+            ),
+            "calibration_surge_positive_count": self.calibration_surge_positive_count,
+            "calibration_surge_negative_count": self.calibration_surge_negative_count,
             "feature_means": list(self.feature_means),
             "feature_scales": list(self.feature_scales),
             "direction_weights": [list(row) for row in self.direction_weights],
@@ -1111,6 +1139,17 @@ class LinearModelArtifact:
             training_instruments=tuple(
                 str(item) for item in payload.get("training_instruments", ())
             ),
+            calibration_expected_calibration_error=(
+                float(payload["calibration_expected_calibration_error"])
+                if payload.get("calibration_expected_calibration_error") is not None
+                else None
+            ),
+            calibration_surge_positive_count=int(
+                payload.get("calibration_surge_positive_count", 0)
+            ),
+            calibration_surge_negative_count=int(
+                payload.get("calibration_surge_negative_count", 0)
+            ),
         )
 
 
@@ -1135,6 +1174,18 @@ class LinearPredictionModel:
     @property
     def training_instruments(self) -> tuple[str, ...]:
         return self.artifact.training_instruments
+
+    @property
+    def calibration_expected_calibration_error(self) -> float | None:
+        return self.artifact.calibration_expected_calibration_error
+
+    @property
+    def calibration_surge_positive_count(self) -> int:
+        return self.artifact.calibration_surge_positive_count
+
+    @property
+    def calibration_surge_negative_count(self) -> int:
+        return self.artifact.calibration_surge_negative_count
 
     def predict(
         self,
@@ -1193,6 +1244,15 @@ class RegisteredPredictionModel(PredictionModel, Protocol):
 
     @property
     def training_instruments(self) -> tuple[str, ...]: ...
+
+    @property
+    def calibration_expected_calibration_error(self) -> float | None: ...
+
+    @property
+    def calibration_surge_positive_count(self) -> int: ...
+
+    @property
+    def calibration_surge_negative_count(self) -> int: ...
 
 
 class ModelArtifactAdapter(Protocol):
@@ -1363,10 +1423,25 @@ class LinearModelTrainer:
                 abs(predicted - float(example.outcome.realised_return))
             )
         interval_radius = self._quantile(validation_residuals, 0.90)
+        calibration_probabilities = tuple(
+            _sigmoid(logit / surge_temperature) for logit in validation_surge_logits
+        )
+        calibration_ece = self._expected_calibration_error(
+            calibration_probabilities,
+            validation_surge_labels,
+        )
+        calibration_positive_count = sum(validation_surge_labels)
+        calibration_negative_count = (
+            len(validation_surge_labels) - calibration_positive_count
+        )
+        minimum_class_samples = self.config.minimum_calibration_class_samples
         calibrated = (
-            len(set(surge_labels)) == 2
-            and len(set(validation_surge_labels)) == 2
+            sum(surge_labels) >= minimum_class_samples
+            and len(surge_labels) - sum(surge_labels) >= minimum_class_samples
+            and calibration_positive_count >= minimum_class_samples
+            and calibration_negative_count >= minimum_class_samples
             and len(split.validation) >= self.config.minimum_calibration_samples
+            and calibration_ece <= self.config.maximum_calibration_ece
         )
         artifact = LinearModelArtifact(
             model_id=model_id,
@@ -1396,6 +1471,9 @@ class LinearModelTrainer:
                 ))
                 for example in split.training
             })),
+            calibration_expected_calibration_error=calibration_ece,
+            calibration_surge_positive_count=calibration_positive_count,
+            calibration_surge_negative_count=calibration_negative_count,
         )
         model = LinearPredictionModel(artifact)
         test_evaluations = tuple(
@@ -1531,6 +1609,29 @@ class LinearModelTrainer:
         return best_temperature
 
     @staticmethod
+    def _expected_calibration_error(
+        probabilities: Sequence[float],
+        labels: Sequence[int],
+        bin_count: int = 10,
+    ) -> float:
+        """Weighted absolute reliability gap over equal-frequency probability bins."""
+        if not probabilities or len(probabilities) != len(labels):
+            return 1.0
+        if bin_count < 1:
+            raise ValueError("Calibration bin count must be positive.")
+        ordered = sorted(zip(probabilities, labels, strict=True))
+        bucket_size = max(1, math.ceil(len(ordered) / bin_count))
+        weighted_error = 0.0
+        for start in range(0, len(ordered), bucket_size):
+            bucket = ordered[start:start + bucket_size]
+            mean_probability = sum(item[0] for item in bucket) / len(bucket)
+            observed_frequency = sum(item[1] for item in bucket) / len(bucket)
+            weighted_error += (
+                len(bucket) / len(ordered)
+            ) * abs(mean_probability - observed_frequency)
+        return weighted_error
+
+    @staticmethod
     def _quantile(values: Sequence[float], quantile: float) -> float:
         if not values:
             return 0.0
@@ -1547,6 +1648,8 @@ class ModelPromotionPolicy:
     minimum_training_instruments: int = 5
     minimum_test_instruments: int = 1
     require_disjoint_test_instruments: bool = True
+    minimum_calibration_class_samples: int = 5
+    maximum_calibration_ece: Decimal = Decimal("0.20")
     maximum_directional_brier_score: Decimal = Decimal("0.60")
     maximum_surge_brier_score: Decimal = Decimal("0.25")
     minimum_prediction_interval_coverage: Decimal = Decimal("0.70")
@@ -1561,6 +1664,9 @@ class ModelPromotionPolicy:
             raise ValueError("Minimum held-out test instrument count must be positive.")
         if not isinstance(self.require_disjoint_test_instruments, bool):
             raise ValueError("require_disjoint_test_instruments must be boolean.")
+        if self.minimum_calibration_class_samples < 1:
+            raise ValueError("Minimum calibration class samples must be positive.")
+        _probability(self.maximum_calibration_ece, "maximum_calibration_ece")
         _probability(
             self.minimum_surge_brier_skill_score,
             "minimum_surge_brier_skill_score",
@@ -1665,12 +1771,32 @@ class SQLiteModelRegistry:
                     try:
                         model = adapter.load_model(str(row["artifact_json"]))
                         provenance = getattr(model, "training_instruments", ())
+                        calibration_ece = getattr(
+                            model, "calibration_expected_calibration_error", None
+                        )
+                        calibration_positive = int(
+                            getattr(model, "calibration_surge_positive_count", 0)
+                        )
+                        calibration_negative = int(
+                            getattr(model, "calibration_surge_negative_count", 0)
+                        )
                         if isinstance(provenance, (tuple, list)):
                             proven_instruments = tuple(
                                 item.strip()
                                 for item in provenance
                                 if isinstance(item, str) and item.strip()
                             )
+                        if (
+                            not model.calibrated
+                            or calibration_ece is None
+                            or Decimal(str(calibration_ece))
+                            > ModelPromotionPolicy().maximum_calibration_ece
+                            or calibration_positive
+                            < ModelPromotionPolicy().minimum_calibration_class_samples
+                            or calibration_negative
+                            < ModelPromotionPolicy().minimum_calibration_class_samples
+                        ):
+                            proven_instruments = ()
                     except Exception:
                         # An active model that cannot be decoded or audited is not
                         # safe to serve. The archived JSON remains available for review.
@@ -1852,6 +1978,20 @@ class SQLiteModelRegistry:
                 rejection_reasons.append("held_out_test_instruments_overlap_training")
             if not model.calibrated:
                 rejection_reasons.append("candidate_surge_probabilities_are_not_calibrated")
+            calibration_ece = getattr(
+                model, "calibration_expected_calibration_error", None
+            )
+            if calibration_ece is None or Decimal(str(calibration_ece)) > (
+                selected_policy.maximum_calibration_ece
+            ):
+                rejection_reasons.append("candidate_calibration_ece_above_limit")
+            if (
+                int(getattr(model, "calibration_surge_positive_count", 0))
+                < selected_policy.minimum_calibration_class_samples
+                or int(getattr(model, "calibration_surge_negative_count", 0))
+                < selected_policy.minimum_calibration_class_samples
+            ):
+                rejection_reasons.append("candidate_calibration_class_count_below_minimum")
             if getattr(model, "surge_label_version", 0) != 2:
                 rejection_reasons.append("candidate_does_not_use_upward_only_surge_labels")
             if int(metrics["sample_count"]) < selected_policy.minimum_test_samples:
@@ -1955,6 +2095,21 @@ class SQLiteModelRegistry:
                 "status": str(row["status"]),
                 "training_instrument_count": str(
                     len(json.loads(str(row["artifact_json"])).get("training_instruments", ()))
+                ),
+                "calibration_ece": str(
+                    json.loads(str(row["artifact_json"])).get(
+                        "calibration_expected_calibration_error"
+                    ) or ""
+                ),
+                "calibration_positive_count": str(
+                    json.loads(str(row["artifact_json"])).get(
+                        "calibration_surge_positive_count", 0
+                    )
+                ),
+                "calibration_negative_count": str(
+                    json.loads(str(row["artifact_json"])).get(
+                        "calibration_surge_negative_count", 0
+                    )
                 ),
                 "test_instrument_count": str(
                     len(json.loads(str(row["metrics_json"])).get("tested_instruments", ()))
@@ -4812,6 +4967,12 @@ class LocalApplicationRuntime:
                 epochs=training_runtime_config.training_epochs,
                 minimum_training_samples=training_runtime_config.minimum_training_samples,
                 minimum_calibration_samples=training_runtime_config.minimum_calibration_samples,
+                minimum_calibration_class_samples=(
+                    training_runtime_config.promotion_policy.minimum_calibration_class_samples
+                ),
+                maximum_calibration_ece=float(
+                    training_runtime_config.promotion_policy.maximum_calibration_ece
+                ),
             )),
             feature_engine=market.feature_engine,
             context_engine=market.context_engine,
@@ -5293,13 +5454,13 @@ async function refresh(){
   const modelRows=models.map(x=>[
    x.model_id,x.model_version,x.horizon_name,x.status,
    x.training_instrument_count??"0",x.test_instrument_count??"0",
-   x.surge_brier_skill_score||"—",x.promoted_at
+   x.calibration_ece||"—",x.surge_brier_skill_score||"—",x.promoted_at
   ]);
   const modelNode=document.getElementById("models");modelNode.replaceChildren(
    modelRows.length?table(
     [
      "Model","Version","Horizon","State","Training instruments",
-     "Test instruments","Surge Brier skill","Promoted"
+     "Test instruments","Calibration ECE","Surge Brier skill","Promoted"
     ],
     modelRows
    ):document.createTextNode("No models registered."));
