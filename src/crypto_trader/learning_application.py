@@ -361,13 +361,13 @@ class HistoricalOutcomeLabeler:
             raise InvalidTrainingDataError(
                 "Historical candle series has missing intervals and cannot be safely labelled."
             )
-        if not report.is_valid:
-            raise InvalidTrainingDataError(
-                "Historical candle series contains invalid, duplicate, or unordered rows."
-            )
         if _has_partial_candles(candles, timeframe):
             raise InvalidTrainingDataError(
                 "Historical candle series contains partial candles and cannot be safely labelled."
+            )
+        if not report.is_valid:
+            raise InvalidTrainingDataError(
+                "Historical candle series contains invalid, duplicate, unordered, or off-cadence rows."
             )
         return {candle.close_time: index for index, candle in enumerate(candles)}
 
@@ -2523,13 +2523,13 @@ class LearningApplicationModule:
         if maximum_feature_lookback_candles < minimum_history_candles:
             raise ValueError("Maximum feature lookback cannot be shorter than warm-up history.")
         report = self.quality_validator.validate_candles(instrument, timeframe, candles)
-        if not report.is_valid or report.missing_intervals:
-            raise InvalidTrainingDataError(
-                "Cannot build historical features from an invalid or incomplete candle series."
-            )
         if _has_partial_candles(candles, timeframe):
             raise InvalidTrainingDataError(
                 "Cannot build historical features from a series containing partial candles."
+            )
+        if not report.is_valid or report.missing_intervals:
+            raise InvalidTrainingDataError(
+                "Cannot build historical features from an invalid or incomplete candle series."
             )
 
         output: list[MarketAnalysis] = []
