@@ -1,5 +1,6 @@
 """Automated tests for the five-module contract and FOUNDATION boundaries."""
 
+import logging
 from datetime import UTC, datetime, timedelta, timezone
 from decimal import Decimal
 
@@ -16,6 +17,7 @@ from crypto_trader.foundation import (
     AppEnvironment,
     AppSettings,
     ConfigurationError,
+    configure_logging,
     DomainValidationError,
     FoundationModule,
     Instrument,
@@ -291,6 +293,26 @@ def test_foundation_builds_context_with_injectable_clock() -> None:
     assert context.settings is settings
     assert context.clock.now_utc().tzinfo is UTC
     assert context.logger.name == "crypto_trader"
+
+
+def test_configure_logging_suppresses_successful_http_requests_but_keeps_errors(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    application_logger = configure_logging("INFO")
+    httpx_logger = logging.getLogger("httpx")
+
+    assert application_logger.getEffectiveLevel() == logging.INFO
+    assert httpx_logger.getEffectiveLevel() == logging.WARNING
+    assert logging.getLogger("httpcore").getEffectiveLevel() == logging.WARNING
+
+    with caplog.at_level(logging.INFO):
+        httpx_logger.info(
+            "HTTP Request: GET https://api.binance.com/api/v3/klines HTTP/1.1 200 OK"
+        )
+        httpx_logger.error("HTTP transport failed")
+
+    assert "HTTP Request: GET" not in caplog.text
+    assert "HTTP transport failed" in caplog.text
 
 
 def test_initial_live_trading_defaults_remain_locked() -> None:
