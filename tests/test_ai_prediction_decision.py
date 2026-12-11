@@ -7,8 +7,8 @@ from decimal import Decimal
 import pytest
 
 from crypto_trader.ai_prediction_decision import (
-    DecisionPolicy,
     AIPredictionDecisionModule,
+    DecisionPolicy,
     IndependentRiskManager,
     ModelForecast,
     ModelForecastError,
