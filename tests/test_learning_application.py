@@ -1436,6 +1436,7 @@ async def test_training_retries_immediately_when_horizon_configuration_changes()
             {
                 "status": "promoted",
                 "completed_at": now.isoformat(),
+                "surge_label_version": 2,
                 "labelled_examples_by_horizon": {
                     "1h": 300,
                     "4h": 300,
@@ -1451,6 +1452,54 @@ async def test_training_retries_immediately_when_horizon_configuration_changes()
         assert result is not None
         assert result.status == "insufficient_history"
         assert result.labelled_examples_by_horizon == (("1m", 0), ("90m", 0))
+    finally:
+        await trading.close()
+        application.close()
+        registry.close()
+
+
+@pytest.mark.asyncio
+async def test_training_retries_immediately_for_legacy_surge_label_version() -> None:
+    application, trading, _ = make_application_runtime(with_model=False)
+    registry = SQLiteModelRegistry(":memory:")
+    application.model_registry = registry
+    application.learning_module = LearningApplicationModule()
+    application.model_training_config = ModelTrainingRuntimeConfig(
+        interval_seconds=86400,
+        retry_interval_seconds=3600,
+        history_candle_limit=100,
+        maximum_instruments_per_run=1,
+    )
+    now = application.clock.now_utc()
+    application.store.set_state_value(
+        "model-training:last-summary",
+        json.dumps(
+            {
+                "status": "promoted",
+                "completed_at": now.isoformat(),
+                "labelled_examples_by_horizon": {
+                    "5m": 300,
+                    "30m": 300,
+                    "1h": 300,
+                    "4h": 300,
+                    "8h": 300,
+                    "12h": 300,
+                    "18h": 300,
+                    "24h": 300,
+                },
+                # Previous training summaries did not identify the surge definition.
+            }
+        ),
+        now,
+    )
+
+    try:
+        result = await application.run_training_cycle((), force=False)
+        assert result is not None
+        assert result.status == "insufficient_history"
+        assert result.labelled_examples_by_horizon == tuple(
+            (horizon.name, 0) for horizon in application.config.prediction_horizons
+        )
     finally:
         await trading.close()
         application.close()
