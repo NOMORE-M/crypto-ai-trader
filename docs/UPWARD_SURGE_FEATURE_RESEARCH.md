@@ -119,9 +119,11 @@ Sources:
 
 These should be implemented and ablated before adding external providers.
 
+The current feature engine already derives 1/3/5/15/60-bar signed base-quantity imbalance and a 20-bar trade-count ratio from Binance klines. It now also retains Binance's actual taker-buy quote volume and derives quote-notional imbalance over the same windows. Quote-notional flow is unavailable on older candles or incomplete windows; the engine never estimates it by multiplying base flow by candle close. Market-feature definition version 2 is recorded on model artefacts and in the training fingerprint, forcing retraining rather than silently reusing models trained before the new input existed.
+
 | Feature family | Candidate features | Why test it | Main horizons |
 |---|---|---|---|
-| Taker pressure | Taker-buy share; signed base/quote volume; 1/3/5/15/60-minute flow imbalance; CVD slope and acceleration | Distinguishes price movement accompanied by aggressive demand from a move with weak buying participation | 5m–4h |
+| Taker pressure | 1/3/5/15/60-bar base-quantity and quote-notional imbalance; taker-buy share; CVD slope and acceleration | Distinguishes price movement accompanied by aggressive demand from a move with weak buying participation, while comparing quantity flow with traded notional | 5m–4h |
 | Participation shock | Trade count; quote-volume surprise; relative volume against a time-of-day/day-of-week baseline; trade-arrival intensity | A sudden increase in participation can help identify an emerging event rather than a low-volume wick | 5m–24h |
 | Breakout structure | Distance to rolling high/low; close location within candle range; body/wick ratios; range expansion; multi-window return acceleration | Describes whether a move is leaving a prior range and whether the candle closes near its high | 5m–4h |
 | Volatility state | Realised volatility at 5/15/60-minute and 4/24-hour windows; upside/downside semivariance; ATR-normalised return; compression/expansion and jump scores | Helps estimate whether the market is entering a state where a 5% excursion is more plausible | All horizons |
