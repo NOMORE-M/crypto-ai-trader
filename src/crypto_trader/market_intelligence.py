@@ -153,20 +153,24 @@ def _is_valid_candle_open_time(open_time: datetime, timeframe: str) -> bool:
         and value.second == 0
         and value.microsecond == 0
     )
+    epoch = datetime(1970, 1, 1, tzinfo=UTC)
     if unit == "s":
-        return value.microsecond == 0 and value.second % amount == 0
+        elapsed_seconds = (value - epoch) // timedelta(seconds=1)
+        return value.microsecond == 0 and elapsed_seconds % amount == 0
     if unit == "m":
-        return midnight if amount >= 60 else (
+        elapsed_minutes = (value - epoch) // timedelta(minutes=1)
+        return (
             value.second == 0
             and value.microsecond == 0
-            and value.minute % amount == 0
+            and elapsed_minutes % amount == 0
         )
     if unit == "h":
+        elapsed_hours = (value - epoch) // timedelta(hours=1)
         return (
             value.minute == 0
             and value.second == 0
             and value.microsecond == 0
-            and value.hour % amount == 0
+            and elapsed_hours % amount == 0
         )
     if unit == "d":
         epoch = datetime(1970, 1, 1, tzinfo=UTC).date()
