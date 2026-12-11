@@ -177,7 +177,13 @@ Row counts are not independent observations when adjacent labels use overlapping
 
 This intentionally reduces the available evidence for long horizons. A 24-hour target needs roughly a day between retained samples from the same instrument; a few weeks of one-minute candles cannot support thousands of independent 24-hour outcomes per asset. If retained counts fall below training, calibration or held-out promotion requirements, the horizon remains unavailable until more history accumulates. Do not lower those evidence gates merely to make a horizon trade.
 
-## 8. Evaluation plan — how we decide a feature actually helps
+## 8. Missing-feature semantics
+
+Optional model inputs are no longer represented only by numeric zero. Feature schema version 3 adds an explicit `.is_missing` indicator for nullable base and provider features. A missing order-book reading is therefore distinguishable from a measured zero imbalance. Dynamic provider fields may also be absent at inference when the trained schema includes their missingness indicator. Dynamic predictor columns that were never observed in training are not added to the model.
+
+Feature schema version 1/2 artefacts do not contain these indicators and are no longer eligible for promotion or runtime use. They remain in registry history but need retraining using schema version 3.
+
+## 9. Evaluation plan — how we decide a feature actually helps
 
 1. **Freeze the target and baseline.** Preserve the current upward-only 5% future-high event definition for the first comparison. Keep the existing model and current feature set as the benchmark.
 2. **Measure the event base rate.** Report positive/negative counts per horizon, asset and time period. Surge events may be rare; accuracy alone can look high when a model mostly predicts no surge.
