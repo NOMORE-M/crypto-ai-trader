@@ -2613,6 +2613,14 @@ class ModelTrainingRuntimeConfig:
                 minimum_calibration_samples=int(
                     environ.get("APP_MODEL_MINIMUM_CALIBRATION_SAMPLES", "20")
                 ),
+                promotion_policy=ModelPromotionPolicy(
+                    minimum_calibration_class_samples=int(
+                        environ.get("APP_MODEL_MINIMUM_CALIBRATION_CLASS_SAMPLES", "5")
+                    ),
+                    maximum_calibration_ece=Decimal(
+                        environ.get("APP_MODEL_MAXIMUM_CALIBRATION_ECE", "0.20")
+                    ),
+                ),
             )
         except (ValueError, ArithmeticError) as exc:
             raise ValueError("Model-training environment has an invalid numeric setting.") from exc
