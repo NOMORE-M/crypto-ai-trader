@@ -272,6 +272,18 @@ def test_quality_validator_detects_missing_intervals_and_duplicates() -> None:
     assert report.is_valid is False
 
 
+def test_quality_validator_rejects_missing_intervals_without_other_errors() -> None:
+    report = MarketDataQualityValidator().validate_candles(
+        instrument(), "1m", (candle(0), candle(1), candle(4))
+    )
+    assert report.missing_intervals == 2
+    assert report.is_valid is False
+    assert any(
+        issue.code == "missing_intervals" and issue.severity == "error"
+        for issue in report.issues
+    )
+
+
 def test_quality_validator_accepts_ordered_complete_series() -> None:
     report = MarketDataQualityValidator().validate_candles(
         instrument(), "1m", tuple(candle(index) for index in range(5))

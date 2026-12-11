@@ -560,6 +560,57 @@ def test_forecast_evaluator_reports_direction_surge_return_and_coverage_metrics(
     assert result.prediction_interval_coverage == Decimal("1")
     assert result.surge_precision == Decimal("1")
     assert result.surge_recall == Decimal("1")
+    assert result.surge_brier_skill_score is None
+    assert result.surge_log_loss > Decimal("0")
+    assert result.surge_positive_count == 1
+    assert result.surge_negative_count == 0
+
+
+def test_forecast_evaluator_reports_surge_brier_skill_against_training_prior() -> None:
+    selected = candle(0)
+    features = PredictionFeatures.from_analysis(analysis_for(selected))
+    positive = OutcomeLabel(
+        instrument=features.instrument,
+        timeframe=features.timeframe,
+        horizon=HORIZON_1M,
+        feature_as_of=features.as_of,
+        outcome_end_time=features.as_of + timedelta(minutes=1),
+        entry_price=Decimal("100"),
+        exit_price=Decimal("106"),
+        realised_return=Decimal("0.06"),
+        maximum_favourable_return=Decimal("0.08"),
+        maximum_adverse_return=Decimal("-0.01"),
+        direction=TradeDirection.LONG,
+        is_surge=True,
+    )
+    negative = replace(
+        positive,
+        exit_price=Decimal("99"),
+        realised_return=Decimal("-0.01"),
+        maximum_favourable_return=Decimal("0.005"),
+        maximum_adverse_return=Decimal("-0.02"),
+        direction=TradeDirection.SHORT,
+        is_surge=False,
+    )
+    base_forecast = forecast_for(features)
+    positive_example = ForecastEvaluationExample(
+        features,
+        replace(base_forecast, surge_probability=Decimal("0.9")),
+        positive,
+    )
+    negative_example = ForecastEvaluationExample(
+        features,
+        replace(base_forecast, surge_probability=Decimal("0.1")),
+        negative,
+    )
+    result = ForecastEvaluator().evaluate(
+        (positive_example, negative_example),
+        surge_reference_probability=Decimal("0.5"),
+    )
+    assert result.surge_brier_skill_score is not None
+    assert result.surge_brier_skill_score > Decimal("0.9")
+    assert result.surge_positive_count == 1
+    assert result.surge_negative_count == 1
 
 
 def test_forecast_evaluator_treats_probability_ties_as_no_trade() -> None:
@@ -1569,6 +1620,7 @@ async def test_partial_active_model_coverage_retries_on_short_interval() -> None
         "partial-schedule-model",
         "1.0.0",
         ModelPromotionPolicy(
+            minimum_training_instruments=1,
             minimum_test_samples=30,
             maximum_directional_brier_score=Decimal("2"),
             maximum_surge_brier_score=Decimal("1"),
@@ -1841,6 +1893,7 @@ def test_linear_model_trains_calibrates_and_serialises_without_test_leakage() ->
     assert candidate.validation_sample_count == 30
     assert candidate.test_sample_count == 30
     assert candidate.artifact.training_data_cutoff < split.test[0].features.as_of
+    assert len(candidate.artifact.training_instruments) == 1
     restored_artifact = LinearModelArtifact.from_json(candidate.artifact.to_json())
     assert restored_artifact == candidate.artifact
 
@@ -1890,6 +1943,39 @@ def test_surge_calibration_does_not_require_directional_class_diversity() -> Non
     assert candidate.artifact.surge_label_version == 2
 
 
+def test_model_registry_rejects_candidate_without_positive_surge_brier_skill(tmp_path) -> None:
+    candidate = LinearModelTrainer(
+        LinearModelTrainingConfig(
+            epochs=60,
+            minimum_training_samples=30,
+            minimum_calibration_samples=15,
+        )
+    ).train_candidate(
+        diverse_walk_forward_split(),
+        model_id="no-skill-model",
+        model_version="1.0.0",
+    )
+    failed_metrics = replace(
+        candidate.test_metrics,
+        surge_brier_skill_score=Decimal("-0.01"),
+    )
+    failed_candidate = replace(candidate, test_metrics=failed_metrics)
+    registry = SQLiteModelRegistry(str(tmp_path / "no-skill-registry.sqlite3"))
+    registry.register_candidate(failed_candidate)
+
+    with pytest.raises(
+        ModelPromotionRejectedError,
+        match="held_out_surge_brier_skill_below_minimum",
+    ):
+        registry.promote_candidate(
+            "no-skill-model",
+            "1.0.0",
+            ModelPromotionPolicy(minimum_training_instruments=1),
+        )
+    assert registry.get_active_model(HORIZON_1M.name) is None
+    registry.close()
+
+
 def test_legacy_surge_artifact_version_defaults_to_bidirectional_semantics() -> None:
     candidate = LinearModelTrainer(
         LinearModelTrainingConfig(
@@ -1930,13 +2016,14 @@ def test_model_registry_rejects_undersized_test_then_promotes_and_reloads(tmp_pa
         registry.promote_candidate(
             "registry-test",
             "1.0.0",
-            ModelPromotionPolicy(minimum_test_samples=31),
+            ModelPromotionPolicy(minimum_training_instruments=1, minimum_test_samples=31),
         )
     assert registry.get_active_model(HORIZON_1M.name) is None
     active = registry.promote_candidate(
         "registry-test",
         "1.0.0",
         ModelPromotionPolicy(
+            minimum_training_instruments=1,
             minimum_test_samples=30,
             maximum_directional_brier_score=Decimal("2"),
             maximum_surge_brier_score=Decimal("1"),
@@ -1970,6 +2057,7 @@ async def test_application_loads_only_an_active_calibrated_registry_model(tmp_pa
     )
     registry = SQLiteModelRegistry(str(tmp_path / "active-models.sqlite3"))
     with_model_policy = ModelPromotionPolicy(
+        minimum_training_instruments=1,
         minimum_test_samples=30,
         maximum_directional_brier_score=Decimal("2"),
         maximum_surge_brier_score=Decimal("1"),
@@ -2033,6 +2121,7 @@ async def test_partial_registry_coverage_trades_ready_horizon_without_waiting_fo
         "partial-horizon-test",
         "1.0.0",
         ModelPromotionPolicy(
+            minimum_training_instruments=1,
             minimum_test_samples=30,
             maximum_directional_brier_score=Decimal("2"),
             maximum_surge_brier_score=Decimal("1"),
@@ -2330,6 +2419,10 @@ def test_registry_accepts_an_injected_non_linear_model_family() -> None:
         def surge_label_version(self):
             return self.inner.surge_label_version
 
+        @property
+        def training_instruments(self):
+            return self.inner.training_instruments
+
         def predict(self, features, horizon):
             return self.inner.predict(features, horizon)
 
@@ -2353,6 +2446,7 @@ def test_registry_accepts_an_injected_non_linear_model_family() -> None:
         "ensemble-direction",
         "1.0",
         ModelPromotionPolicy(
+            minimum_training_instruments=1,
             minimum_test_samples=1,
             maximum_directional_brier_score=Decimal("1"),
             maximum_surge_brier_score=Decimal("1"),

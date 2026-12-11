@@ -51,7 +51,7 @@ Do not use VPNs, proxies or misleading location information to bypass geographic
 | Owner-data model | No model trained and promoted from the owner's complete local history has yet been verified |
 | Live execution | Not implemented; remains locked |
 
-The progressive history bootstrap targets **30,000 completed candles per instrument** by default, processing a configurable number of instruments per application cycle. It records whether each instrument met the target or the exchange exhausted the requested history window; a short available history is not reported as 30,000 candles. The dashboard also reports the actual closed-candle count and missing-interval count for the most recently audited instrument. The sample runtime continues its ordinary rolling market collection. The owner must confirm the full discovered universe and data quality on the local machine.
+The progressive history bootstrap targets **30,000 completed candles per instrument** by default. An instrument is not marked complete if its candle sequence has gaps, duplicates, ordering errors or unfinished candles; incomplete coverage remains visible and eligible for retry. The training sample defaults to ten instruments per run, and model promotion requires evidence from at least five distinct training instruments. It records whether each instrument met the target or the exchange exhausted the requested history window; a short available history is not reported as 30,000 candles. The dashboard also reports the actual closed-candle count and missing-interval count for the most recently audited instrument. The sample runtime continues its ordinary rolling market collection. The owner must confirm the full discovered universe and data quality on the local machine.
 
 The operator surface now includes a read-only paper-ledger reconciliation endpoint and dashboard panel. This makes the existing consistency audit visible while the paper runtime is operating; the endpoint and its dashboard regression test pass in the current CI run.
 
@@ -237,7 +237,7 @@ Open the local dashboard at [http://127.0.0.1:8765](http://127.0.0.1:8765). Its 
 
 GitHub Actions runs the quality workflow on every push to `main`, on Python 3.11 and 3.12. The workflow runs Ruff, strict mypy and pytest with coverage. Use the [main quality workflow](https://github.com/NOMORE-M/crypto-ai-trader/actions/workflows/quality.yml) for the authoritative result for the latest commit; do not treat a previous green run as verification of later changes.
 
-The latest verified baseline before the current bootstrap-audit maintenance change was commit [`9f0641c`](https://github.com/NOMORE-M/crypto-ai-trader/commit/9f0641cde276052a841d14b35dec1ead17fca202), Actions run [48685211112](https://github.com/NOMORE-M/crypto-ai-trader/actions/runs/48685211112): both Python jobs passed with **227 passed, 1 skipped** and **85% total source coverage**. The current maintenance commit must pass its own workflow before it is considered verified.
+The immediately preceding main commit [`267ecb5`](https://github.com/NOMORE-M/crypto-ai-trader/commit/267ecb53ba4592435c0c44e6676af5851c58016d), Actions run [48775833360](https://github.com/NOMORE-M/crypto-ai-trader/actions/runs/48775833360), passed on Python 3.11 and 3.12 with **249 passed, 1 skipped** in each job. This fix commit must pass its own workflow before it is considered verified.
 
 The skipped test is the opt-in public Binance connectivity test. It calls public Spot market-data endpoints only and uses no credentials or order endpoints.
 

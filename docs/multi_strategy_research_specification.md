@@ -689,12 +689,7 @@ This specification does not authorise an additional primary production module.
 
 Do not create duplicate shared contracts.
 
-The current PR dependency chain must remain intact:
-- PR #4: AI PREDICTION & DECISION-MAKING.
-- PR #5: LEARNING & APPLICATION, based on PR #4.
-- PR #6: separate HISTORICAL DATA BACKFILL workstream.
-
-All three remain drafts and unmerged. No PR state change is authorised by this document.
+This document predates the current integrated delivery process. The repository now uses `main` as its only active development branch, and the five primary modules are integrated there. Historical pull-request numbers and draft states are not current implementation instructions. This document remains a research-only specification; it does not authorise strategy approval, additional production modules, live trading, or branch changes.
 
 ## 12. Outstanding design decisions
 

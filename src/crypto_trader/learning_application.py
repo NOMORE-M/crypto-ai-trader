@@ -3,8 +3,10 @@
 Owns historical outcome labelling, temporally safe dataset splitting, forecast
 evaluation, model registry, orchestration, and application operations.
 
-This initial implementation contains deterministic dataset/evaluation tooling.
-It does not train, calibrate, or promote a production model.
+This module implements deterministic historical labelling, temporal splitting,
+CPU model training and calibration, held-out evaluation, model promotion, and
+the local paper-application runtime. Promotion is gated by data provenance and
+held-out skill; it is not a profitability guarantee.
 """
 
 from __future__ import annotations
@@ -552,6 +554,10 @@ class ForecastEvaluationMetrics:
     prediction_interval_coverage: Decimal
     surge_precision: Decimal | None
     surge_recall: Decimal | None
+    surge_brier_skill_score: Decimal | None
+    surge_log_loss: Decimal
+    surge_positive_count: int
+    surge_negative_count: int
 
 
 class ForecastEvaluator:
@@ -571,7 +577,17 @@ class ForecastEvaluator:
     def evaluate(
         self,
         examples: Sequence[ForecastEvaluationExample],
+        *,
+        surge_reference_probability: Decimal | None = None,
     ) -> ForecastEvaluationMetrics:
+        """Evaluate forecasts against outcomes and a point-in-time surge prior.
+
+        The scheduled trainer supplies a prior calculated from the training
+        partition. Standalone evaluation defaults to batch prevalence for
+        descriptive reporting only; that default must not be used for promotion.
+        """
+        if surge_reference_probability is not None:
+            _probability(surge_reference_probability, "surge reference probability")
         if not examples:
             raise InvalidEvaluationDataError("Cannot evaluate an empty forecast dataset.")
         horizons = {example.forecast.horizon for example in examples}
@@ -583,6 +599,8 @@ class ForecastEvaluator:
         correct_directions = 0
         directional_brier = _ZERO
         surge_brier = _ZERO
+        surge_log_loss = 0.0
+        surge_positive_count = 0
         return_absolute_error = _ZERO
         covered_intervals = 0
         true_positive = 0
@@ -626,6 +644,17 @@ class ForecastEvaluator:
 
             actual_surge = _ONE if outcome.is_surge else _ZERO
             surge_brier += (forecast.surge_probability - actual_surge) ** 2
+            if outcome.is_surge:
+                surge_positive_count += 1
+            surge_probability = min(
+                1.0 - 1e-12,
+                max(1e-12, float(forecast.surge_probability)),
+            )
+            surge_log_loss -= (
+                math.log(surge_probability)
+                if outcome.is_surge
+                else math.log(1.0 - surge_probability)
+            )
             return_absolute_error += abs(forecast.expected_return - outcome.realised_return)
             if (
                 forecast.lower_return_bound
@@ -643,8 +672,25 @@ class ForecastEvaluator:
                 false_negative += 1
 
         count = Decimal(len(examples))
+        surge_negative_count = len(examples) - surge_positive_count
         precision_denominator = true_positive + false_positive
         recall_denominator = true_positive + false_negative
+        reference_probability = (
+            surge_reference_probability
+            if surge_reference_probability is not None
+            else Decimal(surge_positive_count) / count
+        )
+        reference_float = float(reference_probability)
+        reference_brier = sum(
+            (reference_float - float(example.outcome.is_surge)) ** 2
+            for example in examples
+        ) / len(examples)
+        model_brier = float(surge_brier / count)
+        brier_skill_score = (
+            Decimal(str(1.0 - (model_brier / reference_brier)))
+            if reference_brier > 1e-15
+            else None
+        )
         return ForecastEvaluationMetrics(
             sample_count=len(examples),
             directional_accuracy=Decimal(correct_directions) / count,
@@ -662,6 +708,10 @@ class ForecastEvaluator:
                 if recall_denominator
                 else None
             ),
+            surge_brier_skill_score=brier_skill_score,
+            surge_log_loss=Decimal(str(surge_log_loss / len(examples))),
+            surge_positive_count=surge_positive_count,
+            surge_negative_count=surge_negative_count,
         )
 
 
@@ -866,8 +916,15 @@ class LinearModelArtifact:
     calibration_sample_count: int
     feature_schema_version: int = 1
     surge_label_version: int = 2
+    training_instruments: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
+        normalized_instruments = tuple(sorted({
+            item.strip() for item in self.training_instruments if item.strip()
+        }))
+        if len(normalized_instruments) != len(self.training_instruments):
+            raise ValueError("Model training instrument provenance contains blanks or duplicates.")
+        object.__setattr__(self, "training_instruments", normalized_instruments)
         object.__setattr__(
             self,
             "training_data_cutoff",
@@ -928,6 +985,7 @@ class LinearModelArtifact:
             "feature_names": list(self.feature_names),
             "feature_schema_version": self.feature_schema_version,
             "surge_label_version": self.surge_label_version,
+            "training_instruments": list(self.training_instruments),
             "feature_means": list(self.feature_means),
             "feature_scales": list(self.feature_scales),
             "direction_weights": [list(row) for row in self.direction_weights],
@@ -973,6 +1031,9 @@ class LinearModelArtifact:
             feature_schema_version=int(payload.get("feature_schema_version", 1)),
             # Historical artifacts did not distinguish upward surges from drops.
             surge_label_version=int(payload.get("surge_label_version", 1)),
+            training_instruments=tuple(
+                str(item) for item in payload.get("training_instruments", ())
+            ),
         )
 
 
@@ -993,6 +1054,10 @@ class LinearPredictionModel:
     @property
     def surge_label_version(self) -> int:
         return self.artifact.surge_label_version
+
+    @property
+    def training_instruments(self) -> tuple[str, ...]:
+        return self.artifact.training_instruments
 
     def predict(
         self,
@@ -1048,6 +1113,9 @@ class RegisteredPredictionModel(PredictionModel, Protocol):
 
     @property
     def surge_label_version(self) -> int: ...
+
+    @property
+    def training_instruments(self) -> tuple[str, ...]: ...
 
 
 class ModelArtifactAdapter(Protocol):
@@ -1242,6 +1310,15 @@ class LinearModelTrainer:
             calibration_sample_count=len(split.validation),
             feature_schema_version=2 if extra_feature_names else 1,
             surge_label_version=2,
+            training_instruments=tuple(sorted({
+                "|".join((
+                    example.features.instrument.exchange_id,
+                    example.features.instrument.market_type,
+                    example.features.instrument.product_type,
+                    example.features.instrument.symbol,
+                ))
+                for example in split.training
+            })),
         )
         model = LinearPredictionModel(artifact)
         test_evaluations = tuple(
@@ -1252,7 +1329,11 @@ class LinearModelTrainer:
             )
             for example in split.test
         )
-        metrics = ForecastEvaluator().evaluate(test_evaluations)
+        training_surge_prevalence = Decimal(sum(surge_labels)) / Decimal(len(surge_labels))
+        metrics = ForecastEvaluator().evaluate(
+            test_evaluations,
+            surge_reference_probability=training_surge_prevalence,
+        )
         return ModelTrainingCandidate(
             model=model,
             test_metrics=metrics,
@@ -1386,13 +1467,21 @@ class ModelPromotionPolicy:
     """Conservative held-out quality gate; passing is not a profitability claim."""
 
     minimum_test_samples: int = 30
+    minimum_training_instruments: int = 5
     maximum_directional_brier_score: Decimal = Decimal("0.60")
     maximum_surge_brier_score: Decimal = Decimal("0.25")
     minimum_prediction_interval_coverage: Decimal = Decimal("0.70")
+    minimum_surge_brier_skill_score: Decimal = Decimal("0")
 
     def __post_init__(self) -> None:
         if self.minimum_test_samples < 1:
             raise ValueError("Minimum test sample count must be positive.")
+        if self.minimum_training_instruments < 1:
+            raise ValueError("Minimum training instrument count must be positive.")
+        _probability(
+            self.minimum_surge_brier_skill_score,
+            "minimum_surge_brier_skill_score",
+        )
         _finite_decimal(
             self.maximum_directional_brier_score,
             "maximum_directional_brier_score",
@@ -1479,6 +1568,13 @@ class SQLiteModelRegistry:
                 "directional_accuracy": str(metrics.directional_accuracy),
                 "directional_brier_score": str(metrics.directional_brier_score),
                 "surge_brier_score": str(metrics.surge_brier_score),
+                "surge_brier_skill_score": (
+                    str(metrics.surge_brier_skill_score)
+                    if metrics.surge_brier_skill_score is not None else None
+                ),
+                "surge_log_loss": str(metrics.surge_log_loss),
+                "surge_positive_count": metrics.surge_positive_count,
+                "surge_negative_count": metrics.surge_negative_count,
                 "expected_return_mean_absolute_error": str(
                     metrics.expected_return_mean_absolute_error
                 ),
@@ -1541,6 +1637,13 @@ class SQLiteModelRegistry:
             "directional_accuracy": str(test_metrics.directional_accuracy),
             "directional_brier_score": str(test_metrics.directional_brier_score),
             "surge_brier_score": str(test_metrics.surge_brier_score),
+            "surge_brier_skill_score": (
+                str(test_metrics.surge_brier_skill_score)
+                if test_metrics.surge_brier_skill_score is not None else None
+            ),
+            "surge_log_loss": str(test_metrics.surge_log_loss),
+            "surge_positive_count": test_metrics.surge_positive_count,
+            "surge_negative_count": test_metrics.surge_negative_count,
             "expected_return_mean_absolute_error": str(
                 test_metrics.expected_return_mean_absolute_error
             ),
@@ -1608,6 +1711,9 @@ class SQLiteModelRegistry:
                 )
             metrics = json.loads(str(row["metrics_json"]))
             rejection_reasons: list[str] = []
+            training_instruments = tuple(getattr(model, "training_instruments", ()))
+            if len(set(training_instruments)) < selected_policy.minimum_training_instruments:
+                rejection_reasons.append("training_instrument_count_below_minimum")
             if not model.calibrated:
                 rejection_reasons.append("candidate_surge_probabilities_are_not_calibrated")
             if getattr(model, "surge_label_version", 0) != 2:
@@ -1619,6 +1725,11 @@ class SQLiteModelRegistry:
                 selected_policy.maximum_surge_brier_score
             ):
                 rejection_reasons.append("held_out_surge_brier_score_above_limit")
+            skill_score = metrics.get("surge_brier_skill_score")
+            if skill_score is None or Decimal(str(skill_score)) < (
+                selected_policy.minimum_surge_brier_skill_score
+            ):
+                rejection_reasons.append("held_out_surge_brier_skill_below_minimum")
             if Decimal(str(metrics["prediction_interval_coverage"])) < (
                 selected_policy.minimum_prediction_interval_coverage
             ):
@@ -1685,7 +1796,7 @@ class SQLiteModelRegistry:
                 rows = self._connection.execute(
                     """
                     SELECT model_id, model_version, horizon_name, model_family, status,
-                        created_at, promoted_at
+                        artifact_json, metrics_json, created_at, promoted_at
                     FROM model_versions ORDER BY created_at DESC
                     """
                 ).fetchall()
@@ -1693,7 +1804,7 @@ class SQLiteModelRegistry:
                 rows = self._connection.execute(
                     """
                     SELECT model_id, model_version, horizon_name, model_family, status,
-                        created_at, promoted_at
+                        artifact_json, metrics_json, created_at, promoted_at
                     FROM model_versions WHERE horizon_name = ?
                     ORDER BY created_at DESC
                     """,
@@ -1706,6 +1817,12 @@ class SQLiteModelRegistry:
                 "horizon_name": str(row["horizon_name"]),
                 "model_family": str(row["model_family"]),
                 "status": str(row["status"]),
+                "training_instrument_count": str(
+                    len(json.loads(str(row["artifact_json"])).get("training_instruments", ()))
+                ),
+                "surge_brier_skill_score": str(
+                    json.loads(str(row["metrics_json"])).get("surge_brier_skill_score") or ""
+                ),
                 "created_at": str(row["created_at"]),
                 "promoted_at": (
                     str(row["promoted_at"]) if row["promoted_at"] is not None else ""
@@ -2062,7 +2179,7 @@ class ModelTrainingRuntimeConfig:
     interval_seconds: float = 86400.0
     retry_interval_seconds: float = 3600.0
     history_candle_limit: int = 30000
-    maximum_instruments_per_run: int = 5
+    maximum_instruments_per_run: int = 10
     maximum_examples_per_horizon: int = 5000
     maximum_observations_per_instrument: int = 5000
     minimum_labelled_examples: int = 200
@@ -2941,7 +3058,7 @@ class LocalApplicationOrchestrator:
 
         bootstrap_scope = "|".join(
             (
-                "historical-bootstrap-coverage-v2",
+                "historical-bootstrap-coverage-v3",
                 cursor_scope,
                 config.timeframe,
                 str(config.history_bootstrap_candles),
@@ -3125,9 +3242,10 @@ class LocalApplicationOrchestrator:
                     quality_score = str(quality.score)
                     first_candle = completed_history[0].open_time.isoformat()
                     last_candle = completed_history[-1].open_time.isoformat()
-                    if not quality.is_valid:
+                    if not quality.is_valid or quality.missing_intervals:
                         raise InvalidTrainingDataError(
-                            "Persisted historical candles failed ordering or duplicate checks."
+                            "Persisted historical candle coverage is incomplete or invalid: "
+                            f"{quality.missing_intervals} missing intervals."
                         )
 
                     target_met = history_count >= config.history_bootstrap_candles
@@ -4999,11 +5117,12 @@ async function refresh(){
    "No training attempt recorded.":
    "Last attempt: "+training.status+" · "+(training.completed_at??"");
   const modelRows=models.map(x=>[
-   x.model_id,x.model_version,x.horizon_name,x.status,x.promoted_at
+   x.model_id,x.model_version,x.horizon_name,x.status,
+   x.training_instrument_count??"0",x.surge_brier_skill_score||"—",x.promoted_at
   ]);
   const modelNode=document.getElementById("models");modelNode.replaceChildren(
    modelRows.length?table(
-    ["Model","Version","Horizon","State","Promoted"],
+    ["Model","Version","Horizon","State","Training instruments","Surge Brier skill","Promoted"],
     modelRows
    ):document.createTextNode("No models registered."));
   const reconciliationNode=document.getElementById("reconciliation");

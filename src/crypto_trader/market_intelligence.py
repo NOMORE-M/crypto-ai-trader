@@ -1633,7 +1633,7 @@ class MarketDataQualityValidator:
                 DataQualityIssue(
                     "missing_intervals",
                     f"Found {missing_intervals} missing candle intervals.",
-                    "warning",
+                    "error",
                 )
             )
 
@@ -1644,8 +1644,11 @@ class MarketDataQualityValidator:
             - Decimal(out_of_order * 25)
             - Decimal(missing_intervals * 2),
         )
-        is_valid = duplicates == 0 and out_of_order == 0 and not any(
-            issue.severity == "error" for issue in issues
+        is_valid = (
+            duplicates == 0
+            and out_of_order == 0
+            and missing_intervals == 0
+            and not any(issue.severity == "error" for issue in issues)
         )
         return DataQualityReport(
             instrument=instrument,
