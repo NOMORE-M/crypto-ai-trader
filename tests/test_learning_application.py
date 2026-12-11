@@ -1945,6 +1945,10 @@ def test_linear_model_trains_calibrates_and_serialises_without_test_leakage() ->
     assert candidate.validation_sample_count == 30
     assert candidate.test_sample_count == 30
     assert candidate.artifact.training_data_cutoff < split.test[0].features.as_of
+    assert candidate.artifact.calibration_expected_calibration_error is not None
+    assert candidate.artifact.calibration_expected_calibration_error <= 0.20
+    assert candidate.artifact.calibration_surge_positive_count >= 5
+    assert candidate.artifact.calibration_surge_negative_count >= 5
     assert len(candidate.artifact.training_instruments) == 1
     restored_artifact = LinearModelArtifact.from_json(candidate.artifact.to_json())
     assert restored_artifact == candidate.artifact
@@ -1959,6 +1963,33 @@ def test_linear_model_trains_calibrates_and_serialises_without_test_leakage() ->
     assert Decimal("0") <= forecast.surge_probability <= Decimal("1")
     assert forecast.lower_return_bound <= forecast.expected_return
     assert forecast.expected_return <= forecast.upper_return_bound
+
+
+def test_calibration_requires_minimum_positive_and_negative_validation_examples() -> None:
+    split = diverse_walk_forward_split()
+    sparse_validation = tuple(
+        replace(
+            example,
+            outcome=replace(example.outcome, is_surge=index == 0),
+        )
+        for index, example in enumerate(split.validation)
+    )
+    sparse_split = replace(split, validation=sparse_validation)
+    candidate = LinearModelTrainer(
+        LinearModelTrainingConfig(
+            epochs=40,
+            minimum_training_samples=30,
+            minimum_calibration_samples=15,
+            minimum_calibration_class_samples=5,
+        )
+    ).train_candidate(
+        sparse_split,
+        model_id="sparse-calibration",
+        model_version="1.0.0",
+    )
+    assert candidate.artifact.calibrated is False
+    assert candidate.artifact.calibration_surge_positive_count == 1
+    assert candidate.artifact.calibration_surge_negative_count == 29
 
 
 def test_surge_calibration_does_not_require_directional_class_diversity() -> None:
@@ -1993,6 +2024,44 @@ def test_surge_calibration_does_not_require_directional_class_diversity() -> Non
 
     assert candidate.artifact.calibrated is True
     assert candidate.artifact.surge_label_version == 2
+
+
+def test_model_registry_rejects_candidate_with_poor_calibration_reliability(tmp_path) -> None:
+    candidate = LinearModelTrainer(
+        LinearModelTrainingConfig(
+            epochs=50,
+            minimum_training_samples=30,
+            minimum_calibration_samples=15,
+        )
+    ).train_candidate(
+        diverse_walk_forward_split(),
+        model_id="poor-calibration",
+        model_version="1.0.0",
+    )
+    poor_artifact = replace(
+        candidate.artifact,
+        calibration_expected_calibration_error=0.9,
+    )
+    poor_candidate = replace(
+        candidate,
+        model=LinearPredictionModel(poor_artifact),
+    )
+    registry = SQLiteModelRegistry(str(tmp_path / "poor-calibration-registry.sqlite3"))
+    registry.register_candidate(poor_candidate)
+
+    with pytest.raises(
+        ModelPromotionRejectedError,
+        match="candidate_calibration_ece_above_limit",
+    ):
+        registry.promote_candidate(
+            "poor-calibration",
+            "1.0.0",
+            ModelPromotionPolicy(
+                require_disjoint_test_instruments=False,
+                minimum_training_instruments=1,
+            ),
+        )
+    registry.close()
 
 
 def test_registry_rejects_candidate_without_unseen_instrument_test(tmp_path) -> None:
@@ -2082,6 +2151,9 @@ def test_legacy_surge_artifact_version_defaults_to_bidirectional_semantics() -> 
     legacy = LinearModelArtifact.from_json(json.dumps(payload))
 
     assert legacy.surge_label_version == 1
+    assert legacy.calibration_expected_calibration_error is None
+    assert legacy.calibration_surge_positive_count == 0
+    assert legacy.calibration_surge_negative_count == 0
 
 
 def test_registry_archives_legacy_active_models_without_instrument_provenance(tmp_path) -> None:
@@ -2113,6 +2185,9 @@ def test_registry_archives_legacy_active_models_without_instrument_provenance(tm
 
     legacy_payload = json.loads(candidate.artifact.to_json())
     legacy_payload.pop("training_instruments")
+    legacy_payload.pop("calibration_expected_calibration_error")
+    legacy_payload.pop("calibration_surge_positive_count")
+    legacy_payload.pop("calibration_surge_negative_count")
     registry._connection.execute(
         """
         UPDATE model_versions SET artifact_json = ?
@@ -2560,6 +2635,18 @@ def test_registry_accepts_an_injected_non_linear_model_family() -> None:
         @property
         def training_instruments(self):
             return self.inner.training_instruments
+
+        @property
+        def calibration_expected_calibration_error(self):
+            return self.inner.calibration_expected_calibration_error
+
+        @property
+        def calibration_surge_positive_count(self):
+            return self.inner.calibration_surge_positive_count
+
+        @property
+        def calibration_surge_negative_count(self):
+            return self.inner.calibration_surge_negative_count
 
         def predict(self, features, horizon):
             return self.inner.predict(features, horizon)
