@@ -61,14 +61,14 @@ from .foundation import _to_milliseconds as _application_milliseconds
 from .market_intelligence import (
     Candle,
     MarketAnalysis,
-    MarketObservation,
-    MarketExchangeAdapter,
-    MarketFeatureProvider,
     MarketContextEngine,
     MarketDataQualityValidator,
+    MarketExchangeAdapter,
     MarketFeatureEngine,
+    MarketFeatureProvider,
     MarketIntelligenceConfig,
     MarketIntelligenceModule,
+    MarketObservation,
     _timeframe_duration,
 )
 from .trading_execution import PaperExecutionConfig, TradingExecutionModule

@@ -67,7 +67,9 @@ The operator surface now includes a read-only paper-ledger reconciliation endpoi
 
 Market observations and feature providers are extensible: an adapter can persist arbitrary timestamped JSON data, a provider can derive namespaced numeric features, and the model artefact records the exact input feature schema. Model-family adapters let additional inference algorithms be loaded through the same promotion gate. New integrations must still be implemented and validated before they supply real data.
 
-The market universe can be configured with `APP_MARKET_QUOTE_ASSETS=USDT,USDC` or `APP_MARKET_QUOTE_ASSETS=*`; use `APP_EXCHANGE_ID=*` to discover from every registered adapter. The paper wallet itself remains single-quote (`PAPER_TRADING_QUOTE_ASSET`): other quote markets are collected and modelled but cannot submit paper orders into that wallet.\n\nSynthetic examples in automated tests verify the training implementation; they are not owner market data and are not evidence of a profitable or production-ready model.
+The market universe can be configured with `APP_MARKET_QUOTE_ASSETS=USDT,USDC` or `APP_MARKET_QUOTE_ASSETS=*`; use `APP_EXCHANGE_ID=*` to discover from every registered adapter. The paper wallet itself remains single-quote (`PAPER_TRADING_QUOTE_ASSET`): other quote markets are collected and modelled but cannot submit paper orders into that wallet.
+
+Synthetic examples in automated tests verify the training implementation; they are not owner market data and are not evidence of a profitable or production-ready model.
 
 ## 3. Five-module architecture
 
