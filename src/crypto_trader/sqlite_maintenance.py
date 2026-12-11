@@ -17,11 +17,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from urllib.parse import quote
 
-from crypto_trader.foundation import (
-    SQLiteIntegrityError,
-    backup_sqlite_database,
-    verify_sqlite_connection,
-)
+from crypto_trader.foundation import backup_sqlite_database, verify_sqlite_connection
 
 DATABASE_FILES = (
     "market_data.sqlite3",
