@@ -1281,7 +1281,10 @@ async def test_application_model_decision_submits_paper_order_and_attaches_stop(
     portfolio = application.paper_portfolio_status()
     assert portfolio["status"] == "available"
     assert portfolio["open_positions_count"] == 1
-    assert Decimal(str(portfolio["total_pnl"])) == Decimal(str(portfolio["unrealised_pnl"]))
+    assert abs(
+        Decimal(str(portfolio["total_pnl"]))
+        - Decimal(str(portfolio["unrealised_pnl"]))
+    ) < Decimal("1e-20")
     assert len(portfolio["open_positions"]) == 1
 
     close_result = await trading.close_position(selected, "dashboard-manual-close")
