@@ -356,6 +356,43 @@ def test_quality_validator_counts_calendar_month_gaps() -> None:
     assert any(issue.code == "missing_intervals" for issue in missing.issues)
 
 
+def test_quality_validator_requires_monday_weekly_boundaries() -> None:
+    def weekly_candle(open_time: datetime) -> Candle:
+        return Candle(
+            instrument=instrument(),
+            timeframe="1w",
+            open_time=open_time,
+            close_time=open_time + timedelta(weeks=1) - timedelta(milliseconds=1),
+            open=Decimal("100"),
+            high=Decimal("102"),
+            low=Decimal("99"),
+            close=Decimal("101"),
+            base_volume=Decimal("10"),
+            quote_volume=Decimal("1000"),
+        )
+
+    valid = MarketDataQualityValidator().validate_candles(
+        instrument(),
+        "1w",
+        (
+            weekly_candle(datetime(2025, 1, 6, tzinfo=UTC)),
+            weekly_candle(datetime(2025, 1, 13, tzinfo=UTC)),
+        ),
+    )
+    assert valid.is_valid is True
+
+    shifted = MarketDataQualityValidator().validate_candles(
+        instrument(),
+        "1w",
+        (
+            weekly_candle(datetime(2025, 1, 7, tzinfo=UTC)),
+            weekly_candle(datetime(2025, 1, 14, tzinfo=UTC)),
+        ),
+    )
+    assert shifted.is_valid is False
+    assert shifted.misaligned_timestamps == 2
+
+
 def test_feature_engine_excludes_quote_and_order_book_after_feature_as_of() -> None:
     rows = tuple(candle(index) for index in range(25))
     as_of = rows[-1].close_time
