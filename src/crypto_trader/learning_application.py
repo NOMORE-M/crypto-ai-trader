@@ -1662,6 +1662,10 @@ class LinearPredictionModel:
         return self.artifact.horizon
 
     @property
+    def timeframe(self) -> str:
+        return self.artifact.timeframe
+
+    @property
     def feature_schema_version(self) -> int:
         return self.artifact.feature_schema_version
 
@@ -1764,6 +1768,9 @@ class RegisteredPredictionModel(PredictionModel, Protocol):
 
     @property
     def horizon(self) -> PredictionHorizon: ...
+
+    @property
+    def timeframe(self) -> str: ...
 
     @property
     def feature_schema_version(self) -> int: ...
