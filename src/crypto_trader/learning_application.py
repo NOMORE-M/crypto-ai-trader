@@ -12,7 +12,6 @@ held-out skill; it is not a profitability guarantee.
 from __future__ import annotations
 
 import asyncio
-from bisect import bisect_left, bisect_right
 import hashlib
 import json
 import logging
@@ -21,6 +20,7 @@ import os
 import re
 import sqlite3
 import threading
+from bisect import bisect_left, bisect_right
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
