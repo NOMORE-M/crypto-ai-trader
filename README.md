@@ -41,7 +41,7 @@ Do not use VPNs, proxies or misleading location information to bypass geographic
 |---|---|
 | Five-module application | Integrated on `main` |
 | Public market data | Binance Spot adapter implemented; multi-venue adapter registry and multi-quote discovery supported, additional venue adapters still need to be supplied |
-| Historical data | SQLite persistence and progressive, resumable instrument bootstrap implemented |
+| Historical data | SQLite persistence and progressive, resumable instrument bootstrap; candle validation rejects off-boundary timestamps, irregular cadence and missing intervals |
 | Prediction and decisions | Multi-horizon upward-surge forecasts, after-cost LONG-only paper policy and independent risk gate implemented |
 | Paper execution | Persistent paper ledger, order/fill lifecycle, fee/slippage assumptions, protective exits, halt and reconciliation implemented |
 | Learning | Future-only labels, purged chronological splits, variable named feature schemas, model-family artifact adapters, validation-only calibration, held-out evaluation and gated SQLite registry implemented |
@@ -78,7 +78,7 @@ There are exactly five primary production Python implementation files. Keep new 
 | Module | Primary file | Responsibility |
 |---|---|---|
 | 01 FOUNDATION | `src/crypto_trader/foundation.py` | Settings, secret handling, shared domain models, protocols, clocks, logging and shared validation helpers |
-| 02 MARKET INTELLIGENCE | `src/crypto_trader/market_intelligence.py` | Exchange adapters, dynamic instrument discovery, market observations, historical storage, data quality, features and context |
+| 02 MARKET INTELLIGENCE | `src/crypto_trader/market_intelligence.py` | Exchange adapters, dynamic instrument discovery, observations, historical storage, UTC candle-boundary/cadence and gap validation, features and context |
 | 03 AI PREDICTION & DECISION-MAKING | `src/crypto_trader/ai_prediction_decision.py` | Forecast validation, horizons, direction policy, opportunity assessment and independent risk gate |
 | 04 TRADING & EXECUTION | `src/crypto_trader/trading_execution.py` | Paper orders, matching, fills, portfolio, positions, protective exits, halt and ledger reconciliation |
 | 05 LEARNING & APPLICATION | `src/crypto_trader/learning_application.py` | Labels, temporal splits, training/evaluation, model registry, orchestration, local runtime and read-only dashboard |
@@ -120,7 +120,7 @@ A prediction is not an order or a risk approval. The production paper policy use
 ## 5. Shared module contracts
 
 - **FOUNDATION:** `AppSettings`, `SecretValue`, `Instrument`, `MarketTicker`, `TradeDirection`, order/risk dataclasses and the `MarketDataSource`, `MarketDataRepository`, `RiskGate` and `OrderExecutor` protocols.
-- **MARKET INTELLIGENCE:** `MarketIntelligenceModule`, `MarketExchangeAdapter`, `ExchangeAdapterRegistry`, `BinanceSpotAdapter`, `HistoricalMarketDataRepository`, `MarketAnalysis` and the SQLite market store.
+- **MARKET INTELLIGENCE:** `MarketIntelligenceModule`, `MarketExchangeAdapter`, `ExchangeAdapterRegistry`, `BinanceSpotAdapter`, `HistoricalMarketDataRepository`, `MarketDataQualityValidator`, `DataQualityReport`, `MarketAnalysis` and the SQLite market store.
 - **AI PREDICTION:** `AIPredictionDecisionModule`, `PredictionFeatures`, `PredictionModel`, `ModelForecast`, `TradeDecisionEngine` and `IndependentRiskManager`.
 - **TRADING & EXECUTION:** `TradingExecutionModule` implements the shared order executor. The paper module includes a read-only reconciliation API for local ledger checks.
 - **LEARNING & APPLICATION:** `HistoricalOutcomeLabeler`, `TemporalDatasetSplitter`, `LinearModelTrainer`, `ForecastEvaluator`, `SQLiteModelRegistry`, `LocalApplicationOrchestrator`, `LocalApplicationRuntime` and `LocalDashboardServer`.
