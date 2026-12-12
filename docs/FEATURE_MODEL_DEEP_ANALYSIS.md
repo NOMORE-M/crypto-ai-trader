@@ -2,7 +2,7 @@
 
 **Research cut-off:** 12 December 2026  
 **Scope:** Source-code and research-document audit of main, with an evidence-led programme for long-surge forecasting and secondary downside/direction detection.  
-**Implementation status:** The first implementation tranche is on `improve/prebreakout-candle-flow-features`: causal candle/flow features are added under market-feature definition v3, and fit-only sampling is moved after non-overlap purging and chronological splitting. These changes are not yet merged or validated against the owner's local SQLite history. The payoff-target, direction-calibration, order-book replay and economic-promotion findings below remain outstanding.
+**Implementation status:** The first implementation tranche is on `improve/prebreakout-candle-flow-features`: causal candle/flow features are added under market-feature definition v3, and fit-only sampling is moved after non-overlap purging and chronological splitting. These changes are not yet merged or validated against the owner's local SQLite history. The path-aligned payoff target and independent direction-calibration audit are now implemented in the same working branch. The order-book replay and economic-promotion findings remain outstanding.
 
 ## 1. Executive conclusion
 
@@ -26,7 +26,7 @@ This document distinguishes code facts, mathematical implications of configured 
 
 ### 2.1 Primary long-surge target
 
-The current surge label is positive when a future candle high reaches 5% above the feature-time anchor close before the configured initial stop is reached, within the selected horizon. Large downward moves are not surges. Where a single OHLC candle touches both the upper target and the stop, the implementation resolves the ambiguity conservatively as stop-first.
+Surge-label v4 is positive when a future candle high reaches 5% above the simulated entry before the configured initial stop is reached, within the selected horizon. Historical entry is approximated by the first future completed candle open, not the already-completed feature candle close. Large downward moves are not surges. Where a single OHLC candle touches both the upper target and the stop, the implementation resolves the ambiguity conservatively as stop-first.
 
 The configured horizons are 5m, 30m, 1h, 4h, 8h, 12h, 18h and 24h. Each horizon has its own candidate and promotion outcome.
 
@@ -120,7 +120,7 @@ The 18h and 24h horizons cannot reach 1,000 under these limits even before those
 
 **Required change:** expand the training history window and, where resource budgets allow, the number of instruments used across training runs. A 60–90 day window is a reasonable next experiment for increasing long-horizon coverage; more regimes and longer history may still be required. Before changing the local environment, inspect its actual values and measure the HDD's retained per-horizon counts.
 
-### Finding D — the surge label and expected-return output are misaligned
+### Finding D — the surge label and expected-return output are now aligned to the paper exit path
 
 The surge head predicts whether +5% was touched before the initial stop at any time during the horizon.
 
@@ -130,17 +130,19 @@ Example: an asset reaches +5.4% in the first half of a four-hour horizon, then r
 
 The current paper exit design also includes protective and trailing behaviour, so the horizon-end close is not necessarily the return that the simulated position would realise.
 
-**Required change:** model outcomes aligned to the actual trading objective. Retain the +5%-before-stop event probability, but add path-aware outcomes such as time-to-target, maximum favourable excursion (MFE), maximum adverse excursion (MAE), and expected net return from a replay of the exact paper entry/exit rules. The LONG policy should use an estimate of the return of that same strategy, not an unrelated horizon-end close regression.
+**Working-branch correction:** the labeler now uses the first future candle open as its entry proxy, records a candle-resolution time-to-surge upper bound, and simulates gross LONG return under the current paper stop/trailing/horizon exit path. The regression head and interval residuals train against that strategy-aligned return. Current estimated fees and slippage are deducted separately by the decision engine, avoiding double-counting costs. The same-candle path is intentionally conservative: initial stops are checked before targets, and a new trailing stop can be hit in the same candle under an adverse high-then-low assumption.
 
-Training entry prices also need realistic execution alignment. Historical labels currently anchor on the last completed candle close, while live paper execution occurs later, after inference and order submission. Test next-executable-price / measured-delay entry assumptions and costs so a forecast is not rewarded for a move that occurred before the simulated entry could have filled.
+This remains a one-minute OHLC approximation. It cannot establish the exact five-second runtime fill, intrabar sequencing, spread crossing, partial fills or gap slippage. Those require tick/trade replay or dedicated paper-fill calibration. The gross-return label is therefore more aligned than horizon-end close regression, but not a claim of exact realised profitability.
 
-### Finding E — the SHORT output is not independently certified
+### Finding E — direction outputs now carry independent calibration state
 
 Directional probabilities share an artifact-level calibrated flag whose promotion criteria are based mainly on the upward-surge probability. The direction temperature is fitted, but the direction output does not have the same independent later-audit ECE, class-count and held-out promotion checks.
 
 Therefore the current probability_up/probability_down values should be treated as experimental directional estimates, not proven calibrated LONG/SHORT probabilities.
 
-**Required change:** separately calibrate and validate the direction head. Report three outcome probabilities (up, neutral, down) with class counts and reliability diagnostics. A bearish output should initially be a downside-risk/avoid-LONG warning. Binance Spot does not support a short trade simply because the model estimates a downward move.
+**Working-branch correction:** model artifacts now store a separate direction-calibration ECE and up/down/neutral audit counts. Directional trading mode abstains unless every class has adequate fit and untouched-audit examples and every one-vs-rest ECE passes the configured limit. Upward-surge calibration remains a separate gate, so a surge-only LONG model can still be eligible even when directional outputs are not. SHORT remains a risk warning only for Spot; no short execution is enabled.
+
+**Remaining work:** evaluate the direction head's held-out Brier/reliability by instrument and regime, and consider a separately trained downside-barrier head rather than assuming terminal direction is an adequate risk veto.
 
 ### Finding F — current promotion/evaluation does not yet certify an executable surge strategy
 
@@ -391,7 +393,7 @@ At every stage, keep the five-primary-module architecture. Feature collection/de
 
 The source code shows which features are implemented, how examples are sampled, how labels are constructed and which promotion checks run. The first v3 feature and fit-sampling improvements are on a working branch, but code changes alone cannot tell us which feature actually led a surge on the owner's local market history.
 
-The four SQLite databases are stored on the owner's HDD and were not read as part of this source-code audit. No actual per-feature ablation, feature-importance stability, probability reliability, paper-fill replay or per-horizon local training report has been produced here. The previous owner-provided runtime checkpoint had model_ready=false and a training summary from outcome-sampling version 2; it is stale evidence for the current version-3 implementation and must not be used as a fresh result.
+The four SQLite databases are stored on the owner's HDD and were not read as part of this source-code audit. No actual per-feature ablation, feature-importance stability, probability reliability, paper-fill replay or per-horizon local training report has been produced here. The previous owner-provided runtime checkpoint had model_ready=false and a training summary from outcome-sampling version 2; it is stale evidence for the current version-4 label and sampling implementation and must not be used as a fresh result.
 
 The next empirical step is a **read-only local data audit** followed by a reproducible feature-ablation run. Do not move, delete, rebuild or overwrite the four SQLite stores. Verify a consistent backup before any planned maintenance. Keep TRADING_MODE=paper, LIVE_TRADING_ENABLED=false and the loopback dashboard setting unchanged.
 
