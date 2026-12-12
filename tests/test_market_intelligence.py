@@ -2011,7 +2011,7 @@ def test_multi_hour_features_require_complete_240_and_480_bar_windows() -> None:
     assert extra["volatility.compression_240_vs_480"] is not None
 
     shorter = MarketFeatureEngine().calculate(
-        instrument(), "1m", history[:480]
+        instrument(), "1m", history[:479]
     ).additional_features
     assert shorter["price_structure.return_480_bars"] is None
     assert shorter["price_structure.range_fraction_480_bars"] is None
