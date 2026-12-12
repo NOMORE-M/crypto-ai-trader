@@ -376,6 +376,8 @@ class MarketIntelligenceConfig:
                     "MARKET_DATA_DATABASE_PATH", "data/market_data.sqlite3"
                 ),
             )
+        except DomainValidationError:
+            raise
         except ValueError as exc:
             raise DomainValidationError(
                 "Market-data environment contains an invalid numeric setting."
@@ -2572,16 +2574,16 @@ class SpotMicrostructureFeatureProvider:
                     for payload in selected
                 )
             )
-            output["coverage_" + str(window) + "_bars"] = (
+            output["microstructure_coverage_" + str(window) + "_bars"] = (
                 Decimal(sum(
                     payload is not None and payload.get("bucket_complete") is True
                     for payload in selected
                 )) / Decimal(window)
             )
             if not complete:
-                output["quote_imbalance_" + str(window) + "_bars"] = None
-                output["buyer_quote_fraction_" + str(window) + "_bars"] = None
-                output["trade_count_" + str(window) + "_bars"] = None
+                output["microstructure_quote_imbalance_" + str(window) + "_bars"] = None
+                output["microstructure_buyer_quote_fraction_" + str(window) + "_bars"] = None
+                output["microstructure_trade_count_" + str(window) + "_bars"] = None
                 continue
             valid_payloads = tuple(
                 payload for payload in selected if payload is not None
@@ -2596,18 +2598,18 @@ class SpotMicrostructureFeatureProvider:
                     self._decimal(payload, "seller_quote_volume") or _ZERO
                 )
             total_quote = buyer_quote + seller_quote
-            output["quote_imbalance_" + str(window) + "_bars"] = (
+            output["microstructure_quote_imbalance_" + str(window) + "_bars"] = (
                 (buyer_quote - seller_quote) / total_quote
                 if total_quote > _ZERO else None
             )
-            output["buyer_quote_fraction_" + str(window) + "_bars"] = (
+            output["microstructure_buyer_quote_fraction_" + str(window) + "_bars"] = (
                 buyer_quote / total_quote if total_quote > _ZERO else None
             )
             trade_count = sum(
                 self._integer(payload, "trade_count") or 0
                 for payload in valid_payloads
             )
-            output["trade_count_" + str(window) + "_bars"] = Decimal(trade_count)
+            output["microstructure_trade_count_" + str(window) + "_bars"] = Decimal(trade_count)
 
         if quote_candidates:
             quote_time, quote_payload = max(quote_candidates, key=lambda item: item[0])
