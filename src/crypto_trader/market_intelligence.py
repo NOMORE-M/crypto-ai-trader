@@ -2864,10 +2864,13 @@ class MarketIntelligenceModule:
     ) -> CandleBackfillResult:
         """Fetch historical candles page by page and report why pagination ended.
 
-        Each successful page is persisted immediately. Repeating a backfill is
-        safe because the SQLite candle key is idempotent. The history_exhausted
-        flag distinguishes a short, fully queried history window from a run
-        that stopped only because its configured candle cap was reached.
+        Each successful page is persisted immediately. A restart reuses an
+        already-stored, quality-valid completed-candle prefix and fetches only
+        the remaining tail. If the stored prefix contains unresolved gaps or
+        invalid ordering, the request falls back to the original start time so
+        data quality cannot be bypassed. The history_exhausted flag distinguishes
+        a short, fully queried history window from a run that stopped at its cap.
+        candles_received counts rows fetched in this call, not rows already stored.
         """
         _timeframe_duration(timeframe)
         cursor = _to_milliseconds(start_time, "start_time")
