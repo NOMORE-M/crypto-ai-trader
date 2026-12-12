@@ -294,3 +294,10 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 - Merge commit: pending
 - Pull request: pending
 - Summary: Add opt-in Binance Spot `@depth@100ms` capture, bounded per-symbol REST snapshots, buffered first-event bridging and contiguous update-ID checks; resynchronise after gaps/disconnects; persist only completed sequence-valid timeframe buckets; derive point-in-time top-5/top-10/top-20 depth-imbalance features; version market features v6; add tests, configuration and operator guidance. Historical depth backfill remains deferred.
+
+
+## PR #47 — feat(learning): add research-only early-surge timing diagnostics
+- Merged (UTC): pending
+- Merge commit: pending
+- Pull request: pending
+- Summary: Derive a conservative first-third-of-horizon early-surge target from the existing time-to-surge label; report early-surge prevalence, timing and selected-signal early-entry diagnostics in held-out candidate metrics, the model registry and grouped feature ablations; add regression tests and research documentation. No production model head, decision rule or live execution path is changed.
