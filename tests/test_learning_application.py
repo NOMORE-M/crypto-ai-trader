@@ -1154,7 +1154,7 @@ def test_application_runtime_config_loads_protective_stop_settings() -> None:
     assert config.take_profit_fraction == Decimal("0.08")
     assert config.order_notional == Decimal("75")
     assert config.history_bootstrap_enabled is True
-    assert config.history_bootstrap_candles == 30000
+    assert config.history_bootstrap_candles == 60000
     assert config.history_bootstrap_workers == 6
     assert config.history_bootstrap_instruments_per_cycle == 1
     assert ApplicationRuntimeConfig.from_env(
