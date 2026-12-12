@@ -3910,7 +3910,7 @@ class LocalApplicationOrchestrator:
             or not model.calibrated
             or getattr(model, "surge_label_configuration_fingerprint", "")
             != expected_label_fingerprint
-            or getattr(model, "surge_label_version", 0) != 3
+            or getattr(model, "surge_label_version", 0) != 4
             or getattr(model, "calibration_method_version", 1)
             != _CALIBRATION_METHOD_VERSION
             or getattr(model, "outcome_sampling_method_version", 1)
@@ -5245,7 +5245,7 @@ class LocalApplicationOrchestrator:
                     {
                         "training_id": training_id,
                         "status": "running",
-                        "surge_label_version": 3,
+                        "surge_label_version": 4,
                         "surge_label_configuration_fingerprint": (
                             surge_label_configuration_fingerprint
                         ),
@@ -6001,7 +6001,9 @@ class LocalApplicationRuntime:
         )
         learning_module = LearningApplicationModule(
             outcome_labeler=HistoricalOutcomeLabeler(
-                surge_stop_loss_fraction=runtime_config.stop_loss_fraction
+                surge_stop_loss_fraction=runtime_config.stop_loss_fraction,
+                trailing_activation_fraction=runtime_config.trailing_activation_fraction,
+                trailing_distance_fraction=runtime_config.trailing_distance_fraction,
             ),
             model_trainer=LinearModelTrainer(LinearModelTrainingConfig(
                 epochs=training_runtime_config.training_epochs,
