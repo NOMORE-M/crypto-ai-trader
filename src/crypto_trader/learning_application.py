@@ -1906,6 +1906,13 @@ class LinearModelTrainer:
         fit_direction_logits = tuple(
             _linear_logits(direction_weights, vector) for vector in fit_vectors
         )
+        audit_direction_logits = tuple(
+            _linear_logits(direction_weights, vector) for vector in audit_vectors
+        )
+        audit_direction_labels = tuple(
+            _DIRECTION_ORDER.index(example.outcome.direction)
+            for example in audit_examples
+        )
         fit_surge_logits = tuple(_dot(surge_weights, vector) for vector in fit_vectors)
         audit_surge_logits = tuple(_dot(surge_weights, vector) for vector in audit_vectors)
 
@@ -1939,6 +1946,37 @@ class LinearModelTrainer:
         calibration_negative_count = len(audit_surge_labels) - calibration_positive_count
         fit_positive_count = sum(fit_surge_labels)
         fit_negative_count = len(fit_surge_labels) - fit_positive_count
+
+        audit_direction_probabilities = tuple(
+            _softmax(logits, direction_temperature)
+            for logits in audit_direction_logits
+        )
+        calibration_direction_up_count = audit_direction_labels.count(
+            _DIRECTION_ORDER.index(TradeDirection.LONG)
+        )
+        calibration_direction_down_count = audit_direction_labels.count(
+            _DIRECTION_ORDER.index(TradeDirection.SHORT)
+        )
+        calibration_direction_neutral_count = audit_direction_labels.count(
+            _DIRECTION_ORDER.index(TradeDirection.NO_TRADE)
+        )
+        fit_direction_counts = tuple(
+            fit_direction_labels.count(class_index)
+            for class_index in range(len(_DIRECTION_ORDER))
+        )
+        audit_direction_counts = (
+            calibration_direction_up_count,
+            calibration_direction_down_count,
+            calibration_direction_neutral_count,
+        )
+        direction_class_ece = tuple(
+            self._expected_calibration_error(
+                tuple(probabilities[class_index] for probabilities in audit_direction_probabilities),
+                tuple(int(label == class_index) for label in audit_direction_labels),
+            )
+            for class_index in range(len(_DIRECTION_ORDER))
+        )
+        calibration_direction_ece = max(direction_class_ece, default=1.0)
         minimum_class_samples = self.config.minimum_calibration_class_samples
         minimum_partition_samples = self.config.minimum_calibration_samples
         calibrated = (
@@ -1951,6 +1989,19 @@ class LinearModelTrainer:
             and calibration_positive_count >= minimum_class_samples
             and calibration_negative_count >= minimum_class_samples
             and calibration_ece <= self.config.maximum_calibration_ece
+        )
+        # Direction probabilities have a separate one-vs-rest reliability audit.
+        # A good upward-surge model can still be promoted in surge-only mode when
+        # direction is sparse or poorly calibrated; directional decisions remain
+        # disabled until every class passes its own fit/audit count and ECE gates.
+        direction_calibrated = (
+            len(fit_examples) >= minimum_partition_samples
+            and len(audit_examples) >= minimum_partition_samples
+            and all(
+                count >= minimum_class_samples
+                for count in (*fit_direction_counts, *audit_direction_counts)
+            )
+            and calibration_direction_ece <= self.config.maximum_calibration_ece
         )
         artifact = LinearModelArtifact(
             model_id=model_id,
@@ -1990,6 +2041,11 @@ class LinearModelTrainer:
             calibration_expected_calibration_error=calibration_ece,
             calibration_surge_positive_count=calibration_positive_count,
             calibration_surge_negative_count=calibration_negative_count,
+            calibration_direction_expected_calibration_error=calibration_direction_ece,
+            calibration_direction_up_count=calibration_direction_up_count,
+            calibration_direction_down_count=calibration_direction_down_count,
+            calibration_direction_neutral_count=calibration_direction_neutral_count,
+            direction_calibrated=direction_calibrated,
         )
         model = LinearPredictionModel(artifact)
         test_evaluations = tuple(
