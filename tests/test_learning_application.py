@@ -3683,3 +3683,79 @@ def test_strategy_label_records_stop_first_for_same_candle_collision() -> None:
     assert label.is_surge is False
     assert label.strategy_exit_reason == "stop-loss"
     assert label.strategy_realised_return == Decimal("-0.06")
+
+def test_forecast_evaluator_reports_net_selected_strategy_return_at_live_threshold() -> None:
+    selected = candle(0)
+    features = replace(
+        PredictionFeatures.from_analysis(analysis_for(selected)),
+        spread_percent=Decimal("0.20"),
+    )
+    outcome = OutcomeLabel(
+        instrument=features.instrument,
+        timeframe=features.timeframe,
+        horizon=HORIZON_1M,
+        feature_as_of=features.as_of,
+        outcome_end_time=features.as_of + timedelta(minutes=1),
+        entry_price=Decimal("100"),
+        exit_price=Decimal("101"),
+        realised_return=Decimal("0.01"),
+        maximum_favourable_return=Decimal("0.06"),
+        maximum_adverse_return=Decimal("-0.01"),
+        direction=TradeDirection.LONG,
+        is_surge=True,
+        strategy_realised_return=Decimal("0.04"),
+        strategy_exit_reason="trailing-stop",
+        time_to_surge_seconds=Decimal("30"),
+    )
+    forecast = replace(
+        forecast_for(features),
+        surge_probability=Decimal("0.80"),
+        expected_return=Decimal("0.04"),
+        lower_return_bound=Decimal("0.03"),
+        upper_return_bound=Decimal("0.05"),
+    )
+
+    metrics = ForecastEvaluator().evaluate((
+        ForecastEvaluationExample(features, forecast, outcome),
+    ))
+
+    assert metrics.surge_probability_threshold == Decimal("0.70")
+    assert metrics.strategy_signal_count == 1
+    assert metrics.strategy_gross_mean_return == Decimal("0.04")
+    # 0.2% spread + 0.2% two-sided fees + 0.1% two-sided slippage.
+    assert metrics.estimated_net_strategy_mean_return == Decimal("0.035")
+    assert metrics.estimated_net_strategy_positive_rate == Decimal("1")
+    assert metrics.selected_signals_with_spread == 1
+
+
+def test_forecast_evaluator_marks_missing_historical_spread_coverage() -> None:
+    selected = candle(0)
+    features = PredictionFeatures.from_analysis(analysis_for(selected))
+    outcome = OutcomeLabel(
+        instrument=features.instrument,
+        timeframe=features.timeframe,
+        horizon=HORIZON_1M,
+        feature_as_of=features.as_of,
+        outcome_end_time=features.as_of + timedelta(minutes=1),
+        entry_price=Decimal("100"),
+        exit_price=Decimal("101"),
+        realised_return=Decimal("0.01"),
+        maximum_favourable_return=Decimal("0.06"),
+        maximum_adverse_return=Decimal("-0.01"),
+        direction=TradeDirection.LONG,
+        is_surge=True,
+        strategy_realised_return=Decimal("0.04"),
+    )
+    forecast = replace(
+        forecast_for(features),
+        surge_probability=Decimal("0.80"),
+        expected_return=Decimal("0.04"),
+    )
+
+    metrics = ForecastEvaluator().evaluate((
+        ForecastEvaluationExample(features, forecast, outcome),
+    ))
+
+    assert metrics.strategy_signal_count == 1
+    assert metrics.estimated_net_strategy_mean_return == Decimal("0.037")
+    assert metrics.selected_signals_with_spread == 0
