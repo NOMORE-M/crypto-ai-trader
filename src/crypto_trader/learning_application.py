@@ -64,6 +64,7 @@ from .foundation import _to_milliseconds as _application_milliseconds
 from .market_intelligence import (
     Candle,
     CandleBackfillResult,
+    DataQualityReport,
     MarketAnalysis,
     MarketContextEngine,
     MarketDataQualityValidator,
@@ -3997,6 +3998,7 @@ class LocalApplicationOrchestrator:
                     instrument_start_time = start_time
                     previous_history_count = -1
                     backfill_result: CandleBackfillResult | None = None
+                    quality: DataQualityReport | None = None
                     for expansion_attempt in range(5):
                         backfill_result = await self.market.backfill_candles(
                             instrument,
@@ -4067,7 +4069,7 @@ class LocalApplicationOrchestrator:
                             1,
                         )
                         instrument_start_time -= duration * shortage
-                    if backfill_result is None:
+                    if backfill_result is None or quality is None:
                         raise InvalidTrainingDataError(
                             "Historical bootstrap did not complete a backfill attempt."
                         )
