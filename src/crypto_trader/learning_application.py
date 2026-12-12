@@ -5837,9 +5837,20 @@ class LocalApplicationOrchestrator:
                 ),
                 started_at,
             )
+            training_instrument_fraction = (
+                1.0 - config.instrument_holdout_fraction
+                if config.instrument_holdout_fraction > 0
+                else 1.0
+            )
+            fit_dataset_fraction = (
+                training_instrument_fraction * config.training_fraction
+            )
             maximum_examples_per_instrument = max(
                 1,
-                config.maximum_examples_per_horizon // max(len(selected), 1),
+                math.ceil(
+                    config.maximum_examples_per_horizon
+                    / (max(len(selected), 1) * fit_dataset_fraction)
+                ),
             )
             training_progress_payload = self.training_status() or {}
             training_progress_payload.update({
