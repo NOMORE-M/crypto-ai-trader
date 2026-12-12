@@ -279,8 +279,8 @@ class HistoricalOutcomeLabeler:
         directional_deadband: Decimal = _DEFAULT_DIRECTIONAL_DEADBAND,
         quality_validator: MarketDataQualityValidator | None = None,
         surge_stop_loss_fraction: Decimal | None = Decimal("0.06"),
-        trailing_activation_fraction: Decimal = Decimal("0.05"),
-        trailing_distance_fraction: Decimal = Decimal("0.02"),
+        trailing_activation_fraction: Decimal | None = Decimal("0.05"),
+        trailing_distance_fraction: Decimal | None = Decimal("0.02"),
     ) -> None:
         _finite_decimal(surge_excursion_threshold, "surge excursion threshold")
         _finite_decimal(directional_deadband, "directional deadband")
@@ -292,12 +292,18 @@ class HistoricalOutcomeLabeler:
             raise ValueError("Surge excursion threshold must be positive.")
         if directional_deadband < _ZERO or directional_deadband >= _ONE:
             raise ValueError("Directional deadband must be in [0, 1).")
-        _finite_decimal(trailing_activation_fraction, "trailing activation fraction")
-        _finite_decimal(trailing_distance_fraction, "trailing distance fraction")
-        if trailing_activation_fraction <= _ZERO or trailing_activation_fraction >= _ONE:
-            raise ValueError("Trailing activation fraction must be in (0, 1).")
-        if trailing_distance_fraction <= _ZERO or trailing_distance_fraction >= _ONE:
-            raise ValueError("Trailing distance fraction must be in (0, 1).")
+        if (trailing_activation_fraction is None) != (
+            trailing_distance_fraction is None
+        ):
+            raise ValueError("Trailing activation and distance must both be set or both disabled.")
+        if trailing_activation_fraction is not None:
+            _finite_decimal(trailing_activation_fraction, "trailing activation fraction")
+            if trailing_activation_fraction <= _ZERO or trailing_activation_fraction >= _ONE:
+                raise ValueError("Trailing activation fraction must be in (0, 1).")
+        if trailing_distance_fraction is not None:
+            _finite_decimal(trailing_distance_fraction, "trailing distance fraction")
+            if trailing_distance_fraction <= _ZERO or trailing_distance_fraction >= _ONE:
+                raise ValueError("Trailing distance fraction must be in (0, 1).")
         self.surge_excursion_threshold = surge_excursion_threshold
         self.directional_deadband = directional_deadband
         self.surge_stop_loss_fraction = surge_stop_loss_fraction
@@ -316,8 +322,14 @@ class HistoricalOutcomeLabeler:
                 str(self.surge_stop_loss_fraction)
                 if self.surge_stop_loss_fraction is not None else None
             ),
-            "trailing_activation_fraction": str(self.trailing_activation_fraction),
-            "trailing_distance_fraction": str(self.trailing_distance_fraction),
+            "trailing_activation_fraction": (
+                str(self.trailing_activation_fraction)
+                if self.trailing_activation_fraction is not None else None
+            ),
+            "trailing_distance_fraction": (
+                str(self.trailing_distance_fraction)
+                if self.trailing_distance_fraction is not None else None
+            ),
             "entry_price_policy": "next_completed_candle_open",
             "same_candle_collision_policy": "adverse_first_for_stops",
         }
@@ -458,8 +470,9 @@ class HistoricalOutcomeLabeler:
             entry_price * (_ONE - self.surge_stop_loss_fraction)
             if self.surge_stop_loss_fraction is not None else None
         )
-        activation_price = entry_price * (
-            _ONE + self.trailing_activation_fraction
+        activation_price = (
+            entry_price * (_ONE + self.trailing_activation_fraction)
+            if self.trailing_activation_fraction is not None else None
         )
         trailing_stop: Decimal | None = None
 
@@ -476,7 +489,11 @@ class HistoricalOutcomeLabeler:
                 if candle.low <= trailing_stop:
                     return trailing_stop, "trailing-stop"
 
-            if candle.high >= activation_price:
+            if (
+                activation_price is not None
+                and self.trailing_distance_fraction is not None
+                and candle.high >= activation_price
+            ):
                 candidate_stop = candle.high * (
                     _ONE - self.trailing_distance_fraction
                 )
