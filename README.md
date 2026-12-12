@@ -15,7 +15,7 @@ A local-first cryptocurrency market-intelligence, upward-surge forecasting and p
 | Application | Five primary production modules integrated on **main** |
 | Market data | Binance Spot public REST/WebSocket adapter; dynamic instrument discovery |
 | Market coverage | Configurable quote-asset universe; Binance Spot is the only shipped exchange adapter |
-| Historical data | Resumable 30,000-closed-candle bootstrap target; UTC cadence and gap validation |
+| Historical data | Resumable 60,000-closed-candle bootstrap target; UTC cadence and gap validation |
 | Gap handling | Exchange-verified no-trade intervals stored separately; no synthetic candles |
 | Forecasting | Eight independently evaluated upward-surge horizons |
 | Decisions | LONG-only paper entries; otherwise NO_TRADE |
@@ -54,7 +54,7 @@ Supporting SQLite integrity/backup maintenance is in src/crypto_trader/sqlite_ma
 
 ## Data integrity and model compatibility
 
-The history bootstrap targets **30,000 completed candles per instrument** using the configured timeframe (the example configuration uses 1 minute). It distinguishes:
+The updated history bootstrap target is **60,000 completed candles per instrument** using the configured timeframe (the example configuration uses 1 minute, about 41.7 days). The last owner-provided runtime checkpoint only confirmed 30,000-candle targets, so reaching the new target requires a resumable local top-up and available disk capacity. It distinguishes:
 
 - **Target met:** the requested count of completed real candles is present and valid.
 - **Available history exhausted:** the exchange has no more history in the requested window, but the target count was not reached.
@@ -68,17 +68,17 @@ Current compatibility versions:
 |---|---:|
 | Surge label | 4 |
 | Feature schema | 3 |
-| Market feature definition | 3 |
+| Market feature definition | 4 |
 | Calibration method | 2 |
 | Outcome sampling method | 4 |
 
 Outcome-sampling versions 1–3 and surge-label versions 1–3 remain readable for audit, but are not eligible for current model promotion or routing. A fresh training summary must report outcome-sampling version 4 and surge-label version 4 before current model readiness can be reassessed.
 
-The current feature definition adds causal multi-window price structure, prior-resistance breakout distance, candle range/wick shape, quote-flow acceleration/persistence, quote-volume participation and short-window realised-volatility features. These are model inputs, not approved standalone signals. Older market-feature definition v1/v2 artifacts are not eligible for routing.
+The current feature definition adds causal multi-window price structure, prior-resistance breakout distance, candle range/wick shape, quote-flow acceleration/persistence, quote-volume participation and realised-volatility context over 5/15/60/240/480 bars (up to eight hours on the one-minute base timeframe). These are model inputs, not approved standalone signals. These are model inputs, not approved standalone signals. Older market-feature definition v1/v2 artifacts are not eligible for routing.
 
 Surge-label v4 approximates entry at the next completed candle open (rather than the already-completed feature close) and records the gross outcome of the configured paper LONG protective path: initial stop, +5% trailing activation, 2% trailing distance and horizon expiry. Ambiguous intrabar stop ordering is resolved conservatively. The expected-return head now predicts that gross strategy-path return; the live decision still subtracts a fresh fee/slippage estimate. Direction probabilities have an independent reliability audit and are not approved unless their own per-class counts and one-vs-rest calibration pass.
 
-The example scheduled-training cap is now 30,000 **fit rows per horizon**. The trainer first labels valid history, purges overlapping outcomes, creates chronological/instrument partitions, and only then samples the fit partition with a balanced per-instrument time spread. Calibration and held-out test partitions are not downsampled, preserving natural event prevalence. Existing local `.env` files are not overwritten by `cp -n`; update `APP_MODEL_TRAINING_MAX_EXAMPLES=30000` explicitly after updating the checkout.
+The example scheduled-training cap is now 30,000 **fit rows per horizon**. The example live history window is 1,000 completed candles and the training feature lookback is 480 candles. The trainer first labels valid history, purges overlapping outcomes, creates chronological/instrument partitions, and only then samples the fit partition with a balanced per-instrument time spread. Calibration and held-out test partitions are not downsampled, preserving natural event prevalence. Existing local `.env` files are not overwritten by `cp -n`; update `APP_MODEL_TRAINING_MAX_EXAMPLES=30000` explicitly after updating the checkout.
 
 The example training batch processes up to 30 instruments per run, with a 20% unseen-instrument holdout. Model promotion requires adequate independent samples, class balance, calibration and held-out quality. Do not weaken these gates to make a model appear ready. Each horizon is evaluated independently; a horizon without a compatible, calibrated, promoted model remains NO_TRADE.
 
