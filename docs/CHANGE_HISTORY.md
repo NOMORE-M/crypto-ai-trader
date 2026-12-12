@@ -276,7 +276,7 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 
 
 ## PR #44 — fix(learning): require complete after-cost surge evidence
-- Merged (UTC): pending
-- Merge commit: pending
+- Merged (UTC): 2026-12-12 14:32:02 UTC
+- Merge commit: [88f370dad0d5aa7cd9ba49d84c8453f20236094c](https://github.com/NOMORE-M/crypto-ai-trader/commit/88f370dad0d5aa7cd9ba49d84c8453f20236094c)
 - Pull request: [#44](https://github.com/NOMORE-M/crypto-ai-trader/pull/44)
 - Summary: Stop treating missing historical spread as zero in held-out surge evaluation; require complete point-in-time spread coverage, a minimum selected-signal count and positive after-cost expectancy for model promotion; reject legacy active models without this economic evidence; document the new readiness requirements.
