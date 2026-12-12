@@ -1885,6 +1885,25 @@ def test_spot_depth_feature_provider_requires_sequence_complete_point_in_time_bu
     assert incomplete["sequence_coverage_1_bars"] == Decimal("0")
     assert incomplete["quote_imbalance_5_levels_1_bars"] is None
 
+    stale = replace(
+        valid,
+        payload={
+            **dict(valid.payload),
+            "depth_event_time_ms": event_time_ms - 3 * 60 * 1000,
+        },
+    )
+    stale_features = provider.calculate(
+        selected,
+        "1m",
+        (latest,),
+        ticker=None,
+        order_book=None,
+        observations=(stale,),
+    )
+    assert stale_features["sequence_coverage_1_bars"] == Decimal("1")
+    assert stale_features["depth_event_age_bars"] is None
+    assert stale_features["quote_imbalance_5_levels_1_bars"] is None
+
 
 def test_spot_depth_capture_requires_explicit_watchlist_and_bounded_snapshot() -> None:
     with pytest.raises(DomainValidationError, match="explicit symbol watchlist"):
