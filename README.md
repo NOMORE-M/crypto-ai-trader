@@ -20,15 +20,15 @@ A local-first cryptocurrency market-intelligence, upward-surge forecasting and p
 | Forecasting | Eight independently evaluated upward-surge horizons |
 | Decisions | LONG-only paper entries; otherwise NO_TRADE |
 | Risk and execution | Independent risk gate, persistent paper ledger, fees/slippage, protective exits and reconciliation |
-| Learning | Future-only labels, purged chronological evaluation, calibration and held-out model promotion gates |
-| Dashboard | Local, read-only, loopback-only HTTP dashboard |
+| Learning | Future-only labels, purged chronological evaluation, calibration, held-out promotion gates and opt-in research-only feature ablations |
+| Dashboard | Local, read-only, loopback-only HTTP dashboard; expected browser disconnects do not produce noisy server tracebacks |
 | Live trading | Not implemented; remains locked |
 
 ### Latest confirmed owner-PC checkpoint
 
 The latest owner-provided runtime snapshot is from **12 December 2026, approximately 01:28 UTC**:
 
-This owner checkpoint predates the working branch's proposed 60,000-candle target and 1,000-candle live context. It confirms the earlier 30,000-candle baseline only; the expanded target has not yet been run on the owner's PC.
+This owner checkpoint predates PR #36's 60,000-candle training/bootstrap target and 1,000-candle live context. It confirms the earlier 30,000-candle baseline only; the expanded target has not yet been run on the owner's PC.
 
 - Historical bootstrap: **completed** for 540 discovered instruments.
 - 526 instruments met the 30,000-candle target; 14 exhausted available history before reaching it; 0 remained pending.
@@ -159,13 +159,14 @@ GitHub Actions runs Ruff, strict mypy and pytest on Python 3.11 and 3.12 for pul
 
 ## Next acceptance gates
 
-1. Confirm a new training run reports surge_label_version: 4 and outcome_sampling_method_version: 4.
-2. Review each horizon's raw/retained labels, non-overlapping sample counts, surge calibration and held-out Brier skill; inspect direction calibration separately and keep directional decisions disabled where its class counts/ECE fail.
-3. Confirm /api/reconciliation remains consistent and cycle/monitor errors remain understood.
-4. Verify safe restart, transient network recovery and the four-store backup/restore procedure.
-5. Complete and record the continuous 72-hour paper soak.
+1. On the owner's local data, confirm a fresh training run reports `surge_label_version: 4` and `outcome_sampling_method_version: 4`, then inspect per-horizon labelled and non-overlapping sample counts.
+2. Enable the optional grouped feature-ablation study for one eligible horizon and compare the baseline with price-structure, Spot-flow, volatility and combined features using the identical held-out split. Results appear in `/api/training` as `feature_ablation_results`; the trials are research-only and are never registered or promoted.
+3. Review held-out Brier skill, calibration, precision/recall at the 70% threshold and after-cost selected-signal diagnostics. Keep direction decisions disabled where the independent direction audit fails.
+4. Confirm `/api/reconciliation` remains consistent and cycle/protective-monitor errors are understood.
+5. Verify safe restart, transient network recovery and the four-store backup/restore procedure.
+6. Complete and record the continuous 72-hour paper soak.
 
-A candidate rejection is an evaluation result, not a runtime failure. A model must not be promoted unless it passes the existing gates. Do not interpret simulated orders or paper P&L as evidence of future profitability.
+To run the optional experiment, temporarily set `APP_MODEL_FEATURE_ABLATION_ENABLED=true` in the local `.env`; the default remains `false`, and `APP_MODEL_FEATURE_ABLATION_MAX_HORIZONS=1` bounds the first run. Restore it to `false` after recording the report. A candidate rejection is an evaluation result, not a runtime failure. Do not lower existing promotion gates or interpret simulated orders, ablation metrics or paper P&L as evidence of future profitability.
 
 ## Project documentation
 

@@ -54,6 +54,7 @@ from crypto_trader.learning_application import (
     TemporalDatasetSplitter,
     WalkForwardSplit,
     _model_feature_vector,
+    _send_dashboard_http_response,
 )
 from crypto_trader.market_intelligence import (
     Candle,
@@ -1574,6 +1575,8 @@ def test_model_training_runtime_config_loads_and_validates_schedule() -> None:
             "APP_MODEL_MINIMUM_CALIBRATION_CLASS_SAMPLES": "7",
             "APP_MODEL_MAXIMUM_CALIBRATION_ECE": "0.12",
             "APP_MODEL_TRAINING_EPOCHS": "40",
+            "APP_MODEL_FEATURE_ABLATION_ENABLED": "true",
+            "APP_MODEL_FEATURE_ABLATION_MAX_HORIZONS": "2",
         }
     )
 
@@ -1587,9 +1590,17 @@ def test_model_training_runtime_config_loads_and_validates_schedule() -> None:
     assert config.promotion_policy.minimum_calibration_class_samples == 7
     assert config.promotion_policy.maximum_calibration_ece == Decimal("0.12")
     assert config.training_epochs == 40
+    assert config.feature_ablation_enabled is True
+    assert config.feature_ablation_max_horizons == 2
 
     with pytest.raises(ValueError, match="true or false"):
         ModelTrainingRuntimeConfig.from_env({"APP_MODEL_TRAINING_ENABLED": "yes"})
+    with pytest.raises(ValueError, match="true or false"):
+        ModelTrainingRuntimeConfig.from_env({
+            "APP_MODEL_FEATURE_ABLATION_ENABLED": "yes",
+        })
+    with pytest.raises(ValueError, match="horizon limit"):
+        ModelTrainingRuntimeConfig(feature_ablation_max_horizons=9)
     with pytest.raises(ValueError, match="invalid numeric setting"):
         ModelTrainingRuntimeConfig.from_env({
             "APP_MODEL_MAXIMUM_CALIBRATION_ECE": "1.5",
@@ -1674,6 +1685,8 @@ async def test_scheduled_training_builds_candidate_from_completed_stored_candles
         maximum_examples_per_horizon=300,
         minimum_labelled_examples=200,
         training_epochs=30,
+        feature_ablation_enabled=True,
+        feature_ablation_max_horizons=1,
     )
 
     price_pattern = (
@@ -1730,6 +1743,11 @@ async def test_scheduled_training_builds_candidate_from_completed_stored_candles
     )
     assert result.candidates_registered == 1
     assert result.status in {"promoted", "candidate_rejected"}
+    assert result.feature_ablation_enabled is True
+    assert result.feature_ablation_horizons_run == 1
+    assert len(result.feature_ablation_results) == 5
+    assert result.feature_ablation_results[0]["experiment"] == "baseline"
+    assert result.feature_ablation_results[0]["status"] == "completed"
     versions = registry.model_versions(HORIZON_1M.name)
     assert len(versions) == 1
     assert versions[0]["status"] in {"candidate", "active"}
@@ -2369,6 +2387,96 @@ def _instrument_key_for_test(selected: Instrument) -> str:
     ))
 
 
+def test_grouped_feature_ablation_uses_identical_temporal_partitions() -> None:
+    split = diverse_walk_forward_split()
+
+    def enrich(
+        examples: tuple[LabelledTrainingExample, ...],
+        offset: int,
+    ) -> tuple[LabelledTrainingExample, ...]:
+        enriched: list[LabelledTrainingExample] = []
+        for index, example in enumerate(examples):
+            marker = Decimal((index + offset) % 7)
+            enriched.append(
+                replace(
+                    example,
+                    features=replace(
+                        example.features,
+                        additional_features={
+                            "price_structure.breakout_distance_5_bars": (
+                                marker - Decimal("3")
+                            ) / Decimal("1000"),
+                            "spot_flow.quote_imbalance_5_bars": (
+                                marker - Decimal("3")
+                            ) / Decimal("10"),
+                            "volatility.realised_60_bars": (
+                                marker + Decimal("1")
+                            ) / Decimal("100"),
+                        },
+                    ),
+                )
+            )
+        return tuple(enriched)
+
+    split = replace(
+        split,
+        training=enrich(split.training, 0),
+        validation=enrich(split.validation, 60),
+        test=enrich(split.test, 90),
+    )
+    learning = LearningApplicationModule(
+        model_trainer=LinearModelTrainer(
+            LinearModelTrainingConfig(
+                epochs=30,
+                minimum_training_samples=30,
+                minimum_calibration_samples=15,
+            )
+        )
+    )
+
+    results = learning.run_feature_ablation_study(
+        split,
+        model_id_prefix="research-ablation-test",
+        model_version="fixed-split-1",
+    )
+
+    assert [item["experiment"] for item in results] == [
+        "baseline",
+        "price_structure",
+        "spot_flow",
+        "volatility",
+        "all_market_features",
+    ]
+    baseline, price, flow, volatility, all_features = results
+    assert baseline["status"] == "completed"
+    assert baseline["additional_feature_count"] == 0
+    for item in (baseline, price, flow, volatility, all_features):
+        assert item["training_sample_count"] == 60
+        assert item["validation_sample_count"] == 30
+        assert item["test_sample_count"] == 30
+        assert item["surge_probability_threshold"] == "0.70"
+        assert item["surge_brier_score"] is not None
+    for family, item in (
+        ("price_structure", price),
+        ("spot_flow", flow),
+        ("volatility", volatility),
+    ):
+        assert item["status"] == "completed"
+        assert item["included_feature_families"] == [family]
+        assert item["additional_feature_count"] > 0
+        assert all(
+            str(name).startswith(family + ".")
+            for name in item["additional_feature_names"]
+        )
+    assert all_features["status"] == "completed"
+    assert all_features["included_feature_families"] == [
+        "price_structure",
+        "spot_flow",
+        "volatility",
+    ]
+    assert all_features["additional_feature_count"] > price["additional_feature_count"]
+
+
 def test_linear_model_trains_calibrates_and_serialises_without_test_leakage() -> None:
     split = diverse_walk_forward_split()
     trainer = LinearModelTrainer(
@@ -2962,6 +3070,73 @@ async def test_partial_registry_coverage_trades_ready_horizon_without_waiting_fo
     await trading.close()
     application.close()
     registry.close()
+
+
+@pytest.mark.parametrize(
+    "disconnect_error",
+    (BrokenPipeError, ConnectionResetError, ConnectionAbortedError),
+)
+@pytest.mark.parametrize("disconnect_write", (1, 2))
+def test_dashboard_response_quietly_handles_expected_client_disconnects(
+    disconnect_error: type[OSError],
+    disconnect_write: int,
+) -> None:
+    class Writer:
+        def __init__(self) -> None:
+            self.write_count = 0
+
+        def write(self, data: bytes) -> int:
+            self.write_count += 1
+            if self.write_count == disconnect_write:
+                raise disconnect_error("client disconnected")
+            return len(data)
+
+    class Handler:
+        def __init__(self) -> None:
+            self.wfile = Writer()
+
+        def send_response(self, code: int, message: str | None = None) -> None:
+            return None
+
+        def send_header(self, keyword: str, value: str) -> None:
+            return None
+
+        def end_headers(self) -> None:
+            self.wfile.write(b"headers")
+
+    handler = Handler()
+    assert _send_dashboard_http_response(
+        handler,
+        200,
+        b"payload",
+        "application/json; charset=utf-8",
+    ) is False
+
+
+def test_dashboard_response_does_not_hide_unrelated_io_errors() -> None:
+    class Writer:
+        def write(self, data: bytes) -> int:
+            raise OSError("unexpected local write failure")
+
+    class Handler:
+        wfile = Writer()
+
+        def send_response(self, code: int, message: str | None = None) -> None:
+            return None
+
+        def send_header(self, keyword: str, value: str) -> None:
+            return None
+
+        def end_headers(self) -> None:
+            return None
+
+    with pytest.raises(OSError, match="unexpected local write failure"):
+        _send_dashboard_http_response(
+            Handler(),
+            200,
+            b"payload",
+            "application/json; charset=utf-8",
+        )
 
 
 @pytest.mark.asyncio

@@ -232,3 +232,9 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 - Merged (UTC): 2026-12-12 03:28:48 UTC
 - Merge commit: [da3478decce978b9d0e98b0c8b9a4a46b0d2424f](https://github.com/NOMORE-M/crypto-ai-trader/commit/da3478decce978b9d0e98b0c8b9a4a46b0d2424f)
 - Summary: Add point-in-time multi-window price structure, quote-flow acceleration/persistence, participation and volatility features under market-feature definition v4 (including 4h/8h context); expand example live history to 1,000 bars and training/bootstrap history to 60,000 candles; move balanced fit-only sampling after per-instrument outcome purging and chronological partitioning; align surge-label v4 entry and gross expected-return targets to the paper trailing-exit path; add independent direction calibration and selected-signal after-cost diagnostics; preserve natural prevalence in calibration/held-out evaluation; update configuration, tests, research notes and runbook.
+
+
+## PR #37 — fix(dashboard): handle disconnects and add research ablations
+- Merged (UTC): pending
+- Merge commit: pending
+- Summary: Suppress only expected dashboard client disconnect exceptions while preserving unrelated I/O errors; add an opt-in, fixed-split grouped feature-ablation runner that reports held-out predictive and selected-signal after-cost metrics without registry writes or promotion; add regression tests, local configuration and operator/research documentation.
