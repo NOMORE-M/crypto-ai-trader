@@ -465,6 +465,62 @@ def test_historical_analysis_uses_a_bounded_lookback() -> None:
     assert analyses[-1].features.latest_close == rows[-1].close
 
 
+def test_historical_analysis_caps_snapshots_and_preserves_time_span() -> None:
+    app = LearningApplicationModule()
+    rows = tuple(candle(index, str(100 + index)) for index in range(150))
+
+    analyses = app.build_historical_analysis(
+        instrument(),
+        "1m",
+        rows,
+        maximum_feature_snapshots=10,
+    )
+
+    assert len(analyses) == 10
+    assert analyses[0].features.as_of == rows[20].close_time
+    assert analyses[-1].features.as_of == rows[-1].close_time
+    assert all(
+        later.features.as_of > earlier.features.as_of
+        for earlier, later in zip(analyses, analyses[1:], strict=True)
+    )
+
+    with pytest.raises(ValueError, match="snapshot count must be positive"):
+        app.build_historical_analysis(
+            instrument(),
+            "1m",
+            rows,
+            maximum_feature_snapshots=0,
+        )
+
+
+def test_horizon_sampling_is_non_overlapping_and_bounded() -> None:
+    app = LearningApplicationModule()
+    rows = tuple(candle(index, str(100 + index)) for index in range(150))
+    analyses = app.build_historical_analysis(
+        instrument(),
+        "1m",
+        rows,
+        maximum_feature_snapshots=40,
+    )
+    horizon = PredictionHorizon("10m", timedelta(minutes=10))
+
+    sampled = app.sample_historical_analyses(
+        analyses,
+        horizon,
+        maximum_count=5,
+    )
+
+    assert len(sampled) == 5
+    assert sampled[0].features.as_of == analyses[0].features.as_of
+    assert sampled[-1].features.as_of == analyses[-1].features.as_of
+    assert all(
+        later.features.as_of - earlier.features.as_of >= horizon.duration
+        for earlier, later in zip(sampled, sampled[1:], strict=True)
+    )
+    with pytest.raises(ValueError, match="count must be positive"):
+        app.sample_historical_analyses(analyses, horizon, maximum_count=0)
+
+
 def test_historical_analysis_rejects_partial_candles_without_missing_intervals() -> None:
     app = LearningApplicationModule()
     complete_rows = tuple(candle(index) for index in range(25))
@@ -1761,6 +1817,14 @@ async def test_scheduled_training_builds_candidate_from_completed_stored_candles
     )
     assert result.candidates_registered == 1
     assert result.status in {"promoted", "candidate_rejected"}
+    training_status = application.training_status()
+    assert training_status is not None
+    assert training_status["instruments_processed"] == 1
+    assert training_status["maximum_examples_per_instrument"] == 300
+    assert training_status["progress_fraction"] == 1.0
+    assert training_status["training_data_sampling"] == (
+        "uniform_time_span_with_non_overlapping_horizon_outcomes"
+    )
     assert result.feature_ablation_enabled is True
     assert result.feature_ablation_horizons_run == 1
     assert len(result.feature_ablation_results) == 5
