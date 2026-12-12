@@ -87,7 +87,7 @@ _DEFAULT_SURGE_THRESHOLD = Decimal("0.05")
 _DEFAULT_DIRECTIONAL_DEADBAND = Decimal("0.001")
 _DEFAULT_INFERENCE_DELAY = timedelta(seconds=5)
 _DEFAULT_PREDICTION_HORIZONS: tuple[PredictionHorizon, ...] = (
-    PredictionHorizon("5m", timedelta(minutes=5)),
+    PredictionHorizon("15m", timedelta(minutes=15)),
     PredictionHorizon("30m", timedelta(minutes=30)),
     PredictionHorizon("1h", timedelta(hours=1)),
     PredictionHorizon("4h", timedelta(hours=4)),
