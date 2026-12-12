@@ -10,9 +10,9 @@ The system has the right high-level objective: forecast an upward price excursio
 
 However, the current implementation is not yet a proven early long-surge detector. The key constraints are not solved by adding a large number of indicators. They are:
 
-1. Main now has 240/480-bar (4h/8h) price structure, quote-flow and volatility context, with up to 1,000 candles in live inference. It still does not represent a full 24-hour or multi-day market regime for the longest horizons.
+1. Main's feature definition has 240/480-bar price structure, quote-flow and volatility context, with up to 1,000 candles in live inference. With the proposed 5-minute base timeframe, 240/480 bars span 20h/40h, not 4h/8h. It still does not represent a full multi-day regime for the longest horizons.
 2. The former early timestamp cap discarded most high-frequency rows. The trainer now purges overlapping labels and splits chronologically before a 30,000-row, per-instrument-balanced fit-only cap; calibration and test rows retain natural prevalence. Local retained cadence still needs measuring.
-3. The example history target is raised to 60,000 one-minute candles (~41.7 days), improving 18–24h independent sample counts. Gaps, instrument eligibility and event balance may still leave a horizon below its promotion gates.
+3. The 5-minute branch uses a 60,000-candle target (~208.3 days), which materially increases calendar coverage for 18–24h independent samples. The earlier 1-minute counts in this document describe the previous configuration only. Gaps, instrument eligibility and event balance may still leave a horizon below its promotion gates.
 4. The surge event and return objectives are now better aligned: the return head predicts gross return from a replay of the configured LONG protective-exit path, not only the horizon-end close. Minute OHLC remains an approximation of actual fills.
 5. Only one production model family is fitted. Direction calibration now has separate ECE and up/down/neutral audit counts; directional decisions abstain unless their own audit passes. A separate downside-barrier model remains a future improvement.
 6. Evaluation now reports gross and estimated after-fee/slippage returns for signals selected at the live 70% surge threshold, plus point-in-time spread coverage. These economic diagnostics are not yet hard promotion gates, and historical spread coverage may be absent.
@@ -81,7 +81,7 @@ This is deliberate point-in-time protection, not a reason to attach a newer tick
 
 ### Finding A — multi-hour context is improved but still incomplete for 12–24h forecasts
 
-The prior scheduled-training maximum feature lookback was 100 candles (about 100 minutes). PR #36 expands it to 480 candles and adds causal 240/480-bar (4h/8h) price structure, quote flow and volatility features. Live inference retains up to 1,000 completed one-minute candles, within the Binance per-request kline limit. The bootstrap/training target is now 60,000 one-minute candles (~41.7 days).
+The previous 1-minute configuration's 100-candle lookback represented about 100 minutes. The current 480-candle training lookback and 240/480-bar features are timeframe-relative: at 5m they represent 40h and 20h/40h. Live inference retains up to 1,000 completed 5-minute candles (about 3.47 days), within the Binance per-request kline limit. The 60,000-candle bootstrap/training target represents about 208.3 days.
 
 This is materially better context for 4h–8h moves and supplies a longer sample history for 18h–24h labels. It still does not give the longest horizons a full 24h or multi-day feature context; a 24h outcome horizon is not automatically a 24h input window.
 
@@ -99,24 +99,24 @@ This removes the specific early-sampling bug and increases fit coverage substant
 
 ### Finding C — longest horizons are sample-constrained by the current history window
 
-The owner-provided runtime configuration at the last project checkpoint used approximately 30,000 one-minute candles and a training batch of 30 instruments. The main example raises the bootstrap/training history to 60,000 one-minute candles (about 41.7 days), while retaining a 30-instrument batch. The source configuration's default batch is 10; the following calculation uses the owner-reported batch of 30 and the configured 1,000 minimum labelled-example threshold.
+The owner-provided runtime configuration at the last project checkpoint used approximately 30,000 one-minute candles and a training batch of 30 instruments. That is a historical 1m checkpoint, not the current 5m dataset. The 5m branch targets 60,000 bars (about 208.3 days) and retains a 30-instrument example training batch. The source configuration's default batch is 10; the following 5m coverage calculation uses the owner-reported batch of 30 and the configured 1,000 minimum labelled-example threshold.
 
-Thirty thousand one-minute candles cover about 20.8 days; sixty thousand cover about 41.7 days. With non-overlapping forward outcome windows, the rough theoretical upper bound per instrument is:
+Sixty thousand 5-minute candles cover about 208.3 days. With non-overlapping forward outcome windows, the rough theoretical upper bound per instrument is:
 
 | Horizon | Approximate independent windows per instrument | Approximate total across 30 instruments |
 |---|---:|---:|
-| 5m | 6,000 | 180,000 |
-| 30m | 1,000 | 30,000 |
-| 1h | 500 | 15,000 |
-| 4h | 125 | 3,750 |
-| 8h | 62 | 1,860 |
-| 12h | 41 | 1,230 |
-| 18h | 27 | 810 |
-| 24h | 20 | 600 |
+| 15m | 20,000 | 600,000 |
+| 30m | 10,000 | 300,000 |
+| 1h | 5,000 | 150,000 |
+| 4h | 1,250 | 37,500 |
+| 8h | 625 | 18,750 |
+| 12h | 416 | 12,480 |
+| 18h | 277 | 8,310 |
+| 24h | 208 | 6,240 |
 
 These are upper-bound arithmetic estimates, not actual sample counts. Incomplete trailing horizons, unresolved gaps, verified inactivity, label events, asset eligibility and any further sampling reduce the real number.
 
-With 60,000 candles and 30 instruments, the rough upper bound rises to about 2,460 non-overlapping 24h samples, before instrument holdout and temporal test partitioning. That can make the 24h gate arithmetically reachable, but gaps, the actual instrument eligibility, event balance and held-out test counts can still block promotion. Do not treat the upper bound as an achieved count or lower the evidence gates to force readiness.
+With 60,000 5m candles and 30 instruments, the rough upper bound is about 6,240 non-overlapping 24h samples before instrument holdout and temporal test partitioning. That can make the 24h gate arithmetically reachable, but gaps, the actual instrument eligibility, event balance and held-out test counts can still block promotion. Do not treat the upper bound as an achieved count or lower the evidence gates to force readiness.
 
 **Required change:** expand the training history window and, where resource budgets allow, the number of instruments used across training runs. A 60–90 day window is a reasonable next experiment for increasing long-horizon coverage; more regimes and longer history may still be required. Before changing the local environment, inspect its actual values and measure the HDD's retained per-horizon counts.
 
@@ -128,7 +128,7 @@ The return head now predicts gross return under the configured paper LONG protec
 
 **Working-branch correction:** the labeler now uses the first future candle open as its entry proxy, records a candle-resolution time-to-surge upper bound, and simulates gross LONG return under the current paper stop/trailing/horizon exit path. The regression head and interval residuals train against that strategy-aligned return. Current estimated fees and slippage are deducted separately by the decision engine, avoiding double-counting costs. The same-candle path is intentionally conservative: initial stops are checked before targets, and a new trailing stop can be hit in the same candle under an adverse high-then-low assumption.
 
-This remains a one-minute OHLC approximation. It cannot establish the exact five-second runtime fill, intrabar sequencing, spread crossing, partial fills or gap slippage. Those require tick/trade replay or dedicated paper-fill calibration. The gross-return label is therefore more aligned than horizon-end close regression, but not a claim of exact realised profitability.
+On a 5-minute base timeframe this is a coarser OHLC approximation. Same-bar target/stop collisions are resolved stop-first, which is deliberately conservative but can discard genuine surges whose intrabar ordering is unknown. It cannot establish the exact five-second runtime fill, intrabar sequencing, spread crossing, partial fills or gap slippage. Those require tick/trade replay or dedicated paper-fill calibration. The gross-return label is therefore more aligned than horizon-end close regression, but not a claim of exact realised profitability.
 
 ### Finding E — direction outputs now carry independent calibration state
 
