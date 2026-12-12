@@ -2,7 +2,7 @@
 
 **Research cut-off:** 12 December 2026  
 **Scope:** Source-code and research-document audit of main, with an evidence-led programme for long-surge forecasting and secondary downside/direction detection.  
-**Implementation status:** The first implementation tranche is on `improve/prebreakout-candle-flow-features`: causal candle/flow features are added under market-feature definition v3, and fit-only sampling is moved after non-overlap purging and chronological splitting. These changes are not yet merged or validated against the owner's local SQLite history. The path-aligned payoff target and independent direction-calibration audit are now implemented in the same working branch. The order-book replay and economic-promotion findings remain outstanding.
+**Implementation status:** The first implementation tranche is on `improve/prebreakout-candle-flow-features`: causal candle/flow features are added under market-feature definition v4, and fit-only sampling is moved after non-overlap purging and chronological splitting. These changes are not yet merged or validated against the owner's local SQLite history. The 60,000-candle setting is an example target only; expanding the local market database requires a disk-space check and backup. The path-aligned payoff target and independent direction-calibration audit are now implemented in the same working branch. The order-book replay and economic-promotion findings remain outstanding.
 
 ## 1. Executive conclusion
 
@@ -10,7 +10,7 @@ The system has the right high-level objective: forecast an upward price excursio
 
 However, the current implementation is not yet a proven early long-surge detector. The key constraints are not solved by adding a large number of indicators. They are:
 
-1. The current feature window is still too short for the longer prediction horizons.
+1. The current working branch now has 240/480-bar price structure, flow and volatility features and an example live lookback of 1,000 candles; that improves context to eight hours on the one-minute base timeframe. It still does not represent a full 24-hour or multi-day market regime for the longest horizons.
 2. The former early timestamp cap discarded most high-frequency rows. The working branch now applies the 30,000-row cap only to the fit partition after purge/split, balanced per instrument; the local data run must confirm the retained cadence is adequate.
 3. The longest horizons may not reach their minimum independent sample requirement with the reported local history/instrument batch.
 4. The upward-surge event and expected-return head measure different outcomes, so the decision policy can reject a successful early surge after it retraces.
@@ -99,9 +99,9 @@ This removes the specific early-sampling bug and increases fit coverage substant
 
 ### Finding C — longest horizons are sample-constrained by the current history window
 
-The owner-provided runtime configuration at the last project checkpoint used approximately 30,000 one-minute candles and a training batch of 30 instruments. The source configuration's default batch is 10; the following calculation uses the owner-reported batch of 30 and the configured 1,000 minimum labelled-example threshold.
+The owner-provided runtime configuration at the last project checkpoint used approximately 30,000 one-minute candles and a training batch of 30 instruments. The working branch's example raises the bootstrap/training history to 60,000 one-minute candles (about 41.7 days), while retaining a 30-instrument batch. The source configuration's default batch is 10; the following calculation uses the owner-reported batch of 30 and the configured 1,000 minimum labelled-example threshold.
 
-Thirty thousand one-minute candles cover about 20.8 days. With non-overlapping forward outcome windows, the rough theoretical upper bound per instrument is:
+Thirty thousand one-minute candles cover about 20.8 days; sixty thousand cover about 41.7 days. With non-overlapping forward outcome windows, the rough theoretical upper bound per instrument is:
 
 | Horizon | Approximate independent windows per instrument | Approximate total across 30 instruments |
 |---|---:|---:|
@@ -116,7 +116,7 @@ Thirty thousand one-minute candles cover about 20.8 days. With non-overlapping f
 
 These are upper-bound arithmetic estimates, not actual sample counts. Incomplete trailing horizons, unresolved gaps, verified inactivity, label events, asset eligibility and any further sampling reduce the real number.
 
-The 18h and 24h horizons cannot reach 1,000 under these limits even before those reductions. The 12h horizon is marginal. Do not lower the 1,000 minimum merely to create a candidate.
+With 60,000 candles and 30 instruments, the rough upper bound rises to about 2,460 non-overlapping 24h samples, before instrument holdout and temporal test partitioning. That can make the 24h gate arithmetically reachable, but gaps, the actual instrument eligibility, event balance and held-out test counts can still block promotion. Do not treat the upper bound as an achieved count or lower the evidence gates to force readiness.
 
 **Required change:** expand the training history window and, where resource budgets allow, the number of instruments used across training runs. A 60–90 day window is a reasonable next experiment for increasing long-horizon coverage; more regimes and longer history may still be required. Before changing the local environment, inspect its actual values and measure the HDD's retained per-horizon counts.
 
@@ -233,10 +233,10 @@ Crowded short positioning can contribute to an upward squeeze only when combined
 
 | Family | Candidate features | Why it matters | Current status |
 |---|---|---|---|
-| Multi-window price structure | Returns, range position, prior-resistance breakout distance over 5/15/30/60 candles; candle body/wick ratios and close location | Distinguishes early strength, confirmed breakout and exhaustion | Implemented as causal namespaced features in market-feature definition v3; grouped ablation pending |
-| Executed flow | Base/quote imbalance; short-vs-long quote-flow change; positive-flow persistence; candidate price/flow absorption; quote-volume ratio | Measures who is crossing the spread and whether that pressure moves price | 1/3/5/15/60 flow, acceleration, persistence and candidate absorption features implemented in v3; CVD/trade-size history still absent |
+| Multi-window price structure | Returns, range position, prior-resistance breakout distance over 5/15/30/60 candles; candle body/wick ratios and close location | Distinguishes early strength, confirmed breakout and exhaustion | Implemented as causal namespaced features in market-feature definition v4; grouped ablation pending |
+| Executed flow | Base/quote imbalance; short-vs-long quote-flow change; positive-flow persistence; candidate price/flow absorption; quote-volume ratio | Measures who is crossing the spread and whether that pressure moves price | 1/3/5/15/60/240/480 flow, acceleration, persistence and candidate absorption features implemented in v4; CVD/trade-size history still absent |
 | Participation shock | Quote-volume surprise, trade-count surprise, median trade size and robust relative-volume score | Helps separate a meaningful move from a thin wick or ordinary time-of-day activity | Current trade-count ratio is a simple previous-20-bar average; no seasonal baseline |
-| Volatility state | Multi-window realised volatility, range estimators, upside/downside semivariance, volatility percentile, compression/expansion and jump scores | Measures move potential and risk without pretending volatility alone predicts direction | RV5/15/20/60 and RV5/RV20 compression implemented; semivariance, percentiles and jump scores remain open |
+| Volatility state | Multi-window realised volatility, range estimators, upside/downside semivariance, volatility percentile, compression/expansion and jump scores | Measures move potential and risk without pretending volatility alone predicts direction | RV5/15/20/60/240/480 and compression ratios through 480 bars implemented; semivariance, percentiles and jump scores remain open |
 | Cross-asset context | BTC/ETH lagged returns, breadth, relative strength and residual return after market beta | Tests whether a coin is moving on its own demand or merely following the market | Not currently a built-in feature family |
 
 These can be derived from the stored candles without introducing a new external data provider. The key work is correct causal definitions, feature versioning and an ablation report—not simply adding a large indicator library.
@@ -391,7 +391,7 @@ At every stage, keep the five-primary-module architecture. Feature collection/de
 
 ## 10. What this audit cannot yet conclude
 
-The source code shows which features are implemented, how examples are sampled, how labels are constructed and which promotion checks run. The first v3 feature and fit-sampling improvements are on a working branch, but code changes alone cannot tell us which feature actually led a surge on the owner's local market history.
+The source code shows which features are implemented, how examples are sampled, how labels are constructed and which promotion checks run. The v4 multi-hour feature, v4 payoff-label and fit-sampling improvements are on a working branch, but code changes alone cannot tell us which feature actually led a surge on the owner's local market history.
 
 The four SQLite databases are stored on the owner's HDD and were not read as part of this source-code audit. No actual per-feature ablation, feature-importance stability, probability reliability, paper-fill replay or per-horizon local training report has been produced here. The previous owner-provided runtime checkpoint had model_ready=false and a training summary from outcome-sampling version 2; it is stale evidence for the current version-4 label and sampling implementation and must not be used as a fresh result.
 
