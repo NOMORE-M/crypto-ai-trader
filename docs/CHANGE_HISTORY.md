@@ -290,7 +290,7 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 
 
 ## PR #46 — feat(market): reconstruct sequence-validated Spot depth
-- Merged (UTC): pending
-- Merge commit: pending
+- Merged (UTC): 2026-12-12 18:56:50 UTC
+- Merge commit: [547413e96ec6fd55a48ab5f24831234cce500b15](https://github.com/NOMORE-M/crypto-ai-trader/commit/547413e96ec6fd55a48ab5f24831234cce500b15)
 - Pull request: pending
 - Summary: Add opt-in Binance Spot `@depth@100ms` capture, bounded per-symbol REST snapshots, buffered first-event bridging and contiguous update-ID checks; resynchronise after gaps/disconnects; persist only completed sequence-valid timeframe buckets; derive point-in-time top-5/top-10/top-20 depth-imbalance features; version market features v6; add tests, configuration and operator guidance. Historical depth backfill remains deferred.
