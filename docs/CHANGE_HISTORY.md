@@ -238,3 +238,9 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 - Merged (UTC): pending
 - Merge commit: pending
 - Summary: Suppress only expected dashboard client disconnect exceptions while preserving unrelated I/O errors; add an opt-in, fixed-split grouped feature-ablation runner that reports held-out predictive and selected-signal after-cost metrics without registry writes or promotion; add regression tests, local configuration and operator/research documentation.
+
+## PR #38 — Keep live ticker freshness independent of SQLite writes
+- Merged (UTC): pending
+- Merge commit: pending
+- Pull request: [#38](https://github.com/NOMORE-M/crypto-ai-trader/pull/38)
+- Summary: Avoid serializing live decision and paper risk ticker snapshots behind concurrent market-history SQLite writes; retain existing five-second freshness checks and add regression coverage for non-persisting runtime reads.
