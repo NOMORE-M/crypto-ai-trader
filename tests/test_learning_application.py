@@ -180,7 +180,7 @@ def labelled_example(
         atr_14=Decimal("1"),
         realised_volatility_20=Decimal("0.01"),
         volume_ratio_20=Decimal("1.2"),
-        spread_percent=None,
+        spread_percent=Decimal("0.20"),
         order_book_imbalance=None,
         trend_regime=TrendRegime.BULLISH,
         volatility_regime=VolatilityRegime.NORMAL,
@@ -2859,6 +2859,123 @@ def test_registry_rejects_candidate_without_unseen_instrument_test(tmp_path) -> 
     registry.close()
 
 
+
+
+def test_forecast_evaluator_uses_point_in_time_provider_spread_feature() -> None:
+    selected = candle(0)
+    base_features = PredictionFeatures.from_analysis(analysis_for(selected))
+    features = replace(
+        base_features,
+        additional_features={"execution.spread_percent": Decimal("0.20")},
+    )
+    outcome = OutcomeLabel(
+        instrument=features.instrument,
+        timeframe=features.timeframe,
+        horizon=HORIZON_1M,
+        feature_as_of=features.as_of,
+        outcome_end_time=features.as_of + timedelta(minutes=1),
+        entry_price=Decimal("100"),
+        exit_price=Decimal("101"),
+        realised_return=Decimal("0.01"),
+        maximum_favourable_return=Decimal("0.06"),
+        maximum_adverse_return=Decimal("-0.01"),
+        direction=TradeDirection.LONG,
+        is_surge=True,
+        strategy_realised_return=Decimal("0.04"),
+    )
+    forecast = replace(
+        forecast_for(features),
+        surge_probability=Decimal("0.80"),
+        expected_return=Decimal("0.04"),
+    )
+
+    metrics = ForecastEvaluator().evaluate((
+        ForecastEvaluationExample(features, forecast, outcome),
+    ))
+
+    assert metrics.selected_signals_with_spread == 1
+    assert metrics.selected_signal_spread_coverage == Decimal("1")
+    assert metrics.estimated_net_strategy_mean_return == Decimal("0.035")
+
+
+def test_registry_rejects_candidate_without_complete_spread_evidence(tmp_path) -> None:
+    candidate = LinearModelTrainer(
+        LinearModelTrainingConfig(
+            epochs=60,
+            minimum_training_samples=30,
+            minimum_calibration_samples=15,
+        )
+    ).train_candidate(
+        diverse_walk_forward_split(),
+        model_id="missing-spread-evidence",
+        model_version="1.0.0",
+    )
+    incomplete_metrics = replace(
+        candidate.test_metrics,
+        selected_signals_with_spread=0,
+        selected_signal_spread_coverage=Decimal("0"),
+        estimated_net_strategy_mean_return=None,
+        estimated_net_strategy_positive_rate=None,
+    )
+    registry = SQLiteModelRegistry(str(tmp_path / "missing-spread-evidence.sqlite3"))
+    registry.register_candidate(replace(candidate, test_metrics=incomplete_metrics))
+
+    with pytest.raises(
+        ModelPromotionRejectedError,
+        match="held_out_strategy_spread_coverage_below_minimum",
+    ):
+        registry.promote_candidate(
+            "missing-spread-evidence",
+            "1.0.0",
+            ModelPromotionPolicy(
+                require_disjoint_test_instruments=False,
+                minimum_training_instruments=1,
+                maximum_directional_brier_score=Decimal("2"),
+                maximum_surge_brier_score=Decimal("1"),
+                minimum_prediction_interval_coverage=Decimal("0"),
+            ),
+        )
+    assert registry.get_active_model(HORIZON_1M.name) is None
+    registry.close()
+
+
+def test_registry_rejects_non_positive_after_cost_strategy_expectancy(tmp_path) -> None:
+    candidate = LinearModelTrainer(
+        LinearModelTrainingConfig(
+            epochs=60,
+            minimum_training_samples=30,
+            minimum_calibration_samples=15,
+        )
+    ).train_candidate(
+        diverse_walk_forward_split(),
+        model_id="negative-net-expectancy",
+        model_version="1.0.0",
+    )
+    failed_metrics = replace(
+        candidate.test_metrics,
+        estimated_net_strategy_mean_return=Decimal("0"),
+    )
+    registry = SQLiteModelRegistry(str(tmp_path / "negative-net-expectancy.sqlite3"))
+    registry.register_candidate(replace(candidate, test_metrics=failed_metrics))
+
+    with pytest.raises(
+        ModelPromotionRejectedError,
+        match="held_out_strategy_net_expectancy_not_positive",
+    ):
+        registry.promote_candidate(
+            "negative-net-expectancy",
+            "1.0.0",
+            ModelPromotionPolicy(
+                require_disjoint_test_instruments=False,
+                minimum_training_instruments=1,
+                maximum_directional_brier_score=Decimal("2"),
+                maximum_surge_brier_score=Decimal("1"),
+                minimum_prediction_interval_coverage=Decimal("0"),
+            ),
+        )
+    registry.close()
+
+
 def test_model_registry_rejects_candidate_without_positive_surge_brier_skill(tmp_path) -> None:
     candidate = LinearModelTrainer(
         LinearModelTrainingConfig(
@@ -4103,5 +4220,7 @@ def test_forecast_evaluator_marks_missing_historical_spread_coverage() -> None:
     ))
 
     assert metrics.strategy_signal_count == 1
-    assert metrics.estimated_net_strategy_mean_return == Decimal("0.037")
+    assert metrics.estimated_net_strategy_mean_return is None
+    assert metrics.estimated_net_strategy_positive_rate is None
     assert metrics.selected_signals_with_spread == 0
+    assert metrics.selected_signal_spread_coverage == Decimal("0")

@@ -890,6 +890,7 @@ class ForecastEvaluationMetrics:
     estimated_net_strategy_mean_return: Decimal | None = None
     estimated_net_strategy_positive_rate: Decimal | None = None
     selected_signals_with_spread: int = 0
+    selected_signal_spread_coverage: Decimal = _ZERO
 
 
 class ForecastEvaluator:
@@ -1020,15 +1021,26 @@ class ForecastEvaluator:
             predicted_surge = forecast.surge_probability >= self.surge_probability_threshold
             if predicted_surge:
                 strategy_gross_returns.append(return_target)
-                spread_cost = _ZERO
-                if features.spread_percent is not None:
-                    # MarketFeatureEngine stores the full bid/ask spread as
-                    # percent (for example 0.20 means 0.20%, not 20%).
-                    spread_cost = features.spread_percent / Decimal("100")
+                # Candle-only history does not necessarily contain executable
+                # spread observations. A point-in-time provider may supply the
+                # canonical execution.spread_percent feature.
+                spread_percent = features.spread_percent
+                if spread_percent is None:
+                    spread_percent = features.additional_features.get(
+                        "execution.spread_percent"
+                    )
+                if spread_percent is not None:
+                    _finite_decimal(spread_percent, "historical execution spread")
+                    if spread_percent < _ZERO:
+                        raise InvalidEvaluationDataError(
+                            "Historical execution spread cannot be negative."
+                        )
+                    # Spread is stored in percent (0.20 means 0.20%, not 20%).
+                    spread_cost = spread_percent / Decimal("100")
                     selected_signals_with_spread += 1
-                strategy_net_returns.append(
-                    return_target - fixed_round_trip_cost - spread_cost
-                )
+                    strategy_net_returns.append(
+                        return_target - fixed_round_trip_cost - spread_cost
+                    )
             if predicted_surge and outcome.is_surge:
                 true_positive += 1
             elif predicted_surge and not outcome.is_surge:
@@ -1091,14 +1103,23 @@ class ForecastEvaluator:
             estimated_net_strategy_mean_return=(
                 sum(strategy_net_returns, start=_ZERO)
                 / Decimal(len(strategy_net_returns))
-                if strategy_net_returns else None
+                if strategy_gross_returns
+                and selected_signals_with_spread == len(strategy_gross_returns)
+                else None
             ),
             estimated_net_strategy_positive_rate=(
                 Decimal(sum(value > _ZERO for value in strategy_net_returns))
                 / Decimal(len(strategy_net_returns))
-                if strategy_net_returns else None
+                if strategy_gross_returns
+                and selected_signals_with_spread == len(strategy_gross_returns)
+                else None
             ),
             selected_signals_with_spread=selected_signals_with_spread,
+            selected_signal_spread_coverage=(
+                Decimal(selected_signals_with_spread)
+                / Decimal(len(strategy_gross_returns))
+                if strategy_gross_returns else _ZERO
+            ),
         )
 
 
@@ -2366,6 +2387,9 @@ class ModelPromotionPolicy:
     maximum_surge_brier_score: Decimal = Decimal("0.25")
     minimum_prediction_interval_coverage: Decimal = Decimal("0.70")
     minimum_surge_brier_skill_score: Decimal = Decimal("0")
+    minimum_strategy_signal_count: int = 5
+    minimum_selected_signal_spread_coverage: Decimal = Decimal("1")
+    minimum_estimated_net_strategy_mean_return: Decimal = _ZERO
 
     def __post_init__(self) -> None:
         if self.minimum_test_samples < 1:
@@ -2374,6 +2398,20 @@ class ModelPromotionPolicy:
             raise ValueError("Minimum training instrument count must be positive.")
         if self.minimum_test_instruments < 1:
             raise ValueError("Minimum held-out test instrument count must be positive.")
+        if self.minimum_strategy_signal_count < 1:
+            raise ValueError("Minimum strategy signal count must be positive.")
+        _probability(
+            self.minimum_selected_signal_spread_coverage,
+            "minimum selected-signal spread coverage",
+        )
+        _finite_decimal(
+            self.minimum_estimated_net_strategy_mean_return,
+            "minimum estimated net strategy mean return",
+        )
+        if self.minimum_estimated_net_strategy_mean_return < _ZERO:
+            raise ValueError(
+                "Minimum estimated net strategy mean return cannot be negative."
+            )
         if not isinstance(self.require_disjoint_test_instruments, bool):
             raise ValueError("require_disjoint_test_instruments must be boolean.")
         if self.minimum_calibration_class_samples < 1:
@@ -2396,6 +2434,43 @@ class ModelPromotionPolicy:
             self.minimum_prediction_interval_coverage,
             "minimum_prediction_interval_coverage",
         )
+
+
+def _strategy_execution_evidence_rejection_reasons(
+    metrics: Mapping[str, object],
+    policy: ModelPromotionPolicy,
+) -> tuple[str, ...]:
+    """Fail closed when selected LONG returns lack complete execution-cost evidence."""
+    reasons: list[str] = []
+    try:
+        signal_count = int(metrics.get("strategy_signal_count", 0))
+        spread_count = int(metrics.get("selected_signals_with_spread", 0))
+    except (TypeError, ValueError, OverflowError):
+        return ("held_out_strategy_execution_evidence_invalid",)
+    if signal_count < 0 or spread_count < 0 or spread_count > signal_count:
+        return ("held_out_strategy_execution_evidence_invalid",)
+    if signal_count < policy.minimum_strategy_signal_count:
+        reasons.append("held_out_strategy_signal_count_below_minimum")
+    spread_coverage = (
+        Decimal(spread_count) / Decimal(signal_count)
+        if signal_count else _ZERO
+    )
+    if spread_coverage < policy.minimum_selected_signal_spread_coverage:
+        reasons.append("held_out_strategy_spread_coverage_below_minimum")
+    raw_net_mean = metrics.get("estimated_net_strategy_mean_return")
+    if raw_net_mean is None:
+        reasons.append("held_out_strategy_net_return_unavailable")
+    else:
+        try:
+            net_mean = Decimal(str(raw_net_mean))
+        except Exception:
+            reasons.append("held_out_strategy_execution_evidence_invalid")
+        else:
+            if not net_mean.is_finite():
+                reasons.append("held_out_strategy_execution_evidence_invalid")
+            elif net_mean <= policy.minimum_estimated_net_strategy_mean_return:
+                reasons.append("held_out_strategy_net_expectancy_not_positive")
+    return tuple(reasons)
 
 
 class SQLiteModelRegistry:
@@ -2473,7 +2548,7 @@ class SQLiteModelRegistry:
         with self._lock, self._connection:
             rows = self._connection.execute(
                 """
-                SELECT model_id, model_version, model_family, artifact_json
+                SELECT model_id, model_version, model_family, artifact_json, metrics_json
                 FROM model_versions
                 WHERE status = 'active'
                 """
@@ -2500,8 +2575,12 @@ class SQLiteModelRegistry:
                                 for item in provenance
                                 if isinstance(item, str) and item.strip()
                             )
+                        metrics = json.loads(str(row["metrics_json"]))
                         if (
-                            not model.calibrated
+                            _strategy_execution_evidence_rejection_reasons(
+                                metrics, ModelPromotionPolicy()
+                            )
+                            or not model.calibrated
                             or getattr(model, "calibration_method_version", 1)
                             != _CALIBRATION_METHOD_VERSION
                             or getattr(model, "outcome_sampling_method_version", 1)
@@ -2574,6 +2653,9 @@ class SQLiteModelRegistry:
                     if metrics.estimated_net_strategy_positive_rate is not None else None
                 ),
                 "selected_signals_with_spread": metrics.selected_signals_with_spread,
+                "selected_signal_spread_coverage": str(
+                    metrics.selected_signal_spread_coverage
+                ),
             },
             separators=(",", ":"),
             sort_keys=True,
@@ -2661,6 +2743,9 @@ class SQLiteModelRegistry:
                 if test_metrics.estimated_net_strategy_positive_rate is not None else None
             ),
             "selected_signals_with_spread": test_metrics.selected_signals_with_spread,
+            "selected_signal_spread_coverage": str(
+                test_metrics.selected_signal_spread_coverage
+            ),
         }, separators=(",", ":"), sort_keys=True)
         with self._lock:
             self._ensure_open()
@@ -2780,6 +2865,11 @@ class SQLiteModelRegistry:
                 selected_policy.minimum_prediction_interval_coverage
             ):
                 rejection_reasons.append("held_out_interval_coverage_below_minimum")
+            rejection_reasons.extend(
+                _strategy_execution_evidence_rejection_reasons(
+                    metrics, selected_policy
+                )
+            )
             if rejection_reasons:
                 raise ModelPromotionRejectedError(
                     "Candidate did not pass the promotion gate: "
@@ -2814,7 +2904,8 @@ class SQLiteModelRegistry:
             self._ensure_open()
             row = self._connection.execute(
                 """
-                SELECT artifact_json, model_family, horizon_name FROM model_versions
+                SELECT artifact_json, model_family, horizon_name, metrics_json
+                FROM model_versions
                 WHERE horizon_name = ? AND status = 'active'
                 ORDER BY promoted_at DESC LIMIT 1
                 """,
@@ -2828,6 +2919,11 @@ class SQLiteModelRegistry:
             raise LearningApplicationError(
                 f"No artifact adapter is registered for model family {family!r}."
             )
+        metrics = json.loads(str(row["metrics_json"]))
+        if _strategy_execution_evidence_rejection_reasons(
+            metrics, ModelPromotionPolicy()
+        ):
+            return None
         model = adapter.load_model(str(row["artifact_json"]))
         if model.horizon.name != str(row["horizon_name"]):
             raise LearningApplicationError(
@@ -3270,6 +3366,9 @@ class LearningApplicationModule:
                     if metrics.estimated_net_strategy_positive_rate is not None else None
                 ),
                 "selected_signals_with_spread": metrics.selected_signals_with_spread,
+                "selected_signal_spread_coverage": str(
+                    metrics.selected_signal_spread_coverage
+                ),
             })
         return tuple(results)
 
@@ -5726,6 +5825,15 @@ class LocalApplicationOrchestrator:
                     ),
                     "minimum_surge_brier_skill_score": str(
                         config.promotion_policy.minimum_surge_brier_skill_score
+                    ),
+                    "minimum_strategy_signal_count": (
+                        config.promotion_policy.minimum_strategy_signal_count
+                    ),
+                    "minimum_selected_signal_spread_coverage": str(
+                        config.promotion_policy.minimum_selected_signal_spread_coverage
+                    ),
+                    "minimum_estimated_net_strategy_mean_return": str(
+                        config.promotion_policy.minimum_estimated_net_strategy_mean_return
                     ),
                 },
             }
