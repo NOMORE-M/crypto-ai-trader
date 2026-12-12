@@ -3134,7 +3134,7 @@ class LearningApplicationModule:
             metrics = candidate.test_metrics
             additional_names = tuple(
                 name for name in candidate.artifact.feature_names
-                if name not in _LINEAR_FEATURE_NAMES
+                if name.partition(".")[0] in selected_families
             )
             results.append({
                 "experiment": experiment_name,
