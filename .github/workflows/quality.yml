@@ -10,6 +10,80 @@ permissions:
   contents: read
 
 jobs:
+  change-history:
+    name: Require PR change-history entry
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository history
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Require a complete entry for this pull request
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          python - <<'PY'
+          import os
+          import subprocess
+          import sys
+          from pathlib import Path
+
+          number = os.environ["PR_NUMBER"]
+          base_sha = os.environ["BASE_SHA"]
+          diff = subprocess.run(
+              ["git", "diff", "--name-only", base_sha, "HEAD"],
+              check=True,
+              capture_output=True,
+              text=True,
+          )
+          changed = set(diff.stdout.splitlines())
+          required_path = "docs/CHANGE_HISTORY.md"
+          if required_path not in changed:
+              sys.exit(
+                  "::error::Every pull request targeting main must update "
+                  "docs/CHANGE_HISTORY.md. Add a record for this PR."
+              )
+
+          history = Path(required_path).read_text(encoding="utf-8")
+          prefix = f"## PR #{number} — "
+          lines = history.splitlines()
+          starts = [i for i, line in enumerate(lines) if line.startswith(prefix)]
+          if len(starts) != 1:
+              sys.exit(
+                  f"::error::Expected exactly one change-history heading beginning "
+                  f"{prefix!r}; found {len(starts)}."
+              )
+
+          start = starts[0]
+          end = next(
+              (i for i in range(start + 1, len(lines)) if lines[i].startswith("## PR #")),
+              len(lines),
+          )
+          section = lines[start:end]
+          required_fields = {
+              "merge date": "- Merged (UTC): pending",
+              "merge commit": "- Merge commit: pending",
+              "summary": "- Summary: ",
+          }
+          for label, marker in required_fields.items():
+              if label == "summary":
+                  valid = any(
+                      line.startswith(marker) and len(line) > len(marker)
+                      for line in section
+                  )
+              else:
+                  valid = marker in section
+              if not valid:
+                  sys.exit(
+                      f"::error::The PR history entry is missing a valid {label} field."
+                  )
+
+          print(f"Change-history entry for PR #{number} is present.")
+          PY
+
   quality:
     runs-on: ubuntu-latest
     strategy:
