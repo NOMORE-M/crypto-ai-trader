@@ -1867,7 +1867,7 @@ async def test_training_retries_immediately_when_market_feature_definition_chang
         assert result.status == "insufficient_history"
         status = application.training_status()
         assert status is not None
-        assert status["market_feature_definition_version"] == 2
+        assert status["market_feature_definition_version"] == 3
         assert status["outcome_sampling_method_version"] == 3
         assert status["training_config_fingerprint"] != "0" * 64
     finally:
@@ -3167,14 +3167,14 @@ def test_linear_model_trains_and_round_trips_expanded_feature_schema() -> None:
     ).train_candidate(expanded, model_id="extended-linear", model_version="2")
     artifact = candidate.artifact
     assert artifact.feature_schema_version == 3
-    assert artifact.market_feature_definition_version == 2
+    assert artifact.market_feature_definition_version == 3
     assert "derivatives.funding_rate" in artifact.feature_names
     assert "onchain.active_addresses" in artifact.feature_names
     assert "derivatives.funding_rate.is_missing" in artifact.feature_names
     assert set(_BASE_MISSINGNESS_FEATURE_NAMES).issubset(artifact.feature_names)
     restored = LinearModelArtifact.from_json(artifact.to_json())
     assert restored == artifact
-    assert restored.market_feature_definition_version == 2
+    assert restored.market_feature_definition_version == 3
     assert candidate.model.predict(expanded.test[0].features, HORIZON_1M).calibrated
 
 
@@ -3554,3 +3554,60 @@ def test_model_feature_vector_distinguishes_missing_from_neutral_values() -> Non
         strict=True,
     ))
     assert absent_vector["custom.flow.is_missing"] == 1
+
+def test_training_sampler_balances_instruments_and_spans_each_fit_period() -> None:
+    first_asset = instrument()
+    second_asset = replace(first_asset, symbol="ETH/USDT", base_asset="ETH")
+    examples: list[LabelledTrainingExample] = []
+    for selected_instrument in (first_asset, second_asset):
+        for index in range(20):
+            example = labelled_example(index)
+            examples.append(
+                LabelledTrainingExample(
+                    features=replace(
+                        example.features,
+                        instrument=selected_instrument,
+                    ),
+                    outcome=replace(
+                        example.outcome,
+                        instrument=selected_instrument,
+                    ),
+                )
+            )
+
+    sampled = LocalApplicationOrchestrator._sample_training_examples(
+        examples,
+        maximum_count=10,
+    )
+    assert len(sampled) == 10
+    for selected_instrument in (first_asset, second_asset):
+        rows = [
+            item for item in sampled
+            if item.features.instrument == selected_instrument
+        ]
+        assert len(rows) == 5
+        assert rows[0].features.as_of == BASE
+        assert rows[-1].features.as_of == BASE + timedelta(hours=19)
+
+
+def test_training_sampler_never_exceeds_a_cap_smaller_than_asset_count() -> None:
+    examples = []
+    for index, symbol in enumerate(("BTC/USDT", "ETH/USDT", "SOL/USDT")):
+        selected_instrument = replace(
+            instrument(),
+            symbol=symbol,
+            base_asset=symbol.split("/")[0],
+        )
+        example = labelled_example(index)
+        examples.append(
+            LabelledTrainingExample(
+                features=replace(example.features, instrument=selected_instrument),
+                outcome=replace(example.outcome, instrument=selected_instrument),
+            )
+        )
+
+    sampled = LocalApplicationOrchestrator._sample_training_examples(
+        examples,
+        maximum_count=2,
+    )
+    assert len(sampled) == 2
