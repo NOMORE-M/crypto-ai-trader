@@ -165,6 +165,7 @@ A candidate rejection is an evaluation result, not a runtime failure. A model mu
 - [Local-first architecture research](docs/LOCAL_FIRST_ARCHITECTURE_RESEARCH.md) — storage, deployment and integration constraints.
 - [Upward-surge feature research](docs/UPWARD_SURGE_FEATURE_RESEARCH.md) — evidence and feature research for the current forecasting target.
 - [Direction feature research](docs/DIRECTION_FEATURE_RESEARCH.md) — further point-in-time feature/data research.
+- [Deep feature and model analysis](docs/FEATURE_MODEL_DEEP_ANALYSIS.md) — source-code audit, long-surge hypotheses, model gaps and the empirical experiment roadmap.
 - [Multi-strategy research specification](docs/multi_strategy_research_specification.md) — research specification, not an approved strategy implementation.
 - [Change history](docs/CHANGE_HISTORY.md) — dated record of merged changes.
 
