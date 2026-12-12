@@ -32,6 +32,8 @@ The configured horizons are 5m, 30m, 1h, 4h, 8h, 12h, 18h and 24h. Each horizon 
 
 This is an event-probability target: it asks whether the upper barrier is touched before the lower barrier. It is not, by itself, a complete forecast of the profit earned by a paper position.
 
+**Research-only early-entry timing target (new development on `feat/early-entry-outcome-research`):** a successful surge is additionally classified as *early* when the conservative candle-resolution upper bound for time-to-surge is no greater than one third of the forecast horizon. For example, the first 5-minute candle of a 15-minute forecast is within the early window. The definition uses the recorded candle close as an upper bound because OHLC data does not reveal the exact intrabar hit time. This derived label does not change surge-label v4, model inputs, production decisions or promotion gates.
+
 ### 2.2 Current prediction heads
 
 The current linear artifact fits three outputs from a shared input vector:
@@ -324,6 +326,7 @@ Use several rolling walk-forward windows spanning different market states and pr
 At minimum report:
 
 - Positive surge prevalence and positive/negative counts.
+- Early-surge prevalence, share of successful surges reached within the first third of the horizon, and median time-to-surge.
 - PR-AUC, precision, recall and false-positive rate.
 - Precision/recall and coverage at the actual 0.70 surge-entry threshold, plus a threshold curve.
 - Brier score, Brier skill versus a prior calculated on training data, log loss and calibration reliability bins.
@@ -346,7 +349,7 @@ Replay the exact paper policy, using historically plausible entry timing and cos
 - Sensitivity to worse fills and missed/partial entries.
 - Results for the pre-breakout watch state versus confirmed-breakout entries.
 
-This directly tests “get in with low and sell high”. Optimising only surge recall could create many late or uneconomic entries. The target is a good probability of an early enough move with positive net outcome under the real exit process.
+This directly tests “get in with low and sell high”. Optimising only surge recall could create many late or uneconomic entries. The held-out diagnostics now also report the fraction of selected surge-threshold signals whose realised outcome was an early surge. This is a diagnostic of the existing signal, not an early-surge model precision score. The next modelling step should predict the early target directly and compare its incremental value on identical purged chronological partitions.
 
 ### 7.5 Feature diagnostics
 
@@ -428,3 +431,19 @@ The 60,000-bar target now spans about 208.3 calendar days, while 1,000 live bars
 The old 1m database rows are retained as a separate timeframe series. No candle conversion or deletion is performed. A 5m bootstrap progress marker is new and starts independently; the historical owner-PC report of 6/540 progress on the 1m bootstrap is not progress against the 5m target. The public 5m series must be downloaded, checked for gaps/inactivity and trained before the surge router can become ready.
 
 For execution, do not wait for the next 5m close to protect an open paper position. The existing fresh live ticker checks, five-second protective-exit monitor and independent risk gate remain the execution layer. A future research milestone can test a separate 1m/tick confirmation layer for entry timing, but it must be archived and evaluated point-in-time rather than mixed into a model trained on 5m-only inputs.
+
+
+## 14. Early-entry target and first held-out diagnostics
+
+The disposable branch `feat/early-entry-outcome-research` adds an early-surge outcome as a derived property of the existing `OutcomeLabel`. A successful surge is early when `time_to_surge_seconds <= horizon_seconds / 3`. The existing `time_to_surge_seconds` is deliberately a conservative candle-resolution upper bound, not an invented intrabar timestamp. For a 15-minute horizon on 5-minute candles, a target reached in the first completed future candle counts as early; reaching it in the second or third does not.
+
+The held-out evaluator now reports:
+
+- `early_surge_positive_count` and `early_surge_prevalence` across all test examples.
+- `early_surge_fraction_of_surges`, the fraction of successful surge labels that were early.
+- `median_time_to_surge_seconds` across successful surge outcomes.
+- `strategy_early_surge_count` and `strategy_early_surge_precision` for forecasts selected by the existing surge-probability threshold. This is the share of selected signals whose realised outcome was early; it is not precision from a separately trained early-surge head.
+
+These diagnostics are persisted in model candidate metrics, exposed by the model registry endpoint and included in grouped feature-ablation results. They are descriptive only and do not affect model routing, order proposals, promotion gates or paper execution.
+
+Tests cover early first-third hits, late hits, stop-before-target paths and the held-out diagnostic calculations. The next research increment is to run this measurement on the owner's 5-minute data, then decide whether a separately calibrated early-surge prediction head is justified. Do not train or promote a second head solely because the new label exists.
