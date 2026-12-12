@@ -1898,3 +1898,90 @@ def test_market_features_derive_taker_flow_and_missingness_flags() -> None:
     assert legacy.additional_features[
         "spot_flow.quote_imbalance_1_bars_available"
     ] == Decimal("0")
+
+
+def test_prebreakout_features_measure_price_structure_and_quote_flow() -> None:
+    selected = instrument()
+    history = []
+    for index in range(70):
+        base = candle(index)
+        history.append(
+            replace(
+                base,
+                open=Decimal("100"),
+                high=Decimal("101"),
+                low=Decimal("99"),
+                close=Decimal("100"),
+                base_volume=Decimal("10"),
+                quote_volume=Decimal("1000"),
+                trade_count=10,
+                taker_buy_base_volume=Decimal("5"),
+                taker_buy_quote_volume=Decimal("400"),
+            )
+        )
+    latest = replace(
+        candle(70),
+        open=Decimal("100"),
+        high=Decimal("103"),
+        low=Decimal("99"),
+        close=Decimal("102"),
+        base_volume=Decimal("10"),
+        quote_volume=Decimal("1000"),
+        trade_count=30,
+        taker_buy_base_volume=Decimal("5"),
+        taker_buy_quote_volume=Decimal("800"),
+    )
+    series = (*history, latest)
+    features = MarketFeatureEngine().calculate(selected, "1m", series)
+    extra = features.additional_features
+
+    assert extra["price_structure.return_5_bars"] == Decimal("0.02")
+    assert extra["price_structure.range_position_5_bars"] == Decimal("0.75")
+    assert extra["price_structure.breakout_distance_5_bars"] == (
+        Decimal("102") / Decimal("101") - Decimal("1")
+    )
+    assert extra["price_structure.close_location_1_bar"] == Decimal("0.75")
+    assert extra["price_structure.body_fraction_1_bar"] == Decimal("0.5")
+    assert extra["price_structure.upper_wick_fraction_1_bar"] == Decimal("0.25")
+    assert extra["price_structure.lower_wick_fraction_1_bar"] == Decimal("0.25")
+
+    assert extra["spot_flow.quote_imbalance_1_bars"] == Decimal("0.6")
+    assert extra["spot_flow.quote_imbalance_change_1v5"] == Decimal("0.64")
+    assert extra["spot_flow.positive_quote_flow_bar_fraction_5"] == Decimal("0.2")
+    assert extra["spot_flow.quote_volume_ratio_20"] == Decimal("1")
+    assert extra["spot_flow.sell_pressure_absorption_candidate_15"] is not None
+    assert extra["volatility.realised_5_bars"] is not None
+    assert extra["volatility.realised_15_bars"] is not None
+    assert extra["volatility.realised_60_bars"] is not None
+    assert extra["volatility.compression_5_vs_20"] is not None
+
+    # A new high in the current candle must not move the prior resistance level.
+    altered_latest = replace(latest, high=Decimal("105"))
+    altered = MarketFeatureEngine().calculate(
+        selected, "1m", (*history, altered_latest)
+    )
+    assert (
+        altered.additional_features["price_structure.breakout_distance_5_bars"]
+        == extra["price_structure.breakout_distance_5_bars"]
+    )
+
+
+def test_prebreakout_flow_features_remain_missing_without_quote_notional_data() -> None:
+    legacy = tuple(
+        replace(
+            candle(index),
+            quote_volume=None,
+            taker_buy_quote_volume=None,
+        )
+        for index in range(70)
+    )
+    features = MarketFeatureEngine().calculate(instrument(), "1m", legacy)
+    extra = features.additional_features
+
+    assert extra["spot_flow.quote_imbalance_1_bars"] is None
+    assert extra["spot_flow.quote_imbalance_1_bars_available"] == Decimal("0")
+    assert extra["spot_flow.quote_imbalance_change_1v5"] is None
+    assert extra["spot_flow.positive_quote_flow_bar_fraction_5"] is None
+    assert extra["spot_flow.quote_volume_ratio_20"] is None
+    assert extra["spot_flow.sell_pressure_absorption_candidate_15"] is None
+    assert extra["spot_flow.buy_pressure_absorption_candidate_15"] is None
