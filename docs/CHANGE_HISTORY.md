@@ -297,7 +297,7 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 
 
 ## PR #47 — feat(learning): add research-only early-surge timing diagnostics
-- Merged (UTC): pending
-- Merge commit: pending
+- Merged (UTC): 2026-12-12 19:01:01 UTC
+- Merge commit: [f21c8002cb8ba0831ada1f7c1270b6021a497674](https://github.com/NOMORE-M/crypto-ai-trader/commit/f21c8002cb8ba0831ada1f7c1270b6021a497674)
 - Pull request: pending
 - Summary: Derive a conservative first-third-of-horizon early-surge target from the existing time-to-surge label; report early-surge prevalence, timing and selected-signal early-entry diagnostics in held-out candidate metrics, the model registry and grouped feature ablations; add regression tests and research documentation. No production model head, decision rule or live execution path is changed.
