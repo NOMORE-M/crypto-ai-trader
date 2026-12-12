@@ -1,0 +1,222 @@
+# Change History
+
+This file is the chronological audit trail for merged pull requests. It records what changed, when the change reached its target branch, and the resulting merge commit. The README is deliberately kept to the current project state; do not use it as a running list of old changes.
+
+## Required update process
+
+Every pull request targeting main must add its own entry to this file in the same pull request. Use the heading format shown by the pull-request template and include a concise summary plus the two pending metadata fields.
+
+- The change-history job in .github/workflows/quality.yml fails a pull request if this file is not changed or the PR entry is missing/incomplete.
+- .github/pull_request_template.md reminds contributors to add the history record and review whether the current README needs updating.
+- .github/workflows/record-merge-history.yml fills in the actual UTC merge timestamp and full merge commit SHA after a PR is merged into main.
+- Update the README only when current behaviour, setup, safety boundaries or operator instructions change. Every merge gets a history record, even when the README does not change.
+- Update the operator runbook or research documents in the same PR when the task changes those instructions.
+
+New entries are appended after the existing entries. Do not rewrite or remove earlier history; correct an old entry only when it is factually wrong, and explain the correction in the PR summary.
+
+## Merged changes
+
+## PR #1 — feat(foundation): establish shared application foundation
+- Merged (UTC): 2026-12-09 05:36:37 UTC
+- Merge commit: [5b5ebee](https://github.com/NOMORE-M/crypto-ai-trader/commit/5b5ebee36aba1167c8db2ef29043b9c6d28dd859)
+- Pull request: [#1](https://github.com/NOMORE-M/crypto-ai-trader/pull/1)
+- Summary: Created validated settings and secret redaction, immutable shared domain contracts, typed async interfaces, injectable UTC clock/logging context, and the hard paper-only/live-disabled configuration gate.
+
+## PR #2 — feat(market-intelligence): add Binance market data and analysis pipeline
+- Merged (UTC): 2026-12-09 05:36:52 UTC
+- Merge commit: [7fd93d1](https://github.com/NOMORE-M/crypto-ai-trader/commit/7fd93d1f17d4cb5dc60199ef71c9127d95682ee8)
+- Pull request: [#2](https://github.com/NOMORE-M/crypto-ai-trader/pull/2)
+- Summary: Added the read-only Binance Spot adapter, dynamic instrument discovery, request pacing/retries, ticker/order-book/candle ingestion, SQLite persistence, market features, quality checks and public-connectivity workflow.
+
+## PR #3 — docs: update integrated project status after module merges
+- Merged (UTC): 2026-12-09 06:41:06 UTC
+- Merge commit: [6600a0d](https://github.com/NOMORE-M/crypto-ai-trader/commit/6600a0df9b9f3247e6ad1bb9afbc53117dadc614)
+- Pull request: [#3](https://github.com/NOMORE-M/crypto-ai-trader/pull/3)
+- Summary: Recorded the integrated Foundation/Market Intelligence status, Australia as the initial runtime location with global market scope, public connectivity evidence and the still-disabled private/live-trading boundary.
+
+## PR #6 — feat(market-intelligence): add bounded historical data backfill
+- Merged (UTC): 2026-12-10 10:31:36 UTC
+- Merge commit: [285ca39](https://github.com/NOMORE-M/crypto-ai-trader/commit/285ca39d332201125f6da76566041af7216f8a6f)
+- Pull request: [#6](https://github.com/NOMORE-M/crypto-ai-trader/pull/6)
+- Target branch: feature/market-intelligence
+- Summary: Added bounded paginated candle backfill, quote/symbol selection, exact coverage audits, missing-range incremental sync, page-level persistence and restart-safe idempotent recovery.
+
+## PR #4 — feat(ai-prediction): add forecast decisions and independent risk gate
+- Merged (UTC): 2026-12-10 14:02:44 UTC
+- Merge commit: [3e2aa4b](https://github.com/NOMORE-M/crypto-ai-trader/commit/3e2aa4b366c569e45e86655020651fcde3da1b45)
+- Pull request: [#4](https://github.com/NOMORE-M/crypto-ai-trader/pull/4)
+- Summary: Added validated multi-horizon forecast contracts, calibrated/after-cost decision policy, input freshness/quality checks and an independent risk gate that respects instrument capabilities.
+
+## PR #8 — feat(trading): add durable paper execution and portfolio lifecycle
+- Merged (UTC): 2026-12-10 14:03:15 UTC
+- Merge commit: [e10cfd1](https://github.com/NOMORE-M/crypto-ai-trader/commit/e10cfd1971ad6860386f802bb31bc68b3a35f8f7)
+- Pull request: [#8](https://github.com/NOMORE-M/crypto-ai-trader/pull/8)
+- Summary: Added the paper-only execution engine with a separate durable SQLite ledger, simulated order/fill lifecycle, portfolio positions and accounting, and risk-controlled paper execution.
+
+## PR #5 — feat(learning): add local paper runtime and model lifecycle
+- Merged (UTC): 2026-12-10 14:03:37 UTC
+- Merge commit: [aabaf14](https://github.com/NOMORE-M/crypto-ai-trader/commit/aabaf14a277b62eca3f64e17c5e4350c97fbde18)
+- Pull request: [#5](https://github.com/NOMORE-M/crypto-ai-trader/pull/5)
+- Summary: Added future-only outcome labels, point-in-time historical features, chronological purged train/validation/test splits, model training/evaluation/registry lifecycle and the local application runtime/dashboard.
+
+## PR #9 — Speed up historical bootstrap with six background workers
+- Merged (UTC): 2026-12-11 05:25:30 UTC
+- Merge commit: [924f630](https://github.com/NOMORE-M/crypto-ai-trader/commit/924f630173f12942ac5c59cfeafcb54748ec0fcf)
+- Pull request: [#9](https://github.com/NOMORE-M/crypto-ai-trader/pull/9)
+- Summary: Moved resumable historical bootstrap into a bounded six-worker background pool, independent of normal market/paper cycles, while preserving shared exchange request pacing.
+
+## PR #10 — Filter malformed symbols from Binance Spot discovery
+- Merged (UTC): 2026-12-11 05:52:28 UTC
+- Merge commit: [e4eb10b](https://github.com/NOMORE-M/crypto-ai-trader/commit/e4eb10badcf88603acde5c42d147bc4b8150df99)
+- Pull request: [#10](https://github.com/NOMORE-M/crypto-ai-trader/pull/10)
+- Summary: Validated Binance base/quote/provider symbol metadata and filtered malformed or mismatched instruments before analysis and bootstrap.
+
+## PR #11 — Support Unicode Binance Spot symbols
+- Merged (UTC): 2026-12-11 05:57:42 UTC
+- Merge commit: [8439f8d](https://github.com/NOMORE-M/crypto-ai-trader/commit/8439f8db8dd959fef07b892f891b14341410ad50)
+- Pull request: [#11](https://github.com/NOMORE-M/crypto-ai-trader/pull/11)
+- Summary: Allowed valid Unicode alphanumeric asset symbols and percent-encoded WebSocket paths while retaining strict exchange-symbol consistency checks.
+
+## PR #12 — Reduce HTTP log noise and expand prediction horizons
+- Merged (UTC): 2026-12-11 06:09:17 UTC
+- Merge commit: [36191dd](https://github.com/NOMORE-M/crypto-ai-trader/commit/36191ddf74ac3af2e9a558b8b0e88066ea084e28)
+- Pull request: [#12](https://github.com/NOMORE-M/crypto-ai-trader/pull/12)
+- Summary: Reduced routine HTTP log noise and added eight independently evaluated configurable horizons: 5m, 30m, 1h, 4h, 8h, 12h, 18h and 24h.
+
+## PR #13 — Use upward-only surge signals and trade ready horizons independently
+- Merged (UTC): 2026-12-11 06:27:15 UTC
+- Merge commit: [3522e3f](https://github.com/NOMORE-M/crypto-ai-trader/commit/3522e3fc72b31d8d739f5fb7643ebf482ef0aa8f)
+- Pull request: [#13](https://github.com/NOMORE-M/crypto-ai-trader/pull/13)
+- Summary: Changed the objective to an upward 5% surge, introduced calibrated LONG-only surge decisions, made horizon promotion independent, and rejected legacy bidirectional-surge artifacts.
+
+## PR #14 — Exclude unfinished candles from live prediction inputs
+- Merged (UTC): 2026-12-11 11:28:26 UTC
+- Merge commit: [05a9abf](https://github.com/NOMORE-M/crypto-ai-trader/commit/05a9abf4dadec426682e4c4bd96eb0a5adb4c022)
+- Pull request: [#14](https://github.com/NOMORE-M/crypto-ai-trader/pull/14)
+- Summary: Excluded still-forming candles from live feature analysis so forecasts use completed candle data only.
+
+## PR #15 — Add paper P&L dashboard and upward-surge feature research
+- Merged (UTC): 2026-12-11 11:44:09 UTC
+- Merge commit: [267ecb5](https://github.com/NOMORE-M/crypto-ai-trader/commit/267ecb53ba4592435c0c44e6676af5851c58016d)
+- Pull request: [#15](https://github.com/NOMORE-M/crypto-ai-trader/pull/15)
+- Summary: Added read-only portfolio/P&L and position history reporting to the dashboard, fee-aware paper accounting, and the upward-surge feature research document.
+
+## PR #16 — Make SQLite application startup independent of database size
+- Merged (UTC): 2026-12-11 14:03:39 UTC
+- Merge commit: [3ade93f](https://github.com/NOMORE-M/crypto-ai-trader/commit/3ade93fd4dd5c5d81edd2980a8a092da45c34e76)
+- Pull request: [#16](https://github.com/NOMORE-M/crypto-ai-trader/pull/16)
+- Summary: Replaced exhaustive database-wide startup scans with bounded SQLite startup checks; retained exhaustive integrity/foreign-key audits for explicit offline maintenance and backup verification.
+
+## PR #17 — Retry training when previously promoted models are missing
+- Merged (UTC): 2026-12-11 14:19:46 UTC
+- Merge commit: [b6e404a](https://github.com/NOMORE-M/crypto-ai-trader/commit/b6e404abab32359968ad00e658e49959b1d1d85e)
+- Pull request: [#17](https://github.com/NOMORE-M/crypto-ai-trader/pull/17)
+- Summary: Made the scheduler retry training promptly when a prior promoted result no longer has the required calibrated active models in the registry.
+
+## PR #18 — Retry model training immediately after config changes
+- Merged (UTC): 2026-12-11 14:37:22 UTC
+- Merge commit: [31e4c00](https://github.com/NOMORE-M/crypto-ai-trader/commit/31e4c000cc8b29dbb31ae1f80f9786b8497c4f9c)
+- Pull request: [#18](https://github.com/NOMORE-M/crypto-ai-trader/pull/18)
+- Summary: Fingerprinted effective training inputs and promotion policy so a changed training configuration bypasses the normal retry cooldown.
+
+## PR #19 — Add trailing paper exits and align surge labels to 6% risk
+- Merged (UTC): 2026-12-11 16:31:41 UTC
+- Merge commit: [75f24e3](https://github.com/NOMORE-M/crypto-ai-trader/commit/75f24e3781e7c0e8a174e76e7972cf32dd91acd8)
+- Pull request: [#19](https://github.com/NOMORE-M/crypto-ai-trader/pull/19)
+- Summary: Added a persistent trailing-profit stop (5% activation, 2% trail), set the default protective stop to 6%, aligned +5% surge labels with conservative stop-first semantics, and added taker-flow/trade-count features.
+
+## PR #20 — Use independent chronological calibration audits
+- Merged (UTC): 2026-12-11 16:38:52 UTC
+- Merge commit: [a877c11](https://github.com/NOMORE-M/crypto-ai-trader/commit/a877c119aaaaaff37364b7bfaaa9aecadf885c81)
+- Pull request: [#20](https://github.com/NOMORE-M/crypto-ai-trader/pull/20)
+- Summary: Separated calibration fitting from later untouched reliability auditing, purged overlapping outcomes across the partitions, and versioned the calibration method.
+
+## PR #21 — Train on non-overlapping horizon outcomes
+- Merged (UTC): 2026-12-11 16:47:36 UTC
+- Merge commit: [3505f60](https://github.com/NOMORE-M/crypto-ai-trader/commit/3505f60014a1536339a6f1211a86bdc12b6acf1c)
+- Pull request: [#21](https://github.com/NOMORE-M/crypto-ai-trader/pull/21)
+- Summary: Purged overlapping forward outcome windows per instrument/timeframe before training and exposed raw, retained and purged sample counts by horizon.
+
+## PR #22 — Add explicit missingness indicators to model features
+- Merged (UTC): 2026-12-11 16:57:11 UTC
+- Merge commit: [2f3e80b](https://github.com/NOMORE-M/crypto-ai-trader/commit/2f3e80b0b462611eb73bd8737b0d19f2dd8a950d)
+- Pull request: [#22](https://github.com/NOMORE-M/crypto-ai-trader/pull/22)
+- Summary: Added schema-v3 missingness indicators so absent measurements are distinguishable from measured zero values; older feature schemas are incompatible with current routing/promotion.
+
+## PR #23 — Monitor paper protective exits independently of market cycles
+- Merged (UTC): 2026-12-11 17:06:01 UTC
+- Merge commit: [409bf5a](https://github.com/NOMORE-M/crypto-ai-trader/commit/409bf5a3048052a85516e5f925dbbd6168dadc62)
+- Pull request: [#23](https://github.com/NOMORE-M/crypto-ai-trader/pull/23)
+- Summary: Added a separately scheduled protective-exit monitor with a five-second default interval, serialized exit processing and exposed monitor health through the health endpoint.
+
+## PR #24 — Align model-opened paper positions with forecast horizon
+- Merged (UTC): 2026-12-11 17:22:14 UTC
+- Merge commit: [b78ed4f](https://github.com/NOMORE-M/crypto-ai-trader/commit/b78ed4f695b6041c173148cac6775eab84e1e11f)
+- Pull request: [#24](https://github.com/NOMORE-M/crypto-ai-trader/pull/24)
+- Summary: Persisted forecast-horizon expiry on model-opened paper positions and close overdue positions with reduce-only execution while preserving protective exits.
+
+## PR #25 — Coordinate Binance rate-limit cooldown across concurrent requests
+- Merged (UTC): 2026-12-11 17:25:40 UTC
+- Merge commit: [8b115c3](https://github.com/NOMORE-M/crypto-ai-trader/commit/8b115c3cd631cfe4f548932fb98c4aa79c42c0d5)
+- Pull request: [#25](https://github.com/NOMORE-M/crypto-ai-trader/pull/25)
+- Summary: Made Binance 429/418 Retry-After cooldown shared across concurrent requests so the adapter-wide request pacer pauses coherently.
+
+## PR #26 — Skip paper entries after forecast horizon expires
+- Merged (UTC): 2026-12-11 17:29:55 UTC
+- Merge commit: [62ede78](https://github.com/NOMORE-M/crypto-ai-trader/commit/62ede788f02edfd6b868bf1e82cca92db24e8bf3)
+- Pull request: [#26](https://github.com/NOMORE-M/crypto-ai-trader/pull/26)
+- Summary: Prevented paper entries from being opened after their forecast outcome window has expired and recorded the reason for the skipped execution.
+
+## PR #27 — Version surge labels with their stop-loss configuration
+- Merged (UTC): 2026-12-11 17:37:50 UTC
+- Merge commit: [36e54b3](https://github.com/NOMORE-M/crypto-ai-trader/commit/36e54b3d860276fd8248432fd4d256edb7fcbd1b)
+- Pull request: [#27](https://github.com/NOMORE-M/crypto-ai-trader/pull/27)
+- Summary: Added a stable surge-label configuration fingerprint and made training fingerprints/model routing require the current target, stop and stop-first semantics.
+
+## PR #28 — Add quote-notional taker-flow features
+- Merged (UTC): 2026-12-11 17:46:57 UTC
+- Merge commit: [3af35aa](https://github.com/NOMORE-M/crypto-ai-trader/commit/3af35aa690c718f7547b15e9a0406d1ae9ee0aaf)
+- Pull request: [#28](https://github.com/NOMORE-M/crypto-ai-trader/pull/28)
+- Summary: Persisted Binance taker-buy quote volume and derived quote-notional imbalance features, with explicit unavailability for legacy/incomplete candles and market-feature definition version 2.
+
+## PR #29 — fix: validate exact candle timeframe cadence
+- Merged (UTC): 2026-12-11 23:59:44 UTC
+- Merge commit: [afe58ed](https://github.com/NOMORE-M/crypto-ai-trader/commit/afe58edfc710c86d30a6cde7dfc9bb1433c1fb2b)
+- Pull request: [#29](https://github.com/NOMORE-M/crypto-ai-trader/pull/29)
+- Summary: Added exact UTC timeframe-boundary and cadence validation, including calendar-month arithmetic, and exposed irregular/misaligned candle diagnostics.
+
+## PR #30 — Handle verified market inactivity in bootstrap and training
+- Merged (UTC): 2026-12-12 01:17:32 UTC
+- Merge commit: [212d7fb](https://github.com/NOMORE-M/crypto-ai-trader/commit/212d7fbc76c2ded9ba3bd01929571d7465d1955d)
+- Pull request: [#30](https://github.com/NOMORE-M/crypto-ai-trader/pull/30)
+- Summary: Persisted aggregate-trade-verified inactive intervals separately from candles, extended sparse-history bootstrap when needed, trained only on contiguous feature windows and omitted outcomes crossing unresolved gaps; no synthetic candles are created.
+
+## PR #31 — Version gap-aware training outcome sampling
+- Merged (UTC): 2026-12-12 01:26:38 UTC
+- Merge commit: [5997353](https://github.com/NOMORE-M/crypto-ai-trader/commit/59973533ba2fecd1591905f219894495b7165d24)
+- Pull request: [#31](https://github.com/NOMORE-M/crypto-ai-trader/pull/31)
+- Summary: Bumped outcome-sampling method to version 3; legacy versions 1 and 2 remain readable for audit but are ineligible for current promotion and routing.
+
+## PR #32 — Refresh README and paper runbook for gap-aware history
+- Merged (UTC): 2026-12-12 01:38:24 UTC
+- Merge commit: [0b9ae7d](https://github.com/NOMORE-M/crypto-ai-trader/commit/0b9ae7dc59bb7a4534f3b13db8bb6436f710df59)
+- Pull request: [#32](https://github.com/NOMORE-M/crypto-ai-trader/pull/32)
+- Summary: Updated the README and operator runbook with verified inactivity, no-synthetic-candle handling, outcome-sampling version 3 and the current owner-PC bootstrap/runtime checkpoint.
+
+## PR #33 — Finalize README CI verification note
+- Merged (UTC): 2026-12-12 01:40:26 UTC
+- Merge commit: [4769589](https://github.com/NOMORE-M/crypto-ai-trader/commit/4769589195114d5fb19dcf78e4eb49c401a66d43)
+- Pull request: [#33](https://github.com/NOMORE-M/crypto-ai-trader/pull/33)
+- Summary: Corrected the README to record the successful pull-request and post-merge quality runs.
+
+## Closed without merge
+
+- PR #7, “feat(market-intelligence): add resilient history and extensible raw data architecture”, was closed without merging. Its snapshot was preserved separately under the annotated tag archive/market-intelligence-pr-7; it is not part of the deployed main change history and must not be merged wholesale.
+
+## New merge entry
+
+## PR #34 — Clean README and enforce per-merge change history
+- Merged (UTC): pending
+- Merge commit: pending
+- Pull request: pending
+- Summary: Replace the overgrown README with a current-state project guide, preserve the previous merged work in this chronological log, require a change-history entry in every pull request targeting main, and automatically finalize the real merge timestamp and commit link after merge.
