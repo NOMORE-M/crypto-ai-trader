@@ -1,292 +1,177 @@
 # Crypto AI Trader
 
-A local-first cryptocurrency market-intelligence, prediction and paper-trading platform. Development and the first runtime are based in Australia; market analysis is global.
+**Current project snapshot: 12 December 2026 (UTC).** This README describes the current implementation and the latest confirmed owner-PC state. The dated record of merged work is maintained separately in [docs/CHANGE_HISTORY.md](docs/CHANGE_HISTORY.md).
 
-**Operating boundary:** public market data and simulated paper execution only. Live trading is not implemented, cannot be enabled through configuration, and requires a separate owner-approved review.
+## Purpose
 
-## 1. Product objective
+A local-first cryptocurrency market-intelligence, upward-surge forecasting and paper-trading platform. It collects public market data, stores it locally, evaluates forecasts and manages a simulated portfolio.
 
-Build a reliable local application that:
+**Operating boundary:** paper trading only. Live order execution is not implemented. Keep live trading disabled; no prediction or model-training result can change that boundary.
 
-1. Discovers eligible instruments dynamically across supported crypto markets.
-2. Collects and stores market history while the application operates.
-3. Produces calibrated, multi-horizon upward-surge assessments for LONG / NO TRADE paper decisions.
-4. Applies an independent risk gate before simulated execution.
-5. Manages paper orders, fills, positions, protective exits and accounting.
-6. Records outcomes and trains/evaluates candidate models using point-in-time data.
-7. Exposes the actual system state through a local, read-only operator dashboard.
+## Current status
 
-Predictions are probabilistic. The system must account for fees, spread, slippage, liquidity and execution assumptions. No return or accuracy is guaranteed.
-
-### Initial scope
-
-| Area | Decision |
+| Area | Current state |
 |---|---|
-| Operating environment | Local Ubuntu/VMware PC, initially operated from Australia |
-| Market coverage | Global cryptocurrency instruments discovered from registered adapters; Australia is not an asset-universe filter |
-| Initial execution venue | Binance Australia is the intended account-specific venue, subject to separate product, account and private-API verification |
-| Current market-data adapter | Public Binance Spot endpoints; this does not verify Binance Australia private endpoints or order support |
-| Quote currency | USDT paper wallet by default; market collection supports a quote list or all discovered quote assets |
-| Instrument universe | Dynamically discovered; no permanent hardcoded coin allowlist |
-| Runtime | Local-first; extra exchange adapters and feature providers are injectable through the five-module runtime |
-| Trading | Paper only; live mode is rejected and unavailable |
+| Application | Five primary production modules integrated on **main** |
+| Market data | Binance Spot public REST/WebSocket adapter; dynamic instrument discovery |
+| Market coverage | Configurable quote-asset universe; Binance Spot is the only shipped exchange adapter |
+| Historical data | Resumable 30,000-closed-candle bootstrap target; UTC cadence and gap validation |
+| Gap handling | Exchange-verified no-trade intervals stored separately; no synthetic candles |
+| Forecasting | Eight independently evaluated upward-surge horizons |
+| Decisions | LONG-only paper entries; otherwise NO_TRADE |
+| Risk and execution | Independent risk gate, persistent paper ledger, fees/slippage, protective exits and reconciliation |
+| Learning | Future-only labels, purged chronological evaluation, calibration and held-out model promotion gates |
+| Dashboard | Local, read-only, loopback-only HTTP dashboard |
+| Live trading | Not implemented; remains locked |
 
-Do not use VPNs, proxies or misleading location information to bypass geographic, legal or service restrictions. A configurable endpoint does not establish service availability in a jurisdiction.
+### Latest confirmed owner-PC checkpoint
 
-## 2. Current delivery status
+The latest owner-provided runtime snapshot is from **12 December 2026, approximately 01:28 UTC**:
 
-**Current objective — validate the integrated local paper application after the initial full-universe history bootstrap, then complete a controlled paper soak.** The five production modules are implemented and integrated on `main`. The next release gates are a successful version-3 training run on the owner's data, continued data-quality/reconciliation monitoring and a recorded 72-hour paper soak.
+- Historical bootstrap: **completed** for 540 discovered instruments.
+- 526 instruments met the 30,000-candle target; 14 exhausted available history before reaching it; 0 remained pending.
+- Scheduler and protective-exit monitor were running. The monitor reported zero errors.
+- Trading mode was paper; live trading was disabled.
+- The last reported cycle processed 50 instruments, recorded 400 NO_TRADE decisions, submitted no orders and reported zero cycle errors.
+- Model readiness was false. The visible training summary was the earlier run completed at 00:41 UTC, with outcome-sampling version 2, six candidates registered and none promoted. That run predates the version-3 deployment and is **not** evidence of a successful version-3 training run.
+- The version-3 training result and the continuous 72-hour paper soak remain to be verified.
 
-| Capability | Current state |
-|---|---|
-| Five-module application | Integrated on `main` |
-| Public market data | Binance Spot adapter implemented; multi-venue adapter registry and multi-quote discovery supported, additional venue adapters still need to be supplied |
-| Historical data | SQLite persistence and progressive, resumable bootstrap; validates UTC candle cadence and distinguishes exchange-verified no-trade intervals from unresolved gaps without fabricating candles |
-| Prediction and decisions | Multi-horizon upward-surge forecasts, after-cost LONG-only paper policy and independent risk gate implemented |
-| Paper execution | Persistent paper ledger, order/fill lifecycle, fee/slippage assumptions, protective exits, halt and reconciliation implemented |
-| Learning | Future-only labels, purged chronological splits, variable named feature schemas, model-family artifact adapters, validation-only calibration, held-out evaluation and gated SQLite registry implemented |
-| Runtime and dashboard | Local scheduler, startup factory and loopback-only GET dashboard implemented |
-| Owner-PC validation | On 12 December 2026 the local bootstrap completed for all 540 discovered instruments: 526 met the 30,000-candle target, 14 exhausted available history and 0 remained pending; a sustained 72-hour soak is not yet verified |
-| Extensible data/model inputs | Source-neutral versioned observations, namespaced feature-provider interfaces and versioned model-family adapters are implemented; no on-chain, funding, sentiment or news feed is connected by default |
-| Owner-data model | No model trained and promoted from the owner's complete local history has yet been verified |
-| Live execution | Not implemented; remains locked |
+Bootstrap completion does not mean every instrument has 30,000 candles. Review the 14 short-history instruments' actual candle counts before relying on them for a particular training horizon. Newly discovered instruments and later data failures remain subject to monitoring.
 
-The progressive history bootstrap targets **30,000 completed candles per instrument** by default. Off-boundary timestamps, irregular cadence, duplicates, unfinished candles and unresolved missing intervals prevent a series from being treated as complete. A missing Binance kline range alone does not prove that the market was inactive: the gap-aware bootstrap checks the public aggregate-trades endpoint. Only a successfully verified interval with no aggregate trades is recorded in `market_inactive_intervals`, separately from `market_candles`; no synthetic OHLCV candles are inserted. A positive aggregate-trade result or a verification error leaves the gap unresolved. Fully covered verified-inactivity intervals are reported as the `verified_inactivity` quality warning and counted as `verified_inactive_candles`; unresolved gaps remain blocking. Historical feature lookbacks require contiguous real candles, and outcome windows crossing missing-candle intervals are excluded.
+## Architecture
 
-The example scheduled-training batch defaults to 30 instruments per run (`APP_MODEL_TRAINING_MAX_INSTRUMENTS=30`); with the 20% instrument holdout, six are reserved for unseen-asset testing and 24 remain for fitting and calibration. The scheduled splitter withholds 20% of selected instruments from fitting and calibration, and promotion requires at least five training instruments plus one unseen test instrument. Bootstrap completion records whether an instrument met the 30,000-candle target or the exchange exhausted the requested history window; a short available history is not reported as target-met. The dashboard reports the latest audit counts and bootstrap disposition. Normal rolling market collection continues separately from the historical bootstrap.
+The five primary production modules are:
 
-The outcome-sampling method is now version **3**. It preserves the distinction between unresolved candle gaps and usable contiguous label windows, and the version is part of the training fingerprint and model-compatibility checks. Historical model artifacts using outcome-sampling versions 1 or 2 remain readable for audit but are not eligible for current promotion or routing; the new runtime must produce a fresh version-3 training summary before model readiness can be reconsidered.
-
-The operator surface includes a read-only paper-ledger reconciliation endpoint and dashboard panel, so the consistency audit is visible during runtime.
-
-**Owner-PC checkpoint (12 December 2026, approximately 01:28 UTC).** The local `/api/history-bootstrap` endpoint reported `completed`: 540/540 instruments accounted for, 526 target-met, 14 available-history-exhausted and 0 pending. The `/api/health` snapshot showed the scheduler and protective-exit monitor running, paper mode enabled, live trading disabled and zero protective-monitor errors. Its last persisted cycle showed 50 instruments processed, 400 `NO_TRADE` decisions, no directional decisions, no orders and zero cycle errors. The `/api/training` snapshot was still the earlier run from 00:21–00:41 UTC, with outcome-sampling version 2, six candidates registered and none promoted; it predates the version-3 code and is not evidence of a post-update training result. A new version-3 training result and the 72-hour soak remain to be verified.
-
-### Immediate acceptance sequence
-
-1. Pull the latest `main`, install the project and pass Ruff, mypy and pytest.
-2. Start the application locally with the safe paper settings.
-3. Confirm market discovery and historical-bootstrap progress; inspect errors and SQLite growth.
-4. Confirm the paper-ledger reconciliation endpoint reports `consistent: true` and no issues.
-5. Allow local history to accumulate; verify training attempts and per-horizon sample counts.
-6. Promote no model unless its upward-surge calibration and held-out quality gates pass. Each horizon becomes eligible for LONG-only paper entries as soon as its own upward-surge model is promoted; other horizons remain NO_TRADE while they train.
-7. Complete the sustained paper soak described in the [operator runbook](docs/LOCAL_PAPER_SOAK_RUNBOOK.md).
-
-Market observations and feature providers are extensible: an adapter can persist arbitrary timestamped JSON data, a provider can derive namespaced numeric features, and the model artefact records the exact input feature schema. Model-family adapters let additional inference algorithms be loaded through the same promotion gate. New integrations must still be implemented and validated before they supply real data.
-
-The market universe can be configured with `APP_MARKET_QUOTE_ASSETS=USDT,USDC` or `APP_MARKET_QUOTE_ASSETS=*`; use `APP_EXCHANGE_ID=*` to discover from every registered adapter. The paper wallet itself remains single-quote (`PAPER_TRADING_QUOTE_ASSET`): other quote markets are collected and modelled but cannot submit paper orders into that wallet.
-
-Synthetic examples in automated tests verify the training implementation; they are not owner market data and are not evidence of a profitable or production-ready model.
-
-## 3. Five-module architecture
-
-There are exactly five primary production Python implementation files. Keep new trading-engine functionality inside the assigned file; do not add one-off production scripts for features, indicators, strategies, adapters or dashboard components.
-
-| Module | Primary file | Responsibility |
+| Module | File | Responsibility |
 |---|---|---|
-| 01 FOUNDATION | `src/crypto_trader/foundation.py` | Settings, secret handling, shared domain models, protocols, clocks, logging and shared validation helpers |
-| 02 MARKET INTELLIGENCE | `src/crypto_trader/market_intelligence.py` | Exchange adapters, dynamic instrument discovery, observations, historical storage, UTC candle-boundary/cadence and gap validation, features and context |
-| 03 AI PREDICTION & DECISION-MAKING | `src/crypto_trader/ai_prediction_decision.py` | Forecast validation, horizons, direction policy, opportunity assessment and independent risk gate |
-| 04 TRADING & EXECUTION | `src/crypto_trader/trading_execution.py` | Paper orders, matching, fills, portfolio, positions, protective exits, halt and ledger reconciliation |
-| 05 LEARNING & APPLICATION | `src/crypto_trader/learning_application.py` | Labels, temporal splits, training/evaluation, model registry, orchestration, local runtime and read-only dashboard |
+| 01 Foundation | src/crypto_trader/foundation.py | Settings, shared models/contracts, clocks, logging and validation |
+| 02 Market intelligence | src/crypto_trader/market_intelligence.py | Exchange adapters, discovery, market storage, candle quality, features and context |
+| 03 AI prediction and decision | src/crypto_trader/ai_prediction_decision.py | Forecast contracts, horizon policies, opportunity assessment and independent risk gate |
+| 04 Trading and execution | src/crypto_trader/trading_execution.py | Paper orders, fills, portfolio, protective exits, halt and reconciliation |
+| 05 Learning and application | src/crypto_trader/learning_application.py | Labels, training, evaluation, model registry, scheduler, runtime and dashboard |
 
-### Runtime flow
+Supporting SQLite integrity/backup maintenance is in src/crypto_trader/sqlite_maintenance.py. Tests, documentation and workflows do not add production trading modules.
 
-```text
-FOUNDATION
-  ↓ shared settings, contracts and domain types
-MARKET INTELLIGENCE
-  ↓ discovered instruments, validated observations and stored history
-AI PREDICTION & DECISION-MAKING
-  ↓ calibrated forecast and cost-aware trade proposal
-INDEPENDENT RISK GATE
-  ↓ approve or reject the proposed paper order
-TRADING & EXECUTION
-  ↓ persistent simulated fills, positions, P&L and protective exits
-LEARNING & APPLICATION
-  ↓ orchestration, future outcome labels, model evaluation and monitoring
-```
+## Data integrity and model compatibility
 
-A prediction is not an order or a risk approval. The production paper policy uses upward-only surge probability and an after-cost positive expected-return check; it never opens SHORT positions. Every order must pass the independent risk gate. Each horizon abstains with NO_TRADE until that horizon has a calibrated, promoted upward-surge model. The other horizons do not block it.
+The history bootstrap targets **30,000 completed candles per instrument** using the configured timeframe (the example configuration uses 1 minute). It distinguishes:
 
-## 4. Architecture and safety rules
+- **Target met:** the requested count of completed real candles is present and valid.
+- **Available history exhausted:** the exchange has no more history in the requested window, but the target count was not reached.
+- **Pending:** unresolved gaps, request failures or incomplete retrieval still require retry.
 
-1. Keep the five primary production modules as listed above. Supporting configuration, documentation, tests and workflows are allowed.
-2. Shared interfaces and common domain primitives belong in FOUNDATION. Preserve clear ownership and avoid circular imports.
-3. Use `Decimal` for monetary quantities and timezone-aware UTC timestamps at module boundaries.
-4. Validate instrument capabilities before proposing or executing a direction. Binance Spot does not support short positions.
-5. Upward-surge paper entries require a current upward-only calibrated model for that horizon, fresh quality-checked inputs, a surge probability above threshold, positive expected return after estimated round-trip costs and independent risk approval.
-6. Risk approval is independent from prediction. Risk limits cannot be changed or bypassed by the model.
-7. Use idempotent `client_order_id` values for order submission and reconciliation.
-8. Use future-only labels, chronological validation, purging of overlapping outcome windows, validation-only calibration and untouched held-out testing.
-9. Promote models only through the configured evidence gates. Model training cannot enable live trading.
-10. Never commit secrets, API credentials, local databases, research exports or private trading data.
-11. Keep local databases separate: market history, paper ledger, application audit and model registry.
-12. Do not claim a feature, external service or test works unless the relevant check has actually passed. Record limitations as well as successes.
+An empty Binance kline response alone does not prove market inactivity. The application checks Binance aggregate trades for an aligned missing interval. Only a successful zero-trade verification is stored in market_inactive_intervals, separate from OHLCV candles in market_candles. No synthetic candle is created. A positive trade result or verification error leaves the interval unresolved. Feature lookbacks use contiguous real-candle windows, and outcome windows crossing unresolved candle gaps are excluded.
 
-## 5. Shared module contracts
+Current compatibility versions:
 
-- **FOUNDATION:** `AppSettings`, `SecretValue`, `Instrument`, `MarketTicker`, `TradeDirection`, order/risk dataclasses and the `MarketDataSource`, `MarketDataRepository`, `RiskGate` and `OrderExecutor` protocols.
-- **MARKET INTELLIGENCE:** `MarketIntelligenceModule`, `MarketExchangeAdapter`, `ExchangeAdapterRegistry`, `BinanceSpotAdapter`, `HistoricalMarketDataRepository`, `MarketDataQualityValidator`, `DataQualityReport`, `MarketAnalysis` and the SQLite market store.
-- **AI PREDICTION:** `AIPredictionDecisionModule`, `PredictionFeatures`, `PredictionModel`, `ModelForecast`, `TradeDecisionEngine` and `IndependentRiskManager`.
-- **TRADING & EXECUTION:** `TradingExecutionModule` implements the shared order executor. The paper module includes a read-only reconciliation API for local ledger checks.
-- **LEARNING & APPLICATION:** `HistoricalOutcomeLabeler`, `TemporalDatasetSplitter`, `LinearModelTrainer`, `ForecastEvaluator`, `SQLiteModelRegistry`, `LocalApplicationOrchestrator`, `LocalApplicationRuntime` and `LocalDashboardServer`.
+| Contract | Current version |
+|---|---:|
+| Surge label | 3 |
+| Feature schema | 3 |
+| Market feature definition | 2 |
+| Calibration method | 2 |
+| Outcome sampling method | 3 |
 
-Important behaviour:
+Outcome-sampling versions 1 and 2 remain readable for audit, but are not eligible for current model promotion or routing. A fresh training summary must report outcome-sampling version 3 before current model readiness can be reassessed.
 
-- `AppSettings.from_env()` loads local `.env` values without overriding process environment variables; passing an explicit mapping makes tests deterministic.
-- `AppSettings.safe_summary()` is the supported safe configuration summary. Never serialize raw settings or secret values.
-- Market-data ingestion is read-only and separate from order execution.
-- The paper ledger is separate from market history and is reconciled read-only.
-- The dashboard binds only to `127.0.0.1` or `::1`, accepts GET requests only, and exposes no order or live-mode controls.
-- Each configured horizon is evaluated independently. A promoted upward-surge model may trade LONG in paper mode while the remaining horizons continue training; missing horizons remain NO_TRADE.
+The example training batch processes up to 30 instruments per run, with a 20% unseen-instrument holdout. Model promotion requires adequate independent samples, class balance, calibration and held-out quality. Do not weaken these gates to make a model appear ready. Each horizon is evaluated independently; a horizon without a compatible, calibrated, promoted model remains NO_TRADE.
 
-## 6. Complete tracked file map
+## Storage
 
-The following table matches the tracked files on `main`. Update it in the same commit whenever a tracked file is added, removed or moved.
+The application uses four distinct SQLite stores:
 
-| Path | Purpose |
+| Store | Contents |
 |---|---|
-| `README.md` | Current objective, architecture, safety boundaries, file map and handover |
-| `.env.example` | Safe runtime configuration example; contains no real credentials |
-| `.gitignore` | Excludes environments, secrets, caches and all local `data/` artefacts |
-| `pyproject.toml` | Package metadata, runtime/dev dependencies, CLI entry point, pytest, Ruff and mypy configuration |
-| `src/crypto_trader/__init__.py` | Package initializer and version |
-| `src/crypto_trader/foundation.py` | Primary module 01 |
-| `src/crypto_trader/market_intelligence.py` | Primary module 02 |
-| `src/crypto_trader/ai_prediction_decision.py` | Primary module 03 |
-| `src/crypto_trader/trading_execution.py` | Primary module 04 |
-| `src/crypto_trader/learning_application.py` | Primary module 05 |
-| `src/crypto_trader/sqlite_maintenance.py` | Supporting offline SQLite integrity, backup and backup-verification CLI; not a sixth primary module |
-| `tests/test_platform.py` | Cross-module contracts, FOUNDATION configuration, domain and safety tests |
-| `tests/test_market_intelligence.py` | Market adapter, storage, quality, features, WebSocket and opt-in connectivity tests |
-| `tests/test_ai_prediction_decision.py` | Forecast validation, decisions, costs, capabilities and independent risk-gate tests |
-| `tests/test_trading_execution.py` | Paper order lifecycle, accounting, protective exits, halt and reconciliation tests |
-| `tests/test_learning_application.py` | Labels, temporal validation, training, registry, orchestration, runtime and dashboard tests |
-| `tests/test_sqlite_maintenance.py` | Offline SQLite store verification, backup manifests and CLI tests |
-| `tests/test_sqlite_startup_integrity.py` | Bounded SQLite startup verification and database-integrity failure tests |
-| `docs/LOCAL_FIRST_ARCHITECTURE_RESEARCH.md` | Local-first architecture, integration constraints, data/model storage and phased acceptance research |
-| `docs/LOCAL_PAPER_SOAK_RUNBOOK.md` | Local installation, paper-mode checks, monitoring, bootstrap and soak procedure |
-| `docs/DIRECTION_FEATURE_RESEARCH.md` | Post-integration feature/data/model research backlog; not a current release blocker |
-| `docs/UPWARD_SURGE_FEATURE_RESEARCH.md` | Evidence review and prioritised feature programme for the current upward-only surge target |
-| `docs/multi_strategy_research_specification.md` | Draft multi-strategy research specification; not an approved strategy implementation |
-| `.github/workflows/quality.yml` | Main-only CI matrix: Ruff, strict mypy and pytest on Python 3.11/3.12 |
-| `.github/workflows/binance-public-connectivity.yml` | Manually triggered, credential-free, read-only public Binance smoke test |
+| Market data | Instruments, tickers, candles, verified inactive intervals and observations |
+| Paper trading | Simulated account, orders, fills, positions, protective plans and ledger |
+| Application | Cycles, decisions, issues, bootstrap and training status |
+| Model registry | Model artifacts, versions, candidates, active state and promotion history |
 
-## 7. Local setup and quality checks
+The default paths are shown in .env.example; the owner's local .env may point to other local disks. Keep all four stores separate. The active database paths are owner configuration: do not move, delete, rebuild or substitute the databases as part of routine code updates. Make and verify a consistent backup before any planned storage maintenance.
 
-Python 3.11 or newer is required. Python 3.12 is the preferred local validation target.
+## Safety configuration
 
-```bash
+Review the local .env and retain these settings:
+
+- TRADING_MODE=paper
+- LIVE_TRADING_ENABLED=false
+- APP_DASHBOARD_HOST=127.0.0.1
+- Public market-data credentials are not required; leave Binance private API credentials blank unless a separately reviewed feature explicitly requires them.
+
+Market collection is read-only. Binance Spot public-data connectivity does not verify private account APIs, Binance Australia product availability or order placement. No live execution gateway is present.
+
+## Install and run
+
+Python 3.11 or newer is required. Python 3.12 is the preferred validation target.
+
+~~~bash
 python3 -m venv .venv
 source .venv/bin/activate
 python -m pip install --upgrade pip
 python -m pip install -e ".[dev]"
 cp -n .env.example .env
-```
+~~~
 
-Review the safe settings before startup. Keep:
+Review .env before starting, especially the database paths and paper-only settings.
 
-- `TRADING_MODE=paper`
-- `LIVE_TRADING_ENABLED=false`
-- `APP_DASHBOARD_HOST=127.0.0.1`
-- Binance API credentials blank
+Start the application from the repository root:
+
+~~~bash
+crypto-ai-trader
+~~~
+
+Open the dashboard from the same machine at [http://127.0.0.1:8765](http://127.0.0.1:8765).
+
+## Operator endpoints
+
+All endpoints are read-only GET requests.
+
+| Endpoint | Purpose |
+|---|---|
+| /api/health | Scheduler, model readiness, paper/live mode and protective-exit monitor |
+| /api/cycles | Recent cycle results and errors |
+| /api/decisions | Recent decisions and execution outcomes |
+| /api/history-bootstrap | Discovered instruments, bootstrap dispositions and latest gap/inactivity diagnostics |
+| /api/training | Latest training summary, versions, sample counts and rejection reasons |
+| /api/models | Model registry versions and states |
+| /api/reconciliation | Paper-ledger consistency and audit results |
+| /api/portfolio | Paper equity, cash, P&L, fees and position history |
+
+## Quality checks
 
 Run from the repository root:
 
-```bash
+~~~bash
 ruff check .
-mypy src
-python -m pytest -q
-```
+mypy
+pytest --cov=crypto_trader --cov-report=term-missing
+~~~
 
-The opt-in public connectivity test is separate from the normal suite:
+GitHub Actions runs Ruff, strict mypy and pytest on Python 3.11 and 3.12 for pull requests and pushes to main. See the [quality workflow](.github/workflows/quality.yml).
 
-```bash
-BINANCE_PUBLIC_INTEGRATION=1 python -m pytest -q -m integration tests/test_market_intelligence.py
-```
+## Next acceptance gates
 
-It uses public market-data endpoints only. It requires no credentials and cannot place, amend or cancel orders.
+1. Confirm a new training run reports outcome_sampling_method_version: 3.
+2. Review each horizon's labelled/non-overlapping samples, calibration class counts, ECE, held-out Brier skill and promotion decision.
+3. Confirm /api/reconciliation remains consistent and cycle/monitor errors remain understood.
+4. Verify safe restart, transient network recovery and the four-store backup/restore procedure.
+5. Complete and record the continuous 72-hour paper soak.
 
-## 8. Local operation and monitoring
+A candidate rejection is an evaluation result, not a runtime failure. A model must not be promoted unless it passes the existing gates. Do not interpret simulated orders or paper P&L as evidence of future profitability.
 
-Use the full [local paper runtime and soak-test runbook](docs/LOCAL_PAPER_SOAK_RUNBOOK.md) for installation, startup, monitoring, restart and soak procedures.
+## Project documentation
 
-Start the application with either:
+- [Local paper runtime and soak runbook](docs/LOCAL_PAPER_SOAK_RUNBOOK.md) — installation, safety, monitoring, bootstrap, training, backups and soak procedure.
+- [Local-first architecture research](docs/LOCAL_FIRST_ARCHITECTURE_RESEARCH.md) — storage, deployment and integration constraints.
+- [Upward-surge feature research](docs/UPWARD_SURGE_FEATURE_RESEARCH.md) — evidence and feature research for the current forecasting target.
+- [Direction feature research](docs/DIRECTION_FEATURE_RESEARCH.md) — further point-in-time feature/data research.
+- [Multi-strategy research specification](docs/multi_strategy_research_specification.md) — research specification, not an approved strategy implementation.
+- [Change history](docs/CHANGE_HISTORY.md) — dated record of merged changes.
 
-```bash
-crypto-ai-trader
-# or
-python -m crypto_trader.learning_application
-```
+## Development and merge policy
 
-The runtime uses separate local SQLite stores under the git-ignored `data/` directory:
+Main is the permanent integration branch. Use a short-lived branch for each isolated change and submit a pull request targeting main.
 
-| Database | Purpose |
-|---|---|
-| `data/market_data.sqlite3` | Tickers and historical candles |
-| `data/paper_trading.sqlite3` | Simulated account, orders, fills, positions and ledger |
-| `data/application.sqlite3` | Cycles, decisions, issues and runtime state |
-| `data/model_registry.sqlite3` | Model candidates, active models and version history |
+Every pull request must add its own entry to docs/CHANGE_HISTORY.md in the same pull request. The quality workflow checks that the file changed and that the PR has its own history entry. After a PR is merged, the merge-history workflow fills in the actual UTC merge time and merge commit. The history is the durable record of every merge; this README is updated only when the current implementation, setup, safety or operator instructions change.
 
-Open the local dashboard at [http://127.0.0.1:8765](http://127.0.0.1:8765). Its GET-only endpoints are:
-
-- `/api/health` — scheduler, model readiness and paper/live mode.
-- `/api/cycles` — recent application cycles and error counts.
-- `/api/decisions` — recorded decisions and order outcomes.
-- `/api/history-bootstrap` — discovered/completed/pending history bootstrap state.
-- `/api/training` — last training attempt and per-horizon sample counts.
-- `/api/models` — registered model versions and states.
-- `/api/reconciliation` — read-only paper-ledger consistency and audit counts.
-- `/api/portfolio` — paper-account equity, cash, total/realised/unrealised P&L, fees, open positions and recent closed positions.
-
-**Cold start:** no current upward-only surge model is expected on a new installation. The application keeps collecting history and running its paper cycle. Each horizon remains NO_TRADE until its own model is calibrated and passes held-out promotion; the first promoted horizon can begin LONG-only paper trading without waiting for the others. Legacy artifacts used the older bidirectional surge label and are not eligible for the current strategy. Do not weaken sample, calibration, risk or promotion gates to make a model appear ready.
-
-**Paper soak:** target a continuous 72-hour observation period after initial bootstrap is progressing reliably. Record the current commit, scheduler state, cycle progression, errors, bootstrap progress, training status, per-horizon active model versions and ledger reconciliation. The first promoted upward-surge horizon may enter paper trading while other horizons continue training. A model promotion is not a prerequisite for demonstrating stable data collection and paper-mode operation.
-
-## 9. Verification and external connectivity
-
-GitHub Actions runs the quality workflow on every push to `main`, on Python 3.11 and 3.12. The workflow runs Ruff, strict mypy and pytest with coverage. Use the [main quality workflow](https://github.com/NOMORE-M/crypto-ai-trader/actions/workflows/quality.yml) for the authoritative result for the latest commit; do not treat a previous green run as verification of later changes.
-
-The latest code-only baseline, [`5997353`](https://github.com/NOMORE-M/crypto-ai-trader/commit/59973533ba2fecd1591905f219894495b7165d24), passed Actions run [48912831692](https://github.com/NOMORE-M/crypto-ai-trader/actions/runs/48912831692) on Python 3.11 and 3.12. Ruff, strict mypy and pytest all passed in both jobs. This run verified the gap-aware outcome-sampling version change merged in [PR #31](https://github.com/NOMORE-M/crypto-ai-trader/pull/31); the related verified-market-inactivity/bootstrap work was merged in [PR #30](https://github.com/NOMORE-M/crypto-ai-trader/pull/30). The README and operator-runbook update in [PR #32](https://github.com/NOMORE-M/crypto-ai-trader/pull/32) passed its pull-request quality matrix and the post-merge `main` quality workflow (runs [48914029921](https://github.com/NOMORE-M/crypto-ai-trader/actions/runs/48914029921) and [48914124077](https://github.com/NOMORE-M/crypto-ai-trader/actions/runs/48914124077), respectively).
-
-**Connectivity evidence (location-specific):** the Australian VMware Ubuntu public Spot check was reported as passing on 9 December 2026 (`1 passed, 64 deselected`). A separate GitHub-hosted US West run received HTTP 451 on its first `exchangeInfo` request; its response body was not captured, so the precise reason is unknown. Neither result verifies Binance Australia private account APIs, private order placement, sustained WebSocket reliability or additional providers.
-
-## 10. Short-lived development branches and handover
-
-`main` is the permanent integration branch. Development branches are temporary workspaces: create them when a task benefits from isolation, merge completed and verified work into `main`, then delete the branch. Do not keep merged or inactive development branches around.
-
-1. Fetch and fast-forward `main` before starting a task.
-2. For isolated work, create a short-lived `feature/<task>` or `fix/<task>` branch from the updated `main`. Small, low-risk documentation changes may be committed directly to `main` when appropriate.
-3. Inspect the relevant production module and tests before editing. Preserve shared contracts and the five-module boundary.
-4. Run Ruff, strict mypy and pytest. Review the diff and verify the GitHub Actions result before merging.
-5. Merge the completed branch into `main` (prefer a reviewed pull request when practical).
-6. After the merge succeeds, switch back to `main`, pull the merged result, then delete both the remote branch and the local branch. Never reuse a completed branch for another task.
-7. Update this README and the operator runbook when their instructions or status change. Repair or revert failed work; do not leave abandoned branches as a substitute for resolving it.
-
-`main` should be the only permanent remote branch. Use an annotated tag only when a specific historical snapshot is worth preserving; tags are not development workspaces and do not replace branch deletion.
-
-The closed, unmerged PR #7 snapshot is preserved by the annotated tag `archive/market-intelligence-pr-7` at commit `6c715a4744ee874cfec6979cc81c9ae3395f84f1`; its former `feature/market-intelligence` branch has been deleted. The archived work includes versioned market-data provenance/raw-event contracts, append-only SQLite event storage, bounded replay and raw Binance REST/ticker-stream capture. Do not merge the snapshot wholesale or reset `main` to it. Any reuse must be a separately reviewed selective port, including backup and migration review for the additive SQLite event table. Keep the tag only as long as this historical work remains useful to recover or inspect.
-
-## 11. Local-first architecture research
-
-The self-hosted design, current integration gaps, local data/model strategy and phased acceptance criteria are documented in [Local-first architecture research and integration plan](docs/LOCAL_FIRST_ARCHITECTURE_RESEARCH.md). The application is designed to avoid paid data vendors, hosted databases and hosted AI APIs. Public exchange market data still requires a network connection to the exchange itself.
-
-## 12. Remaining work
-
-**Required before the first sustained paper test**
-
-- Confirm a new training run reports `outcome_sampling_method_version: 3`; review labelled and non-overlapping examples, calibration class counts, ECE, held-out Brier skill and the per-horizon promotion decisions.
-- Investigate any `candidate_rejected` result from its recorded gates; do not lower calibration, class-balance, held-out or risk thresholds to force readiness.
-- Review the 14 `available_history_exhausted` instruments' actual closed-candle counts before relying on them for training; continue monitoring for newly discovered instruments and retryable request failures.
-- Confirm paper-ledger reconciliation remains `consistent: true` with no issues during normal cycles.
-- Verify safe recovery from restart, transient network failure and unavailable market data; preserve and verify backups of all four SQLite stores.
-- Complete and record the continuous 72-hour paper soak.
-
-**Later improvements, only after the end-to-end baseline is stable**
-
-- Drift monitoring and an evidence-based model rollback policy.
-- Expanded point-in-time feature and data families from `docs/DIRECTION_FEATURE_RESEARCH.md`.
-- Strategy diversification research from `docs/multi_strategy_research_specification.md`.
-- Additional market-data and execution venues after separate adapter, service-availability and compliance review.
-
-Do not begin live trading as part of these tasks. Live execution remains outside the current implementation and requires a separately reviewed owner-approved release.
+Do not add live trading, hosted databases or hosted AI dependencies as part of routine feature work. Live execution requires a separate owner-approved design and review.

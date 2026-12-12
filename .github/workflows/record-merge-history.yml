@@ -1,0 +1,94 @@
+name: Finalize merge history
+
+on:
+  pull_request:
+    types: [closed]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: finalize-merge-history-main
+  cancel-in-progress: false
+
+jobs:
+  finalize:
+    if: github.event.pull_request.merged == true && github.event.pull_request.base.ref == 'main'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out main
+        uses: actions/checkout@v7
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Fill in the actual merge timestamp and commit
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          MERGED_AT: ${{ github.event.pull_request.merged_at }}
+          MERGE_COMMIT: ${{ github.event.pull_request.merge_commit_sha }}
+        run: |
+          python - <<'PY'
+          import os
+          import re
+          from datetime import datetime, timezone
+          from pathlib import Path
+
+          number = os.environ["PR_NUMBER"]
+          merged_at = os.environ["MERGED_AT"]
+          merge_commit = os.environ["MERGE_COMMIT"]
+          if not re.fullmatch(r"[0-9a-f]{40}", merge_commit):
+              raise SystemExit("GitHub did not provide a valid 40-character merge commit SHA.")
+
+          parsed = datetime.fromisoformat(merged_at.replace("Z", "+00:00"))
+          merged_text = parsed.astimezone(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
+          path = Path("docs/CHANGE_HISTORY.md")
+          lines = path.read_text(encoding="utf-8").splitlines()
+          prefix = f"## PR #{number} — "
+          starts = [i for i, line in enumerate(lines) if line.startswith(prefix)]
+          if len(starts) != 1:
+              raise SystemExit(
+                  f"Expected exactly one change-history entry for PR #{number}; found {len(starts)}."
+              )
+
+          start = starts[0]
+          end = next(
+              (i for i in range(start + 1, len(lines)) if lines[i].startswith("## PR #")),
+              len(lines),
+          )
+          section = lines[start:end]
+          date_placeholder = "- Merged (UTC): pending"
+          commit_placeholder = "- Merge commit: pending"
+          if date_placeholder not in section or commit_placeholder not in section:
+              raise SystemExit(
+                  f"PR #{number} history entry must contain both pending merge metadata fields."
+              )
+
+          commit_url = (
+              f"https://github.com/{os.environ['GITHUB_REPOSITORY']}/commit/{merge_commit}"
+          )
+          replacements = {
+              date_placeholder: f"- Merged (UTC): {merged_text}",
+              commit_placeholder: f"- Merge commit: [{merge_commit}]({commit_url})",
+          }
+          for i in range(start, end):
+              lines[i] = replacements.get(lines[i], lines[i])
+
+          path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+          print(f"Recorded merge metadata for PR #{number}: {merged_text}, {merge_commit}.")
+          PY
+
+      - name: Commit and push finalized history
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add docs/CHANGE_HISTORY.md
+          if git diff --cached --quiet; then
+            echo "No merge-history metadata changes to commit."
+            exit 0
+          fi
+          git commit -m "docs(history): finalize merge metadata for PR #${PR_NUMBER}"
+          git pull --rebase origin main
+          git push origin HEAD:main
