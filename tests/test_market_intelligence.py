@@ -40,8 +40,8 @@ from crypto_trader.market_intelligence import (
     MarketIntelligenceModule,
     OrderBookLevel,
     OrderBookSnapshot,
-    SQLiteMarketDataStore,
     SpotMicrostructureFeatureProvider,
+    SQLiteMarketDataStore,
     TrendRegime,
     UnsupportedInstrumentError,
     VolatilityRegime,
@@ -1705,7 +1705,10 @@ def test_spot_microstructure_feature_provider_adds_causal_flow_and_quote_feature
     assert features.additional_features["spot_flow.buyer_quote_fraction_1_bars"] == Decimal("0.75")
     assert features.additional_features["spot_flow.trade_count_1_bars"] == Decimal("12")
     assert features.additional_features["spot_flow.spread_percent"] == Decimal("2")
-    assert features.additional_features["spot_flow.top_book_imbalance"] == Decimal("0.3333333333333333333333333333")
+    assert (
+        features.additional_features["spot_flow.top_book_imbalance"]
+        == Decimal("0.3333333333333333333333333333")
+    )
 
 
 def test_market_data_config_requires_explicit_microstructure_watchlist() -> None:
