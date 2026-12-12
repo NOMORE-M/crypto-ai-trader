@@ -2872,8 +2872,10 @@ class MarketIntelligenceModule:
         a short, fully queried history window from a run that stopped at its cap.
         candles_received counts rows fetched in this call, not rows already stored.
         """
-        _timeframe_duration(timeframe)
+        timeframe_duration = _timeframe_duration(timeframe)
+        timeframe_ms = int(timeframe_duration.total_seconds() * 1000)
         cursor = _to_milliseconds(start_time, "start_time")
+        requested_start_ms = cursor
         end_ms = _to_milliseconds(end_time, "end_time") if end_time is not None else None
         if end_ms is not None and cursor >= end_ms:
             raise DomainValidationError("start_time must be earlier than end_time.")
@@ -2892,6 +2894,7 @@ class MarketIntelligenceModule:
         # only a valid completed-candle prefix; otherwise retain the original
         # full-window fetch so an unresolved gap is never silently skipped.
         stored_count = 0
+        first_available_open_ms: int | None = None
         if max_candles is not None or end_time is not None:
             existing_candles = tuple(
                 await self.repository.get_candles(
@@ -2926,6 +2929,10 @@ class MarketIntelligenceModule:
                     and leading_offset < _timeframe_duration(timeframe).total_seconds()
                 ):
                     stored_count = len(completed_existing)
+                    first_available_open_ms = _to_milliseconds(
+                        completed_existing[0].open_time,
+                        "first stored candle open_time",
+                    )
                     cursor = (
                         _to_milliseconds(
                             completed_existing[-1].close_time,
@@ -2975,6 +2982,11 @@ class MarketIntelligenceModule:
             if not valid_page:
                 history_exhausted = True
                 break
+            if first_available_open_ms is None:
+                first_available_open_ms = _to_milliseconds(
+                    valid_page[0].open_time,
+                    "first available candle open_time",
+                )
             await self.repository.save_candles(valid_page)
             stored_count += len(valid_page)
             fetched_count += len(valid_page)
@@ -2988,8 +3000,8 @@ class MarketIntelligenceModule:
 
             # The exchange may return the currently-forming final candle when
             # end_time falls inside its interval. Persist it for idempotent
-            # refresh, but do not call a short page "history exhausted"; the
-            # candle becomes eligible only after its close_time is reached.
+            # refresh, but do not count it toward the closed-candle target; it
+            # becomes eligible only after its close_time is reached.
             contains_incomplete_candle = (
                 end_ms is not None
                 and any(
@@ -2998,11 +3010,17 @@ class MarketIntelligenceModule:
                 )
             )
             if contains_incomplete_candle:
-                # A short final page can still prove that this instrument's
-                # available history begins after the requested start time.
-                # Preserve the forming candle, but retain the exhaustion signal
-                # when the exchange returned fewer rows than requested.
-                history_exhausted = len(page) < request_limit
+                # A short final page proves exhaustion directly. A full page can
+                # also be the final page for a newly listed instrument when its
+                # first available candle begins after the requested history start.
+                # Preserve the forming candle in either case.
+                history_begins_after_request = (
+                    first_available_open_ms is not None
+                    and first_available_open_ms - requested_start_ms >= timeframe_ms
+                )
+                history_exhausted = (
+                    len(page) < request_limit or history_begins_after_request
+                )
                 break
             if len(page) < request_limit:
                 history_exhausted = True
