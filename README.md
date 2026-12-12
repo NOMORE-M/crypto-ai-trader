@@ -56,7 +56,7 @@ Supporting SQLite integrity/backup maintenance is in src/crypto_trader/sqlite_ma
 
 ## Data integrity and model compatibility
 
-The current example uses **5-minute candles**. The 60,000-closed-candle bootstrap target therefore represents about **208.3 days** per instrument; the 1,000-candle live window represents about 3.47 days. The earlier owner checkpoint is a 1-minute series and does not count toward the 5-minute target. Candle rows and bootstrap completion markers are timeframe-scoped: switching to 5m creates a separate series and does not delete, convert or overwrite the existing 1m data. Check free disk space and back up before allowing the new series to accumulate. It distinguishes:
+The current example uses **5-minute candles**. The 60,000-closed-candle bootstrap target therefore represents about **208.3 days** per instrument; the 1,000-candle live window represents about 3.47 days. At the full 540-instrument target this is up to 32.4 million stored candles, so check local disk capacity and verified backups before starting. The earlier owner checkpoint is a 1-minute series and does not count toward the 5-minute target. Candle rows and bootstrap completion markers are timeframe-scoped: switching to 5m creates a separate series and does not delete, convert or overwrite the existing 1m data. Check free disk space and back up before allowing the new series to accumulate. It distinguishes:
 
 - **Target met:** the requested count of completed real candles is present and valid.
 - **Available history exhausted:** the exchange has no more history in the requested window, but the target count was not reached.
