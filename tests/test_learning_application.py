@@ -3072,8 +3072,7 @@ async def test_partial_registry_coverage_trades_ready_horizon_without_waiting_fo
     registry.close()
 
 
-@pytest.mark.asyncio
-async @pytest.mark.parametrize(
+@pytest.mark.parametrize(
     "disconnect_error",
     (BrokenPipeError, ConnectionResetError, ConnectionAbortedError),
 )
@@ -3140,7 +3139,8 @@ def test_dashboard_response_does_not_hide_unrelated_io_errors() -> None:
         )
 
 
-def test_local_dashboard_is_loopback_only_and_get_only() -> None:
+@pytest.mark.asyncio
+async def test_local_dashboard_is_loopback_only_and_get_only() -> None:
     from urllib.error import HTTPError
     from urllib.request import Request, urlopen
 
