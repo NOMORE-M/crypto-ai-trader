@@ -66,15 +66,17 @@ Current compatibility versions:
 
 | Contract | Current version |
 |---|---:|
-| Surge label | 3 |
+| Surge label | 4 |
 | Feature schema | 3 |
 | Market feature definition | 3 |
 | Calibration method | 2 |
-| Outcome sampling method | 3 |
+| Outcome sampling method | 4 |
 
-Outcome-sampling versions 1 and 2 remain readable for audit, but are not eligible for current model promotion or routing. A fresh training summary must report outcome-sampling version 3 before current model readiness can be reassessed.
+Outcome-sampling versions 1–3 and surge-label versions 1–3 remain readable for audit, but are not eligible for current model promotion or routing. A fresh training summary must report outcome-sampling version 4 and surge-label version 4 before current model readiness can be reassessed.
 
 The current feature definition adds causal multi-window price structure, prior-resistance breakout distance, candle range/wick shape, quote-flow acceleration/persistence, quote-volume participation and short-window realised-volatility features. These are model inputs, not approved standalone signals. Older market-feature definition v1/v2 artifacts are not eligible for routing.
+
+Surge-label v4 approximates entry at the next completed candle open (rather than the already-completed feature close) and records the gross outcome of the configured paper LONG protective path: initial stop, +5% trailing activation, 2% trailing distance and horizon expiry. Ambiguous intrabar stop ordering is resolved conservatively. The expected-return head now predicts that gross strategy-path return; the live decision still subtracts a fresh fee/slippage estimate. Direction probabilities have an independent reliability audit and are not approved unless their own per-class counts and one-vs-rest calibration pass.
 
 The example scheduled-training cap is now 30,000 **fit rows per horizon**. The trainer first labels valid history, purges overlapping outcomes, creates chronological/instrument partitions, and only then samples the fit partition with a balanced per-instrument time spread. Calibration and held-out test partitions are not downsampled, preserving natural event prevalence. Existing local `.env` files are not overwritten by `cp -n`; update `APP_MODEL_TRAINING_MAX_EXAMPLES=30000` explicitly after updating the checkout.
 
@@ -155,8 +157,8 @@ GitHub Actions runs Ruff, strict mypy and pytest on Python 3.11 and 3.12 for pul
 
 ## Next acceptance gates
 
-1. Confirm a new training run reports outcome_sampling_method_version: 3.
-2. Review each horizon's labelled/non-overlapping samples, calibration class counts, ECE, held-out Brier skill and promotion decision.
+1. Confirm a new training run reports surge_label_version: 4 and outcome_sampling_method_version: 4.
+2. Review each horizon's raw/retained labels, non-overlapping sample counts, surge calibration and held-out Brier skill; inspect direction calibration separately and keep directional decisions disabled where its class counts/ECE fail.
 3. Confirm /api/reconciliation remains consistent and cycle/monitor errors remain understood.
 4. Verify safe restart, transient network recovery and the four-store backup/restore procedure.
 5. Complete and record the continuous 72-hour paper soak.
