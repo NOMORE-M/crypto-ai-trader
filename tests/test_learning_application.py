@@ -234,7 +234,7 @@ def forecast_for(
 def test_outcome_labeler_uses_only_future_candles_and_computes_excursions() -> None:
     rows = (
         candle(0, "100", "101", "99"),
-        candle(1, "102", "103", "99"),
+        replace(candle(1, "102", "103", "99"), open=Decimal("100")),
         candle(2, "107", "108", "105"),
         candle(3, "106", "107", "104"),
     )
@@ -252,7 +252,7 @@ def test_outcome_labeler_uses_only_future_candles_and_computes_excursions() -> N
 def test_large_forward_excursion_is_labelled_as_surge_without_a_hard_cap() -> None:
     rows = (
         candle(0, "100", "101", "99"),
-        candle(1, "250", "260", "98"),
+        replace(candle(1, "250", "260", "98"), open=Decimal("100")),
     )
     features = PredictionFeatures.from_analysis(analysis_for(rows[0]))
     label = HistoricalOutcomeLabeler(
@@ -266,7 +266,7 @@ def test_large_forward_excursion_is_labelled_as_surge_without_a_hard_cap() -> No
 def test_large_downward_move_is_not_labelled_as_a_surge() -> None:
     rows = (
         candle(0, "100", "101", "99"),
-        candle(1, "85", "90", "70"),
+        replace(candle(1, "85", "90", "70"), open=Decimal("100")),
         candle(2, "80", "82", "75"),
     )
     features = PredictionFeatures.from_analysis(analysis_for(rows[0]))
@@ -282,7 +282,7 @@ def test_large_downward_move_is_not_labelled_as_a_surge() -> None:
 def test_direction_deadband_labels_small_moves_as_no_trade() -> None:
     rows = (
         candle(0, "100"),
-        candle(1, "100.05"),
+        replace(candle(1, "100.05"), open=Decimal("100")),
     )
     features = PredictionFeatures.from_analysis(analysis_for(rows[0]))
     label = HistoricalOutcomeLabeler(
@@ -1868,7 +1868,7 @@ async def test_training_retries_immediately_when_market_feature_definition_chang
         status = application.training_status()
         assert status is not None
         assert status["market_feature_definition_version"] == 3
-        assert status["outcome_sampling_method_version"] == 3
+        assert status["outcome_sampling_method_version"] == 4
         assert status["training_config_fingerprint"] != "0" * 64
     finally:
         await trading.close()
@@ -2463,7 +2463,7 @@ def test_surge_calibration_does_not_require_directional_class_diversity() -> Non
     )
 
     assert candidate.artifact.calibrated is True
-    assert candidate.artifact.surge_label_version == 3
+    assert candidate.artifact.surge_label_version == 4
     assert candidate.artifact.calibration_method_version == 2
     assert candidate.artifact.calibration_fit_sample_count == 15
     assert candidate.artifact.calibration_sample_count == 15
@@ -3284,7 +3284,7 @@ def test_registry_accepts_an_injected_non_linear_model_family() -> None:
 def test_surge_label_requires_target_before_six_percent_stop() -> None:
     collision_rows = (
         candle(0, "100", "101", "99"),
-        candle(1, "106", "107", "93"),
+        replace(candle(1, "106", "107", "93"), open=Decimal("100")),
     )
     collision_features = PredictionFeatures.from_analysis(analysis_for(collision_rows[0]))
     collision = HistoricalOutcomeLabeler().label(collision_features, collision_rows, HORIZON_1M)
@@ -3295,7 +3295,7 @@ def test_surge_label_requires_target_before_six_percent_stop() -> None:
     horizon = PredictionHorizon("2m", timedelta(minutes=2))
     ordered_rows = (
         candle(0, "100", "101", "99"),
-        candle(1, "106", "107", "99"),
+        replace(candle(1, "106", "107", "99"), open=Decimal("100")),
         candle(2, "95", "100", "90"),
     )
     ordered_features = PredictionFeatures.from_analysis(analysis_for(ordered_rows[0]))
@@ -3611,3 +3611,60 @@ def test_training_sampler_never_exceeds_a_cap_smaller_than_asset_count() -> None
         maximum_count=2,
     )
     assert len(sampled) == 2
+
+def test_strategy_return_uses_paper_trailing_exit_not_horizon_close() -> None:
+    horizon = PredictionHorizon("2m", timedelta(minutes=2))
+    rows = (
+        candle(0, "100", "101", "99"),
+        replace(
+            candle(1, "104", "106", "99"),
+            open=Decimal("100"),
+        ),
+        replace(
+            candle(2, "98", "100", "97"),
+            open=Decimal("98"),
+        ),
+    )
+    features = PredictionFeatures.from_analysis(analysis_for(rows[0]))
+    label = HistoricalOutcomeLabeler().label(features, rows, horizon)
+
+    assert label.entry_price == Decimal("100")
+    assert label.exit_price == Decimal("98")
+    assert label.realised_return == Decimal("-0.02")
+    assert label.is_surge is True
+    assert label.strategy_exit_reason == "trailing-stop"
+    assert label.strategy_realised_return is not None
+    assert label.strategy_realised_return == Decimal("106") * Decimal("0.98") / Decimal("100") - Decimal("1")
+    assert label.time_to_surge_seconds is not None
+
+
+def test_strategy_label_enters_at_next_candle_open_not_feature_close() -> None:
+    rows = (
+        candle(0, "100", "101", "99"),
+        replace(
+            candle(1, "102", "103", "101"),
+            open=Decimal("101"),
+        ),
+    )
+    features = PredictionFeatures.from_analysis(analysis_for(rows[0]))
+    label = HistoricalOutcomeLabeler().label(features, rows, HORIZON_1M)
+
+    assert label.entry_price == Decimal("101")
+    assert label.realised_return == Decimal("102") / Decimal("101") - Decimal("1")
+    assert label.strategy_exit_reason == "horizon-expiry"
+
+
+def test_strategy_label_records_stop_first_for_same_candle_collision() -> None:
+    rows = (
+        candle(0, "100", "101", "99"),
+        replace(
+            candle(1, "106", "107", "93"),
+            open=Decimal("100"),
+        ),
+    )
+    features = PredictionFeatures.from_analysis(analysis_for(rows[0]))
+    label = HistoricalOutcomeLabeler().label(features, rows, HORIZON_1M)
+
+    assert label.is_surge is False
+    assert label.strategy_exit_reason == "stop-loss"
+    assert label.strategy_realised_return == Decimal("-0.06")
