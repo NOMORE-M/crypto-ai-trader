@@ -227,3 +227,8 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 - Merge commit: [1b0a5d113ed020bcfcd335134a39f6fb4df5f5f4](https://github.com/NOMORE-M/crypto-ai-trader/commit/1b0a5d113ed020bcfcd335134a39f6fb4df5f5f4)
 - Pull request: [#35](https://github.com/NOMORE-M/crypto-ai-trader/pull/35)
 - Summary: Add a source-code-grounded review of current feature coverage, multi-horizon sampling limits, surge/payoff target alignment, model calibration and validation gaps, plus a prioritised long-surge feature-ablation and downside-risk research programme.
+
+## PR #36 — feat(market): add pre-breakout features and improve fit sampling
+- Merged (UTC): pending
+- Merge commit: pending
+- Summary: Add point-in-time multi-window price structure, quote-flow acceleration/persistence, participation and volatility features under market-feature definition v3; move sampling after outcome purging and chronological partitioning; cap only the per-instrument-balanced fit partition so calibration and held-out evaluation retain natural prevalence; update configuration, tests, research notes and the local runbook.
