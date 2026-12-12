@@ -286,6 +286,60 @@ def test_large_downward_move_is_not_labelled_as_a_surge() -> None:
     assert label.is_surge is False
 
 
+def test_early_surge_is_a_successful_target_hit_within_first_third_of_horizon() -> None:
+    horizon = PredictionHorizon("3m", timedelta(minutes=3))
+    rows = (
+        candle(0, "100", "101", "99"),
+        replace(
+            candle(1, "102", "106", "99"),
+            open=Decimal("100"),
+        ),
+        candle(2, "103", "104", "101"),
+        candle(3, "104", "105", "102"),
+    )
+    features = PredictionFeatures.from_analysis(analysis_for(rows[0]))
+    label = HistoricalOutcomeLabeler().label(features, rows, horizon)
+
+    assert label.is_surge is True
+    assert label.time_to_surge_seconds == Decimal("59.999")
+    assert label.is_early_surge is True
+
+
+def test_surge_reached_late_in_horizon_is_not_an_early_surge() -> None:
+    horizon = PredictionHorizon("3m", timedelta(minutes=3))
+    rows = (
+        candle(0, "100", "101", "99"),
+        candle(1, "101", "102", "99"),
+        candle(2, "102", "103", "100"),
+        replace(
+            candle(3, "106", "107", "99"),
+            open=Decimal("103"),
+        ),
+    )
+    features = PredictionFeatures.from_analysis(analysis_for(rows[0]))
+    label = HistoricalOutcomeLabeler().label(features, rows, horizon)
+
+    assert label.is_surge is True
+    assert label.time_to_surge_seconds == Decimal("179.999")
+    assert label.is_early_surge is False
+
+
+def test_surge_after_stop_is_neither_a_surge_nor_an_early_surge() -> None:
+    horizon = PredictionHorizon("3m", timedelta(minutes=3))
+    rows = (
+        candle(0, "100", "101", "99"),
+        replace(candle(1, "93", "106", "93"), open=Decimal("100")),
+        candle(2, "105", "108", "100"),
+        candle(3, "106", "108", "104"),
+    )
+    features = PredictionFeatures.from_analysis(analysis_for(rows[0]))
+    label = HistoricalOutcomeLabeler().label(features, rows, horizon)
+
+    assert label.is_surge is False
+    assert label.time_to_surge_seconds is None
+    assert label.is_early_surge is False
+
+
 def test_direction_deadband_labels_small_moves_as_no_trade() -> None:
     rows = (
         candle(0, "100"),
@@ -655,6 +709,7 @@ def test_forecast_evaluator_reports_direction_surge_return_and_coverage_metrics(
         maximum_adverse_return=Decimal("-0.01"),
         direction=TradeDirection.LONG,
         is_surge=True,
+        time_to_surge_seconds=Decimal("10"),
     )
     example = ForecastEvaluationExample(
         features=features,
@@ -674,6 +729,12 @@ def test_forecast_evaluator_reports_direction_surge_return_and_coverage_metrics(
     assert result.surge_log_loss > Decimal("0")
     assert result.surge_positive_count == 1
     assert result.surge_negative_count == 0
+    assert result.early_surge_positive_count == 1
+    assert result.early_surge_prevalence == Decimal("1")
+    assert result.early_surge_fraction_of_surges == Decimal("1")
+    assert result.median_time_to_surge_seconds == Decimal("10")
+    assert result.strategy_early_surge_count == 1
+    assert result.strategy_early_surge_precision == Decimal("1")
 
 
 def test_forecast_evaluator_reports_surge_brier_skill_against_training_prior() -> None:
