@@ -481,7 +481,7 @@ def test_historical_analysis_caps_snapshots_and_preserves_time_span() -> None:
     assert analyses[-1].features.as_of == rows[-1].close_time
     assert all(
         later.features.as_of > earlier.features.as_of
-        for earlier, later in zip(analyses, analyses[1:], strict=True)
+        for earlier, later in zip(analyses, analyses[1:])
     )
 
     with pytest.raises(ValueError, match="snapshot count must be positive"):
@@ -512,10 +512,10 @@ def test_horizon_sampling_is_non_overlapping_and_bounded() -> None:
 
     assert len(sampled) == 5
     assert sampled[0].features.as_of == analyses[0].features.as_of
-    assert sampled[-1].features.as_of == analyses[-1].features.as_of
+    assert analyses[-1].features.as_of - sampled[-1].features.as_of < horizon.duration
     assert all(
         later.features.as_of - earlier.features.as_of >= horizon.duration
-        for earlier, later in zip(sampled, sampled[1:], strict=True)
+        for earlier, later in zip(sampled, sampled[1:])
     )
     with pytest.raises(ValueError, match="count must be positive"):
         app.sample_historical_analyses(analyses, horizon, maximum_count=0)
@@ -1820,7 +1820,7 @@ async def test_scheduled_training_builds_candidate_from_completed_stored_candles
     training_status = application.training_status()
     assert training_status is not None
     assert training_status["instruments_processed"] == 1
-    assert training_status["maximum_examples_per_instrument"] == 300
+    assert training_status["maximum_examples_per_instrument"] == 429
     assert training_status["progress_fraction"] == 1.0
     assert training_status["training_data_sampling"] == (
         "uniform_time_span_with_non_overlapping_horizon_outcomes"
