@@ -3446,6 +3446,13 @@ class ApplicationRuntimeConfig:
             exchange_id=environ.get("APP_EXCHANGE_ID") or None,
         )
 
+ 
+def _runtime_prediction_config(config: ApplicationRuntimeConfig) -> PredictionConfig:
+    """Allow a completed base candle to remain usable until the next cycle."""
+    timeframe_seconds = _timeframe_duration(config.timeframe).total_seconds()
+    maximum_age = max(120.0, timeframe_seconds + config.cycle_interval_seconds)
+    return PredictionConfig(maximum_feature_age_seconds=maximum_age)
+
 
 @dataclass(frozen=True, slots=True)
 class ModelTrainingRuntimeConfig:
