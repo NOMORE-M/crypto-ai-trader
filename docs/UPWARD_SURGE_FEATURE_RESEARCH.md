@@ -1,8 +1,8 @@
 # Upward-Surge Feature Research and Implementation Roadmap
 
-**Research cut-off:** 11 December 2026  
+**Research cut-off:** 12 December 2026  
 **Current strategy:** upward-only LONG paper entries. A surge label means the +5% target is reached before the configured initial stop within the forecast horizon. Future candles are processed chronologically; if one OHLC candle touches both target and stop, the label resolves conservatively as stop-first because intrabar ordering is unknown. The initial stop defaults to 6% and follows `APP_STOP_LOSS_FRACTION`. Current horizons are 5m, 30m, 1h, 4h, 8h, 12h, 18h and 24h.  
-**Status:** research recommendations only. No feature is an approved signal until it passes point-in-time and held-out promotion gates.
+**Status:** candle-derived feature additions are implemented in the working branch under market-feature definition v3. They remain research inputs, not approved standalone signals, until point-in-time, grouped-ablation and held-out promotion gates pass.
 
 ## 1. Executive conclusion
 
@@ -30,7 +30,7 @@ The current built-in feature engine calculates:
 - Current spread estimate from ticker bid/ask, when available.
 - Trend and volatility regimes, trend strength, market-context confidence and data-quality score.
 
-The candle data model stores Binance OHLCV, quote volume, trade count, taker-buy base volume and taker-buy quote volume. The current feature engine already derives signed base-quantity imbalance over 1/3/5/15/60-candle windows, quote-notional imbalance over the same windows, and a 20-candle trade-count ratio. Quote-notional features remain unavailable when the source field or a complete window is missing; they are not estimated from candle close prices. These features are integrated into market-feature definition version 2, so older model artifacts must be retrained before use. Further experiments should test these features and their incremental value on genuinely held-out data rather than treating them as unimplemented work.
+The candle data model stores Binance OHLCV, quote volume, trade count, taker-buy base volume and taker-buy quote volume. The current feature engine already derives signed base-quantity imbalance over 1/3/5/15/60-candle windows, quote-notional imbalance over the same windows, and a 20-candle trade-count ratio. Quote-notional features remain unavailable when the source field or a complete window is missing; they are not estimated from candle close prices. These quote-flow features were integrated in market-feature definition version 2. The current working branch advances that contract to version 3 and adds multi-window price structure, prior-resistance breakout distance, range compression, candle close/body/wick shape, quote-flow acceleration/persistence, quote-volume participation and RV5/RV15/RV60 plus RV5/RV20 compression. Artifacts from feature definitions v1/v2 are ineligible for current routing and must be retrained. Further experiments should test these features and their incremental value on genuinely held-out data rather than treating them as unimplemented work.
 
 The training response shared during local testing reported 5 instruments considered and 5 with history. That is a narrow asset sample compared with the discovered universe. Model promotion means the model passed configured sample/calibration/held-out gates; it does not establish broad cross-asset generalisation or profitability.
 
@@ -119,7 +119,7 @@ Sources:
 
 These should be implemented and ablated before adding external providers.
 
-The current feature engine already derives 1/3/5/15/60-bar signed base-quantity imbalance and a 20-bar trade-count ratio from Binance klines. It now also retains Binance's actual taker-buy quote volume and derives quote-notional imbalance over the same windows. Quote-notional flow is unavailable on older candles or incomplete windows; the engine never estimates it by multiplying base flow by candle close. Market-feature definition version 2 is recorded on model artefacts and in the training fingerprint, forcing retraining rather than silently reusing models trained before the new input existed.
+The current feature engine already derives 1/3/5/15/60-bar signed base-quantity imbalance and a 20-bar trade-count ratio from Binance klines. It now also retains Binance's actual taker-buy quote volume and derives quote-notional imbalance over the same windows. Quote-notional flow is unavailable on older candles or incomplete windows; the engine never estimates it by multiplying base flow by candle close. Market-feature definition version 3 is recorded on model artefacts and in the training fingerprint, forcing retraining rather than silently reusing models trained before the new input existed.
 
 | Feature family | Candidate features | Why test it | Main horizons |
 |---|---|---|---|
