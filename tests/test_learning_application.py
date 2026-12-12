@@ -3058,7 +3058,7 @@ async def test_local_runtime_factory_builds_safe_in_memory_paper_services() -> N
         assert runtime.orchestrator.model_training_config is not None
         assert runtime.orchestrator.model_training_config.enabled is True
         assert runtime.orchestrator.config.history_bootstrap_enabled is True
-        assert runtime.orchestrator.config.history_bootstrap_candles == 30000
+        assert runtime.orchestrator.config.history_bootstrap_candles == 60000
         assert runtime.trading.config.quote_asset == "USDT"
     finally:
         await runtime.close()
