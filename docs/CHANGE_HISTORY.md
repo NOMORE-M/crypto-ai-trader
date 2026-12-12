@@ -216,7 +216,7 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 ## New merge entry
 
 ## PR #34 — Clean README and enforce per-merge change history
-- Merged (UTC): pending
-- Merge commit: pending
+- Merged (UTC): 2026-12-12 01:50:26 UTC
+- Merge commit: [d51212aa97d5acf44e53a6ad30f510af97c6ba45](https://github.com/NOMORE-M/crypto-ai-trader/commit/d51212aa97d5acf44e53a6ad30f510af97c6ba45)
 - Pull request: [#34](https://github.com/NOMORE-M/crypto-ai-trader/pull/34)
 - Summary: Replace the overgrown README with a current-state project guide, preserve the previous merged work in this chronological log, require a change-history entry in every pull request targeting main, and automatically finalize the real merge timestamp and commit link after merge.
