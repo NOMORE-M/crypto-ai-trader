@@ -1701,9 +1701,18 @@ def test_spot_microstructure_feature_provider_adds_causal_flow_and_quote_feature
         observations=(observed, future),
     )
 
-    assert features.additional_features["spot_flow.microstructure_quote_imbalance_1_bars"] == Decimal("0.5")
-    assert features.additional_features["spot_flow.microstructure_buyer_quote_fraction_1_bars"] == Decimal("0.75")
-    assert features.additional_features["spot_flow.microstructure_trade_count_1_bars"] == Decimal("12")
+    assert (
+        features.additional_features["spot_flow.microstructure_quote_imbalance_1_bars"]
+        == Decimal("0.5")
+    )
+    assert (
+        features.additional_features["spot_flow.microstructure_buyer_quote_fraction_1_bars"]
+        == Decimal("0.75")
+    )
+    assert (
+        features.additional_features["spot_flow.microstructure_trade_count_1_bars"]
+        == Decimal("12")
+    )
     assert features.additional_features["spot_flow.spread_percent"] == Decimal("2")
     assert (
         features.additional_features["spot_flow.top_book_imbalance"]
