@@ -4011,6 +4011,9 @@ class MarketIntelligenceModule:
             *,
             require_depth_sequence: bool,
         ) -> None:
+            async def read_next() -> MarketObservation:
+                return await anext(stream)
+
             pending: list[MarketObservation] = []
             next_observation: asyncio.Task[MarketObservation] | None = None
             loop = asyncio.get_running_loop()
@@ -4018,7 +4021,7 @@ class MarketIntelligenceModule:
             try:
                 while not stop_event.is_set():
                     if next_observation is None:
-                        next_observation = asyncio.create_task(anext(stream))
+                        next_observation = asyncio.create_task(read_next())
                     done, _ = await asyncio.wait(
                         {next_observation},
                         timeout=0.5,
@@ -4053,7 +4056,9 @@ class MarketIntelligenceModule:
                         await next_observation
                     except (asyncio.CancelledError, StopAsyncIteration):
                         pass
-                await stream.aclose()
+                close_stream = getattr(stream, "aclose", None)
+                if callable(close_stream):
+                    await close_stream()
                 if pending:
                     await self.repository.save_observations(tuple(pending))
 
