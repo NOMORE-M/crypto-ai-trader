@@ -68,11 +68,15 @@ Current compatibility versions:
 |---|---:|
 | Surge label | 3 |
 | Feature schema | 3 |
-| Market feature definition | 2 |
+| Market feature definition | 3 |
 | Calibration method | 2 |
 | Outcome sampling method | 3 |
 
 Outcome-sampling versions 1 and 2 remain readable for audit, but are not eligible for current model promotion or routing. A fresh training summary must report outcome-sampling version 3 before current model readiness can be reassessed.
+
+The current feature definition adds causal multi-window price structure, prior-resistance breakout distance, candle range/wick shape, quote-flow acceleration/persistence, quote-volume participation and short-window realised-volatility features. These are model inputs, not approved standalone signals. Older market-feature definition v1/v2 artifacts are not eligible for routing.
+
+The example scheduled-training cap is now 30,000 **fit rows per horizon**. The trainer first labels valid history, purges overlapping outcomes, creates chronological/instrument partitions, and only then samples the fit partition with a balanced per-instrument time spread. Calibration and held-out test partitions are not downsampled, preserving natural event prevalence. Existing local `.env` files are not overwritten by `cp -n`; update `APP_MODEL_TRAINING_MAX_EXAMPLES=30000` explicitly after updating the checkout.
 
 The example training batch processes up to 30 instruments per run, with a 20% unseen-instrument holdout. Model promotion requires adequate independent samples, class balance, calibration and held-out quality. Do not weaken these gates to make a model appear ready. Each horizon is evaluated independently; a horizon without a compatible, calibrated, promoted model remains NO_TRADE.
 
