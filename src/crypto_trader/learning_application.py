@@ -1307,6 +1307,11 @@ class LinearModelArtifact:
     calibration_expected_calibration_error: float | None = None
     calibration_surge_positive_count: int = 0
     calibration_surge_negative_count: int = 0
+    calibration_direction_expected_calibration_error: float | None = None
+    calibration_direction_up_count: int = 0
+    calibration_direction_down_count: int = 0
+    calibration_direction_neutral_count: int = 0
+    direction_calibrated: bool = False
     calibration_fit_sample_count: int = 0
     calibration_method_version: int = _CALIBRATION_METHOD_VERSION
     outcome_sampling_method_version: int = _OUTCOME_SAMPLING_METHOD_VERSION
@@ -1394,9 +1399,19 @@ class LinearModelArtifact:
             not math.isfinite(calibration_ece) or calibration_ece < 0 or calibration_ece > 1
         ):
             raise ValueError("Model calibration ECE must be between zero and one.")
+        direction_ece = self.calibration_direction_expected_calibration_error
+        if direction_ece is not None and (
+            not math.isfinite(direction_ece) or direction_ece < 0 or direction_ece > 1
+        ):
+            raise ValueError("Directional calibration ECE must be between zero and one.")
+        if not isinstance(self.direction_calibrated, bool):
+            raise ValueError("Directional calibration state must be boolean.")
         if (
             self.calibration_surge_positive_count < 0
             or self.calibration_surge_negative_count < 0
+            or self.calibration_direction_up_count < 0
+            or self.calibration_direction_down_count < 0
+            or self.calibration_direction_neutral_count < 0
             or self.calibration_fit_sample_count < 0
         ):
             raise ValueError("Model calibration counts cannot be negative.")
@@ -1419,6 +1434,13 @@ class LinearModelArtifact:
             ),
             "calibration_surge_positive_count": self.calibration_surge_positive_count,
             "calibration_surge_negative_count": self.calibration_surge_negative_count,
+            "calibration_direction_expected_calibration_error": (
+                self.calibration_direction_expected_calibration_error
+            ),
+            "calibration_direction_up_count": self.calibration_direction_up_count,
+            "calibration_direction_down_count": self.calibration_direction_down_count,
+            "calibration_direction_neutral_count": self.calibration_direction_neutral_count,
+            "direction_calibrated": self.direction_calibrated,
             "calibration_fit_sample_count": self.calibration_fit_sample_count,
             "calibration_method_version": self.calibration_method_version,
             "outcome_sampling_method_version": self.outcome_sampling_method_version,
@@ -1485,6 +1507,21 @@ class LinearModelArtifact:
             calibration_surge_negative_count=int(
                 payload.get("calibration_surge_negative_count", 0)
             ),
+            calibration_direction_expected_calibration_error=(
+                float(payload["calibration_direction_expected_calibration_error"])
+                if payload.get("calibration_direction_expected_calibration_error") is not None
+                else None
+            ),
+            calibration_direction_up_count=int(
+                payload.get("calibration_direction_up_count", 0)
+            ),
+            calibration_direction_down_count=int(
+                payload.get("calibration_direction_down_count", 0)
+            ),
+            calibration_direction_neutral_count=int(
+                payload.get("calibration_direction_neutral_count", 0)
+            ),
+            direction_calibrated=bool(payload.get("direction_calibrated", False)),
             calibration_fit_sample_count=int(
                 payload.get("calibration_fit_sample_count", 0)
             ),
@@ -1510,6 +1547,14 @@ class LinearPredictionModel:
 
     def __init__(self, artifact: LinearModelArtifact) -> None:
         self.artifact = artifact
+
+    @property
+    def direction_calibrated(self) -> bool:
+        return (
+            self.artifact.direction_calibrated
+            and self.artifact.calibration_direction_expected_calibration_error is not None
+            and self.artifact.calibration_method_version == _CALIBRATION_METHOD_VERSION
+        )
 
     @property
     def calibrated(self) -> bool:
@@ -1612,6 +1657,7 @@ class LinearPredictionModel:
             model_id=self.artifact.model_id,
             model_version=self.artifact.model_version,
             calibrated=self.calibrated,
+            direction_calibrated=self.direction_calibrated,
         )
 
 
@@ -1620,6 +1666,9 @@ class RegisteredPredictionModel(PredictionModel, Protocol):
 
     @property
     def calibrated(self) -> bool: ...
+
+    @property
+    def direction_calibrated(self) -> bool: ...
 
     @property
     def horizon(self) -> PredictionHorizon: ...
