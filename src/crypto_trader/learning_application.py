@@ -1442,7 +1442,7 @@ class LinearModelArtifact:
             raise ValueError("Model artifact surge_label_version is unsupported.")
         if self.calibration_method_version not in {1, 2}:
             raise ValueError("Model artifact calibration_method_version is unsupported.")
-        if self.outcome_sampling_method_version not in {1, 2, 3, 4}:
+        if self.outcome_sampling_method_version not in {1, 2, 3, 4, 5}:
             raise ValueError("Model artifact outcome_sampling_method_version is unsupported.")
         if self.market_feature_definition_version not in {1, 2, 3, 4}:
             raise ValueError("Model artifact market_feature_definition_version is unsupported.")
