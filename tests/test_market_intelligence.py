@@ -43,10 +43,10 @@ from crypto_trader.market_intelligence import (
     SpotDepthFeatureProvider,
     SpotMicrostructureFeatureProvider,
     SQLiteMarketDataStore,
-    _SequenceValidatedDepthBook,
     TrendRegime,
     UnsupportedInstrumentError,
     VolatilityRegime,
+    _SequenceValidatedDepthBook,
     _timeframe_duration,
 )
 

@@ -1852,7 +1852,14 @@ class BinanceSpotAdapter:
             first_bucket_ms = (connection_started_ms // duration_ms) * duration_ms
             connection_error: Exception | None = None
 
-            def new_bucket(symbol: str, bucket_start_ms: int) -> _SpotDepthBucket | None:
+            def new_bucket(
+                symbol: str,
+                bucket_start_ms: int,
+                *,
+                books: dict[str, _SequenceValidatedDepthBook | None] = books,
+                ready_since_ms: dict[str, int | None] = ready_since_ms,
+                first_bucket_ms: int = first_bucket_ms,
+            ) -> _SpotDepthBucket | None:
                 book = books[symbol]
                 if book is None:
                     return None
@@ -1870,7 +1877,13 @@ class BinanceSpotAdapter:
                     book=book.clone(),
                 )
 
-            def advance_buckets(now_ms: int) -> list[MarketObservation]:
+            def advance_buckets(
+                now_ms: int,
+                *,
+                books: dict[str, _SequenceValidatedDepthBook | None] = books,
+                buckets: dict[str, _SpotDepthBucket | None] = buckets,
+                new_bucket: Any = new_bucket,
+            ) -> list[MarketObservation]:
                 completed: list[MarketObservation] = []
                 for symbol in instrument_by_symbol:
                     book = books[symbol]
@@ -1895,6 +1908,9 @@ class BinanceSpotAdapter:
                 book: _SequenceValidatedDepthBook,
                 update_count: int,
                 now_ms: int,
+                *,
+                buckets: dict[str, _SpotDepthBucket | None] = buckets,
+                new_bucket: Any = new_bucket,
             ) -> None:
                 bucket = buckets[symbol]
                 if bucket is None:
@@ -1905,7 +1921,21 @@ class BinanceSpotAdapter:
                     bucket.book = book.clone()
                     bucket.depth_update_count += update_count
 
-            def attempt_snapshot_sync(symbol: str, now_ms: int) -> None:
+            def attempt_snapshot_sync(
+                symbol: str,
+                now_ms: int,
+                *,
+                snapshot_tasks: dict[
+                    str, asyncio.Task[Mapping[str, object]] | None
+                ] = snapshot_tasks,
+                snapshot_payloads: dict[str, Mapping[str, object] | None] = snapshot_payloads,
+                buffers: dict[str, list[Mapping[str, object]]] = buffers,
+                books: dict[str, _SequenceValidatedDepthBook | None] = books,
+                ready_since_ms: dict[str, int | None] = ready_since_ms,
+                buckets: dict[str, _SpotDepthBucket | None] = buckets,
+                new_bucket: Any = new_bucket,
+                mark_depth_update: Any = mark_depth_update,
+            ) -> None:
                 task = snapshot_tasks[symbol]
                 if task is not None and task.done():
                     snapshot_payloads[symbol] = task.result()
