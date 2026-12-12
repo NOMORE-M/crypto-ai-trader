@@ -195,6 +195,7 @@ To run the optional experiment, temporarily set `APP_MODEL_FEATURE_ABLATION_ENAB
 - [Deep feature and model analysis](docs/FEATURE_MODEL_DEEP_ANALYSIS.md) — source-code audit, long-surge hypotheses, model gaps and the empirical experiment roadmap.
 - [Multi-strategy research specification](docs/multi_strategy_research_specification.md) — research specification, not an approved strategy implementation.
 - [Change history](docs/CHANGE_HISTORY.md) — dated record of merged changes.
+- [Next-session handover](docs/NEXT_SESSION_HANDOVER.md) — current branch/PR state, safety boundaries, owner-PC evidence gaps and exact continuation steps.
 
 ## Development and merge policy
 
