@@ -1,7 +1,7 @@
 # Upward-Surge Feature Research and Implementation Roadmap
 
 **Research cut-off:** 12 December 2026  
-**Current strategy:** upward-only LONG paper entries. A surge label means the +5% target is reached before the configured initial stop within the forecast horizon. Future candles are processed chronologically; if one OHLC candle touches both target and stop, the label resolves conservatively as stop-first because intrabar ordering is unknown. The initial stop defaults to 6% and follows `APP_STOP_LOSS_FRACTION`. Current horizons are 5m, 30m, 1h, 4h, 8h, 12h, 18h and 24h.  
+**Current strategy:** upward-only LONG paper entries. A surge label means the +5% target is reached before the configured initial stop within the forecast horizon. Future candles are processed chronologically; if one OHLC candle touches both target and stop, the label resolves conservatively as stop-first because intrabar ordering is unknown. The initial stop defaults to 6% and follows `APP_STOP_LOSS_FRACTION`. Surge-label v4 enters at the next completed candle open and replays the gross paper trailing-exit path (5% activation and 2% trailing distance by default) or initial stop/horizon exit; one-minute OHLC remains an approximation. Current horizons are 5m, 30m, 1h, 4h, 8h, 12h, 18h and 24h.  
 **Status:** candle-derived feature additions are implemented in the working branch under market-feature definition v3. They remain research inputs, not approved standalone signals, until point-in-time, grouped-ablation and held-out promotion gates pass.
 
 ## 1. Executive conclusion
@@ -187,7 +187,7 @@ This intentionally reduces the available evidence for long horizons. A 24-hour t
 
 Optional model inputs are no longer represented only by numeric zero. Feature schema version 3 adds an explicit `.is_missing` indicator for nullable base and provider features. A missing order-book reading is therefore distinguishable from a measured zero imbalance. Dynamic provider fields may also be absent at inference when the trained schema includes their missingness indicator. Dynamic predictor columns that were never observed in training are not added to the model.
 
-Feature schema version 1/2 artefacts do not contain these indicators and are no longer eligible for promotion or runtime use. They remain in registry history but need retraining using schema version 3.
+Feature schema version 1/2 artefacts do not contain these indicators and are no longer eligible for promotion or runtime use. Direction calibration is separately audited from upward-surge probability; the direction head is not usable for directional decisions unless its own per-class count and one-vs-rest ECE gates pass. They remain in registry history but need retraining using schema version 3.
 
 ## 9. Paper holding-period alignment
 
