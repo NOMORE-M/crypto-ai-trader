@@ -311,7 +311,7 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 
 
 ## PR #49 — feat(learning): add research-only directional barrier labels
-- Merged (UTC): pending
-- Merge commit: pending
+- Merged (UTC): 2026-12-12 19:16:25 UTC
+- Merge commit: [4ac8bfa62105c4be7324336530e3779b8fe8cdab](https://github.com/NOMORE-M/crypto-ai-trader/commit/4ac8bfa62105c4be7324336530e3779b8fe8cdab)
 - Pull request: pending
 - Summary: Add a future-only first-passage research outcome for upper-first, lower-first, neither-barrier and same-candle ambiguous paths; use next-candle-open entry, explicit configurable barriers, post-entry gap timing and conservative ambiguity; add chronological batch labelling with shared history validation and incomplete-tail omission; add regression tests and direction/model research documentation. No production direction, surge label, routing or execution behaviour changes.
