@@ -6390,6 +6390,10 @@ class RegistryPredictionModel:
         features: PredictionFeatures,
         horizon: PredictionHorizon,
     ) -> ModelForecast:
+        if features.timeframe != self.timeframe:
+            raise ModelTrainingError(
+                "Registry prediction router requires features from its configured timeframe."
+            )
         if horizon.name not in self.horizons or self.horizons[horizon.name] != horizon:
             raise ModelTrainingError("Requested horizon is not configured in the registry router.")
         model = self.registry.get_active_model(horizon.name)
