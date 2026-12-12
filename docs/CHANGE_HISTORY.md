@@ -258,6 +258,6 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 - Summary: Resume a backfill from a quality-valid completed-candle prefix already committed to SQLite, fetch only the missing tail, fall back to the original start when stored coverage is invalid, and avoid classifying an in-progress final candle as exhausted history.
 
 ## PR #41 — fix(market): recognise short history ending with an open candle
-- Merged (UTC): pending
-- Merge commit: pending
+- Merged (UTC): 2026-12-12 05:52:22 UTC
+- Merge commit: [529512f3b3ab553789d415e6513144b1e1e25adf](https://github.com/NOMORE-M/crypto-ai-trader/commit/529512f3b3ab553789d415e6513144b1e1e25adf)
 - Summary: Preserve the available-history-exhausted signal when a short final Binance page includes an in-progress candle, and add regression coverage for instruments whose available history cannot satisfy the full 60,000-candle target.
