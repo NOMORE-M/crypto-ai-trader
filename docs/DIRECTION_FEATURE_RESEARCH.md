@@ -786,7 +786,7 @@ The disposable branch `feat/directional-barrier-research` adds an independent hi
 - `LOWER_FIRST`: the downside barrier is reached before the upside barrier.
 - `NEITHER`: neither barrier is reached inside the forecast horizon.
 - `AMBIGUOUS`: one OHLC candle touches both barriers and intrabar order cannot be observed. This class is kept separate and must not be assigned to either direction.
-- If the next candle opens through a barrier, the gap direction is labelled first with a zero-second time-to-event.
+- If a subsequent candle opens through a barrier, the gap direction is first and its event time is measured from entry to that candle open. The next candle is the entry candle, so it cannot be beyond a barrier measured relative to its own open.
 - A candle-resolved barrier time is an upper bound at candle close, not an exact intrabar event time.
 
 The batch API `label_many_directional_barriers` validates one chronological instrument/timeframe series and omits only incomplete trailing horizons. It preserves per-outcome quality/gap validation.
