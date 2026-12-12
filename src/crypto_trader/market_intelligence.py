@@ -2426,7 +2426,6 @@ class MarketFeatureEngine:
             realised_volatility_by_window[window] = realised
             extra[f"volatility.realised_{window}_bars"] = realised
         volatility_5 = realised_volatility_by_window[5]
-        volatility_20 = volatility_20
         extra["volatility.compression_5_vs_20"] = (
             volatility_5 / volatility_20
             if volatility_5 is not None and volatility_20 is not None and volatility_20 > _ZERO
