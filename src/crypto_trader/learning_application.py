@@ -2895,7 +2895,7 @@ class ModelTrainingRuntimeConfig:
     retry_interval_seconds: float = 3600.0
     history_candle_limit: int = 30000
     maximum_instruments_per_run: int = 10
-    maximum_examples_per_horizon: int = 5000
+    maximum_examples_per_horizon: int = 30000
     maximum_observations_per_instrument: int = 5000
     minimum_labelled_examples: int = 1000
     instrument_holdout_fraction: float = 0.20
@@ -2995,7 +2995,7 @@ class ModelTrainingRuntimeConfig:
                     environ.get("APP_MODEL_TRAINING_MAX_INSTRUMENTS", "10")
                 ),
                 maximum_examples_per_horizon=int(
-                    environ.get("APP_MODEL_TRAINING_MAX_EXAMPLES", "5000")
+                    environ.get("APP_MODEL_TRAINING_MAX_EXAMPLES", "30000")
                 ),
                 maximum_observations_per_instrument=int(
                     environ.get("APP_MODEL_TRAINING_MAX_OBSERVATIONS", "5000")
@@ -5396,6 +5396,15 @@ class LocalApplicationOrchestrator:
                 item
                 for key in ordered
                 for item in ordered[key]
+            )
+        if maximum_count < len(ordered):
+            selected_keys = sorted(
+                ordered,
+                key=lambda key: (-len(ordered[key]), key),
+            )[:maximum_count]
+            return tuple(
+                ordered[key][-1]
+                for key in selected_keys
             )
 
         # Allocate proportionally to available rows while ensuring that small
