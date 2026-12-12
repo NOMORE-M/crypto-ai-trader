@@ -178,7 +178,7 @@ GitHub Actions runs Ruff, strict mypy and pytest on Python 3.11 and 3.12 for pul
 ## Next acceptance gates
 
 1. On the owner's local data, confirm a fresh training run reports `surge_label_version: 4` and `outcome_sampling_method_version: 5`, and monitor `instruments_processed`, `current_instrument`, and per-horizon labelled/non-overlapping sample counts while it runs.
-2. Enable the optional grouped feature-ablation study for one eligible horizon and compare the baseline with price-structure, Spot-flow, volatility and combined features using the identical held-out split. Results appear in `/api/training` as `feature_ablation_results`; the trials are research-only and are never registered or promoted.
+2. Enable the optional grouped feature-ablation study for one eligible horizon and compare the baseline with price-structure, Spot-flow, volatility and combined features using the identical held-out split. Results appear in `/api/training` as `feature_ablation_results`; the trials are research-only and are never registered or promoted. The same opt-in run now also evaluates a baseline early-surge classifier with separate training, validation calibration and held-out test evidence; it is metrics-only and is never registered or routed.
 3. Review held-out Brier skill, calibration, precision/recall at the 70% threshold and after-cost selected-signal diagnostics. Keep direction decisions disabled where the independent direction audit fails.
 4. Confirm `/api/reconciliation` remains consistent and cycle/protective-monitor errors are understood.
 5. Verify safe restart, transient network recovery and the four-store backup/restore procedure.
@@ -195,6 +195,7 @@ To run the optional experiment, temporarily set `APP_MODEL_FEATURE_ABLATION_ENAB
 - [Deep feature and model analysis](docs/FEATURE_MODEL_DEEP_ANALYSIS.md) — source-code audit, long-surge hypotheses, model gaps and the empirical experiment roadmap.
 - [Multi-strategy research specification](docs/multi_strategy_research_specification.md) — research specification, not an approved strategy implementation.
 - [Change history](docs/CHANGE_HISTORY.md) — dated record of merged changes.
+- [Next-session handover](docs/NEXT_SESSION_HANDOVER.md) — current branch/PR state, safety boundaries, owner-PC evidence gaps and exact continuation steps.
 
 ## Development and merge policy
 

@@ -1888,7 +1888,7 @@ async def test_scheduled_training_builds_candidate_from_completed_stored_candles
     )
     assert result.feature_ablation_enabled is True
     assert result.feature_ablation_horizons_run == 1
-    assert len(result.feature_ablation_results) == 6
+    assert len(result.feature_ablation_results) == 7
     assert result.feature_ablation_results[0]["experiment"] == "baseline"
     assert result.feature_ablation_results[0]["status"] == "completed"
     versions = registry.model_versions(HORIZON_1M.name)
@@ -2460,6 +2460,9 @@ def diverse_labelled_example(index: int) -> LabelledTrainingExample:
         direction=direction,
         # Keep the synthetic surge target learnable from the feature pattern.
         is_surge=class_index == 0,
+        time_to_surge_seconds=(
+            Decimal("10") if class_index == 0 else None
+        ),
     )
     return LabelledTrainingExample(features=features, outcome=outcome)
 
@@ -2576,6 +2579,7 @@ def test_grouped_feature_ablation_uses_identical_temporal_partitions() -> None:
                 epochs=30,
                 minimum_training_samples=30,
                 minimum_calibration_samples=15,
+                maximum_calibration_ece=1.0,
             )
         )
     )
@@ -2593,8 +2597,9 @@ def test_grouped_feature_ablation_uses_identical_temporal_partitions() -> None:
         "spot_depth",
         "volatility",
         "all_market_features",
+        "early_surge_research_head",
     ]
-    baseline, price, flow, depth, volatility, all_features = results
+    baseline, price, flow, depth, volatility, all_features, early_head = results
     assert baseline["status"] == "completed"
     assert baseline["additional_feature_count"] == 0
     for item in (baseline, price, flow, depth, volatility, all_features):
@@ -2623,6 +2628,16 @@ def test_grouped_feature_ablation_uses_identical_temporal_partitions() -> None:
         "spot_depth",
         "volatility",
     ]
+    assert early_head["status"] == "completed"
+    assert early_head["calibrated"] is True
+    assert early_head["training_sample_count"] == 60
+    assert early_head["validation_sample_count"] == 30
+    assert early_head["test_sample_count"] == 30
+    assert early_head["training_early_surge_positive_count"] == 20
+    assert early_head["test_early_surge_positive_count"] == 10
+    assert early_head["test_early_surge_negative_count"] == 20
+    assert early_head["test_brier_score"] is not None
+    assert early_head["test_average_precision"] is not None
     assert all_features["additional_feature_count"] > price["additional_feature_count"]
 
 
@@ -4291,3 +4306,66 @@ def test_forecast_evaluator_marks_missing_historical_spread_coverage() -> None:
     assert metrics.estimated_net_strategy_positive_rate is None
     assert metrics.selected_signals_with_spread == 0
     assert metrics.selected_signal_spread_coverage == Decimal("0")
+
+def test_early_surge_research_head_fails_closed_without_training_class_variation() -> None:
+    split = diverse_walk_forward_split()
+    no_positive_training = tuple(
+        replace(
+            example,
+            outcome=replace(
+                example.outcome,
+                is_surge=False,
+                time_to_surge_seconds=None,
+            ),
+        )
+        for example in split.training
+    )
+    trainer = LinearModelTrainer(
+        LinearModelTrainingConfig(
+            epochs=20,
+            minimum_training_samples=30,
+            minimum_calibration_samples=15,
+            maximum_calibration_ece=1.0,
+        )
+    )
+
+    result = trainer.train_early_surge_research(
+        replace(split, training=no_positive_training)
+    )
+
+    assert result["status"] == "insufficient_training_class_variation"
+    assert result["calibrated"] is False
+    assert result["training_early_surge_positive_count"] == 0
+    assert result["training_early_surge_negative_count"] == 60
+
+
+def test_early_surge_research_head_requires_both_validation_audit_classes() -> None:
+    split = diverse_walk_forward_split()
+    no_positive_audit = tuple(
+        replace(
+            example,
+            outcome=replace(
+                example.outcome,
+                is_surge=False,
+                time_to_surge_seconds=None,
+            ),
+        )
+        for example in split.validation[15:]
+    )
+    trainer = LinearModelTrainer(
+        LinearModelTrainingConfig(
+            epochs=20,
+            minimum_training_samples=30,
+            minimum_calibration_samples=15,
+            maximum_calibration_ece=1.0,
+        )
+    )
+
+    result = trainer.train_early_surge_research(
+        replace(split, validation=(*split.validation[:15], *no_positive_audit))
+    )
+
+    assert result["status"] == "uncalibrated_research_only"
+    assert result["calibrated"] is False
+    assert result["calibration_audit_early_surge_positive_count"] == 0
+    assert result["calibration_audit_early_surge_negative_count"] == 15

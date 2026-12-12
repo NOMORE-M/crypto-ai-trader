@@ -447,3 +447,22 @@ The held-out evaluator now reports:
 These diagnostics are persisted in model candidate metrics, exposed by the model registry endpoint and included in grouped feature-ablation results. They are descriptive only and do not affect model routing, order proposals, promotion gates or paper execution.
 
 Tests cover early first-third hits, late hits, stop-before-target paths and the held-out diagnostic calculations. The next research increment is to run this measurement on the owner's 5-minute data, then decide whether a separately calibrated early-surge prediction head is justified. Do not train or promote a second head solely because the new label exists.
+
+
+## 15. Research-only early-surge classifier
+
+The second disposable branch, `feat/early-surge-research-head`, adds a small regularised linear classifier for the derived early-surge target. It runs only inside the existing opt-in grouped feature-ablation study, using the same purged train/validation/test split. The first implementation uses the baseline feature vector (no additional market-feature families) to keep the initial comparison interpretable.
+
+The research head follows the same temporal discipline as the production trainer:
+
+- Feature normalisation is fit on the training partition only.
+- Binary weights are fit on training rows using the natural class prevalence; no class balancing or resampling is applied.
+- Probability temperature is selected on the earlier, purged validation-fit subset.
+- Calibration reliability is audited on later, untouched validation rows.
+- Brier score/skill, log loss, average precision, precision/recall at 0.70, and selected-signal gross/after-cost diagnostics are calculated only on the untouched test partition.
+
+The result is appended to `feature_ablation_results` as `early_surge_research_head`. It is a metrics-only experiment: it creates no artifact, is not registered, cannot be promoted, does not modify the production forecast contract and is not read by the router or decision engine. A low or uncalibrated result is useful evidence; do not relax the sample or calibration requirements to force a pass.
+
+The existing grouped surge-feature comparison contains six fits (baseline, price structure, Spot flow, Spot depth, volatility and all supported market features). Enabling the runner now adds at most one more early-surge research fit for each selected horizon, for a maximum of seven linear fits per horizon. It remains disabled by default and is bounded by `APP_MODEL_FEATURE_ABLATION_MAX_HORIZONS`.
+
+The next evidence gate is a fresh owner-PC run on the actual 5-minute dataset. Inspect early-target class counts, calibration audit counts, held-out average precision/Brier skill, selected early-signal count, spread coverage and after-cost return together. The model should only become a production candidate after multi-fold future-time and unseen-instrument validation demonstrates stable incremental value.

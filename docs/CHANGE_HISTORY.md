@@ -301,3 +301,10 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 - Merge commit: [f21c8002cb8ba0831ada1f7c1270b6021a497674](https://github.com/NOMORE-M/crypto-ai-trader/commit/f21c8002cb8ba0831ada1f7c1270b6021a497674)
 - Pull request: pending
 - Summary: Derive a conservative first-third-of-horizon early-surge target from the existing time-to-surge label; report early-surge prevalence, timing and selected-signal early-entry diagnostics in held-out candidate metrics, the model registry and grouped feature ablations; add regression tests and research documentation. No production model head, decision rule or live execution path is changed.
+
+
+## PR #48 — feat(learning): evaluate a research-only early-surge classifier
+- Merged (UTC): pending
+- Merge commit: pending
+- Pull request: pending
+- Summary: Add a metrics-only linear classifier for the first-third-of-horizon early-surge target to the opt-in grouped research run; fit features on training only, calibrate on a purged earlier validation subset, audit later validation rows, and report average precision, Brier skill, threshold metrics and selected-signal after-cost evidence on the untouched test. The classifier is never registered, promoted or routed; update tests and operator/research documentation.
