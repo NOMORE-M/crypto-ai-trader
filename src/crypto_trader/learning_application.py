@@ -486,9 +486,10 @@ class HistoricalOutcomeLabeler:
 
         This target is research-only and does not alter the terminal-return
         direction label or production surge label. Entry is approximated by the
-        next candle open. If that open gaps through a barrier, the gap direction
-        is first at time zero. If one OHLC candle touches both barriers, the
-        result is AMBIGUOUS because candle data cannot establish ordering.
+        next candle open. A later candle opening gap through a barrier is
+        timestamped at that open relative to entry. If one OHLC candle touches
+        both barriers, the result is AMBIGUOUS because candle data cannot
+        establish ordering.
         """
         self._validate_directional_barrier_fractions(
             upside_fraction,
@@ -590,15 +591,20 @@ class HistoricalOutcomeLabeler:
                 max(0.0, (candle.close_time - entry_time).total_seconds())
             ))
 
+        def gap_event_time(candle: Candle) -> Decimal:
+            return Decimal(str(
+                max(0.0, (candle.open_time - entry_time).total_seconds())
+            ))
+
         for candle in future_candles:
-            # Opening gaps are observable before the within-candle high/low path.
+            # A later open can gap through either barrier after the entry candle.
             if candle.open >= upper_price:
                 barrier_class = "UPPER_FIRST"
-                time_to_upside = _ZERO
+                time_to_upside = gap_event_time(candle)
                 break
             if candle.open <= lower_price:
                 barrier_class = "LOWER_FIRST"
-                time_to_downside = _ZERO
+                time_to_downside = gap_event_time(candle)
                 break
 
             upside_touched = candle.high >= upper_price
