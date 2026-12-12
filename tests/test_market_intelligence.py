@@ -1792,6 +1792,30 @@ def test_sequence_validated_depth_book_applies_ranges_and_detects_stale_or_gappe
     assert book.bids == before_gap
 
 
+def test_sequence_validated_depth_book_copy_is_immutable_against_future_updates() -> None:
+    book = _SequenceValidatedDepthBook.from_snapshot(
+        instrument(),
+        {
+            "lastUpdateId": 200,
+            "bids": [["99", "1"]],
+            "asks": [["101", "1"]],
+        },
+        max_levels=20,
+        observed_at_ms=1_735_689_600_000,
+    )
+    candle_state = book.clone()
+    assert book.apply_update({
+        "U": 201,
+        "u": 201,
+        "E": 1_735_689_600_100,
+        "b": [["99", "5"]],
+        "a": [],
+    }) == "applied"
+    assert book.bids[Decimal("99")] == Decimal("5")
+    assert candle_state.bids[Decimal("99")] == Decimal("1")
+    assert candle_state.last_update_id == 200
+
+
 def test_spot_depth_feature_provider_requires_sequence_complete_point_in_time_buckets() -> None:
     selected = instrument()
     latest = candle(24)

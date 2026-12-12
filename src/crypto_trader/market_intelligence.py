@@ -913,6 +913,18 @@ class _SequenceValidatedDepthBook:
         book._validate_uncrossed()
         return book
 
+    def clone(self) -> _SequenceValidatedDepthBook:
+        """Return an independent point-in-time copy of the local book state."""
+        return _SequenceValidatedDepthBook(
+            instrument=self.instrument,
+            snapshot_update_id=self.snapshot_update_id,
+            last_update_id=self.last_update_id,
+            max_levels=self.max_levels,
+            bids=dict(self.bids),
+            asks=dict(self.asks),
+            event_time_ms=self.event_time_ms,
+        )
+
     def _trim_levels(self) -> None:
         if len(self.bids) > self.max_levels:
             kept_bids = sorted(self.bids, reverse=True)[: self.max_levels]
@@ -1855,7 +1867,7 @@ class BinanceSpotAdapter:
                     bucket_start_ms=bucket_start_ms,
                     bucket_complete=bucket_complete,
                     depth_sequence_complete=sequence_complete,
-                    book=book,
+                    book=book.clone(),
                 )
 
             def advance_buckets(now_ms: int) -> list[MarketObservation]:
@@ -1890,7 +1902,7 @@ class BinanceSpotAdapter:
                     bucket = new_bucket(symbol, bucket_start)
                     buckets[symbol] = bucket
                 if bucket is not None:
-                    bucket.book = book
+                    bucket.book = book.clone()
                     bucket.depth_update_count += update_count
 
             def attempt_snapshot_sync(symbol: str, now_ms: int) -> None:
@@ -2008,6 +2020,10 @@ class BinanceSpotAdapter:
                         if symbol not in instrument_by_symbol:
                             continue
                         received_ms = int(datetime.now(UTC).timestamp() * 1000)
+                        # Finalise any bar that ended while this socket read was
+                        # pending before applying the newly received update.
+                        for observation in advance_buckets(received_ms):
+                            yield observation
 
                         if books[symbol] is None:
                             if len(buffers[symbol]) >= max_buffered_events:

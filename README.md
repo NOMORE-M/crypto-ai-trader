@@ -100,7 +100,7 @@ Only completed timeframe buckets whose full interval had a synchronised depth bo
 
 Depth capture uses a separate public WebSocket connection and bounded REST snapshots per watched symbol. Start with one or two symbols, check request-weight usage, RAM and SQLite growth, then widen only after a sustained paper soak. It is forward-only and has no historical depth backfill. The model feature definition advances to v6, so v5 and earlier artifacts must be retrained. Capture remains disabled by default and live trading is unchanged.
 
-When using flow or depth features for training, set `APP_MODEL_TRAINING_MAX_OBSERVATIONS` high enough to span the desired captured history (up to 60,000 per instrument for the sample 208-day five-minute target). Keep the watchlist small and review RAM/database growth before widening it.
+When using flow or depth features for training, set `APP_MODEL_TRAINING_MAX_OBSERVATIONS` high enough to span the desired captured history (60,000 per instrument for one feed or 120,000 when flow and depth are both enabled across the sample 208-day five-minute target). Keep the watchlist small and review RAM/database growth before widening it.
 
 ## Storage
 
