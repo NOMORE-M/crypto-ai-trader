@@ -1997,19 +1997,32 @@ class BinanceSpotAdapter:
                     buckets[symbol] = new_bucket(symbol, bucket_start)
                 mark_depth_update(symbol, candidate, applied_count, now_ms)
 
-            def restart_symbol_sync(symbol: str) -> None:
+            def restart_symbol_sync(
+                symbol: str,
+                *,
+                current_buckets: dict[str, _SpotDepthBucket | None] = buckets,
+                current_books: dict[str, _SequenceValidatedDepthBook | None] = books,
+                current_ready_since_ms: dict[str, int | None] = ready_since_ms,
+                current_buffers: dict[str, list[Mapping[str, object]]] = buffers,
+                current_snapshot_payloads: dict[
+                    str, Mapping[str, object] | None
+                ] = snapshot_payloads,
+                current_snapshot_tasks: dict[
+                    str, asyncio.Task[Mapping[str, object]] | None
+                ] = snapshot_tasks,
+            ) -> None:
                 """Invalidate this symbol's current bucket and obtain a fresh snapshot."""
-                current_bucket = buckets[symbol]
+                current_bucket = current_buckets[symbol]
                 if current_bucket is not None:
                     current_bucket.depth_sequence_complete = False
-                books[symbol] = None
-                ready_since_ms[symbol] = None
-                buffers[symbol] = []
-                snapshot_payloads[symbol] = None
-                previous_task = snapshot_tasks[symbol]
+                current_books[symbol] = None
+                current_ready_since_ms[symbol] = None
+                current_buffers[symbol] = []
+                current_snapshot_payloads[symbol] = None
+                previous_task = current_snapshot_tasks[symbol]
                 if previous_task is not None and not previous_task.done():
                     previous_task.cancel()
-                snapshot_tasks[symbol] = asyncio.create_task(
+                current_snapshot_tasks[symbol] = asyncio.create_task(
                     fetch_snapshot(instrument_by_symbol[symbol])
                 )
 
