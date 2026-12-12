@@ -55,6 +55,7 @@ from crypto_trader.learning_application import (
     WalkForwardSplit,
     _ExecutionMarketDataSource,
     _model_feature_vector,
+    _runtime_prediction_config,
     _send_dashboard_http_response,
 )
 from crypto_trader.market_intelligence import (
@@ -3306,8 +3307,9 @@ def test_local_runtime_factory_rejects_database_path_collisions() -> None:
 def test_application_runtime_config_defaults_to_eight_prediction_horizons() -> None:
     config = ApplicationRuntimeConfig.from_env({})
 
+    assert config.timeframe == "5m"
     assert [item.name for item in config.prediction_horizons] == [
-        "5m",
+        "15m",
         "30m",
         "1h",
         "4h",
@@ -3326,6 +3328,84 @@ def test_application_runtime_config_defaults_to_eight_prediction_horizons() -> N
     ]
     with pytest.raises(ValueError, match="APP_PREDICTION_HORIZONS"):
         ApplicationRuntimeConfig.from_env({"APP_PREDICTION_HORIZONS": "soon"})
+
+
+def test_five_minute_runtime_uses_a_matching_feature_freshness_window() -> None:
+    config = ApplicationRuntimeConfig.from_env(
+        {
+            "APP_TIMEFRAME": "5m",
+            "APP_CYCLE_INTERVAL_SECONDS": "60",
+        }
+    )
+
+    prediction_config = _runtime_prediction_config(config)
+
+    assert prediction_config.maximum_feature_age_seconds == 360.0
+
+
+def test_model_training_and_registry_routing_are_bound_to_candle_timeframe(
+    tmp_path,
+) -> None:
+    split = diverse_walk_forward_split()
+
+    def to_five_minutes(example: LabelledTrainingExample) -> LabelledTrainingExample:
+        features = replace(example.features, timeframe="5m")
+        outcome = replace(example.outcome, timeframe="5m")
+        return LabelledTrainingExample(features=features, outcome=outcome)
+
+    five_minute_split = replace(
+        split,
+        training=tuple(to_five_minutes(item) for item in split.training),
+        validation=tuple(to_five_minutes(item) for item in split.validation),
+        test=tuple(to_five_minutes(item) for item in split.test),
+    )
+    candidate = LinearModelTrainer(
+        LinearModelTrainingConfig(
+            epochs=40,
+            minimum_training_samples=30,
+            minimum_calibration_samples=15,
+        )
+    ).train_candidate(
+        five_minute_split,
+        model_id="five-minute-timeframe",
+        model_version="1.0.0",
+    )
+
+    assert candidate.artifact.timeframe == "5m"
+    restored = LinearModelArtifact.from_json(candidate.artifact.to_json())
+    assert restored.timeframe == "5m"
+
+    mismatched_features = replace(five_minute_split.test[0].features, timeframe="1m")
+    with pytest.raises(LearningApplicationError, match="different candle timeframe"):
+        candidate.model.predict(mismatched_features, HORIZON_1M)
+
+    registry = SQLiteModelRegistry(str(tmp_path / "timeframe-models.sqlite3"))
+    registry.register_candidate(candidate)
+    policy = ModelPromotionPolicy(
+        require_disjoint_test_instruments=False,
+        minimum_training_instruments=1,
+        minimum_test_samples=30,
+        maximum_directional_brier_score=Decimal("2"),
+        maximum_surge_brier_score=Decimal("1"),
+        minimum_prediction_interval_coverage=Decimal("0"),
+    )
+    registry.promote_candidate("five-minute-timeframe", "1.0.0", policy)
+
+    five_minute_router = RegistryPredictionModel(
+        registry,
+        (HORIZON_1M,),
+        timeframe="5m",
+    )
+    one_minute_router = RegistryPredictionModel(
+        registry,
+        (HORIZON_1M,),
+        timeframe="1m",
+    )
+    assert five_minute_router.is_calibrated_for(HORIZON_1M)
+    assert not one_minute_router.is_calibrated_for(HORIZON_1M)
+    with pytest.raises(LearningApplicationError, match="configured timeframe"):
+        five_minute_router.predict(mismatched_features, HORIZON_1M)
+    registry.close()
 
 
 def test_application_runtime_config_supports_multiple_or_all_market_quotes() -> None:

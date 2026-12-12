@@ -87,7 +87,7 @@ _DEFAULT_SURGE_THRESHOLD = Decimal("0.05")
 _DEFAULT_DIRECTIONAL_DEADBAND = Decimal("0.001")
 _DEFAULT_INFERENCE_DELAY = timedelta(seconds=5)
 _DEFAULT_PREDICTION_HORIZONS: tuple[PredictionHorizon, ...] = (
-    PredictionHorizon("5m", timedelta(minutes=5)),
+    PredictionHorizon("15m", timedelta(minutes=15)),
     PredictionHorizon("30m", timedelta(minutes=30)),
     PredictionHorizon("1h", timedelta(hours=1)),
     PredictionHorizon("4h", timedelta(hours=4)),
@@ -1399,8 +1399,13 @@ class LinearModelArtifact:
         _DEFAULT_SURGE_LABEL_CONFIGURATION_FINGERPRINT
     )
     market_feature_definition_version: int = _MARKET_FEATURE_DEFINITION_VERSION
+    # Model weights are tied to the candle interval used during feature construction.
+    timeframe: str = "1m"
 
     def __post_init__(self) -> None:
+        timeframe = self.timeframe.strip()
+        _timeframe_duration(timeframe)
+        object.__setattr__(self, "timeframe", timeframe)
         normalized_instruments = tuple(sorted({
             item.strip() for item in self.training_instruments if item.strip()
         }))
@@ -1528,6 +1533,7 @@ class LinearModelArtifact:
                 self.surge_label_configuration_fingerprint
             ),
             "market_feature_definition_version": self.market_feature_definition_version,
+            "timeframe": self.timeframe,
             "feature_means": list(self.feature_means),
             "feature_scales": list(self.feature_scales),
             "direction_weights": [list(row) for row in self.direction_weights],
@@ -1619,6 +1625,8 @@ class LinearModelArtifact:
             market_feature_definition_version=int(
                 payload.get("market_feature_definition_version", 1)
             ),
+            # Older artifacts were trained on the original one-minute configuration.
+            timeframe=str(payload.get("timeframe", "1m")),
         )
 
 
@@ -1652,6 +1660,10 @@ class LinearPredictionModel:
     @property
     def horizon(self) -> PredictionHorizon:
         return self.artifact.horizon
+
+    @property
+    def timeframe(self) -> str:
+        return self.artifact.timeframe
 
     @property
     def feature_schema_version(self) -> int:
@@ -1706,6 +1718,10 @@ class LinearPredictionModel:
             raise LearningApplicationError(
                 "Active linear model does not support the requested prediction horizon."
             )
+        if features.timeframe != self.artifact.timeframe:
+            raise LearningApplicationError(
+                "Active linear model was trained on a different candle timeframe."
+            )
         vector = _normalise_vector(
             _model_feature_vector(features, self.artifact.feature_names),
             self.artifact.feature_means,
@@ -1752,6 +1768,9 @@ class RegisteredPredictionModel(PredictionModel, Protocol):
 
     @property
     def horizon(self) -> PredictionHorizon: ...
+
+    @property
+    def timeframe(self) -> str: ...
 
     @property
     def feature_schema_version(self) -> int: ...
@@ -1872,6 +1891,10 @@ class LinearModelTrainer:
         if len(horizons) != 1:
             raise ModelTrainingError("A model candidate must use exactly one horizon.")
         horizon = next(iter(horizons))
+        timeframes = {example.features.timeframe for example in all_examples}
+        if len(timeframes) != 1:
+            raise ModelTrainingError("A model candidate must use exactly one candle timeframe.")
+        timeframe = next(iter(timeframes))
         if any(example.features.instrument.quote_asset == "" for example in all_examples):
             raise ModelTrainingError("Training data contains an invalid quote asset.")
 
@@ -2141,6 +2164,7 @@ class LinearModelTrainer:
                 surge_label_configuration_fingerprint
             ),
             market_feature_definition_version=market_feature_definition_version,
+            timeframe=timeframe,
             training_instruments=tuple(sorted({
                 "|".join((
                     example.features.instrument.exchange_id,
@@ -3235,7 +3259,7 @@ class ApplicationRuntimeConfig:
     quote_asset: str = "USDT"
     market_quote_assets: tuple[str, ...] | None = None
     market_type: str = "crypto"
-    timeframe: str = "1m"
+    timeframe: str = "5m"
     candle_history_limit: int = 1000
     minimum_history_candles: int = 21
     history_bootstrap_enabled: bool = False
@@ -3400,7 +3424,7 @@ class ApplicationRuntimeConfig:
                 if quote_filter else None
             ),
             market_type=environ.get("APP_MARKET_TYPE", "crypto"),
-            timeframe=environ.get("APP_TIMEFRAME", "1m"),
+            timeframe=environ.get("APP_TIMEFRAME", "5m"),
             candle_history_limit=history_limit,
             minimum_history_candles=minimum_history,
             history_bootstrap_enabled=bootstrap_enabled_text == "true",
@@ -3428,6 +3452,13 @@ class ApplicationRuntimeConfig:
             ),
             exchange_id=environ.get("APP_EXCHANGE_ID") or None,
         )
+
+ 
+def _runtime_prediction_config(config: ApplicationRuntimeConfig) -> PredictionConfig:
+    """Allow a completed base candle to remain usable until the next cycle."""
+    timeframe_seconds = _timeframe_duration(config.timeframe).total_seconds()
+    maximum_age = max(120.0, timeframe_seconds + config.cycle_interval_seconds)
+    return PredictionConfig(maximum_feature_age_seconds=maximum_age)
 
 
 @dataclass(frozen=True, slots=True)
@@ -4355,6 +4386,7 @@ class LocalApplicationOrchestrator:
             or getattr(model, "feature_schema_version", 1) != _FEATURE_SCHEMA_VERSION
             or getattr(model, "market_feature_definition_version", 1)
             != _MARKET_FEATURE_DEFINITION_VERSION
+            or getattr(model, "timeframe", "1m") != self.config.timeframe
         ):
             return False
         self.prediction = AIPredictionDecisionModule(
@@ -4362,8 +4394,9 @@ class LocalApplicationOrchestrator:
                 registry,
                 self.config.prediction_horizons,
                 surge_label_configuration_fingerprint=expected_label_fingerprint,
+                timeframe=self.config.timeframe,
             ),
-            config=prediction_config,
+            config=prediction_config or _runtime_prediction_config(self.config),
             decision_policy=decision_policy or DecisionPolicy(signal_mode="surge_only"),
             clock=self.clock,
         )
@@ -5917,6 +5950,7 @@ class LocalApplicationOrchestrator:
                     surge_label_configuration_fingerprint=(
                         self.learning_module.outcome_labeler.configuration_fingerprint
                     ),
+                    timeframe=self.config.timeframe,
                 )
                 active_horizon_count = sum(
                     router.is_calibrated_for(horizon)
@@ -5925,6 +5959,7 @@ class LocalApplicationOrchestrator:
                 if self.prediction is None and active_horizon_count:
                     self.prediction = AIPredictionDecisionModule(
                         model=router,
+                        config=_runtime_prediction_config(self.config),
                         decision_policy=DecisionPolicy(signal_mode="surge_only"),
                         clock=self.clock,
                     )
@@ -6314,6 +6349,7 @@ class RegistryPredictionModel:
         surge_label_configuration_fingerprint: str = (
             _DEFAULT_SURGE_LABEL_CONFIGURATION_FINGERPRINT
         ),
+        timeframe: str = "1m",
     ) -> None:
         if not horizons:
             raise ValueError("Registry prediction router requires at least one horizon.")
@@ -6326,6 +6362,8 @@ class RegistryPredictionModel:
         self.surge_label_configuration_fingerprint = (
             surge_label_configuration_fingerprint
         )
+        self.timeframe = timeframe.strip()
+        _timeframe_duration(self.timeframe)
 
     @property
     def calibrated(self) -> bool:
@@ -6341,6 +6379,7 @@ class RegistryPredictionModel:
         return (
             model is not None
             and model.calibrated
+            and getattr(model, "timeframe", "1m") == self.timeframe
             and getattr(model, "surge_label_version", 0) == 4
             and getattr(model, "calibration_method_version", 1)
             == _CALIBRATION_METHOD_VERSION
@@ -6358,12 +6397,17 @@ class RegistryPredictionModel:
         features: PredictionFeatures,
         horizon: PredictionHorizon,
     ) -> ModelForecast:
+        if features.timeframe != self.timeframe:
+            raise ModelTrainingError(
+                "Registry prediction router requires features from its configured timeframe."
+            )
         if horizon.name not in self.horizons or self.horizons[horizon.name] != horizon:
             raise ModelTrainingError("Requested horizon is not configured in the registry router.")
         model = self.registry.get_active_model(horizon.name)
         if (
             model is None
             or not model.calibrated
+            or getattr(model, "timeframe", "1m") != self.timeframe
             or getattr(model, "surge_label_version", 0) != 4
             or getattr(model, "calibration_method_version", 1)
             != _CALIBRATION_METHOD_VERSION
@@ -6514,9 +6558,11 @@ class LocalApplicationRuntime:
             surge_label_configuration_fingerprint=(
                 learning_module.outcome_labeler.configuration_fingerprint
             ),
+            timeframe=runtime_config.timeframe,
         )
         prediction: AIPredictionDecisionModule | None = AIPredictionDecisionModule(
             model=model_router,
+            config=_runtime_prediction_config(runtime_config),
             decision_policy=DecisionPolicy(signal_mode="surge_only"),
             clock=context.clock,
         )

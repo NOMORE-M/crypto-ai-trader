@@ -15,7 +15,7 @@ A local-first cryptocurrency market-intelligence, upward-surge forecasting and p
 | Application | Five primary production modules integrated on **main** |
 | Market data | Binance Spot public REST/WebSocket adapter; dynamic instrument discovery |
 | Market coverage | Configurable quote-asset universe; Binance Spot is the only shipped exchange adapter |
-| Historical data | Resumable 60,000-closed-candle bootstrap target; UTC cadence and gap validation |
+| Historical data | Resumable 60,000-closed-5m-candle bootstrap target; UTC cadence and gap validation |
 | Gap handling | Exchange-verified no-trade intervals stored separately; no synthetic candles |
 | Forecasting | Eight independently evaluated upward-surge horizons |
 | Decisions | LONG-only paper entries; otherwise NO_TRADE |
@@ -28,7 +28,7 @@ A local-first cryptocurrency market-intelligence, upward-surge forecasting and p
 
 The latest owner-provided runtime snapshot is from **12 December 2026, approximately 01:28 UTC**:
 
-This owner checkpoint predates PR #36's 60,000-candle training/bootstrap target and 1,000-candle live context. It confirms the earlier 30,000-candle baseline only; the expanded target has not yet been run on the owner's PC.
+This owner checkpoint predates PR #36's 60,000-candle target and this branch's 5-minute timeframe switch. It confirms an earlier 30,000-candle 1-minute bootstrap only; the new 60,000-candle 5-minute series has not yet been bootstrapped on the owner's PC.
 
 - Historical bootstrap: **completed** for 540 discovered instruments.
 - 526 instruments met the 30,000-candle target; 14 exhausted available history before reaching it; 0 remained pending.
@@ -38,7 +38,7 @@ This owner checkpoint predates PR #36's 60,000-candle training/bootstrap target 
 - Model readiness was false. The visible training summary was the earlier run completed at 00:41 UTC, with outcome-sampling version 2, six candidates registered and none promoted. That run predates the version-3 deployment and is **not** evidence of a successful version-3 training run.
 - The version-3 training result and the continuous 72-hour paper soak remain to be verified.
 
-Bootstrap completion does not mean every instrument has 30,000 candles. Review the 14 short-history instruments' actual candle counts before relying on them for a particular training horizon. Newly discovered instruments and later data failures remain subject to monitoring.
+Bootstrap completion does not mean every instrument has 30,000 candles. Review the 14 short-history instruments' actual 1-minute candle counts before relying on them for a particular training horizon. Those rows are preserved but do not satisfy the new 5-minute coverage target. Newly discovered instruments and later data failures remain subject to monitoring.
 
 ## Architecture
 
@@ -56,7 +56,7 @@ Supporting SQLite integrity/backup maintenance is in src/crypto_trader/sqlite_ma
 
 ## Data integrity and model compatibility
 
-The updated history bootstrap target is **60,000 completed candles per instrument** using the configured timeframe (the example configuration uses 1 minute, about 41.7 days). The last owner-provided runtime checkpoint only confirmed 30,000-candle targets, so reaching the new target requires a resumable local top-up and available disk capacity. It distinguishes:
+The current example uses **5-minute candles**. The 60,000-closed-candle bootstrap target therefore represents about **208.3 days** per instrument; the 1,000-candle live window represents about 3.47 days. At the full 540-instrument target this is up to 32.4 million stored candles, so check local disk capacity and verified backups before starting. The earlier owner checkpoint is a 1-minute series and does not count toward the 5-minute target. Candle rows and bootstrap completion markers are timeframe-scoped: switching to 5m creates a separate series and does not delete, convert or overwrite the existing 1m data. Check free disk space and back up before allowing the new series to accumulate. It distinguishes:
 
 - **Target met:** the requested count of completed real candles is present and valid.
 - **Available history exhausted:** the exchange has no more history in the requested window, but the target count was not reached.
@@ -76,7 +76,7 @@ Current compatibility versions:
 
 Outcome-sampling versions 1–3 and surge-label versions 1–3 remain readable for audit, but are not eligible for current model promotion or routing. A fresh training summary must report outcome-sampling version 4 and surge-label version 4 before current model readiness can be reassessed.
 
-The current feature definition adds causal multi-window price structure, prior-resistance breakout distance, candle range/wick shape, quote-flow acceleration/persistence, quote-volume participation and realised-volatility context over 5/15/30/60/240/480 bars (up to eight hours on the one-minute base timeframe). Live analysis retains up to 1,000 completed one-minute candles; the training feature window is up to 480 candles. These are model inputs, not approved standalone signals. Older market-feature definition v1/v2/v3 artifacts are not eligible for routing.
+The current feature definition adds causal multi-window price structure, prior-resistance breakout distance, candle range/wick shape, quote-flow acceleration/persistence, quote-volume participation and realised-volatility context over 5/15/30/60/240/480 bars. On the 5-minute base timeframe these windows span 25 minutes to 40 hours; live analysis retains up to 1,000 completed 5-minute candles and training uses up to 480 bars. The default forecast horizons begin at 15 minutes (three future 5-minute bars), followed by 30m, 1h, 4h, 8h, 12h, 18h and 24h. A 5m horizon can still be explicitly configured, but is only a one-bar outcome and is especially exposed to conservative same-bar stop/target collision handling. These are model inputs, not approved standalone signals. Model artifacts now record their training timeframe; the 5m router will not serve a 1m-trained artifact. The timeframe is part of the scheduled-training fingerprint, so the 5m dataset is retrained separately. Older market-feature definition v1/v2/v3 artifacts are not eligible for routing.
 
 Surge-label v4 approximates entry at the next completed candle open (rather than the already-completed feature close) and records the gross outcome of the configured paper LONG protective path: initial stop, +5% trailing activation, 2% trailing distance and horizon expiry. Ambiguous intrabar stop ordering is resolved conservatively. The expected-return head now predicts that gross strategy-path return; the live decision still subtracts a fresh fee/slippage estimate. Direction probabilities have an independent reliability audit and are not approved unless their own per-class counts and one-vs-rest calibration pass.
 
