@@ -28,6 +28,8 @@ A local-first cryptocurrency market-intelligence, upward-surge forecasting and p
 
 The latest owner-provided runtime snapshot is from **12 December 2026, approximately 01:28 UTC**:
 
+This owner checkpoint predates the working branch's proposed 60,000-candle target and 1,000-candle live context. It confirms the earlier 30,000-candle baseline only; the expanded target has not yet been run on the owner's PC.
+
 - Historical bootstrap: **completed** for 540 discovered instruments.
 - 526 instruments met the 30,000-candle target; 14 exhausted available history before reaching it; 0 remained pending.
 - Scheduler and protective-exit monitor were running. The monitor reported zero errors.
