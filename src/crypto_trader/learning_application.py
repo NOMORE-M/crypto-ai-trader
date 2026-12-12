@@ -325,6 +325,11 @@ class DirectionalBarrierOutcome:
             or self.downside_fraction >= _ONE
         ):
             raise ValueError("Directional barrier fractions must be in (0, 1).")
+        if (
+            self.upper_barrier_price != self.entry_price * (_ONE + self.upside_fraction)
+            or self.lower_barrier_price != self.entry_price * (_ONE - self.downside_fraction)
+        ):
+            raise ValueError("Directional barrier prices do not match their fractions.")
         if self.barrier_class not in {
             "UPPER_FIRST", "LOWER_FIRST", "NEITHER", "AMBIGUOUS"
         }:
@@ -346,9 +351,9 @@ class DirectionalBarrierOutcome:
         ):
             raise ValueError("LOWER_FIRST requires only a downside event time.")
         if self.barrier_class == "AMBIGUOUS" and (
-            time_up is None or time_down is None
+            time_up is None or time_down is None or time_up != time_down
         ):
-            raise ValueError("AMBIGUOUS requires both same-candle event times.")
+            raise ValueError("AMBIGUOUS requires equal same-candle event times.")
         if self.barrier_class == "NEITHER" and (
             time_up is not None or time_down is not None
         ):
@@ -456,6 +461,18 @@ class HistoricalOutcomeLabeler:
         candle_index = self._validate_history(features.instrument, features.timeframe, candles)
         return self._label_validated(features, candles, candle_index, horizon)
 
+    @staticmethod
+    def _validate_directional_barrier_fractions(
+        upside_fraction: Decimal,
+        downside_fraction: Decimal,
+    ) -> None:
+        _finite_decimal(upside_fraction, "upside barrier fraction")
+        _finite_decimal(downside_fraction, "downside barrier fraction")
+        if not (_ZERO < upside_fraction < _ONE):
+            raise ValueError("Upside barrier fraction must be in (0, 1).")
+        if not (_ZERO < downside_fraction < _ONE):
+            raise ValueError("Downside barrier fraction must be in (0, 1).")
+
     def label_directional_barriers(
         self,
         features: PredictionFeatures,
@@ -473,18 +490,84 @@ class HistoricalOutcomeLabeler:
         is first at time zero. If one OHLC candle touches both barriers, the
         result is AMBIGUOUS because candle data cannot establish ordering.
         """
-        _finite_decimal(upside_fraction, "upside barrier fraction")
-        _finite_decimal(downside_fraction, "downside barrier fraction")
-        if not (_ZERO < upside_fraction < _ONE):
-            raise ValueError("Upside barrier fraction must be in (0, 1).")
-        if not (_ZERO < downside_fraction < _ONE):
-            raise ValueError("Downside barrier fraction must be in (0, 1).")
-
+        self._validate_directional_barrier_fractions(
+            upside_fraction,
+            downside_fraction,
+        )
         candle_index = self._validate_history(
             features.instrument,
             features.timeframe,
             candles,
         )
+        return self._label_directional_barriers_validated(
+            features,
+            candles,
+            candle_index,
+            horizon,
+            upside_fraction,
+            downside_fraction,
+        )
+
+    def label_many_directional_barriers(
+        self,
+        feature_snapshots: Sequence[PredictionFeatures],
+        candles: Sequence[Candle],
+        horizon: PredictionHorizon,
+        *,
+        upside_fraction: Decimal = Decimal("0.05"),
+        downside_fraction: Decimal = Decimal("0.06"),
+    ) -> tuple[DirectionalBarrierOutcome, ...]:
+        """Label one instrument's chronological snapshots with one history audit.
+
+        Incomplete trailing horizons are omitted, matching label_many semantics.
+        History cadence and point-in-time outcome quality are still checked for
+        every emitted example. This avoids revalidating the full candle series
+        separately for each feature timestamp.
+        """
+        if not feature_snapshots:
+            return ()
+        self._validate_directional_barrier_fractions(
+            upside_fraction,
+            downside_fraction,
+        )
+        instrument = feature_snapshots[0].instrument
+        timeframe = feature_snapshots[0].timeframe
+        candle_index = self._validate_history(instrument, timeframe, candles)
+        previous_time: datetime | None = None
+        output: list[DirectionalBarrierOutcome] = []
+        for features in feature_snapshots:
+            if features.instrument != instrument or features.timeframe != timeframe:
+                raise InvalidTrainingDataError(
+                    "Directional barrier snapshots must use one instrument and timeframe."
+                )
+            if previous_time is not None and features.as_of <= previous_time:
+                raise InvalidTrainingDataError(
+                    "Directional barrier snapshots must be unique and chronological."
+                )
+            previous_time = features.as_of
+            try:
+                outcome = self._label_directional_barriers_validated(
+                    features,
+                    candles,
+                    candle_index,
+                    horizon,
+                    upside_fraction,
+                    downside_fraction,
+                )
+            except IncompleteOutcomeWindowError:
+                continue
+            output.append(outcome)
+        return tuple(output)
+
+    def _label_directional_barriers_validated(
+        self,
+        features: PredictionFeatures,
+        candles: Sequence[Candle],
+        candle_index: dict[object, int],
+        horizon: PredictionHorizon,
+        upside_fraction: Decimal,
+        downside_fraction: Decimal,
+    ) -> DirectionalBarrierOutcome:
         validated_outcome = self._label_validated(
             features,
             candles,
