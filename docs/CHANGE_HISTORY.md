@@ -263,7 +263,7 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 - Summary: Preserve the available-history-exhausted signal when a short final Binance page includes an in-progress candle, and add regression coverage for instruments whose available history cannot satisfy the full 60,000-candle target.
 
 ## PR #42 — fix(market): classify full-page short-history boundaries
-- Merged (UTC): Pending
-- Merge commit: Pending
-- Pull request: Pending
+- Merged (UTC): pending
+- Merge commit: pending
+- Pull request: pending
 - Summary: Recognise a full final Binance page as exhausted when an unfinished final candle is returned and the instrument's first available candle begins after the requested history window; add regression coverage while preserving the non-exhausted result when history starts at the requested boundary.
