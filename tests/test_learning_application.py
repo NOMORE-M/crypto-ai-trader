@@ -481,7 +481,7 @@ def test_historical_analysis_caps_snapshots_and_preserves_time_span() -> None:
     assert analyses[-1].features.as_of == rows[-1].close_time
     assert all(
         later.features.as_of > earlier.features.as_of
-        for earlier, later in zip(analyses, analyses[1:])
+        for earlier, later in zip(analyses, analyses[1:], strict=False)
     )
 
     with pytest.raises(ValueError, match="snapshot count must be positive"):
@@ -515,7 +515,7 @@ def test_horizon_sampling_is_non_overlapping_and_bounded() -> None:
     assert analyses[-1].features.as_of - sampled[-1].features.as_of < horizon.duration
     assert all(
         later.features.as_of - earlier.features.as_of >= horizon.duration
-        for earlier, later in zip(sampled, sampled[1:])
+        for earlier, later in zip(sampled, sampled[1:], strict=False)
     )
     with pytest.raises(ValueError, match="count must be positive"):
         app.sample_historical_analyses(analyses, horizon, maximum_count=0)
