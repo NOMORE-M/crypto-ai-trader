@@ -220,3 +220,10 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 - Merge commit: [d51212aa97d5acf44e53a6ad30f510af97c6ba45](https://github.com/NOMORE-M/crypto-ai-trader/commit/d51212aa97d5acf44e53a6ad30f510af97c6ba45)
 - Pull request: [#34](https://github.com/NOMORE-M/crypto-ai-trader/pull/34)
 - Summary: Replace the overgrown README with a current-state project guide, preserve the previous merged work in this chronological log, require a change-history entry in every pull request targeting main, and automatically finalize the real merge timestamp and commit link after merge.
+
+
+## PR #35 — docs(research): deep audit of surge features and models
+- Merged (UTC): pending
+- Merge commit: pending
+- Pull request: [#35](https://github.com/NOMORE-M/crypto-ai-trader/pull/35)
+- Summary: Add a source-code-grounded review of current feature coverage, multi-horizon sampling limits, surge/payoff target alignment, model calibration and validation gaps, plus a prioritised long-surge feature-ablation and downside-risk research programme.
