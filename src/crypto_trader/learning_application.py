@@ -1850,6 +1850,7 @@ class LinearModelTrainer:
             _DEFAULT_SURGE_LABEL_CONFIGURATION_FINGERPRINT
         ),
         market_feature_definition_version: int = _MARKET_FEATURE_DEFINITION_VERSION,
+        included_feature_families: Sequence[str] | None = None,
     ) -> ModelTrainingCandidate:
         if market_feature_definition_version != _MARKET_FEATURE_DEFINITION_VERSION:
             raise ModelTrainingError("Market feature definition version is outdated.")
@@ -1896,12 +1897,37 @@ class LinearModelTrainer:
             raise ModelTrainingError(
                 "Additional feature names conflict with the reserved model feature schema."
             )
+        available_feature_families = {
+            name.partition(".")[0] for name in raw_extra_feature_names
+        }
+        if included_feature_families is None:
+            selected_extra_feature_names = raw_extra_feature_names
+        else:
+            requested_families = tuple(included_feature_families)
+            if (
+                len(requested_families) != len(set(requested_families))
+                or any(
+                    not re.fullmatch(r"[a-z][a-z0-9_-]{0,63}", family)
+                    for family in requested_families
+                )
+            ):
+                raise ModelTrainingError("Feature-family selection is invalid.")
+            unknown_families = set(requested_families) - available_feature_families
+            if unknown_families:
+                raise ModelTrainingError(
+                    "Feature-family selection references unavailable training inputs."
+                )
+            selected_families = set(requested_families)
+            selected_extra_feature_names = {
+                name for name in raw_extra_feature_names
+                if name.partition(".")[0] in selected_families
+            }
         missingness_feature_names = {
             f"{name}.is_missing"
-            for name in (*_BASE_MISSINGNESS_SOURCE_NAMES, *raw_extra_feature_names)
+            for name in (*_BASE_MISSINGNESS_SOURCE_NAMES, *selected_extra_feature_names)
         }
         extra_feature_names = tuple(sorted(
-            raw_extra_feature_names | missingness_feature_names
+            selected_extra_feature_names | missingness_feature_names
         ))
         feature_names = (*_LINEAR_FEATURE_NAMES, *extra_feature_names)
         raw_training = tuple(
@@ -3026,8 +3052,9 @@ class LearningApplicationModule:
         *,
         model_id: str,
         model_version: str,
+        included_feature_families: Sequence[str] | None = None,
     ) -> ModelTrainingCandidate:
-        """Train from the fit partition, calibrate on validation, and score test."""
+        """Train from fit, calibrate on validation, and score the untouched test."""
         return self.model_trainer.train_candidate(
             split,
             model_id=model_id,
@@ -3036,7 +3063,124 @@ class LearningApplicationModule:
                 self.outcome_labeler.configuration_fingerprint
             ),
             market_feature_definition_version=_MARKET_FEATURE_DEFINITION_VERSION,
+            included_feature_families=included_feature_families,
         )
+
+    def run_feature_ablation_study(
+        self,
+        split: WalkForwardSplit,
+        *,
+        model_id_prefix: str,
+        model_version: str,
+    ) -> tuple[dict[str, object], ...]:
+        """Compare fixed feature groups on the same purged chronological split.
+
+        These are research-only candidates. They are never registered or promoted,
+        and none of their results can alter the production candidate or trade policy.
+        """
+        if not model_id_prefix.strip() or not model_version.strip():
+            raise ValueError("Feature-ablation model identity cannot be empty.")
+        available_families = sorted({
+            name.partition(".")[0]
+            for example in split.training
+            for name, value in example.features.additional_features.items()
+            if value is not None
+        })
+        available = set(available_families)
+        plan = (
+            ("baseline", ()),
+            ("price_structure", ("price_structure",)),
+            ("spot_flow", ("spot_flow",)),
+            ("volatility", ("volatility",)),
+            (
+                "all_market_features",
+                ("price_structure", "spot_flow", "volatility"),
+            ),
+        )
+        results: list[dict[str, object]] = []
+        for experiment_name, requested_families in plan:
+            selected_families = tuple(
+                family for family in requested_families if family in available
+            )
+            if requested_families and not selected_families:
+                results.append({
+                    "experiment": experiment_name,
+                    "status": "skipped_no_features",
+                    "included_feature_families": [],
+                })
+                continue
+            try:
+                candidate = self.model_trainer.train_candidate(
+                    split,
+                    model_id=f"{model_id_prefix}-{experiment_name}",
+                    model_version=f"{model_version}-{experiment_name}",
+                    surge_label_configuration_fingerprint=(
+                        self.outcome_labeler.configuration_fingerprint
+                    ),
+                    market_feature_definition_version=(
+                        _MARKET_FEATURE_DEFINITION_VERSION
+                    ),
+                    included_feature_families=selected_families,
+                )
+            except Exception as exc:
+                results.append({
+                    "experiment": experiment_name,
+                    "status": "failed",
+                    "included_feature_families": list(selected_families),
+                    "error_type": type(exc).__name__,
+                })
+                continue
+
+            metrics = candidate.test_metrics
+            additional_names = tuple(
+                name for name in candidate.artifact.feature_names
+                if name not in _LINEAR_FEATURE_NAMES
+            )
+            results.append({
+                "experiment": experiment_name,
+                "status": "completed",
+                "included_feature_families": list(selected_families),
+                "feature_count": len(candidate.artifact.feature_names),
+                "additional_feature_count": len(additional_names),
+                "additional_feature_names": list(additional_names),
+                "training_sample_count": candidate.training_sample_count,
+                "validation_sample_count": candidate.validation_sample_count,
+                "test_sample_count": candidate.test_sample_count,
+                "surge_positive_count": metrics.surge_positive_count,
+                "surge_negative_count": metrics.surge_negative_count,
+                "surge_probability_threshold": str(
+                    metrics.surge_probability_threshold
+                ),
+                "surge_brier_score": str(metrics.surge_brier_score),
+                "surge_brier_skill_score": (
+                    str(metrics.surge_brier_skill_score)
+                    if metrics.surge_brier_skill_score is not None else None
+                ),
+                "surge_log_loss": str(metrics.surge_log_loss),
+                "surge_precision_at_threshold": (
+                    str(metrics.surge_precision)
+                    if metrics.surge_precision is not None else None
+                ),
+                "surge_recall_at_threshold": (
+                    str(metrics.surge_recall)
+                    if metrics.surge_recall is not None else None
+                ),
+                "strategy_signal_count": metrics.strategy_signal_count,
+                "strategy_gross_mean_return": (
+                    str(metrics.strategy_gross_mean_return)
+                    if metrics.strategy_gross_mean_return is not None else None
+                ),
+                "estimated_net_strategy_mean_return": (
+                    str(metrics.estimated_net_strategy_mean_return)
+                    if metrics.estimated_net_strategy_mean_return is not None else None
+                ),
+                "estimated_net_strategy_positive_rate": (
+                    str(metrics.estimated_net_strategy_positive_rate)
+                    if metrics.estimated_net_strategy_positive_rate is not None else None
+                ),
+                "selected_signals_with_spread": metrics.selected_signals_with_spread,
+            })
+        return tuple(results)
 
     def build_and_train_candidate(
         self,
@@ -3308,6 +3452,8 @@ class ModelTrainingRuntimeConfig:
     minimum_training_samples: int = 60
     minimum_calibration_samples: int = 20
     promotion_policy: ModelPromotionPolicy = ModelPromotionPolicy()
+    feature_ablation_enabled: bool = False
+    feature_ablation_max_horizons: int = 1
 
     def __post_init__(self) -> None:
         for name, value in (
@@ -3372,6 +3518,8 @@ class ModelTrainingRuntimeConfig:
             raise ValueError("Training embargo must be finite and non-negative.")
         if self.training_epochs < 1:
             raise ValueError("Training epochs must be positive.")
+        if not 1 <= self.feature_ablation_max_horizons <= 8:
+            raise ValueError("Feature-ablation horizon limit must be between 1 and 8.")
 
     @classmethod
     def from_env(cls, environ: Mapping[str, str]) -> ModelTrainingRuntimeConfig:
@@ -3379,9 +3527,20 @@ class ModelTrainingRuntimeConfig:
         enabled_text = environ.get("APP_MODEL_TRAINING_ENABLED", "true").strip().lower()
         if enabled_text not in {"true", "false"}:
             raise ValueError("APP_MODEL_TRAINING_ENABLED must be true or false.")
+        ablation_enabled_text = environ.get(
+            "APP_MODEL_FEATURE_ABLATION_ENABLED", "false"
+        ).strip().lower()
+        if ablation_enabled_text not in {"true", "false"}:
+            raise ValueError(
+                "APP_MODEL_FEATURE_ABLATION_ENABLED must be true or false."
+            )
         try:
             return cls(
                 enabled=enabled_text == "true",
+                feature_ablation_enabled=ablation_enabled_text == "true",
+                feature_ablation_max_horizons=int(
+                    environ.get("APP_MODEL_FEATURE_ABLATION_MAX_HORIZONS", "1")
+                ),
                 interval_seconds=float(
                     environ.get("APP_MODEL_TRAINING_INTERVAL_SECONDS", "86400")
                 ),
@@ -3460,6 +3619,9 @@ class ModelTrainingCycleSummary:
     issues: tuple[str, ...] = ()
     non_overlapping_examples_by_horizon: tuple[tuple[str, int], ...] = ()
     overlapping_outcome_windows_purged_by_horizon: tuple[tuple[str, int], ...] = ()
+    feature_ablation_enabled: bool = False
+    feature_ablation_horizons_run: int = 0
+    feature_ablation_results: tuple[dict[str, object], ...] = ()
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "started_at", _aware(self.started_at, "training started_at"))
@@ -3509,6 +3671,11 @@ class ModelTrainingCycleSummary:
             "models_promoted": self.models_promoted,
             "rejections": list(self.rejections),
             "issues": list(self.issues),
+            "feature_ablation_enabled": self.feature_ablation_enabled,
+            "feature_ablation_horizons_run": self.feature_ablation_horizons_run,
+            "feature_ablation_results": [
+                dict(item) for item in self.feature_ablation_results
+            ],
         }
 
 
@@ -5403,6 +5570,10 @@ class LocalApplicationOrchestrator:
                 "validation_fraction": config.validation_fraction,
                 "embargo_seconds": config.embargo_seconds,
                 "training_epochs": config.training_epochs,
+                "feature_ablation_enabled": config.feature_ablation_enabled,
+                "feature_ablation_max_horizons": (
+                    config.feature_ablation_max_horizons
+                ),
                 "minimum_training_samples": config.minimum_training_samples,
                 "minimum_calibration_samples": config.minimum_calibration_samples,
                 "promotion_policy": {
@@ -5541,6 +5712,11 @@ class LocalApplicationOrchestrator:
                         "models_promoted": 0,
                         "rejections": [],
                         "issues": [],
+                        "feature_ablation_enabled": config.feature_ablation_enabled,
+                        "feature_ablation_max_horizons": (
+                            config.feature_ablation_max_horizons
+                        ),
+                        "feature_ablation_results": [],
                     },
                     separators=(",", ":"),
                 ),
@@ -5630,6 +5806,8 @@ class LocalApplicationOrchestrator:
 
             registered = 0
             promoted = 0
+            feature_ablation_results: list[dict[str, object]] = []
+            feature_ablation_horizons_run = 0
             examples_counts = tuple(
                 (name, raw_labelled_counts[name])
                 for name in labelled_by_horizon
@@ -5686,6 +5864,25 @@ class LocalApplicationOrchestrator:
                             f"linear-upward-surge-{self.config.timeframe}-{horizon.name}"
                         )
                         model_version = started_at.strftime("%Y%m%dT%H%M%S%fZ")
+                        if (
+                            config.feature_ablation_enabled
+                            and feature_ablation_horizons_run
+                            < config.feature_ablation_max_horizons
+                        ):
+                            ablation_rows = await asyncio.to_thread(
+                                self.learning_module.run_feature_ablation_study,
+                                split,
+                                model_id_prefix=(
+                                    f"research-ablation-{self.config.timeframe}-"
+                                    f"{horizon.name}"
+                                ),
+                                model_version=model_version,
+                            )
+                            feature_ablation_results.extend(
+                                {"horizon_name": horizon.name, **item}
+                                for item in ablation_rows
+                            )
+                            feature_ablation_horizons_run += 1
                         candidate = await asyncio.to_thread(
                             self.learning_module.train_candidate,
                             split,
@@ -5756,6 +5953,9 @@ class LocalApplicationOrchestrator:
                 issues=tuple(issues),
                 non_overlapping_examples_by_horizon=tuple(non_overlapping_counts),
                 overlapping_outcome_windows_purged_by_horizon=tuple(overlap_purged_counts),
+                feature_ablation_enabled=config.feature_ablation_enabled,
+                feature_ablation_horizons_run=feature_ablation_horizons_run,
+                feature_ablation_results=tuple(feature_ablation_results),
             )
             summary_payload = summary.to_payload()
             summary_payload["training_config_fingerprint"] = (
@@ -6419,6 +6619,48 @@ def main() -> None:
     asyncio.run(run_local_application())
 
 
+class _DashboardResponseStream(Protocol):
+    def write(self, data: bytes) -> int:
+        """Write response bytes to the client socket."""
+
+
+class _DashboardResponseHandler(Protocol):
+    wfile: _DashboardResponseStream
+
+    def send_response(self, code: int, message: str | None = None) -> None: ...
+    def send_header(self, keyword: str, value: str) -> None: ...
+    def end_headers(self) -> None: ...
+
+
+def _send_dashboard_http_response(
+    handler: _DashboardResponseHandler,
+    status: int,
+    body: bytes,
+    content_type: str,
+    *,
+    extra_headers: Sequence[tuple[str, str]] = (),
+) -> bool:
+    """Write a dashboard response, quietly handling clients that disconnect.
+
+    Browsers routinely cancel requests when navigating or refreshing. Only the
+    expected socket-disconnect exceptions are suppressed; unrelated I/O errors
+    continue to surface through the normal server error path.
+    """
+    try:
+        handler.send_response(status)
+        handler.send_header("Content-Type", content_type)
+        handler.send_header("Content-Length", str(len(body)))
+        handler.send_header("Cache-Control", "no-store")
+        for name, value in extra_headers:
+            handler.send_header(name, value)
+        handler.end_headers()
+        if body:
+            handler.wfile.write(body)
+    except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+        return False
+    return True
+
+
 class LocalDashboardServer:
     """Loopback-only, read-only HTTP dashboard for local monitoring."""
 
@@ -6538,22 +6780,20 @@ class LocalDashboardServer:
                 self._send_json(404, {"error": "not_found"})
 
             def do_POST(self) -> None:
-                self.send_response(405)
-                self.send_header("Allow", "GET")
-                self.send_header("Content-Length", "0")
-                self.end_headers()
+                _send_dashboard_http_response(
+                    self,
+                    405,
+                    b"",
+                    "text/plain; charset=utf-8",
+                    extra_headers=(("Allow", "GET"),),
+                )
 
             def _send_json(self, status: int, payload: object) -> None:
                 body = json.dumps(payload, separators=(",", ":")).encode("utf-8")
                 self._send(status, body, "application/json; charset=utf-8")
 
             def _send(self, status: int, body: bytes, content_type: str) -> None:
-                self.send_response(status)
-                self.send_header("Content-Type", content_type)
-                self.send_header("Content-Length", str(len(body)))
-                self.send_header("Cache-Control", "no-store")
-                self.end_headers()
-                self.wfile.write(body)
+                _send_dashboard_http_response(self, status, body, content_type)
 
             def log_message(self, format_string: str, *args: object) -> None:
                 return
