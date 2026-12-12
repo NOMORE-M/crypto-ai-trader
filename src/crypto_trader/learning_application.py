@@ -2982,16 +2982,39 @@ class LearningApplicationModule:
         minimum_history_candles: int = 21,
         maximum_feature_lookback_candles: int = 480,
         observations: Sequence[MarketObservation] = (),
+        maximum_feature_snapshots: int | None = None,
     ) -> tuple[MarketAnalysis, ...]:
         """Create rolling feature snapshots from bounded, past-only candle windows.
 
         The bounded lookback prevents quadratic work and ensures each snapshot
-        contains no observations later than its own feature timestamp.
+        contains no observations later than its own feature timestamp. When
+        requested, evenly spaced snapshot indices bound memory for large training
+        histories without changing the underlying stored candle data.
         """
         if minimum_history_candles < 21:
             raise ValueError("At least 21 warm-up candles are required for current features.")
         if maximum_feature_lookback_candles < minimum_history_candles:
             raise ValueError("Maximum feature lookback cannot be shorter than warm-up history.")
+        if maximum_feature_snapshots is not None and maximum_feature_snapshots < 1:
+            raise ValueError("Maximum feature snapshot count must be positive.")
+        selected_snapshot_indices: set[int] | None = None
+        available_snapshot_count = max(0, len(candles) - minimum_history_candles + 1)
+        if (
+            maximum_feature_snapshots is not None
+            and available_snapshot_count > maximum_feature_snapshots
+        ):
+            if maximum_feature_snapshots == 1:
+                selected_snapshot_indices = {
+                    minimum_history_candles + (available_snapshot_count - 1) // 2
+                }
+            else:
+                selected_snapshot_indices = {
+                    minimum_history_candles + round(
+                        slot * (available_snapshot_count - 1)
+                        / (maximum_feature_snapshots - 1)
+                    )
+                    for slot in range(maximum_feature_snapshots)
+                }
         report = self.quality_validator.validate_candles(instrument, timeframe, candles)
         invalid_issues = tuple(
             issue for issue in report.issues
@@ -3008,6 +3031,11 @@ class LearningApplicationModule:
 
         output: list[MarketAnalysis] = []
         for index in range(minimum_history_candles, len(candles) + 1):
+            if (
+                selected_snapshot_indices is not None
+                and index not in selected_snapshot_indices
+            ):
+                continue
             window_start = max(0, index - maximum_feature_lookback_candles)
             history = candles[window_start:index]
             quality = self.quality_validator.validate_candles(
@@ -3045,6 +3073,40 @@ class LearningApplicationModule:
     ) -> tuple[LabelledTrainingExample, ...]:
         features = tuple(PredictionFeatures.from_analysis(item) for item in analyses)
         return self.outcome_labeler.label_many(features, candles, horizon)
+
+    @staticmethod
+    def sample_historical_analyses(
+        analyses: Sequence[MarketAnalysis],
+        horizon: PredictionHorizon,
+        maximum_count: int,
+    ) -> tuple[MarketAnalysis, ...]:
+        """Bound one horizon's samples while keeping forward outcomes independent.
+
+        The first pass keeps only feature timestamps at or after the previous
+        retained timestamp plus the forecast horizon. The optional second pass
+        uniformly thins that chronological set to the requested cap. Sampling is
+        time-based and does not rebalance or otherwise alter class prevalence.
+        """
+        if maximum_count < 1:
+            raise ValueError("Maximum historical analysis count must be positive.")
+        if not analyses:
+            return ()
+        non_overlapping: list[MarketAnalysis] = []
+        previous_as_of: datetime | None = None
+        for analysis in analyses:
+            as_of = analysis.features.as_of
+            if previous_as_of is None or as_of - previous_as_of >= horizon.duration:
+                non_overlapping.append(analysis)
+                previous_as_of = as_of
+        if len(non_overlapping) <= maximum_count:
+            return tuple(non_overlapping)
+        if maximum_count == 1:
+            return (non_overlapping[len(non_overlapping) // 2],)
+        selected_indices = (
+            round(index * (len(non_overlapping) - 1) / (maximum_count - 1))
+            for index in range(maximum_count)
+        )
+        return tuple(non_overlapping[index] for index in selected_indices)
 
     def create_walk_forward_split(
         self,
@@ -5393,6 +5455,26 @@ class LocalApplicationOrchestrator:
         except Exception as exc:
             self.logger.exception("Background model training failed.")
             self._record_issue(cycle_id, "scheduled_model_training", exc)
+            try:
+                failed_at = _aware(self.clock.now_utc(), "training failure time")
+                failed_payload = self.training_status() or {}
+                previous_issues = failed_payload.get("issues", [])
+                issues = list(previous_issues) if isinstance(previous_issues, list) else []
+                issues.append(f"background_failure:{type(exc).__name__}")
+                failed_payload.update({
+                    "status": "failed",
+                    "completed_at": failed_at.isoformat(),
+                    "issues": issues,
+                    "error": str(exc)[:500],
+                    "current_instrument": None,
+                })
+                self.store.set_state_value(
+                    "model-training:last-summary",
+                    json.dumps(failed_payload, separators=(",", ":")),
+                    failed_at,
+                )
+            except Exception:
+                self.logger.exception("Could not persist failed model-training status.")
 
     def request_stop(self) -> None:
         """Ask the scheduler to stop after the active cycle completes."""
@@ -5755,8 +5837,24 @@ class LocalApplicationOrchestrator:
                 ),
                 started_at,
             )
+            maximum_examples_per_instrument = max(
+                1,
+                config.maximum_examples_per_horizon // max(len(selected), 1),
+            )
+            training_progress_payload = self.training_status() or {}
+            training_progress_payload.update({
+                "instruments_processed": 0,
+                "current_instrument": None,
+                "maximum_examples_per_instrument": maximum_examples_per_instrument,
+                "progress_fraction": 0.0,
+            })
+            self.store.set_state_value(
+                "model-training:last-summary",
+                json.dumps(training_progress_payload, separators=(",", ":")),
+                started_at,
+            )
 
-            issues: list[str] = []
+            issues: list[str]
             rejections: list[str] = []
             labelled_by_horizon: dict[str, list[LabelledTrainingExample]] = {
                 horizon.name: [] for horizon in self.config.prediction_horizons
@@ -5764,15 +5862,18 @@ class LocalApplicationOrchestrator:
             raw_labelled_counts = {
                 horizon.name: 0 for horizon in self.config.prediction_horizons
             }
-            per_instrument_purged_counts = {
-                horizon.name: 0 for horizon in self.config.prediction_horizons
-            }
             instruments_with_history = 0
             repository = getattr(self.market, "repository", None)
             if repository is None:
                 issues.append("historical_market_repository_unavailable")
             else:
-                for instrument in selected:
+                for instrument_index, instrument in enumerate(selected, start=1):
+                    stored_candles: Sequence[Candle] = ()
+                    completed_candles: tuple[Candle, ...] = ()
+                    observations: Sequence[MarketObservation] = ()
+                    analyses: tuple[MarketAnalysis, ...] = ()
+                    horizon_analyses: tuple[MarketAnalysis, ...] = ()
+                    examples: tuple[LabelledTrainingExample, ...] = ()
                     try:
                         history_start = started_at - (
                             _timeframe_duration(self.config.timeframe)
@@ -5785,7 +5886,9 @@ class LocalApplicationOrchestrator:
                             end_time=started_at,
                         )
                         observations = await repository.get_observations(
-                            instrument=instrument, start_time=history_start, end_time=started_at,
+                            instrument=instrument,
+                            start_time=history_start,
+                            end_time=started_at,
                             limit=config.maximum_observations_per_instrument,
                         )
                         completed_candles = tuple(
@@ -5808,21 +5911,25 @@ class LocalApplicationOrchestrator:
                             minimum_history_candles=config.minimum_feature_history,
                             maximum_feature_lookback_candles=config.maximum_feature_lookback,
                             observations=observations,
+                            maximum_feature_snapshots=maximum_examples_per_instrument,
                         )
                         instruments_with_history += 1
                         for horizon in self.config.prediction_horizons:
+                            horizon_analyses = (
+                                self.learning_module.sample_historical_analyses(
+                                    analyses,
+                                    horizon,
+                                    maximum_examples_per_instrument,
+                                )
+                            )
                             examples = await asyncio.to_thread(
                                 self.learning_module.label_historical_examples,
-                                analyses,
+                                horizon_analyses,
                                 completed_candles,
                                 horizon,
                             )
                             raw_labelled_counts[horizon.name] += len(examples)
-                            retained, purged = (
-                                TemporalDatasetSplitter.purge_overlapping_outcomes(examples)
-                            )
-                            labelled_by_horizon[horizon.name].extend(retained)
-                            per_instrument_purged_counts[horizon.name] += purged
+                            labelled_by_horizon[horizon.name].extend(examples)
                     except Exception as exc:
                         issue = (
                             f"{_application_instrument_key(instrument)}:"
@@ -5836,6 +5943,38 @@ class LocalApplicationOrchestrator:
                                 exc,
                                 _application_instrument_key(instrument),
                             )
+                    finally:
+                        training_progress_payload.update({
+                            "instruments_processed": instrument_index,
+                            "current_instrument": _application_instrument_key(instrument),
+                            "instruments_with_history": instruments_with_history,
+                            "labelled_examples_by_horizon": dict(raw_labelled_counts),
+                            "progress_fraction": (
+                                instrument_index / len(selected) if selected else 1.0
+                            ),
+                        })
+                        self.store.set_state_value(
+                            "model-training:last-summary",
+                            json.dumps(training_progress_payload, separators=(",", ":")),
+                            _aware(self.clock.now_utc(), "training progress time"),
+                        )
+                        self.logger.info(
+                            "Model training data progress: instrument=%d/%d key=%s "
+                            "history_ready=%d examples=%s",
+                            instrument_index,
+                            len(selected),
+                            _application_instrument_key(instrument),
+                            instruments_with_history,
+                            raw_labelled_counts,
+                        )
+                        # Drop per-instrument feature/label references before loading
+                        # the next 60,000-candle history from SQLite.
+                        stored_candles = ()
+                        completed_candles = ()
+                        observations = ()
+                        analyses = ()
+                        horizon_analyses = ()
+                        examples = ()
 
             registered = 0
             promoted = 0
@@ -5859,7 +5998,7 @@ class LocalApplicationOrchestrator:
                 overlap_purged_counts.append(
                     (
                         horizon.name,
-                        per_instrument_purged_counts[horizon.name] + purged_count,
+                        purged_count,
                     )
                 )
             if instruments_with_history == 0:
@@ -6008,6 +6147,15 @@ class LocalApplicationOrchestrator:
             )
             summary_payload["outcome_sampling_method_version"] = (
                 _OUTCOME_SAMPLING_METHOD_VERSION
+            )
+            summary_payload["instruments_processed"] = len(selected)
+            summary_payload["current_instrument"] = None
+            summary_payload["maximum_examples_per_instrument"] = (
+                maximum_examples_per_instrument
+            )
+            summary_payload["progress_fraction"] = 1.0
+            summary_payload["training_data_sampling"] = (
+                "uniform_time_span_with_non_overlapping_horizon_outcomes"
             )
             self.store.set_state_value(
                 "model-training:last-summary",
