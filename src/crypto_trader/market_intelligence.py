@@ -277,6 +277,9 @@ class MarketIntelligenceConfig:
     requests_per_second: float = 5.0
     websocket_reconnect_seconds: float = 1.0
     sqlite_database_path: str = "data/market_data.sqlite3"
+    spot_microstructure_capture_enabled: bool = False
+    spot_microstructure_capture_symbols: tuple[str, ...] = ()
+    spot_microstructure_capture_batch_size: int = 250
 
     def __post_init__(self) -> None:
         if not self.rest_base_url.startswith(("https://", "http://")):
@@ -302,12 +305,53 @@ class MarketIntelligenceConfig:
             )
         if not self.sqlite_database_path.strip():
             raise DomainValidationError("SQLite database path cannot be empty.")
+        if not isinstance(self.spot_microstructure_capture_enabled, bool):
+            raise DomainValidationError("Spot microstructure capture flag must be boolean.")
+        if self.spot_microstructure_capture_batch_size < 1:
+            raise DomainValidationError("Spot microstructure capture batch size must be positive.")
+        symbols = tuple(item.strip().upper() for item in self.spot_microstructure_capture_symbols)
+        if len(symbols) > 10:
+            raise DomainValidationError("Spot microstructure capture is limited to 10 instruments.")
+        if len(set(symbols)) != len(symbols):
+            raise DomainValidationError("Spot microstructure capture symbols must be unique.")
+        for symbol in symbols:
+            parts = symbol.split("/")
+            if len(parts) != 2 or not all(_is_valid_binance_symbol(part) for part in parts):
+                raise DomainValidationError(
+                    f"Spot microstructure symbol {symbol!r} must use BASE/QUOTE format."
+                )
+        if self.spot_microstructure_capture_enabled and not symbols:
+            raise DomainValidationError(
+                "Spot microstructure capture requires an explicit symbol watchlist."
+            )
+        object.__setattr__(self, "spot_microstructure_capture_symbols", symbols)
 
     @classmethod
     def from_env(cls, environ: Mapping[str, str]) -> MarketIntelligenceConfig:
         """Create market-data configuration from an explicit environment map."""
+        capture_enabled_text = environ.get(
+            "MARKET_DATA_SPOT_MICROSTRUCTURE_CAPTURE_ENABLED", "false"
+        ).strip().lower()
+        if capture_enabled_text not in {"true", "false", "1", "0", "yes", "no"}:
+            raise DomainValidationError(
+                "Spot microstructure capture flag must be true or false."
+            )
+        capture_symbols = tuple(
+            item.strip().upper()
+            for item in environ.get(
+                "MARKET_DATA_SPOT_MICROSTRUCTURE_CAPTURE_SYMBOLS", ""
+            ).split(",")
+            if item.strip()
+        )
         try:
             return cls(
+                spot_microstructure_capture_enabled=(
+                    capture_enabled_text in {"true", "1", "yes"}
+                ),
+                spot_microstructure_capture_symbols=capture_symbols,
+                spot_microstructure_capture_batch_size=int(
+                    environ.get("MARKET_DATA_SPOT_MICROSTRUCTURE_BATCH_SIZE", "250")
+                ),
                 rest_base_url=environ.get(
                     "BINANCE_REST_BASE_URL", "https://api.binance.com"
                 ),
@@ -698,6 +742,69 @@ class AsyncRequestPacer:
                 # shared deadline, which every waiter re-checks before starting.
                 await asyncio.sleep(wait_seconds)
             yield
+
+
+@dataclass(slots=True)
+class _SpotMicrostructureBucket:
+    """In-memory accumulator for one instrument/timeframe observation bucket."""
+
+    instrument: Instrument
+    timeframe: str
+    bucket_start_ms: int
+    observed_at: datetime
+    complete: bool
+    buyer_base_volume: Decimal = _ZERO
+    seller_base_volume: Decimal = _ZERO
+    buyer_quote_volume: Decimal = _ZERO
+    seller_quote_volume: Decimal = _ZERO
+    aggregate_trade_count: int = 0
+    trade_count: int = 0
+    last_price: Decimal | None = None
+    last_aggregate_trade_id: int | None = None
+    last_trade_time_ms: int | None = None
+    book_update_id: int | None = None
+    best_bid: Decimal | None = None
+    best_ask: Decimal | None = None
+    bid_quantity: Decimal | None = None
+    ask_quantity: Decimal | None = None
+    quote_observed_at_ms: int | None = None
+
+    def to_observation(self, *, bucket_complete: bool) -> MarketObservation:
+        """Convert the completed in-memory bucket to a portable stored observation."""
+        return MarketObservation(
+            source_id="binance-spot",
+            dataset="spot_microstructure_" + self.timeframe,
+            observed_at=self.observed_at,
+            payload={
+                "bucket_start_ms": self.bucket_start_ms,
+                "timeframe": self.timeframe,
+                "bucket_complete": bucket_complete,
+                "buyer_base_volume": str(self.buyer_base_volume),
+                "seller_base_volume": str(self.seller_base_volume),
+                "buyer_quote_volume": str(self.buyer_quote_volume),
+                "seller_quote_volume": str(self.seller_quote_volume),
+                "aggregate_trade_count": self.aggregate_trade_count,
+                "trade_count": self.trade_count,
+                "last_price": str(self.last_price) if self.last_price is not None else None,
+                "last_aggregate_trade_id": self.last_aggregate_trade_id,
+                "last_trade_time_ms": self.last_trade_time_ms,
+                "book_update_id": self.book_update_id,
+                "best_bid": str(self.best_bid) if self.best_bid is not None else None,
+                "best_ask": str(self.best_ask) if self.best_ask is not None else None,
+                "bid_quantity": (
+                    str(self.bid_quantity) if self.bid_quantity is not None else None
+                ),
+                "ask_quantity": (
+                    str(self.ask_quantity) if self.ask_quantity is not None else None
+                ),
+                "quote_observed_at_ms": self.quote_observed_at_ms,
+            },
+            instrument=self.instrument,
+            schema_version=1,
+            external_id=(
+                _binance_symbol(self.instrument) + ":" + str(self.bucket_start_ms)
+            ),
+        )
 
 
 class BinanceSpotAdapter:
@@ -1167,6 +1274,245 @@ class BinanceSpotAdapter:
                     "Binance ticker stream disconnected for %s; reconnecting.", instrument.symbol
                 )
                 await asyncio.sleep(self._config.websocket_reconnect_seconds)
+
+
+    async def stream_spot_microstructure(
+        self,
+        instruments: Sequence[Instrument],
+        timeframe: str,
+        reconnect: bool = True,
+    ) -> AsyncIterator[MarketObservation]:
+        """Capture Binance Spot aggregate trades and top-of-book updates.
+
+        Each persisted observation aggregates one exchange-timeframe-sized
+        bucket. The trade side follows Binance's m flag: buyer-is-maker means
+        the seller was the aggressor. Best-bid/ask is top-of-book only; this
+        stream does not claim to reconstruct a sequence-correct depth book.
+        """
+        if not instruments:
+            raise DomainValidationError(
+                "Spot microstructure stream requires at least one instrument."
+            )
+        duration = _timeframe_duration(timeframe)
+        duration_ms = int(duration.total_seconds() * 1000)
+        instrument_by_symbol: dict[str, Instrument] = {}
+        for instrument in instruments:
+            if (
+                instrument.exchange_id != self.exchange_id
+                or instrument.product_type != "spot"
+                or instrument.market_type != "crypto"
+            ):
+                raise UnsupportedInstrumentError(
+                    "Spot microstructure capture accepts Binance Spot instruments only."
+                )
+            symbol = _binance_symbol(instrument).upper()
+            if symbol in instrument_by_symbol:
+                raise DomainValidationError(
+                    "Spot microstructure stream contains duplicate instruments."
+                )
+            instrument_by_symbol[symbol] = instrument
+        if len(instrument_by_symbol) > 10:
+            raise DomainValidationError(
+                "Spot microstructure stream is limited to 10 instruments per connection."
+            )
+
+        stream_names = [
+            symbol.lower() + "@" + stream
+            for symbol in instrument_by_symbol
+            for stream in ("aggTrade", "bookTicker")
+        ]
+        endpoint = (
+            self._config.websocket_base_url.rstrip("/")
+            + "/stream?streams="
+            + quote("/".join(stream_names), safe="/@")
+        )
+        last_trade_ids: dict[str, int] = {}
+        latest_quotes: dict[
+            str, tuple[Decimal, Decimal, Decimal, Decimal, int, int]
+        ] = {}
+
+        while True:
+            buckets: dict[str, _SpotMicrostructureBucket] = {}
+            try:
+                async with websockets.connect(
+                    endpoint,
+                    ping_interval=20,
+                    ping_timeout=20,
+                    close_timeout=5,
+                    max_queue=1024,
+                ) as connection:
+                    connection_started_at = datetime.now(UTC)
+                    first_bucket_ms = (
+                        int(connection_started_at.timestamp() * 1000)
+                        // duration_ms
+                    ) * duration_ms
+                    async for raw_message in connection:
+                        try:
+                            envelope = json.loads(raw_message)
+                        except (json.JSONDecodeError, TypeError) as exc:
+                            raise MarketDataNormalizationError(
+                                "Binance microstructure WebSocket sent invalid JSON."
+                            ) from exc
+                        if not isinstance(envelope, dict):
+                            continue
+                        payload = envelope.get("data", envelope)
+                        if not isinstance(payload, dict):
+                            continue
+                        stream_name = str(envelope.get("stream", "")).lower()
+                        symbol = str(payload.get("s", "")).upper()
+                        instrument = instrument_by_symbol.get(symbol)
+                        if instrument is None:
+                            continue
+
+                        event_type = str(payload.get("e", "")).lower()
+                        if event_type == "aggtrade" or stream_name.endswith("@aggtrade"):
+                            selected_event = "aggtrade"
+                        elif event_type == "bookticker" or stream_name.endswith("@bookticker"):
+                            selected_event = "bookticker"
+                        else:
+                            continue
+
+                        received_at = datetime.now(UTC)
+                        received_ms = int(received_at.timestamp() * 1000)
+                        bucket_start_ms = (received_ms // duration_ms) * duration_ms
+                        bucket = buckets.get(symbol)
+                        if bucket is not None and bucket_start_ms < bucket.bucket_start_ms:
+                            # A delayed/out-of-order packet must never rewrite a later bucket.
+                            continue
+                        if bucket is not None and bucket_start_ms > bucket.bucket_start_ms:
+                            yield bucket.to_observation(bucket_complete=bucket.complete)
+                            buckets.pop(symbol, None)
+                            bucket = None
+                        if bucket is None:
+                            bucket = _SpotMicrostructureBucket(
+                                instrument=instrument,
+                                timeframe=timeframe,
+                                bucket_start_ms=bucket_start_ms,
+                                observed_at=received_at,
+                                complete=bucket_start_ms > first_bucket_ms,
+                            )
+                            previous_quote = latest_quotes.get(symbol)
+                            if previous_quote is not None:
+                                (
+                                    bucket.best_bid,
+                                    bucket.bid_quantity,
+                                    bucket.best_ask,
+                                    bucket.ask_quantity,
+                                    bucket.quote_observed_at_ms,
+                                    bucket.book_update_id,
+                                ) = previous_quote
+                            buckets[symbol] = bucket
+                        if received_at > bucket.observed_at:
+                            bucket.observed_at = received_at
+
+                        if selected_event == "aggtrade":
+                            try:
+                                trade_id = int(str(payload.get("a")))
+                                trade_time_ms = int(str(payload.get("T")))
+                            except (TypeError, ValueError) as exc:
+                                raise MarketDataNormalizationError(
+                                    "Binance aggregate-trade identifier/time is malformed."
+                                ) from exc
+                            if trade_id <= last_trade_ids.get(symbol, -1):
+                                continue
+                            last_trade_ids[symbol] = trade_id
+                            price = _decimal(payload.get("p"), "aggregate-trade price")
+                            quantity = _decimal(payload.get("q"), "aggregate-trade quantity")
+                            if price <= _ZERO or quantity <= _ZERO:
+                                raise MarketDataNormalizationError(
+                                    "Binance aggregate trade must have positive price and quantity."
+                                )
+                            buyer_is_maker = payload.get("m")
+                            if not isinstance(buyer_is_maker, bool):
+                                raise MarketDataNormalizationError(
+                                    "Binance aggregate-trade maker flag is malformed."
+                                )
+                            try:
+                                first_trade_id = int(str(payload.get("f", trade_id)))
+                                final_trade_id = int(str(payload.get("l", trade_id)))
+                            except (TypeError, ValueError) as exc:
+                                raise MarketDataNormalizationError(
+                                    "Binance aggregate-trade range is malformed."
+                                ) from exc
+                            underlying_count = final_trade_id - first_trade_id + 1
+                            if underlying_count < 1:
+                                raise MarketDataNormalizationError(
+                                    "Binance aggregate-trade range is invalid."
+                                )
+                            quote_quantity = price * quantity
+                            if buyer_is_maker:
+                                bucket.seller_base_volume += quantity
+                                bucket.seller_quote_volume += quote_quantity
+                            else:
+                                bucket.buyer_base_volume += quantity
+                                bucket.buyer_quote_volume += quote_quantity
+                            bucket.aggregate_trade_count += 1
+                            bucket.trade_count += underlying_count
+                            bucket.last_price = price
+                            bucket.last_aggregate_trade_id = trade_id
+                            bucket.last_trade_time_ms = trade_time_ms
+                        else:
+                            bid = _decimal(payload.get("b"), "book-ticker bid")
+                            ask = _decimal(payload.get("a"), "book-ticker ask")
+                            bid_quantity = _decimal(payload.get("B"), "book-ticker bid quantity")
+                            ask_quantity = _decimal(payload.get("A"), "book-ticker ask quantity")
+                            if (
+                                bid <= _ZERO
+                                or ask <= bid
+                                or bid_quantity < _ZERO
+                                or ask_quantity < _ZERO
+                            ):
+                                raise MarketDataNormalizationError(
+                                    "Binance book-ticker quote is crossed or invalid."
+                                )
+                            try:
+                                update_id = int(str(payload.get("u")))
+                            except (TypeError, ValueError) as exc:
+                                raise MarketDataNormalizationError(
+                                    "Binance book-ticker update identifier is malformed."
+                                ) from exc
+                            quote_state = (
+                                bid, bid_quantity, ask, ask_quantity, received_ms, update_id
+                            )
+                            latest_quotes[symbol] = quote_state
+                            (
+                                bucket.best_bid,
+                                bucket.bid_quantity,
+                                bucket.best_ask,
+                                bucket.ask_quantity,
+                                bucket.quote_observed_at_ms,
+                                bucket.book_update_id,
+                            ) = quote_state
+                for bucket in tuple(buckets.values()):
+                    yield bucket.to_observation(bucket_complete=False)
+            except asyncio.CancelledError:
+                raise
+            except (
+                OSError,
+                TimeoutError,
+                websockets.exceptions.ConnectionClosed,
+            ) as exc:
+                for bucket in tuple(buckets.values()):
+                    yield bucket.to_observation(bucket_complete=False)
+                if not reconnect:
+                    raise ExchangeAdapterError(
+                        "Binance microstructure WebSocket connection closed."
+                    ) from exc
+                self._logger.warning(
+                    "Binance microstructure stream disconnected; reconnecting (%s).",
+                    type(exc).__name__,
+                )
+                await asyncio.sleep(self._config.websocket_reconnect_seconds)
+                continue
+
+            if not reconnect:
+                raise ExchangeAdapterError(
+                    "Binance microstructure WebSocket stream closed cleanly."
+                )
+            self._logger.warning(
+                "Binance microstructure stream ended; reconnecting."
+            )
+            await asyncio.sleep(self._config.websocket_reconnect_seconds)
 
 
 # =============================================================================
@@ -2150,6 +2496,147 @@ class MarketFeatureProvider(Protocol):
     ) -> Mapping[str, Decimal | None]: ...
 
 
+class SpotMicrostructureFeatureProvider:
+    """Point-in-time features from persisted Binance Spot aggTrade/bookTicker buckets."""
+
+    namespace = "spot_flow"
+
+    @staticmethod
+    def _decimal(payload: Mapping[str, object], key: str) -> Decimal | None:
+        value = payload.get(key)
+        if value is None:
+            return None
+        try:
+            selected = Decimal(str(value))
+        except (InvalidOperation, ValueError, TypeError):
+            return None
+        return selected if selected.is_finite() else None
+
+    @staticmethod
+    def _integer(payload: Mapping[str, object], key: str) -> int | None:
+        value = payload.get(key)
+        if isinstance(value, bool) or not isinstance(value, (int, str)):
+            return None
+        try:
+            return int(value)
+        except (TypeError, ValueError, OverflowError):
+            return None
+
+    def calculate(
+        self,
+        instrument: Instrument,
+        timeframe: str,
+        candles: Sequence[Candle],
+        ticker: MarketTicker | None,
+        order_book: OrderBookSnapshot | None,
+        observations: Sequence[MarketObservation],
+    ) -> Mapping[str, Decimal | None]:
+        """Return bar-window flow plus a fresh top-of-book spread/imbalance."""
+        if not candles:
+            return {}
+        duration_ms = int(_timeframe_duration(timeframe).total_seconds() * 1000)
+        latest = candles[-1]
+        latest_start_ms = _to_milliseconds(latest.open_time, "latest candle open_time")
+        latest_close_ms = _to_milliseconds(latest.close_time, "latest candle close_time")
+        dataset = "spot_microstructure_" + timeframe
+        buckets: dict[int, Mapping[str, object]] = {}
+        quote_candidates: list[tuple[int, Mapping[str, object]]] = []
+        for observation in observations:
+            if (
+                observation.instrument != instrument
+                or observation.dataset != dataset
+                or observation.schema_version != 1
+                or observation.observed_at > latest.close_time
+            ):
+                continue
+            payload = observation.payload
+            bucket_start = self._integer(payload, "bucket_start_ms")
+            if bucket_start is None or bucket_start > latest_start_ms:
+                continue
+            buckets[bucket_start] = payload
+            quote_time = self._integer(payload, "quote_observed_at_ms")
+            if quote_time is not None and quote_time <= latest_close_ms:
+                quote_candidates.append((quote_time, payload))
+
+        output: dict[str, Decimal | None] = {}
+        for window in (1, 3, 5, 15, 60, 240, 480):
+            expected = tuple(
+                latest_start_ms - offset * duration_ms
+                for offset in reversed(range(window))
+            )
+            selected = tuple(buckets.get(bucket_start) for bucket_start in expected)
+            complete = (
+                len(selected) == window
+                and all(
+                    payload is not None and payload.get("bucket_complete") is True
+                    for payload in selected
+                )
+            )
+            output["coverage_" + str(window) + "_bars"] = (
+                Decimal(sum(
+                    payload is not None and payload.get("bucket_complete") is True
+                    for payload in selected
+                )) / Decimal(window)
+            )
+            if not complete:
+                output["quote_imbalance_" + str(window) + "_bars"] = None
+                output["buyer_quote_fraction_" + str(window) + "_bars"] = None
+                output["trade_count_" + str(window) + "_bars"] = None
+                continue
+            valid_payloads = tuple(
+                payload for payload in selected if payload is not None
+            )
+            buyer_quote = sum(
+                (self._decimal(payload, "buyer_quote_volume") or _ZERO)
+                for payload in valid_payloads
+            )
+            seller_quote = sum(
+                (self._decimal(payload, "seller_quote_volume") or _ZERO)
+                for payload in valid_payloads
+            )
+            total_quote = buyer_quote + seller_quote
+            output["quote_imbalance_" + str(window) + "_bars"] = (
+                (buyer_quote - seller_quote) / total_quote
+                if total_quote > _ZERO else None
+            )
+            output["buyer_quote_fraction_" + str(window) + "_bars"] = (
+                buyer_quote / total_quote if total_quote > _ZERO else None
+            )
+            trade_count = sum(
+                self._integer(payload, "trade_count") or 0
+                for payload in valid_payloads
+            )
+            output["trade_count_" + str(window) + "_bars"] = Decimal(trade_count)
+
+        if quote_candidates:
+            quote_time, quote_payload = max(quote_candidates, key=lambda item: item[0])
+            quote_age_ms = latest_close_ms - quote_time
+            if 0 <= quote_age_ms <= duration_ms * 2:
+                bid = self._decimal(quote_payload, "best_bid")
+                ask = self._decimal(quote_payload, "best_ask")
+                bid_quantity = self._decimal(quote_payload, "bid_quantity")
+                ask_quantity = self._decimal(quote_payload, "ask_quantity")
+                if (
+                    bid is not None and ask is not None
+                    and bid > _ZERO and ask > bid
+                    and bid_quantity is not None and ask_quantity is not None
+                ):
+                    midpoint = (bid + ask) / Decimal("2")
+                    output["spread_percent"] = ((ask - bid) / midpoint) * _HUNDRED
+                    total_depth = bid_quantity + ask_quantity
+                    output["top_book_imbalance"] = (
+                        (bid_quantity - ask_quantity) / total_depth
+                        if total_depth > _ZERO else None
+                    )
+                    output["quote_age_bars"] = (
+                        Decimal(quote_age_ms) / Decimal(duration_ms)
+                    )
+        output.setdefault("spread_percent", None)
+        output.setdefault("top_book_imbalance", None)
+        output.setdefault("quote_age_bars", None)
+        return output
+
+
 class MarketFeatureEngine:
     """Calculate built-in features plus registered namespaced feature providers."""
 
@@ -2712,6 +3199,80 @@ class MarketIntelligenceModule:
             await self.registry.get(exchange_id).close()
         await self.repository.close()
 
+    async def capture_spot_microstructure(
+        self,
+        stop_event: asyncio.Event,
+        timeframe: str,
+    ) -> None:
+        """Persist a bounded explicit watchlist of public Spot microstructure observations."""
+        if not self.config.spot_microstructure_capture_enabled:
+            return
+        discovered = await self.discover_instruments(
+            exchange_id="binance",
+            quote_assets=(),
+            active_only=True,
+        )
+        requested = set(self.config.spot_microstructure_capture_symbols)
+        selected = tuple(
+            item for item in discovered
+            if item.symbol.upper() in requested
+        )
+        missing = sorted(requested - {item.symbol.upper() for item in selected})
+        if missing:
+            raise UnsupportedInstrumentError(
+                "Configured microstructure symbols were not discovered as active Binance "
+                "Spot markets: " + ", ".join(missing)
+            )
+        adapter = self.select_adapter("binance", "crypto")
+        stream_factory = getattr(adapter, "stream_spot_microstructure", None)
+        if not callable(stream_factory):
+            raise UnsupportedInstrumentError(
+                "Selected Binance adapter does not support Spot microstructure streams."
+            )
+        stream = stream_factory(selected, timeframe, reconnect=True)
+        pending: list[MarketObservation] = []
+        next_observation: asyncio.Task[MarketObservation] | None = None
+        loop = asyncio.get_running_loop()
+        last_flush = loop.time()
+        try:
+            while not stop_event.is_set():
+                if next_observation is None:
+                    next_observation = asyncio.create_task(anext(stream))
+                done, _ = await asyncio.wait(
+                    {next_observation},
+                    timeout=0.5,
+                    return_when=asyncio.FIRST_COMPLETED,
+                )
+                if next_observation in done:
+                    try:
+                        observation = next_observation.result()
+                    except StopAsyncIteration:
+                        break
+                    # Incomplete buckets are deliberately dropped. Persisting
+                    # them could overwrite a previously complete bucket after a
+                    # reconnect because the observation key is timeframe-scoped.
+                    if observation.payload.get("bucket_complete") is True:
+                        pending.append(observation)
+                    next_observation = None
+                now = loop.time()
+                if pending and (
+                    len(pending) >= self.config.spot_microstructure_capture_batch_size
+                    or now - last_flush >= 1.0
+                ):
+                    await self.repository.save_observations(tuple(pending))
+                    pending.clear()
+                    last_flush = now
+        finally:
+            if next_observation is not None:
+                next_observation.cancel()
+                try:
+                    await next_observation
+                except (asyncio.CancelledError, StopAsyncIteration):
+                    pass
+            await stream.aclose()
+            if pending:
+                await self.repository.save_observations(tuple(pending))
+
     def select_adapter(
         self,
         exchange_id: str | None = None,
@@ -3105,6 +3666,7 @@ __all__ = [
     "VolatilityRegime",
     "MarketFeatureSet",
     "MarketFeatureProvider",
+    "SpotMicrostructureFeatureProvider",
     "MarketContext",
     "MarketAnalysis",
     "AsyncRequestPacer",

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import os
 import sqlite3
 from collections.abc import Sequence
@@ -40,6 +41,7 @@ from crypto_trader.market_intelligence import (
     OrderBookLevel,
     OrderBookSnapshot,
     SQLiteMarketDataStore,
+    SpotMicrostructureFeatureProvider,
     TrendRegime,
     UnsupportedInstrumentError,
     VolatilityRegime,
@@ -1563,6 +1565,170 @@ async def test_websocket_stream_emits_ticker_and_reports_clean_close(
     await stream.aclose()
     await adapter.close()
 
+
+
+
+
+@pytest.mark.asyncio
+async def test_spot_microstructure_stream_buckets_aggressive_flow_and_top_of_book(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    selected = instrument()
+    messages = [
+        json.dumps({
+            "stream": "btcusdt@aggTrade",
+            "data": {
+                "e": "aggTrade",
+                "E": 1735689600100,
+                "s": "BTCUSDT",
+                "a": 100,
+                "p": "100",
+                "q": "2",
+                "f": 100,
+                "l": 101,
+                "T": 1735689600090,
+                "m": False,
+            },
+        }),
+        json.dumps({
+            "stream": "btcusdt@aggTrade",
+            "data": {
+                "e": "aggTrade",
+                "E": 1735689600200,
+                "s": "BTCUSDT",
+                "a": 101,
+                "p": "102",
+                "q": "1",
+                "f": 102,
+                "l": 102,
+                "T": 1735689600190,
+                "m": True,
+            },
+        }),
+        json.dumps({
+            "stream": "btcusdt@bookTicker",
+            "data": {
+                "u": 123,
+                "s": "BTCUSDT",
+                "b": "99",
+                "B": "4",
+                "a": "101",
+                "A": "2",
+            },
+        }),
+    ]
+    endpoints: list[str] = []
+
+    def fake_connect(endpoint: str, **kwargs: object) -> _TestWebSocket:
+        endpoints.append(endpoint)
+        return _TestWebSocket(messages)
+
+    monkeypatch.setattr(
+        "crypto_trader.market_intelligence.websockets.connect",
+        fake_connect,
+    )
+    adapter = BinanceSpotAdapter()
+    stream = adapter.stream_spot_microstructure((selected,), "5m", reconnect=False)
+    observation = await anext(stream)
+
+    assert observation.source_id == "binance-spot"
+    assert observation.dataset == "spot_microstructure_5m"
+    assert observation.instrument == selected
+    assert observation.schema_version == 1
+    assert observation.payload["buyer_quote_volume"] == "200"
+    assert observation.payload["seller_quote_volume"] == "102"
+    assert observation.payload["aggregate_trade_count"] == 2
+    assert observation.payload["trade_count"] == 3
+    assert observation.payload["last_aggregate_trade_id"] == 101
+    assert observation.payload["last_trade_time_ms"] == 1735689600190
+    assert observation.payload["book_update_id"] == 123
+    assert observation.payload["best_bid"] == "99"
+    assert observation.payload["best_ask"] == "101"
+    assert observation.payload["bid_quantity"] == "4"
+    assert observation.payload["ask_quantity"] == "2"
+    assert observation.payload["bucket_complete"] is False
+    assert endpoints[0].endswith(
+        "/stream?streams=btcusdt@aggTrade/btcusdt@bookTicker"
+    )
+    with pytest.raises(ExchangeAdapterError, match="closed cleanly"):
+        await anext(stream)
+    await stream.aclose()
+    await adapter.close()
+
+
+def test_spot_microstructure_feature_provider_adds_causal_flow_and_quote_features() -> None:
+    selected = instrument()
+    latest = candle(24)
+    bucket_start_ms = int(latest.open_time.timestamp() * 1000)
+    observed = MarketObservation(
+        source_id="binance-spot",
+        dataset="spot_microstructure_1m",
+        observed_at=latest.close_time,
+        payload={
+            "bucket_start_ms": bucket_start_ms,
+            "timeframe": "1m",
+            "bucket_complete": True,
+            "buyer_quote_volume": "300",
+            "seller_quote_volume": "100",
+            "trade_count": 12,
+            "best_bid": "99",
+            "best_ask": "101",
+            "bid_quantity": "4",
+            "ask_quantity": "2",
+            "quote_observed_at_ms": bucket_start_ms + 30000,
+        },
+        instrument=selected,
+        external_id="BTCUSDT:" + str(bucket_start_ms),
+    )
+    future = replace(
+        observed,
+        observed_at=latest.close_time + timedelta(seconds=1),
+        payload={
+            **dict(observed.payload),
+            "buyer_quote_volume": "9999",
+            "seller_quote_volume": "1",
+        },
+        external_id="BTCUSDT:future",
+    )
+    engine = MarketFeatureEngine(
+        providers=(SpotMicrostructureFeatureProvider(),)
+    )
+
+    features = engine.calculate(
+        selected,
+        "1m",
+        (latest,),
+        observations=(observed, future),
+    )
+
+    assert features.additional_features["spot_flow.quote_imbalance_1_bars"] == Decimal("0.5")
+    assert features.additional_features["spot_flow.buyer_quote_fraction_1_bars"] == Decimal("0.75")
+    assert features.additional_features["spot_flow.trade_count_1_bars"] == Decimal("12")
+    assert features.additional_features["spot_flow.spread_percent"] == Decimal("2")
+    assert features.additional_features["spot_flow.top_book_imbalance"] == Decimal("0.3333333333333333333333333333")
+
+
+def test_market_data_config_requires_explicit_microstructure_watchlist() -> None:
+    config = MarketIntelligenceConfig.from_env({
+        "MARKET_DATA_SPOT_MICROSTRUCTURE_CAPTURE_ENABLED": "true",
+        "MARKET_DATA_SPOT_MICROSTRUCTURE_CAPTURE_SYMBOLS": "btc/usdt, eth/usdt",
+        "MARKET_DATA_SPOT_MICROSTRUCTURE_BATCH_SIZE": "125",
+    })
+    assert config.spot_microstructure_capture_enabled is True
+    assert config.spot_microstructure_capture_symbols == ("BTC/USDT", "ETH/USDT")
+    assert config.spot_microstructure_capture_batch_size == 125
+    assert MarketIntelligenceConfig().spot_microstructure_capture_enabled is False
+
+    too_many_symbols = tuple(f"COIN{index}/USDT" for index in range(11))
+    with pytest.raises(DomainValidationError, match="limited to 10 instruments"):
+        MarketIntelligenceConfig(
+            spot_microstructure_capture_symbols=too_many_symbols,
+        )
+
+    with pytest.raises(DomainValidationError, match="explicit symbol watchlist"):
+        MarketIntelligenceConfig.from_env({
+            "MARKET_DATA_SPOT_MICROSTRUCTURE_CAPTURE_ENABLED": "true",
+        })
 
 @pytest.mark.asyncio
 async def test_websocket_stream_percent_encodes_unicode_binance_symbol(

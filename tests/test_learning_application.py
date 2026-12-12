@@ -1981,7 +1981,7 @@ async def test_training_retries_immediately_when_market_feature_definition_chang
         assert result.status == "insufficient_history"
         status = application.training_status()
         assert status is not None
-        assert status["market_feature_definition_version"] == 4
+        assert status["market_feature_definition_version"] == 5
         assert status["outcome_sampling_method_version"] == 5
         assert status["training_config_fingerprint"] != "0" * 64
     finally:
@@ -2866,7 +2866,7 @@ def test_forecast_evaluator_uses_point_in_time_provider_spread_feature() -> None
     base_features = PredictionFeatures.from_analysis(analysis_for(selected))
     features = replace(
         base_features,
-        additional_features={"execution.spread_percent": Decimal("0.20")},
+        additional_features={"spot_flow.spread_percent": Decimal("0.20")},
     )
     outcome = OutcomeLabel(
         instrument=features.instrument,
@@ -3639,14 +3639,14 @@ def test_linear_model_trains_and_round_trips_expanded_feature_schema() -> None:
     ).train_candidate(expanded, model_id="extended-linear", model_version="2")
     artifact = candidate.artifact
     assert artifact.feature_schema_version == 3
-    assert artifact.market_feature_definition_version == 4
+    assert artifact.market_feature_definition_version == 5
     assert "derivatives.funding_rate" in artifact.feature_names
     assert "onchain.active_addresses" in artifact.feature_names
     assert "derivatives.funding_rate.is_missing" in artifact.feature_names
     assert set(_BASE_MISSINGNESS_FEATURE_NAMES).issubset(artifact.feature_names)
     restored = LinearModelArtifact.from_json(artifact.to_json())
     assert restored == artifact
-    assert restored.market_feature_definition_version == 4
+    assert restored.market_feature_definition_version == 5
     assert candidate.model.predict(expanded.test[0].features, HORIZON_1M).calibrated
 
 

@@ -12,6 +12,7 @@ held-out skill; it is not a profitability guarantee.
 from __future__ import annotations
 
 import asyncio
+from bisect import bisect_left, bisect_right
 import hashlib
 import json
 import logging
@@ -74,6 +75,7 @@ from .market_intelligence import (
     MarketIntelligenceConfig,
     MarketIntelligenceModule,
     MarketObservation,
+    SpotMicrostructureFeatureProvider,
     _timeframe_duration,
 )
 from .trading_execution import PaperExecutionConfig, TradingExecutionModule
@@ -1029,6 +1031,10 @@ class ForecastEvaluator:
                     spread_percent = features.additional_features.get(
                         "execution.spread_percent"
                     )
+                if spread_percent is None:
+                    spread_percent = features.additional_features.get(
+                        "spot_flow.spread_percent"
+                    )
                 if spread_percent is not None:
                     _finite_decimal(spread_percent, "historical execution spread")
                     if spread_percent < _ZERO:
@@ -1164,7 +1170,7 @@ _BASE_MISSINGNESS_FEATURE_NAMES: tuple[str, ...] = tuple(
     f"{name}.is_missing" for name in _BASE_MISSINGNESS_SOURCE_NAMES
 )
 _FEATURE_SCHEMA_VERSION = 3
-_MARKET_FEATURE_DEFINITION_VERSION = 4
+_MARKET_FEATURE_DEFINITION_VERSION = 5
 _CALIBRATION_METHOD_VERSION = 2
 _OUTCOME_SAMPLING_METHOD_VERSION = 5
 
@@ -3134,6 +3140,10 @@ class LearningApplicationModule:
                 "Cannot build historical features from an invalid candle series."
             )
 
+        ordered_observations = tuple(
+            sorted(observations, key=lambda item: item.observed_at)
+        )
+        observation_times = tuple(item.observed_at for item in ordered_observations)
         output: list[MarketAnalysis] = []
         for index in range(minimum_history_candles, len(candles) + 1):
             if (
@@ -3152,9 +3162,18 @@ class LearningApplicationModule:
             # feature window silently span more wall-clock time than its lookback.
             if not quality.is_valid:
                 continue
-            point_in_time_observations = tuple(
-                item for item in observations if item.observed_at <= history[-1].close_time
+            # Restrict provider observations to the same bounded candle lookback.
+            # The bisect avoids scanning a 60,000-row history for every sampled
+            # training snapshot while retaining strict point-in-time ordering.
+            observation_start = bisect_left(
+                observation_times, history[0].open_time
             )
+            observation_end = bisect_right(
+                observation_times, history[-1].close_time
+            )
+            point_in_time_observations = ordered_observations[
+                observation_start:observation_end
+            ]
             features = self.feature_engine.calculate(
                 instrument, timeframe, history, observations=point_in_time_observations
             )
@@ -4521,6 +4540,7 @@ class LocalApplicationOrchestrator:
         self._history_bootstrap_stop_event = asyncio.Event()
         self._history_bootstrap_task: asyncio.Task[int] | None = None
         self._training_task: asyncio.Task[None] | None = None
+        self._spot_microstructure_capture_task: asyncio.Task[None] | None = None
         self._last_cycle = self.store.latest_cycle()
 
     @property
@@ -5468,6 +5488,28 @@ class LocalApplicationOrchestrator:
             self._last_cycle = summary
             return summary
 
+    async def _run_spot_microstructure_capture(self) -> None:
+        """Keep the configured public Spot observation watchlist connected."""
+        while not self._stop_event.is_set():
+            try:
+                await self.market.capture_spot_microstructure(
+                    self._stop_event,
+                    timeframe=self.config.timeframe,
+                )
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:
+                self.logger.exception(
+                    "Spot microstructure capture failed; retrying without enabling "
+                    "model predictions from incomplete observations (%s).",
+                    type(exc).__name__,
+                )
+            if not self._stop_event.is_set():
+                try:
+                    await asyncio.wait_for(self._stop_event.wait(), timeout=60.0)
+                except TimeoutError:
+                    continue
+
     async def _run_protective_exit_monitor(self) -> None:
         """Poll only open protective plans independently of the normal cycle."""
         interval = self.config.protective_exit_check_interval_seconds
@@ -5508,6 +5550,11 @@ class LocalApplicationOrchestrator:
             raise LearningApplicationError("Application scheduler is already running.")
         self._running = True
         self._stop_event.clear()
+        if self.market.config.spot_microstructure_capture_enabled:
+            self._spot_microstructure_capture_task = asyncio.create_task(
+                self._run_spot_microstructure_capture(),
+                name="spot-microstructure-capture",
+            )
         monitor_task = asyncio.create_task(
             self._run_protective_exit_monitor(),
             name="paper-protective-exit-monitor",
@@ -5527,6 +5574,13 @@ class LocalApplicationOrchestrator:
                     continue
         finally:
             self._stop_event.set()
+            capture_task = self._spot_microstructure_capture_task
+            if capture_task is not None:
+                try:
+                    await capture_task
+                except asyncio.CancelledError:
+                    pass
+                self._spot_microstructure_capture_task = None
             if monitor_task is not None:
                 try:
                     await monitor_task
@@ -6802,6 +6856,15 @@ class LocalApplicationRuntime:
         application_source.setdefault("APP_QUOTE_ASSET", paper_config.quote_asset)
         runtime_config = ApplicationRuntimeConfig.from_env(application_source)
         training_runtime_config = ModelTrainingRuntimeConfig.from_env(source)
+        selected_feature_providers = list(feature_providers)
+        if (
+            market_config.spot_microstructure_capture_enabled
+            and not any(
+                provider.namespace.strip().lower() == "spot_flow"
+                for provider in selected_feature_providers
+            )
+        ):
+            selected_feature_providers.append(SpotMicrostructureFeatureProvider())
         registry_path = source.get(
             "APP_MODEL_REGISTRY_DATABASE_PATH",
             "data/model_registry.sqlite3",
@@ -6817,7 +6880,7 @@ class LocalApplicationRuntime:
 
         market = MarketIntelligenceModule(
             settings=settings, config=market_config, adapters=market_adapters,
-            logger=context.logger, feature_providers=feature_providers,
+            logger=context.logger, feature_providers=selected_feature_providers,
         )
         learning_module = LearningApplicationModule(
             outcome_labeler=HistoricalOutcomeLabeler(

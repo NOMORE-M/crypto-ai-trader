@@ -280,3 +280,10 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 - Merge commit: [88f370dad0d5aa7cd9ba49d84c8453f20236094c](https://github.com/NOMORE-M/crypto-ai-trader/commit/88f370dad0d5aa7cd9ba49d84c8453f20236094c)
 - Pull request: [#44](https://github.com/NOMORE-M/crypto-ai-trader/pull/44)
 - Summary: Stop treating missing historical spread as zero in held-out surge evaluation; require complete point-in-time spread coverage, a minimum selected-signal count and positive after-cost expectancy for model promotion; reject legacy active models without this economic evidence; document the new readiness requirements.
+
+
+## PR #45 — feat(market): capture bounded Spot microstructure observations
+- Merged (UTC): pending
+- Merge commit: pending
+- Pull request: pending
+- Summary: Add opt-in Binance Spot `aggTrade` and `bookTicker` capture for an explicit watchlist of at most ten symbols; persist only complete timeframe-bucketed observations; derive point-in-time multi-window aggressive-flow, spread and top-of-book features under market-feature definition v5; bound historical provider lookups to each feature lookback; add regression tests and operator guidance. Full sequence-reconciled depth capture and historical quote backfill remain deferred.
