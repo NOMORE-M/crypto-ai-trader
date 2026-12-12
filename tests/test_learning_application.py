@@ -737,7 +737,8 @@ def test_forecast_evaluator_reports_direction_surge_return_and_coverage_metrics(
     assert result.strategy_early_surge_precision == Decimal("1")
 
 
-def test_forecast_evaluator_reports_surge_brier_skill_against_training_prior() -> None    selected = candle(0)
+def test_forecast_evaluator_reports_surge_brier_skill_against_training_prior() -> None:
+    selected = candle(0)
     features = PredictionFeatures.from_analysis(analysis_for(selected))
     positive = OutcomeLabel(
         instrument=features.instrument,
