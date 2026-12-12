@@ -2403,7 +2403,11 @@ class MarketFeatureEngine:
             item.quote_volume is not None for item in candles[-21:]
         ):
             quote_baseline = _mean(
-                tuple(item.quote_volume for item in candles[-21:-1] if item.quote_volume is not None)
+                tuple(
+                    item.quote_volume
+                    for item in candles[-21:-1]
+                    if item.quote_volume is not None
+                )
             )
             if quote_baseline is not None and quote_baseline > _ZERO:
                 quote_volume_ratio = (latest.quote_volume or _ZERO) / quote_baseline
