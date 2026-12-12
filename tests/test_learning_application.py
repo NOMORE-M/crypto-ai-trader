@@ -228,6 +228,7 @@ def forecast_for(
         model_id="test",
         model_version="1",
         calibrated=True,
+        direction_calibrated=True,
     )
 
 
@@ -266,7 +267,10 @@ def test_large_forward_excursion_is_labelled_as_surge_without_a_hard_cap() -> No
 def test_large_downward_move_is_not_labelled_as_a_surge() -> None:
     rows = (
         candle(0, "100", "101", "99"),
-        replace(candle(1, "85", "90", "70"), open=Decimal("100")),
+        replace(
+            candle(1, "85", "100", "70"),
+            open=Decimal("100"),
+        ),
         candle(2, "80", "82", "75"),
     )
     features = PredictionFeatures.from_analysis(analysis_for(rows[0]))
