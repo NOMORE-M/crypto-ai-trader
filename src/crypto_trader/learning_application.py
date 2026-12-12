@@ -6625,7 +6625,8 @@ class _DashboardResponseStream(Protocol):
 
 
 class _DashboardResponseHandler(Protocol):
-    wfile: _DashboardResponseStream
+    @property
+    def wfile(self) -> _DashboardResponseStream: ...
 
     def send_response(self, code: int, message: str | None = None) -> None: ...
     def send_header(self, keyword: str, value: str) -> None: ...
