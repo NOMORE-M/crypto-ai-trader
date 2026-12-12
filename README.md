@@ -72,15 +72,15 @@ Current compatibility versions:
 | Feature schema | 3 |
 | Market feature definition | 4 |
 | Calibration method | 2 |
-| Outcome sampling method | 4 |
+| Outcome sampling method | 5 |
 
-Outcome-sampling versions 1–3 and surge-label versions 1–3 remain readable for audit, but are not eligible for current model promotion or routing. A fresh training summary must report outcome-sampling version 4 and surge-label version 4 before current model readiness can be reassessed.
+Outcome-sampling versions 1–4 and surge-label versions 1–3 remain readable for audit, but are not eligible for current model promotion or routing. A fresh training summary must report outcome-sampling version 5 and surge-label version 4 before current model readiness can be reassessed.
 
 The current feature definition adds causal multi-window price structure, prior-resistance breakout distance, candle range/wick shape, quote-flow acceleration/persistence, quote-volume participation and realised-volatility context over 5/15/30/60/240/480 bars. On the 5-minute base timeframe these windows span 25 minutes to 40 hours; live analysis retains up to 1,000 completed 5-minute candles and training uses up to 480 bars. The default forecast horizons begin at 15 minutes (three future 5-minute bars), followed by 30m, 1h, 4h, 8h, 12h, 18h and 24h. A 5m horizon can still be explicitly configured, but is only a one-bar outcome and is especially exposed to conservative same-bar stop/target collision handling. These are model inputs, not approved standalone signals. Model artifacts now record their training timeframe; the 5m router will not serve a 1m-trained artifact. The timeframe is part of the scheduled-training fingerprint, so the 5m dataset is retrained separately. Older market-feature definition v1/v2/v3 artifacts are not eligible for routing.
 
 Surge-label v4 approximates entry at the next completed candle open (rather than the already-completed feature close) and records the gross outcome of the configured paper LONG protective path: initial stop, +5% trailing activation, 2% trailing distance and horizon expiry. Ambiguous intrabar stop ordering is resolved conservatively. The expected-return head now predicts that gross strategy-path return; the live decision still subtracts a fresh fee/slippage estimate. Direction probabilities have an independent reliability audit and are not approved unless their own per-class counts and one-vs-rest calibration pass.
 
-The example scheduled-training cap is now 30,000 **fit rows per horizon**. The example live history window is 1,000 completed candles and the training feature lookback is 480 candles. The trainer first labels valid history, purges overlapping outcomes, creates chronological/instrument partitions, and only then samples the fit partition with a balanced per-instrument time spread. Calibration and held-out test partitions are not downsampled, preserving natural event prevalence. Existing local `.env` files are not overwritten by `cp -n`; update `APP_MODEL_TRAINING_MAX_EXAMPLES=30000` explicitly after updating the checkout.
+The example scheduled-training cap is 30,000 **fit rows per horizon**. To bound peak memory before labels are allocated, training now builds uniformly spaced feature snapshots per instrument, then keeps horizon-spaced outcome windows before accumulating examples. The cap is scaled for the configured chronological fit fraction and instrument holdout, so the intended fit-row ceiling remains available; calibration and held-out partitions are not class-balanced, but they are drawn from the same bounded time sample rather than every candle in the full history. The live history window remains 1,000 completed candles and the training feature lookback remains 480 candles. Existing local `.env` files are not overwritten by `cp -n`; update `APP_MODEL_TRAINING_MAX_EXAMPLES=30000` explicitly after updating the checkout.
 
 The example training batch processes up to 30 instruments per run, with a 20% unseen-instrument holdout. Model promotion requires adequate independent samples, class balance, calibration and held-out quality. Do not weaken these gates to make a model appear ready. Each horizon is evaluated independently; a horizon without a compatible, calibrated, promoted model remains NO_TRADE.
 
@@ -159,7 +159,7 @@ GitHub Actions runs Ruff, strict mypy and pytest on Python 3.11 and 3.12 for pul
 
 ## Next acceptance gates
 
-1. On the owner's local data, confirm a fresh training run reports `surge_label_version: 4` and `outcome_sampling_method_version: 4`, then inspect per-horizon labelled and non-overlapping sample counts.
+1. On the owner's local data, confirm a fresh training run reports `surge_label_version: 4` and `outcome_sampling_method_version: 5`, and monitor `instruments_processed`, `current_instrument`, and per-horizon labelled/non-overlapping sample counts while it runs.
 2. Enable the optional grouped feature-ablation study for one eligible horizon and compare the baseline with price-structure, Spot-flow, volatility and combined features using the identical held-out split. Results appear in `/api/training` as `feature_ablation_results`; the trials are research-only and are never registered or promoted.
 3. Review held-out Brier skill, calibration, precision/recall at the 70% threshold and after-cost selected-signal diagnostics. Keep direction decisions disabled where the independent direction audit fails.
 4. Confirm `/api/reconciliation` remains consistent and cycle/protective-monitor errors are understood.

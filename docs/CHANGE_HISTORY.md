@@ -267,3 +267,9 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 - Merge commit: [0162d52d71103c474e3fb57a21254ef3d1badc57](https://github.com/NOMORE-M/crypto-ai-trader/commit/0162d52d71103c474e3fb57a21254ef3d1badc57)
 - Pull request: pending
 - Summary: Recognise a full final Binance page as exhausted when an unfinished final candle is returned and the instrument's first available candle begins after the requested history window; add regression coverage while preserving the non-exhausted result when history starts at the requested boundary.
+
+## PR #43 — fix(training): bound historical feature and label accumulation
+- Merged (UTC): pending
+- Merge commit: pending
+- Pull request: pending
+- Summary: Bound per-instrument historical feature snapshots and pre-split labelled examples using uniform chronological sampling, enforce horizon-sized gaps before labels are retained, release per-instrument references after processing, expose instrument-level training progress, and persist uncaught background failures as failed runs. Preserve all stored candle history and keep fit-sample capacity, chronological splitting, calibration, held-out evaluation and promotion gates intact.
