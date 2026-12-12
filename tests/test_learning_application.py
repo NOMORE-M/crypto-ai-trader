@@ -347,7 +347,7 @@ def test_directional_barrier_labeler_distinguishes_first_touch_and_ambiguity() -
     upper_rows = (
         candle(0, "100", "101", "99"),
         replace(candle(1, "102", "104", "99"), open=Decimal("100")),
-        replace(candle(2, "106", "107", "103"), open=Decimal("102")),
+        replace(candle(2, "106", "107", "102"), open=Decimal("102")),
         replace(candle(3, "105", "106", "103"), open=Decimal("106")),
     )
     upper_features = PredictionFeatures.from_analysis(analysis_for(upper_rows[0]))
@@ -401,12 +401,12 @@ def test_directional_barrier_labeler_distinguishes_first_touch_and_ambiguity() -
     assert ambiguous.time_to_downside_seconds == Decimal("59.999")
 
 
-def test_directional_barrier_labeler_treats_an_open_gap_as_time_zero() -> None:
+def test_directional_barrier_labeler_times_a_later_open_gap_from_entry() -> None:
     horizon = PredictionHorizon("2m", timedelta(minutes=2))
     rows = (
         candle(0, "100", "101", "99"),
-        replace(candle(1, "92", "96", "90"), open=Decimal("93")),
-        candle(2, "91", "94", "89"),
+        replace(candle(1, "100", "104", "98"), open=Decimal("100")),
+        replace(candle(2, "91", "96", "90"), open=Decimal("93")),
     )
     features = PredictionFeatures.from_analysis(analysis_for(rows[0]))
 
@@ -417,7 +417,7 @@ def test_directional_barrier_labeler_treats_an_open_gap_as_time_zero() -> None:
     )
 
     assert outcome.barrier_class == "LOWER_FIRST"
-    assert outcome.time_to_downside_seconds == Decimal("0")
+    assert outcome.time_to_downside_seconds == Decimal("60")
 
 
 def test_directional_barrier_labeler_rejects_outcome_windows_crossing_gaps() -> None:
@@ -436,7 +436,7 @@ def test_directional_barrier_batch_reuses_history_and_omits_incomplete_tail() ->
     rows = (
         candle(0, "100", "101", "99"),
         replace(candle(1, "102", "104", "98"), open=Decimal("100")),
-        replace(candle(2, "106", "107", "103"), open=Decimal("102")),
+        replace(candle(2, "106", "107", "102"), open=Decimal("102")),
         candle(3, "105", "106", "103"),
     )
     first_features = PredictionFeatures.from_analysis(analysis_for(rows[0]))
