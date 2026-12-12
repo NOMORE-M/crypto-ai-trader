@@ -1282,6 +1282,56 @@ async def test_market_backfill_resumes_after_a_valid_persisted_prefix(
 
 
 @pytest.mark.asyncio
+async def test_market_backfill_restarts_at_original_window_when_prefix_has_unresolved_gap(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    selected = instrument()
+    rows = tuple(
+        candle(index)
+        for index in (0, 2, 3, 4)
+    )
+    adapter = BinanceSpotAdapter()
+    store = SQLiteMarketDataStore(":memory:")
+    market = MarketIntelligenceModule(adapters=(adapter,), repository=store)
+    calls: list[datetime] = []
+
+    async def fake_get_ohlcv(
+        requested: Instrument,
+        timeframe: str,
+        start_time: datetime | None = None,
+        end_time: datetime | None = None,
+        limit: int = 500,
+    ) -> Sequence[Candle]:
+        assert start_time is not None
+        calls.append(start_time)
+        matching = tuple(
+            item for item in rows
+            if item.open_time >= start_time
+            and (end_time is None or item.open_time <= end_time)
+        )
+        return matching[:limit]
+
+    monkeypatch.setattr(adapter, "get_ohlcv", fake_get_ohlcv)
+    try:
+        # This persisted prefix has an unverified one-candle gap.
+        await store.save_candles(rows[:2])
+
+        result = await market.backfill_candles(
+            selected,
+            "1m",
+            rows[0].open_time,
+            max_candles=4,
+            page_size=2,
+        )
+
+        assert result.candles_received == 4
+        assert calls[0] == rows[0].open_time
+        assert await store.get_candles(selected, "1m") == rows
+    finally:
+        await market.close()
+
+
+@pytest.mark.asyncio
 async def test_market_backfill_does_not_mark_an_open_final_candle_as_exhausted(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
