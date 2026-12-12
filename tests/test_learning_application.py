@@ -1827,7 +1827,7 @@ async def test_scheduled_training_builds_candidate_from_completed_stored_candles
     )
     assert result.feature_ablation_enabled is True
     assert result.feature_ablation_horizons_run == 1
-    assert len(result.feature_ablation_results) == 5
+    assert len(result.feature_ablation_results) == 6
     assert result.feature_ablation_results[0]["experiment"] == "baseline"
     assert result.feature_ablation_results[0]["status"] == "completed"
     versions = registry.model_versions(HORIZON_1M.name)
@@ -2491,6 +2491,9 @@ def test_grouped_feature_ablation_uses_identical_temporal_partitions() -> None:
                             "spot_flow.quote_imbalance_5_bars": (
                                 marker - Decimal("3")
                             ) / Decimal("10"),
+                            "spot_depth.quote_imbalance_5_levels_1_bars": (
+                                marker - Decimal("2")
+                            ) / Decimal("10"),
                             "volatility.realised_60_bars": (
                                 marker + Decimal("1")
                             ) / Decimal("100"),
@@ -2526,13 +2529,14 @@ def test_grouped_feature_ablation_uses_identical_temporal_partitions() -> None:
         "baseline",
         "price_structure",
         "spot_flow",
+        "spot_depth",
         "volatility",
         "all_market_features",
     ]
-    baseline, price, flow, volatility, all_features = results
+    baseline, price, flow, depth, volatility, all_features = results
     assert baseline["status"] == "completed"
     assert baseline["additional_feature_count"] == 0
-    for item in (baseline, price, flow, volatility, all_features):
+    for item in (baseline, price, flow, depth, volatility, all_features):
         assert item["training_sample_count"] == 60
         assert item["validation_sample_count"] == 30
         assert item["test_sample_count"] == 30
@@ -2541,6 +2545,7 @@ def test_grouped_feature_ablation_uses_identical_temporal_partitions() -> None:
     for family, item in (
         ("price_structure", price),
         ("spot_flow", flow),
+        ("spot_depth", depth),
         ("volatility", volatility),
     ):
         assert item["status"] == "completed"
@@ -2554,6 +2559,7 @@ def test_grouped_feature_ablation_uses_identical_temporal_partitions() -> None:
     assert all_features["included_feature_families"] == [
         "price_structure",
         "spot_flow",
+        "spot_depth",
         "volatility",
     ]
     assert all_features["additional_feature_count"] > price["additional_feature_count"]

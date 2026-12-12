@@ -75,6 +75,7 @@ from .market_intelligence import (
     MarketIntelligenceConfig,
     MarketIntelligenceModule,
     MarketObservation,
+    SpotDepthFeatureProvider,
     SpotMicrostructureFeatureProvider,
     _timeframe_duration,
 )
@@ -1170,7 +1171,7 @@ _BASE_MISSINGNESS_FEATURE_NAMES: tuple[str, ...] = tuple(
     f"{name}.is_missing" for name in _BASE_MISSINGNESS_SOURCE_NAMES
 )
 _FEATURE_SCHEMA_VERSION = 3
-_MARKET_FEATURE_DEFINITION_VERSION = 5
+_MARKET_FEATURE_DEFINITION_VERSION = 6
 _CALIBRATION_METHOD_VERSION = 2
 _OUTCOME_SAMPLING_METHOD_VERSION = 5
 
@@ -1471,7 +1472,7 @@ class LinearModelArtifact:
             raise ValueError("Model artifact calibration_method_version is unsupported.")
         if self.outcome_sampling_method_version not in {1, 2, 3, 4, 5}:
             raise ValueError("Model artifact outcome_sampling_method_version is unsupported.")
-        if self.market_feature_definition_version not in {1, 2, 3, 4, 5}:
+        if self.market_feature_definition_version not in {1, 2, 3, 4, 5, 6}:
             raise ValueError("Model artifact market_feature_definition_version is unsupported.")
         if self.surge_label_configuration_fingerprint and not re.fullmatch(
             r"[a-f0-9]{64}", self.surge_label_configuration_fingerprint
@@ -3306,10 +3307,11 @@ class LearningApplicationModule:
             ("baseline", ()),
             ("price_structure", ("price_structure",)),
             ("spot_flow", ("spot_flow",)),
+            ("spot_depth", ("spot_depth",)),
             ("volatility", ("volatility",)),
             (
                 "all_market_features",
-                ("price_structure", "spot_flow", "volatility"),
+                ("price_structure", "spot_flow", "spot_depth", "volatility"),
             ),
         )
         results: list[dict[str, object]] = []
@@ -5551,7 +5553,10 @@ class LocalApplicationOrchestrator:
         self._running = True
         self._stop_event.clear()
         market_config = getattr(self.market, "config", None)
-        if getattr(market_config, "spot_microstructure_capture_enabled", False):
+        if (
+            getattr(market_config, "spot_microstructure_capture_enabled", False)
+            or getattr(market_config, "spot_depth_capture_enabled", False)
+        ):
             self._spot_microstructure_capture_task = asyncio.create_task(
                 self._run_spot_microstructure_capture(),
                 name="spot-microstructure-capture",
@@ -5823,6 +5828,13 @@ class LocalApplicationOrchestrator:
                 "feature_schema_version": _FEATURE_SCHEMA_VERSION,
                 "calibration_method_version": _CALIBRATION_METHOD_VERSION,
                 "outcome_sampling_method_version": _OUTCOME_SAMPLING_METHOD_VERSION,
+                "market_feature_provider_namespaces": sorted(
+                    getattr(
+                        getattr(self.market, "feature_engine", None),
+                        "provider_namespaces",
+                        (),
+                    )
+                ),
                 "exchange_id": (
                     self.config.exchange_id or self.market.settings.default_exchange
                 ),
@@ -6858,14 +6870,20 @@ class LocalApplicationRuntime:
         runtime_config = ApplicationRuntimeConfig.from_env(application_source)
         training_runtime_config = ModelTrainingRuntimeConfig.from_env(source)
         selected_feature_providers = list(feature_providers)
+        provider_namespaces = {
+            provider.namespace.strip().lower() for provider in selected_feature_providers
+        }
         if (
             market_config.spot_microstructure_capture_enabled
-            and not any(
-                provider.namespace.strip().lower() == "spot_flow"
-                for provider in selected_feature_providers
-            )
+            and "spot_flow" not in provider_namespaces
         ):
             selected_feature_providers.append(SpotMicrostructureFeatureProvider())
+            provider_namespaces.add("spot_flow")
+        if (
+            market_config.spot_depth_capture_enabled
+            and "spot_depth" not in provider_namespaces
+        ):
+            selected_feature_providers.append(SpotDepthFeatureProvider())
         registry_path = source.get(
             "APP_MODEL_REGISTRY_DATABASE_PATH",
             "data/model_registry.sqlite3",
