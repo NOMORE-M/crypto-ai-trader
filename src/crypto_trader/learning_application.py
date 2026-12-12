@@ -2442,9 +2442,18 @@ def _strategy_execution_evidence_rejection_reasons(
 ) -> tuple[str, ...]:
     """Fail closed when selected LONG returns lack complete execution-cost evidence."""
     reasons: list[str] = []
+    raw_signal_count = metrics.get("strategy_signal_count", 0)
+    raw_spread_count = metrics.get("selected_signals_with_spread", 0)
+    if (
+        isinstance(raw_signal_count, bool)
+        or not isinstance(raw_signal_count, (int, str))
+        or isinstance(raw_spread_count, bool)
+        or not isinstance(raw_spread_count, (int, str))
+    ):
+        return ("held_out_strategy_execution_evidence_invalid",)
     try:
-        signal_count = int(metrics.get("strategy_signal_count", 0))
-        spread_count = int(metrics.get("selected_signals_with_spread", 0))
+        signal_count = int(raw_signal_count)
+        spread_count = int(raw_spread_count)
     except (TypeError, ValueError, OverflowError):
         return ("held_out_strategy_execution_evidence_invalid",)
     if signal_count < 0 or spread_count < 0 or spread_count > signal_count:
