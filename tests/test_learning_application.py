@@ -2387,6 +2387,11 @@ def test_linear_model_trains_calibrates_and_serialises_without_test_leakage() ->
     assert candidate.artifact.calibration_expected_calibration_error <= 0.20
     assert candidate.artifact.calibration_surge_positive_count >= 5
     assert candidate.artifact.calibration_surge_negative_count >= 5
+    assert candidate.artifact.calibration_direction_expected_calibration_error is not None
+    assert candidate.artifact.calibration_direction_up_count >= 5
+    assert candidate.artifact.calibration_direction_down_count >= 5
+    assert candidate.artifact.calibration_direction_neutral_count >= 5
+    assert candidate.artifact.direction_calibrated is True
     assert len(candidate.artifact.training_instruments) == 1
     restored_artifact = LinearModelArtifact.from_json(candidate.artifact.to_json())
     assert restored_artifact == candidate.artifact
@@ -3195,6 +3200,10 @@ def test_registry_accepts_an_injected_non_linear_model_family() -> None:
         @property
         def calibrated(self):
             return self.inner.calibrated
+
+        @property
+        def direction_calibrated(self):
+            return self.inner.direction_calibrated
 
         @property
         def horizon(self):
