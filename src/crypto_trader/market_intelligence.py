@@ -2493,7 +2493,7 @@ class MarketFeatureProvider(Protocol):
         self, instrument: Instrument, timeframe: str, candles: Sequence[Candle],
         ticker: MarketTicker | None, order_book: OrderBookSnapshot | None,
         observations: Sequence[MarketObservation],
-    ) -> Mapping[str, Decimal | None]: ...
+    ) -> Mapping[str, Decimal | float | None]: ...
 
 
 class SpotMicrostructureFeatureProvider:
