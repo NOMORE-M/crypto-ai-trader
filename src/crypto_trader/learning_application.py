@@ -217,6 +217,9 @@ class OutcomeLabel:
     maximum_adverse_return: Decimal
     direction: TradeDirection
     is_surge: bool
+    strategy_realised_return: Decimal | None = None
+    strategy_exit_reason: str = "horizon-expiry"
+    time_to_surge_seconds: Decimal | None = None
 
     def __post_init__(self) -> None:
         feature_as_of = _aware(self.feature_as_of, "feature_as_of")
@@ -233,6 +236,16 @@ class OutcomeLabel:
             "maximum_adverse_return",
         ):
             _finite_decimal(getattr(self, name), name)
+        if self.strategy_realised_return is not None:
+            _finite_decimal(self.strategy_realised_return, "strategy_realised_return")
+        if self.time_to_surge_seconds is not None:
+            _finite_decimal(self.time_to_surge_seconds, "time_to_surge_seconds")
+            if self.time_to_surge_seconds < _ZERO:
+                raise ValueError("Time to surge cannot be negative.")
+        if self.strategy_exit_reason not in {
+            "stop-loss", "trailing-stop", "horizon-expiry"
+        }:
+            raise ValueError("Strategy exit reason is unsupported.")
         if self.entry_price <= _ZERO or self.exit_price <= _ZERO:
             raise ValueError("Outcome prices must be positive.")
         if self.maximum_favourable_return < _ZERO:
@@ -266,6 +279,8 @@ class HistoricalOutcomeLabeler:
         directional_deadband: Decimal = _DEFAULT_DIRECTIONAL_DEADBAND,
         quality_validator: MarketDataQualityValidator | None = None,
         surge_stop_loss_fraction: Decimal | None = Decimal("0.06"),
+        trailing_activation_fraction: Decimal = Decimal("0.05"),
+        trailing_distance_fraction: Decimal = Decimal("0.02"),
     ) -> None:
         _finite_decimal(surge_excursion_threshold, "surge excursion threshold")
         _finite_decimal(directional_deadband, "directional deadband")
@@ -277,23 +292,34 @@ class HistoricalOutcomeLabeler:
             raise ValueError("Surge excursion threshold must be positive.")
         if directional_deadband < _ZERO or directional_deadband >= _ONE:
             raise ValueError("Directional deadband must be in [0, 1).")
+        _finite_decimal(trailing_activation_fraction, "trailing activation fraction")
+        _finite_decimal(trailing_distance_fraction, "trailing distance fraction")
+        if trailing_activation_fraction <= _ZERO or trailing_activation_fraction >= _ONE:
+            raise ValueError("Trailing activation fraction must be in (0, 1).")
+        if trailing_distance_fraction <= _ZERO or trailing_distance_fraction >= _ONE:
+            raise ValueError("Trailing distance fraction must be in (0, 1).")
         self.surge_excursion_threshold = surge_excursion_threshold
         self.directional_deadband = directional_deadband
         self.surge_stop_loss_fraction = surge_stop_loss_fraction
+        self.trailing_activation_fraction = trailing_activation_fraction
+        self.trailing_distance_fraction = trailing_distance_fraction
         self.quality_validator = quality_validator or MarketDataQualityValidator()
 
     @property
     def configuration_fingerprint(self) -> str:
         """Fingerprint every parameter that defines the historical surge event."""
         payload = {
-            "surge_label_version": 3,
+            "surge_label_version": 4,
             "surge_excursion_threshold": str(self.surge_excursion_threshold),
             "directional_deadband": str(self.directional_deadband),
             "surge_stop_loss_fraction": (
                 str(self.surge_stop_loss_fraction)
                 if self.surge_stop_loss_fraction is not None else None
             ),
-            "same_candle_collision_policy": "stop_first",
+            "trailing_activation_fraction": str(self.trailing_activation_fraction),
+            "trailing_distance_fraction": str(self.trailing_distance_fraction),
+            "entry_price_policy": "next_completed_candle_open",
+            "same_candle_collision_policy": "adverse_first_for_stops",
         }
         return hashlib.sha256(
             json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
@@ -392,6 +418,76 @@ class HistoricalOutcomeLabeler:
                 return True
         return False
 
+    def _time_to_surge_before_stop(
+        self,
+        future_candles: Sequence[Candle],
+        entry_price: Decimal,
+    ) -> Decimal | None:
+        """Return a candle-resolution upper bound for the first target time."""
+        target_price = entry_price * (_ONE + self.surge_excursion_threshold)
+        stop_price = (
+            entry_price * (_ONE - self.surge_stop_loss_fraction)
+            if self.surge_stop_loss_fraction is not None else None
+        )
+        entry_time = future_candles[0].open_time
+        for candle in future_candles:
+            if stop_price is not None and (
+                candle.open <= stop_price or candle.low <= stop_price
+            ):
+                return None
+            if candle.high >= target_price:
+                return Decimal(str(
+                    max(0.0, (candle.close_time - entry_time).total_seconds())
+                ))
+        return None
+
+    def _simulate_long_exit(
+        self,
+        future_candles: Sequence[Candle],
+        entry_price: Decimal,
+    ) -> tuple[Decimal, str]:
+        """Replay the paper LONG protection path with conservative OHLC ordering.
+
+        Entry is approximated by the first future candle open. Existing stops are
+        checked before a new high can ratchet the trailing stop. If a candle
+        reaches a new trailing watermark and also crosses that newly raised
+        stop, assume the adverse high-then-low path rather than inventing an
+        optimistic intrabar sequence from OHLC-only data.
+        """
+        stop_price = (
+            entry_price * (_ONE - self.surge_stop_loss_fraction)
+            if self.surge_stop_loss_fraction is not None else None
+        )
+        activation_price = entry_price * (
+            _ONE + self.trailing_activation_fraction
+        )
+        trailing_stop: Decimal | None = None
+
+        for candle in future_candles:
+            if stop_price is not None:
+                if candle.open <= stop_price:
+                    return candle.open, "stop-loss"
+                if candle.low <= stop_price:
+                    return stop_price, "stop-loss"
+
+            if trailing_stop is not None:
+                if candle.open <= trailing_stop:
+                    return candle.open, "trailing-stop"
+                if candle.low <= trailing_stop:
+                    return trailing_stop, "trailing-stop"
+
+            if candle.high >= activation_price:
+                candidate_stop = candle.high * (
+                    _ONE - self.trailing_distance_fraction
+                )
+                if trailing_stop is not None:
+                    candidate_stop = max(trailing_stop, candidate_stop)
+                if candle.low <= candidate_stop:
+                    return candidate_stop, "trailing-stop"
+                trailing_stop = candidate_stop
+
+        return future_candles[-1].close, "horizon-expiry"
+
     def _label_validated(
         self,
         features: PredictionFeatures,
@@ -446,9 +542,23 @@ class HistoricalOutcomeLabeler:
                 "Forward outcome window contains invalid or misaligned candles."
             )
 
-        entry_price = anchor.close
+        # Do not award the model a fill at the already-completed feature close.
+        # The next candle open is the best conservative entry proxy available
+        # from one-minute OHLC history; sub-minute fill replay needs tick data.
+        entry_price = future_candles[0].open
         exit_price = future_candles[-1].close
         realised_return = (exit_price / entry_price) - _ONE
+        strategy_exit_price, strategy_exit_reason = self._simulate_long_exit(
+            future_candles,
+            entry_price,
+        )
+        strategy_realised_return = (
+            strategy_exit_price / entry_price
+        ) - _ONE
+        time_to_surge_seconds = self._time_to_surge_before_stop(
+            future_candles,
+            entry_price,
+        )
         max_high = max(candle.high for candle in future_candles)
         min_low = min(candle.low for candle in future_candles)
         favourable = max(_ZERO, (max_high / entry_price) - _ONE)
@@ -473,7 +583,10 @@ class HistoricalOutcomeLabeler:
             maximum_favourable_return=favourable,
             maximum_adverse_return=adverse,
             direction=direction,
-            is_surge=self._surge_reached_before_stop(future_candles, entry_price),
+            is_surge=time_to_surge_seconds is not None,
+            strategy_realised_return=strategy_realised_return,
+            strategy_exit_reason=strategy_exit_reason,
+            time_to_surge_seconds=time_to_surge_seconds,
         )
 
 
@@ -851,7 +964,12 @@ class ForecastEvaluator:
                 if outcome.is_surge
                 else math.log(1.0 - surge_probability)
             )
-            return_absolute_error += abs(forecast.expected_return - outcome.realised_return)
+            return_target = (
+                outcome.strategy_realised_return
+                if outcome.strategy_realised_return is not None
+                else outcome.realised_return
+            )
+            return_absolute_error += abs(forecast.expected_return - return_target)
             if (
                 forecast.lower_return_bound
                 <= outcome.realised_return
@@ -958,7 +1076,7 @@ _BASE_MISSINGNESS_FEATURE_NAMES: tuple[str, ...] = tuple(
 _FEATURE_SCHEMA_VERSION = 3
 _MARKET_FEATURE_DEFINITION_VERSION = 3
 _CALIBRATION_METHOD_VERSION = 2
-_OUTCOME_SAMPLING_METHOD_VERSION = 3
+_OUTCOME_SAMPLING_METHOD_VERSION = 4
 
 _DIRECTION_ORDER: tuple[TradeDirection, ...] = (
     TradeDirection.LONG,
@@ -1184,7 +1302,7 @@ class LinearModelArtifact:
     training_sample_count: int
     calibration_sample_count: int
     feature_schema_version: int = 1
-    surge_label_version: int = 3
+    surge_label_version: int = 4
     training_instruments: tuple[str, ...] = ()
     calibration_expected_calibration_error: float | None = None
     calibration_surge_positive_count: int = 0
@@ -1230,11 +1348,11 @@ class LinearModelArtifact:
             extra_names
         ):
             raise ValueError("Model artifact is missing required base missingness columns.")
-        if self.surge_label_version not in {1, 2, 3}:
+        if self.surge_label_version not in {1, 2, 3, 4}:
             raise ValueError("Model artifact surge_label_version is unsupported.")
         if self.calibration_method_version not in {1, 2}:
             raise ValueError("Model artifact calibration_method_version is unsupported.")
-        if self.outcome_sampling_method_version not in {1, 2, 3}:
+        if self.outcome_sampling_method_version not in {1, 2, 3, 4}:
             raise ValueError("Model artifact outcome_sampling_method_version is unsupported.")
         if self.market_feature_definition_version not in {1, 2, 3}:
             raise ValueError("Model artifact market_feature_definition_version is unsupported.")
@@ -1688,7 +1806,12 @@ class LinearModelTrainer:
         )
         surge_labels = tuple(int(example.outcome.is_surge) for example in split.training)
         return_labels = tuple(
-            float(example.outcome.realised_return) for example in split.training
+            float(
+                example.outcome.strategy_realised_return
+                if example.outcome.strategy_realised_return is not None
+                else example.outcome.realised_return
+            )
+            for example in split.training
         )
 
         direction_weights = self._fit_softmax(training_vectors, direction_labels)
@@ -1744,7 +1867,14 @@ class LinearModelTrainer:
 
         # Return-interval radius is fitted only on the calibration-fit partition.
         fit_residuals = [
-            abs(_dot(return_weights, vector) - float(example.outcome.realised_return))
+            abs(
+                _dot(return_weights, vector)
+                - float(
+                    example.outcome.strategy_realised_return
+                    if example.outcome.strategy_realised_return is not None
+                    else example.outcome.realised_return
+                )
+            )
             for example, vector in zip(fit_examples, fit_vectors, strict=True)
         ]
         interval_radius = self._quantile(fit_residuals, 0.90) if fit_residuals else 0.0
@@ -1791,7 +1921,7 @@ class LinearModelTrainer:
             training_sample_count=len(split.training),
             calibration_sample_count=len(audit_examples),
             feature_schema_version=_FEATURE_SCHEMA_VERSION,
-            surge_label_version=3,
+            surge_label_version=4,
             calibration_fit_sample_count=len(fit_examples),
             calibration_method_version=_CALIBRATION_METHOD_VERSION,
             outcome_sampling_method_version=_OUTCOME_SAMPLING_METHOD_VERSION,
@@ -2357,7 +2487,7 @@ class SQLiteModelRegistry:
                 < selected_policy.minimum_calibration_class_samples
             ):
                 rejection_reasons.append("candidate_calibration_class_count_below_minimum")
-            if getattr(model, "surge_label_version", 0) != 3:
+            if getattr(model, "surge_label_version", 0) != 4:
                 rejection_reasons.append("candidate_does_not_use_upward_only_surge_labels")
             if int(metrics["sample_count"]) < selected_policy.minimum_test_samples:
                 rejection_reasons.append("held_out_test_sample_count_below_minimum")
@@ -3090,7 +3220,7 @@ class ModelTrainingCycleSummary:
         return {
             "training_id": self.training_id,
             "status": self.status,
-            "surge_label_version": 3,
+            "surge_label_version": 4,
             "started_at": self.started_at.isoformat(),
             "completed_at": self.completed_at.isoformat(),
             "instruments_considered": self.instruments_considered,
@@ -4928,7 +5058,7 @@ class LocalApplicationOrchestrator:
             surge_label_configuration_changed = (
                 previous is not None
                 and (
-                    previous.get("surge_label_version") != 3
+                    previous.get("surge_label_version") != 4
                     or previous.get("surge_label_configuration_fingerprint")
                     != surge_label_configuration_fingerprint
                 )
@@ -5737,7 +5867,7 @@ class RegistryPredictionModel:
         return (
             model is not None
             and model.calibrated
-            and getattr(model, "surge_label_version", 0) == 3
+            and getattr(model, "surge_label_version", 0) == 4
             and getattr(model, "calibration_method_version", 1)
             == _CALIBRATION_METHOD_VERSION
             and getattr(model, "outcome_sampling_method_version", 1)
