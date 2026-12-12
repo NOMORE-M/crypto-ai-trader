@@ -4306,3 +4306,66 @@ def test_forecast_evaluator_marks_missing_historical_spread_coverage() -> None:
     assert metrics.estimated_net_strategy_positive_rate is None
     assert metrics.selected_signals_with_spread == 0
     assert metrics.selected_signal_spread_coverage == Decimal("0")
+
+def test_early_surge_research_head_fails_closed_without_training_class_variation() -> None:
+    split = diverse_walk_forward_split()
+    no_positive_training = tuple(
+        replace(
+            example,
+            outcome=replace(
+                example.outcome,
+                is_surge=False,
+                time_to_surge_seconds=None,
+            ),
+        )
+        for example in split.training
+    )
+    trainer = LinearModelTrainer(
+        LinearModelTrainingConfig(
+            epochs=20,
+            minimum_training_samples=30,
+            minimum_calibration_samples=15,
+            maximum_calibration_ece=1.0,
+        )
+    )
+
+    result = trainer.train_early_surge_research(
+        replace(split, training=no_positive_training)
+    )
+
+    assert result["status"] == "insufficient_training_class_variation"
+    assert result["calibrated"] is False
+    assert result["training_early_surge_positive_count"] == 0
+    assert result["training_early_surge_negative_count"] == 60
+
+
+def test_early_surge_research_head_requires_both_validation_audit_classes() -> None:
+    split = diverse_walk_forward_split()
+    no_positive_audit = tuple(
+        replace(
+            example,
+            outcome=replace(
+                example.outcome,
+                is_surge=False,
+                time_to_surge_seconds=None,
+            ),
+        )
+        for example in split.validation[15:]
+    )
+    trainer = LinearModelTrainer(
+        LinearModelTrainingConfig(
+            epochs=20,
+            minimum_training_samples=30,
+            minimum_calibration_samples=15,
+            maximum_calibration_ece=1.0,
+        )
+    )
+
+    result = trainer.train_early_surge_research(
+        replace(split, validation=(*split.validation[:15], *no_positive_audit))
+    )
+
+    assert result["status"] == "uncalibrated_research_only"
+    assert result["calibrated"] is False
+    assert result["calibration_audit_early_surge_positive_count"] == 0
+    assert result["calibration_audit_early_surge_negative_count"] == 15
