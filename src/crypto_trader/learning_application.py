@@ -5148,6 +5148,12 @@ class LocalApplicationOrchestrator:
             labelled_by_horizon: dict[str, list[LabelledTrainingExample]] = {
                 horizon.name: [] for horizon in self.config.prediction_horizons
             }
+            raw_labelled_counts = {
+                horizon.name: 0 for horizon in self.config.prediction_horizons
+            }
+            per_instrument_purged_counts = {
+                horizon.name: 0 for horizon in self.config.prediction_horizons
+            }
             instruments_with_history = 0
             repository = getattr(self.market, "repository", None)
             if repository is None:
@@ -5198,7 +5204,12 @@ class LocalApplicationOrchestrator:
                                 completed_candles,
                                 horizon,
                             )
-                            labelled_by_horizon[horizon.name].extend(examples)
+                            raw_labelled_counts[horizon.name] += len(examples)
+                            retained, purged = (
+                                TemporalDatasetSplitter.purge_overlapping_outcomes(examples)
+                            )
+                            labelled_by_horizon[horizon.name].extend(retained)
+                            per_instrument_purged_counts[horizon.name] += purged
                     except Exception as exc:
                         issue = (
                             f"{_application_instrument_key(instrument)}:"
@@ -5216,8 +5227,8 @@ class LocalApplicationOrchestrator:
             registered = 0
             promoted = 0
             examples_counts = tuple(
-                (name, len(examples))
-                for name, examples in labelled_by_horizon.items()
+                (name, raw_labelled_counts[name])
+                for name in labelled_by_horizon
             )
             non_overlapping_by_horizon: dict[
                 str, list[LabelledTrainingExample]
@@ -5230,7 +5241,12 @@ class LocalApplicationOrchestrator:
                 )
                 non_overlapping_by_horizon[horizon.name] = list(retained)
                 non_overlapping_counts.append((horizon.name, len(retained)))
-                overlap_purged_counts.append((horizon.name, purged_count))
+                overlap_purged_counts.append(
+                    (
+                        horizon.name,
+                        per_instrument_purged_counts[horizon.name] + purged_count,
+                    )
+                )
             if instruments_with_history == 0:
                 status = "insufficient_history"
             else:
