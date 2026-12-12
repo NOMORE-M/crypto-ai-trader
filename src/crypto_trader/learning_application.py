@@ -884,6 +884,12 @@ class ForecastEvaluationMetrics:
     surge_positive_count: int
     surge_negative_count: int
     tested_instruments: tuple[str, ...] = ()
+    surge_probability_threshold: Decimal = Decimal("0.70")
+    strategy_signal_count: int = 0
+    strategy_gross_mean_return: Decimal | None = None
+    estimated_net_strategy_mean_return: Decimal | None = None
+    estimated_net_strategy_positive_rate: Decimal | None = None
+    selected_signals_with_spread: int = 0
 
 
 class ForecastEvaluator:
@@ -891,14 +897,24 @@ class ForecastEvaluator:
 
     def __init__(
         self,
-        surge_probability_threshold: Decimal = Decimal("0.50"),
+        surge_probability_threshold: Decimal = Decimal("0.70"),
         maximum_inference_delay: timedelta = _DEFAULT_INFERENCE_DELAY,
+        round_trip_fee_rate: Decimal = Decimal("0.001"),
+        slippage_basis_points: Decimal = Decimal("5"),
     ) -> None:
         _probability(surge_probability_threshold, "surge probability threshold")
         if maximum_inference_delay < timedelta(0):
             raise ValueError("Maximum inference delay cannot be negative.")
+        _finite_decimal(round_trip_fee_rate, "round_trip_fee_rate")
+        _finite_decimal(slippage_basis_points, "slippage_basis_points")
+        if round_trip_fee_rate < _ZERO or round_trip_fee_rate >= Decimal("0.10"):
+            raise ValueError("Round-trip fee rate must be in [0, 0.10).")
+        if slippage_basis_points < _ZERO or slippage_basis_points >= Decimal("10000"):
+            raise ValueError("Slippage basis points must be in [0, 10000).")
         self.surge_probability_threshold = surge_probability_threshold
         self.maximum_inference_delay = maximum_inference_delay
+        self.round_trip_fee_rate = round_trip_fee_rate
+        self.slippage_basis_points = slippage_basis_points
 
     def evaluate(
         self,
@@ -932,6 +948,13 @@ class ForecastEvaluator:
         true_positive = 0
         false_positive = 0
         false_negative = 0
+        strategy_gross_returns: list[Decimal] = []
+        strategy_net_returns: list[Decimal] = []
+        selected_signals_with_spread = 0
+        fixed_round_trip_cost = (
+            self.round_trip_fee_rate * Decimal("2")
+            + (self.slippage_basis_points / Decimal("10000")) * Decimal("2")
+        )
 
         for example in examples:
             forecast = example.forecast
@@ -989,12 +1012,23 @@ class ForecastEvaluator:
             return_absolute_error += abs(forecast.expected_return - return_target)
             if (
                 forecast.lower_return_bound
-                <= outcome.realised_return
+                <= return_target
                 <= forecast.upper_return_bound
             ):
                 covered_intervals += 1
 
             predicted_surge = forecast.surge_probability >= self.surge_probability_threshold
+            if predicted_surge:
+                strategy_gross_returns.append(return_target)
+                spread_cost = _ZERO
+                if features.spread_percent is not None:
+                    # MarketFeatureEngine stores the full bid/ask spread as
+                    # percent (for example 0.20 means 0.20%, not 20%).
+                    spread_cost = features.spread_percent / Decimal("100")
+                    selected_signals_with_spread += 1
+                strategy_net_returns.append(
+                    return_target - fixed_round_trip_cost - spread_cost
+                )
             if predicted_surge and outcome.is_surge:
                 true_positive += 1
             elif predicted_surge and not outcome.is_surge:
@@ -1047,6 +1081,24 @@ class ForecastEvaluator:
                 _instrument_provenance_key(example.features.instrument)
                 for example in examples
             })),
+            surge_probability_threshold=self.surge_probability_threshold,
+            strategy_signal_count=len(strategy_gross_returns),
+            strategy_gross_mean_return=(
+                sum(strategy_gross_returns, start=_ZERO)
+                / Decimal(len(strategy_gross_returns))
+                if strategy_gross_returns else None
+            ),
+            estimated_net_strategy_mean_return=(
+                sum(strategy_net_returns, start=_ZERO)
+                / Decimal(len(strategy_net_returns))
+                if strategy_net_returns else None
+            ),
+            estimated_net_strategy_positive_rate=(
+                Decimal(sum(value > _ZERO for value in strategy_net_returns))
+                / Decimal(len(strategy_net_returns))
+                if strategy_net_returns else None
+            ),
+            selected_signals_with_spread=selected_signals_with_spread,
         )
 
 
@@ -1276,6 +1328,8 @@ class LinearModelTrainingConfig:
     minimum_calibration_samples: int = 20
     minimum_calibration_class_samples: int = 5
     maximum_calibration_ece: float = 0.20
+    paper_fee_rate: Decimal = Decimal("0.001")
+    paper_slippage_basis_points: Decimal = Decimal("5")
 
     def __post_init__(self) -> None:
         if self.epochs < 1:
@@ -1296,6 +1350,15 @@ class LinearModelTrainingConfig:
             or self.maximum_calibration_ece > 1
         ):
             raise ValueError("Maximum calibration ECE must be between zero and one.")
+        _finite_decimal(self.paper_fee_rate, "paper fee rate")
+        _finite_decimal(self.paper_slippage_basis_points, "paper slippage basis points")
+        if self.paper_fee_rate < _ZERO or self.paper_fee_rate >= Decimal("0.10"):
+            raise ValueError("Paper fee rate must be in [0, 0.10).")
+        if (
+            self.paper_slippage_basis_points < _ZERO
+            or self.paper_slippage_basis_points >= Decimal("10000")
+        ):
+            raise ValueError("Paper slippage basis points must be in [0, 10000).")
 
 
 @dataclass(frozen=True, slots=True)
@@ -2080,7 +2143,11 @@ class LinearModelTrainer:
             for example in split.test
         )
         training_surge_prevalence = Decimal(sum(surge_labels)) / Decimal(len(surge_labels))
-        metrics = ForecastEvaluator().evaluate(
+        metrics = ForecastEvaluator(
+            surge_probability_threshold=Decimal("0.70"),
+            round_trip_fee_rate=self.config.paper_fee_rate,
+            slippage_basis_points=self.config.paper_slippage_basis_points,
+        ).evaluate(
             test_evaluations,
             surge_reference_probability=training_surge_prevalence,
         )
