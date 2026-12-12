@@ -69,6 +69,7 @@ PR #48 adds a metrics-only early-surge classifier to the existing opt-in grouped
 - Audits reliability on later validation examples.
 - Reports Brier score/skill, log loss, average precision, precision/recall at 0.70 and selected-signal gross/estimated after-cost diagnostics on the untouched test partition.
 - The result appears in `/api/training` as an `early_surge_research_head` entry inside `feature_ablation_results`.
+- Fail-closed tests verify that no early-positive training class returns `insufficient_training_class_variation`, and a validation audit missing either class returns `uncalibrated_research_only`.
 - It produces no model artifact, is not registered or promoted, and is never read by production inference or the decision engine.
 
 The opt-in grouped surge-feature comparison has six fits (baseline, price structure, Spot flow, Spot depth, volatility and all supported market features). The research head adds at most one more fit for each selected horizon: up to seven linear fits per horizon.
