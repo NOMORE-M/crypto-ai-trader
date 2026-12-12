@@ -53,6 +53,7 @@ from crypto_trader.learning_application import (
     SQLiteModelRegistry,
     TemporalDatasetSplitter,
     WalkForwardSplit,
+    _ExecutionMarketDataSource,
     _model_feature_vector,
     _send_dashboard_http_response,
 )
@@ -890,6 +891,7 @@ class ApplicationFixtureMarket:
         self._active_backfills = 0
         self.maximum_concurrent_backfills = 0
         self.analysis_latest_candle_times: list[datetime] = []
+        self.ticker_persist_flags: list[bool] = []
         self.tickers = {
             selected.symbol: MarketTicker(
                 instrument=selected,
@@ -916,6 +918,7 @@ class ApplicationFixtureMarket:
         selected: Instrument,
         persist: bool = True,
     ) -> MarketTicker:
+        self.ticker_persist_flags.append(persist)
         return replace(
             self.tickers[selected.symbol],
             observed_at=self.clock.now_utc(),
@@ -1394,6 +1397,20 @@ async def test_application_fetches_ticker_after_slow_candle_load() -> None:
     assert summary.status == "completed"
     assert summary.error_count == 0
     assert summary.processed_instruments == 1
+    assert application.market.ticker_persist_flags == [False]
+    await trading.close()
+    application.close()
+
+
+@pytest.mark.asyncio
+async def test_execution_market_data_source_does_not_persist_live_risk_ticker() -> None:
+    application, trading, selected = make_application_runtime(with_model=False)
+    source = _ExecutionMarketDataSource(application.market)  # type: ignore[arg-type]
+
+    ticker = await source.get_ticker(selected)
+
+    assert ticker.instrument == selected
+    assert application.market.ticker_persist_flags == [False]
     await trading.close()
     application.close()
 
