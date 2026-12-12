@@ -2631,7 +2631,7 @@ class MarketIntelligenceModule:
             require_historical_ohlcv=True,
         )
         max_query_span = timedelta(days=1)
-        for previous, current in zip(candles, candles[1:]):
+        for previous, current in zip(candles, candles[1:], strict=False):
             if current.open_time <= previous.open_time:
                 continue
             missing, irregular = _candle_interval_gap(
