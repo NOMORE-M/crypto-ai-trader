@@ -2234,7 +2234,7 @@ class MarketFeatureEngine:
         # trade count. Derive signed aggressive flow locally; availability flags
         # keep missing legacy data distinct from observed neutral flow.
         quote_imbalance_by_window: dict[int, Decimal | None] = {}
-        for window in (1, 3, 5, 15, 60):
+        for window in (1, 3, 5, 15, 60, 240, 480):
             window_candles = candles[-window:]
             base_imbalance: Decimal | None = None
             if len(window_candles) == window and all(
@@ -2304,7 +2304,7 @@ class MarketFeatureEngine:
 
         # Multi-scale candle structure. The windows are deliberately bounded by
         # the live 100-candle input contract and use completed candles only.
-        for window in (5, 15, 30, 60):
+        for window in (5, 15, 30, 60, 240, 480):
             extra[f"price_structure.return_{window}_bars"] = self._return(
                 closes, window
             )
@@ -2343,6 +2343,18 @@ class MarketFeatureEngine:
             if range_15 is not None and range_60 is not None and range_60 > _ZERO
             else None
         )
+        for short_window, long_window in ((60, 240), (240, 480)):
+            short_range = extra[f"price_structure.range_fraction_{short_window}_bars"]
+            long_range = extra[f"price_structure.range_fraction_{long_window}_bars"]
+            extra[
+                f"price_structure.range_compression_{short_window}_vs_{long_window}"
+            ] = (
+                short_range / long_range
+                if short_range is not None
+                and long_range is not None
+                and long_range > _ZERO
+                else None
+            )
 
         latest_range = latest.high - latest.low
         if latest_range > _ZERO:
@@ -2369,7 +2381,9 @@ class MarketFeatureEngine:
 
         # Flow acceleration and persistence are useful context, but not
         # standalone directional rules. Missing source fields remain missing.
-        for short_window, long_window in ((1, 5), (3, 15)):
+        for short_window, long_window in (
+            (1, 5), (3, 15), (15, 60), (60, 240), (240, 480)
+        ):
             short_flow = quote_imbalance_by_window[short_window]
             long_flow = quote_imbalance_by_window[long_window]
             extra[
@@ -2412,6 +2426,21 @@ class MarketFeatureEngine:
             if quote_baseline is not None and quote_baseline > _ZERO:
                 quote_volume_ratio = (latest.quote_volume or _ZERO) / quote_baseline
         extra["spot_flow.quote_volume_ratio_20"] = quote_volume_ratio
+        for window in (240, 480):
+            quote_ratio: Decimal | None = None
+            if len(candles) >= window + 1 and all(
+                item.quote_volume is not None for item in candles[-(window + 1):]
+            ):
+                baseline = _mean(
+                    tuple(
+                        item.quote_volume
+                        for item in candles[-(window + 1):-1]
+                        if item.quote_volume is not None
+                    )
+                )
+                if baseline is not None and baseline > _ZERO:
+                    quote_ratio = (latest.quote_volume or _ZERO) / baseline
+            extra[f"spot_flow.quote_volume_ratio_{window}"] = quote_ratio
 
         flow_15 = quote_imbalance_by_window[15]
         return_15 = self._return(closes, 15)
@@ -2425,7 +2454,7 @@ class MarketFeatureEngine:
         )
 
         realised_volatility_by_window: dict[int, Decimal | None] = {}
-        for window in (5, 15, 60):
+        for window in (5, 15, 60, 240, 480):
             realised = self._realised_volatility(closes, window)
             realised_volatility_by_window[window] = realised
             extra[f"volatility.realised_{window}_bars"] = realised
@@ -2435,6 +2464,22 @@ class MarketFeatureEngine:
             if volatility_5 is not None and volatility_20 is not None and volatility_20 > _ZERO
             else None
         )
+        for short_window, long_window in ((20, 60), (60, 240), (240, 480)):
+            short_volatility = (
+                volatility_20
+                if short_window == 20
+                else realised_volatility_by_window[short_window]
+            )
+            long_volatility = realised_volatility_by_window[long_window]
+            extra[
+                f"volatility.compression_{short_window}_vs_{long_window}"
+            ] = (
+                short_volatility / long_volatility
+                if short_volatility is not None
+                and long_volatility is not None
+                and long_volatility > _ZERO
+                else None
+            )
 
         for namespace, provider in self._providers.items():
             for key, value in provider.calculate(
