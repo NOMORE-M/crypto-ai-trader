@@ -2998,6 +2998,11 @@ class MarketIntelligenceModule:
                 )
             )
             if contains_incomplete_candle:
+                # A short final page can still prove that this instrument's
+                # available history begins after the requested start time.
+                # Preserve the forming candle, but retain the exhaustion signal
+                # when the exchange returned fewer rows than requested.
+                history_exhausted = len(page) < request_limit
                 break
             if len(page) < request_limit:
                 history_exhausted = True
