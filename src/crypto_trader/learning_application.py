@@ -5995,7 +5995,7 @@ class RegistryPredictionModel:
         if (
             model is None
             or not model.calibrated
-            or getattr(model, "surge_label_version", 0) != 3
+            or getattr(model, "surge_label_version", 0) != 4
             or getattr(model, "calibration_method_version", 1)
             != _CALIBRATION_METHOD_VERSION
             or getattr(model, "outcome_sampling_method_version", 1)
