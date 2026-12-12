@@ -64,7 +64,7 @@ Create the local environment file without overwriting an existing one:
 cp -n .env.example .env
 ```
 
-The application loads `.env` automatically at startup. Review the safety-related values before launching. `APP_MARKET_QUOTE_ASSETS` controls the collection universe (a comma-separated list or `*` for all quotes); `APP_EXCHANGE_ID=*` scans all registered adapters. The paper wallet remains one quote asset only, so markets quoted in other currencies are collected and analysed but cannot place paper orders. `APP_MODEL_TRAINING_MAX_OBSERVATIONS` bounds how many non-candle data points are read per instrument during a training cycle:
+The application loads `.env` automatically at startup. Review the safety-related values before launching. `APP_MARKET_QUOTE_ASSETS` controls the collection universe (a comma-separated list or `*` for all quotes); `APP_EXCHANGE_ID=*` scans all registered adapters. The paper wallet remains one quote asset only, so markets quoted in other currencies are collected and analysed but cannot place paper orders. `APP_MODEL_TRAINING_MAX_OBSERVATIONS` bounds how many non-candle data points are read per instrument during a training cycle. Set `APP_MODEL_TRAINING_MAX_EXAMPLES=30000` to use the updated fit-only sample cap; this value is applied after non-overlap purging and chronological splitting. The calibration and test partitions are left unsampled. Existing `.env` files are not modified by `cp -n`, so check and edit this value explicitly:
 
 ```bash
 grep -E '^(TRADING_MODE|LIVE_TRADING_ENABLED|APP_DASHBOARD_HOST|BINANCE_API_KEY|BINANCE_API_SECRET)=' .env
