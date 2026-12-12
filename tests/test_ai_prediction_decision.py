@@ -127,6 +127,7 @@ def make_forecast(
     surge_probability: Decimal = Decimal("0.85"),
     expected_return: Decimal = Decimal("0.03"),
     calibrated: bool = True,
+    direction_calibrated: bool = True,
     training_cutoff: datetime = NOW - timedelta(days=1),
     generated_at: datetime = NOW,
 ) -> ModelForecast:
@@ -143,6 +144,7 @@ def make_forecast(
         model_id="test-model",
         model_version="1",
         calibrated=calibrated,
+        direction_calibrated=direction_calibrated,
     )
 
 
@@ -742,3 +744,37 @@ def test_prediction_features_preserve_namespaced_market_features() -> None:
     assert prediction_features.additional_features["onchain.active_addresses"] == Decimal("1234")
     assert prediction_features.additional_features["derivatives.funding_rate"] == Decimal("0.0002")
 
+def test_directional_mode_requires_independent_direction_calibration() -> None:
+    forecast = make_forecast(direction_calibrated=False)
+    module = AIPredictionDecisionModule(
+        FixedModel(forecast),
+        clock=FixedClock(),
+    )
+    result = module.predict(
+        make_analysis(),
+        HORIZON,
+        estimated_round_trip_cost=Decimal("0.005"),
+    )
+    assert result.decision.direction is TradeDirection.NO_TRADE
+    assert "direction_model_not_independently_calibrated" in result.decision.reasons
+
+
+def test_surge_only_mode_does_not_require_direction_calibration() -> None:
+    forecast = make_forecast(
+        direction_calibrated=False,
+        probability_up=Decimal("0.10"),
+        probability_down=Decimal("0.80"),
+        surge_probability=Decimal("0.95"),
+        expected_return=Decimal("0.03"),
+    )
+    module = AIPredictionDecisionModule(
+        FixedModel(forecast),
+        decision_policy=DecisionPolicy(signal_mode="surge_only"),
+        clock=FixedClock(),
+    )
+    result = module.predict(
+        make_analysis(),
+        HORIZON,
+        estimated_round_trip_cost=Decimal("0.005"),
+    )
+    assert result.decision.direction is TradeDirection.LONG
