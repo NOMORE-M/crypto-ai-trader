@@ -2,7 +2,7 @@
 
 **Research cut-off:** 12 December 2026  
 **Scope:** Source-code and research-document audit of main, with an evidence-led programme for long-surge forecasting and secondary downside/direction detection.  
-**Implementation status:** Research and diagnosis only. No production features, models, settings, or database contents were changed by this audit.
+**Implementation status:** The first implementation tranche is on `improve/prebreakout-candle-flow-features`: causal candle/flow features are added under market-feature definition v3, and fit-only sampling is moved after non-overlap purging and chronological splitting. These changes are not yet merged or validated against the owner's local SQLite history. The payoff-target, direction-calibration, order-book replay and economic-promotion findings below remain outstanding.
 
 ## 1. Executive conclusion
 
@@ -10,8 +10,8 @@ The system has the right high-level objective: forecast an upward price excursio
 
 However, the current implementation is not yet a proven early long-surge detector. The key constraints are not solved by adding a large number of indicators. They are:
 
-1. The current feature window is too short for the longer prediction horizons.
-2. The scheduled trainer's timestamp cap can discard almost all high-frequency precursor observations.
+1. The current feature window is still too short for the longer prediction horizons.
+2. The former early timestamp cap discarded most high-frequency rows. The working branch now applies the 30,000-row cap only to the fit partition after purge/split, balanced per instrument; the local data run must confirm the retained cadence is adequate.
 3. The longest horizons may not reach their minimum independent sample requirement with the reported local history/instrument batch.
 4. The upward-surge event and expected-return head measure different outcomes, so the decision policy can reject a successful early surge after it retraces.
 5. Only one production model family is fitted, and direction outputs do not have their own independent calibration/promotion evidence.
@@ -54,9 +54,12 @@ The base feature vector includes:
 
 The Spot candle feature engine also derives, when the underlying fields are available:
 
-- Taker-buy base-volume imbalance over 1, 3, 5, 15 and 60 candles.
-- Taker-buy quote-notional imbalance over the same windows.
-- A 20-candle trade-count ratio.
+- Taker-buy base-volume and quote-notional imbalance over 1, 3, 5, 15 and 60 candles, with explicit availability flags.
+- A 20-candle trade-count ratio and quote-volume ratio.
+- Quote-flow acceleration between short and longer windows, positive-flow persistence, and candidate price/flow absorption interactions.
+- Multi-window returns, range position, prior-resistance breakout distance, range compression, candle body/wick/close-location ratios, and 5/15/60-candle realised volatility.
+
+The added families are namespaced additional features and are versioned by market-feature definition v3. Their predictive value is not established until grouped ablations run on local data.
 
 The last three sets are real measurements from Binance candle fields, not estimated from candle colour. Binance documents quote volume, trade count, taker-buy base and taker-buy quote volume in its Spot kline payload: https://github.com/binance/binance-spot-api-docs/blob/master/web-socket-streams.md
 
@@ -86,13 +89,13 @@ An 8h, 12h, 18h or 24h model therefore does not currently receive a sufficiently
 
 ### Finding B — the 5m-to-1h training rows are being sampled much too sparsely
 
-The scheduled training code first caps examples per instrument using the per-run maximum divided by the number of selected instruments. With the locally reported setting of 30 instruments and a 5,000-example per-horizon cap, this is about 166 examples per instrument.
+The prior implementation divided a 5,000-example-per-horizon cap by the selected instrument count, sampled each instrument before the non-overlap purge, and then could not recover discarded short-horizon precursor rows.
 
-The sampler selects evenly spaced timestamp groups. Across 30,000 one-minute candles, 166 timestamps per instrument is roughly one timestamp every three hours. This can discard nearly all of the short lead-up patterns relevant to a 5-minute, 30-minute or 1-hour event.
+**Working-branch correction:** labels are now built from the full valid candle history, overlapping outcomes are purged, and chronological plus instrument partitions are created before any sample cap is applied. Only the fit partition is capped (30,000 rows by default), with a proportional per-instrument quota and even time coverage within each instrument. Validation, calibration audit and held-out test rows are not passed through this sampler, so their class prevalence remains natural.
 
-The later non-overlap purge does not restore rows already discarded by this early cap.
+This removes the specific early-sampling bug and increases fit coverage substantially. It does not prove the 30,000 cap is optimal: with a large cross-asset batch it can still leave multi-minute gaps between fit observations. The actual retained cadence and class counts must be inspected by horizon on local data.
 
-**Required change:** make sampling horizon-aware. Retain denser timestamp coverage for short-horizon training, while applying non-overlap and dependence controls at the appropriate stage. For rare-event learning, event-aware sampling or training weights may be studied on the fit partition, but calibration and test data must preserve natural event prevalence. Never report a precision score from an artificially balanced test set as though it were a live probability.
+**Remaining work:** compare several fit caps and sampling cadences using identical temporal partitions, and consider event-aware fit weighting only with a calibration method that can correct for any sampling-induced prior shift. Never balance calibration or test data or report metrics from an artificially balanced test set as live probabilities.
 
 ### Finding C — longest horizons are sample-constrained by the current history window
 
@@ -228,10 +231,10 @@ Crowded short positioning can contribute to an upward squeeze only when combined
 
 | Family | Candidate features | Why it matters | Current status |
 |---|---|---|---|
-| Multi-window price structure | Returns, slopes, breakout distance and high/low position over 5/15/30/60/240/1440 minutes; candle body/wick ratios; close location | Distinguishes early strength, confirmed breakout and exhaustion | Only 1/3-bar returns, SMA(5/20), RSI/ATR are currently in the base vector |
-| Executed flow | Existing base/quote imbalance; CVD slope/acceleration; persistence; price/flow divergence; buy/sell participation | Measures who is crossing the spread and whether that pressure moves price | Base/quote imbalance 1/3/5/15/60 and trade-count ratio 20 exist |
+| Multi-window price structure | Returns, range position, prior-resistance breakout distance over 5/15/30/60 candles; candle body/wick ratios and close location | Distinguishes early strength, confirmed breakout and exhaustion | Implemented as causal namespaced features in market-feature definition v3; grouped ablation pending |
+| Executed flow | Base/quote imbalance; short-vs-long quote-flow change; positive-flow persistence; candidate price/flow absorption; quote-volume ratio | Measures who is crossing the spread and whether that pressure moves price | 1/3/5/15/60 flow, acceleration, persistence and candidate absorption features implemented in v3; CVD/trade-size history still absent |
 | Participation shock | Quote-volume surprise, trade-count surprise, median trade size and robust relative-volume score | Helps separate a meaningful move from a thin wick or ordinary time-of-day activity | Current trade-count ratio is a simple previous-20-bar average; no seasonal baseline |
-| Volatility state | Multi-window realised volatility, range estimators, upside/downside semivariance, volatility percentile, compression/expansion and jump scores | Measures move potential and risk without pretending volatility alone predicts direction | Current implementation has RV20 and ATR14 only |
+| Volatility state | Multi-window realised volatility, range estimators, upside/downside semivariance, volatility percentile, compression/expansion and jump scores | Measures move potential and risk without pretending volatility alone predicts direction | RV5/15/20/60 and RV5/RV20 compression implemented; semivariance, percentiles and jump scores remain open |
 | Cross-asset context | BTC/ETH lagged returns, breadth, relative strength and residual return after market beta | Tests whether a coin is moving on its own demand or merely following the market | Not currently a built-in feature family |
 
 These can be derived from the stored candles without introducing a new external data provider. The key work is correct causal definitions, feature versioning and an ablation report—not simply adding a large indicator library.
@@ -386,7 +389,7 @@ At every stage, keep the five-primary-module architecture. Feature collection/de
 
 ## 10. What this audit cannot yet conclude
 
-The source code shows which features are implemented, how examples are sampled, how labels are constructed and which promotion checks run. It cannot tell us which feature actually led a surge on the owner's local market history.
+The source code shows which features are implemented, how examples are sampled, how labels are constructed and which promotion checks run. The first v3 feature and fit-sampling improvements are on a working branch, but code changes alone cannot tell us which feature actually led a surge on the owner's local market history.
 
 The four SQLite databases are stored on the owner's HDD and were not read as part of this source-code audit. No actual per-feature ablation, feature-importance stability, probability reliability, paper-fill replay or per-horizon local training report has been produced here. The previous owner-provided runtime checkpoint had model_ready=false and a training summary from outcome-sampling version 2; it is stale evidence for the current version-3 implementation and must not be used as a fresh result.
 
