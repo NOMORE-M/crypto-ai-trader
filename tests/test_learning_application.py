@@ -1287,6 +1287,7 @@ async def test_history_bootstrap_expands_window_for_verified_inactive_periods() 
         if index not in {10, 11, 12, 13, 14}
     )
     application.market.candles_by_symbol[selected.symbol] = rows
+    application.market.clock.current = rows[-1].close_time + timedelta(milliseconds=1)
     application.market.repository = ApplicationFixtureRepository(
         {selected.symbol: rows}
     )
