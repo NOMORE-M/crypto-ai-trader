@@ -3375,6 +3375,10 @@ def test_model_training_and_registry_routing_are_bound_to_candle_timeframe(
     restored = LinearModelArtifact.from_json(candidate.artifact.to_json())
     assert restored.timeframe == "5m"
 
+    mismatched_features = replace(five_minute_split.test[0].features, timeframe="1m")
+    with pytest.raises(LearningApplicationError, match="different candle timeframe"):
+        candidate.model.predict(mismatched_features, HORIZON_1M)
+
     registry = SQLiteModelRegistry(str(tmp_path / "timeframe-models.sqlite3"))
     registry.register_candidate(candidate)
     policy = ModelPromotionPolicy(
@@ -3399,6 +3403,8 @@ def test_model_training_and_registry_routing_are_bound_to_candle_timeframe(
     )
     assert five_minute_router.is_calibrated_for(HORIZON_1M)
     assert not one_minute_router.is_calibrated_for(HORIZON_1M)
+    with pytest.raises(ModelTrainingError, match="configured timeframe"):
+        five_minute_router.predict(mismatched_features, HORIZON_1M)
     registry.close()
 
 
