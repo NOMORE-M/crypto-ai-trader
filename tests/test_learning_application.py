@@ -340,6 +340,144 @@ def test_surge_after_stop_is_neither_a_surge_nor_an_early_surge() -> None:
     assert label.is_early_surge is False
 
 
+def test_directional_barrier_labeler_distinguishes_first_touch_and_ambiguity() -> None:
+    horizon = PredictionHorizon("3m", timedelta(minutes=3))
+    labeler = HistoricalOutcomeLabeler()
+
+    upper_rows = (
+        candle(0, "100", "101", "99"),
+        replace(candle(1, "102", "104", "99"), open=Decimal("100")),
+        replace(candle(2, "106", "107", "102"), open=Decimal("102")),
+        replace(candle(3, "105", "106", "103"), open=Decimal("106")),
+    )
+    upper_features = PredictionFeatures.from_analysis(analysis_for(upper_rows[0]))
+    upper = labeler.label_directional_barriers(upper_features, upper_rows, horizon)
+    assert upper.barrier_class == "UPPER_FIRST"
+    assert upper.is_upside_first is True
+    assert upper.is_downside_first is False
+    assert upper.time_to_upside_seconds == Decimal("119.999")
+    assert upper.time_to_downside_seconds is None
+
+    lower_rows = (
+        candle(0, "100", "101", "99"),
+        replace(candle(1, "95", "102", "93"), open=Decimal("100")),
+        candle(2, "96", "100", "94"),
+        candle(3, "97", "99", "95"),
+    )
+    lower_features = PredictionFeatures.from_analysis(analysis_for(lower_rows[0]))
+    lower = labeler.label_directional_barriers(lower_features, lower_rows, horizon)
+    assert lower.barrier_class == "LOWER_FIRST"
+    assert lower.is_upside_first is False
+    assert lower.is_downside_first is True
+    assert lower.time_to_upside_seconds is None
+    assert lower.time_to_downside_seconds == Decimal("59.999")
+
+    neither_rows = (
+        candle(0, "100", "101", "99"),
+        replace(candle(1, "102", "104", "97"), open=Decimal("100")),
+        candle(2, "103", "104", "98"),
+        candle(3, "101", "103", "98"),
+    )
+    neither_features = PredictionFeatures.from_analysis(analysis_for(neither_rows[0]))
+    neither = labeler.label_directional_barriers(neither_features, neither_rows, horizon)
+    assert neither.barrier_class == "NEITHER"
+    assert neither.time_to_upside_seconds is None
+    assert neither.time_to_downside_seconds is None
+
+    ambiguous_rows = (
+        candle(0, "100", "101", "99"),
+        replace(candle(1, "100", "106", "93"), open=Decimal("100")),
+        candle(2, "101", "103", "98"),
+        candle(3, "102", "104", "99"),
+    )
+    ambiguous_features = PredictionFeatures.from_analysis(analysis_for(ambiguous_rows[0]))
+    ambiguous = labeler.label_directional_barriers(
+        ambiguous_features,
+        ambiguous_rows,
+        horizon,
+    )
+    assert ambiguous.barrier_class == "AMBIGUOUS"
+    assert ambiguous.time_to_upside_seconds == Decimal("59.999")
+    assert ambiguous.time_to_downside_seconds == Decimal("59.999")
+
+
+def test_directional_barrier_labeler_times_a_later_open_gap_from_entry() -> None:
+    horizon = PredictionHorizon("2m", timedelta(minutes=2))
+    rows = (
+        candle(0, "100", "101", "99"),
+        replace(candle(1, "100", "104", "98"), open=Decimal("100")),
+        replace(candle(2, "91", "96", "90"), open=Decimal("93")),
+    )
+    features = PredictionFeatures.from_analysis(analysis_for(rows[0]))
+
+    outcome = HistoricalOutcomeLabeler().label_directional_barriers(
+        features,
+        rows,
+        horizon,
+    )
+
+    assert outcome.barrier_class == "LOWER_FIRST"
+    assert outcome.time_to_downside_seconds == Decimal("60")
+
+
+def test_directional_barrier_labeler_rejects_outcome_windows_crossing_gaps() -> None:
+    rows = (candle(0), candle(1), candle(3), candle(4))
+    features = PredictionFeatures.from_analysis(analysis_for(rows[0]))
+    with pytest.raises(IncompleteOutcomeWindowError, match="crosses"):
+        HistoricalOutcomeLabeler().label_directional_barriers(
+            features,
+            rows,
+            PredictionHorizon("3m", timedelta(minutes=3)),
+        )
+
+
+def test_directional_barrier_batch_reuses_history_and_omits_incomplete_tail() -> None:
+    horizon = PredictionHorizon("2m", timedelta(minutes=2))
+    rows = (
+        candle(0, "100", "101", "99"),
+        replace(candle(1, "102", "104", "98"), open=Decimal("100")),
+        replace(candle(2, "106", "107", "102"), open=Decimal("102")),
+        candle(3, "105", "106", "103"),
+    )
+    first_features = PredictionFeatures.from_analysis(analysis_for(rows[0]))
+    tail_features = PredictionFeatures.from_analysis(analysis_for(rows[2]))
+    labeler = HistoricalOutcomeLabeler()
+
+    batch = labeler.label_many_directional_barriers(
+        (first_features, tail_features),
+        rows,
+        horizon,
+    )
+    single = labeler.label_directional_barriers(
+        first_features,
+        rows,
+        horizon,
+    )
+
+    assert len(batch) == 1
+    assert batch[0] == single
+    assert batch[0].barrier_class == "UPPER_FIRST"
+
+
+def test_directional_barrier_labeler_rejects_invalid_barrier_fractions() -> None:
+    rows = (candle(0), candle(1))
+    features = PredictionFeatures.from_analysis(analysis_for(rows[0]))
+    with pytest.raises(ValueError, match="Upside barrier fraction"):
+        HistoricalOutcomeLabeler().label_directional_barriers(
+            features,
+            rows,
+            HORIZON_1M,
+            upside_fraction=Decimal("0"),
+        )
+    with pytest.raises(ValueError, match="Downside barrier fraction"):
+        HistoricalOutcomeLabeler().label_directional_barriers(
+            features,
+            rows,
+            HORIZON_1M,
+            downside_fraction=Decimal("1"),
+        )
+
+
 def test_direction_deadband_labels_small_moves_as_no_trade() -> None:
     rows = (
         candle(0, "100"),

@@ -772,3 +772,25 @@ Official data documentation:
 - Binance USDⓈ-M Futures WebSocket market data: https://developers.binance.info/en/docs/catalog/core-trading-derivatives-trading-usd-s-m-futures/api/ws-streams/market-data
 
 **Research cut-off:** 10 December 2026. Verify live endpoint behaviour, availability, limits and provider terms again when implementing each connector. Academic results should be rechecked against the publisher version before being used to justify a production decision.
+
+
+## 16. Research-only first-passage directional barrier target
+
+The production direction classifier currently labels only the terminal horizon close relative to a deadband. That target cannot answer whether a meaningful downward move happened before an upward recovery, so it is not a reliable SHORT-opportunity target or a complete LONG-risk veto.
+
+The disposable branch `feat/directional-barrier-research` adds an independent historical research label, `DirectionalBarrierOutcome`, produced by `HistoricalOutcomeLabeler.label_directional_barriers`:
+
+- Entry is approximated by the next completed candle open, consistent with the surge label's point-in-time entry policy.
+- Default research barriers are +5% and -6% from that entry; both fractions are explicit method parameters, not production trading settings.
+- `UPPER_FIRST`: the upside barrier is reached before the downside barrier.
+- `LOWER_FIRST`: the downside barrier is reached before the upside barrier.
+- `NEITHER`: neither barrier is reached inside the forecast horizon.
+- `AMBIGUOUS`: one OHLC candle touches both barriers and intrabar order cannot be observed. This class is kept separate and must not be assigned to either direction.
+- If a subsequent candle opens through a barrier, the gap direction is first and its event time is measured from entry to that candle open. The next candle is the entry candle, so it cannot be beyond a barrier measured relative to its own open.
+- A candle-resolved barrier time is an upper bound at candle close, not an exact intrabar event time.
+
+The batch API `label_many_directional_barriers` validates one chronological instrument/timeframe series and omits only incomplete trailing horizons. It preserves per-outcome quality/gap validation.
+
+This target is research-only. It does not alter the existing terminal-return direction label, surge-label v4 fingerprint, production forecast contract, router, decision policy, registry or execution path. The first implementation is a label foundation; no SHORT probability or paper SHORT proposal is enabled by it.
+
+The next modelling experiment should compare a calibrated multi-class first-passage model against the terminal-direction baseline on the same purged chronological folds. Preserve `NEITHER` and `AMBIGUOUS` as distinct observed outcomes. If a binary LONG-risk / downside-event target is tested, document whether ambiguous rows are excluded or assigned a conservative adverse class before training. Evaluate per-class Brier/log-loss/reliability, average precision and after-cost strategy outcomes. On Spot, an eventual downside forecast should initially be used only as a LONG-risk warning; actual short exposure remains out of scope.

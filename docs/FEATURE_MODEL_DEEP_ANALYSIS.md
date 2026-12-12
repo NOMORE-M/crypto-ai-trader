@@ -466,3 +466,12 @@ The result is appended to `feature_ablation_results` as `early_surge_research_he
 The existing grouped surge-feature comparison contains six fits (baseline, price structure, Spot flow, Spot depth, volatility and all supported market features). Enabling the runner now adds at most one more early-surge research fit for each selected horizon, for a maximum of seven linear fits per horizon. It remains disabled by default and is bounded by `APP_MODEL_FEATURE_ABLATION_MAX_HORIZONS`.
 
 The next evidence gate is a fresh owner-PC run on the actual 5-minute dataset. Inspect early-target class counts, calibration audit counts, held-out average precision/Brier skill, selected early-signal count, spread coverage and after-cost return together. The model should only become a production candidate after multi-fold future-time and unseen-instrument validation demonstrates stable incremental value.
+
+
+## 16. Independent downside-before-upside research label
+
+The present three-class direction head is trained from the terminal close return. A negative terminal return does not establish that a tradable downside move occurred before a rebound; likewise, an eventual positive close does not show whether a downside barrier was hit first. Its LONG-strategy expected-return head must not be reused as SHORT-strategy expectancy.
+
+The disposable branch `feat/directional-barrier-research` adds a research-only first-passage label with four states: `UPPER_FIRST`, `LOWER_FIRST`, `NEITHER` and `AMBIGUOUS`. It uses next-candle-open entry, configurable +5% / -6% default barriers, timestamps a subsequent candle gap at that candle open relative to entry, and explicitly marks one-candle touches of both barriers as ambiguous. The batch labeler is chronological, validates data gaps and omits only incomplete trailing horizons.
+
+This is label infrastructure only. It does not change production direction outputs, surge-label v4, model routing, SHORT decisions or execution. It is not a model-performance result. The next step is a research-only calibrated model and held-out comparison against terminal-return direction, with separate treatment for neutral/no-barrier and ambiguous paths. Use downside probability as a Spot LONG-risk warning until an independently costed and supported short strategy exists.
