@@ -1982,7 +1982,7 @@ async def test_training_retries_immediately_when_market_feature_definition_chang
         status = application.training_status()
         assert status is not None
         assert status["market_feature_definition_version"] == 4
-        assert status["outcome_sampling_method_version"] == 4
+        assert status["outcome_sampling_method_version"] == 5
         assert status["training_config_fingerprint"] != "0" * 64
     finally:
         await trading.close()
