@@ -75,7 +75,7 @@ PR #48 adds a metrics-only early-surge classifier to the existing opt-in grouped
 
 PR #49 adds a separate first-passage outcome label (not a model yet):
 - `UPPER_FIRST`, `LOWER_FIRST`, `NEITHER` and `AMBIGUOUS` describe which of configurable +5% / -6% barriers is reached first.
-- Entry is the next completed candle open; an opening gap through a barrier is a time-zero event.
+- Entry is the next completed candle open; a later candle opening gap through a barrier is timestamped at that open relative to entry. The entry candle itself cannot gap through a barrier measured from its own opening price.
 - If one OHLC candle touches both barriers, ordering is unknown and the outcome is kept as `AMBIGUOUS`, not assigned directionally.
 - A batch labeler validates the candle history once, checks each forward outcome window, and omits incomplete trailing horizons.
 - This remains research-only; it does not change the terminal direction label, surge-label v4, model routing, decision rules or execution.
