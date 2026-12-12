@@ -1733,6 +1733,16 @@ async def test_scheduled_training_builds_candidate_from_completed_stored_candles
     versions = registry.model_versions(HORIZON_1M.name)
     assert len(versions) == 1
     assert versions[0]["status"] in {"candidate", "active"}
+    assert versions[0]["direction_calibrated"] in {"true", "false"}
+    assert "direction_calibration_ece" in versions[0]
+    assert "direction_calibration_up_count" in versions[0]
+    assert "direction_calibration_down_count" in versions[0]
+    assert "direction_calibration_neutral_count" in versions[0]
+    assert versions[0]["surge_probability_threshold"] == "0.70"
+    assert "strategy_signal_count" in versions[0]
+    assert "strategy_gross_mean_return" in versions[0]
+    assert "estimated_net_strategy_mean_return" in versions[0]
+    assert "selected_signals_with_spread" in versions[0]
     await trading.close()
     application.close()
     registry.close()
