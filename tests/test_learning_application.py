@@ -1868,6 +1868,7 @@ async def test_training_retries_immediately_when_market_feature_definition_chang
         status = application.training_status()
         assert status is not None
         assert status["market_feature_definition_version"] == 2
+        assert status["outcome_sampling_method_version"] == 3
         assert status["training_config_fingerprint"] != "0" * 64
     finally:
         await trading.close()
@@ -3342,7 +3343,10 @@ def test_application_runtime_defaults_to_six_percent_stop_and_profit_trail() -> 
         ApplicationRuntimeConfig(protective_exit_check_interval_seconds=0.5)
 
 
-def test_registry_rejects_model_trained_with_overlapping_horizon_samples(tmp_path) -> None:
+@pytest.mark.parametrize("sampling_version", (1, 2))
+def test_registry_rejects_models_with_older_outcome_sampling_versions(
+    tmp_path, sampling_version: int
+) -> None:
     candidate = LinearModelTrainer(
         LinearModelTrainingConfig(
             epochs=40,
@@ -3356,7 +3360,7 @@ def test_registry_rejects_model_trained_with_overlapping_horizon_samples(tmp_pat
     )
     legacy_artifact = replace(
         candidate.artifact,
-        outcome_sampling_method_version=1,
+        outcome_sampling_method_version=sampling_version,
     )
     legacy_candidate = replace(
         candidate,
