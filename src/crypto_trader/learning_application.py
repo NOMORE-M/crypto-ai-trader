@@ -2509,6 +2509,21 @@ class SQLiteModelRegistry:
                 "surge_recall": (
                     str(metrics.surge_recall) if metrics.surge_recall is not None else None
                 ),
+                "surge_probability_threshold": str(metrics.surge_probability_threshold),
+                "strategy_signal_count": metrics.strategy_signal_count,
+                "strategy_gross_mean_return": (
+                    str(metrics.strategy_gross_mean_return)
+                    if metrics.strategy_gross_mean_return is not None else None
+                ),
+                "estimated_net_strategy_mean_return": (
+                    str(metrics.estimated_net_strategy_mean_return)
+                    if metrics.estimated_net_strategy_mean_return is not None else None
+                ),
+                "estimated_net_strategy_positive_rate": (
+                    str(metrics.estimated_net_strategy_positive_rate)
+                    if metrics.estimated_net_strategy_positive_rate is not None else None
+                ),
+                "selected_signals_with_spread": metrics.selected_signals_with_spread,
             },
             separators=(",", ":"),
             sort_keys=True,
@@ -2581,6 +2596,21 @@ class SQLiteModelRegistry:
                 str(test_metrics.surge_recall)
                 if test_metrics.surge_recall is not None else None
             ),
+            "surge_probability_threshold": str(test_metrics.surge_probability_threshold),
+            "strategy_signal_count": test_metrics.strategy_signal_count,
+            "strategy_gross_mean_return": (
+                str(test_metrics.strategy_gross_mean_return)
+                if test_metrics.strategy_gross_mean_return is not None else None
+            ),
+            "estimated_net_strategy_mean_return": (
+                str(test_metrics.estimated_net_strategy_mean_return)
+                if test_metrics.estimated_net_strategy_mean_return is not None else None
+            ),
+            "estimated_net_strategy_positive_rate": (
+                str(test_metrics.estimated_net_strategy_positive_rate)
+                if test_metrics.estimated_net_strategy_positive_rate is not None else None
+            ),
+            "selected_signals_with_spread": test_metrics.selected_signals_with_spread,
         }, separators=(",", ":"), sort_keys=True)
         with self._lock:
             self._ensure_open()
@@ -5313,6 +5343,10 @@ class LocalApplicationOrchestrator:
                 "maximum_instruments_per_run": config.maximum_instruments_per_run,
                 "history_candle_limit": config.history_candle_limit,
                 "maximum_examples_per_horizon": config.maximum_examples_per_horizon,
+                "paper_fee_rate": str(self.trading.config.fee_rate),
+                "paper_slippage_basis_points": str(
+                    self.trading.config.slippage_basis_points
+                ),
                 "maximum_observations_per_instrument": (
                     config.maximum_observations_per_instrument
                 ),
@@ -6210,6 +6244,8 @@ class LocalApplicationRuntime:
                 maximum_calibration_ece=float(
                     training_runtime_config.promotion_policy.maximum_calibration_ece
                 ),
+                paper_fee_rate=paper_config.fee_rate,
+                paper_slippage_basis_points=paper_config.slippage_basis_points,
             )),
             feature_engine=market.feature_engine,
             context_engine=market.context_engine,
