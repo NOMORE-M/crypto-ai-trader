@@ -2493,7 +2493,7 @@ class MarketFeatureProvider(Protocol):
         self, instrument: Instrument, timeframe: str, candles: Sequence[Candle],
         ticker: MarketTicker | None, order_book: OrderBookSnapshot | None,
         observations: Sequence[MarketObservation],
-    ) -> Mapping[str, Decimal | float | None]: ...
+    ) -> Mapping[str, Decimal | None]: ...
 
 
 class SpotMicrostructureFeatureProvider:
@@ -2530,7 +2530,7 @@ class SpotMicrostructureFeatureProvider:
         ticker: MarketTicker | None,
         order_book: OrderBookSnapshot | None,
         observations: Sequence[MarketObservation],
-    ) -> Mapping[str, Decimal | float | None]:
+    ) -> Mapping[str, Decimal | None]:
         """Return bar-window flow plus a fresh top-of-book spread/imbalance."""
         if not candles:
             return {}
@@ -2558,7 +2558,7 @@ class SpotMicrostructureFeatureProvider:
             if quote_time is not None and quote_time <= latest_close_ms:
                 quote_candidates.append((quote_time, payload))
 
-        output: dict[str, Decimal | float | None] = {}
+        output: dict[str, Decimal | None] = {}
         for window in (1, 3, 5, 15, 60, 240, 480):
             expected = tuple(
                 latest_start_ms - offset * duration_ms
@@ -2586,14 +2586,15 @@ class SpotMicrostructureFeatureProvider:
             valid_payloads = tuple(
                 payload for payload in selected if payload is not None
             )
-            buyer_quote = sum(
-                (self._decimal(payload, "buyer_quote_volume") or _ZERO)
-                for payload in valid_payloads
-            )
-            seller_quote = sum(
-                (self._decimal(payload, "seller_quote_volume") or _ZERO)
-                for payload in valid_payloads
-            )
+            buyer_quote: Decimal = _ZERO
+            seller_quote: Decimal = _ZERO
+            for payload in valid_payloads:
+                buyer_quote += (
+                    self._decimal(payload, "buyer_quote_volume") or _ZERO
+                )
+                seller_quote += (
+                    self._decimal(payload, "seller_quote_volume") or _ZERO
+                )
             total_quote = buyer_quote + seller_quote
             output["quote_imbalance_" + str(window) + "_bars"] = (
                 (buyer_quote - seller_quote) / total_quote
