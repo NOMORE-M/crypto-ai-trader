@@ -223,7 +223,7 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 
 
 ## PR #35 — docs(research): deep audit of surge features and models
-- Merged (UTC): pending
-- Merge commit: pending
+- Merged (UTC): 2026-12-12 02:00:42 UTC
+- Merge commit: [1b0a5d113ed020bcfcd335134a39f6fb4df5f5f4](https://github.com/NOMORE-M/crypto-ai-trader/commit/1b0a5d113ed020bcfcd335134a39f6fb4df5f5f4)
 - Pull request: [#35](https://github.com/NOMORE-M/crypto-ai-trader/pull/35)
 - Summary: Add a source-code-grounded review of current feature coverage, multi-horizon sampling limits, surge/payoff target alignment, model calibration and validation gaps, plus a prioritised long-surge feature-ablation and downside-risk research programme.
