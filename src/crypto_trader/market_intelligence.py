@@ -2894,6 +2894,7 @@ class MarketIntelligenceModule:
         # only a valid completed-candle prefix; otherwise retain the original
         # full-window fetch so an unresolved gap is never silently skipped.
         stored_count = 0
+        first_available_open_ms: int | None = None
         if max_candles is not None or end_time is not None:
             existing_candles = tuple(
                 await self.repository.get_candles(
@@ -2941,7 +2942,6 @@ class MarketIntelligenceModule:
                     )
 
         fetched_count = 0
-        first_available_open_ms: int | None = None
         history_exhausted = False
         while max_candles is None or stored_count < max_candles:
             request_limit = (
