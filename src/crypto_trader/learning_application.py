@@ -21,7 +21,7 @@ import re
 import sqlite3
 import threading
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -5153,10 +5153,6 @@ class LocalApplicationOrchestrator:
             if repository is None:
                 issues.append("historical_market_repository_unavailable")
             else:
-                per_instrument_limit = max(
-                    1,
-                    config.maximum_examples_per_horizon // max(1, len(selected)),
-                )
                 for instrument in selected:
                     try:
                         history_start = started_at - (
@@ -5202,12 +5198,7 @@ class LocalApplicationOrchestrator:
                                 completed_candles,
                                 horizon,
                             )
-                            labelled_by_horizon[horizon.name].extend(
-                                self._sample_training_examples(
-                                    examples,
-                                    per_instrument_limit,
-                                )
-                            )
+                            labelled_by_horizon[horizon.name].extend(examples)
                     except Exception as exc:
                         issue = (
                             f"{_application_instrument_key(instrument)}:"
@@ -5244,10 +5235,7 @@ class LocalApplicationOrchestrator:
                 status = "insufficient_history"
             else:
                 for horizon in self.config.prediction_horizons:
-                    selected_examples = self._sample_training_examples(
-                        non_overlapping_by_horizon[horizon.name],
-                        config.maximum_examples_per_horizon,
-                    )
+                    selected_examples = tuple(non_overlapping_by_horizon[horizon.name])
                     if len(selected_examples) < config.minimum_labelled_examples:
                         continue
                     try:
@@ -5262,6 +5250,16 @@ class LocalApplicationOrchestrator:
                                 config.promotion_policy.minimum_training_instruments
                                 if config.instrument_holdout_fraction > 0
                                 else 1
+                            ),
+                        )
+                        # Preserve full natural-prevalence validation and held-out
+                        # evaluation sets. Bound only the fit partition, after purging
+                        # overlapping outcomes and splitting chronologically.
+                        split = replace(
+                            split,
+                            training=self._sample_training_examples(
+                                split.training,
+                                config.maximum_examples_per_horizon,
                             ),
                         )
                         model_id = (
@@ -5374,38 +5372,85 @@ class LocalApplicationOrchestrator:
         examples: Sequence[LabelledTrainingExample],
         maximum_count: int,
     ) -> tuple[LabelledTrainingExample, ...]:
-        """Evenly sample timestamp buckets while keeping cross-market times intact."""
+        """Sample chronological fit rows evenly per instrument, not per timestamp.
+
+        Cross-asset timestamp bucketing can waste most of a small cap on the same
+        few timestamps and undersample each instrument's short-lived precursors.
+        This sampler first allocates a near-equal quota per instrument, then spreads
+        that instrument's selections across its full fit period. Calibration and
+        test partitions are never passed through this sampler.
+        """
         if maximum_count < 1 or not examples:
             return ()
-        groups: dict[datetime, list[LabelledTrainingExample]] = {}
+        groups: dict[str, list[LabelledTrainingExample]] = {}
         for example in examples:
-            groups.setdefault(example.features.as_of, []).append(example)
-        times = sorted(groups)
-        if len(examples) <= maximum_count:
+            key = _instrument_provenance_key(example.features.instrument)
+            groups.setdefault(key, []).append(example)
+        ordered = {
+            key: sorted(items, key=lambda item: item.features.as_of)
+            for key, items in sorted(groups.items())
+        }
+        total = sum(len(items) for items in ordered.values())
+        if total <= maximum_count:
             return tuple(
-                example
-                for timestamp in times
-                for example in groups[timestamp]
+                item
+                for key in ordered
+                for item in ordered[key]
             )
 
-        average_group_size = max(1, math.ceil(len(examples) / len(times)))
-        target_groups = max(1, min(len(times), maximum_count // average_group_size))
-        while target_groups > 1:
-            indexes = {
-                round(
-                    index * (len(times) - 1) / (target_groups - 1)
-                )
-                for index in range(target_groups)
-            }
-            selected = tuple(
-                example
-                for group_index in sorted(indexes)
-                for example in groups[times[group_index]]
+        # Allocate proportionally to available rows while ensuring that small
+        # markets do not consume the whole fit budget.
+        quotas = {
+            key: min(
+                len(items),
+                max(1, (maximum_count * len(items)) // total),
             )
-            if len(selected) <= maximum_count:
-                return selected
-            target_groups -= 1
-        return tuple(groups[times[-1]])
+            for key, items in ordered.items()
+        }
+        assigned = sum(quotas.values())
+        while assigned > maximum_count:
+            candidates = [
+                key for key in ordered if quotas[key] > 1
+            ]
+            if not candidates:
+                break
+            key = max(candidates, key=lambda item: (quotas[item], item))
+            quotas[key] -= 1
+            assigned -= 1
+        while assigned < maximum_count:
+            candidates = [
+                key for key in ordered if quotas[key] < len(ordered[key])
+            ]
+            if not candidates:
+                break
+            key = max(
+                candidates,
+                key=lambda item: (len(ordered[item]) - quotas[item], item),
+            )
+            quotas[key] += 1
+            assigned += 1
+
+        selected: list[LabelledTrainingExample] = []
+        for key, items in ordered.items():
+            quota = quotas[key]
+            if quota >= len(items):
+                chosen = items
+            elif quota == 1:
+                chosen = [items[-1]]
+            else:
+                indices = {
+                    round(index * (len(items) - 1) / (quota - 1))
+                    for index in range(quota)
+                }
+                chosen = [items[index] for index in sorted(indices)]
+            selected.extend(chosen)
+        selected.sort(
+            key=lambda item: (
+                item.features.as_of,
+                _instrument_provenance_key(item.features.instrument),
+            )
+        )
+        return tuple(selected)
 
     def _select_instrument_batch(
         self,
