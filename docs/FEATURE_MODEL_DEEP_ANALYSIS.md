@@ -134,8 +134,6 @@ This remains a one-minute OHLC approximation. It cannot establish the exact five
 
 The former implementation shared an artifact-level calibrated flag whose promotion criteria were based mainly on upward-surge probability. The working branch adds a separate later-audit one-vs-rest ECE, per-class fit/audit counts and `direction_calibrated` state. Directional decision mode abstains unless each class has adequate fit and untouched-audit samples and its reliability audit passes. Surge-only LONG mode remains independent of direction calibration.
 
-**Working-branch correction:** model artifacts now store a separate direction-calibration ECE and up/down/neutral audit counts. Directional trading mode abstains unless every class has adequate fit and untouched-audit examples and every one-vs-rest ECE passes the configured limit. Upward-surge calibration remains a separate gate, so a surge-only LONG model can still be eligible even when directional outputs are not. SHORT remains a risk warning only for Spot; no short execution is enabled.
-
 **Remaining work:** evaluate the direction head's held-out Brier/reliability by instrument and regime, and consider a separately trained downside-barrier head rather than assuming terminal direction is an adequate risk veto.
 
 ### Finding F — selected-signal after-cost diagnostics exist, but promotion still needs economic gates
@@ -150,9 +148,9 @@ The current promotion policy still does not require positive economic expectancy
 
 ### Finding G — current candle-derived flow is useful, but it is not the whole order flow
 
-The existing taker-buy base and quote imbalance features are a valuable baseline. Their quote-notional form is particularly useful for comparing activity on different-priced assets. However, they aggregate activity over completed candles, and the current trade-count ratio compares the latest bar with the preceding 20 bars rather than with a robust time-of-day baseline.
+The current feature definition now includes base/quote imbalance over 1/3/5/15/60/240/480 bars, flow changes between adjacent windows, five-bar positive-flow persistence, quote-volume ratios and price/flow absorption candidates. These are still completed-candle aggregates, not event-level order flow. The trade-count ratio is a simple previous-20-bar average, not a robust time-of-day baseline.
 
-**Required change:** test flow slope/acceleration, persistence, cumulative volume delta, trade-size distribution and price response per unit of signed flow. Add a robust seasonal relative-volume score based on the same UTC time bucket/day type, with causal history only.
+**Remaining change:** ablate the new flow features against the base model; add cumulative volume delta, trade-size distribution, large-trade share and price response per unit of signed flow when event-level history is available. Add a robust seasonal relative-volume score based on the same UTC time bucket/day type, with causal history only.
 
 ### Finding H — order-book snapshots need a proper historical and live lifecycle
 
