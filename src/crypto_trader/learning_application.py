@@ -2831,11 +2831,56 @@ class SQLiteModelRegistry:
                         "calibration_surge_negative_count", 0
                     )
                 ),
+                "direction_calibrated": str(
+                    json.loads(str(row["artifact_json"])).get("direction_calibrated", False)
+                ).lower(),
+                "direction_calibration_ece": str(
+                    json.loads(str(row["artifact_json"])).get(
+                        "calibration_direction_expected_calibration_error"
+                    ) or ""
+                ),
+                "direction_calibration_up_count": str(
+                    json.loads(str(row["artifact_json"])).get(
+                        "calibration_direction_up_count", 0
+                    )
+                ),
+                "direction_calibration_down_count": str(
+                    json.loads(str(row["artifact_json"])).get(
+                        "calibration_direction_down_count", 0
+                    )
+                ),
+                "direction_calibration_neutral_count": str(
+                    json.loads(str(row["artifact_json"])).get(
+                        "calibration_direction_neutral_count", 0
+                    )
+                ),
                 "test_instrument_count": str(
                     len(json.loads(str(row["metrics_json"])).get("tested_instruments", ()))
                 ),
                 "surge_brier_skill_score": str(
                     json.loads(str(row["metrics_json"])).get("surge_brier_skill_score") or ""
+                ),
+                "surge_probability_threshold": str(
+                    json.loads(str(row["metrics_json"])).get("surge_probability_threshold") or ""
+                ),
+                "strategy_signal_count": str(
+                    json.loads(str(row["metrics_json"])).get("strategy_signal_count", 0)
+                ),
+                "strategy_gross_mean_return": str(
+                    json.loads(str(row["metrics_json"])).get("strategy_gross_mean_return") or ""
+                ),
+                "estimated_net_strategy_mean_return": str(
+                    json.loads(str(row["metrics_json"])).get(
+                        "estimated_net_strategy_mean_return"
+                    ) or ""
+                ),
+                "estimated_net_strategy_positive_rate": str(
+                    json.loads(str(row["metrics_json"])).get(
+                        "estimated_net_strategy_positive_rate"
+                    ) or ""
+                ),
+                "selected_signals_with_spread": str(
+                    json.loads(str(row["metrics_json"])).get("selected_signals_with_spread", 0)
                 ),
                 "created_at": str(row["created_at"]),
                 "promoted_at": (
