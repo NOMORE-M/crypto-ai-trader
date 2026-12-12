@@ -2,7 +2,7 @@
 
 **Research cut-off:** 12 December 2026  
 **Scope:** Source-code and research-document audit of main, with an evidence-led programme for long-surge forecasting and secondary downside/direction detection.  
-**Implementation status:** The first implementation tranche is on `improve/prebreakout-candle-flow-features`: causal candle/flow features are added under market-feature definition v4, and fit-only sampling is moved after non-overlap purging and chronological splitting. These changes are not yet merged or validated against the owner's local SQLite history. The 60,000-candle setting is an example target only; expanding the local market database requires a disk-space check and backup. The path-aligned payoff target and independent direction-calibration audit are now implemented in the same working branch. The order-book replay and economic-promotion findings remain outstanding.
+**Implementation status:** PR #36 is merged into `main` (feature merge commit `da3478d`). Main includes causal candle/flow/volatility features under market-feature definition v4, fit-only sampling after non-overlap purging and chronological splitting, the paper-exit-aligned v4 payoff target, independent direction calibration and selected-signal after-cost diagnostics. These code changes are covered by CI but have not yet been validated against the owner's local SQLite history. The 60,000-candle setting is an example target; expanding the local market database requires a disk-space check and backup. The next milestone is an opt-in grouped feature-ablation runner using identical purged chronological partitions. Historical order-book replay and economic promotion gates remain outstanding.
 
 ## 1. Executive conclusion
 
@@ -10,7 +10,7 @@ The system has the right high-level objective: forecast an upward price excursio
 
 However, the current implementation is not yet a proven early long-surge detector. The key constraints are not solved by adding a large number of indicators. They are:
 
-1. The working branch now has 240/480-bar (4h/8h) price structure, quote-flow and volatility context, with up to 1,000 candles in live inference. It still does not represent a full 24-hour or multi-day market regime for the longest horizons.
+1. Main now has 240/480-bar (4h/8h) price structure, quote-flow and volatility context, with up to 1,000 candles in live inference. It still does not represent a full 24-hour or multi-day market regime for the longest horizons.
 2. The former early timestamp cap discarded most high-frequency rows. The trainer now purges overlapping labels and splits chronologically before a 30,000-row, per-instrument-balanced fit-only cap; calibration and test rows retain natural prevalence. Local retained cadence still needs measuring.
 3. The example history target is raised to 60,000 one-minute candles (~41.7 days), improving 18–24h independent sample counts. Gaps, instrument eligibility and event balance may still leave a horizon below its promotion gates.
 4. The surge event and return objectives are now better aligned: the return head predicts gross return from a replay of the configured LONG protective-exit path, not only the horizon-end close. Minute OHLC remains an approximation of actual fills.
@@ -18,7 +18,7 @@ However, the current implementation is not yet a proven early long-surge detecto
 6. Evaluation now reports gross and estimated after-fee/slippage returns for signals selected at the live 70% surge threshold, plus point-in-time spread coverage. These economic diagnostics are not yet hard promotion gates, and historical spread coverage may be absent.
 7. The code path does not currently give the model a reliable historical and live order-book feature stream.
 
-**Main recommendation:** keep the current linear model as a baseline; do not weaken its promotion gates. The branch now contains the first repairs to sample coverage, feature context, payoff alignment and direction calibration. Next, use the owner's local SQLite history to quantify retained samples, run grouped feature ablations and compare after-cost results across time periods, instruments and regimes. Add only features that deliver incremental held-out value.
+**Main recommendation:** keep the current linear model as a baseline; do not weaken its promotion gates. Main now contains the first repairs to sample coverage, feature context, payoff alignment and direction calibration. Next, use the owner's local SQLite history to quantify retained samples, run grouped feature ablations and compare after-cost results across time periods, instruments and regimes. Add only features that deliver incremental held-out value.
 
 This document distinguishes code facts, mathematical implications of configured limits, research hypotheses and things that still require a local-data experiment.
 
@@ -81,7 +81,7 @@ This is deliberate point-in-time protection, not a reason to attach a newer tick
 
 ### Finding A — multi-hour context is improved but still incomplete for 12–24h forecasts
 
-The prior scheduled-training maximum feature lookback was 100 candles (about 100 minutes). The working branch expands it to 480 candles and adds causal 240/480-bar (4h/8h) price structure, quote flow and volatility features. Live inference retains up to 1,000 completed one-minute candles, within the Binance per-request kline limit. The bootstrap/training target is now 60,000 one-minute candles (~41.7 days).
+The prior scheduled-training maximum feature lookback was 100 candles (about 100 minutes). PR #36 expands it to 480 candles and adds causal 240/480-bar (4h/8h) price structure, quote flow and volatility features. Live inference retains up to 1,000 completed one-minute candles, within the Binance per-request kline limit. The bootstrap/training target is now 60,000 one-minute candles (~41.7 days).
 
 This is materially better context for 4h–8h moves and supplies a longer sample history for 18h–24h labels. It still does not give the longest horizons a full 24h or multi-day feature context; a 24h outcome horizon is not automatically a 24h input window.
 
@@ -91,7 +91,7 @@ This is materially better context for 4h–8h moves and supplies a longer sample
 
 The prior implementation divided a 5,000-example-per-horizon cap by the selected instrument count, sampled each instrument before the non-overlap purge, and then could not recover discarded short-horizon precursor rows.
 
-**Working-branch correction:** labels are now built from the full valid candle history, overlapping outcomes are purged, and chronological plus instrument partitions are created before any sample cap is applied. Only the fit partition is capped (30,000 rows by default), with a proportional per-instrument quota and even time coverage within each instrument. Validation, calibration audit and held-out test rows are not passed through this sampler, so their class prevalence remains natural.
+**Merged correction:** labels are now built from the full valid candle history, overlapping outcomes are purged, and chronological plus instrument partitions are created before any sample cap is applied. Only the fit partition is capped (30,000 rows by default), with a proportional per-instrument quota and even time coverage within each instrument. Validation, calibration audit and held-out test rows are not passed through this sampler, so their class prevalence remains natural.
 
 This removes the specific early-sampling bug and increases fit coverage substantially. It does not prove the 30,000 cap is optimal: with a large cross-asset batch it can still leave multi-minute gaps between fit observations. The actual retained cadence and class counts must be inspected by horizon on local data.
 
@@ -373,9 +373,9 @@ Do not enable any short trading merely because a model reports a high probabilit
 
 | Stage | Work | Acceptance evidence |
 |---|---|---|
-| 0 — Local data audit | Read-only verify current versions, per-horizon counts, independent sample counts, class balance, candidate rejections and database coverage | Fresh version-3 training report and a reproducible data/label summary |
-| 1 — Correct objective and sampling | Align payoff head with paper exits; use realistic entry timing; remove early sparse sampling of short-horizon rows; retain natural prevalence for calibration/test | Unit tests for labels/entry/exit; per-horizon retained counts; replay metrics |
-| 2 — Multi-scale candle features | Add price structure, flow dynamics, participation seasonality and multi-window volatility | Versioned feature catalogue plus grouped ablations showing incremental held-out value |
+| 0 — Local data audit | Read-only verify current versions, actual per-horizon counts, independent sample cadence, class balance, candidate rejections and database coverage | Fresh version-4 local training report and a reproducible data/label summary |
+| 1 — Objective and sampling repair | **Completed in PR #36:** align payoff head with paper exits, use next-candle-open entry proxy, purge and split before fit-only sampling, retain natural calibration/test prevalence | CI regression suite passed; owner-PC retained counts and replay evidence still required |
+| 2 — Multi-scale candle features | **Implemented in PR #36:** causal price structure, Spot-flow and multi-window volatility through 8h | The new fixed-split grouped ablation runner is implemented; owner-PC results showing incremental held-out value are pending |
 | 3 — Better evaluation | Separate future-time and unseen-asset tests; add event and economic metrics at actual thresholds | Rolling results by horizon/asset/regime with untouched final evaluation |
 | 4 — Constrained challenger | Compare one interpretable nonlinear model to the linear baseline | Same splits, same features, same cost assumptions; no promotion without robust improvement |
 | 5 — Order-book/derivatives context | Archive and replay validated public data streams; add features only when data is sufficiently complete | Sequence/freshness tests, historical replay parity and incremental ablation evidence |
@@ -385,11 +385,11 @@ At every stage, keep the five-primary-module architecture. Feature collection/de
 
 ## 10. What this audit cannot yet conclude
 
-The source code shows which features are implemented, how examples are sampled, how labels are constructed and which promotion checks run. The v4 multi-hour feature, v4 payoff-label and fit-sampling improvements are on a working branch, but code changes alone cannot tell us which feature actually led a surge on the owner's local market history.
+The source code shows which features are implemented, how examples are sampled, how labels are constructed and which promotion checks run. PR #36's v4 multi-hour feature, payoff-label and fit-sampling changes are merged into main. The optional fixed-split grouped ablation runner is now implemented as a research-only facility, but code alone cannot tell us which feature actually preceded a surge on the owner's local market history.
 
-The four SQLite databases are stored on the owner's HDD and were not read as part of this source-code audit. No actual per-feature ablation, feature-importance stability, probability reliability, paper-fill replay or per-horizon local training report has been produced here. The previous owner-provided runtime checkpoint had model_ready=false and a training summary from outcome-sampling version 2; it is stale evidence for the current version-4 label and sampling implementation and must not be used as a fresh result.
+The four SQLite databases are stored on the owner's HDD and were not read in this session. No actual per-feature ablation, feature-importance stability, probability reliability, paper-fill replay or fresh per-horizon v4 local training report has been produced here. The previous owner-provided runtime checkpoint had model_ready=false and a training summary from outcome-sampling version 2; it is historical context, not evidence for current version-4 labels or sampling.
 
-The next empirical step is a **read-only local data audit** followed by a reproducible feature-ablation run. Do not move, delete, rebuild or overwrite the four SQLite stores. Verify a consistent backup before any planned maintenance. Keep TRADING_MODE=paper, LIVE_TRADING_ENABLED=false and the loopback dashboard setting unchanged.
+The next empirical step is a **read-only local data audit** followed by the grouped feature-ablation run on the owner's data. Do not move, delete, rebuild or overwrite the four SQLite stores. Verify a consistent backup before any planned maintenance. Keep TRADING_MODE=paper, LIVE_TRADING_ENABLED=false and the loopback dashboard setting unchanged. The ablation flag is disabled by default; enable it only for a controlled run and then restore it to false.
 
 ## 11. Research references
 
@@ -401,3 +401,20 @@ The next empirical step is a **read-only local data audit** followed by a reprod
 6. Bailey and López de Prado (2014), *The Deflated Sharpe Ratio*. https://doi.org/10.3905/jpm.2014.40.5.094
 
 **Important interpretation:** these papers inform hypotheses and evaluation design. They do not establish a profitable signal, an expected return, or a guarantee that any feature will work in this system.
+
+
+## 12. Next milestone — run grouped feature ablations on owner history
+
+PR #37 adds an opt-in, research-only runner. On the exact same purged chronological training split for each selected horizon, it compares:
+
+1. The baseline feature vector without additional market-feature families.
+2. Baseline plus `price_structure`.
+3. Baseline plus `spot_flow`.
+4. Baseline plus `volatility`.
+5. Baseline plus all three market-feature families.
+
+Each trial fits only on the existing fit partition, calibrates on the same untouched validation partition and reports metrics on the same held-out test partition. Results include feature/sample counts, surge prevalence, Brier score and skill, log loss, precision/recall at the 70% threshold, and selected-signal gross and estimated after-fee/slippage returns with spread-coverage counts. These research trials are not registered, cannot be promoted and cannot affect the ordinary production candidate or paper decision.
+
+The runner is disabled by default. For a bounded local experiment, temporarily set `APP_MODEL_FEATURE_ABLATION_ENABLED=true` and `APP_MODEL_FEATURE_ABLATION_MAX_HORIZONS=1` in `.env`. The run adds up to five linear fits for the first eligible horizon. After training completes, inspect `/api/training` and preserve the `feature_ablation_results` payload with the main commit, horizon, split counts, prevalence and coverage. Restore the flag to `false` after collecting the report.
+
+A group should advance only if its improvement is repeatable across rolling future-time folds, unseen instruments and regimes, and is supported by sufficient after-cost opportunity count and spread/fill coverage. This one-run report is an experiment result, not a promotion decision or profitability claim.
