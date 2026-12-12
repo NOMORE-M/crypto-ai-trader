@@ -1971,8 +1971,14 @@ class LinearModelTrainer:
         )
         direction_class_ece = tuple(
             self._expected_calibration_error(
-                tuple(probabilities[class_index] for probabilities in audit_direction_probabilities),
-                tuple(int(label == class_index) for label in audit_direction_labels),
+                tuple(
+                    probabilities[class_index]
+                    for probabilities in audit_direction_probabilities
+                ),
+                tuple(
+                    int(label == class_index)
+                    for label in audit_direction_labels
+                ),
             )
             for class_index in range(len(_DIRECTION_ORDER))
         )
