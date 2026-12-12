@@ -358,18 +358,18 @@ class HistoricalOutcomeLabeler:
             raise InvalidTrainingDataError(
                 "Historical candle series contains invalid, duplicate, or unordered rows."
             )
+        if _has_partial_candles(candles, timeframe):
+            raise InvalidTrainingDataError(
+                "Historical candle series contains partial candles and cannot be safely labelled."
+            )
         invalid_issues = tuple(
             issue for issue in report.issues
             if issue.severity == "error" and issue.code != "missing_intervals"
         )
         if invalid_issues:
             raise InvalidTrainingDataError(
-                "Historical candle series contains invalid, duplicate, unordered, or "
-                "misaligned rows."
-            )
-        if _has_partial_candles(candles, timeframe):
-            raise InvalidTrainingDataError(
-                "Historical candle series contains partial candles and cannot be safely labelled."
+                "Historical candle series contains invalid, duplicate, or unordered rows, "
+                "or rows outside the expected timeframe cadence."
             )
         return {candle.close_time: index for index, candle in enumerate(candles)}
 
