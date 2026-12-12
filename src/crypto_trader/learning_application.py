@@ -273,6 +273,97 @@ class OutcomeLabel:
 
 
 @dataclass(frozen=True, slots=True)
+class DirectionalBarrierOutcome:
+    """Research-only first-passage label for symmetric directional barriers.
+
+    UPPER_FIRST and LOWER_FIRST mean exactly one barrier was reached first.
+    NEITHER means neither barrier was reached within the horizon. AMBIGUOUS
+    means one OHLC candle touched both barriers and its intrabar ordering
+    cannot be recovered. Ambiguous paths must not be assigned to either side.
+    """
+
+    instrument: Instrument
+    timeframe: str
+    horizon: PredictionHorizon
+    feature_as_of: datetime
+    outcome_end_time: datetime
+    entry_price: Decimal
+    upper_barrier_price: Decimal
+    lower_barrier_price: Decimal
+    upside_fraction: Decimal
+    downside_fraction: Decimal
+    barrier_class: str
+    time_to_upside_seconds: Decimal | None = None
+    time_to_downside_seconds: Decimal | None = None
+
+    def __post_init__(self) -> None:
+        feature_as_of = _aware(self.feature_as_of, "feature_as_of")
+        outcome_end_time = _aware(self.outcome_end_time, "outcome_end_time")
+        if outcome_end_time <= feature_as_of:
+            raise ValueError("Directional barrier outcome must end after feature time.")
+        object.__setattr__(self, "feature_as_of", feature_as_of)
+        object.__setattr__(self, "outcome_end_time", outcome_end_time)
+        for name in (
+            "entry_price",
+            "upper_barrier_price",
+            "lower_barrier_price",
+            "upside_fraction",
+            "downside_fraction",
+        ):
+            _finite_decimal(getattr(self, name), name)
+        if (
+            self.entry_price <= _ZERO
+            or self.lower_barrier_price <= _ZERO
+            or self.upper_barrier_price <= self.entry_price
+            or self.lower_barrier_price >= self.entry_price
+        ):
+            raise ValueError("Directional barrier prices are inconsistent.")
+        if (
+            self.upside_fraction <= _ZERO
+            or self.upside_fraction >= _ONE
+            or self.downside_fraction <= _ZERO
+            or self.downside_fraction >= _ONE
+        ):
+            raise ValueError("Directional barrier fractions must be in (0, 1).")
+        if self.barrier_class not in {
+            "UPPER_FIRST", "LOWER_FIRST", "NEITHER", "AMBIGUOUS"
+        }:
+            raise ValueError("Directional barrier class is unsupported.")
+        for name in ("time_to_upside_seconds", "time_to_downside_seconds"):
+            value = getattr(self, name)
+            if value is not None:
+                _finite_decimal(value, name)
+                if value < _ZERO:
+                    raise ValueError("Directional barrier event times cannot be negative.")
+        time_up = self.time_to_upside_seconds
+        time_down = self.time_to_downside_seconds
+        if self.barrier_class == "UPPER_FIRST" and (
+            time_up is None or time_down is not None
+        ):
+            raise ValueError("UPPER_FIRST requires only an upside event time.")
+        if self.barrier_class == "LOWER_FIRST" and (
+            time_down is None or time_up is not None
+        ):
+            raise ValueError("LOWER_FIRST requires only a downside event time.")
+        if self.barrier_class == "AMBIGUOUS" and (
+            time_up is None or time_down is None
+        ):
+            raise ValueError("AMBIGUOUS requires both same-candle event times.")
+        if self.barrier_class == "NEITHER" and (
+            time_up is not None or time_down is not None
+        ):
+            raise ValueError("NEITHER cannot contain a barrier event time.")
+
+    @property
+    def is_upside_first(self) -> bool:
+        return self.barrier_class == "UPPER_FIRST"
+
+    @property
+    def is_downside_first(self) -> bool:
+        return self.barrier_class == "LOWER_FIRST"
+
+
+@dataclass(frozen=True, slots=True)
 class LabelledTrainingExample:
     """A prediction-time feature snapshot paired with a future-only outcome."""
 
@@ -364,6 +455,100 @@ class HistoricalOutcomeLabeler:
         """Label one feature snapshot using candles strictly after its timestamp."""
         candle_index = self._validate_history(features.instrument, features.timeframe, candles)
         return self._label_validated(features, candles, candle_index, horizon)
+
+    def label_directional_barriers(
+        self,
+        features: PredictionFeatures,
+        candles: Sequence[Candle],
+        horizon: PredictionHorizon,
+        *,
+        upside_fraction: Decimal = Decimal("0.05"),
+        downside_fraction: Decimal = Decimal("0.06"),
+    ) -> DirectionalBarrierOutcome:
+        """Label which of two future price barriers is reached first.
+
+        This target is research-only and does not alter the terminal-return
+        direction label or production surge label. Entry is approximated by the
+        next candle open. If that open gaps through a barrier, the gap direction
+        is first at time zero. If one OHLC candle touches both barriers, the
+        result is AMBIGUOUS because candle data cannot establish ordering.
+        """
+        _finite_decimal(upside_fraction, "upside barrier fraction")
+        _finite_decimal(downside_fraction, "downside barrier fraction")
+        if not (_ZERO < upside_fraction < _ONE):
+            raise ValueError("Upside barrier fraction must be in (0, 1).")
+        if not (_ZERO < downside_fraction < _ONE):
+            raise ValueError("Downside barrier fraction must be in (0, 1).")
+
+        candle_index = self._validate_history(
+            features.instrument,
+            features.timeframe,
+            candles,
+        )
+        validated_outcome = self._label_validated(
+            features,
+            candles,
+            candle_index,
+            horizon,
+        )
+        anchor_index = candle_index[features.as_of]
+        exit_index = candle_index[validated_outcome.outcome_end_time]
+        future_candles = candles[anchor_index + 1 : exit_index + 1]
+        entry_price = future_candles[0].open
+        upper_price = entry_price * (_ONE + upside_fraction)
+        lower_price = entry_price * (_ONE - downside_fraction)
+        entry_time = future_candles[0].open_time
+        barrier_class = "NEITHER"
+        time_to_upside: Decimal | None = None
+        time_to_downside: Decimal | None = None
+
+        def event_time(candle: Candle) -> Decimal:
+            return Decimal(str(
+                max(0.0, (candle.close_time - entry_time).total_seconds())
+            ))
+
+        for candle in future_candles:
+            # Opening gaps are observable before the within-candle high/low path.
+            if candle.open >= upper_price:
+                barrier_class = "UPPER_FIRST"
+                time_to_upside = _ZERO
+                break
+            if candle.open <= lower_price:
+                barrier_class = "LOWER_FIRST"
+                time_to_downside = _ZERO
+                break
+
+            upside_touched = candle.high >= upper_price
+            downside_touched = candle.low <= lower_price
+            if upside_touched and downside_touched:
+                barrier_class = "AMBIGUOUS"
+                time_to_upside = event_time(candle)
+                time_to_downside = time_to_upside
+                break
+            if upside_touched:
+                barrier_class = "UPPER_FIRST"
+                time_to_upside = event_time(candle)
+                break
+            if downside_touched:
+                barrier_class = "LOWER_FIRST"
+                time_to_downside = event_time(candle)
+                break
+
+        return DirectionalBarrierOutcome(
+            instrument=features.instrument,
+            timeframe=features.timeframe,
+            horizon=horizon,
+            feature_as_of=features.as_of,
+            outcome_end_time=validated_outcome.outcome_end_time,
+            entry_price=entry_price,
+            upper_barrier_price=upper_price,
+            lower_barrier_price=lower_price,
+            upside_fraction=upside_fraction,
+            downside_fraction=downside_fraction,
+            barrier_class=barrier_class,
+            time_to_upside_seconds=time_to_upside,
+            time_to_downside_seconds=time_to_downside,
+        )
 
     def label_many(
         self,
