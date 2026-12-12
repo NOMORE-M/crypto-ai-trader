@@ -59,11 +59,11 @@ from crypto_trader.market_intelligence import (
     Candle,
     CandleBackfillResult,
     DataQualityReport,
-    MarketInactivityInterval,
     MarketAnalysis,
     MarketContext,
     MarketDataQualityValidator,
     MarketFeatureSet,
+    MarketInactivityInterval,
     TrendRegime,
     VolatilityRegime,
 )
@@ -964,7 +964,7 @@ class ApplicationFixtureMarket:
                 if candles else None,
             )
         )
-        for previous, current in zip(candles, candles[1:]):
+        for previous, current in zip(candles, candles[1:], strict=False):
             if current.open_time - previous.open_time <= timedelta(minutes=1):
                 continue
             interval = MarketInactivityInterval(
