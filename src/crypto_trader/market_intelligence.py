@@ -3000,8 +3000,8 @@ class MarketIntelligenceModule:
 
             # The exchange may return the currently-forming final candle when
             # end_time falls inside its interval. Persist it for idempotent
-            # refresh, but do not call a short page "history exhausted"; the
-            # candle becomes eligible only after its close_time is reached.
+            # refresh, but do not count it toward the closed-candle target; it
+            # becomes eligible only after its close_time is reached.
             contains_incomplete_candle = (
                 end_ms is not None
                 and any(
