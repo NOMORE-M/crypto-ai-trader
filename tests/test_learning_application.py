@@ -431,6 +431,34 @@ def test_directional_barrier_labeler_rejects_outcome_windows_crossing_gaps() -> 
         )
 
 
+def test_directional_barrier_batch_reuses_history_and_omits_incomplete_tail() -> None:
+    horizon = PredictionHorizon("2m", timedelta(minutes=2))
+    rows = (
+        candle(0, "100", "101", "99"),
+        replace(candle(1, "102", "104", "98"), open=Decimal("100")),
+        replace(candle(2, "106", "107", "103"), open=Decimal("102")),
+        candle(3, "105", "106", "103"),
+    )
+    first_features = PredictionFeatures.from_analysis(analysis_for(rows[0]))
+    tail_features = PredictionFeatures.from_analysis(analysis_for(rows[2]))
+    labeler = HistoricalOutcomeLabeler()
+
+    batch = labeler.label_many_directional_barriers(
+        (first_features, tail_features),
+        rows,
+        horizon,
+    )
+    single = labeler.label_directional_barriers(
+        first_features,
+        rows,
+        horizon,
+    )
+
+    assert len(batch) == 1
+    assert batch[0] == single
+    assert batch[0].barrier_class == "UPPER_FIRST"
+
+
 def test_directional_barrier_labeler_rejects_invalid_barrier_fractions() -> None:
     rows = (candle(0), candle(1))
     features = PredictionFeatures.from_analysis(analysis_for(rows[0]))
