@@ -35,25 +35,31 @@ Do not use VPNs, proxies or misleading location information to bypass geographic
 
 ## 2. Current delivery status
 
-**Current objective — move the integrated local paper application through controlled owner-PC testing.** The five production modules are implemented and integrated on `main`; the remaining release gate is real local operation against accumulated market history, not more speculative feature expansion.
+**Current objective — validate the integrated local paper application after the initial full-universe history bootstrap, then complete a controlled paper soak.** The five production modules are implemented and integrated on `main`. The next release gates are a successful version-3 training run on the owner's data, continued data-quality/reconciliation monitoring and a recorded 72-hour paper soak.
 
 | Capability | Current state |
 |---|---|
 | Five-module application | Integrated on `main` |
 | Public market data | Binance Spot adapter implemented; multi-venue adapter registry and multi-quote discovery supported, additional venue adapters still need to be supplied |
-| Historical data | SQLite persistence and progressive, resumable instrument bootstrap; candle validation rejects off-boundary timestamps, irregular cadence and missing intervals |
+| Historical data | SQLite persistence and progressive, resumable bootstrap; validates UTC candle cadence and distinguishes exchange-verified no-trade intervals from unresolved gaps without fabricating candles |
 | Prediction and decisions | Multi-horizon upward-surge forecasts, after-cost LONG-only paper policy and independent risk gate implemented |
 | Paper execution | Persistent paper ledger, order/fill lifecycle, fee/slippage assumptions, protective exits, halt and reconciliation implemented |
 | Learning | Future-only labels, purged chronological splits, variable named feature schemas, model-family artifact adapters, validation-only calibration, held-out evaluation and gated SQLite registry implemented |
 | Runtime and dashboard | Local scheduler, startup factory and loopback-only GET dashboard implemented |
-| Owner-PC validation | Installation and basic local quality checks reported successful; full-universe history bootstrap and sustained runtime remain unverified |
+| Owner-PC validation | On 12 December 2026 the local bootstrap completed for all 540 discovered instruments: 526 met the 30,000-candle target, 14 exhausted available history and 0 remained pending; a sustained 72-hour soak is not yet verified |
 | Extensible data/model inputs | Source-neutral versioned observations, namespaced feature-provider interfaces and versioned model-family adapters are implemented; no on-chain, funding, sentiment or news feed is connected by default |
 | Owner-data model | No model trained and promoted from the owner's complete local history has yet been verified |
 | Live execution | Not implemented; remains locked |
 
-The progressive history bootstrap targets **30,000 completed candles per instrument** by default. An instrument is not marked complete if its candle sequence has gaps, duplicates, ordering errors or unfinished candles; incomplete coverage remains visible and eligible for retry. The example scheduled-training batch defaults to 30 instruments per run (`APP_MODEL_TRAINING_MAX_INSTRUMENTS=30`); with the 20% instrument holdout, six are reserved for unseen-asset testing and 24 remain for fitting and calibration. The scheduled splitter withholds 20% of selected instruments from fitting and calibration, and promotion requires at least five training instruments plus one unseen test instrument. It records whether each instrument met the target or the exchange exhausted the requested history window; a short available history is not reported as 30,000 candles. The dashboard also reports the actual closed-candle count and missing-interval count for the most recently audited instrument. The sample runtime continues its ordinary rolling market collection. The owner must confirm the full discovered universe and data quality on the local machine.
+The progressive history bootstrap targets **30,000 completed candles per instrument** by default. Off-boundary timestamps, irregular cadence, duplicates, unfinished candles and unresolved missing intervals prevent a series from being treated as complete. A missing Binance kline range alone does not prove that the market was inactive: the gap-aware bootstrap checks the public aggregate-trades endpoint. Only a successfully verified interval with no aggregate trades is recorded in `market_inactive_intervals`, separately from `market_candles`; no synthetic OHLCV candles are inserted. A positive aggregate-trade result or a verification error leaves the gap unresolved. Fully covered verified-inactivity intervals are reported as the `verified_inactivity` quality warning and counted as `verified_inactive_candles`; unresolved gaps remain blocking. Historical feature lookbacks require contiguous real candles, and outcome windows crossing missing-candle intervals are excluded.
 
-The operator surface now includes a read-only paper-ledger reconciliation endpoint and dashboard panel. This makes the existing consistency audit visible while the paper runtime is operating; the endpoint and its dashboard regression test pass in the current CI run.
+The example scheduled-training batch defaults to 30 instruments per run (`APP_MODEL_TRAINING_MAX_INSTRUMENTS=30`); with the 20% instrument holdout, six are reserved for unseen-asset testing and 24 remain for fitting and calibration. The scheduled splitter withholds 20% of selected instruments from fitting and calibration, and promotion requires at least five training instruments plus one unseen test instrument. Bootstrap completion records whether an instrument met the 30,000-candle target or the exchange exhausted the requested history window; a short available history is not reported as target-met. The dashboard reports the latest audit counts and bootstrap disposition. Normal rolling market collection continues separately from the historical bootstrap.
+
+The outcome-sampling method is now version **3**. It preserves the distinction between unresolved candle gaps and usable contiguous label windows, and the version is part of the training fingerprint and model-compatibility checks. Historical model artifacts using outcome-sampling versions 1 or 2 remain readable for audit but are not eligible for current promotion or routing; the new runtime must produce a fresh version-3 training summary before model readiness can be reconsidered.
+
+The operator surface includes a read-only paper-ledger reconciliation endpoint and dashboard panel, so the consistency audit is visible during runtime.
+
+**Owner-PC checkpoint (12 December 2026, approximately 01:28 UTC).** The local `/api/history-bootstrap` endpoint reported `completed`: 540/540 instruments accounted for, 526 target-met, 14 available-history-exhausted and 0 pending. The `/api/health` snapshot showed the scheduler and protective-exit monitor running, paper mode enabled, live trading disabled and zero protective-monitor errors. Its last persisted cycle showed 50 instruments processed, 400 `NO_TRADE` decisions, no directional decisions, no orders and zero cycle errors. The `/api/training` snapshot was still the earlier run from 00:21–00:41 UTC, with outcome-sampling version 2, six candidates registered and none promoted; it predates the version-3 code and is not evidence of a post-update training result. A new version-3 training result and the 72-hour soak remain to be verified.
 
 ### Immediate acceptance sequence
 
@@ -241,7 +247,7 @@ Open the local dashboard at [http://127.0.0.1:8765](http://127.0.0.1:8765). Its 
 
 GitHub Actions runs the quality workflow on every push to `main`, on Python 3.11 and 3.12. The workflow runs Ruff, strict mypy and pytest with coverage. Use the [main quality workflow](https://github.com/NOMORE-M/crypto-ai-trader/actions/workflows/quality.yml) for the authoritative result for the latest commit; do not treat a previous green run as verification of later changes.
 
-The latest fully checked project snapshot [`f71d005`](https://github.com/NOMORE-M/crypto-ai-trader/commit/f71d0055118eaad76545a8de746bc2ec7120aea4), Actions run [48900087320](https://github.com/NOMORE-M/crypto-ai-trader/actions/runs/48900087320), passed on Python 3.11 and 3.12 with **300 passed, 1 skipped** in each job. Ruff and strict mypy passed with no issues across 7 source files. This run also validated the cleaned ignore rules, package metadata and both workflows using the current v7 GitHub Actions. The one skipped test is the opt-in public Binance connectivity test, which calls public Spot market-data endpoints only and uses no credentials or order endpoints.
+The latest code-only baseline, [`5997353`](https://github.com/NOMORE-M/crypto-ai-trader/commit/59973533ba2fecd1591905f219894495b7165d24), passed Actions run [48912831692](https://github.com/NOMORE-M/crypto-ai-trader/actions/runs/48912831692) on Python 3.11 and 3.12. Ruff, strict mypy and pytest all passed in both jobs. This run verified the gap-aware outcome-sampling version change merged in [PR #31](https://github.com/NOMORE-M/crypto-ai-trader/pull/31); the related verified-market-inactivity/bootstrap work was merged in [PR #30](https://github.com/NOMORE-M/crypto-ai-trader/pull/30). The documentation update in this branch still requires its own pull-request CI run.
 
 **Connectivity evidence (location-specific):** the Australian VMware Ubuntu public Spot check was reported as passing on 9 December 2026 (`1 passed, 64 deselected`). A separate GitHub-hosted US West run received HTTP 451 on its first `exchangeInfo` request; its response body was not captured, so the precise reason is unknown. Neither result verifies Binance Australia private account APIs, private order placement, sustained WebSocket reliability or additional providers.
 
@@ -269,13 +275,12 @@ The self-hosted design, current integration gaps, local data/model strategy and 
 
 **Required before the first sustained paper test**
 
-- Verify the latest code on the owner's Ubuntu/VMware PC.
-- Observe the progressive history bootstrap across the complete discovered instrument universe.
-- Inspect market-data quality, request failures, stored candle coverage and database growth.
-- Confirm the new reconciliation endpoint remains consistent during normal cycles.
-- Accumulate enough owner data for each configured horizon; review actual training sample counts and held-out metrics.
-- Verify the application recovers safely from restart, transient network failure and unavailable market data.
-- Complete and record the 72-hour paper soak.
+- Confirm a new training run reports `outcome_sampling_method_version: 3`; review labelled and non-overlapping examples, calibration class counts, ECE, held-out Brier skill and the per-horizon promotion decisions.
+- Investigate any `candidate_rejected` result from its recorded gates; do not lower calibration, class-balance, held-out or risk thresholds to force readiness.
+- Review the 14 `available_history_exhausted` instruments' actual closed-candle counts before relying on them for training; continue monitoring for newly discovered instruments and retryable request failures.
+- Confirm paper-ledger reconciliation remains `consistent: true` with no issues during normal cycles.
+- Verify safe recovery from restart, transient network failure and unavailable market data; preserve and verify backups of all four SQLite stores.
+- Complete and record the continuous 72-hour paper soak.
 
 **Later improvements, only after the end-to-end baseline is stable**
 
