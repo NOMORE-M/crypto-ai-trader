@@ -99,7 +99,7 @@ This removes the specific early-sampling bug and increases fit coverage substant
 
 ### Finding C — longest horizons are sample-constrained by the current history window
 
-The owner-provided runtime configuration at the last project checkpoint used approximately 30,000 one-minute candles and a training batch of 30 instruments. The working branch's example raises the bootstrap/training history to 60,000 one-minute candles (about 41.7 days), while retaining a 30-instrument batch. The source configuration's default batch is 10; the following calculation uses the owner-reported batch of 30 and the configured 1,000 minimum labelled-example threshold.
+The owner-provided runtime configuration at the last project checkpoint used approximately 30,000 one-minute candles and a training batch of 30 instruments. The main example raises the bootstrap/training history to 60,000 one-minute candles (about 41.7 days), while retaining a 30-instrument batch. The source configuration's default batch is 10; the following calculation uses the owner-reported batch of 30 and the configured 1,000 minimum labelled-example threshold.
 
 Thirty thousand one-minute candles cover about 20.8 days; sixty thousand cover about 41.7 days. With non-overlapping forward outcome windows, the rough theoretical upper bound per instrument is:
 
@@ -132,7 +132,7 @@ This remains a one-minute OHLC approximation. It cannot establish the exact five
 
 ### Finding E — direction outputs now carry independent calibration state
 
-The former implementation shared an artifact-level calibrated flag whose promotion criteria were based mainly on upward-surge probability. The working branch adds a separate later-audit one-vs-rest ECE, per-class fit/audit counts and `direction_calibrated` state. Directional decision mode abstains unless each class has adequate fit and untouched-audit samples and its reliability audit passes. Surge-only LONG mode remains independent of direction calibration.
+The former implementation shared an artifact-level calibrated flag whose promotion criteria were based mainly on upward-surge probability. PR #36 adds a separate later-audit one-vs-rest ECE, per-class fit/audit counts and `direction_calibrated` state. Directional decision mode abstains unless each class has adequate fit and untouched-audit samples and its reliability audit passes. Surge-only LONG mode remains independent of direction calibration.
 
 **Remaining work:** evaluate the direction head's held-out Brier/reliability by instrument and regime, and consider a separately trained downside-barrier head rather than assuming terminal direction is an adequate risk veto.
 
