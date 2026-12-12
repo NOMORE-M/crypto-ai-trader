@@ -2729,6 +2729,21 @@ class SQLiteModelRegistry:
                 "selected_signal_spread_coverage": str(
                     metrics.selected_signal_spread_coverage
                 ),
+                "early_surge_positive_count": metrics.early_surge_positive_count,
+                "early_surge_prevalence": str(metrics.early_surge_prevalence),
+                "early_surge_fraction_of_surges": (
+                    str(metrics.early_surge_fraction_of_surges)
+                    if metrics.early_surge_fraction_of_surges is not None else None
+                ),
+                "median_time_to_surge_seconds": (
+                    str(metrics.median_time_to_surge_seconds)
+                    if metrics.median_time_to_surge_seconds is not None else None
+                ),
+                "strategy_early_surge_count": metrics.strategy_early_surge_count,
+                "strategy_early_surge_precision": (
+                    str(metrics.strategy_early_surge_precision)
+                    if metrics.strategy_early_surge_precision is not None else None
+                ),
             },
             separators=(",", ":"),
             sort_keys=True,
@@ -2818,6 +2833,21 @@ class SQLiteModelRegistry:
             "selected_signals_with_spread": test_metrics.selected_signals_with_spread,
             "selected_signal_spread_coverage": str(
                 test_metrics.selected_signal_spread_coverage
+            ),
+            "early_surge_positive_count": test_metrics.early_surge_positive_count,
+            "early_surge_prevalence": str(test_metrics.early_surge_prevalence),
+            "early_surge_fraction_of_surges": (
+                str(test_metrics.early_surge_fraction_of_surges)
+                if test_metrics.early_surge_fraction_of_surges is not None else None
+            ),
+            "median_time_to_surge_seconds": (
+                str(test_metrics.median_time_to_surge_seconds)
+                if test_metrics.median_time_to_surge_seconds is not None else None
+            ),
+            "strategy_early_surge_count": test_metrics.strategy_early_surge_count,
+            "strategy_early_surge_precision": (
+                str(test_metrics.strategy_early_surge_precision)
+                if test_metrics.strategy_early_surge_precision is not None else None
             ),
         }, separators=(",", ":"), sort_keys=True)
         with self._lock:
@@ -3100,6 +3130,24 @@ class SQLiteModelRegistry:
                 ),
                 "selected_signals_with_spread": str(
                     json.loads(str(row["metrics_json"])).get("selected_signals_with_spread", 0)
+                ),
+                "early_surge_positive_count": str(
+                    json.loads(str(row["metrics_json"])).get("early_surge_positive_count", 0)
+                ),
+                "early_surge_prevalence": str(
+                    json.loads(str(row["metrics_json"])).get("early_surge_prevalence") or ""
+                ),
+                "early_surge_fraction_of_surges": str(
+                    json.loads(str(row["metrics_json"])).get("early_surge_fraction_of_surges") or ""
+                ),
+                "median_time_to_surge_seconds": str(
+                    json.loads(str(row["metrics_json"])).get("median_time_to_surge_seconds") or ""
+                ),
+                "strategy_early_surge_count": str(
+                    json.loads(str(row["metrics_json"])).get("strategy_early_surge_count", 0)
+                ),
+                "strategy_early_surge_precision": str(
+                    json.loads(str(row["metrics_json"])).get("strategy_early_surge_precision") or ""
                 ),
                 "created_at": str(row["created_at"]),
                 "promoted_at": (
@@ -3455,6 +3503,21 @@ class LearningApplicationModule:
                 "selected_signals_with_spread": metrics.selected_signals_with_spread,
                 "selected_signal_spread_coverage": str(
                     metrics.selected_signal_spread_coverage
+                ),
+                "early_surge_positive_count": metrics.early_surge_positive_count,
+                "early_surge_prevalence": str(metrics.early_surge_prevalence),
+                "early_surge_fraction_of_surges": (
+                    str(metrics.early_surge_fraction_of_surges)
+                    if metrics.early_surge_fraction_of_surges is not None else None
+                ),
+                "median_time_to_surge_seconds": (
+                    str(metrics.median_time_to_surge_seconds)
+                    if metrics.median_time_to_surge_seconds is not None else None
+                ),
+                "strategy_early_surge_count": metrics.strategy_early_surge_count,
+                "strategy_early_surge_precision": (
+                    str(metrics.strategy_early_surge_precision)
+                    if metrics.strategy_early_surge_precision is not None else None
                 ),
             })
         return tuple(results)
