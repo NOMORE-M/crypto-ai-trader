@@ -3309,7 +3309,7 @@ def test_application_runtime_config_defaults_to_eight_prediction_horizons() -> N
 
     assert config.timeframe == "5m"
     assert [item.name for item in config.prediction_horizons] == [
-        "5m",
+        "15m",
         "30m",
         "1h",
         "4h",
