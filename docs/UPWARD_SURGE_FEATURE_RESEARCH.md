@@ -1,8 +1,8 @@
 # Upward-Surge Feature Research and Implementation Roadmap
 
-**Research cut-off:** 12 December 2026  
+**Research cut-off:** 13 December 2026  
 **Current strategy:** upward-only LONG paper entries. A surge label means the +5% target is reached before the configured initial stop within the forecast horizon. Future candles are processed chronologically; if one OHLC candle touches both target and stop, the label resolves conservatively as stop-first because intrabar ordering is unknown. The initial stop defaults to 6% and follows `APP_STOP_LOSS_FRACTION`. Surge-label v4 enters at the next completed candle open and replays the gross paper trailing-exit path (5% activation and 2% trailing distance by default) or initial stop/horizon exit; one-minute OHLC remains an approximation. Current horizons are 5m, 30m, 1h, 4h, 8h, 12h, 18h and 24h.  
-**Status:** candle-derived feature additions are implemented in the working branch under market-feature definition v4. They remain research inputs, not approved standalone signals, until point-in-time, grouped-ablation and held-out promotion gates pass.
+**Status:** candle-derived feature additions are implemented under market-feature definition v4. The next increment adds opt-in, forward-captured Binance Spot aggTrade and bookTicker observations with point-in-time flow and top-of-book features under definition v5. These remain research inputs, not approved standalone signals, until coverage, grouped ablations and held-out after-cost promotion gates pass.
 
 ## 1. Executive conclusion
 
@@ -30,7 +30,7 @@ The current built-in feature engine calculates:
 - Current spread estimate from ticker bid/ask, when available.
 - Trend and volatility regimes, trend strength, market-context confidence and data-quality score.
 
-The candle data model stores Binance OHLCV, quote volume, trade count, taker-buy base volume and taker-buy quote volume. The current feature engine derives signed base-quantity and quote-notional imbalance over 1/3/5/15/60/240/480-candle windows, and a 20-candle trade-count ratio plus quote-volume ratios over 20/240/480 bars. Quote-notional features remain unavailable when the source field or a complete window is missing; they are not estimated from candle close prices. These quote-flow features were integrated in market-feature definition version 2. The current working branch advances that contract to version 4 and adds multi-window price structure, prior-resistance breakout distance, range compression, candle close/body/wick shape, quote-flow acceleration/persistence, quote-volume participation and RV5/RV15/RV60/RV240/RV480 plus longer-window compression ratios. It expands live history to 1,000 bars and the example training/bootstrap target to 60,000 one-minute candles. Artifacts from feature definitions v1–3 are ineligible for current routing and must be retrained. Further experiments should test these features and their incremental value on genuinely held-out data rather than treating them as unimplemented work.
+The candle data model stores Binance OHLCV, quote volume, trade count, taker-buy base volume and taker-buy quote volume. The current feature engine derives signed base-quantity and quote-notional imbalance over 1/3/5/15/60/240/480-candle windows, and a 20-candle trade-count ratio plus quote-volume ratios over 20/240/480 bars. Quote-notional features remain unavailable when the source field or a complete window is missing; they are not estimated from candle close prices. These quote-flow features were integrated in market-feature definition version 2. Market-feature definition v4 added multi-window price structure, prior-resistance breakout distance, range compression, candle close/body/wick shape, quote-flow acceleration/persistence, quote-volume participation and RV5/RV15/RV60/RV240/RV480 plus longer-window compression ratios. The current v5 increment adds opt-in, forward-captured Binance Spot aggTrade/bookTicker observations and point-in-time multi-window flow/spread/top-of-book features. The example training/bootstrap target is 60,000 five-minute candles. Artifacts from feature definitions v1–4 are ineligible for current routing and must be retrained. Further experiments should test these features and their incremental value on genuinely held-out data rather than treating them as unimplemented work.
 
 The training response shared during local testing reported 5 instruments considered and 5 with history. That is a narrow asset sample compared with the discovered universe. Model promotion means the model passed configured sample/calibration/held-out gates; it does not establish broad cross-asset generalisation or profitability.
 
@@ -119,7 +119,7 @@ Sources:
 
 These should be implemented and ablated before adding external providers.
 
-The current feature engine already derives 1/3/5/15/60-bar signed base-quantity imbalance and a 20-bar trade-count ratio from Binance klines. It now also retains Binance's actual taker-buy quote volume and derives quote-notional imbalance over the same windows. Quote-notional flow is unavailable on older candles or incomplete windows; the engine never estimates it by multiplying base flow by candle close. Market-feature definition version 4 is recorded on model artefacts and in the training fingerprint, forcing retraining rather than silently reusing models trained before the new input existed.
+The current feature engine already derives 1/3/5/15/60-bar signed base-quantity imbalance and a 20-bar trade-count ratio from Binance klines. It now also retains Binance's actual taker-buy quote volume and derives quote-notional imbalance over the same windows. Quote-notional flow is unavailable on older candles or incomplete windows; the engine never estimates it by multiplying base flow by candle close. Market-feature definition version 5 is now recorded on model artefacts and in the training fingerprint, forcing retraining rather than silently reusing models trained before the candle-structure and optional microstructure feature contract.
 
 | Feature family | Candidate features | Why test it | Main horizons |
 |---|---|---|---|
@@ -239,6 +239,24 @@ A held-out model score is not an economic result. The evaluator now withholds es
 
 The default promotion gate requires at least five held-out selected surge signals, complete spread coverage across those signals, and positive mean return after two-sided fees, configured slippage and the observed spread. Legacy active models that lack this evidence are archived when the registry is opened and cannot be routed. These conditions are evidence gates, not a profitability guarantee: the spread can change between feature time and fill time, and the paper fill model remains an approximation.
 
-The current historical training builder primarily replays completed candles and does not reconstruct historical bid/ask quotes. Do not use a candle-range proxy as though it were an observed spread. A future capture/provider increment must persist timestamped bid/ask or valid local-book observations with event/receipt times, enforce point-in-time availability, and feed execution.spread_percent into the training feature provider. Until then, no promoted LONG model is preferable to a model whose estimated costs are understated.
+The current historical training builder primarily replays completed candles and does not reconstruct historical bid/ask quotes. Do not use a candle-range proxy as though it were an observed spread. The optional Binance Spot capture now persists timestamped aggregate-trade and best-bid/ask buckets and exposes their spread through spot_flow.spread_percent with point-in-time filtering. It does not reconstruct a full depth book; a future level-two increment must persist timestamped local-book observations, enforce update-ID sequencing and resynchronise on any gap before exposing depth features. Until then, no promoted LONG model is preferable to a model whose estimated costs are understated.
 
 **Interpretation:** these papers use different assets, venues, sampling rates, labels, horizons, costs and evaluation designs. Their published rankings are hypotheses for this project, not expected accuracy gains or return forecasts.
+
+
+## 14. Binance Spot microstructure capture — first increment
+
+The first public microstructure capture increment is implemented as an explicit, bounded watchlist, disabled by default:
+
+- `MARKET_DATA_SPOT_MICROSTRUCTURE_CAPTURE_ENABLED=true`
+- `MARKET_DATA_SPOT_MICROSTRUCTURE_CAPTURE_SYMBOLS=BTC/USDT,ETH/USDT`
+- Optional `MARKET_DATA_SPOT_MICROSTRUCTURE_BATCH_SIZE` controls persistence batch size.
+
+The runtime opens combined public `@aggTrade` and `@bookTicker` streams only for the configured instruments (maximum 10). In-memory aggregation produces one persisted `spot_microstructure_<timeframe>` observation per instrument and candle interval. Every record retains its observation timestamp, bucket start, completeness marker, aggressive buyer/seller base and quote volume, aggregate-trade count, underlying trade count, latest price, best bid/ask, displayed top-level quantities, book update ID and quote observation time. Aggregate trade direction uses Binance's maker flag rather than candle colour.
+
+The `SpotMicrostructureFeatureProvider` exposes fully covered 1/3/5/15/60/240/480-bar quote imbalance, buyer quote fraction and trade count, plus fresh spread and top-of-book imbalance. Only complete buckets and contiguous windows produce flow values; a capture gap or interrupted first/reconnect bucket remains missing. The first connection bucket and buckets interrupted by a reconnect are dropped rather than persisted, preventing a partial row from replacing a previously complete observation. Stored observation timestamps are used for point-in-time filtering.
+
+The feature definition is now version 5; older v4 models are ineligible and require retraining. Historical training slices the sorted observation history to each bounded candle lookback using binary search, avoiding a full-history scan for every sampled feature snapshot. For full five-minute 208-day training coverage, the per-instrument observation cap must be raised from 5,000 (~17 days) to 60,000 after checking local memory and disk capacity.
+
+**Limitations and next depth step:** capture is forward-only, not historical backfill. `@bookTicker` is best-bid/ask only, not a reconstructed level-two book. No `@depth` diff stream, REST snapshot alignment, update-ID sequence validation or gap resynchronisation is implemented. Do not call displayed top-level quantity a full order-book depth imbalance. A future level-two feed must build a sequence-correct local book from snapshot plus diffs, invalidate on any gap and resynchronise before publishing depth features.
+
