@@ -1422,6 +1422,53 @@ async def test_market_backfill_reports_short_history_when_open_final_candle_is_p
 
 
 @pytest.mark.asyncio
+async def test_market_backfill_reports_full_page_short_history_when_open_final_candle_is_present(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    selected = instrument()
+    rows = tuple(candle(index) for index in range(4))
+    adapter = BinanceSpotAdapter()
+    store = SQLiteMarketDataStore(":memory:")
+    market = MarketIntelligenceModule(adapters=(adapter,), repository=store)
+    requested_start = rows[0].open_time - timedelta(minutes=1)
+    as_of = rows[3].open_time + timedelta(seconds=30)
+
+    async def fake_get_ohlcv(
+        requested: Instrument,
+        timeframe: str,
+        start_time: datetime | None = None,
+        end_time: datetime | None = None,
+        limit: int = 500,
+    ) -> Sequence[Candle]:
+        assert requested == selected
+        assert timeframe == "1m"
+        assert start_time is not None
+        matching = tuple(
+            item for item in rows
+            if item.open_time >= start_time
+            and (end_time is None or item.open_time <= end_time)
+        )
+        return matching[:limit]
+
+    monkeypatch.setattr(adapter, "get_ohlcv", fake_get_ohlcv)
+    try:
+        result = await market.backfill_candles(
+            selected,
+            "1m",
+            requested_start,
+            end_time=as_of,
+            max_candles=10,
+            page_size=4,
+        )
+
+        assert result.candles_received == 4
+        assert result.history_exhausted is True
+        assert await store.get_candles(selected, "1m") == rows
+    finally:
+        await market.close()
+
+
+@pytest.mark.asyncio
 async def test_market_backfill_reports_when_available_history_is_exhausted(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
