@@ -1145,7 +1145,7 @@ _BASE_MISSINGNESS_FEATURE_NAMES: tuple[str, ...] = tuple(
 _FEATURE_SCHEMA_VERSION = 3
 _MARKET_FEATURE_DEFINITION_VERSION = 4
 _CALIBRATION_METHOD_VERSION = 2
-_OUTCOME_SAMPLING_METHOD_VERSION = 4
+_OUTCOME_SAMPLING_METHOD_VERSION = 5
 
 _DIRECTION_ORDER: tuple[TradeDirection, ...] = (
     TradeDirection.LONG,
@@ -3532,6 +3532,8 @@ class ModelTrainingRuntimeConfig:
     retry_interval_seconds: float = 3600.0
     history_candle_limit: int = 60000
     maximum_instruments_per_run: int = 10
+    # Cap the accumulated labelled dataset per horizon before splitting. The
+    # fit-only cap is still applied after the chronological split.
     maximum_examples_per_horizon: int = 30000
     maximum_observations_per_instrument: int = 5000
     minimum_labelled_examples: int = 1000
@@ -5879,6 +5881,25 @@ class LocalApplicationOrchestrator:
                 issues.append("historical_market_repository_unavailable")
             else:
                 for instrument_index, instrument in enumerate(selected, start=1):
+                    instrument_key = _application_instrument_key(instrument)
+                    training_progress_payload.update({
+                        "instruments_processed": instrument_index - 1,
+                        "current_instrument": instrument_key,
+                        "progress_fraction": (
+                            (instrument_index - 1) / len(selected) if selected else 1.0
+                        ),
+                    })
+                    self.store.set_state_value(
+                        "model-training:last-summary",
+                        json.dumps(training_progress_payload, separators=(",", ":")),
+                        _aware(self.clock.now_utc(), "training progress time"),
+                    )
+                    self.logger.info(
+                        "Model training starting instrument: %d/%d key=%s",
+                        instrument_index,
+                        len(selected),
+                        instrument_key,
+                    )
                     stored_candles: Sequence[Candle] = ()
                     completed_candles: tuple[Candle, ...] = ()
                     observations: Sequence[MarketObservation] = ()
@@ -5957,7 +5978,7 @@ class LocalApplicationOrchestrator:
                     finally:
                         training_progress_payload.update({
                             "instruments_processed": instrument_index,
-                            "current_instrument": _application_instrument_key(instrument),
+                            "current_instrument": None,
                             "instruments_with_history": instruments_with_history,
                             "labelled_examples_by_horizon": dict(raw_labelled_counts),
                             "progress_fraction": (
