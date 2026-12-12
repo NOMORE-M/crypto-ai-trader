@@ -10,15 +10,15 @@ The system has the right high-level objective: forecast an upward price excursio
 
 However, the current implementation is not yet a proven early long-surge detector. The key constraints are not solved by adding a large number of indicators. They are:
 
-1. The current working branch now has 240/480-bar price structure, flow and volatility features and an example live lookback of 1,000 candles; that improves context to eight hours on the one-minute base timeframe. It still does not represent a full 24-hour or multi-day market regime for the longest horizons.
-2. The former early timestamp cap discarded most high-frequency rows. The working branch now applies the 30,000-row cap only to the fit partition after purge/split, balanced per instrument; the local data run must confirm the retained cadence is adequate.
-3. The longest horizons may not reach their minimum independent sample requirement with the reported local history/instrument batch.
-4. The upward-surge event and expected-return head measure different outcomes, so the decision policy can reject a successful early surge after it retraces.
-5. Only one production model family is fitted, and direction outputs do not have their own independent calibration/promotion evidence.
-6. Current evaluation emphasises probability quality but does not yet establish whether a signal entered early enough and produced positive net outcomes under the actual paper exit policy.
+1. The working branch now has 240/480-bar (4h/8h) price structure, quote-flow and volatility context, with up to 1,000 candles in live inference. It still does not represent a full 24-hour or multi-day market regime for the longest horizons.
+2. The former early timestamp cap discarded most high-frequency rows. The trainer now purges overlapping labels and splits chronologically before a 30,000-row, per-instrument-balanced fit-only cap; calibration and test rows retain natural prevalence. Local retained cadence still needs measuring.
+3. The example history target is raised to 60,000 one-minute candles (~41.7 days), improving 18–24h independent sample counts. Gaps, instrument eligibility and event balance may still leave a horizon below its promotion gates.
+4. The surge event and return objectives are now better aligned: the return head predicts gross return from a replay of the configured LONG protective-exit path, not only the horizon-end close. Minute OHLC remains an approximation of actual fills.
+5. Only one production model family is fitted. Direction calibration now has separate ECE and up/down/neutral audit counts; directional decisions abstain unless their own audit passes. A separate downside-barrier model remains a future improvement.
+6. Evaluation now reports gross and estimated after-fee/slippage returns for signals selected at the live 70% surge threshold, plus point-in-time spread coverage. These economic diagnostics are not yet hard promotion gates, and historical spread coverage may be absent.
 7. The code path does not currently give the model a reliable historical and live order-book feature stream.
 
-**Main recommendation:** keep the current linear model as a baseline; do not weaken its promotion gates. First repair sample coverage and align the training target to the actual entry/exit objective. Then run controlled, point-in-time feature-family ablations on the owner's HDD database. Add only features that improve held-out, after-cost results across time windows, instruments and market states.
+**Main recommendation:** keep the current linear model as a baseline; do not weaken its promotion gates. The branch now contains the first repairs to sample coverage, feature context, payoff alignment and direction calibration. Next, use the owner's local SQLite history to quantify retained samples, run grouped feature ablations and compare after-cost results across time periods, instruments and regimes. Add only features that deliver incremental held-out value.
 
 This document distinguishes code facts, mathematical implications of configured limits, research hypotheses and things that still require a local-data experiment.
 
@@ -38,7 +38,7 @@ The current linear artifact fits three outputs from a shared input vector:
 
 - A three-class softmax classifier for LONG, SHORT and NO_TRADE, where direction is determined from the horizon-end close return relative to a deadband.
 - A binary classifier for the upward +5%-before-stop event.
-- A linear regression for the horizon-end close return.
+- A linear regression for gross return under the configured paper LONG stop/trailing/horizon exit path; inference-time fees and slippage are deducted separately by the decision policy.
 
 The inference result exposes probability_up, probability_down, surge_probability, expected_return and a return interval. The router selects a compatible active model independently for each horizon.
 
@@ -54,10 +54,10 @@ The base feature vector includes:
 
 The Spot candle feature engine also derives, when the underlying fields are available:
 
-- Taker-buy base-volume and quote-notional imbalance over 1, 3, 5, 15 and 60 candles, with explicit availability flags.
-- A 20-candle trade-count ratio and quote-volume ratio.
-- Quote-flow acceleration between short and longer windows, positive-flow persistence, and candidate price/flow absorption interactions.
-- Multi-window returns, range position, prior-resistance breakout distance, range compression, candle body/wick/close-location ratios, and 5/15/60-candle realised volatility.
+- Taker-buy base-volume and quote-notional imbalance over 1, 3, 5, 15, 60, 240 and 480 candles, with explicit availability flags.
+- A 20-candle trade-count ratio and quote-volume ratios over 20, 240 and 480 candles.
+- Quote-flow acceleration between adjacent short/medium/long windows, positive-flow persistence, and candidate price/flow absorption interactions.
+- Multi-window returns, range position, prior-resistance breakout distance, range compression, candle body/wick/close-location ratios, and 5/15/60/240/480-candle realised volatility.
 
 The added families are namespaced additional features and are versioned by market-feature definition v4. Their predictive value is not established until grouped ablations run on local data.
 
@@ -79,13 +79,13 @@ This is deliberate point-in-time protection, not a reason to attach a newer tick
 
 ## 3. Highest-priority implementation and research findings
 
-### Finding A — 100 one-minute candles do not represent the past for an 8–24h forecast
+### Finding A — multi-hour context is improved but still incomplete for 12–24h forecasts
 
-The prior scheduled-training maximum feature lookback was 100 candles (about 100 minutes). The working branch expands the feature lookback to 480 candles (8 hours on the one-minute timeframe), while keeping individual calculations bounded to 480 bars. The live request is now configured for up to 1,000 completed one-minute candles; the market adapter's single-kline request ceiling remains 1,000.
+The prior scheduled-training maximum feature lookback was 100 candles (about 100 minutes). The working branch expands it to 480 candles and adds causal 240/480-bar (4h/8h) price structure, quote flow and volatility features. Live inference retains up to 1,000 completed one-minute candles, within the Binance per-request kline limit. The bootstrap/training target is now 60,000 one-minute candles (~41.7 days).
 
-An 8h, 12h, 18h or 24h model therefore does not currently receive a sufficiently broad multi-hour history merely because its label looks forward that far.
+This is materially better context for 4h–8h moves and supplies a longer sample history for 18h–24h labels. It still does not give the longest horizons a full 24h or multi-day feature context; a 24h outcome horizon is not automatically a 24h input window.
 
-**Required change:** use horizon-aware, multi-scale causal features. On a one-minute base series, derive short windows (1–15m), intermediate windows (30m–4h) and slower context (8–24h and, where history permits, multi-day). Do not simply increase every rolling calculation indiscriminately: calculate shared aggregates efficiently, document warm-up requirements, and version the changed feature definition.
+**Remaining change:** add slower 12h/24h context via efficient causal resampling or higher-timeframe candle series, and benchmark the CPU/storage cost before enabling it for every instrument.
 
 ### Finding B — the 5m-to-1h training rows are being sampled much too sparsely
 
@@ -124,11 +124,7 @@ With 60,000 candles and 30 instruments, the rough upper bound rises to about 2,4
 
 The surge head predicts whether +5% was touched before the initial stop at any time during the horizon.
 
-The return head predicts only the final close-to-close return at the horizon boundary.
-
-Example: an asset reaches +5.4% in the first half of a four-hour horizon, then retraces and closes the horizon at +0.3%. The event label is positive, but the terminal-return estimate can be too small to cover costs. If it closes negative, the current surge-only policy rejects the LONG even though the target event happened.
-
-The current paper exit design also includes protective and trailing behaviour, so the horizon-end close is not necessarily the return that the simulated position would realise.
+The return head now predicts gross return under the configured paper LONG protective-exit path, not only the final close-to-close return at the horizon boundary. A move that reaches the target early and later retraces is evaluated using the simulated stop/trailing exit rather than its final close alone.
 
 **Working-branch correction:** the labeler now uses the first future candle open as its entry proxy, records a candle-resolution time-to-surge upper bound, and simulates gross LONG return under the current paper stop/trailing/horizon exit path. The regression head and interval residuals train against that strategy-aligned return. Current estimated fees and slippage are deducted separately by the decision engine, avoiding double-counting costs. The same-candle path is intentionally conservative: initial stops are checked before targets, and a new trailing stop can be hit in the same candle under an adverse high-then-low assumption.
 
@@ -136,21 +132,21 @@ This remains a one-minute OHLC approximation. It cannot establish the exact five
 
 ### Finding E — direction outputs now carry independent calibration state
 
-Directional probabilities share an artifact-level calibrated flag whose promotion criteria are based mainly on the upward-surge probability. The direction temperature is fitted, but the direction output does not have the same independent later-audit ECE, class-count and held-out promotion checks.
-
-Therefore the current probability_up/probability_down values should be treated as experimental directional estimates, not proven calibrated LONG/SHORT probabilities.
+The former implementation shared an artifact-level calibrated flag whose promotion criteria were based mainly on upward-surge probability. The working branch adds a separate later-audit one-vs-rest ECE, per-class fit/audit counts and `direction_calibrated` state. Directional decision mode abstains unless each class has adequate fit and untouched-audit samples and its reliability audit passes. Surge-only LONG mode remains independent of direction calibration.
 
 **Working-branch correction:** model artifacts now store a separate direction-calibration ECE and up/down/neutral audit counts. Directional trading mode abstains unless every class has adequate fit and untouched-audit examples and every one-vs-rest ECE passes the configured limit. Upward-surge calibration remains a separate gate, so a surge-only LONG model can still be eligible even when directional outputs are not. SHORT remains a risk warning only for Spot; no short execution is enabled.
 
 **Remaining work:** evaluate the direction head's held-out Brier/reliability by instrument and regime, and consider a separately trained downside-barrier head rather than assuming terminal direction is an adequate risk veto.
 
-### Finding F — current promotion/evaluation does not yet certify an executable surge strategy
+### Finding F — selected-signal after-cost diagnostics exist, but promotion still needs economic gates
 
-The evaluator reports surge Brier score, Brier skill, log loss, precision and recall. The precision/recall threshold defaults to 0.50, whereas the live surge decision threshold is 0.70. There is no full threshold curve or dedicated report at the actual entry threshold.
+The evaluator now uses the live 70% surge threshold for precision/recall and records selected-signal count, mean gross strategy-path return, and an estimated after-fee/slippage return. It includes point-in-time spread when a historical spread feature exists and separately counts selected signals with spread data. The training fee/slippage assumptions are fingerprinted so changing them triggers retraining.
 
-The current promotion policy can test probability and interval quality, but it does not directly require profitable simulated net outcomes under the configured entry/exit policy. It also allows only one held-out instrument by default, which is weak evidence for a claim of broad cross-asset generalisation.
+Historical feature construction currently does not populate spread from a point-in-time historical ticker/book stream. A selected signal without spread data is therefore costed at fees and slippage only; the spread-coverage count makes that limitation visible. Do not call this a complete net-profit result.
 
-**Required change:** preserve probability metrics, but add threshold-specific and economic acceptance tests. Include per-instrument and per-regime confidence intervals, natural-prevalence precision/recall, PR-AUC for rare surges, top-score bucket performance, false-positive cost, time-to-target, MFE/MAE, net expectancy, drawdown, turnover and cost sensitivity. Test known instruments in later unseen time periods and unseen instruments as separate evaluation axes.
+The current promotion policy still does not require positive economic expectancy or a minimum spread-coverage rate. Passing current promotion metrics is not proof of an executable profitable strategy.
+
+**Remaining change:** add PR-AUC and per-instrument/regime selected-trade economics; then require adequate signal count, spread/fill coverage and positive after-cost expectancy on an untouched replay before economic approval.
 
 ### Finding G — current candle-derived flow is useful, but it is not the whole order flow
 
