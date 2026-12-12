@@ -256,6 +256,21 @@ class OutcomeLabel:
         if self.maximum_adverse_return > _ZERO:
             raise ValueError("Maximum adverse return cannot be positive.")
 
+    @property
+    def is_early_surge(self) -> bool:
+        """Whether a successful upward barrier was reached in the first third of the horizon.
+
+        This is a research-only timing label derived from the existing conservative
+        candle-resolution time-to-surge upper bound. It does not alter the production
+        surge label, model inputs, or trading decision policy.
+        """
+        if not self.is_surge or self.time_to_surge_seconds is None:
+            return False
+        early_window_seconds = (
+            Decimal(str(self.horizon.duration.total_seconds())) / Decimal("3")
+        )
+        return self.time_to_surge_seconds <= early_window_seconds
+
 
 @dataclass(frozen=True, slots=True)
 class LabelledTrainingExample:
@@ -894,6 +909,12 @@ class ForecastEvaluationMetrics:
     estimated_net_strategy_positive_rate: Decimal | None = None
     selected_signals_with_spread: int = 0
     selected_signal_spread_coverage: Decimal = _ZERO
+    early_surge_positive_count: int = 0
+    early_surge_prevalence: Decimal = _ZERO
+    early_surge_fraction_of_surges: Decimal | None = None
+    median_time_to_surge_seconds: Decimal | None = None
+    strategy_early_surge_count: int = 0
+    strategy_early_surge_precision: Decimal | None = None
 
 
 class ForecastEvaluator:
@@ -947,6 +968,9 @@ class ForecastEvaluator:
         surge_brier = _ZERO
         surge_log_loss = 0.0
         surge_positive_count = 0
+        early_surge_positive_count = 0
+        time_to_surge_values: list[Decimal] = []
+        strategy_early_surge_count = 0
         return_absolute_error = _ZERO
         covered_intervals = 0
         true_positive = 0
@@ -999,6 +1023,10 @@ class ForecastEvaluator:
             surge_brier += (forecast.surge_probability - actual_surge) ** 2
             if outcome.is_surge:
                 surge_positive_count += 1
+                if outcome.time_to_surge_seconds is not None:
+                    time_to_surge_values.append(outcome.time_to_surge_seconds)
+            if outcome.is_early_surge:
+                early_surge_positive_count += 1
             surge_probability = min(
                 1.0 - 1e-12,
                 max(1e-12, float(forecast.surge_probability)),
@@ -1024,6 +1052,8 @@ class ForecastEvaluator:
             predicted_surge = forecast.surge_probability >= self.surge_probability_threshold
             if predicted_surge:
                 strategy_gross_returns.append(return_target)
+                if outcome.is_early_surge:
+                    strategy_early_surge_count += 1
                 # Candle-only history does not necessarily contain executable
                 # spread observations. A point-in-time provider may supply the
                 # canonical execution.spread_percent feature.
@@ -1057,6 +1087,19 @@ class ForecastEvaluator:
 
         count = Decimal(len(examples))
         surge_negative_count = len(examples) - surge_positive_count
+        ordered_time_to_surge = sorted(time_to_surge_values)
+        middle = len(ordered_time_to_surge) // 2
+        median_time_to_surge = (
+            (
+                ordered_time_to_surge[middle]
+                if len(ordered_time_to_surge) % 2
+                else (
+                    ordered_time_to_surge[middle - 1]
+                    + ordered_time_to_surge[middle]
+                ) / Decimal("2")
+            )
+            if ordered_time_to_surge else None
+        )
         precision_denominator = true_positive + false_positive
         recall_denominator = true_positive + false_negative
         reference_probability = (
@@ -1126,6 +1169,20 @@ class ForecastEvaluator:
                 Decimal(selected_signals_with_spread)
                 / Decimal(len(strategy_gross_returns))
                 if strategy_gross_returns else _ZERO
+            ),
+            early_surge_positive_count=early_surge_positive_count,
+            early_surge_prevalence=(
+                Decimal(early_surge_positive_count) / count
+            ),
+            early_surge_fraction_of_surges=(
+                Decimal(early_surge_positive_count) / Decimal(surge_positive_count)
+                if surge_positive_count else None
+            ),
+            median_time_to_surge_seconds=median_time_to_surge,
+            strategy_early_surge_count=strategy_early_surge_count,
+            strategy_early_surge_precision=(
+                Decimal(strategy_early_surge_count) / Decimal(len(strategy_gross_returns))
+                if strategy_gross_returns else None
             ),
         )
 
