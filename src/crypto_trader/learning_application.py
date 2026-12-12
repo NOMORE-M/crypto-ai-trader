@@ -1143,7 +1143,7 @@ _BASE_MISSINGNESS_FEATURE_NAMES: tuple[str, ...] = tuple(
     f"{name}.is_missing" for name in _BASE_MISSINGNESS_SOURCE_NAMES
 )
 _FEATURE_SCHEMA_VERSION = 3
-_MARKET_FEATURE_DEFINITION_VERSION = 3
+_MARKET_FEATURE_DEFINITION_VERSION = 4
 _CALIBRATION_METHOD_VERSION = 2
 _OUTCOME_SAMPLING_METHOD_VERSION = 4
 
@@ -1439,7 +1439,7 @@ class LinearModelArtifact:
             raise ValueError("Model artifact calibration_method_version is unsupported.")
         if self.outcome_sampling_method_version not in {1, 2, 3, 4}:
             raise ValueError("Model artifact outcome_sampling_method_version is unsupported.")
-        if self.market_feature_definition_version not in {1, 2, 3}:
+        if self.market_feature_definition_version not in {1, 2, 3, 4}:
             raise ValueError("Model artifact market_feature_definition_version is unsupported.")
         if self.surge_label_configuration_fingerprint and not re.fullmatch(
             r"[a-f0-9]{64}", self.surge_label_configuration_fingerprint
@@ -3047,7 +3047,7 @@ class ApplicationRuntimeConfig:
     market_quote_assets: tuple[str, ...] | None = None
     market_type: str = "crypto"
     timeframe: str = "1m"
-    candle_history_limit: int = 100
+    candle_history_limit: int = 1000
     minimum_history_candles: int = 21
     history_bootstrap_enabled: bool = False
     history_bootstrap_candles: int = 30000
@@ -3186,7 +3186,7 @@ class ApplicationRuntimeConfig:
             trailing_distance_fraction = (
                 Decimal(trailing_distance_text) if trailing_distance_text else None
             )
-            history_limit = int(environ.get("APP_CANDLE_HISTORY_LIMIT", "100"))
+            history_limit = int(environ.get("APP_CANDLE_HISTORY_LIMIT", "1000"))
             minimum_history = int(environ.get("APP_MINIMUM_HISTORY_CANDLES", "21"))
             instruments_per_cycle = int(environ.get("APP_MAX_INSTRUMENTS_PER_CYCLE", "50"))
             orders_per_cycle = int(environ.get("APP_MAX_ORDERS_PER_CYCLE", "5"))
@@ -3248,14 +3248,14 @@ class ModelTrainingRuntimeConfig:
     enabled: bool = True
     interval_seconds: float = 86400.0
     retry_interval_seconds: float = 3600.0
-    history_candle_limit: int = 30000
+    history_candle_limit: int = 60000
     maximum_instruments_per_run: int = 10
     maximum_examples_per_horizon: int = 30000
     maximum_observations_per_instrument: int = 5000
     minimum_labelled_examples: int = 1000
     instrument_holdout_fraction: float = 0.20
     minimum_feature_history: int = 21
-    maximum_feature_lookback: int = 100
+    maximum_feature_lookback: int = 480
     training_fraction: float = 0.70
     validation_fraction: float = 0.15
     embargo_seconds: float = 0.0
@@ -3344,7 +3344,7 @@ class ModelTrainingRuntimeConfig:
                     environ.get("APP_MODEL_TRAINING_RETRY_SECONDS", "3600")
                 ),
                 history_candle_limit=int(
-                    environ.get("APP_MODEL_TRAINING_HISTORY_CANDLE_LIMIT", "30000")
+                    environ.get("APP_MODEL_TRAINING_HISTORY_CANDLE_LIMIT", "60000")
                 ),
                 maximum_instruments_per_run=int(
                     environ.get("APP_MODEL_TRAINING_MAX_INSTRUMENTS", "10")
@@ -3365,7 +3365,7 @@ class ModelTrainingRuntimeConfig:
                     environ.get("APP_MODEL_TRAINING_MINIMUM_HISTORY", "21")
                 ),
                 maximum_feature_lookback=int(
-                    environ.get("APP_MODEL_TRAINING_MAXIMUM_LOOKBACK", "100")
+                    environ.get("APP_MODEL_TRAINING_MAXIMUM_LOOKBACK", "480")
                 ),
                 training_fraction=float(
                     environ.get("APP_MODEL_TRAINING_FRACTION", "0.70")
