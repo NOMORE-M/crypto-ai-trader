@@ -3190,7 +3190,7 @@ class ApplicationRuntimeConfig:
             minimum_history = int(environ.get("APP_MINIMUM_HISTORY_CANDLES", "21"))
             instruments_per_cycle = int(environ.get("APP_MAX_INSTRUMENTS_PER_CYCLE", "50"))
             orders_per_cycle = int(environ.get("APP_MAX_ORDERS_PER_CYCLE", "5"))
-            bootstrap_candles = int(environ.get("APP_HISTORY_BOOTSTRAP_CANDLES", "30000"))
+            bootstrap_candles = int(environ.get("APP_HISTORY_BOOTSTRAP_CANDLES", "60000"))
             bootstrap_workers = int(environ.get("APP_HISTORY_BOOTSTRAP_WORKERS", "6"))
             bootstrap_batch = int(
                 environ.get("APP_HISTORY_BOOTSTRAP_INSTRUMENTS_PER_CYCLE", "1")
