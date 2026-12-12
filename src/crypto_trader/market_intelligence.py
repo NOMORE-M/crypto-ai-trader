@@ -1997,6 +1997,22 @@ class BinanceSpotAdapter:
                     buckets[symbol] = new_bucket(symbol, bucket_start)
                 mark_depth_update(symbol, candidate, applied_count, now_ms)
 
+            def restart_symbol_sync(symbol: str) -> None:
+                """Invalidate this symbol's current bucket and obtain a fresh snapshot."""
+                current_bucket = buckets[symbol]
+                if current_bucket is not None:
+                    current_bucket.depth_sequence_complete = False
+                books[symbol] = None
+                ready_since_ms[symbol] = None
+                buffers[symbol] = []
+                snapshot_payloads[symbol] = None
+                previous_task = snapshot_tasks[symbol]
+                if previous_task is not None and not previous_task.done():
+                    previous_task.cancel()
+                snapshot_tasks[symbol] = asyncio.create_task(
+                    fetch_snapshot(instrument_by_symbol[symbol])
+                )
+
             try:
                 async with websockets.connect(
                     endpoint,
@@ -2016,7 +2032,16 @@ class BinanceSpotAdapter:
                         now_ms = int(datetime.now(UTC).timestamp() * 1000)
                         for symbol in instrument_by_symbol:
                             if books[symbol] is None:
-                                attempt_snapshot_sync(symbol, now_ms)
+                                try:
+                                    attempt_snapshot_sync(symbol, now_ms)
+                                except MarketDataNormalizationError as exc:
+                                    self._logger.warning(
+                                        "Invalid Binance depth snapshot/update for %s; "
+                                        "discarding the local book and resynchronising (%s).",
+                                        symbol,
+                                        type(exc).__name__,
+                                    )
+                                    restart_symbol_sync(symbol)
                         for observation in advance_buckets(now_ms):
                             yield observation
                         try:
@@ -2066,13 +2091,32 @@ class BinanceSpotAdapter:
                                     fetch_snapshot(instrument_by_symbol[symbol])
                                 )
                             buffers[symbol].append(payload)
-                            attempt_snapshot_sync(symbol, received_ms)
+                            try:
+                                attempt_snapshot_sync(symbol, received_ms)
+                            except MarketDataNormalizationError as exc:
+                                self._logger.warning(
+                                    "Invalid buffered Binance depth for %s; "
+                                    "discarding the local book and resynchronising (%s).",
+                                    symbol,
+                                    type(exc).__name__,
+                                )
+                                restart_symbol_sync(symbol)
                             continue
 
                         book = books[symbol]
                         if book is None:
                             continue
-                        status = book.apply_update(payload)
+                        try:
+                            status = book.apply_update(payload)
+                        except MarketDataNormalizationError as exc:
+                            self._logger.warning(
+                                "Invalid Binance depth update for %s; "
+                                "discarding the local book and resynchronising (%s).",
+                                symbol,
+                                type(exc).__name__,
+                            )
+                            restart_symbol_sync(symbol)
+                            continue
                         if status == "stale":
                             continue
                         if status == "gap":
@@ -2096,6 +2140,7 @@ class BinanceSpotAdapter:
             except (
                 OSError,
                 TimeoutError,
+                MarketDataNormalizationError,
                 websockets.exceptions.ConnectionClosed,
             ) as exc:
                 connection_error = exc
@@ -3390,14 +3435,22 @@ class SpotDepthFeatureProvider:
             self._integer(latest_payload, "depth_event_time_ms")
             if latest_payload is not None else None
         )
-        if latest_event_ms is not None and 0 <= latest_close_ms - latest_event_ms <= (
-            duration_ms * 2
-        ):
+        depth_is_fresh = (
+            latest_event_ms is not None
+            and 0 <= latest_close_ms - latest_event_ms <= duration_ms * 2
+        )
+        if depth_is_fresh and latest_event_ms is not None:
             output["depth_event_age_bars"] = (
                 Decimal(latest_close_ms - latest_event_ms) / Decimal(duration_ms)
             )
         else:
             output["depth_event_age_bars"] = None
+            # A sequence-valid but stale book is not a current liquidity signal.
+            # Keep sequence-coverage diagnostics, but fail closed for every
+            # quote-imbalance feature that could otherwise survive the age limit.
+            for feature_name in tuple(output):
+                if feature_name.startswith("quote_imbalance_"):
+                    output[feature_name] = None
         return output
 
 
