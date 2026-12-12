@@ -4957,7 +4957,7 @@ class LocalApplicationOrchestrator:
                     )
                     # Candle retrieval can involve slow local or remote I/O. Fetch the
                     # ticker afterward so the freshness check measures a recent snapshot.
-                    ticker = await self.market.get_ticker(instrument, persist=True)
+                    ticker = await self.market.get_ticker(instrument, persist=False)
                     # Exchanges may return the currently-forming candle. Its scheduled
                     # close_time is in the future, so it must not anchor live features.
                     analysis_as_of = _aware(
@@ -6402,7 +6402,7 @@ class _ExecutionMarketDataSource:
         )
 
     async def get_ticker(self, instrument: Instrument) -> MarketTicker:
-        return await self.market.get_ticker(instrument, persist=True)
+        return await self.market.get_ticker(instrument, persist=False)
 
 
 class LocalApplicationRuntime:
