@@ -235,6 +235,6 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 
 
 ## PR #37 — fix(dashboard): handle disconnects and add research ablations
-- Merged (UTC): pending
-- Merge commit: pending
+- Merged (UTC): 2026-12-12 03:46:50 UTC
+- Merge commit: [969292cffa9d2f62a39f804401fdcc4ac1035988](https://github.com/NOMORE-M/crypto-ai-trader/commit/969292cffa9d2f62a39f804401fdcc4ac1035988)
 - Summary: Suppress only expected dashboard client disconnect exceptions while preserving unrelated I/O errors; add an opt-in, fixed-split grouped feature-ablation runner that reports held-out predictive and selected-signal after-cost metrics without registry writes or promotion; add regression tests, local configuration and operator/research documentation.
