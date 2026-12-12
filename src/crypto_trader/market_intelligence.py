@@ -2233,7 +2233,8 @@ class MarketFeatureEngine:
         # Binance Spot klines contain taker-buy base and quote volumes plus
         # trade count. Derive signed aggressive flow locally; availability flags
         # keep missing legacy data distinct from observed neutral flow.
-        for window in (1, 3, 5, 15, 60):
+        quote_imbalance_by_window: dict[int, Decimal | None] = {}
+        for window in (1, 3, 5, 15, 60, 240, 480):
             window_candles = candles[-window:]
             base_imbalance: Decimal | None = None
             if len(window_candles) == window and all(
@@ -2286,6 +2287,7 @@ class MarketFeatureEngine:
             extra[f"spot_flow.quote_imbalance_{window}_bars_available"] = (
                 _ONE if quote_imbalance is not None else _ZERO
             )
+            quote_imbalance_by_window[window] = quote_imbalance
 
         trade_count_ratio: Decimal | None = None
         if len(candles) >= 21 and all(item.trade_count is not None for item in candles[-21:]):
@@ -2299,6 +2301,190 @@ class MarketFeatureEngine:
         extra["spot_flow.trade_count_ratio_20_available"] = (
             _ONE if trade_count_ratio is not None else _ZERO
         )
+
+        # Multi-scale candle structure. The windows are deliberately bounded by
+        # the live 100-candle input contract and use completed candles only.
+        for window in (5, 15, 30, 60, 240, 480):
+            extra[f"price_structure.return_{window}_bars"] = self._return(
+                closes, window
+            )
+            window_candles = candles[-window:]
+            if len(window_candles) == window:
+                highest = max(item.high for item in window_candles)
+                lowest = min(item.low for item in window_candles)
+                span = highest - lowest
+                range_fraction = span / latest.close
+                range_position = (
+                    (latest.close - lowest) / span if span > _ZERO else None
+                )
+            else:
+                span = _ZERO
+                range_fraction = None
+                range_position = None
+            extra[f"price_structure.range_fraction_{window}_bars"] = range_fraction
+            extra[f"price_structure.range_position_{window}_bars"] = range_position
+
+            # Compare the latest close with resistance formed strictly before
+            # this candle, so the current bar cannot raise its own breakout level.
+            prior_candles = candles[-(window + 1):-1]
+            prior_high = (
+                max(item.high for item in prior_candles)
+                if len(prior_candles) == window else None
+            )
+            extra[f"price_structure.breakout_distance_{window}_bars"] = (
+                latest.close / prior_high - _ONE
+                if prior_high is not None and prior_high > _ZERO else None
+            )
+
+        range_15 = extra["price_structure.range_fraction_15_bars"]
+        range_60 = extra["price_structure.range_fraction_60_bars"]
+        extra["price_structure.range_compression_15_vs_60"] = (
+            range_15 / range_60
+            if range_15 is not None and range_60 is not None and range_60 > _ZERO
+            else None
+        )
+        for short_window, long_window in ((60, 240), (240, 480)):
+            short_range = extra[f"price_structure.range_fraction_{short_window}_bars"]
+            long_range = extra[f"price_structure.range_fraction_{long_window}_bars"]
+            extra[
+                f"price_structure.range_compression_{short_window}_vs_{long_window}"
+            ] = (
+                short_range / long_range
+                if short_range is not None
+                and long_range is not None
+                and long_range > _ZERO
+                else None
+            )
+
+        latest_range = latest.high - latest.low
+        if latest_range > _ZERO:
+            extra["price_structure.close_location_1_bar"] = (
+                latest.close - latest.low
+            ) / latest_range
+            extra["price_structure.body_fraction_1_bar"] = (
+                abs(latest.close - latest.open) / latest_range
+            )
+            extra["price_structure.upper_wick_fraction_1_bar"] = (
+                latest.high - max(latest.open, latest.close)
+            ) / latest_range
+            extra["price_structure.lower_wick_fraction_1_bar"] = (
+                min(latest.open, latest.close) - latest.low
+            ) / latest_range
+        else:
+            for name in (
+                "close_location_1_bar",
+                "body_fraction_1_bar",
+                "upper_wick_fraction_1_bar",
+                "lower_wick_fraction_1_bar",
+            ):
+                extra[f"price_structure.{name}"] = None
+
+        # Flow acceleration and persistence are useful context, but not
+        # standalone directional rules. Missing source fields remain missing.
+        for short_window, long_window in (
+            (1, 5), (3, 15), (15, 60), (60, 240), (240, 480)
+        ):
+            short_flow = quote_imbalance_by_window[short_window]
+            long_flow = quote_imbalance_by_window[long_window]
+            extra[
+                f"spot_flow.quote_imbalance_change_{short_window}v{long_window}"
+            ] = (
+                short_flow - long_flow
+                if short_flow is not None and long_flow is not None else None
+            )
+
+        recent_flow_candles = candles[-5:]
+        positive_flow_fraction: Decimal | None = None
+        if len(recent_flow_candles) == 5 and all(
+            item.quote_volume is not None
+            and item.quote_volume > _ZERO
+            and item.taker_buy_quote_volume is not None
+            and item.taker_buy_quote_volume <= item.quote_volume
+            for item in recent_flow_candles
+        ):
+            positive_bars = sum(
+                (
+                    (item.taker_buy_quote_volume or _ZERO) * Decimal("2")
+                    > (item.quote_volume or _ZERO)
+                )
+                for item in recent_flow_candles
+            )
+            positive_flow_fraction = Decimal(positive_bars) / Decimal("5")
+        extra["spot_flow.positive_quote_flow_bar_fraction_5"] = positive_flow_fraction
+
+        quote_volume_ratio: Decimal | None = None
+        if len(candles) >= 21 and all(
+            item.quote_volume is not None for item in candles[-21:]
+        ):
+            quote_baseline = _mean(
+                tuple(
+                    item.quote_volume
+                    for item in candles[-21:-1]
+                    if item.quote_volume is not None
+                )
+            )
+            if quote_baseline is not None and quote_baseline > _ZERO:
+                quote_volume_ratio = (latest.quote_volume or _ZERO) / quote_baseline
+        extra["spot_flow.quote_volume_ratio_20"] = quote_volume_ratio
+        for window in (240, 480):
+            quote_ratio: Decimal | None = None
+            if len(candles) >= window + 1 and all(
+                item.quote_volume is not None for item in candles[-(window + 1):]
+            ):
+                quote_window_baseline = _mean(
+                    tuple(
+                        item.quote_volume
+                        for item in candles[-(window + 1):-1]
+                        if item.quote_volume is not None
+                    )
+                )
+                if (
+                    quote_window_baseline is not None
+                    and quote_window_baseline > _ZERO
+                ):
+                    quote_ratio = (
+                        latest.quote_volume or _ZERO
+                    ) / quote_window_baseline
+            extra[f"spot_flow.quote_volume_ratio_{window}"] = quote_ratio
+
+        flow_15 = quote_imbalance_by_window[15]
+        return_15 = self._return(closes, 15)
+        extra["spot_flow.sell_pressure_absorption_candidate_15"] = (
+            max(_ZERO, -flow_15) * max(_ZERO, return_15)
+            if flow_15 is not None and return_15 is not None else None
+        )
+        extra["spot_flow.buy_pressure_absorption_candidate_15"] = (
+            max(_ZERO, flow_15) * max(_ZERO, -return_15)
+            if flow_15 is not None and return_15 is not None else None
+        )
+
+        realised_volatility_by_window: dict[int, Decimal | None] = {}
+        for window in (5, 15, 60, 240, 480):
+            realised = self._realised_volatility(closes, window)
+            realised_volatility_by_window[window] = realised
+            extra[f"volatility.realised_{window}_bars"] = realised
+        volatility_5 = realised_volatility_by_window[5]
+        extra["volatility.compression_5_vs_20"] = (
+            volatility_5 / volatility_20
+            if volatility_5 is not None and volatility_20 is not None and volatility_20 > _ZERO
+            else None
+        )
+        for short_window, long_window in ((20, 60), (60, 240), (240, 480)):
+            short_volatility = (
+                volatility_20
+                if short_window == 20
+                else realised_volatility_by_window[short_window]
+            )
+            long_volatility = realised_volatility_by_window[long_window]
+            extra[
+                f"volatility.compression_{short_window}_vs_{long_window}"
+            ] = (
+                short_volatility / long_volatility
+                if short_volatility is not None
+                and long_volatility is not None
+                and long_volatility > _ZERO
+                else None
+            )
 
         for namespace, provider in self._providers.items():
             for key, value in provider.calculate(

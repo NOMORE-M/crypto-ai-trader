@@ -1,8 +1,8 @@
 # Upward-Surge Feature Research and Implementation Roadmap
 
-**Research cut-off:** 11 December 2026  
-**Current strategy:** upward-only LONG paper entries. A surge label means the +5% target is reached before the configured initial stop within the forecast horizon. Future candles are processed chronologically; if one OHLC candle touches both target and stop, the label resolves conservatively as stop-first because intrabar ordering is unknown. The initial stop defaults to 6% and follows `APP_STOP_LOSS_FRACTION`. Current horizons are 5m, 30m, 1h, 4h, 8h, 12h, 18h and 24h.  
-**Status:** research recommendations only. No feature is an approved signal until it passes point-in-time and held-out promotion gates.
+**Research cut-off:** 12 December 2026  
+**Current strategy:** upward-only LONG paper entries. A surge label means the +5% target is reached before the configured initial stop within the forecast horizon. Future candles are processed chronologically; if one OHLC candle touches both target and stop, the label resolves conservatively as stop-first because intrabar ordering is unknown. The initial stop defaults to 6% and follows `APP_STOP_LOSS_FRACTION`. Surge-label v4 enters at the next completed candle open and replays the gross paper trailing-exit path (5% activation and 2% trailing distance by default) or initial stop/horizon exit; one-minute OHLC remains an approximation. Current horizons are 5m, 30m, 1h, 4h, 8h, 12h, 18h and 24h.  
+**Status:** candle-derived feature additions are implemented in the working branch under market-feature definition v4. They remain research inputs, not approved standalone signals, until point-in-time, grouped-ablation and held-out promotion gates pass.
 
 ## 1. Executive conclusion
 
@@ -30,7 +30,7 @@ The current built-in feature engine calculates:
 - Current spread estimate from ticker bid/ask, when available.
 - Trend and volatility regimes, trend strength, market-context confidence and data-quality score.
 
-The candle data model stores Binance OHLCV, quote volume, trade count, taker-buy base volume and taker-buy quote volume. The current feature engine already derives signed base-quantity imbalance over 1/3/5/15/60-candle windows, quote-notional imbalance over the same windows, and a 20-candle trade-count ratio. Quote-notional features remain unavailable when the source field or a complete window is missing; they are not estimated from candle close prices. These features are integrated into market-feature definition version 2, so older model artifacts must be retrained before use. Further experiments should test these features and their incremental value on genuinely held-out data rather than treating them as unimplemented work.
+The candle data model stores Binance OHLCV, quote volume, trade count, taker-buy base volume and taker-buy quote volume. The current feature engine derives signed base-quantity and quote-notional imbalance over 1/3/5/15/60/240/480-candle windows, and a 20-candle trade-count ratio plus quote-volume ratios over 20/240/480 bars. Quote-notional features remain unavailable when the source field or a complete window is missing; they are not estimated from candle close prices. These quote-flow features were integrated in market-feature definition version 2. The current working branch advances that contract to version 4 and adds multi-window price structure, prior-resistance breakout distance, range compression, candle close/body/wick shape, quote-flow acceleration/persistence, quote-volume participation and RV5/RV15/RV60/RV240/RV480 plus longer-window compression ratios. It expands live history to 1,000 bars and the example training/bootstrap target to 60,000 one-minute candles. Artifacts from feature definitions v1–3 are ineligible for current routing and must be retrained. Further experiments should test these features and their incremental value on genuinely held-out data rather than treating them as unimplemented work.
 
 The training response shared during local testing reported 5 instruments considered and 5 with history. That is a narrow asset sample compared with the discovered universe. Model promotion means the model passed configured sample/calibration/held-out gates; it does not establish broad cross-asset generalisation or profitability.
 
@@ -119,14 +119,14 @@ Sources:
 
 These should be implemented and ablated before adding external providers.
 
-The current feature engine already derives 1/3/5/15/60-bar signed base-quantity imbalance and a 20-bar trade-count ratio from Binance klines. It now also retains Binance's actual taker-buy quote volume and derives quote-notional imbalance over the same windows. Quote-notional flow is unavailable on older candles or incomplete windows; the engine never estimates it by multiplying base flow by candle close. Market-feature definition version 2 is recorded on model artefacts and in the training fingerprint, forcing retraining rather than silently reusing models trained before the new input existed.
+The current feature engine already derives 1/3/5/15/60-bar signed base-quantity imbalance and a 20-bar trade-count ratio from Binance klines. It now also retains Binance's actual taker-buy quote volume and derives quote-notional imbalance over the same windows. Quote-notional flow is unavailable on older candles or incomplete windows; the engine never estimates it by multiplying base flow by candle close. Market-feature definition version 4 is recorded on model artefacts and in the training fingerprint, forcing retraining rather than silently reusing models trained before the new input existed.
 
 | Feature family | Candidate features | Why test it | Main horizons |
 |---|---|---|---|
-| Taker pressure | 1/3/5/15/60-bar base-quantity and quote-notional imbalance; taker-buy share; CVD slope and acceleration | Distinguishes price movement accompanied by aggressive demand from a move with weak buying participation, while comparing quantity flow with traded notional | 5m–4h |
+| Taker pressure | 1/3/5/15/60-bar base-quantity and quote-notional imbalance; taker-buy share; CVD slope and acceleration | Distinguishes price movement accompanied by aggressive demand from a move with weak buying participation, while comparing quantity flow with traded notional | 5m–8h |
 | Participation shock | Trade count; quote-volume surprise; relative volume against a time-of-day/day-of-week baseline; trade-arrival intensity | A sudden increase in participation can help identify an emerging event rather than a low-volume wick | 5m–24h |
 | Breakout structure | Distance to rolling high/low; close location within candle range; body/wick ratios; range expansion; multi-window return acceleration | Describes whether a move is leaving a prior range and whether the candle closes near its high | 5m–4h |
-| Volatility state | Realised volatility at 5/15/60-minute and 4/24-hour windows; upside/downside semivariance; ATR-normalised return; compression/expansion and jump scores | Helps estimate whether the market is entering a state where a 5% excursion is more plausible | All horizons |
+| Volatility state | Realised volatility at 5/15/60-minute and 4/24-hour windows; upside/downside semivariance; ATR-normalised return; compression/expansion and jump scores | Helps estimate whether the market is entering a state where a 5% excursion is more plausible | 5m–8h (with slower context still required for 12h–24h) |
 | Liquidity context | Spread in bps; quote depth proxy; volume-to-range and price-impact proxies | Helps discount apparent surges that occur in thin or expensive markets | All horizons |
 
 ### Priority 1 — Capture richer public Spot data
@@ -187,7 +187,7 @@ This intentionally reduces the available evidence for long horizons. A 24-hour t
 
 Optional model inputs are no longer represented only by numeric zero. Feature schema version 3 adds an explicit `.is_missing` indicator for nullable base and provider features. A missing order-book reading is therefore distinguishable from a measured zero imbalance. Dynamic provider fields may also be absent at inference when the trained schema includes their missingness indicator. Dynamic predictor columns that were never observed in training are not added to the model.
 
-Feature schema version 1/2 artefacts do not contain these indicators and are no longer eligible for promotion or runtime use. They remain in registry history but need retraining using schema version 3.
+Feature schema version 1/2 artefacts do not contain these indicators and are no longer eligible for promotion or runtime use. Direction calibration is separately audited from upward-surge probability; the direction head is not usable for directional decisions unless its own per-class count and one-vs-rest ECE gates pass. They remain in registry history but need retraining using schema version 3.
 
 ## 9. Paper holding-period alignment
 

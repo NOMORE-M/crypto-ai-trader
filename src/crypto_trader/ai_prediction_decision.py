@@ -188,8 +188,10 @@ class ModelForecast:
     probabilities and may sum to less than one, leaving a neutral probability.
     surge_probability estimates an upward-only surge: a large positive price
     excursion within the requested horizon. Downward drops are not surges.
-    expected_return and interval bounds are signed decimal returns with no
-    fixed upper ceiling.
+    expected_return and interval bounds are signed decimal gross returns from
+    the configured LONG protective-exit path, before the separately estimated
+    fees and slippage are deducted by the decision policy. Directional calibration
+    is reported independently from upward-surge calibration.
     """
 
     horizon: PredictionHorizon
@@ -204,6 +206,7 @@ class ModelForecast:
     model_id: str
     model_version: str
     calibrated: bool
+    direction_calibrated: bool = False
 
     def __post_init__(self) -> None:
         generated_at = _aware_utc(self.generated_at, "generated_at")
@@ -216,6 +219,10 @@ class ModelForecast:
         _probability(self.surge_probability, "surge_probability")
         if self.probability_up + self.probability_down > _ONE:
             raise ValueError("Directional probabilities cannot sum to more than one.")
+        if not isinstance(self.calibrated, bool) or not isinstance(
+            self.direction_calibrated, bool
+        ):
+            raise ValueError("Forecast calibration flags must be boolean.")
 
         _finite_decimal(self.expected_return, "expected_return")
         _finite_decimal(self.lower_return_bound, "lower_return_bound")
@@ -346,6 +353,11 @@ class TradeDecisionEngine:
             reasons.append("instrument_inactive")
         elif not forecast.calibrated:
             reasons.append("model_not_calibrated")
+        elif (
+            self.policy.signal_mode != "surge_only"
+            and not forecast.direction_calibrated
+        ):
+            reasons.append("direction_model_not_independently_calibrated")
         elif estimated_round_trip_cost is None:
             reasons.append("round_trip_cost_estimate_unavailable")
         else:

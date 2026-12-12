@@ -228,13 +228,14 @@ def forecast_for(
         model_id="test",
         model_version="1",
         calibrated=True,
+        direction_calibrated=True,
     )
 
 
 def test_outcome_labeler_uses_only_future_candles_and_computes_excursions() -> None:
     rows = (
         candle(0, "100", "101", "99"),
-        candle(1, "102", "103", "99"),
+        replace(candle(1, "102", "103", "99"), open=Decimal("100")),
         candle(2, "107", "108", "105"),
         candle(3, "106", "107", "104"),
     )
@@ -252,7 +253,7 @@ def test_outcome_labeler_uses_only_future_candles_and_computes_excursions() -> N
 def test_large_forward_excursion_is_labelled_as_surge_without_a_hard_cap() -> None:
     rows = (
         candle(0, "100", "101", "99"),
-        candle(1, "250", "260", "98"),
+        replace(candle(1, "250", "260", "98"), open=Decimal("100")),
     )
     features = PredictionFeatures.from_analysis(analysis_for(rows[0]))
     label = HistoricalOutcomeLabeler(
@@ -266,7 +267,10 @@ def test_large_forward_excursion_is_labelled_as_surge_without_a_hard_cap() -> No
 def test_large_downward_move_is_not_labelled_as_a_surge() -> None:
     rows = (
         candle(0, "100", "101", "99"),
-        candle(1, "85", "90", "70"),
+        replace(
+            candle(1, "85", "100", "70"),
+            open=Decimal("100"),
+        ),
         candle(2, "80", "82", "75"),
     )
     features = PredictionFeatures.from_analysis(analysis_for(rows[0]))
@@ -282,7 +286,7 @@ def test_large_downward_move_is_not_labelled_as_a_surge() -> None:
 def test_direction_deadband_labels_small_moves_as_no_trade() -> None:
     rows = (
         candle(0, "100"),
-        candle(1, "100.05"),
+        replace(candle(1, "100.05"), open=Decimal("100")),
     )
     features = PredictionFeatures.from_analysis(analysis_for(rows[0]))
     label = HistoricalOutcomeLabeler(
@@ -1150,7 +1154,7 @@ def test_application_runtime_config_loads_protective_stop_settings() -> None:
     assert config.take_profit_fraction == Decimal("0.08")
     assert config.order_notional == Decimal("75")
     assert config.history_bootstrap_enabled is True
-    assert config.history_bootstrap_candles == 30000
+    assert config.history_bootstrap_candles == 60000
     assert config.history_bootstrap_workers == 6
     assert config.history_bootstrap_instruments_per_cycle == 1
     assert ApplicationRuntimeConfig.from_env(
@@ -1729,6 +1733,16 @@ async def test_scheduled_training_builds_candidate_from_completed_stored_candles
     versions = registry.model_versions(HORIZON_1M.name)
     assert len(versions) == 1
     assert versions[0]["status"] in {"candidate", "active"}
+    assert versions[0]["direction_calibrated"] in {"true", "false"}
+    assert "direction_calibration_ece" in versions[0]
+    assert "direction_calibration_up_count" in versions[0]
+    assert "direction_calibration_down_count" in versions[0]
+    assert "direction_calibration_neutral_count" in versions[0]
+    assert versions[0]["surge_probability_threshold"] == "0.70"
+    assert "strategy_signal_count" in versions[0]
+    assert "strategy_gross_mean_return" in versions[0]
+    assert "estimated_net_strategy_mean_return" in versions[0]
+    assert "selected_signals_with_spread" in versions[0]
     await trading.close()
     application.close()
     registry.close()
@@ -1867,8 +1881,8 @@ async def test_training_retries_immediately_when_market_feature_definition_chang
         assert result.status == "insufficient_history"
         status = application.training_status()
         assert status is not None
-        assert status["market_feature_definition_version"] == 2
-        assert status["outcome_sampling_method_version"] == 3
+        assert status["market_feature_definition_version"] == 4
+        assert status["outcome_sampling_method_version"] == 4
         assert status["training_config_fingerprint"] != "0" * 64
     finally:
         await trading.close()
@@ -2387,6 +2401,11 @@ def test_linear_model_trains_calibrates_and_serialises_without_test_leakage() ->
     assert candidate.artifact.calibration_expected_calibration_error <= 0.20
     assert candidate.artifact.calibration_surge_positive_count >= 5
     assert candidate.artifact.calibration_surge_negative_count >= 5
+    assert candidate.artifact.calibration_direction_expected_calibration_error is not None
+    assert candidate.artifact.calibration_direction_up_count >= 5
+    assert candidate.artifact.calibration_direction_down_count >= 5
+    assert candidate.artifact.calibration_direction_neutral_count >= 5
+    assert candidate.artifact.direction_calibrated is True
     assert len(candidate.artifact.training_instruments) == 1
     restored_artifact = LinearModelArtifact.from_json(candidate.artifact.to_json())
     assert restored_artifact == candidate.artifact
@@ -2463,7 +2482,7 @@ def test_surge_calibration_does_not_require_directional_class_diversity() -> Non
     )
 
     assert candidate.artifact.calibrated is True
-    assert candidate.artifact.surge_label_version == 3
+    assert candidate.artifact.surge_label_version == 4
     assert candidate.artifact.calibration_method_version == 2
     assert candidate.artifact.calibration_fit_sample_count == 15
     assert candidate.artifact.calibration_sample_count == 15
@@ -3039,7 +3058,7 @@ async def test_local_runtime_factory_builds_safe_in_memory_paper_services() -> N
         assert runtime.orchestrator.model_training_config is not None
         assert runtime.orchestrator.model_training_config.enabled is True
         assert runtime.orchestrator.config.history_bootstrap_enabled is True
-        assert runtime.orchestrator.config.history_bootstrap_candles == 30000
+        assert runtime.orchestrator.config.history_bootstrap_candles == 60000
         assert runtime.trading.config.quote_asset == "USDT"
     finally:
         await runtime.close()
@@ -3167,14 +3186,14 @@ def test_linear_model_trains_and_round_trips_expanded_feature_schema() -> None:
     ).train_candidate(expanded, model_id="extended-linear", model_version="2")
     artifact = candidate.artifact
     assert artifact.feature_schema_version == 3
-    assert artifact.market_feature_definition_version == 2
+    assert artifact.market_feature_definition_version == 4
     assert "derivatives.funding_rate" in artifact.feature_names
     assert "onchain.active_addresses" in artifact.feature_names
     assert "derivatives.funding_rate.is_missing" in artifact.feature_names
     assert set(_BASE_MISSINGNESS_FEATURE_NAMES).issubset(artifact.feature_names)
     restored = LinearModelArtifact.from_json(artifact.to_json())
     assert restored == artifact
-    assert restored.market_feature_definition_version == 2
+    assert restored.market_feature_definition_version == 4
     assert candidate.model.predict(expanded.test[0].features, HORIZON_1M).calibrated
 
 
@@ -3195,6 +3214,10 @@ def test_registry_accepts_an_injected_non_linear_model_family() -> None:
         @property
         def calibrated(self):
             return self.inner.calibrated
+
+        @property
+        def direction_calibrated(self):
+            return self.inner.direction_calibrated
 
         @property
         def horizon(self):
@@ -3284,7 +3307,7 @@ def test_registry_accepts_an_injected_non_linear_model_family() -> None:
 def test_surge_label_requires_target_before_six_percent_stop() -> None:
     collision_rows = (
         candle(0, "100", "101", "99"),
-        candle(1, "106", "107", "93"),
+        replace(candle(1, "106", "107", "93"), open=Decimal("100")),
     )
     collision_features = PredictionFeatures.from_analysis(analysis_for(collision_rows[0]))
     collision = HistoricalOutcomeLabeler().label(collision_features, collision_rows, HORIZON_1M)
@@ -3295,7 +3318,7 @@ def test_surge_label_requires_target_before_six_percent_stop() -> None:
     horizon = PredictionHorizon("2m", timedelta(minutes=2))
     ordered_rows = (
         candle(0, "100", "101", "99"),
-        candle(1, "106", "107", "99"),
+        replace(candle(1, "106", "107", "99"), open=Decimal("100")),
         candle(2, "95", "100", "90"),
     )
     ordered_features = PredictionFeatures.from_analysis(analysis_for(ordered_rows[0]))
@@ -3554,3 +3577,195 @@ def test_model_feature_vector_distinguishes_missing_from_neutral_values() -> Non
         strict=True,
     ))
     assert absent_vector["custom.flow.is_missing"] == 1
+
+def test_training_sampler_balances_instruments_and_spans_each_fit_period() -> None:
+    first_asset = instrument()
+    second_asset = replace(first_asset, symbol="ETH/USDT", base_asset="ETH")
+    examples: list[LabelledTrainingExample] = []
+    for selected_instrument in (first_asset, second_asset):
+        for index in range(20):
+            example = labelled_example(index)
+            examples.append(
+                LabelledTrainingExample(
+                    features=replace(
+                        example.features,
+                        instrument=selected_instrument,
+                    ),
+                    outcome=replace(
+                        example.outcome,
+                        instrument=selected_instrument,
+                    ),
+                )
+            )
+
+    sampled = LocalApplicationOrchestrator._sample_training_examples(
+        examples,
+        maximum_count=10,
+    )
+    assert len(sampled) == 10
+    for selected_instrument in (first_asset, second_asset):
+        rows = [
+            item for item in sampled
+            if item.features.instrument == selected_instrument
+        ]
+        assert len(rows) == 5
+        assert rows[0].features.as_of == BASE
+        assert rows[-1].features.as_of == BASE + timedelta(hours=19)
+
+
+def test_training_sampler_never_exceeds_a_cap_smaller_than_asset_count() -> None:
+    examples = []
+    for index, symbol in enumerate(("BTC/USDT", "ETH/USDT", "SOL/USDT")):
+        selected_instrument = replace(
+            instrument(),
+            symbol=symbol,
+            base_asset=symbol.split("/")[0],
+        )
+        example = labelled_example(index)
+        examples.append(
+            LabelledTrainingExample(
+                features=replace(example.features, instrument=selected_instrument),
+                outcome=replace(example.outcome, instrument=selected_instrument),
+            )
+        )
+
+    sampled = LocalApplicationOrchestrator._sample_training_examples(
+        examples,
+        maximum_count=2,
+    )
+    assert len(sampled) == 2
+
+def test_strategy_return_uses_paper_trailing_exit_not_horizon_close() -> None:
+    horizon = PredictionHorizon("2m", timedelta(minutes=2))
+    rows = (
+        candle(0, "100", "101", "99"),
+        replace(
+            candle(1, "104", "106", "99"),
+            open=Decimal("100"),
+        ),
+        replace(
+            candle(2, "98", "100", "97"),
+            open=Decimal("98"),
+        ),
+    )
+    features = PredictionFeatures.from_analysis(analysis_for(rows[0]))
+    label = HistoricalOutcomeLabeler().label(features, rows, horizon)
+
+    assert label.entry_price == Decimal("100")
+    assert label.exit_price == Decimal("98")
+    assert label.realised_return == Decimal("-0.02")
+    assert label.is_surge is True
+    assert label.strategy_exit_reason == "trailing-stop"
+    assert label.strategy_realised_return is not None
+    assert label.strategy_realised_return == (
+        Decimal("106") * Decimal("0.98") / Decimal("100") - Decimal("1")
+    )
+    assert label.time_to_surge_seconds is not None
+
+
+def test_strategy_label_enters_at_next_candle_open_not_feature_close() -> None:
+    rows = (
+        candle(0, "100", "101", "99"),
+        replace(
+            candle(1, "102", "103", "101"),
+            open=Decimal("101"),
+        ),
+    )
+    features = PredictionFeatures.from_analysis(analysis_for(rows[0]))
+    label = HistoricalOutcomeLabeler().label(features, rows, HORIZON_1M)
+
+    assert label.entry_price == Decimal("101")
+    assert label.realised_return == Decimal("102") / Decimal("101") - Decimal("1")
+    assert label.strategy_exit_reason == "horizon-expiry"
+
+
+def test_strategy_label_records_stop_first_for_same_candle_collision() -> None:
+    rows = (
+        candle(0, "100", "101", "99"),
+        replace(
+            candle(1, "106", "107", "93"),
+            open=Decimal("100"),
+        ),
+    )
+    features = PredictionFeatures.from_analysis(analysis_for(rows[0]))
+    label = HistoricalOutcomeLabeler().label(features, rows, HORIZON_1M)
+
+    assert label.is_surge is False
+    assert label.strategy_exit_reason == "stop-loss"
+    assert label.strategy_realised_return == Decimal("-0.06")
+
+def test_forecast_evaluator_reports_net_selected_strategy_return_at_live_threshold() -> None:
+    selected = candle(0)
+    features = replace(
+        PredictionFeatures.from_analysis(analysis_for(selected)),
+        spread_percent=Decimal("0.20"),
+    )
+    outcome = OutcomeLabel(
+        instrument=features.instrument,
+        timeframe=features.timeframe,
+        horizon=HORIZON_1M,
+        feature_as_of=features.as_of,
+        outcome_end_time=features.as_of + timedelta(minutes=1),
+        entry_price=Decimal("100"),
+        exit_price=Decimal("101"),
+        realised_return=Decimal("0.01"),
+        maximum_favourable_return=Decimal("0.06"),
+        maximum_adverse_return=Decimal("-0.01"),
+        direction=TradeDirection.LONG,
+        is_surge=True,
+        strategy_realised_return=Decimal("0.04"),
+        strategy_exit_reason="trailing-stop",
+        time_to_surge_seconds=Decimal("30"),
+    )
+    forecast = replace(
+        forecast_for(features),
+        surge_probability=Decimal("0.80"),
+        expected_return=Decimal("0.04"),
+        lower_return_bound=Decimal("0.03"),
+        upper_return_bound=Decimal("0.05"),
+    )
+
+    metrics = ForecastEvaluator().evaluate((
+        ForecastEvaluationExample(features, forecast, outcome),
+    ))
+
+    assert metrics.surge_probability_threshold == Decimal("0.70")
+    assert metrics.strategy_signal_count == 1
+    assert metrics.strategy_gross_mean_return == Decimal("0.04")
+    # 0.2% spread + 0.2% two-sided fees + 0.1% two-sided slippage.
+    assert metrics.estimated_net_strategy_mean_return == Decimal("0.035")
+    assert metrics.estimated_net_strategy_positive_rate == Decimal("1")
+    assert metrics.selected_signals_with_spread == 1
+
+
+def test_forecast_evaluator_marks_missing_historical_spread_coverage() -> None:
+    selected = candle(0)
+    features = PredictionFeatures.from_analysis(analysis_for(selected))
+    outcome = OutcomeLabel(
+        instrument=features.instrument,
+        timeframe=features.timeframe,
+        horizon=HORIZON_1M,
+        feature_as_of=features.as_of,
+        outcome_end_time=features.as_of + timedelta(minutes=1),
+        entry_price=Decimal("100"),
+        exit_price=Decimal("101"),
+        realised_return=Decimal("0.01"),
+        maximum_favourable_return=Decimal("0.06"),
+        maximum_adverse_return=Decimal("-0.01"),
+        direction=TradeDirection.LONG,
+        is_surge=True,
+        strategy_realised_return=Decimal("0.04"),
+    )
+    forecast = replace(
+        forecast_for(features),
+        surge_probability=Decimal("0.80"),
+        expected_return=Decimal("0.04"),
+    )
+
+    metrics = ForecastEvaluator().evaluate((
+        ForecastEvaluationExample(features, forecast, outcome),
+    ))
+
+    assert metrics.strategy_signal_count == 1
+    assert metrics.estimated_net_strategy_mean_return == Decimal("0.037")
+    assert metrics.selected_signals_with_spread == 0

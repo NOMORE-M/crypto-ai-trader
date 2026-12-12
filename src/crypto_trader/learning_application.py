@@ -21,7 +21,7 @@ import re
 import sqlite3
 import threading
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -217,6 +217,9 @@ class OutcomeLabel:
     maximum_adverse_return: Decimal
     direction: TradeDirection
     is_surge: bool
+    strategy_realised_return: Decimal | None = None
+    strategy_exit_reason: str = "horizon-expiry"
+    time_to_surge_seconds: Decimal | None = None
 
     def __post_init__(self) -> None:
         feature_as_of = _aware(self.feature_as_of, "feature_as_of")
@@ -233,6 +236,16 @@ class OutcomeLabel:
             "maximum_adverse_return",
         ):
             _finite_decimal(getattr(self, name), name)
+        if self.strategy_realised_return is not None:
+            _finite_decimal(self.strategy_realised_return, "strategy_realised_return")
+        if self.time_to_surge_seconds is not None:
+            _finite_decimal(self.time_to_surge_seconds, "time_to_surge_seconds")
+            if self.time_to_surge_seconds < _ZERO:
+                raise ValueError("Time to surge cannot be negative.")
+        if self.strategy_exit_reason not in {
+            "stop-loss", "trailing-stop", "horizon-expiry"
+        }:
+            raise ValueError("Strategy exit reason is unsupported.")
         if self.entry_price <= _ZERO or self.exit_price <= _ZERO:
             raise ValueError("Outcome prices must be positive.")
         if self.maximum_favourable_return < _ZERO:
@@ -266,6 +279,8 @@ class HistoricalOutcomeLabeler:
         directional_deadband: Decimal = _DEFAULT_DIRECTIONAL_DEADBAND,
         quality_validator: MarketDataQualityValidator | None = None,
         surge_stop_loss_fraction: Decimal | None = Decimal("0.06"),
+        trailing_activation_fraction: Decimal | None = Decimal("0.05"),
+        trailing_distance_fraction: Decimal | None = Decimal("0.02"),
     ) -> None:
         _finite_decimal(surge_excursion_threshold, "surge excursion threshold")
         _finite_decimal(directional_deadband, "directional deadband")
@@ -277,23 +292,46 @@ class HistoricalOutcomeLabeler:
             raise ValueError("Surge excursion threshold must be positive.")
         if directional_deadband < _ZERO or directional_deadband >= _ONE:
             raise ValueError("Directional deadband must be in [0, 1).")
+        if (trailing_activation_fraction is None) != (
+            trailing_distance_fraction is None
+        ):
+            raise ValueError("Trailing activation and distance must both be set or both disabled.")
+        if trailing_activation_fraction is not None:
+            _finite_decimal(trailing_activation_fraction, "trailing activation fraction")
+            if trailing_activation_fraction <= _ZERO or trailing_activation_fraction >= _ONE:
+                raise ValueError("Trailing activation fraction must be in (0, 1).")
+        if trailing_distance_fraction is not None:
+            _finite_decimal(trailing_distance_fraction, "trailing distance fraction")
+            if trailing_distance_fraction <= _ZERO or trailing_distance_fraction >= _ONE:
+                raise ValueError("Trailing distance fraction must be in (0, 1).")
         self.surge_excursion_threshold = surge_excursion_threshold
         self.directional_deadband = directional_deadband
         self.surge_stop_loss_fraction = surge_stop_loss_fraction
+        self.trailing_activation_fraction = trailing_activation_fraction
+        self.trailing_distance_fraction = trailing_distance_fraction
         self.quality_validator = quality_validator or MarketDataQualityValidator()
 
     @property
     def configuration_fingerprint(self) -> str:
         """Fingerprint every parameter that defines the historical surge event."""
         payload = {
-            "surge_label_version": 3,
+            "surge_label_version": 4,
             "surge_excursion_threshold": str(self.surge_excursion_threshold),
             "directional_deadband": str(self.directional_deadband),
             "surge_stop_loss_fraction": (
                 str(self.surge_stop_loss_fraction)
                 if self.surge_stop_loss_fraction is not None else None
             ),
-            "same_candle_collision_policy": "stop_first",
+            "trailing_activation_fraction": (
+                str(self.trailing_activation_fraction)
+                if self.trailing_activation_fraction is not None else None
+            ),
+            "trailing_distance_fraction": (
+                str(self.trailing_distance_fraction)
+                if self.trailing_distance_fraction is not None else None
+            ),
+            "entry_price_policy": "next_completed_candle_open",
+            "same_candle_collision_policy": "adverse_first_for_stops",
         }
         return hashlib.sha256(
             json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
@@ -392,6 +430,81 @@ class HistoricalOutcomeLabeler:
                 return True
         return False
 
+    def _time_to_surge_before_stop(
+        self,
+        future_candles: Sequence[Candle],
+        entry_price: Decimal,
+    ) -> Decimal | None:
+        """Return a candle-resolution upper bound for the first target time."""
+        target_price = entry_price * (_ONE + self.surge_excursion_threshold)
+        stop_price = (
+            entry_price * (_ONE - self.surge_stop_loss_fraction)
+            if self.surge_stop_loss_fraction is not None else None
+        )
+        entry_time = future_candles[0].open_time
+        for candle in future_candles:
+            if stop_price is not None and (
+                candle.open <= stop_price or candle.low <= stop_price
+            ):
+                return None
+            if candle.high >= target_price:
+                return Decimal(str(
+                    max(0.0, (candle.close_time - entry_time).total_seconds())
+                ))
+        return None
+
+    def _simulate_long_exit(
+        self,
+        future_candles: Sequence[Candle],
+        entry_price: Decimal,
+    ) -> tuple[Decimal, str]:
+        """Replay the paper LONG protection path with conservative OHLC ordering.
+
+        Entry is approximated by the first future candle open. Existing stops are
+        checked before a new high can ratchet the trailing stop. If a candle
+        reaches a new trailing watermark and also crosses that newly raised
+        stop, assume the adverse high-then-low path rather than inventing an
+        optimistic intrabar sequence from OHLC-only data.
+        """
+        stop_price = (
+            entry_price * (_ONE - self.surge_stop_loss_fraction)
+            if self.surge_stop_loss_fraction is not None else None
+        )
+        activation_price = (
+            entry_price * (_ONE + self.trailing_activation_fraction)
+            if self.trailing_activation_fraction is not None else None
+        )
+        trailing_stop: Decimal | None = None
+
+        for candle in future_candles:
+            if stop_price is not None:
+                if candle.open <= stop_price:
+                    return candle.open, "stop-loss"
+                if candle.low <= stop_price:
+                    return stop_price, "stop-loss"
+
+            if trailing_stop is not None:
+                if candle.open <= trailing_stop:
+                    return candle.open, "trailing-stop"
+                if candle.low <= trailing_stop:
+                    return trailing_stop, "trailing-stop"
+
+            if (
+                activation_price is not None
+                and self.trailing_distance_fraction is not None
+                and candle.high >= activation_price
+            ):
+                candidate_stop = candle.high * (
+                    _ONE - self.trailing_distance_fraction
+                )
+                if trailing_stop is not None:
+                    candidate_stop = max(trailing_stop, candidate_stop)
+                if candle.low <= candidate_stop:
+                    return candidate_stop, "trailing-stop"
+                trailing_stop = candidate_stop
+
+        return future_candles[-1].close, "horizon-expiry"
+
     def _label_validated(
         self,
         features: PredictionFeatures,
@@ -446,9 +559,23 @@ class HistoricalOutcomeLabeler:
                 "Forward outcome window contains invalid or misaligned candles."
             )
 
-        entry_price = anchor.close
+        # Do not award the model a fill at the already-completed feature close.
+        # The next candle open is the best conservative entry proxy available
+        # from one-minute OHLC history; sub-minute fill replay needs tick data.
+        entry_price = future_candles[0].open
         exit_price = future_candles[-1].close
         realised_return = (exit_price / entry_price) - _ONE
+        strategy_exit_price, strategy_exit_reason = self._simulate_long_exit(
+            future_candles,
+            entry_price,
+        )
+        strategy_realised_return = (
+            strategy_exit_price / entry_price
+        ) - _ONE
+        time_to_surge_seconds = self._time_to_surge_before_stop(
+            future_candles,
+            entry_price,
+        )
         max_high = max(candle.high for candle in future_candles)
         min_low = min(candle.low for candle in future_candles)
         favourable = max(_ZERO, (max_high / entry_price) - _ONE)
@@ -473,7 +600,10 @@ class HistoricalOutcomeLabeler:
             maximum_favourable_return=favourable,
             maximum_adverse_return=adverse,
             direction=direction,
-            is_surge=self._surge_reached_before_stop(future_candles, entry_price),
+            is_surge=time_to_surge_seconds is not None,
+            strategy_realised_return=strategy_realised_return,
+            strategy_exit_reason=strategy_exit_reason,
+            time_to_surge_seconds=time_to_surge_seconds,
         )
 
 
@@ -754,6 +884,12 @@ class ForecastEvaluationMetrics:
     surge_positive_count: int
     surge_negative_count: int
     tested_instruments: tuple[str, ...] = ()
+    surge_probability_threshold: Decimal = Decimal("0.70")
+    strategy_signal_count: int = 0
+    strategy_gross_mean_return: Decimal | None = None
+    estimated_net_strategy_mean_return: Decimal | None = None
+    estimated_net_strategy_positive_rate: Decimal | None = None
+    selected_signals_with_spread: int = 0
 
 
 class ForecastEvaluator:
@@ -761,14 +897,24 @@ class ForecastEvaluator:
 
     def __init__(
         self,
-        surge_probability_threshold: Decimal = Decimal("0.50"),
+        surge_probability_threshold: Decimal = Decimal("0.70"),
         maximum_inference_delay: timedelta = _DEFAULT_INFERENCE_DELAY,
+        round_trip_fee_rate: Decimal = Decimal("0.001"),
+        slippage_basis_points: Decimal = Decimal("5"),
     ) -> None:
         _probability(surge_probability_threshold, "surge probability threshold")
         if maximum_inference_delay < timedelta(0):
             raise ValueError("Maximum inference delay cannot be negative.")
+        _finite_decimal(round_trip_fee_rate, "round_trip_fee_rate")
+        _finite_decimal(slippage_basis_points, "slippage_basis_points")
+        if round_trip_fee_rate < _ZERO or round_trip_fee_rate >= Decimal("0.10"):
+            raise ValueError("Round-trip fee rate must be in [0, 0.10).")
+        if slippage_basis_points < _ZERO or slippage_basis_points >= Decimal("10000"):
+            raise ValueError("Slippage basis points must be in [0, 10000).")
         self.surge_probability_threshold = surge_probability_threshold
         self.maximum_inference_delay = maximum_inference_delay
+        self.round_trip_fee_rate = round_trip_fee_rate
+        self.slippage_basis_points = slippage_basis_points
 
     def evaluate(
         self,
@@ -802,6 +948,13 @@ class ForecastEvaluator:
         true_positive = 0
         false_positive = 0
         false_negative = 0
+        strategy_gross_returns: list[Decimal] = []
+        strategy_net_returns: list[Decimal] = []
+        selected_signals_with_spread = 0
+        fixed_round_trip_cost = (
+            self.round_trip_fee_rate * Decimal("2")
+            + (self.slippage_basis_points / Decimal("10000")) * Decimal("2")
+        )
 
         for example in examples:
             forecast = example.forecast
@@ -851,15 +1004,31 @@ class ForecastEvaluator:
                 if outcome.is_surge
                 else math.log(1.0 - surge_probability)
             )
-            return_absolute_error += abs(forecast.expected_return - outcome.realised_return)
+            return_target = (
+                outcome.strategy_realised_return
+                if outcome.strategy_realised_return is not None
+                else outcome.realised_return
+            )
+            return_absolute_error += abs(forecast.expected_return - return_target)
             if (
                 forecast.lower_return_bound
-                <= outcome.realised_return
+                <= return_target
                 <= forecast.upper_return_bound
             ):
                 covered_intervals += 1
 
             predicted_surge = forecast.surge_probability >= self.surge_probability_threshold
+            if predicted_surge:
+                strategy_gross_returns.append(return_target)
+                spread_cost = _ZERO
+                if features.spread_percent is not None:
+                    # MarketFeatureEngine stores the full bid/ask spread as
+                    # percent (for example 0.20 means 0.20%, not 20%).
+                    spread_cost = features.spread_percent / Decimal("100")
+                    selected_signals_with_spread += 1
+                strategy_net_returns.append(
+                    return_target - fixed_round_trip_cost - spread_cost
+                )
             if predicted_surge and outcome.is_surge:
                 true_positive += 1
             elif predicted_surge and not outcome.is_surge:
@@ -912,6 +1081,24 @@ class ForecastEvaluator:
                 _instrument_provenance_key(example.features.instrument)
                 for example in examples
             })),
+            surge_probability_threshold=self.surge_probability_threshold,
+            strategy_signal_count=len(strategy_gross_returns),
+            strategy_gross_mean_return=(
+                sum(strategy_gross_returns, start=_ZERO)
+                / Decimal(len(strategy_gross_returns))
+                if strategy_gross_returns else None
+            ),
+            estimated_net_strategy_mean_return=(
+                sum(strategy_net_returns, start=_ZERO)
+                / Decimal(len(strategy_net_returns))
+                if strategy_net_returns else None
+            ),
+            estimated_net_strategy_positive_rate=(
+                Decimal(sum(value > _ZERO for value in strategy_net_returns))
+                / Decimal(len(strategy_net_returns))
+                if strategy_net_returns else None
+            ),
+            selected_signals_with_spread=selected_signals_with_spread,
         )
 
 
@@ -956,9 +1143,9 @@ _BASE_MISSINGNESS_FEATURE_NAMES: tuple[str, ...] = tuple(
     f"{name}.is_missing" for name in _BASE_MISSINGNESS_SOURCE_NAMES
 )
 _FEATURE_SCHEMA_VERSION = 3
-_MARKET_FEATURE_DEFINITION_VERSION = 2
+_MARKET_FEATURE_DEFINITION_VERSION = 4
 _CALIBRATION_METHOD_VERSION = 2
-_OUTCOME_SAMPLING_METHOD_VERSION = 3
+_OUTCOME_SAMPLING_METHOD_VERSION = 4
 
 _DIRECTION_ORDER: tuple[TradeDirection, ...] = (
     TradeDirection.LONG,
@@ -1141,6 +1328,8 @@ class LinearModelTrainingConfig:
     minimum_calibration_samples: int = 20
     minimum_calibration_class_samples: int = 5
     maximum_calibration_ece: float = 0.20
+    paper_fee_rate: Decimal = Decimal("0.001")
+    paper_slippage_basis_points: Decimal = Decimal("5")
 
     def __post_init__(self) -> None:
         if self.epochs < 1:
@@ -1161,6 +1350,15 @@ class LinearModelTrainingConfig:
             or self.maximum_calibration_ece > 1
         ):
             raise ValueError("Maximum calibration ECE must be between zero and one.")
+        _finite_decimal(self.paper_fee_rate, "paper fee rate")
+        _finite_decimal(self.paper_slippage_basis_points, "paper slippage basis points")
+        if self.paper_fee_rate < _ZERO or self.paper_fee_rate >= Decimal("0.10"):
+            raise ValueError("Paper fee rate must be in [0, 0.10).")
+        if (
+            self.paper_slippage_basis_points < _ZERO
+            or self.paper_slippage_basis_points >= Decimal("10000")
+        ):
+            raise ValueError("Paper slippage basis points must be in [0, 10000).")
 
 
 @dataclass(frozen=True, slots=True)
@@ -1184,11 +1382,16 @@ class LinearModelArtifact:
     training_sample_count: int
     calibration_sample_count: int
     feature_schema_version: int = 1
-    surge_label_version: int = 3
+    surge_label_version: int = 4
     training_instruments: tuple[str, ...] = ()
     calibration_expected_calibration_error: float | None = None
     calibration_surge_positive_count: int = 0
     calibration_surge_negative_count: int = 0
+    calibration_direction_expected_calibration_error: float | None = None
+    calibration_direction_up_count: int = 0
+    calibration_direction_down_count: int = 0
+    calibration_direction_neutral_count: int = 0
+    direction_calibrated: bool = False
     calibration_fit_sample_count: int = 0
     calibration_method_version: int = _CALIBRATION_METHOD_VERSION
     outcome_sampling_method_version: int = _OUTCOME_SAMPLING_METHOD_VERSION
@@ -1230,13 +1433,13 @@ class LinearModelArtifact:
             extra_names
         ):
             raise ValueError("Model artifact is missing required base missingness columns.")
-        if self.surge_label_version not in {1, 2, 3}:
+        if self.surge_label_version not in {1, 2, 3, 4}:
             raise ValueError("Model artifact surge_label_version is unsupported.")
         if self.calibration_method_version not in {1, 2}:
             raise ValueError("Model artifact calibration_method_version is unsupported.")
-        if self.outcome_sampling_method_version not in {1, 2, 3}:
+        if self.outcome_sampling_method_version not in {1, 2, 3, 4}:
             raise ValueError("Model artifact outcome_sampling_method_version is unsupported.")
-        if self.market_feature_definition_version not in {1, 2}:
+        if self.market_feature_definition_version not in {1, 2, 3, 4}:
             raise ValueError("Model artifact market_feature_definition_version is unsupported.")
         if self.surge_label_configuration_fingerprint and not re.fullmatch(
             r"[a-f0-9]{64}", self.surge_label_configuration_fingerprint
@@ -1276,9 +1479,19 @@ class LinearModelArtifact:
             not math.isfinite(calibration_ece) or calibration_ece < 0 or calibration_ece > 1
         ):
             raise ValueError("Model calibration ECE must be between zero and one.")
+        direction_ece = self.calibration_direction_expected_calibration_error
+        if direction_ece is not None and (
+            not math.isfinite(direction_ece) or direction_ece < 0 or direction_ece > 1
+        ):
+            raise ValueError("Directional calibration ECE must be between zero and one.")
+        if not isinstance(self.direction_calibrated, bool):
+            raise ValueError("Directional calibration state must be boolean.")
         if (
             self.calibration_surge_positive_count < 0
             or self.calibration_surge_negative_count < 0
+            or self.calibration_direction_up_count < 0
+            or self.calibration_direction_down_count < 0
+            or self.calibration_direction_neutral_count < 0
             or self.calibration_fit_sample_count < 0
         ):
             raise ValueError("Model calibration counts cannot be negative.")
@@ -1301,6 +1514,13 @@ class LinearModelArtifact:
             ),
             "calibration_surge_positive_count": self.calibration_surge_positive_count,
             "calibration_surge_negative_count": self.calibration_surge_negative_count,
+            "calibration_direction_expected_calibration_error": (
+                self.calibration_direction_expected_calibration_error
+            ),
+            "calibration_direction_up_count": self.calibration_direction_up_count,
+            "calibration_direction_down_count": self.calibration_direction_down_count,
+            "calibration_direction_neutral_count": self.calibration_direction_neutral_count,
+            "direction_calibrated": self.direction_calibrated,
             "calibration_fit_sample_count": self.calibration_fit_sample_count,
             "calibration_method_version": self.calibration_method_version,
             "outcome_sampling_method_version": self.outcome_sampling_method_version,
@@ -1367,6 +1587,21 @@ class LinearModelArtifact:
             calibration_surge_negative_count=int(
                 payload.get("calibration_surge_negative_count", 0)
             ),
+            calibration_direction_expected_calibration_error=(
+                float(payload["calibration_direction_expected_calibration_error"])
+                if payload.get("calibration_direction_expected_calibration_error") is not None
+                else None
+            ),
+            calibration_direction_up_count=int(
+                payload.get("calibration_direction_up_count", 0)
+            ),
+            calibration_direction_down_count=int(
+                payload.get("calibration_direction_down_count", 0)
+            ),
+            calibration_direction_neutral_count=int(
+                payload.get("calibration_direction_neutral_count", 0)
+            ),
+            direction_calibrated=bool(payload.get("direction_calibrated", False)),
             calibration_fit_sample_count=int(
                 payload.get("calibration_fit_sample_count", 0)
             ),
@@ -1392,6 +1627,14 @@ class LinearPredictionModel:
 
     def __init__(self, artifact: LinearModelArtifact) -> None:
         self.artifact = artifact
+
+    @property
+    def direction_calibrated(self) -> bool:
+        return (
+            self.artifact.direction_calibrated
+            and self.artifact.calibration_direction_expected_calibration_error is not None
+            and self.artifact.calibration_method_version == _CALIBRATION_METHOD_VERSION
+        )
 
     @property
     def calibrated(self) -> bool:
@@ -1494,6 +1737,7 @@ class LinearPredictionModel:
             model_id=self.artifact.model_id,
             model_version=self.artifact.model_version,
             calibrated=self.calibrated,
+            direction_calibrated=self.direction_calibrated,
         )
 
 
@@ -1502,6 +1746,9 @@ class RegisteredPredictionModel(PredictionModel, Protocol):
 
     @property
     def calibrated(self) -> bool: ...
+
+    @property
+    def direction_calibrated(self) -> bool: ...
 
     @property
     def horizon(self) -> PredictionHorizon: ...
@@ -1688,7 +1935,12 @@ class LinearModelTrainer:
         )
         surge_labels = tuple(int(example.outcome.is_surge) for example in split.training)
         return_labels = tuple(
-            float(example.outcome.realised_return) for example in split.training
+            float(
+                example.outcome.strategy_realised_return
+                if example.outcome.strategy_realised_return is not None
+                else example.outcome.realised_return
+            )
+            for example in split.training
         )
 
         direction_weights = self._fit_softmax(training_vectors, direction_labels)
@@ -1734,6 +1986,13 @@ class LinearModelTrainer:
         fit_direction_logits = tuple(
             _linear_logits(direction_weights, vector) for vector in fit_vectors
         )
+        audit_direction_logits = tuple(
+            _linear_logits(direction_weights, vector) for vector in audit_vectors
+        )
+        audit_direction_labels = tuple(
+            _DIRECTION_ORDER.index(example.outcome.direction)
+            for example in audit_examples
+        )
         fit_surge_logits = tuple(_dot(surge_weights, vector) for vector in fit_vectors)
         audit_surge_logits = tuple(_dot(surge_weights, vector) for vector in audit_vectors)
 
@@ -1744,7 +2003,14 @@ class LinearModelTrainer:
 
         # Return-interval radius is fitted only on the calibration-fit partition.
         fit_residuals = [
-            abs(_dot(return_weights, vector) - float(example.outcome.realised_return))
+            abs(
+                _dot(return_weights, vector)
+                - float(
+                    example.outcome.strategy_realised_return
+                    if example.outcome.strategy_realised_return is not None
+                    else example.outcome.realised_return
+                )
+            )
             for example, vector in zip(fit_examples, fit_vectors, strict=True)
         ]
         interval_radius = self._quantile(fit_residuals, 0.90) if fit_residuals else 0.0
@@ -1760,6 +2026,43 @@ class LinearModelTrainer:
         calibration_negative_count = len(audit_surge_labels) - calibration_positive_count
         fit_positive_count = sum(fit_surge_labels)
         fit_negative_count = len(fit_surge_labels) - fit_positive_count
+
+        audit_direction_probabilities = tuple(
+            _softmax(logits, direction_temperature)
+            for logits in audit_direction_logits
+        )
+        calibration_direction_up_count = audit_direction_labels.count(
+            _DIRECTION_ORDER.index(TradeDirection.LONG)
+        )
+        calibration_direction_down_count = audit_direction_labels.count(
+            _DIRECTION_ORDER.index(TradeDirection.SHORT)
+        )
+        calibration_direction_neutral_count = audit_direction_labels.count(
+            _DIRECTION_ORDER.index(TradeDirection.NO_TRADE)
+        )
+        fit_direction_counts = tuple(
+            fit_direction_labels.count(class_index)
+            for class_index in range(len(_DIRECTION_ORDER))
+        )
+        audit_direction_counts = (
+            calibration_direction_up_count,
+            calibration_direction_down_count,
+            calibration_direction_neutral_count,
+        )
+        direction_class_ece = tuple(
+            self._expected_calibration_error(
+                tuple(
+                    probabilities[class_index]
+                    for probabilities in audit_direction_probabilities
+                ),
+                tuple(
+                    int(label == class_index)
+                    for label in audit_direction_labels
+                ),
+            )
+            for class_index in range(len(_DIRECTION_ORDER))
+        )
+        calibration_direction_ece = max(direction_class_ece, default=1.0)
         minimum_class_samples = self.config.minimum_calibration_class_samples
         minimum_partition_samples = self.config.minimum_calibration_samples
         calibrated = (
@@ -1772,6 +2075,19 @@ class LinearModelTrainer:
             and calibration_positive_count >= minimum_class_samples
             and calibration_negative_count >= minimum_class_samples
             and calibration_ece <= self.config.maximum_calibration_ece
+        )
+        # Direction probabilities have a separate one-vs-rest reliability audit.
+        # A good upward-surge model can still be promoted in surge-only mode when
+        # direction is sparse or poorly calibrated; directional decisions remain
+        # disabled until every class passes its own fit/audit count and ECE gates.
+        direction_calibrated = (
+            len(fit_examples) >= minimum_partition_samples
+            and len(audit_examples) >= minimum_partition_samples
+            and all(
+                count >= minimum_class_samples
+                for count in (*fit_direction_counts, *audit_direction_counts)
+            )
+            and calibration_direction_ece <= self.config.maximum_calibration_ece
         )
         artifact = LinearModelArtifact(
             model_id=model_id,
@@ -1791,7 +2107,7 @@ class LinearModelTrainer:
             training_sample_count=len(split.training),
             calibration_sample_count=len(audit_examples),
             feature_schema_version=_FEATURE_SCHEMA_VERSION,
-            surge_label_version=3,
+            surge_label_version=4,
             calibration_fit_sample_count=len(fit_examples),
             calibration_method_version=_CALIBRATION_METHOD_VERSION,
             outcome_sampling_method_version=_OUTCOME_SAMPLING_METHOD_VERSION,
@@ -1811,6 +2127,11 @@ class LinearModelTrainer:
             calibration_expected_calibration_error=calibration_ece,
             calibration_surge_positive_count=calibration_positive_count,
             calibration_surge_negative_count=calibration_negative_count,
+            calibration_direction_expected_calibration_error=calibration_direction_ece,
+            calibration_direction_up_count=calibration_direction_up_count,
+            calibration_direction_down_count=calibration_direction_down_count,
+            calibration_direction_neutral_count=calibration_direction_neutral_count,
+            direction_calibrated=direction_calibrated,
         )
         model = LinearPredictionModel(artifact)
         test_evaluations = tuple(
@@ -1822,7 +2143,11 @@ class LinearModelTrainer:
             for example in split.test
         )
         training_surge_prevalence = Decimal(sum(surge_labels)) / Decimal(len(surge_labels))
-        metrics = ForecastEvaluator().evaluate(
+        metrics = ForecastEvaluator(
+            surge_probability_threshold=Decimal("0.70"),
+            round_trip_fee_rate=self.config.paper_fee_rate,
+            slippage_basis_points=self.config.paper_slippage_basis_points,
+        ).evaluate(
             test_evaluations,
             surge_reference_probability=training_surge_prevalence,
         )
@@ -2184,6 +2509,21 @@ class SQLiteModelRegistry:
                 "surge_recall": (
                     str(metrics.surge_recall) if metrics.surge_recall is not None else None
                 ),
+                "surge_probability_threshold": str(metrics.surge_probability_threshold),
+                "strategy_signal_count": metrics.strategy_signal_count,
+                "strategy_gross_mean_return": (
+                    str(metrics.strategy_gross_mean_return)
+                    if metrics.strategy_gross_mean_return is not None else None
+                ),
+                "estimated_net_strategy_mean_return": (
+                    str(metrics.estimated_net_strategy_mean_return)
+                    if metrics.estimated_net_strategy_mean_return is not None else None
+                ),
+                "estimated_net_strategy_positive_rate": (
+                    str(metrics.estimated_net_strategy_positive_rate)
+                    if metrics.estimated_net_strategy_positive_rate is not None else None
+                ),
+                "selected_signals_with_spread": metrics.selected_signals_with_spread,
             },
             separators=(",", ":"),
             sort_keys=True,
@@ -2256,6 +2596,21 @@ class SQLiteModelRegistry:
                 str(test_metrics.surge_recall)
                 if test_metrics.surge_recall is not None else None
             ),
+            "surge_probability_threshold": str(test_metrics.surge_probability_threshold),
+            "strategy_signal_count": test_metrics.strategy_signal_count,
+            "strategy_gross_mean_return": (
+                str(test_metrics.strategy_gross_mean_return)
+                if test_metrics.strategy_gross_mean_return is not None else None
+            ),
+            "estimated_net_strategy_mean_return": (
+                str(test_metrics.estimated_net_strategy_mean_return)
+                if test_metrics.estimated_net_strategy_mean_return is not None else None
+            ),
+            "estimated_net_strategy_positive_rate": (
+                str(test_metrics.estimated_net_strategy_positive_rate)
+                if test_metrics.estimated_net_strategy_positive_rate is not None else None
+            ),
+            "selected_signals_with_spread": test_metrics.selected_signals_with_spread,
         }, separators=(",", ":"), sort_keys=True)
         with self._lock:
             self._ensure_open()
@@ -2357,7 +2712,7 @@ class SQLiteModelRegistry:
                 < selected_policy.minimum_calibration_class_samples
             ):
                 rejection_reasons.append("candidate_calibration_class_count_below_minimum")
-            if getattr(model, "surge_label_version", 0) != 3:
+            if getattr(model, "surge_label_version", 0) != 4:
                 rejection_reasons.append("candidate_does_not_use_upward_only_surge_labels")
             if int(metrics["sample_count"]) < selected_policy.minimum_test_samples:
                 rejection_reasons.append("held_out_test_sample_count_below_minimum")
@@ -2476,11 +2831,56 @@ class SQLiteModelRegistry:
                         "calibration_surge_negative_count", 0
                     )
                 ),
+                "direction_calibrated": str(
+                    json.loads(str(row["artifact_json"])).get("direction_calibrated", False)
+                ).lower(),
+                "direction_calibration_ece": str(
+                    json.loads(str(row["artifact_json"])).get(
+                        "calibration_direction_expected_calibration_error"
+                    ) or ""
+                ),
+                "direction_calibration_up_count": str(
+                    json.loads(str(row["artifact_json"])).get(
+                        "calibration_direction_up_count", 0
+                    )
+                ),
+                "direction_calibration_down_count": str(
+                    json.loads(str(row["artifact_json"])).get(
+                        "calibration_direction_down_count", 0
+                    )
+                ),
+                "direction_calibration_neutral_count": str(
+                    json.loads(str(row["artifact_json"])).get(
+                        "calibration_direction_neutral_count", 0
+                    )
+                ),
                 "test_instrument_count": str(
                     len(json.loads(str(row["metrics_json"])).get("tested_instruments", ()))
                 ),
                 "surge_brier_skill_score": str(
                     json.loads(str(row["metrics_json"])).get("surge_brier_skill_score") or ""
+                ),
+                "surge_probability_threshold": str(
+                    json.loads(str(row["metrics_json"])).get("surge_probability_threshold") or ""
+                ),
+                "strategy_signal_count": str(
+                    json.loads(str(row["metrics_json"])).get("strategy_signal_count", 0)
+                ),
+                "strategy_gross_mean_return": str(
+                    json.loads(str(row["metrics_json"])).get("strategy_gross_mean_return") or ""
+                ),
+                "estimated_net_strategy_mean_return": str(
+                    json.loads(str(row["metrics_json"])).get(
+                        "estimated_net_strategy_mean_return"
+                    ) or ""
+                ),
+                "estimated_net_strategy_positive_rate": str(
+                    json.loads(str(row["metrics_json"])).get(
+                        "estimated_net_strategy_positive_rate"
+                    ) or ""
+                ),
+                "selected_signals_with_spread": str(
+                    json.loads(str(row["metrics_json"])).get("selected_signals_with_spread", 0)
                 ),
                 "created_at": str(row["created_at"]),
                 "promoted_at": (
@@ -2530,7 +2930,7 @@ class LearningApplicationModule:
         timeframe: str,
         candles: Sequence[Candle],
         minimum_history_candles: int = 21,
-        maximum_feature_lookback_candles: int = 100,
+        maximum_feature_lookback_candles: int = 480,
         observations: Sequence[MarketObservation] = (),
     ) -> tuple[MarketAnalysis, ...]:
         """Create rolling feature snapshots from bounded, past-only candle windows.
@@ -2692,10 +3092,10 @@ class ApplicationRuntimeConfig:
     market_quote_assets: tuple[str, ...] | None = None
     market_type: str = "crypto"
     timeframe: str = "1m"
-    candle_history_limit: int = 100
+    candle_history_limit: int = 1000
     minimum_history_candles: int = 21
     history_bootstrap_enabled: bool = False
-    history_bootstrap_candles: int = 30000
+    history_bootstrap_candles: int = 60000
     history_bootstrap_workers: int = 6
     # Retained for compatibility with older configuration files; background bootstrap
     # now drains all pending instruments with the worker limit above.
@@ -2831,11 +3231,11 @@ class ApplicationRuntimeConfig:
             trailing_distance_fraction = (
                 Decimal(trailing_distance_text) if trailing_distance_text else None
             )
-            history_limit = int(environ.get("APP_CANDLE_HISTORY_LIMIT", "100"))
+            history_limit = int(environ.get("APP_CANDLE_HISTORY_LIMIT", "1000"))
             minimum_history = int(environ.get("APP_MINIMUM_HISTORY_CANDLES", "21"))
             instruments_per_cycle = int(environ.get("APP_MAX_INSTRUMENTS_PER_CYCLE", "50"))
             orders_per_cycle = int(environ.get("APP_MAX_ORDERS_PER_CYCLE", "5"))
-            bootstrap_candles = int(environ.get("APP_HISTORY_BOOTSTRAP_CANDLES", "30000"))
+            bootstrap_candles = int(environ.get("APP_HISTORY_BOOTSTRAP_CANDLES", "60000"))
             bootstrap_workers = int(environ.get("APP_HISTORY_BOOTSTRAP_WORKERS", "6"))
             bootstrap_batch = int(
                 environ.get("APP_HISTORY_BOOTSTRAP_INSTRUMENTS_PER_CYCLE", "1")
@@ -2893,14 +3293,14 @@ class ModelTrainingRuntimeConfig:
     enabled: bool = True
     interval_seconds: float = 86400.0
     retry_interval_seconds: float = 3600.0
-    history_candle_limit: int = 30000
+    history_candle_limit: int = 60000
     maximum_instruments_per_run: int = 10
-    maximum_examples_per_horizon: int = 5000
+    maximum_examples_per_horizon: int = 30000
     maximum_observations_per_instrument: int = 5000
     minimum_labelled_examples: int = 1000
     instrument_holdout_fraction: float = 0.20
     minimum_feature_history: int = 21
-    maximum_feature_lookback: int = 100
+    maximum_feature_lookback: int = 480
     training_fraction: float = 0.70
     validation_fraction: float = 0.15
     embargo_seconds: float = 0.0
@@ -2989,13 +3389,13 @@ class ModelTrainingRuntimeConfig:
                     environ.get("APP_MODEL_TRAINING_RETRY_SECONDS", "3600")
                 ),
                 history_candle_limit=int(
-                    environ.get("APP_MODEL_TRAINING_HISTORY_CANDLE_LIMIT", "30000")
+                    environ.get("APP_MODEL_TRAINING_HISTORY_CANDLE_LIMIT", "60000")
                 ),
                 maximum_instruments_per_run=int(
                     environ.get("APP_MODEL_TRAINING_MAX_INSTRUMENTS", "10")
                 ),
                 maximum_examples_per_horizon=int(
-                    environ.get("APP_MODEL_TRAINING_MAX_EXAMPLES", "5000")
+                    environ.get("APP_MODEL_TRAINING_MAX_EXAMPLES", "30000")
                 ),
                 maximum_observations_per_instrument=int(
                     environ.get("APP_MODEL_TRAINING_MAX_OBSERVATIONS", "5000")
@@ -3010,7 +3410,7 @@ class ModelTrainingRuntimeConfig:
                     environ.get("APP_MODEL_TRAINING_MINIMUM_HISTORY", "21")
                 ),
                 maximum_feature_lookback=int(
-                    environ.get("APP_MODEL_TRAINING_MAXIMUM_LOOKBACK", "100")
+                    environ.get("APP_MODEL_TRAINING_MAXIMUM_LOOKBACK", "480")
                 ),
                 training_fraction=float(
                     environ.get("APP_MODEL_TRAINING_FRACTION", "0.70")
@@ -3090,7 +3490,7 @@ class ModelTrainingCycleSummary:
         return {
             "training_id": self.training_id,
             "status": self.status,
-            "surge_label_version": 3,
+            "surge_label_version": 4,
             "started_at": self.started_at.isoformat(),
             "completed_at": self.completed_at.isoformat(),
             "instruments_considered": self.instruments_considered,
@@ -3780,7 +4180,7 @@ class LocalApplicationOrchestrator:
             or not model.calibrated
             or getattr(model, "surge_label_configuration_fingerprint", "")
             != expected_label_fingerprint
-            or getattr(model, "surge_label_version", 0) != 3
+            or getattr(model, "surge_label_version", 0) != 4
             or getattr(model, "calibration_method_version", 1)
             != _CALIBRATION_METHOD_VERSION
             or getattr(model, "outcome_sampling_method_version", 1)
@@ -4928,7 +5328,7 @@ class LocalApplicationOrchestrator:
             surge_label_configuration_changed = (
                 previous is not None
                 and (
-                    previous.get("surge_label_version") != 3
+                    previous.get("surge_label_version") != 4
                     or previous.get("surge_label_configuration_fingerprint")
                     != surge_label_configuration_fingerprint
                 )
@@ -4988,6 +5388,10 @@ class LocalApplicationOrchestrator:
                 "maximum_instruments_per_run": config.maximum_instruments_per_run,
                 "history_candle_limit": config.history_candle_limit,
                 "maximum_examples_per_horizon": config.maximum_examples_per_horizon,
+                "paper_fee_rate": str(self.trading.config.fee_rate),
+                "paper_slippage_basis_points": str(
+                    self.trading.config.slippage_basis_points
+                ),
                 "maximum_observations_per_instrument": (
                     config.maximum_observations_per_instrument
                 ),
@@ -5115,7 +5519,7 @@ class LocalApplicationOrchestrator:
                     {
                         "training_id": training_id,
                         "status": "running",
-                        "surge_label_version": 3,
+                        "surge_label_version": 4,
                         "surge_label_configuration_fingerprint": (
                             surge_label_configuration_fingerprint
                         ),
@@ -5148,15 +5552,17 @@ class LocalApplicationOrchestrator:
             labelled_by_horizon: dict[str, list[LabelledTrainingExample]] = {
                 horizon.name: [] for horizon in self.config.prediction_horizons
             }
+            raw_labelled_counts = {
+                horizon.name: 0 for horizon in self.config.prediction_horizons
+            }
+            per_instrument_purged_counts = {
+                horizon.name: 0 for horizon in self.config.prediction_horizons
+            }
             instruments_with_history = 0
             repository = getattr(self.market, "repository", None)
             if repository is None:
                 issues.append("historical_market_repository_unavailable")
             else:
-                per_instrument_limit = max(
-                    1,
-                    config.maximum_examples_per_horizon // max(1, len(selected)),
-                )
                 for instrument in selected:
                     try:
                         history_start = started_at - (
@@ -5202,12 +5608,12 @@ class LocalApplicationOrchestrator:
                                 completed_candles,
                                 horizon,
                             )
-                            labelled_by_horizon[horizon.name].extend(
-                                self._sample_training_examples(
-                                    examples,
-                                    per_instrument_limit,
-                                )
+                            raw_labelled_counts[horizon.name] += len(examples)
+                            retained, purged = (
+                                TemporalDatasetSplitter.purge_overlapping_outcomes(examples)
                             )
+                            labelled_by_horizon[horizon.name].extend(retained)
+                            per_instrument_purged_counts[horizon.name] += purged
                     except Exception as exc:
                         issue = (
                             f"{_application_instrument_key(instrument)}:"
@@ -5225,8 +5631,8 @@ class LocalApplicationOrchestrator:
             registered = 0
             promoted = 0
             examples_counts = tuple(
-                (name, len(examples))
-                for name, examples in labelled_by_horizon.items()
+                (name, raw_labelled_counts[name])
+                for name in labelled_by_horizon
             )
             non_overlapping_by_horizon: dict[
                 str, list[LabelledTrainingExample]
@@ -5239,15 +5645,17 @@ class LocalApplicationOrchestrator:
                 )
                 non_overlapping_by_horizon[horizon.name] = list(retained)
                 non_overlapping_counts.append((horizon.name, len(retained)))
-                overlap_purged_counts.append((horizon.name, purged_count))
+                overlap_purged_counts.append(
+                    (
+                        horizon.name,
+                        per_instrument_purged_counts[horizon.name] + purged_count,
+                    )
+                )
             if instruments_with_history == 0:
                 status = "insufficient_history"
             else:
                 for horizon in self.config.prediction_horizons:
-                    selected_examples = self._sample_training_examples(
-                        non_overlapping_by_horizon[horizon.name],
-                        config.maximum_examples_per_horizon,
-                    )
+                    selected_examples = tuple(non_overlapping_by_horizon[horizon.name])
                     if len(selected_examples) < config.minimum_labelled_examples:
                         continue
                     try:
@@ -5262,6 +5670,16 @@ class LocalApplicationOrchestrator:
                                 config.promotion_policy.minimum_training_instruments
                                 if config.instrument_holdout_fraction > 0
                                 else 1
+                            ),
+                        )
+                        # Preserve full natural-prevalence validation and held-out
+                        # evaluation sets. Bound only the fit partition, after purging
+                        # overlapping outcomes and splitting chronologically.
+                        split = replace(
+                            split,
+                            training=self._sample_training_examples(
+                                split.training,
+                                config.maximum_examples_per_horizon,
                             ),
                         )
                         model_id = (
@@ -5374,38 +5792,94 @@ class LocalApplicationOrchestrator:
         examples: Sequence[LabelledTrainingExample],
         maximum_count: int,
     ) -> tuple[LabelledTrainingExample, ...]:
-        """Evenly sample timestamp buckets while keeping cross-market times intact."""
+        """Sample chronological fit rows evenly per instrument, not per timestamp.
+
+        Cross-asset timestamp bucketing can waste most of a small cap on the same
+        few timestamps and undersample each instrument's short-lived precursors.
+        This sampler first allocates a near-equal quota per instrument, then spreads
+        that instrument's selections across its full fit period. Calibration and
+        test partitions are never passed through this sampler.
+        """
         if maximum_count < 1 or not examples:
             return ()
-        groups: dict[datetime, list[LabelledTrainingExample]] = {}
+        groups: dict[str, list[LabelledTrainingExample]] = {}
         for example in examples:
-            groups.setdefault(example.features.as_of, []).append(example)
-        times = sorted(groups)
-        if len(examples) <= maximum_count:
+            key = _instrument_provenance_key(example.features.instrument)
+            groups.setdefault(key, []).append(example)
+        ordered = {
+            key: sorted(items, key=lambda item: item.features.as_of)
+            for key, items in sorted(groups.items())
+        }
+        total = sum(len(items) for items in ordered.values())
+        if total <= maximum_count:
             return tuple(
-                example
-                for timestamp in times
-                for example in groups[timestamp]
+                item
+                for key in ordered
+                for item in ordered[key]
+            )
+        if maximum_count < len(ordered):
+            selected_keys = sorted(
+                ordered,
+                key=lambda key: (-len(ordered[key]), key),
+            )[:maximum_count]
+            return tuple(
+                ordered[key][-1]
+                for key in selected_keys
             )
 
-        average_group_size = max(1, math.ceil(len(examples) / len(times)))
-        target_groups = max(1, min(len(times), maximum_count // average_group_size))
-        while target_groups > 1:
-            indexes = {
-                round(
-                    index * (len(times) - 1) / (target_groups - 1)
-                )
-                for index in range(target_groups)
-            }
-            selected = tuple(
-                example
-                for group_index in sorted(indexes)
-                for example in groups[times[group_index]]
+        # Allocate proportionally to available rows while ensuring that small
+        # markets do not consume the whole fit budget.
+        quotas = {
+            key: min(
+                len(items),
+                max(1, (maximum_count * len(items)) // total),
             )
-            if len(selected) <= maximum_count:
-                return selected
-            target_groups -= 1
-        return tuple(groups[times[-1]])
+            for key, items in ordered.items()
+        }
+        assigned = sum(quotas.values())
+        while assigned > maximum_count:
+            candidates = [
+                key for key in ordered if quotas[key] > 1
+            ]
+            if not candidates:
+                break
+            key = max(candidates, key=lambda item: (quotas[item], item))
+            quotas[key] -= 1
+            assigned -= 1
+        while assigned < maximum_count:
+            candidates = [
+                key for key in ordered if quotas[key] < len(ordered[key])
+            ]
+            if not candidates:
+                break
+            key = max(
+                candidates,
+                key=lambda item: (len(ordered[item]) - quotas[item], item),
+            )
+            quotas[key] += 1
+            assigned += 1
+
+        selected: list[LabelledTrainingExample] = []
+        for key, items in ordered.items():
+            quota = quotas[key]
+            if quota >= len(items):
+                chosen = items
+            elif quota == 1:
+                chosen = [items[-1]]
+            else:
+                indices = {
+                    round(index * (len(items) - 1) / (quota - 1))
+                    for index in range(quota)
+                }
+                chosen = [items[index] for index in sorted(indices)]
+            selected.extend(chosen)
+        selected.sort(
+            key=lambda item: (
+                item.features.as_of,
+                _instrument_provenance_key(item.features.instrument),
+            )
+        )
+        return tuple(selected)
 
     def _select_instrument_batch(
         self,
@@ -5667,7 +6141,7 @@ class RegistryPredictionModel:
         return (
             model is not None
             and model.calibrated
-            and getattr(model, "surge_label_version", 0) == 3
+            and getattr(model, "surge_label_version", 0) == 4
             and getattr(model, "calibration_method_version", 1)
             == _CALIBRATION_METHOD_VERSION
             and getattr(model, "outcome_sampling_method_version", 1)
@@ -5690,7 +6164,7 @@ class RegistryPredictionModel:
         if (
             model is None
             or not model.calibrated
-            or getattr(model, "surge_label_version", 0) != 3
+            or getattr(model, "surge_label_version", 0) != 4
             or getattr(model, "calibration_method_version", 1)
             != _CALIBRATION_METHOD_VERSION
             or getattr(model, "outcome_sampling_method_version", 1)
@@ -5801,7 +6275,9 @@ class LocalApplicationRuntime:
         )
         learning_module = LearningApplicationModule(
             outcome_labeler=HistoricalOutcomeLabeler(
-                surge_stop_loss_fraction=runtime_config.stop_loss_fraction
+                surge_stop_loss_fraction=runtime_config.stop_loss_fraction,
+                trailing_activation_fraction=runtime_config.trailing_activation_fraction,
+                trailing_distance_fraction=runtime_config.trailing_distance_fraction,
             ),
             model_trainer=LinearModelTrainer(LinearModelTrainingConfig(
                 epochs=training_runtime_config.training_epochs,
@@ -5813,6 +6289,8 @@ class LocalApplicationRuntime:
                 maximum_calibration_ece=float(
                     training_runtime_config.promotion_policy.maximum_calibration_ece
                 ),
+                paper_fee_rate=paper_config.fee_rate,
+                paper_slippage_basis_points=paper_config.slippage_basis_points,
             )),
             feature_engine=market.feature_engine,
             context_engine=market.context_engine,

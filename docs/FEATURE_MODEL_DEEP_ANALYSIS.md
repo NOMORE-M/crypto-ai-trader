@@ -2,7 +2,7 @@
 
 **Research cut-off:** 12 December 2026  
 **Scope:** Source-code and research-document audit of main, with an evidence-led programme for long-surge forecasting and secondary downside/direction detection.  
-**Implementation status:** Research and diagnosis only. No production features, models, settings, or database contents were changed by this audit.
+**Implementation status:** The first implementation tranche is on `improve/prebreakout-candle-flow-features`: causal candle/flow features are added under market-feature definition v4, and fit-only sampling is moved after non-overlap purging and chronological splitting. These changes are not yet merged or validated against the owner's local SQLite history. The 60,000-candle setting is an example target only; expanding the local market database requires a disk-space check and backup. The path-aligned payoff target and independent direction-calibration audit are now implemented in the same working branch. The order-book replay and economic-promotion findings remain outstanding.
 
 ## 1. Executive conclusion
 
@@ -10,15 +10,15 @@ The system has the right high-level objective: forecast an upward price excursio
 
 However, the current implementation is not yet a proven early long-surge detector. The key constraints are not solved by adding a large number of indicators. They are:
 
-1. The current feature window is too short for the longer prediction horizons.
-2. The scheduled trainer's timestamp cap can discard almost all high-frequency precursor observations.
-3. The longest horizons may not reach their minimum independent sample requirement with the reported local history/instrument batch.
-4. The upward-surge event and expected-return head measure different outcomes, so the decision policy can reject a successful early surge after it retraces.
-5. Only one production model family is fitted, and direction outputs do not have their own independent calibration/promotion evidence.
-6. Current evaluation emphasises probability quality but does not yet establish whether a signal entered early enough and produced positive net outcomes under the actual paper exit policy.
+1. The working branch now has 240/480-bar (4h/8h) price structure, quote-flow and volatility context, with up to 1,000 candles in live inference. It still does not represent a full 24-hour or multi-day market regime for the longest horizons.
+2. The former early timestamp cap discarded most high-frequency rows. The trainer now purges overlapping labels and splits chronologically before a 30,000-row, per-instrument-balanced fit-only cap; calibration and test rows retain natural prevalence. Local retained cadence still needs measuring.
+3. The example history target is raised to 60,000 one-minute candles (~41.7 days), improving 18–24h independent sample counts. Gaps, instrument eligibility and event balance may still leave a horizon below its promotion gates.
+4. The surge event and return objectives are now better aligned: the return head predicts gross return from a replay of the configured LONG protective-exit path, not only the horizon-end close. Minute OHLC remains an approximation of actual fills.
+5. Only one production model family is fitted. Direction calibration now has separate ECE and up/down/neutral audit counts; directional decisions abstain unless their own audit passes. A separate downside-barrier model remains a future improvement.
+6. Evaluation now reports gross and estimated after-fee/slippage returns for signals selected at the live 70% surge threshold, plus point-in-time spread coverage. These economic diagnostics are not yet hard promotion gates, and historical spread coverage may be absent.
 7. The code path does not currently give the model a reliable historical and live order-book feature stream.
 
-**Main recommendation:** keep the current linear model as a baseline; do not weaken its promotion gates. First repair sample coverage and align the training target to the actual entry/exit objective. Then run controlled, point-in-time feature-family ablations on the owner's HDD database. Add only features that improve held-out, after-cost results across time windows, instruments and market states.
+**Main recommendation:** keep the current linear model as a baseline; do not weaken its promotion gates. The branch now contains the first repairs to sample coverage, feature context, payoff alignment and direction calibration. Next, use the owner's local SQLite history to quantify retained samples, run grouped feature ablations and compare after-cost results across time periods, instruments and regimes. Add only features that deliver incremental held-out value.
 
 This document distinguishes code facts, mathematical implications of configured limits, research hypotheses and things that still require a local-data experiment.
 
@@ -26,7 +26,7 @@ This document distinguishes code facts, mathematical implications of configured 
 
 ### 2.1 Primary long-surge target
 
-The current surge label is positive when a future candle high reaches 5% above the feature-time anchor close before the configured initial stop is reached, within the selected horizon. Large downward moves are not surges. Where a single OHLC candle touches both the upper target and the stop, the implementation resolves the ambiguity conservatively as stop-first.
+Surge-label v4 is positive when a future candle high reaches 5% above the simulated entry before the configured initial stop is reached, within the selected horizon. Historical entry is approximated by the first future completed candle open, not the already-completed feature candle close. Large downward moves are not surges. Where a single OHLC candle touches both the upper target and the stop, the implementation resolves the ambiguity conservatively as stop-first.
 
 The configured horizons are 5m, 30m, 1h, 4h, 8h, 12h, 18h and 24h. Each horizon has its own candidate and promotion outcome.
 
@@ -38,7 +38,7 @@ The current linear artifact fits three outputs from a shared input vector:
 
 - A three-class softmax classifier for LONG, SHORT and NO_TRADE, where direction is determined from the horizon-end close return relative to a deadband.
 - A binary classifier for the upward +5%-before-stop event.
-- A linear regression for the horizon-end close return.
+- A linear regression for gross return under the configured paper LONG stop/trailing/horizon exit path; inference-time fees and slippage are deducted separately by the decision policy.
 
 The inference result exposes probability_up, probability_down, surge_probability, expected_return and a return interval. The router selects a compatible active model independently for each horizon.
 
@@ -54,9 +54,12 @@ The base feature vector includes:
 
 The Spot candle feature engine also derives, when the underlying fields are available:
 
-- Taker-buy base-volume imbalance over 1, 3, 5, 15 and 60 candles.
-- Taker-buy quote-notional imbalance over the same windows.
-- A 20-candle trade-count ratio.
+- Taker-buy base-volume and quote-notional imbalance over 1, 3, 5, 15, 60, 240 and 480 candles, with explicit availability flags.
+- A 20-candle trade-count ratio and quote-volume ratios over 20, 240 and 480 candles.
+- Quote-flow acceleration between adjacent short/medium/long windows, positive-flow persistence, and candidate price/flow absorption interactions.
+- Multi-window returns, range position, prior-resistance breakout distance, range compression, candle body/wick/close-location ratios, and 5/15/60/240/480-candle realised volatility.
+
+The added families are namespaced additional features and are versioned by market-feature definition v4. Their predictive value is not established until grouped ablations run on local data.
 
 The last three sets are real measurements from Binance candle fields, not estimated from candle colour. Binance documents quote volume, trade count, taker-buy base and taker-buy quote volume in its Spot kline payload: https://github.com/binance/binance-spot-api-docs/blob/master/web-socket-streams.md
 
@@ -76,29 +79,29 @@ This is deliberate point-in-time protection, not a reason to attach a newer tick
 
 ## 3. Highest-priority implementation and research findings
 
-### Finding A — 100 one-minute candles do not represent the past for an 8–24h forecast
+### Finding A — multi-hour context is improved but still incomplete for 12–24h forecasts
 
-The current scheduled-training maximum feature lookback is 100 candles. With the configured one-minute timeframe, that is approximately 100 minutes of context. The normal live candle request is also bounded to a short recent window.
+The prior scheduled-training maximum feature lookback was 100 candles (about 100 minutes). The working branch expands it to 480 candles and adds causal 240/480-bar (4h/8h) price structure, quote flow and volatility features. Live inference retains up to 1,000 completed one-minute candles, within the Binance per-request kline limit. The bootstrap/training target is now 60,000 one-minute candles (~41.7 days).
 
-An 8h, 12h, 18h or 24h model therefore does not currently receive a sufficiently broad multi-hour history merely because its label looks forward that far.
+This is materially better context for 4h–8h moves and supplies a longer sample history for 18h–24h labels. It still does not give the longest horizons a full 24h or multi-day feature context; a 24h outcome horizon is not automatically a 24h input window.
 
-**Required change:** use horizon-aware, multi-scale causal features. On a one-minute base series, derive short windows (1–15m), intermediate windows (30m–4h) and slower context (8–24h and, where history permits, multi-day). Do not simply increase every rolling calculation indiscriminately: calculate shared aggregates efficiently, document warm-up requirements, and version the changed feature definition.
+**Remaining change:** add slower 12h/24h context via efficient causal resampling or higher-timeframe candle series, and benchmark the CPU/storage cost before enabling it for every instrument.
 
 ### Finding B — the 5m-to-1h training rows are being sampled much too sparsely
 
-The scheduled training code first caps examples per instrument using the per-run maximum divided by the number of selected instruments. With the locally reported setting of 30 instruments and a 5,000-example per-horizon cap, this is about 166 examples per instrument.
+The prior implementation divided a 5,000-example-per-horizon cap by the selected instrument count, sampled each instrument before the non-overlap purge, and then could not recover discarded short-horizon precursor rows.
 
-The sampler selects evenly spaced timestamp groups. Across 30,000 one-minute candles, 166 timestamps per instrument is roughly one timestamp every three hours. This can discard nearly all of the short lead-up patterns relevant to a 5-minute, 30-minute or 1-hour event.
+**Working-branch correction:** labels are now built from the full valid candle history, overlapping outcomes are purged, and chronological plus instrument partitions are created before any sample cap is applied. Only the fit partition is capped (30,000 rows by default), with a proportional per-instrument quota and even time coverage within each instrument. Validation, calibration audit and held-out test rows are not passed through this sampler, so their class prevalence remains natural.
 
-The later non-overlap purge does not restore rows already discarded by this early cap.
+This removes the specific early-sampling bug and increases fit coverage substantially. It does not prove the 30,000 cap is optimal: with a large cross-asset batch it can still leave multi-minute gaps between fit observations. The actual retained cadence and class counts must be inspected by horizon on local data.
 
-**Required change:** make sampling horizon-aware. Retain denser timestamp coverage for short-horizon training, while applying non-overlap and dependence controls at the appropriate stage. For rare-event learning, event-aware sampling or training weights may be studied on the fit partition, but calibration and test data must preserve natural event prevalence. Never report a precision score from an artificially balanced test set as though it were a live probability.
+**Remaining work:** compare several fit caps and sampling cadences using identical temporal partitions, and consider event-aware fit weighting only with a calibration method that can correct for any sampling-induced prior shift. Never balance calibration or test data or report metrics from an artificially balanced test set as live probabilities.
 
 ### Finding C — longest horizons are sample-constrained by the current history window
 
-The owner-provided runtime configuration at the last project checkpoint used approximately 30,000 one-minute candles and a training batch of 30 instruments. The source configuration's default batch is 10; the following calculation uses the owner-reported batch of 30 and the configured 1,000 minimum labelled-example threshold.
+The owner-provided runtime configuration at the last project checkpoint used approximately 30,000 one-minute candles and a training batch of 30 instruments. The working branch's example raises the bootstrap/training history to 60,000 one-minute candles (about 41.7 days), while retaining a 30-instrument batch. The source configuration's default batch is 10; the following calculation uses the owner-reported batch of 30 and the configured 1,000 minimum labelled-example threshold.
 
-Thirty thousand one-minute candles cover about 20.8 days. With non-overlapping forward outcome windows, the rough theoretical upper bound per instrument is:
+Thirty thousand one-minute candles cover about 20.8 days; sixty thousand cover about 41.7 days. With non-overlapping forward outcome windows, the rough theoretical upper bound per instrument is:
 
 | Horizon | Approximate independent windows per instrument | Approximate total across 30 instruments |
 |---|---:|---:|
@@ -113,45 +116,41 @@ Thirty thousand one-minute candles cover about 20.8 days. With non-overlapping f
 
 These are upper-bound arithmetic estimates, not actual sample counts. Incomplete trailing horizons, unresolved gaps, verified inactivity, label events, asset eligibility and any further sampling reduce the real number.
 
-The 18h and 24h horizons cannot reach 1,000 under these limits even before those reductions. The 12h horizon is marginal. Do not lower the 1,000 minimum merely to create a candidate.
+With 60,000 candles and 30 instruments, the rough upper bound rises to about 2,460 non-overlapping 24h samples, before instrument holdout and temporal test partitioning. That can make the 24h gate arithmetically reachable, but gaps, the actual instrument eligibility, event balance and held-out test counts can still block promotion. Do not treat the upper bound as an achieved count or lower the evidence gates to force readiness.
 
 **Required change:** expand the training history window and, where resource budgets allow, the number of instruments used across training runs. A 60–90 day window is a reasonable next experiment for increasing long-horizon coverage; more regimes and longer history may still be required. Before changing the local environment, inspect its actual values and measure the HDD's retained per-horizon counts.
 
-### Finding D — the surge label and expected-return output are misaligned
+### Finding D — the surge label and expected-return output are now aligned to the paper exit path
 
 The surge head predicts whether +5% was touched before the initial stop at any time during the horizon.
 
-The return head predicts only the final close-to-close return at the horizon boundary.
+The return head now predicts gross return under the configured paper LONG protective-exit path, not only the final close-to-close return at the horizon boundary. A move that reaches the target early and later retraces is evaluated using the simulated stop/trailing exit rather than its final close alone.
 
-Example: an asset reaches +5.4% in the first half of a four-hour horizon, then retraces and closes the horizon at +0.3%. The event label is positive, but the terminal-return estimate can be too small to cover costs. If it closes negative, the current surge-only policy rejects the LONG even though the target event happened.
+**Working-branch correction:** the labeler now uses the first future candle open as its entry proxy, records a candle-resolution time-to-surge upper bound, and simulates gross LONG return under the current paper stop/trailing/horizon exit path. The regression head and interval residuals train against that strategy-aligned return. Current estimated fees and slippage are deducted separately by the decision engine, avoiding double-counting costs. The same-candle path is intentionally conservative: initial stops are checked before targets, and a new trailing stop can be hit in the same candle under an adverse high-then-low assumption.
 
-The current paper exit design also includes protective and trailing behaviour, so the horizon-end close is not necessarily the return that the simulated position would realise.
+This remains a one-minute OHLC approximation. It cannot establish the exact five-second runtime fill, intrabar sequencing, spread crossing, partial fills or gap slippage. Those require tick/trade replay or dedicated paper-fill calibration. The gross-return label is therefore more aligned than horizon-end close regression, but not a claim of exact realised profitability.
 
-**Required change:** model outcomes aligned to the actual trading objective. Retain the +5%-before-stop event probability, but add path-aware outcomes such as time-to-target, maximum favourable excursion (MFE), maximum adverse excursion (MAE), and expected net return from a replay of the exact paper entry/exit rules. The LONG policy should use an estimate of the return of that same strategy, not an unrelated horizon-end close regression.
+### Finding E — direction outputs now carry independent calibration state
 
-Training entry prices also need realistic execution alignment. Historical labels currently anchor on the last completed candle close, while live paper execution occurs later, after inference and order submission. Test next-executable-price / measured-delay entry assumptions and costs so a forecast is not rewarded for a move that occurred before the simulated entry could have filled.
+The former implementation shared an artifact-level calibrated flag whose promotion criteria were based mainly on upward-surge probability. The working branch adds a separate later-audit one-vs-rest ECE, per-class fit/audit counts and `direction_calibrated` state. Directional decision mode abstains unless each class has adequate fit and untouched-audit samples and its reliability audit passes. Surge-only LONG mode remains independent of direction calibration.
 
-### Finding E — the SHORT output is not independently certified
+**Remaining work:** evaluate the direction head's held-out Brier/reliability by instrument and regime, and consider a separately trained downside-barrier head rather than assuming terminal direction is an adequate risk veto.
 
-Directional probabilities share an artifact-level calibrated flag whose promotion criteria are based mainly on the upward-surge probability. The direction temperature is fitted, but the direction output does not have the same independent later-audit ECE, class-count and held-out promotion checks.
+### Finding F — selected-signal after-cost diagnostics exist, but promotion still needs economic gates
 
-Therefore the current probability_up/probability_down values should be treated as experimental directional estimates, not proven calibrated LONG/SHORT probabilities.
+The evaluator now uses the live 70% surge threshold for precision/recall and records selected-signal count, mean gross strategy-path return, and an estimated after-fee/slippage return. It includes point-in-time spread when a historical spread feature exists and separately counts selected signals with spread data. The training fee/slippage assumptions are fingerprinted so changing them triggers retraining.
 
-**Required change:** separately calibrate and validate the direction head. Report three outcome probabilities (up, neutral, down) with class counts and reliability diagnostics. A bearish output should initially be a downside-risk/avoid-LONG warning. Binance Spot does not support a short trade simply because the model estimates a downward move.
+Historical feature construction currently does not populate spread from a point-in-time historical ticker/book stream. A selected signal without spread data is therefore costed at fees and slippage only; the spread-coverage count makes that limitation visible. Do not call this a complete net-profit result.
 
-### Finding F — current promotion/evaluation does not yet certify an executable surge strategy
+The current promotion policy still does not require positive economic expectancy or a minimum spread-coverage rate. Passing current promotion metrics is not proof of an executable profitable strategy.
 
-The evaluator reports surge Brier score, Brier skill, log loss, precision and recall. The precision/recall threshold defaults to 0.50, whereas the live surge decision threshold is 0.70. There is no full threshold curve or dedicated report at the actual entry threshold.
-
-The current promotion policy can test probability and interval quality, but it does not directly require profitable simulated net outcomes under the configured entry/exit policy. It also allows only one held-out instrument by default, which is weak evidence for a claim of broad cross-asset generalisation.
-
-**Required change:** preserve probability metrics, but add threshold-specific and economic acceptance tests. Include per-instrument and per-regime confidence intervals, natural-prevalence precision/recall, PR-AUC for rare surges, top-score bucket performance, false-positive cost, time-to-target, MFE/MAE, net expectancy, drawdown, turnover and cost sensitivity. Test known instruments in later unseen time periods and unseen instruments as separate evaluation axes.
+**Remaining change:** add PR-AUC and per-instrument/regime selected-trade economics; then require adequate signal count, spread/fill coverage and positive after-cost expectancy on an untouched replay before economic approval.
 
 ### Finding G — current candle-derived flow is useful, but it is not the whole order flow
 
-The existing taker-buy base and quote imbalance features are a valuable baseline. Their quote-notional form is particularly useful for comparing activity on different-priced assets. However, they aggregate activity over completed candles, and the current trade-count ratio compares the latest bar with the preceding 20 bars rather than with a robust time-of-day baseline.
+The current feature definition now includes base/quote imbalance over 1/3/5/15/60/240/480 bars, flow changes between adjacent windows, five-bar positive-flow persistence, quote-volume ratios and price/flow absorption candidates. These are still completed-candle aggregates, not event-level order flow. The trade-count ratio is a simple previous-20-bar average, not a robust time-of-day baseline.
 
-**Required change:** test flow slope/acceleration, persistence, cumulative volume delta, trade-size distribution and price response per unit of signed flow. Add a robust seasonal relative-volume score based on the same UTC time bucket/day type, with causal history only.
+**Remaining change:** ablate the new flow features against the base model; add cumulative volume delta, trade-size distribution, large-trade share and price response per unit of signed flow when event-level history is available. Add a robust seasonal relative-volume score based on the same UTC time bucket/day type, with causal history only.
 
 ### Finding H — order-book snapshots need a proper historical and live lifecycle
 
@@ -228,10 +227,10 @@ Crowded short positioning can contribute to an upward squeeze only when combined
 
 | Family | Candidate features | Why it matters | Current status |
 |---|---|---|---|
-| Multi-window price structure | Returns, slopes, breakout distance and high/low position over 5/15/30/60/240/1440 minutes; candle body/wick ratios; close location | Distinguishes early strength, confirmed breakout and exhaustion | Only 1/3-bar returns, SMA(5/20), RSI/ATR are currently in the base vector |
-| Executed flow | Existing base/quote imbalance; CVD slope/acceleration; persistence; price/flow divergence; buy/sell participation | Measures who is crossing the spread and whether that pressure moves price | Base/quote imbalance 1/3/5/15/60 and trade-count ratio 20 exist |
+| Multi-window price structure | Returns, range position, prior-resistance breakout distance over 5/15/30/60 candles; candle body/wick ratios and close location | Distinguishes early strength, confirmed breakout and exhaustion | Implemented as causal namespaced features in market-feature definition v4; grouped ablation pending |
+| Executed flow | Base/quote imbalance; short-vs-long quote-flow change; positive-flow persistence; candidate price/flow absorption; quote-volume ratio | Measures who is crossing the spread and whether that pressure moves price | 1/3/5/15/60/240/480 flow, acceleration, persistence and candidate absorption features implemented in v4; CVD/trade-size history still absent |
 | Participation shock | Quote-volume surprise, trade-count surprise, median trade size and robust relative-volume score | Helps separate a meaningful move from a thin wick or ordinary time-of-day activity | Current trade-count ratio is a simple previous-20-bar average; no seasonal baseline |
-| Volatility state | Multi-window realised volatility, range estimators, upside/downside semivariance, volatility percentile, compression/expansion and jump scores | Measures move potential and risk without pretending volatility alone predicts direction | Current implementation has RV20 and ATR14 only |
+| Volatility state | Multi-window realised volatility, range estimators, upside/downside semivariance, volatility percentile, compression/expansion and jump scores | Measures move potential and risk without pretending volatility alone predicts direction | RV5/15/20/60/240/480 and compression ratios through 480 bars implemented; semivariance, percentiles and jump scores remain open |
 | Cross-asset context | BTC/ETH lagged returns, breadth, relative strength and residual return after market beta | Tests whether a coin is moving on its own demand or merely following the market | Not currently a built-in feature family |
 
 These can be derived from the stored candles without introducing a new external data provider. The key work is correct causal definitions, feature versioning and an ablation report—not simply adding a large indicator library.
@@ -386,9 +385,9 @@ At every stage, keep the five-primary-module architecture. Feature collection/de
 
 ## 10. What this audit cannot yet conclude
 
-The source code shows which features are implemented, how examples are sampled, how labels are constructed and which promotion checks run. It cannot tell us which feature actually led a surge on the owner's local market history.
+The source code shows which features are implemented, how examples are sampled, how labels are constructed and which promotion checks run. The v4 multi-hour feature, v4 payoff-label and fit-sampling improvements are on a working branch, but code changes alone cannot tell us which feature actually led a surge on the owner's local market history.
 
-The four SQLite databases are stored on the owner's HDD and were not read as part of this source-code audit. No actual per-feature ablation, feature-importance stability, probability reliability, paper-fill replay or per-horizon local training report has been produced here. The previous owner-provided runtime checkpoint had model_ready=false and a training summary from outcome-sampling version 2; it is stale evidence for the current version-3 implementation and must not be used as a fresh result.
+The four SQLite databases are stored on the owner's HDD and were not read as part of this source-code audit. No actual per-feature ablation, feature-importance stability, probability reliability, paper-fill replay or per-horizon local training report has been produced here. The previous owner-provided runtime checkpoint had model_ready=false and a training summary from outcome-sampling version 2; it is stale evidence for the current version-4 label and sampling implementation and must not be used as a fresh result.
 
 The next empirical step is a **read-only local data audit** followed by a reproducible feature-ablation run. Do not move, delete, rebuild or overwrite the four SQLite stores. Verify a consistent backup before any planned maintenance. Keep TRADING_MODE=paper, LIVE_TRADING_ENABLED=false and the loopback dashboard setting unchanged.
 
