@@ -246,7 +246,7 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 - Summary: Avoid serializing live decision and paper risk ticker snapshots behind concurrent market-history SQLite writes; retain existing five-second freshness checks and add regression coverage for non-persisting runtime reads.
 
 ## PR #39 — Switch surge forecasting to five-minute candles
-- Merged (UTC): pending
-- Merge commit: pending
+- Merged (UTC): 2026-12-12 05:26:43 UTC
+- Merge commit: [09b8e64c2dd9d1fca35e1d2127d8fce1633aa7e4](https://github.com/NOMORE-M/crypto-ai-trader/commit/09b8e64c2dd9d1fca35e1d2127d8fce1633aa7e4)
 - Pull request: [#39](https://github.com/NOMORE-M/crypto-ai-trader/pull/39)
 - Summary: Default market analysis and training to 5-minute candles, use 15m as the shortest default horizon, bind model artifacts and registry routing to the training timeframe, scale prediction feature freshness to the candle interval plus cycle interval, preserve existing 1m history as a separate series, and update operator/research documentation.
