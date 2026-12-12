@@ -233,4 +233,12 @@ This sequence is designed for the current Ubuntu/local-first application and avo
 7. Jaquart, P., Dann, D. and Weinhardt, C. (2021), “Short-term bitcoin market prediction via machine learning,” *The Journal of Finance and Data Science*, 7, 45–66. https://doi.org/10.1016/j.jfds.2021.03.001
 8. Bergsli, L. Ø., Lind, A. F., Molnár, P. and Polasik, M. (2022), “Forecasting volatility of Bitcoin,” *Research in International Business and Finance*, 59, 101540. https://doi.org/10.1016/j.ribaf.2021.101540
 
+## 13. Execution-cost evidence required for promotion
+
+A held-out model score is not an economic result. The evaluator now withholds estimated_net_strategy_mean_return and estimated_net_strategy_positive_rate unless every selected 70%-threshold surge signal has a point-in-time spread observation. It does not silently treat missing spread as zero. When available, the accepted spread source is either the validated core spread field or the canonical provider feature execution.spread_percent (full bid/ask spread in percent, available no later than the feature timestamp).
+
+The default promotion gate requires at least five held-out selected surge signals, complete spread coverage across those signals, and positive mean return after two-sided fees, configured slippage and the observed spread. Legacy active models that lack this evidence are archived when the registry is opened and cannot be routed. These conditions are evidence gates, not a profitability guarantee: the spread can change between feature time and fill time, and the paper fill model remains an approximation.
+
+The current historical training builder primarily replays completed candles and does not reconstruct historical bid/ask quotes. Do not use a candle-range proxy as though it were an observed spread. A future capture/provider increment must persist timestamped bid/ask or valid local-book observations with event/receipt times, enforce point-in-time availability, and feed execution.spread_percent into the training feature provider. Until then, no promoted LONG model is preferable to a model whose estimated costs are understated.
+
 **Interpretation:** these papers use different assets, venues, sampling rates, labels, horizons, costs and evaluation designs. Their published rankings are hypotheses for this project, not expected accuracy gains or return forecasts.

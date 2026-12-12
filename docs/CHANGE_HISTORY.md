@@ -273,3 +273,10 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 - Merge commit: [31142d9a580c7a76ec578981153376fcd91dbc2b](https://github.com/NOMORE-M/crypto-ai-trader/commit/31142d9a580c7a76ec578981153376fcd91dbc2b)
 - Pull request: pending
 - Summary: Bound per-instrument historical feature snapshots and pre-split labelled examples using uniform chronological sampling, enforce horizon-sized gaps before labels are retained, release per-instrument references after processing, expose instrument-level training progress, and persist uncaught background failures as failed runs. Preserve all stored candle history and keep fit-sample capacity, chronological splitting, calibration, held-out evaluation and promotion gates intact.
+
+
+## PR #44 — fix(learning): require complete after-cost surge evidence
+- Merged (UTC): pending
+- Merge commit: pending
+- Pull request: [#44](https://github.com/NOMORE-M/crypto-ai-trader/pull/44)
+- Summary: Stop treating missing historical spread as zero in held-out surge evaluation; require complete point-in-time spread coverage, a minimum selected-signal count and positive after-cost expectancy for model promotion; reject legacy active models without this economic evidence; document the new readiness requirements.

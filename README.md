@@ -20,7 +20,7 @@ A local-first cryptocurrency market-intelligence, upward-surge forecasting and p
 | Forecasting | Eight independently evaluated upward-surge horizons |
 | Decisions | LONG-only paper entries; otherwise NO_TRADE |
 | Risk and execution | Independent risk gate, persistent paper ledger, fees/slippage, protective exits and reconciliation |
-| Learning | Future-only labels, purged chronological evaluation, calibration, held-out promotion gates and opt-in research-only feature ablations |
+| Learning | Future-only labels, purged chronological evaluation, calibration, held-out promotion gates including complete spread evidence and positive after-cost expectancy, and opt-in research-only feature ablations |
 | Dashboard | Local, read-only, loopback-only HTTP dashboard; expected browser disconnects do not produce noisy server tracebacks |
 | Live trading | Not implemented; remains locked |
 
@@ -82,7 +82,7 @@ Surge-label v4 approximates entry at the next completed candle open (rather than
 
 The example scheduled-training cap is 30,000 **fit rows per horizon**. To bound peak memory before labels are allocated, training now builds uniformly spaced feature snapshots per instrument, then keeps horizon-spaced outcome windows before accumulating examples. The cap is scaled for the configured chronological fit fraction and instrument holdout, so the intended fit-row ceiling remains available; calibration and held-out partitions are not class-balanced, but they are drawn from the same bounded time sample rather than every candle in the full history. The live history window remains 1,000 completed candles and the training feature lookback remains 480 candles. Existing local `.env` files are not overwritten by `cp -n`; update `APP_MODEL_TRAINING_MAX_EXAMPLES=30000` explicitly after updating the checkout.
 
-The example training batch processes up to 30 instruments per run, with a 20% unseen-instrument holdout. Model promotion requires adequate independent samples, class balance, calibration and held-out quality. Do not weaken these gates to make a model appear ready. Each horizon is evaluated independently; a horizon without a compatible, calibrated, promoted model remains NO_TRADE.
+The example training batch processes up to 30 instruments per run, with a 20% unseen-instrument holdout. Model promotion additionally requires at least five held-out predicted-surge signals, point-in-time spread coverage for every selected signal, and a strictly positive held-out mean return after two-sided fees, slippage and spread. Missing historical spread is now treated as unavailable, never as zero; a candidate without complete spread coverage cannot be promoted. A provider can supply the canonical execution.spread_percent feature (full spread in percent, e.g. 0.20 means 0.20%) from point-in-time bid/ask observations. The built-in candle-only backfill does not reconstruct historical bid/ask spread, so horizons may remain NO_TRADE until genuine spread observations are captured and available to training. Do not weaken these gates to make a model appear ready. Each horizon is evaluated independently; a horizon without a compatible, calibrated, promoted model remains NO_TRADE.
 
 ## Storage
 
