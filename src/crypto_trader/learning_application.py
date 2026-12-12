@@ -5854,7 +5854,7 @@ class LocalApplicationOrchestrator:
                 started_at,
             )
 
-            issues: list[str]
+            issues: list[str] = []
             rejections: list[str] = []
             labelled_by_horizon: dict[str, list[LabelledTrainingExample]] = {
                 horizon.name: [] for horizon in self.config.prediction_horizons
