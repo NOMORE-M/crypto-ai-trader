@@ -304,7 +304,7 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 
 
 ## PR #48 — feat(learning): evaluate a research-only early-surge classifier
-- Merged (UTC): pending
-- Merge commit: pending
+- Merged (UTC): 2026-12-12 19:09:03 UTC
+- Merge commit: [e9aa287af1ae8bce6ea31bf1c3ba35cd2a803dba](https://github.com/NOMORE-M/crypto-ai-trader/commit/e9aa287af1ae8bce6ea31bf1c3ba35cd2a803dba)
 - Pull request: pending
 - Summary: Add a metrics-only linear classifier for the first-third-of-horizon early-surge target to the opt-in grouped research run; fit features on training only, calibrate on a purged earlier validation subset, audit later validation rows, and report average precision, Brier skill, threshold metrics and selected-signal after-cost evidence on the untouched test. The classifier is never registered, promoted or routed; update tests and operator/research documentation.
