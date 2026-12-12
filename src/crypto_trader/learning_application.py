@@ -3083,9 +3083,9 @@ class LearningApplicationModule:
         """Bound one horizon's samples while keeping forward outcomes independent.
 
         The first pass keeps only feature timestamps at or after the previous
-        retained outcome horizon plus one timeframe bar, accounting for the
-        forward label's candle-close boundary. The optional second pass uniformly
-        thins that chronological set to the requested cap without class balancing.
+        retained outcome boundary, rounded up to the next candle close. The
+        optional second pass uniformly thins that chronological set to the
+        requested cap without class balancing.
         """
         if maximum_count < 1:
             raise ValueError("Maximum historical analysis count must be positive.")
@@ -3093,7 +3093,11 @@ class LearningApplicationModule:
             return ()
         non_overlapping: list[MarketAnalysis] = []
         previous_as_of: datetime | None = None
-        minimum_gap = horizon.duration + _timeframe_duration(analyses[0].timeframe)
+        timeframe_duration = _timeframe_duration(analyses[0].timeframe)
+        horizon_bars = math.ceil(
+            horizon.duration.total_seconds() / timeframe_duration.total_seconds()
+        )
+        minimum_gap = timeframe_duration * horizon_bars
         for analysis in analyses:
             as_of = analysis.features.as_of
             if previous_as_of is None or as_of - previous_as_of >= minimum_gap:
