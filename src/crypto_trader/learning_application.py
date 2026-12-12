@@ -2294,6 +2294,385 @@ class LinearModelTrainer:
             test_sample_count=len(split.test),
         )
 
+    def train_early_surge_research(
+        self,
+        split: WalkForwardSplit,
+        *,
+        included_feature_families: Sequence[str] | None = (),
+        probability_threshold: Decimal = Decimal("0.70"),
+    ) -> dict[str, object]:
+        """Fit a non-deployable early-surge classifier on the existing split.
+
+        The method deliberately returns metrics only. It does not create a model
+        artifact, register a candidate, or expose probabilities to production
+        inference. Feature scaling is fit on training only; temperature
+        calibration uses an earlier purged validation subset; metrics use only
+        the untouched test partition.
+        """
+        _probability(probability_threshold, "early-surge research probability threshold")
+        base_result: dict[str, object] = {
+            "experiment": "early_surge_research_head",
+            "probability_threshold": str(probability_threshold),
+            "training_sample_count": len(split.training),
+            "validation_sample_count": len(split.validation),
+            "test_sample_count": len(split.test),
+        }
+        if (
+            len(split.training) < self.config.minimum_training_samples
+            or len(split.validation) < self.config.minimum_calibration_samples
+            or not split.test
+        ):
+            return {
+                **base_result,
+                "status": "insufficient_partition_samples",
+            }
+
+        all_examples = (*split.training, *split.validation, *split.test)
+        horizons = {example.outcome.horizon for example in all_examples}
+        timeframes = {example.features.timeframe for example in all_examples}
+        if len(horizons) != 1 or len(timeframes) != 1:
+            raise ModelTrainingError(
+                "Early-surge research requires one horizon and one timeframe."
+            )
+        first_test_time = min(example.features.as_of for example in split.test)
+        validation_cutoff = max(
+            example.outcome.outcome_end_time for example in split.validation
+        )
+        if validation_cutoff >= first_test_time:
+            raise ModelTrainingError(
+                "Early-surge validation outcomes overlap the held-out test partition."
+            )
+
+        raw_extra_feature_names = {
+            name
+            for example in split.training
+            for name, value in example.features.additional_features.items()
+            if value is not None
+        }
+        if any(
+            name in _LINEAR_FEATURE_NAMES or name.endswith(".is_missing")
+            for name in raw_extra_feature_names
+        ):
+            raise ModelTrainingError(
+                "Early-surge additional features conflict with the reserved schema."
+            )
+        available_families = {
+            name.partition(".")[0] for name in raw_extra_feature_names
+        }
+        if included_feature_families is None:
+            selected_families = available_families
+            selected_extra_names = raw_extra_feature_names
+        else:
+            requested = tuple(included_feature_families)
+            if (
+                len(requested) != len(set(requested))
+                or any(
+                    not re.fullmatch(r"[a-z][a-z0-9_-]{0,63}", family)
+                    for family in requested
+                )
+            ):
+                raise ModelTrainingError(
+                    "Early-surge feature-family selection is invalid."
+                )
+            unknown = set(requested) - available_families
+            if unknown:
+                raise ModelTrainingError(
+                    "Early-surge feature-family selection references unavailable inputs."
+                )
+            selected_families = set(requested)
+            selected_extra_names = {
+                name for name in raw_extra_feature_names
+                if name.partition(".")[0] in selected_families
+            }
+
+        missingness_names = {
+            f"{name}.is_missing"
+            for name in (*_BASE_MISSINGNESS_SOURCE_NAMES, *selected_extra_names)
+        }
+        feature_names = (
+            *_LINEAR_FEATURE_NAMES,
+            *tuple(sorted(selected_extra_names | missingness_names)),
+        )
+        raw_training = tuple(
+            _model_feature_vector(
+                example.features,
+                feature_names,
+                require_additional_features=False,
+            )
+            for example in split.training
+        )
+        means = tuple(
+            sum(row[column] for row in raw_training) / len(raw_training)
+            for column in range(len(feature_names))
+        )
+        variances = tuple(
+            sum((row[column] - means[column]) ** 2 for row in raw_training)
+            / len(raw_training)
+            for column in range(len(feature_names))
+        )
+        scales = tuple(
+            math.sqrt(value) if value > 1e-12 else 1.0
+            for value in variances
+        )
+        training_vectors = tuple(
+            _normalise_vector(row, means, scales) for row in raw_training
+        )
+        training_labels = tuple(
+            int(example.outcome.is_early_surge) for example in split.training
+        )
+        training_positive_count = sum(training_labels)
+        training_negative_count = len(training_labels) - training_positive_count
+        base_result.update({
+            "feature_count": len(feature_names),
+            "included_feature_families": sorted(selected_families),
+            "training_early_surge_positive_count": training_positive_count,
+            "training_early_surge_negative_count": training_negative_count,
+        })
+        if not training_positive_count or not training_negative_count:
+            return {
+                **base_result,
+                "status": "insufficient_training_class_variation",
+                "calibrated": False,
+            }
+
+        early_weights = self._fit_binary(training_vectors, training_labels)
+        validation_vectors = tuple(
+            _normalise_vector(
+                _model_feature_vector(
+                    example.features,
+                    feature_names,
+                    require_additional_features=False,
+                ),
+                means,
+                scales,
+            )
+            for example in split.validation
+        )
+        calibration_split_index = len(split.validation) // 2
+        initial_fit_examples = split.validation[:calibration_split_index]
+        audit_examples = split.validation[calibration_split_index:]
+        audit_start = (
+            min(example.features.as_of for example in audit_examples)
+            if audit_examples else None
+        )
+        fit_indices = tuple(
+            index
+            for index, example in enumerate(initial_fit_examples)
+            if audit_start is not None
+            and example.outcome.outcome_end_time < audit_start
+        )
+        fit_examples = tuple(initial_fit_examples[index] for index in fit_indices)
+        fit_vectors = tuple(validation_vectors[index] for index in fit_indices)
+        audit_vectors = validation_vectors[calibration_split_index:]
+        fit_labels = tuple(
+            int(example.outcome.is_early_surge) for example in fit_examples
+        )
+        audit_labels = tuple(
+            int(example.outcome.is_early_surge) for example in audit_examples
+        )
+        fit_positive_count = sum(fit_labels)
+        fit_negative_count = len(fit_labels) - fit_positive_count
+        audit_positive_count = sum(audit_labels)
+        audit_negative_count = len(audit_labels) - audit_positive_count
+        fit_logits = tuple(
+            _dot(early_weights, vector) for vector in fit_vectors
+        )
+        audit_logits = tuple(
+            _dot(early_weights, vector) for vector in audit_vectors
+        )
+        temperature = self._calibrate_binary(fit_logits, fit_labels)
+        audit_probabilities = tuple(
+            _sigmoid(logit / temperature) for logit in audit_logits
+        )
+        calibration_ece = self._expected_calibration_error(
+            audit_probabilities,
+            audit_labels,
+        )
+        minimum_class_samples = self.config.minimum_calibration_class_samples
+        calibrated = (
+            len(fit_examples) >= self.config.minimum_calibration_samples
+            and len(audit_examples) >= self.config.minimum_calibration_samples
+            and fit_positive_count >= minimum_class_samples
+            and fit_negative_count >= minimum_class_samples
+            and audit_positive_count >= minimum_class_samples
+            and audit_negative_count >= minimum_class_samples
+            and calibration_ece <= self.config.maximum_calibration_ece
+        )
+
+        test_vectors = tuple(
+            _normalise_vector(
+                _model_feature_vector(
+                    example.features,
+                    feature_names,
+                    require_additional_features=False,
+                ),
+                means,
+                scales,
+            )
+            for example in split.test
+        )
+        test_labels = tuple(
+            int(example.outcome.is_early_surge) for example in split.test
+        )
+        test_probabilities = tuple(
+            _sigmoid(_dot(early_weights, vector) / temperature)
+            for vector in test_vectors
+        )
+        test_positive_count = sum(test_labels)
+        test_negative_count = len(test_labels) - test_positive_count
+        test_count = len(test_labels)
+        prior = Decimal(training_positive_count) / Decimal(len(training_labels))
+        prior_float = float(prior)
+        reference_brier = sum(
+            (prior_float - float(label)) ** 2 for label in test_labels
+        ) / test_count
+        test_brier = sum(
+            (probability - float(label)) ** 2
+            for probability, label in zip(test_probabilities, test_labels, strict=True)
+        ) / test_count
+        brier_skill = (
+            1.0 - test_brier / reference_brier
+            if reference_brier > 1e-15 else None
+        )
+        log_loss = -sum(
+            math.log(min(1.0 - 1e-12, max(1e-12, probability)))
+            if label else
+            math.log(min(1.0 - 1e-12, max(1e-12, 1.0 - probability)))
+            for probability, label in zip(test_probabilities, test_labels, strict=True)
+        ) / test_count
+
+        selected = tuple(
+            index for index, probability in enumerate(test_probabilities)
+            if Decimal(str(probability)) >= probability_threshold
+        )
+        selected_positive = sum(test_labels[index] for index in selected)
+        precision = (
+            Decimal(selected_positive) / Decimal(len(selected))
+            if selected else None
+        )
+        recall = (
+            Decimal(selected_positive) / Decimal(test_positive_count)
+            if test_positive_count else None
+        )
+
+        # Average precision with tied scores grouped together, so arbitrary row
+        # ordering cannot change the result for equal model probabilities.
+        ranked = sorted(
+            zip(test_probabilities, test_labels, strict=True),
+            key=lambda item: item[0],
+            reverse=True,
+        )
+        average_precision: float | None = None
+        if test_positive_count:
+            cumulative_true = 0
+            cumulative_seen = 0
+            previous_score: float | None = None
+            group_true = 0
+            group_size = 0
+            precision_recall_area = 0.0
+            for score, label in ranked:
+                if previous_score is not None and score != previous_score:
+                    if group_true:
+                        cumulative_true += group_true
+                        cumulative_seen += group_size
+                        precision_recall_area += (
+                            group_true / test_positive_count
+                        ) * (cumulative_true / cumulative_seen)
+                    group_true = 0
+                    group_size = 0
+                previous_score = score
+                group_true += label
+                group_size += 1
+            if group_true:
+                cumulative_true += group_true
+                cumulative_seen += group_size
+                precision_recall_area += (
+                    group_true / test_positive_count
+                ) * (cumulative_true / cumulative_seen)
+            average_precision = precision_recall_area
+
+        fixed_round_trip_cost = (
+            self.config.paper_fee_rate * Decimal("2")
+            + self.config.paper_slippage_basis_points / Decimal("10000") * Decimal("2")
+        )
+        selected_gross_returns: list[Decimal] = []
+        selected_net_returns: list[Decimal] = []
+        selected_spread_count = 0
+        for index in selected:
+            example = split.test[index]
+            outcome = example.outcome
+            gross_return = (
+                outcome.strategy_realised_return
+                if outcome.strategy_realised_return is not None
+                else outcome.realised_return
+            )
+            selected_gross_returns.append(gross_return)
+            spread = example.features.spread_percent
+            if spread is None:
+                spread = example.features.additional_features.get(
+                    "execution.spread_percent"
+                )
+            if spread is None:
+                spread = example.features.additional_features.get(
+                    "spot_flow.spread_percent"
+                )
+            if spread is not None and spread.is_finite() and spread >= _ZERO:
+                selected_spread_count += 1
+                selected_net_returns.append(
+                    gross_return - fixed_round_trip_cost - spread / Decimal("100")
+                )
+
+        return {
+            **base_result,
+            "status": "completed" if calibrated else "uncalibrated_research_only",
+            "calibrated": calibrated,
+            "calibration_temperature": str(temperature),
+            "calibration_expected_calibration_error": str(calibration_ece),
+            "calibration_fit_sample_count": len(fit_examples),
+            "calibration_fit_early_surge_positive_count": fit_positive_count,
+            "calibration_fit_early_surge_negative_count": fit_negative_count,
+            "calibration_audit_sample_count": len(audit_examples),
+            "calibration_audit_early_surge_positive_count": audit_positive_count,
+            "calibration_audit_early_surge_negative_count": audit_negative_count,
+            "test_early_surge_positive_count": test_positive_count,
+            "test_early_surge_negative_count": test_negative_count,
+            "test_early_surge_prevalence": str(
+                Decimal(test_positive_count) / Decimal(test_count)
+            ),
+            "test_brier_score": str(test_brier),
+            "test_brier_skill_score": (
+                str(brier_skill) if brier_skill is not None else None
+            ),
+            "test_log_loss": str(log_loss),
+            "test_average_precision": (
+                str(average_precision) if average_precision is not None else None
+            ),
+            "test_precision_at_threshold": (
+                str(precision) if precision is not None else None
+            ),
+            "test_recall_at_threshold": (
+                str(recall) if recall is not None else None
+            ),
+            "selected_signal_count": len(selected),
+            "selected_early_surge_precision": (
+                str(precision) if precision is not None else None
+            ),
+            "selected_signal_gross_mean_return": (
+                str(sum(selected_gross_returns, start=_ZERO) / Decimal(len(selected_gross_returns)))
+                if selected_gross_returns else None
+            ),
+            "selected_signal_estimated_net_mean_return": (
+                str(sum(selected_net_returns, start=_ZERO) / Decimal(len(selected_net_returns)))
+                if selected_net_returns and selected_spread_count == len(selected_gross_returns)
+                else None
+            ),
+            "selected_signals_with_spread": selected_spread_count,
+            "selected_signal_spread_coverage": (
+                str(Decimal(selected_spread_count) / Decimal(len(selected)))
+                if selected else "0"
+            ),
+        }
+
     def _fit_softmax(
         self,
         vectors: Sequence[Sequence[float]],
