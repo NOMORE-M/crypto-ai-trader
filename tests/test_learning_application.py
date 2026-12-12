@@ -3643,7 +3643,9 @@ def test_strategy_return_uses_paper_trailing_exit_not_horizon_close() -> None:
     assert label.is_surge is True
     assert label.strategy_exit_reason == "trailing-stop"
     assert label.strategy_realised_return is not None
-    assert label.strategy_realised_return == Decimal("106") * Decimal("0.98") / Decimal("100") - Decimal("1")
+    assert label.strategy_realised_return == (
+        Decimal("106") * Decimal("0.98") / Decimal("100") - Decimal("1")
+    )
     assert label.time_to_surge_seconds is not None
 
 
