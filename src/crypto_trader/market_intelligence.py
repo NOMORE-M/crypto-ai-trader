@@ -2431,15 +2431,20 @@ class MarketFeatureEngine:
             if len(candles) >= window + 1 and all(
                 item.quote_volume is not None for item in candles[-(window + 1):]
             ):
-                baseline = _mean(
+                quote_window_baseline = _mean(
                     tuple(
                         item.quote_volume
                         for item in candles[-(window + 1):-1]
                         if item.quote_volume is not None
                     )
                 )
-                if baseline is not None and baseline > _ZERO:
-                    quote_ratio = (latest.quote_volume or _ZERO) / baseline
+                if (
+                    quote_window_baseline is not None
+                    and quote_window_baseline > _ZERO
+                ):
+                    quote_ratio = (
+                        latest.quote_volume or _ZERO
+                    ) / quote_window_baseline
             extra[f"spot_flow.quote_volume_ratio_{window}"] = quote_ratio
 
         flow_15 = quote_imbalance_by_window[15]
