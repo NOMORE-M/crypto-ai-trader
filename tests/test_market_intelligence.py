@@ -1220,6 +1220,162 @@ async def test_market_module_backfill_persists_pages_and_supports_recent_window(
 
 
 @pytest.mark.asyncio
+async def test_market_backfill_resumes_after_a_valid_persisted_prefix(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    selected = instrument()
+    rows = tuple(candle(index) for index in range(5))
+    adapter = BinanceSpotAdapter()
+    store = SQLiteMarketDataStore(":memory:")
+    market = MarketIntelligenceModule(adapters=(adapter,), repository=store)
+    calls: list[datetime] = []
+
+    async def fake_get_ohlcv(
+        requested: Instrument,
+        timeframe: str,
+        start_time: datetime | None = None,
+        end_time: datetime | None = None,
+        limit: int = 500,
+    ) -> Sequence[Candle]:
+        assert requested == selected
+        assert timeframe == "1m"
+        assert start_time is not None
+        calls.append(start_time)
+        matching = tuple(
+            item for item in rows
+            if item.open_time >= start_time
+            and (end_time is None or item.open_time <= end_time)
+        )
+        return matching[:limit]
+
+    monkeypatch.setattr(adapter, "get_ohlcv", fake_get_ohlcv)
+    try:
+        # Simulate a previous process stopping after committing its first page.
+        await store.save_candles(rows[:2])
+
+        resumed = await market.backfill_candles(
+            selected,
+            "1m",
+            rows[0].open_time,
+            max_candles=5,
+            page_size=2,
+        )
+
+        assert resumed.candles_received == 3
+        assert resumed.history_exhausted is False
+        assert calls == [rows[2].open_time, rows[4].open_time]
+        assert await store.get_candles(selected, "1m") == rows
+
+        # A repeated call after a completed target performs no historical requests.
+        already_complete = await market.backfill_candles(
+            selected,
+            "1m",
+            rows[0].open_time,
+            max_candles=5,
+            page_size=2,
+        )
+        assert already_complete.candles_received == 0
+        assert already_complete.history_exhausted is False
+        assert len(calls) == 2
+    finally:
+        await market.close()
+
+
+@pytest.mark.asyncio
+async def test_market_backfill_restarts_at_original_window_when_prefix_has_unresolved_gap(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    selected = instrument()
+    rows = tuple(
+        candle(index)
+        for index in (0, 2, 3, 4)
+    )
+    adapter = BinanceSpotAdapter()
+    store = SQLiteMarketDataStore(":memory:")
+    market = MarketIntelligenceModule(adapters=(adapter,), repository=store)
+    calls: list[datetime] = []
+
+    async def fake_get_ohlcv(
+        requested: Instrument,
+        timeframe: str,
+        start_time: datetime | None = None,
+        end_time: datetime | None = None,
+        limit: int = 500,
+    ) -> Sequence[Candle]:
+        assert start_time is not None
+        calls.append(start_time)
+        matching = tuple(
+            item for item in rows
+            if item.open_time >= start_time
+            and (end_time is None or item.open_time <= end_time)
+        )
+        return matching[:limit]
+
+    monkeypatch.setattr(adapter, "get_ohlcv", fake_get_ohlcv)
+    try:
+        # This persisted prefix has an unverified one-candle gap.
+        await store.save_candles(rows[:2])
+
+        result = await market.backfill_candles(
+            selected,
+            "1m",
+            rows[0].open_time,
+            max_candles=4,
+            page_size=2,
+        )
+
+        assert result.candles_received == 4
+        assert calls[0] == rows[0].open_time
+        assert await store.get_candles(selected, "1m") == rows
+    finally:
+        await market.close()
+
+
+@pytest.mark.asyncio
+async def test_market_backfill_does_not_mark_an_open_final_candle_as_exhausted(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    selected = instrument()
+    rows = tuple(candle(index) for index in range(5))
+    adapter = BinanceSpotAdapter()
+    store = SQLiteMarketDataStore(":memory:")
+    market = MarketIntelligenceModule(adapters=(adapter,), repository=store)
+    as_of = rows[3].open_time + timedelta(seconds=30)
+
+    async def fake_get_ohlcv(
+        requested: Instrument,
+        timeframe: str,
+        start_time: datetime | None = None,
+        end_time: datetime | None = None,
+        limit: int = 500,
+    ) -> Sequence[Candle]:
+        assert start_time is not None
+        return tuple(
+            item for item in rows
+            if item.open_time >= start_time
+            and (end_time is None or item.open_time <= end_time)
+        )[:limit]
+
+    monkeypatch.setattr(adapter, "get_ohlcv", fake_get_ohlcv)
+    try:
+        await store.save_candles(rows[:3])
+        result = await market.backfill_candles(
+            selected,
+            "1m",
+            rows[0].open_time,
+            end_time=as_of,
+            max_candles=4,
+            page_size=4,
+        )
+
+        assert result.candles_received == 1
+        assert result.history_exhausted is False
+        assert await store.get_candles(selected, "1m") == rows[:4]
+    finally:
+        await market.close()
+
+
+@pytest.mark.asyncio
 async def test_market_backfill_reports_when_available_history_is_exhausted(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
