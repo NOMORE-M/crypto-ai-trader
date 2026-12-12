@@ -357,18 +357,18 @@ class HistoricalOutcomeLabeler:
             raise InvalidTrainingDataError(
                 "Historical candle series contains invalid, duplicate, or unordered rows."
             )
-        if report.missing_intervals:
+        invalid_issues = tuple(
+            issue for issue in report.issues
+            if issue.severity == "error" and issue.code != "missing_intervals"
+        )
+        if invalid_issues:
             raise InvalidTrainingDataError(
-                "Historical candle series has missing intervals and cannot be safely labelled."
+                "Historical candle series contains invalid, duplicate, unordered, or "
+                "misaligned rows."
             )
         if _has_partial_candles(candles, timeframe):
             raise InvalidTrainingDataError(
                 "Historical candle series contains partial candles and cannot be safely labelled."
-            )
-        if not report.is_valid:
-            raise InvalidTrainingDataError(
-                "Historical candle series contains invalid, duplicate, or unordered rows, "
-                "or rows outside the expected timeframe cadence."
             )
         return {candle.close_time: index for index, candle in enumerate(candles)}
 
@@ -426,6 +426,24 @@ class HistoricalOutcomeLabeler:
         future_candles = candles[anchor_index + 1 : exit_index + 1]
         if not future_candles:
             raise IncompleteOutcomeWindowError("No candles occur after the feature timestamp.")
+
+        outcome_quality = self.quality_validator.validate_candles(
+            features.instrument,
+            features.timeframe,
+            (anchor, *future_candles),
+        )
+        if outcome_quality.missing_intervals:
+            raise IncompleteOutcomeWindowError(
+                "Forward outcome window crosses one or more missing candle intervals."
+            )
+        invalid_outcome_issues = tuple(
+            issue for issue in outcome_quality.issues
+            if issue.severity == "error" and issue.code != "missing_intervals"
+        )
+        if invalid_outcome_issues:
+            raise InvalidTrainingDataError(
+                "Forward outcome window contains invalid or misaligned candles."
+            )
 
         entry_price = anchor.close
         exit_price = future_candles[-1].close
@@ -2524,19 +2542,32 @@ class LearningApplicationModule:
         if maximum_feature_lookback_candles < minimum_history_candles:
             raise ValueError("Maximum feature lookback cannot be shorter than warm-up history.")
         report = self.quality_validator.validate_candles(instrument, timeframe, candles)
+        invalid_issues = tuple(
+            issue for issue in report.issues
+            if issue.severity == "error" and issue.code != "missing_intervals"
+        )
         if _has_partial_candles(candles, timeframe):
             raise InvalidTrainingDataError(
                 "Cannot build historical features from a series containing partial candles."
             )
-        if not report.is_valid or report.missing_intervals:
+        if invalid_issues:
             raise InvalidTrainingDataError(
-                "Cannot build historical features from an invalid or incomplete candle series."
+                "Cannot build historical features from an invalid candle series."
             )
 
         output: list[MarketAnalysis] = []
         for index in range(minimum_history_candles, len(candles) + 1):
             window_start = max(0, index - maximum_feature_lookback_candles)
             history = candles[window_start:index]
+            quality = self.quality_validator.validate_candles(
+                instrument,
+                timeframe,
+                history,
+            )
+            # Technical indicators are candle-count based. Do not let a rolling
+            # feature window silently span more wall-clock time than its lookback.
+            if not quality.is_valid:
+                continue
             point_in_time_observations = tuple(
                 item for item in observations if item.observed_at <= history[-1].close_time
             )
@@ -2544,11 +2575,6 @@ class LearningApplicationModule:
                 instrument, timeframe, history, observations=point_in_time_observations
             )
             context = self.context_engine.classify(features)
-            quality = self.quality_validator.validate_candles(
-                instrument,
-                timeframe,
-                history,
-            )
             output.append(
                 MarketAnalysis(
                     instrument=instrument,
@@ -3888,6 +3914,7 @@ class LocalApplicationOrchestrator:
         last_request_candles = 0
         last_history_candles = 0
         last_missing_intervals = 0
+        last_verified_inactive_candles = 0
         last_quality_score: str | None = None
         last_first_candle: str | None = None
         last_last_candle: str | None = None
@@ -3928,6 +3955,7 @@ class LocalApplicationOrchestrator:
                 "last_request_candles_received": last_request_candles,
                 "last_history_candles": last_history_candles,
                 "last_missing_intervals": last_missing_intervals,
+                "last_verified_inactive_candles": last_verified_inactive_candles,
                 "last_history_quality_score": last_quality_score,
                 "last_history_first_candle": last_first_candle,
                 "last_history_last_candle": last_last_candle,
@@ -3946,7 +3974,8 @@ class LocalApplicationOrchestrator:
         async def process_instrument(instrument: Instrument) -> int:
             nonlocal failures
             nonlocal last_instrument, last_request_candles, last_history_candles
-            nonlocal last_missing_intervals, last_quality_score
+            nonlocal last_missing_intervals, last_verified_inactive_candles
+            nonlocal last_quality_score
             nonlocal last_first_candle, last_last_candle, last_disposition, last_error
 
             if self._history_bootstrap_stop_event.is_set():
@@ -3958,54 +3987,89 @@ class LocalApplicationOrchestrator:
                 request_count = 0
                 history_count = 0
                 missing_intervals = 0
+                verified_inactive_candles = 0
                 quality_score: str | None = None
                 first_candle: str | None = None
                 last_candle: str | None = None
                 disposition = "pending"
                 error_message: str | None = None
                 try:
-                    backfill_result = await self.market.backfill_candles(
-                        instrument,
-                        config.timeframe,
-                        start_time=start_time,
-                        end_time=as_of,
-                        max_candles=request_candles,
-                        page_size=1000,
-                    )
-                    if not isinstance(backfill_result, CandleBackfillResult):
-                        raise InvalidTrainingDataError(
-                            "Historical backfill did not return a coverage report."
+                    instrument_start_time = start_time
+                    previous_history_count = -1
+                    backfill_result: CandleBackfillResult | None = None
+                    for expansion_attempt in range(5):
+                        backfill_result = await self.market.backfill_candles(
+                            instrument,
+                            config.timeframe,
+                            start_time=instrument_start_time,
+                            end_time=as_of,
+                            max_candles=request_candles,
+                            page_size=1000,
                         )
-                    request_count = backfill_result.candles_received
-                    stored_history = await self.market.repository.get_candles(
-                        instrument,
-                        config.timeframe,
-                        start_time=start_time,
-                        end_time=as_of,
-                    )
-                    completed_history = tuple(
-                        candle for candle in stored_history if candle.close_time <= as_of
-                    )
-                    history_count = len(completed_history)
-                    if not completed_history:
-                        raise InvalidTrainingDataError(
-                            "Historical bootstrap returned no completed candles for an active "
-                            "instrument."
+                        if not isinstance(backfill_result, CandleBackfillResult):
+                            raise InvalidTrainingDataError(
+                                "Historical backfill did not return a coverage report."
+                            )
+                        request_count += backfill_result.candles_received
+                        stored_history = await self.market.repository.get_candles(
+                            instrument,
+                            config.timeframe,
+                            start_time=instrument_start_time,
+                            end_time=as_of,
                         )
+                        completed_history = tuple(
+                            candle for candle in stored_history if candle.close_time <= as_of
+                        )
+                        history_count = len(completed_history)
+                        if not completed_history:
+                            raise InvalidTrainingDataError(
+                                "Historical bootstrap returned no completed candles for an "
+                                "active instrument."
+                            )
 
-                    quality = self.market.quality_validator.validate_candles(
-                        instrument,
-                        config.timeframe,
-                        completed_history,
-                    )
-                    missing_intervals = quality.missing_intervals
-                    quality_score = str(quality.score)
-                    first_candle = completed_history[0].open_time.isoformat()
-                    last_candle = completed_history[-1].open_time.isoformat()
-                    if not quality.is_valid or quality.missing_intervals:
+                        inactive_intervals = await self.market.verify_inactive_candle_gaps(
+                            instrument,
+                            config.timeframe,
+                            completed_history,
+                        )
+                        quality = self.market.quality_validator.validate_candles(
+                            instrument,
+                            config.timeframe,
+                            completed_history,
+                            verified_inactive_intervals=inactive_intervals,
+                        )
+                        missing_intervals = quality.missing_intervals
+                        verified_inactive_candles = quality.verified_inactive_candles
+                        quality_score = str(quality.score)
+                        first_candle = completed_history[0].open_time.isoformat()
+                        last_candle = completed_history[-1].open_time.isoformat()
+                        if not quality.is_valid or quality.missing_intervals:
+                            raise InvalidTrainingDataError(
+                                "Persisted historical candle coverage is incomplete or invalid: "
+                                f"{quality.missing_intervals} unresolved missing intervals."
+                            )
+
+                        if history_count >= config.history_bootstrap_candles:
+                            break
+                        if quality.verified_inactive_candles == 0:
+                            break
+                        if history_count <= previous_history_count:
+                            # Extending the requested range added no real candles;
+                            # do not mistake a short result for the requested target.
+                            backfill_result = CandleBackfillResult(
+                                candles_received=backfill_result.candles_received,
+                                history_exhausted=True,
+                            )
+                            break
+                        previous_history_count = history_count
+                        shortage = max(
+                            config.history_bootstrap_candles + 1 - history_count,
+                            1,
+                        )
+                        instrument_start_time -= duration * shortage
+                    if backfill_result is None:
                         raise InvalidTrainingDataError(
-                            "Persisted historical candle coverage is incomplete or invalid: "
-                            f"{quality.missing_intervals} missing intervals."
+                            "Historical bootstrap did not complete a backfill attempt."
                         )
 
                     target_met = history_count >= config.history_bootstrap_candles
@@ -4040,6 +4104,7 @@ class LocalApplicationOrchestrator:
                     last_request_candles = request_count
                     last_history_candles = history_count
                     last_missing_intervals = missing_intervals
+                    last_verified_inactive_candles = verified_inactive_candles
                     last_quality_score = quality_score
                     last_first_candle = first_candle
                     last_last_candle = last_candle
