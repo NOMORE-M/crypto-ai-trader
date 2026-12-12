@@ -5550,7 +5550,8 @@ class LocalApplicationOrchestrator:
             raise LearningApplicationError("Application scheduler is already running.")
         self._running = True
         self._stop_event.clear()
-        if self.market.config.spot_microstructure_capture_enabled:
+        market_config = getattr(self.market, "config", None)
+        if getattr(market_config, "spot_microstructure_capture_enabled", False):
             self._spot_microstructure_capture_task = asyncio.create_task(
                 self._run_spot_microstructure_capture(),
                 name="spot-microstructure-capture",
