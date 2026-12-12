@@ -63,6 +63,7 @@ from crypto_trader.market_intelligence import (
     MarketContext,
     MarketDataQualityValidator,
     MarketFeatureSet,
+    MarketInactivityInterval,
     TrendRegime,
     VolatilityRegime,
 )
@@ -298,11 +299,32 @@ def test_labeler_rejects_missing_anchor_timestamp() -> None:
         HistoricalOutcomeLabeler().label(mismatched, rows, HORIZON_1M)
 
 
-def test_labeler_rejects_missing_history_intervals() -> None:
+def test_labeler_accepts_history_gap_outside_the_outcome_window() -> None:
     rows = (candle(0), candle(1), candle(3))
     features = PredictionFeatures.from_analysis(analysis_for(rows[0]))
-    with pytest.raises(InvalidTrainingDataError, match="missing intervals"):
-        HistoricalOutcomeLabeler().label(features, rows, HORIZON_1M)
+
+    label = HistoricalOutcomeLabeler().label(features, rows, HORIZON_1M)
+
+    assert label.exit_price == rows[1].close
+
+
+def test_labeler_omits_outcome_windows_that_cross_a_gap() -> None:
+    rows = (candle(0), candle(1), candle(3), candle(4))
+    features = PredictionFeatures.from_analysis(analysis_for(rows[1]))
+
+    with pytest.raises(IncompleteOutcomeWindowError, match="crosses"):
+        HistoricalOutcomeLabeler().label(
+            features,
+            rows,
+            PredictionHorizon("2m", timedelta(minutes=2)),
+        )
+
+    examples = HistoricalOutcomeLabeler().label_many(
+        (features,),
+        rows,
+        PredictionHorizon("2m", timedelta(minutes=2)),
+    )
+    assert examples == ()
 
 
 
@@ -398,6 +420,27 @@ def test_label_many_omits_only_incomplete_trailing_horizons() -> None:
     assert len(analyses) == 10
     assert len(labels) == 9
     assert labels[-1].features.as_of == rows[-2].close_time
+
+
+def test_historical_analysis_skips_only_feature_windows_crossing_gaps() -> None:
+    app = LearningApplicationModule()
+    rows = tuple(
+        candle(index, str(100 + index))
+        for index in range(60)
+        if index != 30
+    )
+
+    analyses = app.build_historical_analysis(
+        instrument(),
+        "1m",
+        rows,
+        minimum_history_candles=21,
+        maximum_feature_lookback_candles=21,
+    )
+
+    assert analyses
+    assert all(item.quality.is_valid for item in analyses)
+    assert any(item.features.as_of == rows[-1].close_time for item in analyses)
 
 
 def test_historical_analysis_uses_a_bounded_lookback() -> None:
@@ -773,6 +816,24 @@ class ApplicationFixtureRepository:
 
     def __init__(self, candles_by_symbol: dict[str, tuple[Candle, ...]]) -> None:
         self.candles_by_symbol = candles_by_symbol
+        self.inactive_intervals: list[MarketInactivityInterval] = []
+
+    async def save_inactive_interval(self, interval: MarketInactivityInterval) -> None:
+        self.inactive_intervals.append(interval)
+
+    async def get_inactive_intervals(
+        self,
+        selected: Instrument,
+        timeframe: str,
+        start_time: datetime | None = None,
+        end_time: datetime | None = None,
+    ) -> tuple[MarketInactivityInterval, ...]:
+        return tuple(
+            item for item in self.inactive_intervals
+            if item.instrument == selected and item.timeframe == timeframe
+            and (start_time is None or item.end_time > start_time)
+            and (end_time is None or item.start_time < end_time)
+        )
 
     async def get_candles(
         self,
@@ -887,6 +948,40 @@ class ApplicationFixtureMarket:
         if self.candle_fetch_delay_seconds:
             self.clock.current += timedelta(seconds=self.candle_fetch_delay_seconds)
         return self.candles_by_symbol[selected.symbol][-limit:]
+
+    async def verify_inactive_candle_gaps(
+        self,
+        selected: Instrument,
+        timeframe: str,
+        candles: tuple[Candle, ...],
+    ) -> tuple[MarketInactivityInterval, ...]:
+        existing = list(
+            await self.repository.get_inactive_intervals(
+                selected,
+                timeframe,
+                start_time=candles[0].open_time if candles else None,
+                end_time=candles[-1].close_time + timedelta(milliseconds=1)
+                if candles else None,
+            )
+        )
+        for previous, current in zip(candles, candles[1:], strict=False):
+            if current.open_time - previous.open_time <= timedelta(minutes=1):
+                continue
+            interval = MarketInactivityInterval(
+                instrument=selected,
+                timeframe=timeframe,
+                start_time=previous.close_time + timedelta(milliseconds=1),
+                end_time=current.open_time,
+                verified_at=self.clock.now_utc(),
+                verification_source="fixture_no_trade_evidence",
+            )
+            if not any(
+                item.start_time == interval.start_time and item.end_time == interval.end_time
+                for item in existing
+            ):
+                await self.repository.save_inactive_interval(interval)
+                existing.append(interval)
+        return tuple(existing)
 
     async def backfill_candles(
         self,
@@ -1181,6 +1276,39 @@ async def test_history_bootstrap_runs_once_and_persists_completion_per_instrumen
     await trading.close()
     application.close()
 
+
+
+@pytest.mark.asyncio
+async def test_history_bootstrap_expands_window_for_verified_inactive_periods() -> None:
+    application, trading, selected = make_application_runtime(with_model=False)
+    rows = tuple(
+        candle(index, selected_instrument=selected)
+        for index in range(31)
+        if index not in {10, 11, 12, 13, 14}
+    )
+    application.market.candles_by_symbol[selected.symbol] = rows
+    application.market.clock.current = rows[-1].close_time + timedelta(milliseconds=1)
+    application.market.repository = ApplicationFixtureRepository(
+        {selected.symbol: rows}
+    )
+    application.config = replace(
+        application.config,
+        history_bootstrap_enabled=True,
+        history_bootstrap_candles=25,
+        history_bootstrap_instruments_per_cycle=1,
+    )
+
+    await application.run_cycle()
+
+    status = application.history_bootstrap_status()
+    assert status["status"] == "completed"
+    assert status["target_met_instruments"] == 1
+    assert status["last_history_candles"] == 26
+    assert status["last_missing_intervals"] == 0
+    assert status["last_verified_inactive_candles"] == 5
+    assert len(application.market.backfill_calls) == 2
+    await trading.close()
+    application.close()
 
 
 @pytest.mark.asyncio

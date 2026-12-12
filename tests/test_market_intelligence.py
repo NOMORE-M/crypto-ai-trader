@@ -34,6 +34,7 @@ from crypto_trader.market_intelligence import (
     MarketDataQualityValidator,
     MarketDataStoreError,
     MarketFeatureEngine,
+    MarketInactivityInterval,
     MarketIntelligenceConfig,
     MarketIntelligenceModule,
     OrderBookLevel,
@@ -200,6 +201,41 @@ async def test_binance_ticker_normalises_decimal_fields() -> None:
 
 
 @pytest.mark.asyncio
+async def test_binance_aggregate_trade_check_distinguishes_empty_and_nonempty_windows() -> None:
+    calls = 0
+    start = datetime(2025, 1, 1, tzinfo=UTC)
+    end = start + timedelta(hours=1)
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal calls
+        calls += 1
+        assert request.url.path == "/api/v3/aggTrades"
+        assert request.url.params["symbol"] == "BTCUSDT"
+        assert request.url.params["startTime"] == str(int(start.timestamp() * 1000))
+        assert request.url.params["endTime"] == str(int(end.timestamp() * 1000) - 1)
+        assert request.url.params["limit"] == "1"
+        return httpx.Response(
+            200,
+            json=(
+                []
+                if calls == 1
+                else [{"T": int((start + timedelta(minutes=2)).timestamp() * 1000)}]
+            ),
+        )
+
+    client = httpx.AsyncClient(
+        base_url="https://api.binance.com",
+        transport=httpx.MockTransport(handler),
+    )
+    adapter = BinanceSpotAdapter(client=client)
+    assert await adapter.has_aggregate_trades(instrument(), start, end) is False
+    assert await adapter.has_aggregate_trades(instrument(), start, end) is True
+    assert calls == 2
+    await adapter.close()
+    await client.aclose()
+
+
+@pytest.mark.asyncio
 async def test_binance_maps_http_errors_to_adapter_error() -> None:
     client = httpx.AsyncClient(
         base_url="https://api.binance.com",
@@ -285,6 +321,36 @@ def test_quality_validator_rejects_missing_intervals_without_other_errors() -> N
         issue.code == "missing_intervals" and issue.severity == "error"
         for issue in report.issues
     )
+
+
+def test_quality_validator_accepts_only_fully_verified_inactive_gaps() -> None:
+    candles = (candle(0), candle(1), candle(4))
+    interval = MarketInactivityInterval(
+        instrument=instrument(),
+        timeframe="1m",
+        start_time=candles[1].close_time + timedelta(milliseconds=1),
+        end_time=candles[2].open_time,
+        verified_at=datetime.now(UTC),
+    )
+
+    report = MarketDataQualityValidator().validate_candles(
+        instrument(), "1m", candles, verified_inactive_intervals=(interval,)
+    )
+
+    assert report.missing_intervals == 0
+    assert report.verified_inactive_candles == 2
+    assert report.is_valid is True
+    assert any(issue.code == "verified_inactivity" for issue in report.issues)
+
+    incomplete_evidence = replace(
+        interval,
+        end_time=interval.end_time - timedelta(milliseconds=1),
+    )
+    unresolved = MarketDataQualityValidator().validate_candles(
+        instrument(), "1m", candles, verified_inactive_intervals=(incomplete_evidence,)
+    )
+    assert unresolved.missing_intervals == 2
+    assert unresolved.is_valid is False
 
 
 def test_quality_validator_accepts_ordered_complete_series() -> None:
@@ -498,6 +564,62 @@ async def test_sqlite_store_round_trips_ticker_and_candles() -> None:
     assert loaded[0].open == candles[0].open
     assert loaded[0].taker_buy_quote_volume == candles[0].taker_buy_quote_volume
     await store.close()
+
+
+@pytest.mark.asyncio
+async def test_sqlite_store_round_trips_verified_inactivity_intervals() -> None:
+    store = SQLiteMarketDataStore(":memory:")
+    selected = instrument()
+    start = datetime(2025, 1, 1, tzinfo=UTC)
+    interval = MarketInactivityInterval(
+        instrument=selected,
+        timeframe="1m",
+        start_time=start,
+        end_time=start + timedelta(minutes=15),
+        verified_at=start + timedelta(days=1),
+    )
+    await store.save_inactive_interval(interval)
+
+    restored = await store.get_inactive_intervals(
+        selected,
+        "1m",
+        start_time=start + timedelta(minutes=5),
+        end_time=start + timedelta(minutes=10),
+    )
+    assert restored == (interval,)
+    assert await store.get_inactive_intervals(
+        selected, "1h", start_time=start, end_time=start + timedelta(minutes=15)
+    ) == ()
+    await store.close()
+
+
+@pytest.mark.asyncio
+async def test_market_module_verifies_and_persists_zero_trade_gaps() -> None:
+    client = httpx.AsyncClient(
+        base_url="https://api.binance.com",
+        transport=httpx.MockTransport(
+            lambda request: httpx.Response(200, json=[])
+        ),
+    )
+    adapter = BinanceSpotAdapter(client=client)
+    repository = SQLiteMarketDataStore(":memory:")
+    market = MarketIntelligenceModule(adapters=(adapter,), repository=repository)
+    candles = (candle(0), candle(1), candle(4))
+
+    verified = await market.verify_inactive_candle_gaps(
+        instrument(), "1m", candles
+    )
+    report = MarketDataQualityValidator().validate_candles(
+        instrument(), "1m", candles, verified_inactive_intervals=verified
+    )
+
+    assert len(verified) == 1
+    assert verified[0].start_time == candles[1].close_time + timedelta(milliseconds=1)
+    assert verified[0].end_time == candles[2].open_time
+    assert report.is_valid is True
+    assert report.verified_inactive_candles == 2
+    await market.close()
+    await client.aclose()
 
 
 @pytest.mark.asyncio

@@ -377,6 +377,14 @@ class MarketExchangeAdapter(MarketDataSource, Protocol):
     ) -> Sequence[Candle]:
         """Return normalised OHLCV candles."""
 
+    async def has_aggregate_trades(
+        self,
+        instrument: Instrument,
+        start_time: datetime,
+        end_time: datetime,
+    ) -> bool:
+        """Return whether any aggregate trade exists in [start_time, end_time)."""
+
     async def get_order_book(
         self,
         instrument: Instrument,
@@ -464,6 +472,34 @@ class Candle:
 
 
 @dataclass(frozen=True, slots=True)
+class MarketInactivityInterval:
+    """Exchange-verified interval in which no aggregate trades occurred.
+
+    The interval uses a half-open UTC range [start_time, end_time). It records
+    evidence only; it never creates synthetic OHLCV candles.
+    """
+
+    instrument: Instrument
+    timeframe: str
+    start_time: datetime
+    end_time: datetime
+    verified_at: datetime
+    verification_source: str = "binance_aggTrades"
+
+    def __post_init__(self) -> None:
+        _timeframe_duration(self.timeframe)
+        for name in ("start_time", "end_time", "verified_at"):
+            value = getattr(self, name)
+            if value.tzinfo is None or value.utcoffset() is None:
+                raise DomainValidationError(f"Inactivity {name} must be timezone-aware.")
+            object.__setattr__(self, name, value.astimezone(UTC))
+        if self.end_time <= self.start_time:
+            raise DomainValidationError("Inactivity interval end must follow its start.")
+        if not self.verification_source.strip():
+            raise DomainValidationError("Inactivity verification source cannot be empty.")
+
+
+@dataclass(frozen=True, slots=True)
 class CandleBackfillResult:
     """Evidence returned by a bounded historical-candle backfill."""
 
@@ -546,6 +582,7 @@ class DataQualityReport:
     issues: tuple[DataQualityIssue, ...]
     irregular_intervals: int = 0
     misaligned_timestamps: int = 0
+    verified_inactive_candles: int = 0
 
 
 class TrendRegime(StrEnum):
@@ -918,6 +955,47 @@ class BinanceSpotAdapter:
             asks=ask_levels,
         )
 
+    async def has_aggregate_trades(
+        self,
+        instrument: Instrument,
+        start_time: datetime,
+        end_time: datetime,
+    ) -> bool:
+        """Check a bounded public aggTrades window without downloading trade history."""
+        start_ms = _to_milliseconds(start_time, "aggregate-trade start_time")
+        end_ms = _to_milliseconds(end_time, "aggregate-trade end_time")
+        if start_ms >= end_ms:
+            raise DomainValidationError("Aggregate-trade end_time must follow start_time.")
+
+        payload = await self._request_json(
+            "/api/v3/aggTrades",
+            {
+                "symbol": _binance_symbol(instrument),
+                "startTime": start_ms,
+                "endTime": end_ms - 1,
+                "limit": 1,
+            },
+        )
+        if not isinstance(payload, list):
+            raise MarketDataNormalizationError(
+                "Binance aggregate-trade response is malformed."
+            )
+        if not payload:
+            return False
+        trade = payload[0]
+        if not isinstance(trade, dict):
+            raise MarketDataNormalizationError(
+                "Binance returned a malformed aggregate-trade row."
+            )
+        trade_time = _utc_from_milliseconds(
+            trade.get("T"), "aggregate-trade time"
+        )
+        if not start_time.astimezone(UTC) <= trade_time < end_time.astimezone(UTC):
+            raise MarketDataNormalizationError(
+                "Binance aggregate-trade response falls outside the requested interval."
+            )
+        return True
+
     async def get_ohlcv(
         self,
         instrument: Instrument,
@@ -1170,6 +1248,18 @@ class HistoricalMarketDataRepository(MarketDataRepository, Protocol):
     ) -> tuple[Candle, ...]:
         """Read a time-bounded sequence of normalised candles."""
 
+    async def save_inactive_interval(self, interval: MarketInactivityInterval) -> None:
+        """Persist independently verified zero-trade coverage."""
+
+    async def get_inactive_intervals(
+        self,
+        instrument: Instrument,
+        timeframe: str,
+        start_time: datetime | None = None,
+        end_time: datetime | None = None,
+    ) -> tuple[MarketInactivityInterval, ...]:
+        """Read verified zero-trade intervals overlapping the requested range."""
+
     async def save_observations(self, observations: Sequence[MarketObservation]) -> None:
         """Persist generic, point-in-time source data."""
 
@@ -1274,6 +1364,27 @@ class SQLiteMarketDataStore(HistoricalMarketDataRepository):
                 ON market_observations (source_id, dataset, exchange_id, symbol, observed_at_ms);
             CREATE INDEX IF NOT EXISTS idx_observations_dataset_time
                 ON market_observations (dataset, observed_at_ms);
+
+            CREATE TABLE IF NOT EXISTS market_inactive_intervals (
+                exchange_id TEXT NOT NULL,
+                market_type TEXT NOT NULL,
+                product_type TEXT NOT NULL,
+                symbol TEXT NOT NULL,
+                timeframe TEXT NOT NULL,
+                start_time_ms INTEGER NOT NULL,
+                end_time_ms INTEGER NOT NULL,
+                verified_at_ms INTEGER NOT NULL,
+                verification_source TEXT NOT NULL,
+                PRIMARY KEY (
+                    exchange_id, market_type, product_type, symbol, timeframe,
+                    start_time_ms, end_time_ms
+                )
+            );
+            CREATE INDEX IF NOT EXISTS idx_inactive_intervals_range
+                ON market_inactive_intervals (
+                    exchange_id, market_type, product_type, symbol, timeframe,
+                    start_time_ms, end_time_ms
+                );
             """
         )
         self._ensure_candle_scope_columns()
@@ -1543,6 +1654,114 @@ class SQLiteMarketDataStore(HistoricalMarketDataRepository):
             for row in rows
         )
 
+    async def save_inactive_interval(self, interval: MarketInactivityInterval) -> None:
+        await asyncio.to_thread(self._save_inactive_interval_sync, interval)
+
+    def _save_inactive_interval_sync(self, interval: MarketInactivityInterval) -> None:
+        instrument = interval.instrument
+        row = (
+            instrument.exchange_id,
+            instrument.market_type,
+            instrument.product_type,
+            instrument.symbol,
+            interval.timeframe,
+            _to_milliseconds(interval.start_time, "inactivity start_time"),
+            _to_milliseconds(interval.end_time, "inactivity end_time"),
+            _to_milliseconds(interval.verified_at, "inactivity verified_at"),
+            interval.verification_source,
+        )
+        with self._lock:
+            self._ensure_open()
+            try:
+                with self._connection:
+                    self._connection.execute(
+                        """
+                        INSERT OR REPLACE INTO market_inactive_intervals (
+                            exchange_id, market_type, product_type, symbol, timeframe,
+                            start_time_ms, end_time_ms, verified_at_ms, verification_source
+                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        """,
+                        row,
+                    )
+            except sqlite3.Error as exc:
+                raise MarketDataStoreError(
+                    "Could not save verified market-inactivity interval."
+                ) from exc
+
+    async def get_inactive_intervals(
+        self,
+        instrument: Instrument,
+        timeframe: str,
+        start_time: datetime | None = None,
+        end_time: datetime | None = None,
+    ) -> tuple[MarketInactivityInterval, ...]:
+        return await asyncio.to_thread(
+            self._get_inactive_intervals_sync,
+            instrument,
+            timeframe,
+            start_time,
+            end_time,
+        )
+
+    def _get_inactive_intervals_sync(
+        self,
+        instrument: Instrument,
+        timeframe: str,
+        start_time: datetime | None,
+        end_time: datetime | None,
+    ) -> tuple[MarketInactivityInterval, ...]:
+        _timeframe_duration(timeframe)
+        clauses = [
+            "exchange_id = ?",
+            "market_type = ?",
+            "product_type = ?",
+            "symbol = ?",
+            "timeframe = ?",
+        ]
+        values: list[object] = [
+            instrument.exchange_id,
+            instrument.market_type,
+            instrument.product_type,
+            instrument.symbol,
+            timeframe,
+        ]
+        if start_time is not None:
+            clauses.append("end_time_ms > ?")
+            values.append(_to_milliseconds(start_time, "inactivity query start_time"))
+        if end_time is not None:
+            clauses.append("start_time_ms < ?")
+            values.append(_to_milliseconds(end_time, "inactivity query end_time"))
+        with self._lock:
+            self._ensure_open()
+            try:
+                rows = self._connection.execute(
+                    "SELECT * FROM market_inactive_intervals WHERE "
+                    + " AND ".join(clauses)
+                    + " ORDER BY start_time_ms ASC",
+                    values,
+                ).fetchall()
+            except sqlite3.Error as exc:
+                raise MarketDataStoreError(
+                    "Could not read verified market-inactivity intervals."
+                ) from exc
+        return tuple(
+            MarketInactivityInterval(
+                instrument=instrument,
+                timeframe=timeframe,
+                start_time=_utc_from_milliseconds(
+                    row["start_time_ms"], "inactivity start_time"
+                ),
+                end_time=_utc_from_milliseconds(
+                    row["end_time_ms"], "inactivity end_time"
+                ),
+                verified_at=_utc_from_milliseconds(
+                    row["verified_at_ms"], "inactivity verified_at"
+                ),
+                verification_source=str(row["verification_source"]),
+            )
+            for row in rows
+        )
+
     async def save_observations(self, observations: Sequence[MarketObservation]) -> None:
         await asyncio.to_thread(self._save_observations_sync, tuple(observations))
 
@@ -1723,6 +1942,7 @@ class MarketDataQualityValidator:
         instrument: Instrument,
         timeframe: str,
         candles: Sequence[Candle],
+        verified_inactive_intervals: Sequence[MarketInactivityInterval] = (),
     ) -> DataQualityReport:
         _timeframe_duration(timeframe)
         issues: list[DataQualityIssue] = []
@@ -1746,6 +1966,7 @@ class MarketDataQualityValidator:
         duplicates = 0
         out_of_order = 0
         missing_intervals = 0
+        verified_inactive_candles = 0
         irregular_intervals = 0
         misaligned_timestamps = 0
         previous: Candle | None = None
@@ -1772,7 +1993,19 @@ class MarketDataQualityValidator:
                     missing, irregular = _candle_interval_gap(
                         previous.open_time, candle.open_time, timeframe
                     )
-                    missing_intervals += missing
+                    if missing and not irregular:
+                        gap_start = previous.close_time + timedelta(milliseconds=1)
+                        gap_end = candle.open_time
+                        if _verified_inactive_gap_is_covered(
+                            instrument,
+                            timeframe,
+                            gap_start,
+                            gap_end,
+                            verified_inactive_intervals,
+                        ):
+                            verified_inactive_candles += missing
+                        else:
+                            missing_intervals += missing
                     irregular_intervals += int(irregular)
             previous = candle
 
@@ -1796,8 +2029,19 @@ class MarketDataQualityValidator:
             issues.append(
                 DataQualityIssue(
                     "missing_intervals",
-                    f"Found {missing_intervals} missing candle intervals.",
+                    f"Found {missing_intervals} unresolved missing candle intervals.",
                     "error",
+                )
+            )
+        if verified_inactive_candles:
+            issues.append(
+                DataQualityIssue(
+                    "verified_inactivity",
+                    (
+                        f"Found {verified_inactive_candles} candle intervals with no "
+                        "aggregate trades, verified against the exchange."
+                    ),
+                    "warning",
                 )
             )
         if irregular_intervals:
@@ -1852,12 +2096,39 @@ class MarketDataQualityValidator:
             issues=tuple(issues),
             irregular_intervals=irregular_intervals,
             misaligned_timestamps=misaligned_timestamps,
+            verified_inactive_candles=verified_inactive_candles,
         )
 
 
 # =============================================================================
 # 8. Feature engineering
 # =============================================================================
+
+
+def _verified_inactive_gap_is_covered(
+    instrument: Instrument,
+    timeframe: str,
+    gap_start: datetime,
+    gap_end: datetime,
+    intervals: Sequence[MarketInactivityInterval],
+) -> bool:
+    """Return true only when matching verified intervals cover the entire gap."""
+    matching = sorted(
+        (
+            item for item in intervals
+            if item.instrument == instrument and item.timeframe == timeframe
+            and item.start_time < gap_end and item.end_time > gap_start
+        ),
+        key=lambda item: item.start_time,
+    )
+    cursor = gap_start
+    for item in matching:
+        if item.start_time > cursor:
+            return False
+        cursor = max(cursor, item.end_time)
+        if cursor >= gap_end:
+            return True
+    return False
 
 
 def _mean(values: Sequence[Decimal]) -> Decimal | None:
@@ -2332,6 +2603,70 @@ class MarketIntelligenceModule:
             await self.repository.save_candles(candles)
         return candles
 
+    async def verify_inactive_candle_gaps(
+        self,
+        instrument: Instrument,
+        timeframe: str,
+        candles: Sequence[Candle],
+    ) -> tuple[MarketInactivityInterval, ...]:
+        """Verify and persist zero-trade evidence for aligned gaps in a candle series.
+
+        A positive trade result leaves the gap unresolved. Request errors propagate,
+        so an API failure can never be mistaken for an inactive market.
+        """
+        if not candles:
+            return ()
+        _timeframe_duration(timeframe)
+        existing = list(
+            await self.repository.get_inactive_intervals(
+                instrument,
+                timeframe,
+                start_time=candles[0].open_time,
+                end_time=candles[-1].close_time + timedelta(milliseconds=1),
+            )
+        )
+        adapter = self.select_adapter(
+            instrument.exchange_id,
+            instrument.market_type,
+            require_historical_ohlcv=True,
+        )
+        max_query_span = timedelta(days=1)
+        for previous, current in zip(candles, candles[1:], strict=False):
+            if current.open_time <= previous.open_time:
+                continue
+            missing, irregular = _candle_interval_gap(
+                previous.open_time, current.open_time, timeframe
+            )
+            if missing <= 0 or irregular:
+                continue
+            gap_start = previous.close_time + timedelta(milliseconds=1)
+            gap_end = current.open_time
+            if _verified_inactive_gap_is_covered(
+                instrument, timeframe, gap_start, gap_end, existing
+            ):
+                continue
+
+            cursor = gap_start
+            has_trades = False
+            while cursor < gap_end:
+                chunk_end = min(cursor + max_query_span, gap_end)
+                if await adapter.has_aggregate_trades(instrument, cursor, chunk_end):
+                    has_trades = True
+                    break
+                cursor = chunk_end
+
+            if not has_trades:
+                interval = MarketInactivityInterval(
+                    instrument=instrument,
+                    timeframe=timeframe,
+                    start_time=gap_start,
+                    end_time=gap_end,
+                    verified_at=datetime.now(UTC),
+                )
+                await self.repository.save_inactive_interval(interval)
+                existing.append(interval)
+        return tuple(existing)
+
     async def backfill_candles(
         self,
         instrument: Instrument,
@@ -2487,6 +2822,7 @@ __all__ = [
     "MarketExchangeAdapter",
     "Candle",
     "CandleBackfillResult",
+    "MarketInactivityInterval",
     "MarketObservation",
     "OrderBookLevel",
     "OrderBookSnapshot",
