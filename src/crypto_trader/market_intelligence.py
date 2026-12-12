@@ -1296,21 +1296,21 @@ class BinanceSpotAdapter:
         duration = _timeframe_duration(timeframe)
         duration_ms = int(duration.total_seconds() * 1000)
         instrument_by_symbol: dict[str, Instrument] = {}
-        for instrument in instruments:
+        for selected_instrument in instruments:
             if (
-                instrument.exchange_id != self.exchange_id
-                or instrument.product_type != "spot"
-                or instrument.market_type != "crypto"
+                selected_instrument.exchange_id != self.exchange_id
+                or selected_instrument.product_type != "spot"
+                or selected_instrument.market_type != "crypto"
             ):
                 raise UnsupportedInstrumentError(
                     "Spot microstructure capture accepts Binance Spot instruments only."
                 )
-            symbol = _binance_symbol(instrument).upper()
+            symbol = _binance_symbol(selected_instrument).upper()
             if symbol in instrument_by_symbol:
                 raise DomainValidationError(
                     "Spot microstructure stream contains duplicate instruments."
                 )
-            instrument_by_symbol[symbol] = instrument
+            instrument_by_symbol[symbol] = selected_instrument
         if len(instrument_by_symbol) > 10:
             raise DomainValidationError(
                 "Spot microstructure stream is limited to 10 instruments per connection."
@@ -2530,7 +2530,7 @@ class SpotMicrostructureFeatureProvider:
         ticker: MarketTicker | None,
         order_book: OrderBookSnapshot | None,
         observations: Sequence[MarketObservation],
-    ) -> Mapping[str, Decimal | None]:
+    ) -> Mapping[str, Decimal | float | None]:
         """Return bar-window flow plus a fresh top-of-book spread/imbalance."""
         if not candles:
             return {}
@@ -2558,7 +2558,7 @@ class SpotMicrostructureFeatureProvider:
             if quote_time is not None and quote_time <= latest_close_ms:
                 quote_candidates.append((quote_time, payload))
 
-        output: dict[str, Decimal | None] = {}
+        output: dict[str, Decimal | float | None] = {}
         for window in (1, 3, 5, 15, 60, 240, 480):
             expected = tuple(
                 latest_start_ms - offset * duration_ms
