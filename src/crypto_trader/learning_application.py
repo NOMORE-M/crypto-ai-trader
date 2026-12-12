@@ -3999,7 +3999,7 @@ class LocalApplicationOrchestrator:
                     previous_history_count = -1
                     backfill_result: CandleBackfillResult | None = None
                     quality: DataQualityReport | None = None
-                    for expansion_attempt in range(5):
+                    for _expansion_attempt in range(5):
                         backfill_result = await self.market.backfill_candles(
                             instrument,
                             config.timeframe,
