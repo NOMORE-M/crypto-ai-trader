@@ -1985,3 +1985,35 @@ def test_prebreakout_flow_features_remain_missing_without_quote_notional_data() 
     assert extra["spot_flow.quote_volume_ratio_20"] is None
     assert extra["spot_flow.sell_pressure_absorption_candidate_15"] is None
     assert extra["spot_flow.buy_pressure_absorption_candidate_15"] is None
+
+def test_multi_hour_features_require_complete_240_and_480_bar_windows() -> None:
+    history = tuple(candle(index) for index in range(500))
+    features = MarketFeatureEngine().calculate(instrument(), "1m", history)
+    extra = features.additional_features
+
+    assert extra["price_structure.return_240_bars"] is not None
+    assert extra["price_structure.return_480_bars"] is not None
+    assert extra["price_structure.range_fraction_240_bars"] is not None
+    assert extra["price_structure.range_fraction_480_bars"] is not None
+    assert extra["price_structure.range_position_480_bars"] is not None
+    assert extra["price_structure.breakout_distance_480_bars"] is not None
+    assert extra["price_structure.range_compression_60_vs_240"] is not None
+    assert extra["price_structure.range_compression_240_vs_480"] is not None
+    assert extra["spot_flow.quote_imbalance_240_bars"] is not None
+    assert extra["spot_flow.quote_imbalance_480_bars"] is not None
+    assert extra["spot_flow.quote_imbalance_change_60v240"] is not None
+    assert extra["spot_flow.quote_imbalance_change_240v480"] is not None
+    assert extra["spot_flow.quote_volume_ratio_240"] is not None
+    assert extra["spot_flow.quote_volume_ratio_480"] is not None
+    assert extra["volatility.realised_240_bars"] is not None
+    assert extra["volatility.realised_480_bars"] is not None
+    assert extra["volatility.compression_60_vs_240"] is not None
+    assert extra["volatility.compression_240_vs_480"] is not None
+
+    shorter = MarketFeatureEngine().calculate(
+        instrument(), "1m", history[:480]
+    ).additional_features
+    assert shorter["price_structure.return_480_bars"] is None
+    assert shorter["price_structure.range_fraction_480_bars"] is None
+    assert shorter["spot_flow.quote_imbalance_480_bars"] is None
+    assert shorter["volatility.realised_480_bars"] is None
