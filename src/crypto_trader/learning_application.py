@@ -8281,6 +8281,7 @@ __all__ = [
     "IncompleteOutcomeWindowError",
     "InvalidEvaluationDataError",
     "OutcomeLabel",
+    "DirectionalBarrierOutcome",
     "LabelledTrainingExample",
     "HistoricalOutcomeLabeler",
     "WalkForwardSplit",
