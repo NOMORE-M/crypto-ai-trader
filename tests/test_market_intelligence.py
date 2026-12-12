@@ -216,7 +216,11 @@ async def test_binance_aggregate_trade_check_distinguishes_empty_and_nonempty_wi
         assert request.url.params["limit"] == "1"
         return httpx.Response(
             200,
-            json=[] if calls == 1 else [{"T": int((start + timedelta(minutes=2)).timestamp() * 1000)}],
+            json=(
+                []
+                if calls == 1
+                else [{"T": int((start + timedelta(minutes=2)).timestamp() * 1000)}]
+            ),
         )
 
     client = httpx.AsyncClient(
