@@ -3899,6 +3899,19 @@ class LearningApplicationModule:
                     if metrics.strategy_early_surge_precision is not None else None
                 ),
             })
+        try:
+            early_surge_result = self.model_trainer.train_early_surge_research(
+                split,
+                included_feature_families=(),
+            )
+        except Exception as exc:
+            results.append({
+                "experiment": "early_surge_research_head",
+                "status": "failed",
+                "error_type": type(exc).__name__,
+            })
+        else:
+            results.append(early_surge_result)
         return tuple(results)
 
     def build_and_train_candidate(
