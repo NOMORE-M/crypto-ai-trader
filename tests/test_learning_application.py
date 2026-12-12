@@ -51,9 +51,9 @@ from crypto_trader.learning_application import (
     OutcomeLabel,
     RegistryPredictionModel,
     SQLiteModelRegistry,
-    _ExecutionMarketDataSource,
     TemporalDatasetSplitter,
     WalkForwardSplit,
+    _ExecutionMarketDataSource,
     _model_feature_vector,
     _send_dashboard_http_response,
 )
