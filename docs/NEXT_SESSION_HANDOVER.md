@@ -8,7 +8,8 @@
 - Permanent integration branch: `main`.
 - PR #46 — sequence-validated Spot depth capture — merged as `547413e96ec6fd55a48ab5f24831234cce500b15`.
 - PR #47 — research-only first-third early-surge target and held-out timing diagnostics — merged as `f21c8002cb8ba0831ada1f7c1270b6021a497674`.
-- PR #48 — research-only early-surge classifier — open from `feat/early-surge-research-head`. Check the PR's current head and latest Actions run before merging. The last verified CI run during this handover passed Ruff, strict mypy and pytest on Python 3.11 and 3.12, plus the PR history check; a final documentation commit may trigger a fresh run.
+- PR #48 — research-only early-surge classifier — merged as `e9aa287af1ae8bce6ea31bf1c3ba35cd2a803dba`; latest PR-head CI passed Ruff, strict mypy and pytest on Python 3.11 and 3.12, plus the PR history check. Post-merge `main` quality CI also passed.
+- PR #49 — research-only first-passage directional barrier labels — open from `feat/directional-barrier-research`; check the current PR head and Actions run before merging.
 - The disposable branch `feat/early-entry-outcome-research` is merged (PR #47). Older merged workspaces include `feat/sequence-correct-spot-depth` (PR #46), `feat/spot-microstructure-capture` (PR #45), and `fix/economic-promotion-evidence` (PR #44).
 
 The GitHub connection used for this work supports branch creation, file commits, pull requests and merging, but did not expose a branch-delete operation. The merged disposable branches have **not** been deleted. After confirming each merge, remove those merged branches through GitHub's branch management UI. Keep `main` and any open PR branch.
@@ -19,7 +20,7 @@ Every PR targeting `main` must update `docs/CHANGE_HISTORY.md` with its own `PR 
 
 Primary objective: find assets while they are still relatively cheap to enter, before a sustained upward move, and exit under a realistic LONG paper protective path. A conventional late breakout signal is not equivalent to an early accumulation signal.
 
-Secondary objective: identify downside risk / SHORT conditions as a separate research problem. The current direction classifier is based on terminal horizon return; it is **not** a downside-barrier-before-upside model and does not establish short-strategy expectancy.
+Secondary objective: identify downside risk / SHORT conditions as a separate research problem. The production direction classifier is still based on terminal horizon return and does not establish short-strategy expectancy. PR #49 adds a separate research-only first-passage label with upper-first, lower-first, neither and ambiguous outcomes, but no calibrated downside-risk model or short strategy is yet approved.
 
 Operating boundary remains paper-only:
 - `TRADING_MODE=paper`
@@ -71,6 +72,13 @@ PR #48 adds a metrics-only early-surge classifier to the existing opt-in grouped
 - The result appears in `/api/training` as an `early_surge_research_head` entry inside `feature_ablation_results`.
 - Fail-closed tests verify that no early-positive training class returns `insufficient_training_class_variation`, and a validation audit missing either class returns `uncalibrated_research_only`.
 - It produces no model artifact, is not registered or promoted, and is never read by production inference or the decision engine.
+
+PR #49 adds a separate first-passage outcome label (not a model yet):
+- `UPPER_FIRST`, `LOWER_FIRST`, `NEITHER` and `AMBIGUOUS` describe which of configurable +5% / -6% barriers is reached first.
+- Entry is the next completed candle open; an opening gap through a barrier is a time-zero event.
+- If one OHLC candle touches both barriers, ordering is unknown and the outcome is kept as `AMBIGUOUS`, not assigned directionally.
+- A batch labeler validates the candle history once, checks each forward outcome window, and omits incomplete trailing horizons.
+- This remains research-only; it does not change the terminal direction label, surge-label v4, model routing, decision rules or execution.
 
 The opt-in grouped surge-feature comparison has six fits (baseline, price structure, Spot flow, Spot depth, volatility and all supported market features). The research head adds at most one more fit for each selected horizon: up to seven linear fits per horizon.
 
@@ -129,15 +137,16 @@ If using one microstructure feed across a full 60,000-candle history, the observ
 
 ## 8. Next work, in order
 
-1. Finish PR #48 CI, inspect the exact latest head and merge only when all required checks are green.
-2. Remove merged disposable branches after verifying PR #44–#47 are in `main`; keep only `main` and currently open workspaces.
+1. Finish PR #49 CI, inspect the exact latest head and merge only when all required checks are green.
+2. Remove merged disposable branches after verifying PR #44–#48 are in `main`; keep only `main` and currently open workspaces.
 3. Run the read-only owner-PC data/training audit and the one-horizon early-surge experiment described above.
-4. Compare the early head with the ordinary surge model on multiple rolling future-time folds, unseen instruments and regimes. Do not treat one test fold as sufficient.
-5. If results justify it, extend early-head experiments to price structure, Spot flow, Spot depth and volatility on identical splits; only accept groups with repeatable incremental held-out and after-cost value.
-6. Build an independent downside-barrier-before-upside research target and SHORT-risk head; do not reuse terminal direction or LONG expected return as a short strategy.
-7. Compare one constrained nonlinear challenger (e.g. shallow boosted trees) against the linear baseline only after the target/features have demonstrated value.
-8. Strengthen future-time, unseen-asset, confidence-interval, drawdown and cost-sensitivity evidence before any production promotion.
-9. Finish operational paper soak and reconciliation. Live execution remains a separate future design/review.
+4. Build a research-only multi-class first-passage model for `UPPER_FIRST`, `LOWER_FIRST`, `NEITHER` and `AMBIGUOUS`; calibrate each class independently and compare against terminal-return direction on identical purged splits.
+5. Evaluate whether ambiguous rows should be excluded or treated conservatively for any binary downside-risk experiment; record the choice before training.
+6. Compare the early-surge head and barrier model across multiple rolling future-time folds, unseen instruments and regimes. Do not treat one test fold as sufficient.
+7. If results justify it, extend early-head experiments to price structure, Spot flow, Spot depth and volatility on identical splits; only accept groups with repeatable incremental held-out and after-cost value.
+8. Compare one constrained nonlinear challenger (e.g. shallow boosted trees) against the linear baseline only after targets/features demonstrate value.
+9. Strengthen future-time, unseen-asset, confidence-interval, drawdown and cost-sensitivity evidence before any production promotion.
+10. Finish operational paper soak and reconciliation. Live execution remains a separate future design/review.
 
 ## 9. New-chat continuation prompt
 
