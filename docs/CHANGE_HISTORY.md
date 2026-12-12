@@ -252,7 +252,7 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 - Summary: Default market analysis and training to 5-minute candles, use 15m as the shortest default horizon, bind model artifacts and registry routing to the training timeframe, scale prediction feature freshness to the candle interval plus cycle interval, preserve existing 1m history as a separate series, and update operator/research documentation.
 
 ## PR #40 — Resume historical candle bootstrap from persisted pages
-- Merged (UTC): pending
-- Merge commit: pending
+- Merged (UTC): 2026-12-12 05:31:28 UTC
+- Merge commit: [46285996f47c88af16174c35cf72a26ef6fff1f7](https://github.com/NOMORE-M/crypto-ai-trader/commit/46285996f47c88af16174c35cf72a26ef6fff1f7)
 - Pull request: [#40](https://github.com/NOMORE-M/crypto-ai-trader/pull/40)
 - Summary: Resume a backfill from a quality-valid completed-candle prefix already committed to SQLite, fetch only the missing tail, fall back to the original start when stored coverage is invalid, and avoid classifying an in-progress final candle as exhausted history.
