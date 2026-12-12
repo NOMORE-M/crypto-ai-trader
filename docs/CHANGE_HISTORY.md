@@ -283,7 +283,7 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 
 
 ## PR #45 — feat(market): capture bounded Spot microstructure observations
-- Merged (UTC): pending
-- Merge commit: pending
+- Merged (UTC): 2026-12-12 15:03:43 UTC
+- Merge commit: [96433d23dcfd76ba36bf81700f85937cc99ec234](https://github.com/NOMORE-M/crypto-ai-trader/commit/96433d23dcfd76ba36bf81700f85937cc99ec234)
 - Pull request: pending
 - Summary: Add opt-in Binance Spot `aggTrade` and `bookTicker` capture for an explicit watchlist of at most ten symbols; persist only complete timeframe-bucketed observations; derive point-in-time multi-window aggressive-flow, spread and top-of-book features under market-feature definition v5; bound historical provider lookups to each feature lookback; add regression tests and operator guidance. Full sequence-reconciled depth capture and historical quote backfill remain deferred.
