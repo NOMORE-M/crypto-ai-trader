@@ -59,7 +59,7 @@ The Spot candle feature engine also derives, when the underlying fields are avai
 - Quote-flow acceleration between short and longer windows, positive-flow persistence, and candidate price/flow absorption interactions.
 - Multi-window returns, range position, prior-resistance breakout distance, range compression, candle body/wick/close-location ratios, and 5/15/60-candle realised volatility.
 
-The added families are namespaced additional features and are versioned by market-feature definition v3. Their predictive value is not established until grouped ablations run on local data.
+The added families are namespaced additional features and are versioned by market-feature definition v4. Their predictive value is not established until grouped ablations run on local data.
 
 The last three sets are real measurements from Binance candle fields, not estimated from candle colour. Binance documents quote volume, trade count, taker-buy base and taker-buy quote volume in its Spot kline payload: https://github.com/binance/binance-spot-api-docs/blob/master/web-socket-streams.md
 
@@ -81,7 +81,7 @@ This is deliberate point-in-time protection, not a reason to attach a newer tick
 
 ### Finding A — 100 one-minute candles do not represent the past for an 8–24h forecast
 
-The current scheduled-training maximum feature lookback is 100 candles. With the configured one-minute timeframe, that is approximately 100 minutes of context. The normal live candle request is also bounded to a short recent window.
+The prior scheduled-training maximum feature lookback was 100 candles (about 100 minutes). The working branch expands the feature lookback to 480 candles (8 hours on the one-minute timeframe), while keeping individual calculations bounded to 480 bars. The live request is now configured for up to 1,000 completed one-minute candles; the market adapter's single-kline request ceiling remains 1,000.
 
 An 8h, 12h, 18h or 24h model therefore does not currently receive a sufficiently broad multi-hour history merely because its label looks forward that far.
 
