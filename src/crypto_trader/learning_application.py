@@ -956,7 +956,7 @@ _BASE_MISSINGNESS_FEATURE_NAMES: tuple[str, ...] = tuple(
     f"{name}.is_missing" for name in _BASE_MISSINGNESS_SOURCE_NAMES
 )
 _FEATURE_SCHEMA_VERSION = 3
-_MARKET_FEATURE_DEFINITION_VERSION = 2
+_MARKET_FEATURE_DEFINITION_VERSION = 3
 _CALIBRATION_METHOD_VERSION = 2
 _OUTCOME_SAMPLING_METHOD_VERSION = 3
 
@@ -1236,7 +1236,7 @@ class LinearModelArtifact:
             raise ValueError("Model artifact calibration_method_version is unsupported.")
         if self.outcome_sampling_method_version not in {1, 2, 3}:
             raise ValueError("Model artifact outcome_sampling_method_version is unsupported.")
-        if self.market_feature_definition_version not in {1, 2}:
+        if self.market_feature_definition_version not in {1, 2, 3}:
             raise ValueError("Model artifact market_feature_definition_version is unsupported.")
         if self.surge_label_configuration_fingerprint and not re.fullmatch(
             r"[a-f0-9]{64}", self.surge_label_configuration_fingerprint
