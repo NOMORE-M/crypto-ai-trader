@@ -280,6 +280,8 @@ class MarketIntelligenceConfig:
     spot_microstructure_capture_enabled: bool = False
     spot_microstructure_capture_symbols: tuple[str, ...] = ()
     spot_microstructure_capture_batch_size: int = 250
+    spot_depth_capture_enabled: bool = False
+    spot_depth_snapshot_limit: int = 1000
 
     def __post_init__(self) -> None:
         if not self.rest_base_url.startswith(("https://", "http://")):
@@ -307,22 +309,30 @@ class MarketIntelligenceConfig:
             raise DomainValidationError("SQLite database path cannot be empty.")
         if not isinstance(self.spot_microstructure_capture_enabled, bool):
             raise DomainValidationError("Spot microstructure capture flag must be boolean.")
+        if not isinstance(self.spot_depth_capture_enabled, bool):
+            raise DomainValidationError("Spot depth capture flag must be boolean.")
         if self.spot_microstructure_capture_batch_size < 1:
             raise DomainValidationError("Spot microstructure capture batch size must be positive.")
+        if not 5 <= self.spot_depth_snapshot_limit <= 1000:
+            raise DomainValidationError(
+                "Spot depth snapshot limit must be between 5 and 1000 levels."
+            )
         symbols = tuple(item.strip().upper() for item in self.spot_microstructure_capture_symbols)
         if len(symbols) > 10:
-            raise DomainValidationError("Spot microstructure capture is limited to 10 instruments.")
+            raise DomainValidationError("Spot market capture is limited to 10 instruments.")
         if len(set(symbols)) != len(symbols):
-            raise DomainValidationError("Spot microstructure capture symbols must be unique.")
+            raise DomainValidationError("Spot market capture symbols must be unique.")
         for symbol in symbols:
             parts = symbol.split("/")
             if len(parts) != 2 or not all(_is_valid_binance_symbol(part) for part in parts):
                 raise DomainValidationError(
-                    f"Spot microstructure symbol {symbol!r} must use BASE/QUOTE format."
+                    f"Spot market capture symbol {symbol!r} must use BASE/QUOTE format."
                 )
-        if self.spot_microstructure_capture_enabled and not symbols:
+        if (
+            self.spot_microstructure_capture_enabled or self.spot_depth_capture_enabled
+        ) and not symbols:
             raise DomainValidationError(
-                "Spot microstructure capture requires an explicit symbol watchlist."
+                "Spot market capture requires an explicit symbol watchlist."
             )
         object.__setattr__(self, "spot_microstructure_capture_symbols", symbols)
 
@@ -343,6 +353,11 @@ class MarketIntelligenceConfig:
             ).split(",")
             if item.strip()
         )
+        depth_enabled_text = environ.get(
+            "MARKET_DATA_SPOT_DEPTH_CAPTURE_ENABLED", "false"
+        ).strip().lower()
+        if depth_enabled_text not in {"true", "false", "1", "0", "yes", "no"}:
+            raise DomainValidationError("Spot depth capture flag must be true or false.")
         try:
             return cls(
                 spot_microstructure_capture_enabled=(
@@ -351,6 +366,12 @@ class MarketIntelligenceConfig:
                 spot_microstructure_capture_symbols=capture_symbols,
                 spot_microstructure_capture_batch_size=int(
                     environ.get("MARKET_DATA_SPOT_MICROSTRUCTURE_BATCH_SIZE", "250")
+                ),
+                spot_depth_capture_enabled=(
+                    depth_enabled_text in {"true", "1", "yes"}
+                ),
+                spot_depth_snapshot_limit=int(
+                    environ.get("MARKET_DATA_SPOT_DEPTH_SNAPSHOT_LIMIT", "1000")
                 ),
                 rest_base_url=environ.get(
                     "BINANCE_REST_BASE_URL", "https://api.binance.com"
@@ -801,6 +822,237 @@ class _SpotMicrostructureBucket:
                 ),
                 "quote_observed_at_ms": self.quote_observed_at_ms,
             },
+            instrument=self.instrument,
+            schema_version=1,
+            external_id=(
+                _binance_symbol(self.instrument) + ":" + str(self.bucket_start_ms)
+            ),
+        )
+
+
+@dataclass(slots=True)
+class _SequenceValidatedDepthBook:
+    """Bounded local order book updated only by contiguous Binance Spot diff events."""
+
+    instrument: Instrument
+    snapshot_update_id: int
+    last_update_id: int
+    max_levels: int
+    bids: dict[Decimal, Decimal]
+    asks: dict[Decimal, Decimal]
+    event_time_ms: int
+
+    @staticmethod
+    def _read_levels(
+        raw_levels: object, side_name: str
+    ) -> dict[Decimal, Decimal]:
+        if not isinstance(raw_levels, list):
+            raise MarketDataNormalizationError(
+                f"Binance depth {side_name} levels are malformed."
+            )
+        levels: dict[Decimal, Decimal] = {}
+        for raw_level in raw_levels:
+            if not isinstance(raw_level, list) or len(raw_level) < 2:
+                raise MarketDataNormalizationError(
+                    f"Binance depth {side_name} level is malformed."
+                )
+            price = _decimal(raw_level[0], side_name + " price")
+            quantity = _decimal(raw_level[1], side_name + " quantity")
+            if price <= _ZERO or quantity < _ZERO:
+                raise MarketDataNormalizationError(
+                    f"Binance depth {side_name} level is outside valid bounds."
+                )
+            if quantity > _ZERO:
+                levels[price] = quantity
+        return levels
+
+    @staticmethod
+    def _integer(payload: Mapping[str, object], key: str) -> int:
+        value = payload.get(key)
+        if isinstance(value, bool):
+            raise MarketDataNormalizationError(
+                f"Binance depth update field {key!r} is malformed."
+            )
+        try:
+            selected = int(str(value))
+        except (TypeError, ValueError, OverflowError) as exc:
+            raise MarketDataNormalizationError(
+                f"Binance depth update field {key!r} is malformed."
+            ) from exc
+        if selected < 0:
+            raise MarketDataNormalizationError(
+                f"Binance depth update field {key!r} cannot be negative."
+            )
+        return selected
+
+    @classmethod
+    def from_snapshot(
+        cls,
+        instrument: Instrument,
+        payload: Mapping[str, object],
+        max_levels: int,
+        observed_at_ms: int,
+    ) -> _SequenceValidatedDepthBook:
+        update_id = cls._integer(payload, "lastUpdateId")
+        bids = cls._read_levels(payload.get("bids"), "bid")
+        asks = cls._read_levels(payload.get("asks"), "ask")
+        if not bids or not asks:
+            raise MarketDataNormalizationError(
+                "Binance depth snapshot must contain both sides of the book."
+            )
+        book = cls(
+            instrument=instrument,
+            snapshot_update_id=update_id,
+            last_update_id=update_id,
+            max_levels=max_levels,
+            bids=bids,
+            asks=asks,
+            event_time_ms=observed_at_ms,
+        )
+        book._trim_levels()
+        book._validate_uncrossed()
+        return book
+
+    def clone(self) -> _SequenceValidatedDepthBook:
+        """Return an independent point-in-time copy of the local book state."""
+        return _SequenceValidatedDepthBook(
+            instrument=self.instrument,
+            snapshot_update_id=self.snapshot_update_id,
+            last_update_id=self.last_update_id,
+            max_levels=self.max_levels,
+            bids=dict(self.bids),
+            asks=dict(self.asks),
+            event_time_ms=self.event_time_ms,
+        )
+
+    def _trim_levels(self) -> None:
+        if len(self.bids) > self.max_levels:
+            kept_bids = sorted(self.bids, reverse=True)[: self.max_levels]
+            self.bids = {price: self.bids[price] for price in kept_bids}
+        if len(self.asks) > self.max_levels:
+            kept_asks = sorted(self.asks)[: self.max_levels]
+            self.asks = {price: self.asks[price] for price in kept_asks}
+
+    def _validate_uncrossed(self) -> None:
+        if not self.bids or not self.asks:
+            raise MarketDataNormalizationError(
+                "Binance depth book has an empty side after an update."
+            )
+        if max(self.bids) >= min(self.asks):
+            raise MarketDataNormalizationError(
+                "Binance depth book became crossed after an update."
+            )
+
+    def apply_update(self, payload: Mapping[str, object]) -> str:
+        """Apply one diff event; return applied, stale or gap without guessing."""
+        first_update_id = self._integer(payload, "U")
+        final_update_id = self._integer(payload, "u")
+        if final_update_id < first_update_id:
+            raise MarketDataNormalizationError(
+                "Binance depth update ID range is reversed."
+            )
+        if final_update_id <= self.last_update_id:
+            return "stale"
+        expected_update_id = self.last_update_id + 1
+        if first_update_id > expected_update_id:
+            return "gap"
+
+        bid_updates = self._read_levels_with_zero(payload.get("b"), "bid")
+        ask_updates = self._read_levels_with_zero(payload.get("a"), "ask")
+        for price, quantity in bid_updates:
+            if quantity == _ZERO:
+                self.bids.pop(price, None)
+            else:
+                self.bids[price] = quantity
+        for price, quantity in ask_updates:
+            if quantity == _ZERO:
+                self.asks.pop(price, None)
+            else:
+                self.asks[price] = quantity
+        self._trim_levels()
+        self._validate_uncrossed()
+        self.last_update_id = final_update_id
+        event_time = self._integer(payload, "E")
+        self.event_time_ms = max(self.event_time_ms, event_time)
+        return "applied"
+
+    @staticmethod
+    def _read_levels_with_zero(
+        raw_levels: object, side_name: str
+    ) -> tuple[tuple[Decimal, Decimal], ...]:
+        if not isinstance(raw_levels, list):
+            raise MarketDataNormalizationError(
+                f"Binance depth {side_name} update levels are malformed."
+            )
+        updates: list[tuple[Decimal, Decimal]] = []
+        for raw_level in raw_levels:
+            if not isinstance(raw_level, list) or len(raw_level) < 2:
+                raise MarketDataNormalizationError(
+                    f"Binance depth {side_name} update level is malformed."
+                )
+            price = _decimal(raw_level[0], side_name + " price")
+            quantity = _decimal(raw_level[1], side_name + " quantity")
+            if price <= _ZERO or quantity < _ZERO:
+                raise MarketDataNormalizationError(
+                    f"Binance depth {side_name} update level is outside valid bounds."
+                )
+            updates.append((price, quantity))
+        return tuple(updates)
+
+    def quote_notional(self, side: str, levels: int) -> Decimal:
+        selected = sorted(self.bids, reverse=True) if side == "bid" else sorted(self.asks)
+        return sum(
+            (price * self.bids[price] if side == "bid" else price * self.asks[price]
+             for price in selected[:levels]),
+            start=_ZERO,
+        )
+
+    def to_payload(self) -> dict[str, object]:
+        result: dict[str, object] = {
+            "depth_snapshot_update_id": self.snapshot_update_id,
+            "depth_last_update_id": self.last_update_id,
+            "depth_event_time_ms": self.event_time_ms,
+            "depth_bid_level_count": len(self.bids),
+            "depth_ask_level_count": len(self.asks),
+        }
+        for levels in (5, 10, 20):
+            result[f"depth_top_{levels}_bid_quote_notional"] = str(
+                self.quote_notional("bid", levels)
+            )
+            result[f"depth_top_{levels}_ask_quote_notional"] = str(
+                self.quote_notional("ask", levels)
+            )
+        return result
+
+
+@dataclass(slots=True)
+class _SpotDepthBucket:
+    """One candle-sized point-in-time snapshot of a validated local depth book."""
+
+    instrument: Instrument
+    timeframe: str
+    bucket_start_ms: int
+    bucket_complete: bool
+    depth_sequence_complete: bool
+    book: _SequenceValidatedDepthBook
+    depth_update_count: int = 0
+
+    def to_observation(self, *, force_incomplete: bool = False) -> MarketObservation:
+        duration_ms = int(_timeframe_duration(self.timeframe).total_seconds() * 1000)
+        bucket_close_ms = self.bucket_start_ms + duration_ms - 1
+        payload: dict[str, object] = {
+            "bucket_start_ms": self.bucket_start_ms,
+            "timeframe": self.timeframe,
+            "bucket_complete": self.bucket_complete and not force_incomplete,
+            "depth_sequence_complete": self.depth_sequence_complete and not force_incomplete,
+            "depth_update_count": self.depth_update_count,
+            **self.book.to_payload(),
+        }
+        return MarketObservation(
+            source_id="binance-spot",
+            dataset="spot_depth_" + self.timeframe,
+            observed_at=datetime.fromtimestamp(bucket_close_ms / 1000, tz=UTC),
+            payload=payload,
             instrument=self.instrument,
             schema_version=1,
             external_id=(
@@ -1513,6 +1765,424 @@ class BinanceSpotAdapter:
                 )
             self._logger.warning(
                 "Binance microstructure stream ended; reconnecting."
+            )
+            await asyncio.sleep(self._config.websocket_reconnect_seconds)
+
+
+    async def stream_spot_depth(
+        self,
+        instruments: Sequence[Instrument],
+        timeframe: str,
+        reconnect: bool = True,
+    ) -> AsyncIterator[MarketObservation]:
+        """Capture candle-bucketed depth only while the Binance Spot book is in sync.
+
+        The socket is opened before REST snapshots are requested. Diff events are
+        buffered per symbol, the first event must overlap the snapshot update ID,
+        and every later event must cover the next expected update ID. A gap drops
+        the local book and starts a new snapshot cycle; no depth features are
+        emitted for a bar that overlaps an unsynchronised interval.
+        """
+        if not instruments:
+            raise DomainValidationError("Spot depth stream requires at least one instrument.")
+        duration_ms = int(_timeframe_duration(timeframe).total_seconds() * 1000)
+        instrument_by_symbol: dict[str, Instrument] = {}
+        for selected_instrument in instruments:
+            if (
+                selected_instrument.exchange_id != self.exchange_id
+                or selected_instrument.product_type != "spot"
+                or selected_instrument.market_type != "crypto"
+            ):
+                raise UnsupportedInstrumentError(
+                    "Spot depth capture accepts Binance Spot instruments only."
+                )
+            symbol = _binance_symbol(selected_instrument).upper()
+            if symbol in instrument_by_symbol:
+                raise DomainValidationError("Spot depth stream contains duplicate instruments.")
+            instrument_by_symbol[symbol] = selected_instrument
+        if len(instrument_by_symbol) > 10:
+            raise DomainValidationError(
+                "Spot depth stream is limited to 10 instruments per connection."
+            )
+
+        stream_names = [
+            symbol.lower() + "@depth@100ms" for symbol in instrument_by_symbol
+        ]
+        endpoint = (
+            self._config.websocket_base_url.rstrip("/")
+            + "/stream?streams="
+            + quote("/".join(stream_names), safe="/@")
+        )
+        max_buffered_events = max(1000, self._config.spot_depth_snapshot_limit * 2)
+
+        async def fetch_snapshot(selected_instrument: Instrument) -> Mapping[str, object]:
+            response = await self._request_json(
+                "/api/v3/depth",
+                {
+                    "symbol": _binance_symbol(selected_instrument),
+                    "limit": self._config.spot_depth_snapshot_limit,
+                },
+            )
+            if not isinstance(response, dict):
+                raise MarketDataNormalizationError(
+                    "Binance depth snapshot response is malformed."
+                )
+            return response
+
+        while True:
+            books: dict[str, _SequenceValidatedDepthBook | None] = {
+                symbol: None for symbol in instrument_by_symbol
+            }
+            buffers: dict[str, list[Mapping[str, object]]] = {
+                symbol: [] for symbol in instrument_by_symbol
+            }
+            snapshot_tasks: dict[str, asyncio.Task[Mapping[str, object]] | None] = {
+                symbol: None for symbol in instrument_by_symbol
+            }
+            snapshot_payloads: dict[str, Mapping[str, object] | None] = {
+                symbol: None for symbol in instrument_by_symbol
+            }
+            ready_since_ms: dict[str, int | None] = {
+                symbol: None for symbol in instrument_by_symbol
+            }
+            buckets: dict[str, _SpotDepthBucket | None] = {
+                symbol: None for symbol in instrument_by_symbol
+            }
+            connection_started_ms = int(datetime.now(UTC).timestamp() * 1000)
+            first_bucket_ms = (connection_started_ms // duration_ms) * duration_ms
+            connection_error: Exception | None = None
+
+            def new_bucket(
+                symbol: str,
+                bucket_start_ms: int,
+                *,
+                books: dict[str, _SequenceValidatedDepthBook | None] = books,
+                ready_since_ms: dict[str, int | None] = ready_since_ms,
+                first_bucket_ms: int = first_bucket_ms,
+            ) -> _SpotDepthBucket | None:
+                book = books[symbol]
+                if book is None:
+                    return None
+                ready_ms = ready_since_ms[symbol]
+                bucket_complete = bucket_start_ms > first_bucket_ms
+                sequence_complete = (
+                    bucket_complete and ready_ms is not None and ready_ms <= bucket_start_ms
+                )
+                return _SpotDepthBucket(
+                    instrument=instrument_by_symbol[symbol],
+                    timeframe=timeframe,
+                    bucket_start_ms=bucket_start_ms,
+                    bucket_complete=bucket_complete,
+                    depth_sequence_complete=sequence_complete,
+                    book=book.clone(),
+                )
+
+            def advance_buckets(
+                now_ms: int,
+                *,
+                books: dict[str, _SequenceValidatedDepthBook | None] = books,
+                buckets: dict[str, _SpotDepthBucket | None] = buckets,
+                new_bucket: Any = new_bucket,
+            ) -> list[MarketObservation]:
+                completed: list[MarketObservation] = []
+                for symbol in instrument_by_symbol:
+                    book = books[symbol]
+                    if book is None:
+                        continue
+                    bucket = buckets[symbol]
+                    if bucket is None:
+                        bucket_start = (now_ms // duration_ms) * duration_ms
+                        buckets[symbol] = new_bucket(symbol, bucket_start)
+                        continue
+                    while now_ms >= bucket.bucket_start_ms + duration_ms:
+                        completed.append(bucket.to_observation())
+                        next_start = bucket.bucket_start_ms + duration_ms
+                        buckets[symbol] = new_bucket(symbol, next_start)
+                        bucket = buckets[symbol]
+                        if bucket is None:
+                            break
+                return completed
+
+            def mark_depth_update(
+                symbol: str,
+                book: _SequenceValidatedDepthBook,
+                update_count: int,
+                now_ms: int,
+                *,
+                buckets: dict[str, _SpotDepthBucket | None] = buckets,
+                new_bucket: Any = new_bucket,
+            ) -> None:
+                bucket = buckets[symbol]
+                if bucket is None:
+                    bucket_start = (now_ms // duration_ms) * duration_ms
+                    bucket = new_bucket(symbol, bucket_start)
+                    buckets[symbol] = bucket
+                if bucket is not None:
+                    bucket.book = book.clone()
+                    bucket.depth_update_count += update_count
+
+            def attempt_snapshot_sync(
+                symbol: str,
+                now_ms: int,
+                *,
+                snapshot_tasks: dict[
+                    str, asyncio.Task[Mapping[str, object]] | None
+                ] = snapshot_tasks,
+                snapshot_payloads: dict[str, Mapping[str, object] | None] = snapshot_payloads,
+                buffers: dict[str, list[Mapping[str, object]]] = buffers,
+                books: dict[str, _SequenceValidatedDepthBook | None] = books,
+                ready_since_ms: dict[str, int | None] = ready_since_ms,
+                buckets: dict[str, _SpotDepthBucket | None] = buckets,
+                new_bucket: Any = new_bucket,
+                mark_depth_update: Any = mark_depth_update,
+            ) -> None:
+                task = snapshot_tasks[symbol]
+                if task is not None and task.done():
+                    snapshot_payloads[symbol] = task.result()
+                    snapshot_tasks[symbol] = None
+                snapshot_payload = snapshot_payloads[symbol]
+                if snapshot_payload is None or not buffers[symbol]:
+                    return
+                candidate = _SequenceValidatedDepthBook.from_snapshot(
+                    instrument_by_symbol[symbol],
+                    snapshot_payload,
+                    self._config.spot_depth_snapshot_limit,
+                    now_ms,
+                )
+                fresh_events = [
+                    event for event in buffers[symbol]
+                    if _SequenceValidatedDepthBook._integer(event, "u")
+                    > candidate.last_update_id
+                ]
+                applied_count = 0
+                for index, buffered_event in enumerate(fresh_events):
+                    first_update = _SequenceValidatedDepthBook._integer(
+                        buffered_event, "U"
+                    )
+                    final_update = _SequenceValidatedDepthBook._integer(
+                        buffered_event, "u"
+                    )
+                    expected_update = candidate.last_update_id + 1
+                    if index == 0 and not (
+                        first_update <= expected_update <= final_update
+                    ):
+                        # The REST snapshot is behind the first buffered event.
+                        # Fetch a newer snapshot instead of assuming a complete book.
+                        buffers[symbol] = fresh_events
+                        snapshot_payloads[symbol] = None
+                        snapshot_tasks[symbol] = asyncio.create_task(
+                            fetch_snapshot(instrument_by_symbol[symbol])
+                        )
+                        return
+                    status = candidate.apply_update(buffered_event)
+                    if status == "gap":
+                        buffers[symbol] = fresh_events[index:]
+                        snapshot_payloads[symbol] = None
+                        snapshot_tasks[symbol] = asyncio.create_task(
+                            fetch_snapshot(instrument_by_symbol[symbol])
+                        )
+                        return
+                    if status == "applied":
+                        applied_count += 1
+                buffers[symbol] = []
+                if not applied_count:
+                    # A snapshot is not sequence-synchronised until a diff event
+                    # bridges its next update ID. Keep the snapshot for the next event.
+                    return
+                snapshot_payloads[symbol] = None
+                books[symbol] = candidate
+                ready_since_ms[symbol] = now_ms
+                if buckets[symbol] is None:
+                    bucket_start = (now_ms // duration_ms) * duration_ms
+                    buckets[symbol] = new_bucket(symbol, bucket_start)
+                mark_depth_update(symbol, candidate, applied_count, now_ms)
+
+            def restart_symbol_sync(
+                symbol: str,
+                *,
+                current_buckets: dict[str, _SpotDepthBucket | None] = buckets,
+                current_books: dict[str, _SequenceValidatedDepthBook | None] = books,
+                current_ready_since_ms: dict[str, int | None] = ready_since_ms,
+                current_buffers: dict[str, list[Mapping[str, object]]] = buffers,
+                current_snapshot_payloads: dict[
+                    str, Mapping[str, object] | None
+                ] = snapshot_payloads,
+                current_snapshot_tasks: dict[
+                    str, asyncio.Task[Mapping[str, object]] | None
+                ] = snapshot_tasks,
+            ) -> None:
+                """Invalidate this symbol's current bucket and obtain a fresh snapshot."""
+                current_bucket = current_buckets[symbol]
+                if current_bucket is not None:
+                    current_bucket.depth_sequence_complete = False
+                current_books[symbol] = None
+                current_ready_since_ms[symbol] = None
+                current_buffers[symbol] = []
+                current_snapshot_payloads[symbol] = None
+                previous_task = current_snapshot_tasks[symbol]
+                if previous_task is not None and not previous_task.done():
+                    previous_task.cancel()
+                current_snapshot_tasks[symbol] = asyncio.create_task(
+                    fetch_snapshot(instrument_by_symbol[symbol])
+                )
+
+            try:
+                async with websockets.connect(
+                    endpoint,
+                    ping_interval=20,
+                    ping_timeout=20,
+                    close_timeout=5,
+                    max_queue=4096,
+                ) as connection:
+                    for symbol, selected_instrument in instrument_by_symbol.items():
+                        snapshot_tasks[symbol] = asyncio.create_task(
+                            fetch_snapshot(selected_instrument)
+                        )
+                        snapshot_payloads[symbol] = None
+                    await asyncio.sleep(0)
+                    iterator = connection.__aiter__()
+                    while True:
+                        now_ms = int(datetime.now(UTC).timestamp() * 1000)
+                        for symbol in instrument_by_symbol:
+                            if books[symbol] is None:
+                                try:
+                                    attempt_snapshot_sync(symbol, now_ms)
+                                except MarketDataNormalizationError as exc:
+                                    self._logger.warning(
+                                        "Invalid Binance depth snapshot/update for %s; "
+                                        "discarding the local book and resynchronising (%s).",
+                                        symbol,
+                                        type(exc).__name__,
+                                    )
+                                    restart_symbol_sync(symbol)
+                        for observation in advance_buckets(now_ms):
+                            yield observation
+                        try:
+                            raw_message = await asyncio.wait_for(
+                                anext(iterator), timeout=0.25
+                            )
+                        except TimeoutError:
+                            continue
+                        except StopAsyncIteration:
+                            break
+
+                        try:
+                            envelope = json.loads(raw_message)
+                        except (json.JSONDecodeError, TypeError) as exc:
+                            raise MarketDataNormalizationError(
+                                "Binance depth WebSocket sent invalid JSON."
+                            ) from exc
+                        if not isinstance(envelope, dict):
+                            continue
+                        payload = envelope.get("data", envelope)
+                        if not isinstance(payload, dict):
+                            continue
+                        stream_name = str(envelope.get("stream", "")).lower()
+                        if (
+                            str(payload.get("e", "")).lower() != "depthupdate"
+                            and not stream_name.endswith("@depth@100ms")
+                            and not stream_name.endswith("@depth")
+                        ):
+                            continue
+                        symbol = str(payload.get("s", "")).upper()
+                        if symbol not in instrument_by_symbol:
+                            continue
+                        received_ms = int(datetime.now(UTC).timestamp() * 1000)
+                        # Finalise any bar that ended while this socket read was
+                        # pending before applying the newly received update.
+                        for observation in advance_buckets(received_ms):
+                            yield observation
+
+                        if books[symbol] is None:
+                            if len(buffers[symbol]) >= max_buffered_events:
+                                buffers[symbol].clear()
+                                previous_task = snapshot_tasks[symbol]
+                                if previous_task is not None and not previous_task.done():
+                                    previous_task.cancel()
+                                snapshot_payloads[symbol] = None
+                                snapshot_tasks[symbol] = asyncio.create_task(
+                                    fetch_snapshot(instrument_by_symbol[symbol])
+                                )
+                            buffers[symbol].append(payload)
+                            try:
+                                attempt_snapshot_sync(symbol, received_ms)
+                            except MarketDataNormalizationError as exc:
+                                self._logger.warning(
+                                    "Invalid buffered Binance depth for %s; "
+                                    "discarding the local book and resynchronising (%s).",
+                                    symbol,
+                                    type(exc).__name__,
+                                )
+                                restart_symbol_sync(symbol)
+                            continue
+
+                        book = books[symbol]
+                        if book is None:
+                            continue
+                        try:
+                            status = book.apply_update(payload)
+                        except MarketDataNormalizationError as exc:
+                            self._logger.warning(
+                                "Invalid Binance depth update for %s; "
+                                "discarding the local book and resynchronising (%s).",
+                                symbol,
+                                type(exc).__name__,
+                            )
+                            restart_symbol_sync(symbol)
+                            continue
+                        if status == "stale":
+                            continue
+                        if status == "gap":
+                            current_bucket = buckets[symbol]
+                            if current_bucket is not None:
+                                current_bucket.depth_sequence_complete = False
+                            books[symbol] = None
+                            ready_since_ms[symbol] = None
+                            buffers[symbol] = [payload]
+                            snapshot_payloads[symbol] = None
+                            snapshot_tasks[symbol] = asyncio.create_task(
+                                fetch_snapshot(instrument_by_symbol[symbol])
+                            )
+                            continue
+                        mark_depth_update(symbol, book, 1, received_ms)
+            except asyncio.CancelledError:
+                for task in snapshot_tasks.values():
+                    if task is not None and not task.done():
+                        task.cancel()
+                raise
+            except (
+                OSError,
+                TimeoutError,
+                MarketDataNormalizationError,
+                websockets.exceptions.ConnectionClosed,
+            ) as exc:
+                connection_error = exc
+            finally:
+                for task in snapshot_tasks.values():
+                    if task is not None and not task.done():
+                        task.cancel()
+
+            for bucket in tuple(buckets.values()):
+                if bucket is not None:
+                    yield bucket.to_observation(force_incomplete=True)
+
+            if connection_error is not None:
+                if not reconnect:
+                    raise ExchangeAdapterError(
+                        "Binance Spot depth WebSocket connection closed."
+                    ) from connection_error
+                self._logger.warning(
+                    "Binance Spot depth stream disconnected; resynchronising snapshots (%s).",
+                    type(connection_error).__name__,
+                )
+                await asyncio.sleep(self._config.websocket_reconnect_seconds)
+                continue
+            if not reconnect:
+                raise ExchangeAdapterError(
+                    "Binance Spot depth WebSocket stream closed cleanly."
+                )
+            self._logger.warning(
+                "Binance Spot depth stream ended; reconnecting with fresh snapshots."
             )
             await asyncio.sleep(self._config.websocket_reconnect_seconds)
 
@@ -2640,6 +3310,163 @@ class SpotMicrostructureFeatureProvider:
         return output
 
 
+
+class SpotDepthFeatureProvider:
+    """Point-in-time top-level depth imbalance from sequence-valid Spot depth buckets."""
+
+    namespace = "spot_depth"
+
+    @staticmethod
+    def _decimal(payload: Mapping[str, object], key: str) -> Decimal | None:
+        value = payload.get(key)
+        if value is None:
+            return None
+        try:
+            selected = Decimal(str(value))
+        except (InvalidOperation, ValueError, TypeError):
+            return None
+        return selected if selected.is_finite() and selected >= _ZERO else None
+
+    @staticmethod
+    def _integer(payload: Mapping[str, object], key: str) -> int | None:
+        value = payload.get(key)
+        if isinstance(value, bool) or not isinstance(value, (int, str)):
+            return None
+        try:
+            return int(value)
+        except (TypeError, ValueError, OverflowError):
+            return None
+
+    def calculate(
+        self,
+        instrument: Instrument,
+        timeframe: str,
+        candles: Sequence[Candle],
+        ticker: MarketTicker | None,
+        order_book: OrderBookSnapshot | None,
+        observations: Sequence[MarketObservation],
+    ) -> Mapping[str, Decimal | None]:
+        """Return depth imbalance only for fully covered, point-in-time windows."""
+        if not candles:
+            return {}
+        duration_ms = int(_timeframe_duration(timeframe).total_seconds() * 1000)
+        latest = candles[-1]
+        latest_start_ms = _to_milliseconds(latest.open_time, "latest candle open_time")
+        latest_close_ms = _to_milliseconds(latest.close_time, "latest candle close_time")
+        dataset = "spot_depth_" + timeframe
+        buckets: dict[int, Mapping[str, object]] = {}
+        for observation in observations:
+            if (
+                observation.instrument != instrument
+                or observation.dataset != dataset
+                or observation.schema_version != 1
+                or observation.observed_at > latest.close_time
+            ):
+                continue
+            payload = observation.payload
+            bucket_start = self._integer(payload, "bucket_start_ms")
+            if bucket_start is None or bucket_start > latest_start_ms:
+                continue
+            buckets[bucket_start] = payload
+
+        output: dict[str, Decimal | None] = {}
+        for window in (1, 3, 5, 15, 60, 240, 480):
+            expected = tuple(
+                latest_start_ms - offset * duration_ms
+                for offset in reversed(range(window))
+            )
+            selected = tuple(buckets.get(bucket_start) for bucket_start in expected)
+            valid = (
+                len(selected) == window
+                and all(
+                    payload is not None
+                    and payload.get("bucket_complete") is True
+                    and payload.get("depth_sequence_complete") is True
+                    for payload in selected
+                )
+            )
+            coverage = sum(
+                payload is not None
+                and payload.get("bucket_complete") is True
+                and payload.get("depth_sequence_complete") is True
+                for payload in selected
+            )
+            output[f"sequence_coverage_{window}_bars"] = (
+                Decimal(coverage) / Decimal(window)
+            )
+            valid_payloads = tuple(
+                payload for payload in selected if payload is not None
+            )
+            for levels in (5, 10, 20):
+                feature_name = f"quote_imbalance_{levels}_levels_{window}_bars"
+                if not valid:
+                    output[feature_name] = None
+                    continue
+                bid_total = _ZERO
+                ask_total = _ZERO
+                complete_values = True
+                previous_update_id: int | None = None
+                for payload in valid_payloads:
+                    event_time_ms = self._integer(payload, "depth_event_time_ms")
+                    bucket_start_ms = self._integer(payload, "bucket_start_ms")
+                    bid_count = self._integer(payload, "depth_bid_level_count")
+                    ask_count = self._integer(payload, "depth_ask_level_count")
+                    update_id = self._integer(payload, "depth_last_update_id")
+                    bid_value = self._decimal(
+                        payload, f"depth_top_{levels}_bid_quote_notional"
+                    )
+                    ask_value = self._decimal(
+                        payload, f"depth_top_{levels}_ask_quote_notional"
+                    )
+                    if (
+                        event_time_ms is None
+                        or bucket_start_ms is None
+                        or event_time_ms > bucket_start_ms + duration_ms - 1
+                        or event_time_ms > latest_close_ms
+                        or bid_count is None
+                        or bid_count < levels
+                        or ask_count is None
+                        or ask_count < levels
+                        or update_id is None
+                        or (previous_update_id is not None and update_id < previous_update_id)
+                        or bid_value is None
+                        or ask_value is None
+                    ):
+                        complete_values = False
+                        break
+                    previous_update_id = update_id
+                    bid_total += bid_value
+                    ask_total += ask_value
+                total = bid_total + ask_total
+                output[feature_name] = (
+                    (bid_total - ask_total) / total
+                    if complete_values and total > _ZERO else None
+                )
+
+        latest_payload = buckets.get(latest_start_ms)
+        latest_event_ms = (
+            self._integer(latest_payload, "depth_event_time_ms")
+            if latest_payload is not None else None
+        )
+        depth_is_fresh = (
+            latest_event_ms is not None
+            and 0 <= latest_close_ms - latest_event_ms <= duration_ms * 2
+        )
+        if depth_is_fresh and latest_event_ms is not None:
+            output["depth_event_age_bars"] = (
+                Decimal(latest_close_ms - latest_event_ms) / Decimal(duration_ms)
+            )
+        else:
+            output["depth_event_age_bars"] = None
+            # A sequence-valid but stale book is not a current liquidity signal.
+            # Keep sequence-coverage diagnostics, but fail closed for every
+            # quote-imbalance feature that could otherwise survive the age limit.
+            for feature_name in tuple(output):
+                if feature_name.startswith("quote_imbalance_"):
+                    output[feature_name] = None
+        return output
+
+
 class MarketFeatureEngine:
     """Calculate built-in features plus registered namespaced feature providers."""
 
@@ -3207,8 +4034,11 @@ class MarketIntelligenceModule:
         stop_event: asyncio.Event,
         timeframe: str,
     ) -> None:
-        """Persist a bounded explicit watchlist of public Spot microstructure observations."""
-        if not self.config.spot_microstructure_capture_enabled:
+        """Persist opt-in flow and sequence-validated depth from a bounded watchlist."""
+        if not (
+            self.config.spot_microstructure_capture_enabled
+            or self.config.spot_depth_capture_enabled
+        ):
             return
         discovered = await self.discover_instruments(
             exchange_id="binance",
@@ -3217,64 +4047,102 @@ class MarketIntelligenceModule:
         )
         requested = set(self.config.spot_microstructure_capture_symbols)
         selected = tuple(
-            item for item in discovered
-            if item.symbol.upper() in requested
+            item for item in discovered if item.symbol.upper() in requested
         )
         missing = sorted(requested - {item.symbol.upper() for item in selected})
         if missing:
             raise UnsupportedInstrumentError(
-                "Configured microstructure symbols were not discovered as active Binance "
+                "Configured Spot market-data symbols were not discovered as active Binance "
                 "Spot markets: " + ", ".join(missing)
             )
         adapter = self.select_adapter("binance", "crypto")
-        stream_factory = getattr(adapter, "stream_spot_microstructure", None)
-        if not callable(stream_factory):
-            raise UnsupportedInstrumentError(
-                "Selected Binance adapter does not support Spot microstructure streams."
-            )
-        stream = stream_factory(selected, timeframe, reconnect=True)
-        pending: list[MarketObservation] = []
-        next_observation: asyncio.Task[MarketObservation] | None = None
-        loop = asyncio.get_running_loop()
-        last_flush = loop.time()
-        try:
-            while not stop_event.is_set():
-                if next_observation is None:
-                    next_observation = asyncio.create_task(anext(stream))
-                done, _ = await asyncio.wait(
-                    {next_observation},
-                    timeout=0.5,
-                    return_when=asyncio.FIRST_COMPLETED,
+        streams: list[tuple[AsyncIterator[MarketObservation], bool]] = []
+        if self.config.spot_microstructure_capture_enabled:
+            flow_factory = getattr(adapter, "stream_spot_microstructure", None)
+            if not callable(flow_factory):
+                raise UnsupportedInstrumentError(
+                    "Selected Binance adapter does not support Spot microstructure streams."
                 )
-                if next_observation in done:
+            streams.append((flow_factory(selected, timeframe, reconnect=True), False))
+        if self.config.spot_depth_capture_enabled:
+            depth_factory = getattr(adapter, "stream_spot_depth", None)
+            if not callable(depth_factory):
+                raise UnsupportedInstrumentError(
+                    "Selected Binance adapter does not support sequence-validated Spot depth."
+                )
+            streams.append((depth_factory(selected, timeframe, reconnect=True), True))
+
+        async def persist_stream(
+            stream: AsyncIterator[MarketObservation],
+            *,
+            require_depth_sequence: bool,
+        ) -> None:
+            async def read_next() -> MarketObservation:
+                return await anext(stream)
+
+            pending: list[MarketObservation] = []
+            next_observation: asyncio.Task[MarketObservation] | None = None
+            loop = asyncio.get_running_loop()
+            last_flush = loop.time()
+            try:
+                while not stop_event.is_set():
+                    if next_observation is None:
+                        next_observation = asyncio.create_task(read_next())
+                    done, _ = await asyncio.wait(
+                        {next_observation},
+                        timeout=0.5,
+                        return_when=asyncio.FIRST_COMPLETED,
+                    )
+                    if next_observation in done:
+                        try:
+                            observation = next_observation.result()
+                        except StopAsyncIteration:
+                            break
+                        complete = observation.payload.get("bucket_complete") is True
+                        if require_depth_sequence:
+                            complete = (
+                                complete
+                                and observation.payload.get("depth_sequence_complete") is True
+                            )
+                        if complete:
+                            pending.append(observation)
+                        next_observation = None
+                    now = loop.time()
+                    if pending and (
+                        len(pending) >= self.config.spot_microstructure_capture_batch_size
+                        or now - last_flush >= 1.0
+                    ):
+                        await self.repository.save_observations(tuple(pending))
+                        pending.clear()
+                        last_flush = now
+            finally:
+                if next_observation is not None:
+                    next_observation.cancel()
                     try:
-                        observation = next_observation.result()
-                    except StopAsyncIteration:
-                        break
-                    # Incomplete buckets are deliberately dropped. Persisting
-                    # them could overwrite a previously complete bucket after a
-                    # reconnect because the observation key is timeframe-scoped.
-                    if observation.payload.get("bucket_complete") is True:
-                        pending.append(observation)
-                    next_observation = None
-                now = loop.time()
-                if pending and (
-                    len(pending) >= self.config.spot_microstructure_capture_batch_size
-                    or now - last_flush >= 1.0
-                ):
+                        await next_observation
+                    except (asyncio.CancelledError, StopAsyncIteration):
+                        pass
+                close_stream = getattr(stream, "aclose", None)
+                if callable(close_stream):
+                    await close_stream()
+                if pending:
                     await self.repository.save_observations(tuple(pending))
-                    pending.clear()
-                    last_flush = now
+
+        workers = [
+            asyncio.create_task(
+                persist_stream(stream, require_depth_sequence=require_depth_sequence)
+            )
+            for stream, require_depth_sequence in streams
+        ]
+        try:
+            if workers:
+                await asyncio.gather(*workers)
         finally:
-            if next_observation is not None:
-                next_observation.cancel()
-                try:
-                    await next_observation
-                except (asyncio.CancelledError, StopAsyncIteration):
-                    pass
-            await stream.aclose()
-            if pending:
-                await self.repository.save_observations(tuple(pending))
+            for worker in workers:
+                if not worker.done():
+                    worker.cancel()
+            if workers:
+                await asyncio.gather(*workers, return_exceptions=True)
 
     def select_adapter(
         self,
@@ -3670,6 +4538,7 @@ __all__ = [
     "MarketFeatureSet",
     "MarketFeatureProvider",
     "SpotMicrostructureFeatureProvider",
+    "SpotDepthFeatureProvider",
     "MarketContext",
     "MarketAnalysis",
     "AsyncRequestPacer",

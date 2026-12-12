@@ -40,11 +40,13 @@ from crypto_trader.market_intelligence import (
     MarketIntelligenceModule,
     OrderBookLevel,
     OrderBookSnapshot,
+    SpotDepthFeatureProvider,
     SpotMicrostructureFeatureProvider,
     SQLiteMarketDataStore,
     TrendRegime,
     UnsupportedInstrumentError,
     VolatilityRegime,
+    _SequenceValidatedDepthBook,
     _timeframe_duration,
 )
 
@@ -1725,11 +1727,16 @@ def test_market_data_config_requires_explicit_microstructure_watchlist() -> None
         "MARKET_DATA_SPOT_MICROSTRUCTURE_CAPTURE_ENABLED": "true",
         "MARKET_DATA_SPOT_MICROSTRUCTURE_CAPTURE_SYMBOLS": "btc/usdt, eth/usdt",
         "MARKET_DATA_SPOT_MICROSTRUCTURE_BATCH_SIZE": "125",
+        "MARKET_DATA_SPOT_DEPTH_CAPTURE_ENABLED": "true",
+        "MARKET_DATA_SPOT_DEPTH_SNAPSHOT_LIMIT": "100",
     })
     assert config.spot_microstructure_capture_enabled is True
+    assert config.spot_depth_capture_enabled is True
+    assert config.spot_depth_snapshot_limit == 100
     assert config.spot_microstructure_capture_symbols == ("BTC/USDT", "ETH/USDT")
     assert config.spot_microstructure_capture_batch_size == 125
     assert MarketIntelligenceConfig().spot_microstructure_capture_enabled is False
+    assert MarketIntelligenceConfig().spot_depth_capture_enabled is False
 
     too_many_symbols = tuple(f"COIN{index}/USDT" for index in range(11))
     with pytest.raises(DomainValidationError, match="limited to 10 instruments"):
@@ -1740,6 +1747,175 @@ def test_market_data_config_requires_explicit_microstructure_watchlist() -> None
     with pytest.raises(DomainValidationError, match="explicit symbol watchlist"):
         MarketIntelligenceConfig.from_env({
             "MARKET_DATA_SPOT_MICROSTRUCTURE_CAPTURE_ENABLED": "true",
+        })
+
+
+def test_sequence_validated_depth_book_applies_ranges_and_detects_stale_or_gapped_events() -> None:
+    book = _SequenceValidatedDepthBook.from_snapshot(
+        instrument(),
+        {
+            "lastUpdateId": 100,
+            "bids": [["99", "1"], ["98", "2"]],
+            "asks": [["101", "1"], ["102", "2"]],
+        },
+        max_levels=20,
+        observed_at_ms=1_735_689_600_000,
+    )
+    assert book.apply_update({
+        "U": 90,
+        "u": 100,
+    }) == "stale"
+    assert book.last_update_id == 100
+
+    assert book.apply_update({
+        "U": 100,
+        "u": 101,
+        "E": 1_735_689_600_100,
+        "b": [["99", "3"], ["100", "2"]],
+        "a": [["101", "0"], ["100.5", "1"]],
+    }) == "applied"
+    assert book.last_update_id == 101
+    assert book.bids[Decimal("99")] == Decimal("3")
+    assert book.bids[Decimal("100")] == Decimal("2")
+    assert Decimal("101") not in book.asks
+    assert book.asks[Decimal("100.5")] == Decimal("1")
+
+    before_gap = dict(book.bids)
+    assert book.apply_update({
+        "U": 103,
+        "u": 103,
+        "E": 1_735_689_600_200,
+        "b": [["100", "9"]],
+        "a": [],
+    }) == "gap"
+    assert book.last_update_id == 101
+    assert book.bids == before_gap
+
+
+def test_sequence_validated_depth_book_copy_is_immutable_against_future_updates() -> None:
+    book = _SequenceValidatedDepthBook.from_snapshot(
+        instrument(),
+        {
+            "lastUpdateId": 200,
+            "bids": [["99", "1"]],
+            "asks": [["101", "1"]],
+        },
+        max_levels=20,
+        observed_at_ms=1_735_689_600_000,
+    )
+    candle_state = book.clone()
+    assert book.apply_update({
+        "U": 201,
+        "u": 201,
+        "E": 1_735_689_600_100,
+        "b": [["99", "5"]],
+        "a": [],
+    }) == "applied"
+    assert book.bids[Decimal("99")] == Decimal("5")
+    assert candle_state.bids[Decimal("99")] == Decimal("1")
+    assert candle_state.last_update_id == 200
+
+
+def test_spot_depth_feature_provider_requires_sequence_complete_point_in_time_buckets() -> None:
+    selected = instrument()
+    latest = candle(24)
+    bucket_start_ms = int(latest.open_time.timestamp() * 1000)
+    event_time_ms = int(latest.close_time.timestamp() * 1000)
+    valid = MarketObservation(
+        source_id="binance-spot",
+        dataset="spot_depth_1m",
+        observed_at=latest.close_time,
+        payload={
+            "bucket_start_ms": bucket_start_ms,
+            "timeframe": "1m",
+            "bucket_complete": True,
+            "depth_sequence_complete": True,
+            "depth_event_time_ms": event_time_ms,
+            "depth_top_5_bid_quote_notional": "600",
+            "depth_top_5_ask_quote_notional": "400",
+            "depth_top_10_bid_quote_notional": "1000",
+            "depth_top_10_ask_quote_notional": "900",
+            "depth_top_20_bid_quote_notional": "1800",
+            "depth_top_20_ask_quote_notional": "1600",
+            "depth_bid_level_count": 20,
+            "depth_ask_level_count": 20,
+            "depth_last_update_id": 500,
+        },
+        instrument=selected,
+        external_id="BTCUSDT:" + str(bucket_start_ms),
+    )
+    future = replace(
+        valid,
+        observed_at=latest.close_time + timedelta(seconds=1),
+        payload={
+            **dict(valid.payload),
+            "depth_top_5_bid_quote_notional": "9999",
+            "depth_top_5_ask_quote_notional": "1",
+        },
+        external_id="BTCUSDT:future-depth",
+    )
+    provider = SpotDepthFeatureProvider()
+    features = provider.calculate(
+        selected,
+        "1m",
+        (latest,),
+        ticker=None,
+        order_book=None,
+        observations=(valid, future),
+    )
+    assert features["sequence_coverage_1_bars"] == Decimal("1")
+    assert features["quote_imbalance_5_levels_1_bars"] == Decimal("0.2")
+    assert features["quote_imbalance_10_levels_1_bars"] == (
+        Decimal("100") / Decimal("1900")
+    )
+    assert features["depth_event_age_bars"] == Decimal("0")
+
+    invalid = replace(
+        valid,
+        payload={**dict(valid.payload), "depth_sequence_complete": False},
+    )
+    incomplete = provider.calculate(
+        selected,
+        "1m",
+        (latest,),
+        ticker=None,
+        order_book=None,
+        observations=(invalid,),
+    )
+    assert incomplete["sequence_coverage_1_bars"] == Decimal("0")
+    assert incomplete["quote_imbalance_5_levels_1_bars"] is None
+
+    stale = replace(
+        valid,
+        payload={
+            **dict(valid.payload),
+            "depth_event_time_ms": event_time_ms - 3 * 60 * 1000,
+        },
+    )
+    stale_features = provider.calculate(
+        selected,
+        "1m",
+        (latest,),
+        ticker=None,
+        order_book=None,
+        observations=(stale,),
+    )
+    assert stale_features["sequence_coverage_1_bars"] == Decimal("1")
+    assert stale_features["depth_event_age_bars"] is None
+    assert stale_features["quote_imbalance_5_levels_1_bars"] is None
+
+
+def test_spot_depth_capture_requires_explicit_watchlist_and_bounded_snapshot() -> None:
+    with pytest.raises(DomainValidationError, match="explicit symbol watchlist"):
+        MarketIntelligenceConfig.from_env({
+            "MARKET_DATA_SPOT_DEPTH_CAPTURE_ENABLED": "true",
+        })
+    with pytest.raises(DomainValidationError, match="between 5 and 1000"):
+        MarketIntelligenceConfig(spot_depth_snapshot_limit=1001)
+    with pytest.raises(DomainValidationError, match="true or false"):
+        MarketIntelligenceConfig.from_env({
+            "MARKET_DATA_SPOT_DEPTH_CAPTURE_ENABLED": "enabled",
+            "MARKET_DATA_SPOT_MICROSTRUCTURE_CAPTURE_SYMBOLS": "BTC/USDT",
         })
 
 @pytest.mark.asyncio

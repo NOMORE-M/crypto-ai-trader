@@ -1827,7 +1827,7 @@ async def test_scheduled_training_builds_candidate_from_completed_stored_candles
     )
     assert result.feature_ablation_enabled is True
     assert result.feature_ablation_horizons_run == 1
-    assert len(result.feature_ablation_results) == 5
+    assert len(result.feature_ablation_results) == 6
     assert result.feature_ablation_results[0]["experiment"] == "baseline"
     assert result.feature_ablation_results[0]["status"] == "completed"
     versions = registry.model_versions(HORIZON_1M.name)
@@ -1981,7 +1981,7 @@ async def test_training_retries_immediately_when_market_feature_definition_chang
         assert result.status == "insufficient_history"
         status = application.training_status()
         assert status is not None
-        assert status["market_feature_definition_version"] == 5
+        assert status["market_feature_definition_version"] == 6
         assert status["outcome_sampling_method_version"] == 5
         assert status["training_config_fingerprint"] != "0" * 64
     finally:
@@ -2491,6 +2491,9 @@ def test_grouped_feature_ablation_uses_identical_temporal_partitions() -> None:
                             "spot_flow.quote_imbalance_5_bars": (
                                 marker - Decimal("3")
                             ) / Decimal("10"),
+                            "spot_depth.quote_imbalance_5_levels_1_bars": (
+                                marker - Decimal("2")
+                            ) / Decimal("10"),
                             "volatility.realised_60_bars": (
                                 marker + Decimal("1")
                             ) / Decimal("100"),
@@ -2526,13 +2529,14 @@ def test_grouped_feature_ablation_uses_identical_temporal_partitions() -> None:
         "baseline",
         "price_structure",
         "spot_flow",
+        "spot_depth",
         "volatility",
         "all_market_features",
     ]
-    baseline, price, flow, volatility, all_features = results
+    baseline, price, flow, depth, volatility, all_features = results
     assert baseline["status"] == "completed"
     assert baseline["additional_feature_count"] == 0
-    for item in (baseline, price, flow, volatility, all_features):
+    for item in (baseline, price, flow, depth, volatility, all_features):
         assert item["training_sample_count"] == 60
         assert item["validation_sample_count"] == 30
         assert item["test_sample_count"] == 30
@@ -2541,6 +2545,7 @@ def test_grouped_feature_ablation_uses_identical_temporal_partitions() -> None:
     for family, item in (
         ("price_structure", price),
         ("spot_flow", flow),
+        ("spot_depth", depth),
         ("volatility", volatility),
     ):
         assert item["status"] == "completed"
@@ -2554,6 +2559,7 @@ def test_grouped_feature_ablation_uses_identical_temporal_partitions() -> None:
     assert all_features["included_feature_families"] == [
         "price_structure",
         "spot_flow",
+        "spot_depth",
         "volatility",
     ]
     assert all_features["additional_feature_count"] > price["additional_feature_count"]
@@ -3639,14 +3645,14 @@ def test_linear_model_trains_and_round_trips_expanded_feature_schema() -> None:
     ).train_candidate(expanded, model_id="extended-linear", model_version="2")
     artifact = candidate.artifact
     assert artifact.feature_schema_version == 3
-    assert artifact.market_feature_definition_version == 5
+    assert artifact.market_feature_definition_version == 6
     assert "derivatives.funding_rate" in artifact.feature_names
     assert "onchain.active_addresses" in artifact.feature_names
     assert "derivatives.funding_rate.is_missing" in artifact.feature_names
     assert set(_BASE_MISSINGNESS_FEATURE_NAMES).issubset(artifact.feature_names)
     restored = LinearModelArtifact.from_json(artifact.to_json())
     assert restored == artifact
-    assert restored.market_feature_definition_version == 5
+    assert restored.market_feature_definition_version == 6
     assert candidate.model.predict(expanded.test[0].features, HORIZON_1M).calibrated
 
 

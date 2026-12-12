@@ -287,3 +287,10 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 - Merge commit: [96433d23dcfd76ba36bf81700f85937cc99ec234](https://github.com/NOMORE-M/crypto-ai-trader/commit/96433d23dcfd76ba36bf81700f85937cc99ec234)
 - Pull request: pending
 - Summary: Add opt-in Binance Spot `aggTrade` and `bookTicker` capture for an explicit watchlist of at most ten symbols; persist only complete timeframe-bucketed observations; derive point-in-time multi-window aggressive-flow, spread and top-of-book features under market-feature definition v5; bound historical provider lookups to each feature lookback; add regression tests and operator guidance. Full sequence-reconciled depth capture and historical quote backfill remain deferred.
+
+
+## PR #46 — feat(market): reconstruct sequence-validated Spot depth
+- Merged (UTC): pending
+- Merge commit: pending
+- Pull request: pending
+- Summary: Add opt-in Binance Spot `@depth@100ms` capture, bounded per-symbol REST snapshots, buffered first-event bridging and contiguous update-ID checks; resynchronise after gaps/disconnects; persist only completed sequence-valid timeframe buckets; derive point-in-time top-5/top-10/top-20 depth-imbalance features; version market features v6; add tests, configuration and operator guidance. Historical depth backfill remains deferred.
