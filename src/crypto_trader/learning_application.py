@@ -2885,7 +2885,7 @@ class LearningApplicationModule:
         timeframe: str,
         candles: Sequence[Candle],
         minimum_history_candles: int = 21,
-        maximum_feature_lookback_candles: int = 100,
+        maximum_feature_lookback_candles: int = 480,
         observations: Sequence[MarketObservation] = (),
     ) -> tuple[MarketAnalysis, ...]:
         """Create rolling feature snapshots from bounded, past-only candle windows.
@@ -3050,7 +3050,7 @@ class ApplicationRuntimeConfig:
     candle_history_limit: int = 1000
     minimum_history_candles: int = 21
     history_bootstrap_enabled: bool = False
-    history_bootstrap_candles: int = 30000
+    history_bootstrap_candles: int = 60000
     history_bootstrap_workers: int = 6
     # Retained for compatibility with older configuration files; background bootstrap
     # now drains all pending instruments with the worker limit above.
