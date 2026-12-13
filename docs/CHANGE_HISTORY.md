@@ -469,7 +469,7 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 - Summary: Record PR #72's merge and successful PR-head/post-merge quality results, advance the documented integration base to 5f84248, document that the owner PC remains last confirmed at 27b0071, and distinguish implemented 5m Spot kline archive import from future aggTrades/spread-history work. Clarify the safe broad-universe dry-run procedure and the conservative archive-file cap. Documentation only; no runtime, local environment, database, model or trading-policy changes.
 
 ## PR #74 — feat(maintenance): report stored market-observation coverage
-- Merged (UTC): pending
-- Merge commit: pending
+- Merged (UTC): 2026-12-13 23:59:48 UTC
+- Merge commit: [5e8aefb2182abfe26e1d5d96a4e7b5cf87f40334](https://github.com/NOMORE-M/crypto-ai-trader/commit/5e8aefb2182abfe26e1d5d96a4e7b5cf87f40334)
 - Pull request: https://github.com/NOMORE-M/crypto-ai-trader/pull/74
 - Summary: Extend the read-only market-data coverage report with an opt-in grouped inventory of market_observations by source, dataset, schema version, exchange and symbol; report stored counts, distinct external IDs and first/last observation timestamps; keep the extra full-table aggregation disabled by default; add tests for multiple datasets, absent observation tables and CLI opt-in; update operator and historical-data planning docs. No database writes, payload transformation, model, configuration or trading-policy changes.
