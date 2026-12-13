@@ -3852,6 +3852,21 @@ class LinearModelTrainer:
             return raw if isinstance(raw, int) and not isinstance(raw, bool) else 0
 
         terminal_comparator_folds: list[Mapping[str, object]] = []
+        paired_fold_records: list[tuple[int, int, float | None, float | None]] = []
+
+        def finite_numeric_metric(
+            result: Mapping[str, object],
+            key: str,
+        ) -> float | None:
+            raw = result.get(key)
+            if raw is None:
+                return None
+            try:
+                value = float(str(raw))
+            except ValueError:
+                return None
+            return value if math.isfinite(value) else None
+
         if compare_terminal_direction_baseline:
             for fold in calibrated_folds:
                 raw_baseline = fold.get("terminal_direction_baseline")
@@ -3861,6 +3876,120 @@ class LinearModelTrainer:
                     and raw_baseline.get("calibrated") is True
                 ):
                     terminal_comparator_folds.append(raw_baseline)
+                    paired_fold_records.append((
+                        integer_metric(fold, "time_fold_index"),
+                        integer_metric(fold, "instrument_group_index"),
+                        finite_numeric_metric(
+                            raw_baseline,
+                            "barrier_minus_terminal_direction_average_precision",
+                        ),
+                        finite_numeric_metric(
+                            raw_baseline,
+                            "barrier_minus_terminal_direction_brier_score",
+                        ),
+                    ))
+
+        def summarise_fold_delta(
+            values: Sequence[float],
+            *,
+            higher_is_better: bool,
+        ) -> dict[str, object]:
+            ordered_values = sorted(values)
+            if not ordered_values:
+                median: float | None = None
+                mean: float | None = None
+                minimum: float | None = None
+                maximum: float | None = None
+            else:
+                count = len(ordered_values)
+                median = (
+                    ordered_values[count // 2]
+                    if count % 2
+                    else (
+                        ordered_values[(count // 2) - 1]
+                        + ordered_values[count // 2]
+                    ) / 2.0
+                )
+                mean = sum(ordered_values) / count
+                minimum = ordered_values[0]
+                maximum = ordered_values[-1]
+            better_count = sum(
+                value > 0 if higher_is_better else value < 0
+                for value in ordered_values
+            )
+            worse_count = sum(
+                value < 0 if higher_is_better else value > 0
+                for value in ordered_values
+            )
+            return {
+                "fold_count": len(ordered_values),
+                "mean_delta": str(mean) if mean is not None else None,
+                "median_delta": str(median) if median is not None else None,
+                "minimum_delta": str(minimum) if minimum is not None else None,
+                "maximum_delta": str(maximum) if maximum is not None else None,
+                "barrier_better_fold_count": better_count,
+                "terminal_direction_better_fold_count": worse_count,
+                "tie_fold_count": len(ordered_values) - better_count - worse_count,
+                "direction": (
+                    "positive_favours_barrier"
+                    if higher_is_better else "negative_favours_barrier"
+                ),
+            }
+
+        def grouped_fold_delta_summary(
+            *,
+            group_index: int,
+        ) -> list[dict[str, object]]:
+            grouped: dict[int, list[tuple[float | None, float | None]]] = {}
+            for time_index, asset_index, ap_delta, brier_delta in paired_fold_records:
+                key = time_index if group_index == 0 else asset_index
+                grouped.setdefault(key, []).append((ap_delta, brier_delta))
+            output: list[dict[str, object]] = []
+            for key, values in sorted(grouped.items()):
+                ap_values = tuple(
+                    value[0] for value in values if value[0] is not None
+                )
+                brier_values = tuple(
+                    value[1] for value in values if value[1] is not None
+                )
+                output.append({
+                    ("time_fold_index" if group_index == 0 else "instrument_group_index"): key,
+                    "paired_fold_count": len(values),
+                    "average_precision_delta": summarise_fold_delta(
+                        ap_values,
+                        higher_is_better=True,
+                    ),
+                    "brier_score_delta": summarise_fold_delta(
+                        brier_values,
+                        higher_is_better=False,
+                    ),
+                })
+            return output
+
+        paired_ap_deltas = tuple(
+            item[2] for item in paired_fold_records if item[2] is not None
+        )
+        paired_brier_deltas = tuple(
+            item[3] for item in paired_fold_records if item[3] is not None
+        )
+        paired_comparison_consistency: dict[str, object] = {
+            "method": (
+                "descriptive fold consistency only; these crossed expanding-window "
+                "folds share training history and repeat asset groups across time; "
+                "no independent-sample confidence interval or significance test"
+            ),
+            "paired_fold_count": len(paired_fold_records),
+            "average_precision_delta": summarise_fold_delta(
+                paired_ap_deltas,
+                higher_is_better=True,
+            ),
+            "brier_score_delta": summarise_fold_delta(
+                paired_brier_deltas,
+                higher_is_better=False,
+            ),
+            "by_time_window": grouped_fold_delta_summary(group_index=0),
+            "by_instrument_group": grouped_fold_delta_summary(group_index=1),
+        }
 
         def mean_comparator_metric(key: str) -> str | None:
             values: list[float] = []
@@ -3892,6 +4021,7 @@ class LinearModelTrainer:
             "instrument_group_count": instrument_group_count,
             "compare_terminal_direction_baseline": compare_terminal_direction_baseline,
             "terminal_direction_comparator_fold_count": len(terminal_comparator_folds),
+            "paired_comparison_consistency": paired_comparison_consistency,
             "fold_count": fold_count,
             "calibrated_fold_count": calibrated_fold_count,
             "uncalibrated_or_failed_fold_count": fold_count - calibrated_fold_count,
