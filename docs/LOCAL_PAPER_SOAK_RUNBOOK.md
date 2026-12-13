@@ -87,7 +87,7 @@ The flow feed is `@aggTrade` plus `@bookTicker`: it supplies aggressive trade di
 The capture only runs under the continuous `run_forever` scheduler. After enabling it, verify that rows appear before expecting the optional feature family to enter training. To inspect coverage:
  
 ```bash
-sqlite3 data/market_data.sqlite3 "SELECT dataset, COUNT(*) AS observations, datetime(MIN(observed_at_ms)/1000,'unixepoch') AS first_seen_utc, datetime(MAX(observed_at_ms)/1000,'unixepoch') AS last_seen_utc FROM market_observations WHERE dataset LIKE 'spot_%' GROUP BY dataset;"
+sqlite3 /mnt/archive/crypto-ai-trader/data/market_data.sqlite3 "SELECT dataset, COUNT(*) AS observations, datetime(MIN(observed_at_ms)/1000,'unixepoch') AS first_seen_utc, datetime(MAX(observed_at_ms)/1000,'unixepoch') AS last_seen_utc FROM market_observations WHERE dataset LIKE 'spot_%' GROUP BY dataset;"
 ```
 
 ## 4. Run the local quality checks
@@ -226,7 +226,7 @@ At the start and at regular intervals, record:
 If the SQLite command-line utility is installed, this query provides a quick candle-coverage snapshot:
 
 ```bash
-sqlite3 data/market_data.sqlite3 "
+sqlite3 /mnt/archive/crypto-ai-trader/data/market_data.sqlite3 "
 SELECT exchange_id, symbol, timeframe, COUNT(*) AS candles,
        datetime(MIN(open_time_ms)/1000, 'unixepoch') AS first_candle_utc,
        datetime(MAX(open_time_ms)/1000, 'unixepoch') AS last_candle_utc
@@ -248,9 +248,9 @@ Stop the process with Ctrl+C and wait for the application to exit before creatin
 Run the checks before and after the backup:
 
 ```bash
-python -m crypto_trader.sqlite_maintenance check --data-dir data
+python -m crypto_trader.sqlite_maintenance check --data-dir /mnt/archive/crypto-ai-trader/data
 python -m crypto_trader.sqlite_maintenance backup \
-  --data-dir data \
+  --data-dir /mnt/archive/crypto-ai-trader/data \
   --destination /path/to/separate-disk/crypto-ai-trader-backup-YYYYMMDD-HHMM
 python -m crypto_trader.sqlite_maintenance verify-backup \
   --backup-dir /path/to/separate-disk/crypto-ai-trader-backup-YYYYMMDD-HHMM
@@ -258,28 +258,33 @@ python -m crypto_trader.sqlite_maintenance verify-backup \
 
 The backup command refuses to overwrite an existing destination. Keep the four databases and `manifest.json` together; they are separate stores and must not be merged or selectively mixed between backup generations. The SQLite backup API gives each database a consistent snapshot, but the four databases are not a single cross-database transaction, which is why the application must be stopped during the coordinated backup.
 
-**Restore procedure:** stop the application; move the current `data/` directory aside rather than deleting it; copy the complete verified backup directory to a new `data/`; run `python -m crypto_trader.sqlite_maintenance check --data-dir data`; only then restart the app. Keep the previous directory until the restored application has been checked. Do not merge databases from different backups.
+**Restore procedure:** stop the application; move the current `data/` directory aside rather than deleting it; copy the complete verified backup directory to a new `data/`; run `python -m crypto_trader.sqlite_maintenance check --data-dir /mnt/archive/crypto-ai-trader/data`; only then restart the app. Keep the previous directory until the restored application has been checked. Do not merge databases from different backups.
 
 For a diagnostic handover, provide the UTC time window, commit SHA, Python version, the dashboard endpoint outputs, the SQLite check results, the backup manifest and the candle-coverage query output. Redact machine usernames, tokens, passwords and any private information. Do not upload the database files unless specifically needed and reviewed.
 
-## 10. Current owner-PC validation checkpoint
+## 10. Current owner-PC validation checkpoint — 13 December 2026
 
-The local snapshot collected on 12 December 2026 at approximately 01:28 UTC showed:
+The owner synchronised the local checkout and supplied a complete API snapshot at approximately **10:54:21 UTC**:
 
-- Bootstrap: `completed`, 540 instruments total, 526 target-met, 14 available-history-exhausted and 0 pending.
-- Health: scheduler running, protective-exit monitor running with 0 errors, `trading_mode=paper`, `live_trading_enabled=false` and `model_ready=false`.
-- Last persisted cycle in the health response: 50 instruments processed, 400 `NO_TRADE` decisions, 0 directional decisions, 0 orders submitted and 0 errors.
-- Training: the visible run was still the older 00:21–00:41 UTC attempt, with six candidates registered, zero promoted and `outcome_sampling_method_version=2`. It predates the latest version-3 deployment and must not be treated as the new sampler's result.
+- Git: `main` at `bc83759`, matching `origin/main`; three untracked backup files remain preserved: `.env.backup.20261212-035855`, `.env.backup.20261212-035902` and `src/crypto_trader/trading_execution.py.backup`.
+- Health: scheduler running; protective-exit monitor running at 5 seconds with 2,353 checks and 0 errors; `trading_mode=paper`, `live_trading_enabled=false`, `model_ready=false`.
+- Recent cycles: all 50 returned records were completed with 0 errors. The sample spans approximately 10:08:34–10:53:49 UTC; each processed 50 instruments and recorded 400 `NO_TRADE` decisions, 0 directional decisions and 0 order submissions.
+- Five-minute bootstrap: completed; 540 instruments accounted for, 404 target-met, 136 available-history-exhausted and 0 pending; target 60,000 candles per instrument.
+- Latest training: ID `c73f0f75b2b74857b6b99e65bd63edb1`, completed 05:44:43 UTC with `candidate_rejected`; 30 instruments considered/with history, 8 candidates registered, 0 promoted. Versions: surge label v4, feature schema v3, market feature definition v7, calibration method v2 and outcome sampling v5. Feature ablation and directional-barrier walk-forward were disabled.
+- Labelled/non-overlapping examples: 15m 51,783; 30m 51,121; 1h 49,657; 4h 24,229; 8h 15,749; 12h 9,630; 18h 6,818; 24h 5,290. No overlapping outcome windows were reported.
+- All eight latest candidates had zero selected signals with point-in-time spread, leaving estimated net strategy return unavailable. Several horizons also failed held-out Brier skill, signal-count, calibration or class-support gates. This is a valid rejection; do not lower the promotion gates.
+- Paper account: 10,000 USDT initial funding; approximately 9,487.06 cash, 9,980.40 equity, -19.60 total P/L (-0.196%), -12.20 realised P/L, -7.40 unrealised P/L and 4.99 fees. There were 10 open and 45 closed positions (13 positive, 32 negative realised outcomes). These accumulated simulated results are not evidence of profitability.
+- Reconciliation: `consistent=true`, issues empty; 831 orders, 100 fills, 65 positions, 200 ledger entries and 10 protective plans audited.
 
-The next training evidence to record is a fresh training ID with `surge_label_version=4` and `outcome_sampling_method_version=5`, its instrument-level progress, per-horizon labelled/non-overlapping sample counts, surge calibration diagnostics, direction calibration diagnostics and promotion-gate results. `model_ready=false` and continued `NO_TRADE` decisions are expected until at least one horizon passes every current gate. Do not change the local HDD database paths or manually delete/rebuild any of the four SQLite stores as part of this check.
+This 50-cycle sample covers about 45 minutes and is only an initial clean operational sample. It is **not** a completed or independently timestamped 72-hour soak. Record a separate UTC start time before counting the formal soak. The actual active database directory is `/mnt/archive/crypto-ai-trader/data`; run integrity checks and backups against this path, not the repository's default `data/` directory. Do not move, delete, rebuild or substitute any database, and keep the three untracked backups.
 
 ## 11. Current limitations this runbook does not resolve
 
-- The initial full-universe bootstrap completed on the owner's local machine on 12 December 2026 (540 instruments accounted for, 526 target-met, 14 available-history-exhausted, 0 pending). Ongoing monitoring is still required for newly discovered instruments, request failures, verified-inactivity classifications, candle coverage and database growth.
+- The latest owner-provided 5-minute bootstrap snapshot on 13 December 2026 reports 540 instruments accounted for (404 target-met, 136 available-history-exhausted, 0 pending). Review actual candle counts and quality dispositions rather than assuming every instrument met the 60,000-candle target. Ongoing monitoring is still required for newly discovered instruments, request failures, verified-inactivity classifications, candle coverage and database growth.
 - The baseline CPU model is not yet proven on the owner's full historical dataset. All-horizon readiness and held-out promotion must be demonstrated from real persisted data.
 - The candle-only historical training path does not reconstruct historical bid/ask spread. Until a point-in-time provider supplies execution.spread_percent, candidates with selected surge signals cannot pass the complete execution-cost evidence gate; NO_TRADE is expected.
 - External data ingestion is generic and extensible, but on-chain, derivatives funding, sentiment, news and additional venue adapters are not connected until their provider implementations are supplied.
-- A sustained 72-hour paper soak has not yet been reported as completed. The owner has confirmed paper mode, a running scheduler/protective-exit monitor and a completed history bootstrap, but this is not yet a soak result.
+- A sustained 72-hour paper soak has not yet been reported as started with an explicit UTC baseline or completed. The 50 most recent successful cycles in the 13 December 10:54 UTC snapshot span only about 45 minutes.
 - Paper fills use the simulator's market-data and fee/slippage assumptions. They are not evidence of real exchange queue position, fill quality or venue execution.
 - Binance Spot public market-data connectivity does not validate Binance Australia private account, product availability or order APIs. No live execution gateway is present.
 
