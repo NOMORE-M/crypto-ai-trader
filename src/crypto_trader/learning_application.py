@@ -4014,6 +4014,42 @@ class LinearModelTrainer:
             )
         )
 
+        def grouped_long_risk_audits(
+            group_key: str,
+        ) -> list[dict[str, object]]:
+            grouped_folds: dict[int, list[dict[str, object]]] = {}
+            for result in fold_results:
+                raw_index = result.get(group_key)
+                if isinstance(raw_index, int) and not isinstance(raw_index, bool):
+                    grouped_folds.setdefault(raw_index, []).append(result)
+            output: list[dict[str, object]] = []
+            for group_index, members in sorted(grouped_folds.items()):
+                risk_audit = self._aggregate_lower_first_long_risk_buckets(
+                    tuple(
+                        member.get("test_lower_first_long_risk_audit")
+                        for member in members
+                    )
+                )
+                output.append({
+                    group_key: group_index,
+                    "fold_count": len(members),
+                    "risk_audit": risk_audit,
+                    "high_vs_low_band": (
+                        self._summarise_lower_first_long_risk_band_extremes(
+                            risk_audit
+                        )
+                    ),
+                })
+            return output
+
+        risk_band_extremes = self._summarise_lower_first_long_risk_band_extremes(
+            pooled_long_risk_audit
+        )
+        risk_audit_by_time_window = grouped_long_risk_audits("time_fold_index")
+        risk_audit_by_instrument_group = grouped_long_risk_audits(
+            "instrument_group_index"
+        )
+
         def mean_comparator_metric(key: str) -> str | None:
             values: list[float] = []
             for result in terminal_comparator_folds:
@@ -4073,6 +4109,13 @@ class LinearModelTrainer:
                 ),
                 "mean_test_class_metrics": mean_class_metrics,
                 "test_lower_first_long_risk_audit": pooled_long_risk_audit,
+                "test_lower_first_long_risk_band_extremes": risk_band_extremes,
+                "test_lower_first_long_risk_audit_by_time_window": (
+                    risk_audit_by_time_window
+                ),
+                "test_lower_first_long_risk_audit_by_instrument_group": (
+                    risk_audit_by_instrument_group
+                ),
                 "mean_terminal_direction_probability_down_average_precision": (
                     mean_comparator_metric("test_average_precision")
                 ),
@@ -4487,6 +4530,85 @@ class LinearModelTrainer:
                 "LONG protective-path returns are taken from the existing historical "
                 "stop/trailing/horizon simulation. After-cost means include only rows "
                 "with point-in-time spread; missing spreads are not imputed."
+            ),
+        }
+
+    def _summarise_lower_first_long_risk_band_extremes(
+        self,
+        risk_audit: Mapping[str, object],
+    ) -> dict[str, object]:
+        """Compare the pre-defined lowest/highest risk bands descriptively."""
+        raw_buckets = risk_audit.get("buckets")
+        if not isinstance(raw_buckets, list):
+            raw_buckets = []
+        buckets_by_label = {
+            bucket.get("probability_bin"): bucket
+            for bucket in raw_buckets
+            if isinstance(bucket, dict)
+        }
+        low = buckets_by_label.get("[0.0, 0.2)")
+        high = buckets_by_label.get("[0.8, 1.0]")
+
+        def decimal_metric(
+            bucket: object,
+            key: str,
+        ) -> Decimal | None:
+            if not isinstance(bucket, dict):
+                return None
+            raw_value = bucket.get(key)
+            if raw_value is None:
+                return None
+            try:
+                value = Decimal(str(raw_value))
+            except (InvalidOperation, ValueError):
+                return None
+            return value if value.is_finite() else None
+
+        def difference(key: str) -> str | None:
+            low_value = decimal_metric(low, key)
+            high_value = decimal_metric(high, key)
+            if low_value is None or high_value is None:
+                return None
+            return str(high_value - low_value)
+
+        observed_delta = difference("observed_lower_first_prevalence")
+        gross_delta = difference("strategy_gross_mean_return")
+        net_delta = difference("estimated_net_strategy_mean_return")
+        low_support = (
+            low.get("sample_count", 0) if isinstance(low, dict) else 0
+        )
+        high_support = (
+            high.get("sample_count", 0) if isinstance(high, dict) else 0
+        )
+        complete = any(
+            value is not None for value in (observed_delta, gross_delta, net_delta)
+        )
+        return {
+            "status": "completed" if complete else "insufficient_extreme_band_support",
+            "comparison": "fixed_highest_probability_band_minus_lowest_probability_band",
+            "low_probability_band": "[0.0, 0.2)",
+            "high_probability_band": "[0.8, 1.0]",
+            "low_band_test_sample_count": low_support,
+            "high_band_test_sample_count": high_support,
+            "high_minus_low_observed_lower_first_prevalence": observed_delta,
+            "high_band_observed_lower_first_prevalence_higher": (
+                Decimal(observed_delta) > _ZERO
+                if observed_delta is not None else None
+            ),
+            "high_minus_low_strategy_gross_mean_return": gross_delta,
+            "high_band_strategy_gross_mean_return_lower": (
+                Decimal(gross_delta) < _ZERO
+                if gross_delta is not None else None
+            ),
+            "high_minus_low_estimated_net_strategy_mean_return": net_delta,
+            "high_band_estimated_net_strategy_mean_return_lower": (
+                Decimal(net_delta) < _ZERO
+                if net_delta is not None else None
+            ),
+            "interpretation_note": (
+                "Descriptive fixed-band contrast only; missing low/high band support "
+                "or spread-covered outcomes remain unavailable. Not a threshold, "
+                "significance test, confidence interval or trading rule."
             ),
         }
 
