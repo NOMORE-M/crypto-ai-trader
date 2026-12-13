@@ -3808,6 +3808,18 @@ def test_grouped_feature_ablation_uses_identical_temporal_partitions() -> None:
     assert all_features["additional_feature_count"] > price["additional_feature_count"]
 
 
+def test_temperature_calibration_searches_a_dense_logarithmic_range() -> None:
+    temperatures = LinearModelTrainer._TEMPERATURES
+
+    assert len(temperatures) == 81
+    assert temperatures[0] == pytest.approx(0.1)
+    assert temperatures[-1] == pytest.approx(10.0)
+    assert all(
+        left < right
+        for left, right in zip(temperatures, temperatures[1:], strict=True)
+    )
+
+
 def test_linear_model_trains_calibrates_and_serialises_without_test_leakage() -> None:
     split = diverse_walk_forward_split()
     trainer = LinearModelTrainer(
@@ -3922,7 +3934,7 @@ def test_surge_calibration_does_not_require_directional_class_diversity() -> Non
 
     assert candidate.artifact.calibrated is True
     assert candidate.artifact.surge_label_version == 4
-    assert candidate.artifact.calibration_method_version == 2
+    assert candidate.artifact.calibration_method_version == 3
     assert candidate.artifact.calibration_fit_sample_count == 15
     assert candidate.artifact.calibration_sample_count == 15
 
@@ -3953,7 +3965,7 @@ def test_calibration_fit_purges_outcomes_overlapping_the_audit_partition() -> No
 
     assert candidate.artifact.calibration_fit_sample_count == 14
     assert candidate.artifact.calibration_sample_count == 15
-    assert candidate.artifact.calibration_method_version == 2
+    assert candidate.artifact.calibration_method_version == 3
 
 
 def test_model_registry_rejects_in_sample_calibration_method(tmp_path) -> None:
