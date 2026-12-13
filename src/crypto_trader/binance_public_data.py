@@ -96,6 +96,67 @@ def _normalise_symbol(symbol: str) -> tuple[str, Instrument]:
     return f"{base_asset}{quote_asset}", instrument
 
 
+def stored_spot_symbols(data_directory: Path) -> tuple[str, ...]:
+    """Return the union of symbols ever stored in the local Binance Spot tables."""
+    database_path = data_directory.expanduser().resolve() / "market_data.sqlite3"
+    if not database_path.is_file():
+        raise BinancePublicDataError(
+            f"Market-data database does not exist: {database_path}"
+        )
+    uri = f"file:{quote(database_path.as_posix(), safe='/:')}?mode=ro"
+    try:
+        connection = sqlite3.connect(uri, uri=True, timeout=30.0)
+        try:
+            connection.row_factory = sqlite3.Row
+            connection.execute("PRAGMA query_only = ON")
+            tables = {
+                str(row["name"])
+                for row in connection.execute(
+                    "SELECT name FROM sqlite_schema WHERE type='table'"
+                )
+            }
+            if "market_candles" not in tables:
+                raise BinancePublicDataError(
+                    "Market-data database does not contain a market_candles table."
+                )
+            sources = ["market_candles"]
+            if "market_tickers" in tables:
+                ticker_columns = {
+                    str(row["name"])
+                    for row in connection.execute("PRAGMA table_info(market_tickers)")
+                }
+                if not {"exchange_id", "market_type", "product_type", "symbol"} <= ticker_columns:
+                    raise BinancePublicDataError(
+                        "Market ticker table is missing instrument identity columns."
+                    )
+                sources.append("market_tickers")
+
+            symbols: set[str] = set()
+            for table_name in sources:
+                rows = connection.execute(
+                    f"SELECT DISTINCT symbol FROM {table_name} "
+                    "WHERE exchange_id = ? AND market_type = ? AND product_type = ? "
+                    "ORDER BY symbol",
+                    ("binance", "crypto", "spot"),
+                ).fetchall()
+                for row in rows:
+                    _, instrument = _normalise_symbol(str(row["symbol"]))
+                    symbols.add(instrument.symbol)
+            if not symbols:
+                raise BinancePublicDataError(
+                    "No Binance Spot symbols were found in the local ticker/candle tables."
+                )
+            return tuple(sorted(symbols))
+        finally:
+            connection.close()
+    except BinancePublicDataError:
+        raise
+    except (OSError, sqlite3.Error) as exc:
+        raise BinancePublicDataError(
+            "Could not read stored Binance Spot symbol identities in read-only mode."
+        ) from exc
+
+
 def _timestamp_to_milliseconds(value: str, field: str) -> tuple[int, str]:
     try:
         raw = int(value)
