@@ -346,7 +346,10 @@ def _build_parser() -> argparse.ArgumentParser:
     archive_import.add_argument(
         "--symbols-file",
         type=Path,
-        help="Optional UTF-8 file with one BASE/QUOTE symbol per line; blank lines and # comments are ignored.",
+        help=(
+            "Optional UTF-8 file with one BASE/QUOTE symbol per line; "
+            "blank lines and # comments are ignored."
+        ),
     )
     archive_import.add_argument(
         "--all-stored-spot-symbols",
