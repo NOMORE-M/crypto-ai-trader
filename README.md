@@ -123,6 +123,10 @@ Review the local .env and retain these settings:
 - LIVE_TRADING_ENABLED=false
 - APP_DASHBOARD_HOST=127.0.0.1
 - Public market-data credentials are not required; leave Binance private API credentials blank unless a separately reviewed feature explicitly requires them.
+- `PAPER_TRADING_MAX_OPEN_POSITIONS=5` controls the maximum number of distinct open paper positions. It is configurable; increase it deliberately (for example, to `20`) only after reviewing available paper equity and exposure limits.
+- `APP_MAX_ORDERS_PER_CYCLE=5` is a separate throughput cap on order submissions in one scheduler cycle. Raising it does not raise the open-position cap.
+
+The open-position cap is enforced by the independent risk manager for new instruments. Existing instrument exposure, order notional, per-instrument exposure, total portfolio exposure, daily loss and drawdown checks remain independently enforced. Reduce-only exits remain governed by their position/quantity checks.
 
 Market collection is read-only. Binance Spot public-data connectivity does not verify private account APIs, Binance Australia product availability or order placement. No live execution gateway is present.
 

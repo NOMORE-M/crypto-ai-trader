@@ -525,6 +525,38 @@ def test_forecast_probabilities_cannot_sum_above_one() -> None:
 @pytest.mark.asyncio
 
 @pytest.mark.asyncio
+async def test_independent_risk_manager_enforces_open_position_limit_for_new_instruments() -> None:
+    at_limit = make_snapshot(
+        total_exposure=Decimal("0"),
+        instrument_exposure=Decimal("0"),
+        open_positions_count=5,
+    )
+    manager = make_risk_manager(
+        snapshot=at_limit,
+        ticker=make_ticker(),
+        limits=replace(make_limits(), maximum_open_positions=5),
+    )
+    result = await manager.evaluate(make_order())
+    assert result.status is RiskDecisionStatus.REJECTED
+    assert result.reasons == ("maximum_open_positions_reached",)
+
+    # The count limit applies to a new instrument, not an increase to an
+    # already-open instrument; the independent exposure limits still apply.
+    existing_instrument = make_snapshot(
+        total_exposure=Decimal("100"),
+        instrument_exposure=Decimal("100"),
+        open_positions_count=5,
+    )
+    same_instrument_manager = make_risk_manager(
+        snapshot=existing_instrument,
+        ticker=make_ticker(),
+        limits=replace(make_limits(), maximum_open_positions=5),
+    )
+    same_instrument_result = await same_instrument_manager.evaluate(make_order())
+    assert same_instrument_result.status is RiskDecisionStatus.APPROVED
+
+
+@pytest.mark.asyncio
 async def test_independent_risk_manager_rejects_opening_short_on_spot() -> None:
     order = make_order(side=OrderSide.SELL)
     decision = await make_risk_manager().evaluate(order)

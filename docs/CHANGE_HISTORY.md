@@ -376,5 +376,12 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 ## PR #58 — feat(market): add Spot-flow sell-absorption candidate
 - Merged (UTC): 2026-12-13 03:03:38 UTC
 - Merge commit: [0cc1ffac679ab25402c6a56d308041a40d9a0816](https://github.com/NOMORE-M/crypto-ai-trader/commit/0cc1ffac679ab25402c6a56d308041a40d9a0816)
-- Pull request: pending
+- Pull request: [#58](https://github.com/NOMORE-M/crypto-ai-trader/pull/58)
 - Summary: Add 3/5/15/60-bar Spot sell-absorption candidate using net aggressive sell quote-notional pressure relative to downside price impact over exactly aligned completed candle windows; fail closed on missing/incomplete buckets, missing/non-finite/negative flow notionals or misaligned price candles; bump market-feature definition to v7 so older models require retraining; add feature/provider and version regression tests; document capture dependency, formula and research acceptance. The feature is a research proxy only and does not alter decision policy, registry promotion or execution.
+
+
+## PR #59 — feat(trading): configure paper open-position limit
+- Merged (UTC): pending
+- Merge commit: pending
+- Pull request: pending
+- Summary: Make the paper execution maximum number of distinct open positions configurable through `PAPER_TRADING_MAX_OPEN_POSITIONS`, defaulting to the existing safe value of five; validate positive integer values and wire the value into the default independent risk limits; add configuration, risk-gate and runtime wiring regression tests; document the separate per-cycle order cap and unchanged exposure/loss controls. Paper-only/live-disabled behaviour is unchanged.
