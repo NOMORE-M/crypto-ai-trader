@@ -1841,27 +1841,84 @@ def test_spot_flow_sell_absorption_is_zero_without_net_aggressive_selling() -> N
 
 def test_spot_flow_sell_absorption_requires_complete_aligned_price_history() -> None:
     selected = instrument()
-    candles = (
-        candle(23, "100"),
-        candle(25, "100"),
-        candle(26, "100"),
+    aligned_candles = tuple(
+        replace(
+            candle(index, "100"),
+            open=Decimal("100"),
+            high=Decimal("101"),
+            low=Decimal("99"),
+            close=Decimal("100"),
+        )
+        for index in range(24, 27)
+    )
+    misaligned_candles = (
+        aligned_candles[0],
+        replace(
+            aligned_candles[1],
+            open_time=aligned_candles[1].open_time + timedelta(seconds=1),
+            close_time=aligned_candles[1].close_time + timedelta(seconds=1),
+        ),
+        aligned_candles[2],
     )
     features = MarketFeatureEngine(
         providers=(SpotMicrostructureFeatureProvider(),)
     ).calculate(
         selected,
         "1m",
-        candles,
+        misaligned_candles,
         observations=_spot_flow_observations(
-            candles,
+            aligned_candles,
             buyer_quote_volume="100",
             seller_quote_volume="300",
         ),
     )
 
     assert (
+        features.additional_features["spot_flow.microstructure_quote_imbalance_3_bars"]
+        == Decimal("0.5")
+    )
+    assert (
         features.additional_features["spot_flow.microstructure_sell_absorption_score_3_bars"]
         is None
+    )
+
+
+def test_spot_flow_sell_absorption_rejects_missing_flow_notionals() -> None:
+    candles = tuple(
+        replace(
+            candle(index, "100"),
+            open=Decimal("100"),
+            high=Decimal("101"),
+            low=Decimal("99"),
+            close=Decimal("100"),
+        )
+        for index in range(3)
+    )
+    observations = list(_spot_flow_observations(
+        candles,
+        buyer_quote_volume="100",
+        seller_quote_volume="300",
+    ))
+    observations[1] = replace(
+        observations[1],
+        payload={
+            **dict(observations[1].payload),
+            "seller_quote_volume": None,
+        },
+    )
+    features = MarketFeatureEngine(
+        providers=(SpotMicrostructureFeatureProvider(),)
+    ).calculate(
+        instrument(),
+        "1m",
+        candles,
+        observations=observations,
+    )
+
+    assert (
+        features.additional_features[
+            "spot_flow.microstructure_sell_absorption_score_3_bars"
+        ] is None
     )
 
 
