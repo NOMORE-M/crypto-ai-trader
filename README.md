@@ -143,7 +143,8 @@ crypto-ai-trader-sqlite import-binance-spot-klines \
   --data-dir /mnt/archive/crypto-ai-trader/data \
   --backup-dir /mnt/backup/crypto-ai-trader-before-archive-import \
   --all-stored-spot-symbols \
-  --start-date 2024-01-01 --end-date 2024-01-31 --apply
+  --start-date 2024-01-01 --end-date 2024-01-31 --apply \
+  --confirm-application-stopped
 ```
 
 The CLI verifies the backup manifest and checksums again before writing. Writes commit one archive at a time, not as one global batch; if a later archive fails, earlier completed archives remain committed and may be safely retried. Keep the runtime stopped throughout an applying run. Historical OHLCV/aggregate-trade archives do **not** reconstruct historical best-bid/ask or satisfy point-in-time spread evidence.
