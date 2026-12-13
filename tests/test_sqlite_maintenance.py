@@ -9,6 +9,7 @@ from crypto_trader.sqlite_maintenance import (
     DATABASE_FILES,
     SQLiteMaintenanceError,
     backup_stores,
+    market_data_coverage,
     verify_stores,
 )
 
@@ -78,3 +79,109 @@ def test_backup_destination_cannot_be_inside_live_data_directory(tmp_path: Path)
 
     with pytest.raises(SQLiteMaintenanceError, match="outside the source"):
         backup_stores(source, source / "backup")
+
+
+def _create_market_data_store(path: Path) -> None:
+    connection = sqlite3.connect(path)
+    try:
+        connection.executescript(
+            """
+            CREATE TABLE market_candles (
+                exchange_id TEXT NOT NULL,
+                market_type TEXT NOT NULL,
+                product_type TEXT NOT NULL,
+                symbol TEXT NOT NULL,
+                timeframe TEXT NOT NULL,
+                open_time_ms INTEGER NOT NULL,
+                close_time_ms INTEGER NOT NULL,
+                PRIMARY KEY (
+                    exchange_id, market_type, product_type, symbol, timeframe, open_time_ms
+                )
+            );
+            CREATE TABLE market_inactive_intervals (
+                exchange_id TEXT NOT NULL,
+                market_type TEXT NOT NULL,
+                product_type TEXT NOT NULL,
+                symbol TEXT NOT NULL,
+                timeframe TEXT NOT NULL,
+                start_time_ms INTEGER NOT NULL,
+                end_time_ms INTEGER NOT NULL
+            );
+            """
+        )
+        connection.executemany(
+            "INSERT INTO market_candles VALUES (?, ?, ?, ?, ?, ?, ?)",
+            (
+                ("binance", "crypto", "spot", "BTC/USDT", "5m", 1_700_000_000_000, 1_700_000_299_999),
+                ("binance", "crypto", "spot", "BTC/USDT", "5m", 1_700_000_300_000, 1_700_000_599_999),
+                ("binance", "crypto", "spot", "ETH/USDT", "1h", 1_700_000_000_000, 1_700_003_599_999),
+            ),
+        )
+        connection.execute(
+            "INSERT INTO market_inactive_intervals VALUES (?, ?, ?, ?, ?, ?, ?)",
+            ("binance", "crypto", "spot", "BTC/USDT", "5m", 1_700_000_600_000, 1_700_000_899_999),
+        )
+        connection.commit()
+    finally:
+        connection.close()
+
+
+def test_market_data_coverage_reports_all_symbols_and_timeframes_read_only(
+    tmp_path: Path,
+) -> None:
+    data = tmp_path / "data"
+    data.mkdir()
+    database = data / "market_data.sqlite3"
+    _create_market_data_store(database)
+
+    report = market_data_coverage(data)
+
+    assert report["report_version"] == 1
+    assert report["market_symbol_timeframe_groups"] == 2
+    assert report["total_stored_candles"] == 3
+    assert report["timeframes"] == ["1h", "5m"]
+    markets = report["markets"]
+    assert isinstance(markets, list)
+    btc = next(item for item in markets if item["symbol"] == "BTC/USDT")
+    assert btc["timeframe"] == "5m"
+    assert btc["stored_candles"] == 2
+    assert btc["verified_inactive_interval_count"] == 1
+    assert "T" in btc["first_open_time_utc"]
+    assert "T" in btc["last_close_time_utc"]
+    assert "does not assert uninterrupted cadence" in report["coverage_note"]
+
+    # Opening the same database in read-only mode after the report succeeds.
+    uri = f"file:{database.resolve().as_posix()}?mode=ro"
+    readonly = sqlite3.connect(uri, uri=True)
+    try:
+        assert readonly.execute("SELECT COUNT(*) FROM market_candles").fetchone()[0] == 3
+    finally:
+        readonly.close()
+
+
+def test_market_data_coverage_can_filter_one_timeframe(tmp_path: Path) -> None:
+    data = tmp_path / "data"
+    data.mkdir()
+    _create_market_data_store(data / "market_data.sqlite3")
+
+    report = market_data_coverage(data, timeframe="5m")
+
+    assert report["timeframe_filter"] == "5m"
+    assert report["market_symbol_timeframe_groups"] == 1
+    assert report["total_stored_candles"] == 2
+    assert [item["symbol"] for item in report["markets"]] == ["BTC/USDT"]
+
+
+def test_market_data_coverage_rejects_missing_database_or_table(tmp_path: Path) -> None:
+    data = tmp_path / "data"
+    data.mkdir()
+    with pytest.raises(SQLiteMaintenanceError, match="database is missing"):
+        market_data_coverage(data)
+
+    database = data / "market_data.sqlite3"
+    connection = sqlite3.connect(database)
+    connection.execute("CREATE TABLE unrelated (value TEXT)")
+    connection.close()
+
+    with pytest.raises(SQLiteMaintenanceError, match="no market_candles table"):
+        market_data_coverage(data)
