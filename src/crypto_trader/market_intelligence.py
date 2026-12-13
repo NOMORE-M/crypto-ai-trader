@@ -3254,19 +3254,29 @@ class SpotMicrostructureFeatureProvider:
                 output["microstructure_quote_imbalance_" + str(window) + "_bars"] = None
                 output["microstructure_buyer_quote_fraction_" + str(window) + "_bars"] = None
                 output["microstructure_trade_count_" + str(window) + "_bars"] = None
+                if window in (3, 5, 15, 60):
+                    output[
+                        "microstructure_sell_absorption_score_" + str(window) + "_bars"
+                    ] = None
                 continue
             valid_payloads = tuple(
                 payload for payload in selected if payload is not None
             )
             buyer_quote: Decimal = _ZERO
             seller_quote: Decimal = _ZERO
+            flow_notional_complete = True
             for payload in valid_payloads:
-                buyer_quote += (
-                    self._decimal(payload, "buyer_quote_volume") or _ZERO
-                )
-                seller_quote += (
-                    self._decimal(payload, "seller_quote_volume") or _ZERO
-                )
+                buyer_value = self._decimal(payload, "buyer_quote_volume")
+                seller_value = self._decimal(payload, "seller_quote_volume")
+                if (
+                    buyer_value is None
+                    or seller_value is None
+                    or buyer_value < _ZERO
+                    or seller_value < _ZERO
+                ):
+                    flow_notional_complete = False
+                buyer_quote += buyer_value if buyer_value is not None else _ZERO
+                seller_quote += seller_value if seller_value is not None else _ZERO
             total_quote = buyer_quote + seller_quote
             output["microstructure_quote_imbalance_" + str(window) + "_bars"] = (
                 (buyer_quote - seller_quote) / total_quote
@@ -3280,6 +3290,42 @@ class SpotMicrostructureFeatureProvider:
                 for payload in valid_payloads
             )
             output["microstructure_trade_count_" + str(window) + "_bars"] = Decimal(trade_count)
+
+            if window in (3, 5, 15, 60):
+                price_window = candles[-window:] if len(candles) >= window else ()
+                price_window_starts = tuple(
+                    _to_milliseconds(item.open_time, "flow feature candle open_time")
+                    for item in price_window
+                )
+                price_window_complete = (
+                    len(price_window) == window
+                    and price_window_starts == expected
+                )
+                absorption_feature = (
+                    "microstructure_sell_absorption_score_" + str(window) + "_bars"
+                )
+                if (
+                    not price_window_complete
+                    or not flow_notional_complete
+                    or total_quote <= _ZERO
+                ):
+                    output[absorption_feature] = None
+                else:
+                    first_open = price_window[0].open
+                    last_close = price_window[-1].close
+                    net_sell_pressure = max(
+                        _ZERO,
+                        (seller_quote - buyer_quote) / total_quote,
+                    )
+                    downside_move = max(
+                        _ZERO,
+                        (first_open - last_close) / first_open,
+                    )
+                    pressure_and_impact = net_sell_pressure + downside_move
+                    output[absorption_feature] = (
+                        net_sell_pressure * net_sell_pressure / pressure_and_impact
+                        if pressure_and_impact > _ZERO else _ZERO
+                    )
 
         if quote_candidates:
             quote_time, quote_payload = max(quote_candidates, key=lambda item: item[0])

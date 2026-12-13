@@ -572,3 +572,14 @@ The walk-forward risk audit now reports whether the relationship is directionall
 For each metric the report includes available band values and sample support, all ordered comparisons between available bands, adjacent-band comparisons (only when bins are consecutive), agreement counts/rates and strict monotonic comparison counts. If fewer than three bands contain the metric, that metric is marked `insufficient_band_support`; if some metrics are available and others are not, the overall result is `partially_available`. Missing bands are not interpolated.
 
 The same diagnostic is included in the overall pooled report and each marginal time-window/held-out-asset report. These are descriptive shape checks over the existing crossed folds, not independent samples, statistical tests, confidence intervals or proof that a score threshold improves trading. A monotonic pattern should be examined alongside class calibration, per-band support, spread coverage, time-window consistency and the LONG protective-path results.
+
+
+## 25. Spot flow sell-absorption candidate (market-feature definition v7)
+
+PR #58 adds a point-in-time `spot_flow.microstructure_sell_absorption_score_{3,5,15,60}_bars` to the existing `SpotMicrostructureFeatureProvider`. It uses data already captured by the Binance Spot `aggTrade` stream; it does not require a new feed or live-trading path.
+
+For each completed window, let `sell_pressure` be the positive part of seller quote notional minus buyer quote notional, divided by total aggressive quote notional. Let `downside_move` be the positive part of first-candle open minus last-candle close, divided by first-candle open. The bounded score is `sell_pressure² / (sell_pressure + downside_move)`, or zero if the denominator is zero. It is therefore larger when net aggressive selling is substantial relative to the measured downside price response.
+
+The score is intentionally conservative about missing evidence. All flow buckets must be complete; buyer and seller notionals must be present, finite and non-negative; and the candle open timestamps must exactly match the same expected flow buckets. If any constituent candle, bucket or notional is missing or misaligned, the feature is `None`. It is not filled with zero and does not use future observations.
+
+This is only a *candidate absorption proxy*. It cannot identify the passive counterparty, distinguish absorption from hidden liquidity replenishment, prove accumulation or guarantee an upward move. The same sell pressure can occur during a downtrend. Use the existing `spot_flow` feature-family ablation to compare the prior flow inputs with and without incremental value from this feature on identical purged splits. Require repeatable improvement in early-surge prediction and net LONG protective-path outcomes after costs, across future windows and unseen instruments. Spot flow is forward-only; older historical candles cannot reconstruct these observations.

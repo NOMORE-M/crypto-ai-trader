@@ -371,3 +371,10 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 - Merge commit: [c44b2914fb2b21f4bd83a25ca19c5d3994d52afe](https://github.com/NOMORE-M/crypto-ai-trader/commit/c44b2914fb2b21f4bd83a25ca19c5d3994d52afe)
 - Pull request: pending
 - Summary: Add descriptive ordered-band consistency diagnostics for observed LOWER_FIRST prevalence and LONG gross/after-cost protective-path returns across all five fixed probability bands; report available band supports, ordered and consecutive-pair agreement rates/counts and strict order counts; mark metrics insufficient when fewer than three bands are supported and preserve partial availability; expose the diagnostics overall and by time window/held-out asset group; add tests and update README/research documentation. No confidence intervals, significance claims, threshold selection, production routing or execution changes.
+
+
+## PR #58 — feat(market): add Spot-flow sell-absorption candidate
+- Merged (UTC): pending
+- Merge commit: pending
+- Pull request: pending
+- Summary: Add 3/5/15/60-bar Spot sell-absorption candidate using net aggressive sell quote-notional pressure relative to downside price impact over exactly aligned completed candle windows; fail closed on missing/incomplete buckets, missing/non-finite/negative flow notionals or misaligned price candles; bump market-feature definition to v7 so older models require retraining; add feature/provider and version regression tests; document capture dependency, formula and research acceptance. The feature is a research proxy only and does not alter decision policy, registry promotion or execution.
