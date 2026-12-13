@@ -4651,7 +4651,7 @@ async def test_local_dashboard_is_loopback_only_and_get_only() -> None:
         assert 'data-page="integrity"' in page
         assert 'data-page-link="overview"' in page
         assert 'addEventListener("hashchange"' in page
-        assert 'class="health-tile"+(tone?" "+tone:"")' in page
+        assert 'className="health-tile"+(tone?" "+tone:"")' in page
         assert "health-tile.warn" in page
         assert ".metric-card.positive" in page
         assert ".metric-card.negative" in page
