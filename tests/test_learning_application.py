@@ -3016,6 +3016,7 @@ def test_directional_barrier_walk_forward_research_aggregates_calibrated_folds()
             assert group["risk_audit"]["sample_count"] > 0
             assert group["high_vs_low_band"]["status"] in {
                 "completed",
+                "partially_available",
                 "insufficient_extreme_band_support",
             }
     assert pooled_risk_audit["fold_audit_count"] == 9
@@ -3394,6 +3395,36 @@ def test_lower_first_long_risk_band_extremes_report_high_minus_low_deltas() -> N
     assert result["high_band_strategy_gross_mean_return_lower"] is True
     assert result["high_minus_low_estimated_net_strategy_mean_return"] == "-0.065"
     assert result["high_band_estimated_net_strategy_mean_return_lower"] is True
+
+
+def test_lower_first_long_risk_band_extremes_report_partial_cost_evidence() -> None:
+    trainer = LinearModelTrainer()
+    audit = {
+        "status": "completed",
+        "buckets": [
+            {
+                "probability_bin": "[0.0, 0.2)",
+                "sample_count": 10,
+                "observed_lower_first_prevalence": "0.1",
+                "strategy_gross_mean_return": "0.02",
+                "estimated_net_strategy_mean_return": None,
+            },
+            {
+                "probability_bin": "[0.8, 1.0]",
+                "sample_count": 8,
+                "observed_lower_first_prevalence": "0.75",
+                "strategy_gross_mean_return": "-0.03",
+                "estimated_net_strategy_mean_return": None,
+            },
+        ],
+    }
+
+    result = trainer._summarise_lower_first_long_risk_band_extremes(audit)
+
+    assert result["status"] == "partially_available"
+    assert result["high_minus_low_observed_lower_first_prevalence"] == "0.65"
+    assert result["high_minus_low_strategy_gross_mean_return"] == "-0.05"
+    assert result["high_minus_low_estimated_net_strategy_mean_return"] is None
 
 
 def test_lower_first_long_risk_band_extremes_abstain_when_an_extreme_band_is_missing() -> None:
