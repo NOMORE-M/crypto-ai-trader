@@ -52,7 +52,6 @@ def _verify_file(path: Path) -> None:
         raise SQLiteMaintenanceError(f"Integrity check failed for {path.name}.") from exc
 
 
-
 def market_data_coverage(
     directory: Path,
     *,
