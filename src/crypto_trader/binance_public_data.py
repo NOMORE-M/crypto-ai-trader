@@ -359,7 +359,6 @@ def _candle_database_row(candle: Candle) -> tuple[object, ...]:
 
 
 def _existing_signature(row: sqlite3.Row) -> tuple[object, ...]:
-    numeric_indexes = (2, 3, 4, 5, 6, 7, 9, 10)
     signature: list[object] = [int(row["close_time_ms"])]
     for field in (
         "open",
@@ -380,7 +379,7 @@ def _existing_signature(row: sqlite3.Row) -> tuple[object, ...]:
 
 def _incoming_signature(candle: Candle) -> tuple[object, ...]:
     return (
-        int(candle.close_time.timestamp() * 1000),
+        _datetime_to_milliseconds(candle.close_time),
         candle.open,
         candle.high,
         candle.low,
@@ -483,7 +482,7 @@ def _compare_and_store(
             insert_rows: list[tuple[object, ...]] = []
             already_present = 0
             for candle in candles:
-                open_ms = int(candle.open_time.timestamp() * 1000)
+                open_ms = _datetime_to_milliseconds(candle.open_time)
                 signature = _incoming_signature(candle)
                 current = existing.get(open_ms)
                 if current is not None:
@@ -568,7 +567,10 @@ def import_spot_klines(
         )
 
     owned_client = client is None
-    http_client = client or httpx.Client(timeout=httpx.Timeout(30.0, connect=10.0), follow_redirects=True)
+    http_client = client or httpx.Client(
+        timeout=httpx.Timeout(30.0, connect=10.0),
+        follow_redirects=True,
+    )
     archives: list[dict[str, object]] = []
     total_source_candles = 0
     total_new_candles = 0
