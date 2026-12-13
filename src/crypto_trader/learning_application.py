@@ -4678,6 +4678,21 @@ class LearningApplicationModule:
             })
         else:
             results.append(early_surge_result)
+        try:
+            directional_barrier_result = (
+                self.model_trainer.train_directional_barrier_research(
+                    split,
+                    included_feature_families=(),
+                )
+            )
+        except Exception as exc:
+            results.append({
+                "experiment": "directional_barrier_research_head",
+                "status": "failed",
+                "error_type": type(exc).__name__,
+            })
+        else:
+            results.append(directional_barrier_result)
         return tuple(results)
 
     def build_and_train_candidate(
