@@ -3609,6 +3609,10 @@ class LinearModelTrainer:
         test_fraction: float = 0.10,
         minimum_training_instruments: int = 5,
         maximum_training_examples_per_fold: int = 4000,
+        compare_terminal_direction_baseline: bool = False,
+        surge_label_configuration_fingerprint: str = (
+            _DEFAULT_SURGE_LABEL_CONFIGURATION_FINGERPRINT
+        ),
         included_feature_families: Sequence[str] | None = (),
     ) -> dict[str, object]:
         """Evaluate the barrier head across future windows and unseen assets.
@@ -3642,6 +3646,9 @@ class LinearModelTrainer:
                 "error": str(exc),
                 "time_fold_count": time_fold_count,
                 "instrument_group_count": instrument_group_count,
+                "compare_terminal_direction_baseline": (
+                    compare_terminal_direction_baseline
+                ),
                 "fold_count": 0,
                 "calibrated_fold_count": 0,
                 "fold_results": [],
@@ -3739,7 +3746,36 @@ class LinearModelTrainer:
                     "error_type": type(exc).__name__,
                 })
             else:
-                fold_results.append({**fold_metadata, **result})
+                fold_result: dict[str, object] = {**fold_metadata, **result}
+                if compare_terminal_direction_baseline:
+                    if result.get("calibrated") is True and result.get("status") == "completed":
+                        try:
+                            terminal_baseline = (
+                                self._evaluate_terminal_direction_lower_first_baseline(
+                                    split,
+                                    barrier_result=result,
+                                    fold_index=fold_index + 1,
+                                    surge_label_configuration_fingerprint=(
+                                        surge_label_configuration_fingerprint
+                                    ),
+                                    included_feature_families=(
+                                        included_feature_families
+                                    ),
+                                )
+                            )
+                        except Exception as exc:
+                            terminal_baseline = {
+                                "status": "failed",
+                                "calibrated": False,
+                                "error_type": type(exc).__name__,
+                            }
+                    else:
+                        terminal_baseline = {
+                            "status": "skipped_barrier_fold_uncalibrated",
+                            "calibrated": False,
+                        }
+                    fold_result["terminal_direction_baseline"] = terminal_baseline
+                fold_results.append(fold_result)
 
         calibrated_folds = tuple(
             result for result in fold_results
@@ -3815,6 +3851,31 @@ class LinearModelTrainer:
             raw = result.get(key)
             return raw if isinstance(raw, int) and not isinstance(raw, bool) else 0
 
+        terminal_comparator_folds: list[Mapping[str, object]] = []
+        if compare_terminal_direction_baseline:
+            for fold in calibrated_folds:
+                raw_baseline = fold.get("terminal_direction_baseline")
+                if (
+                    isinstance(raw_baseline, dict)
+                    and raw_baseline.get("status") == "completed"
+                    and raw_baseline.get("calibrated") is True
+                ):
+                    terminal_comparator_folds.append(raw_baseline)
+
+        def mean_comparator_metric(key: str) -> str | None:
+            values: list[float] = []
+            for result in terminal_comparator_folds:
+                raw = result.get(key)
+                if raw is None:
+                    continue
+                try:
+                    value = float(str(raw))
+                except ValueError:
+                    continue
+                if math.isfinite(value):
+                    values.append(value)
+            return str(sum(values) / len(values)) if values else None
+
         fold_count = len(fold_results)
         calibrated_fold_count = len(calibrated_folds)
         if calibrated_fold_count == fold_count:
@@ -3829,6 +3890,8 @@ class LinearModelTrainer:
             "calibrated": calibrated_fold_count == fold_count,
             "time_fold_count": time_fold_count,
             "instrument_group_count": instrument_group_count,
+            "compare_terminal_direction_baseline": compare_terminal_direction_baseline,
+            "terminal_direction_comparator_fold_count": len(terminal_comparator_folds),
             "fold_count": fold_count,
             "calibrated_fold_count": calibrated_fold_count,
             "uncalibrated_or_failed_fold_count": fold_count - calibrated_fold_count,
@@ -3856,7 +3919,234 @@ class LinearModelTrainer:
                     mean_class_metrics["LOWER_FIRST"]["average_precision"]
                 ),
                 "mean_test_class_metrics": mean_class_metrics,
+                "mean_terminal_direction_probability_down_average_precision": (
+                    mean_comparator_metric("test_average_precision")
+                ),
+                "mean_terminal_direction_probability_down_brier_score": (
+                    mean_comparator_metric("test_brier_score")
+                ),
+                "mean_terminal_direction_probability_down_brier_skill_score": (
+                    mean_comparator_metric("test_brier_skill_score")
+                ),
+                "mean_terminal_direction_probability_down_log_loss": (
+                    mean_comparator_metric("test_log_loss")
+                ),
+                "mean_barrier_minus_terminal_direction_average_precision": (
+                    mean_comparator_metric(
+                        "barrier_minus_terminal_direction_average_precision"
+                    )
+                ),
+                "mean_barrier_minus_terminal_direction_brier_score": (
+                    mean_comparator_metric(
+                        "barrier_minus_terminal_direction_brier_score"
+                    )
+                ),
             },
+        }
+
+    def _evaluate_terminal_direction_lower_first_baseline(
+        self,
+        split: WalkForwardSplit,
+        *,
+        barrier_result: Mapping[str, object],
+        fold_index: int,
+        surge_label_configuration_fingerprint: str,
+        included_feature_families: Sequence[str] | None,
+    ) -> dict[str, object]:
+        """Score calibrated terminal P(down) against the same LOWER_FIRST target."""
+        candidate = self.train_candidate(
+            split,
+            model_id=f"research-terminal-direction-fold-{fold_index}",
+            model_version="walk-forward-baseline-v1",
+            surge_label_configuration_fingerprint=(
+                surge_label_configuration_fingerprint
+            ),
+            included_feature_families=included_feature_families,
+        )
+        calibration_ece = (
+            candidate.artifact.calibration_direction_expected_calibration_error
+        )
+        native_directional_brier = candidate.test_metrics.directional_brier_score
+        if not candidate.model.direction_calibrated:
+            return {
+                "status": "uncalibrated_terminal_direction_baseline",
+                "calibrated": False,
+                "native_directional_brier_score": str(native_directional_brier),
+                "direction_calibration_ece": (
+                    str(calibration_ece) if calibration_ece is not None else None
+                ),
+                "calibration_up_count": (
+                    candidate.artifact.calibration_direction_up_count
+                ),
+                "calibration_down_count": (
+                    candidate.artifact.calibration_direction_down_count
+                ),
+                "calibration_neutral_count": (
+                    candidate.artifact.calibration_direction_neutral_count
+                ),
+            }
+
+        test_labels: list[int] = []
+        down_probabilities: list[float] = []
+        for example in split.test:
+            barrier = example.directional_barrier_outcome
+            if barrier is None:
+                raise ModelTrainingError(
+                    "Terminal-direction baseline test row has no barrier outcome."
+                )
+            forecast = candidate.model.predict(
+                example.features,
+                barrier.horizon,
+            )
+            test_labels.append(int(barrier.barrier_class == "LOWER_FIRST"))
+            down_probabilities.append(float(forecast.probability_down))
+
+        def average_precision(
+            probabilities: Sequence[float],
+            labels: Sequence[int],
+        ) -> float | None:
+            positive_count = sum(labels)
+            if positive_count == 0 or positive_count == len(labels):
+                return None
+            ranked = sorted(
+                zip(probabilities, labels, strict=True),
+                key=lambda item: item[0],
+                reverse=True,
+            )
+            cumulative_true = 0
+            cumulative_seen = 0
+            previous_score: float | None = None
+            group_true = 0
+            group_size = 0
+            area = 0.0
+            for score, label in ranked:
+                if previous_score is not None and score != previous_score:
+                    if group_true:
+                        cumulative_true += group_true
+                        cumulative_seen += group_size
+                        area += (
+                            group_true / positive_count
+                        ) * (cumulative_true / cumulative_seen)
+                    group_true = 0
+                    group_size = 0
+                previous_score = score
+                group_true += label
+                group_size += 1
+            if group_true:
+                cumulative_true += group_true
+                cumulative_seen += group_size
+                area += (
+                    group_true / positive_count
+                ) * (cumulative_true / cumulative_seen)
+            return area
+
+        sample_count = len(test_labels)
+        positive_count = sum(test_labels)
+        training_barrier_labels = tuple(
+            int(
+                example.directional_barrier_outcome is not None
+                and example.directional_barrier_outcome.barrier_class == "LOWER_FIRST"
+            )
+            for example in split.training
+        )
+        training_prior = (
+            sum(training_barrier_labels) / len(training_barrier_labels)
+            if training_barrier_labels else 0.0
+        )
+        brier = sum(
+            (probability - float(label)) ** 2
+            for probability, label in zip(
+                down_probabilities,
+                test_labels,
+                strict=True,
+            )
+        ) / sample_count
+        reference_brier = sum(
+            (training_prior - float(label)) ** 2 for label in test_labels
+        ) / sample_count
+        brier_skill = (
+            1.0 - brier / reference_brier
+            if reference_brier > 1e-15 else None
+        )
+        log_loss = -sum(
+            math.log(max(1e-12, min(1.0 - 1e-12, probability)))
+            if label else
+            math.log(max(1e-12, min(1.0 - 1e-12, 1.0 - probability)))
+            for probability, label in zip(
+                down_probabilities,
+                test_labels,
+                strict=True,
+            )
+        ) / sample_count
+        baseline_average_precision = average_precision(
+            down_probabilities,
+            test_labels,
+        )
+        baseline_mean_probability = sum(down_probabilities) / sample_count
+
+        barrier_class_metrics = barrier_result.get("test_class_metrics")
+        lower_first_metrics = (
+            barrier_class_metrics.get("LOWER_FIRST")
+            if isinstance(barrier_class_metrics, dict) else None
+        )
+        barrier_average_precision_raw = barrier_result.get(
+            "test_lower_first_average_precision"
+        )
+        barrier_brier_raw = (
+            lower_first_metrics.get("brier_score")
+            if isinstance(lower_first_metrics, dict) else None
+        )
+        barrier_average_precision = (
+            float(str(barrier_average_precision_raw))
+            if barrier_average_precision_raw is not None else None
+        )
+        barrier_brier = (
+            float(str(barrier_brier_raw))
+            if barrier_brier_raw is not None else None
+        )
+        return {
+            "status": "completed",
+            "calibrated": True,
+            "comparison_target": "LOWER_FIRST",
+            "probability_source": "calibrated_terminal_direction_probability_down",
+            "feature_count": len(candidate.artifact.feature_names),
+            "included_feature_families": (
+                list(included_feature_families)
+                if included_feature_families is not None else None
+            ),
+            "test_sample_count": sample_count,
+            "test_lower_first_positive_count": positive_count,
+            "test_lower_first_prevalence": str(
+                Decimal(positive_count) / Decimal(sample_count)
+            ),
+            "test_mean_probability_down": str(baseline_mean_probability),
+            "test_average_precision": (
+                str(baseline_average_precision)
+                if baseline_average_precision is not None else None
+            ),
+            "test_brier_score": str(brier),
+            "test_brier_skill_score": (
+                str(brier_skill) if brier_skill is not None else None
+            ),
+            "test_log_loss": str(log_loss),
+            "native_directional_brier_score": str(native_directional_brier),
+            "direction_calibration_ece": (
+                str(calibration_ece) if calibration_ece is not None else None
+            ),
+            "calibration_up_count": candidate.artifact.calibration_direction_up_count,
+            "calibration_down_count": candidate.artifact.calibration_direction_down_count,
+            "calibration_neutral_count": (
+                candidate.artifact.calibration_direction_neutral_count
+            ),
+            "barrier_minus_terminal_direction_average_precision": (
+                str(barrier_average_precision - baseline_average_precision)
+                if barrier_average_precision is not None
+                and baseline_average_precision is not None else None
+            ),
+            "barrier_minus_terminal_direction_brier_score": (
+                str(barrier_brier - brier)
+                if barrier_brier is not None else None
+            ),
         }
 
     def _fit_softmax_classes(
@@ -5172,6 +5462,7 @@ class LearningApplicationModule:
         instrument_group_count: int = 3,
         minimum_training_instruments: int = 5,
         maximum_training_examples_per_fold: int = 4000,
+        compare_terminal_direction_baseline: bool = False,
     ) -> dict[str, object]:
         """Run the opt-in multi-fold, unseen-instrument barrier research audit."""
         return self.model_trainer.evaluate_directional_barrier_walk_forward_research(
@@ -5180,6 +5471,10 @@ class LearningApplicationModule:
             instrument_group_count=instrument_group_count,
             minimum_training_instruments=minimum_training_instruments,
             maximum_training_examples_per_fold=maximum_training_examples_per_fold,
+            compare_terminal_direction_baseline=compare_terminal_direction_baseline,
+            surge_label_configuration_fingerprint=(
+                self.outcome_labeler.configuration_fingerprint
+            ),
         )
 
     def build_and_train_candidate(
@@ -5467,6 +5762,7 @@ class ModelTrainingRuntimeConfig:
     directional_barrier_walk_forward_time_folds: int = 3
     directional_barrier_walk_forward_instrument_groups: int = 3
     directional_barrier_walk_forward_max_training_examples: int = 4000
+    directional_barrier_compare_terminal_direction: bool = False
 
     def __post_init__(self) -> None:
         for name, value in (
@@ -5563,6 +5859,16 @@ class ModelTrainingRuntimeConfig:
                 "Directional barrier walk-forward training cap cannot be below "
                 "the model training minimum."
             )
+        if (
+            not isinstance(self.directional_barrier_compare_terminal_direction, bool)
+            or (
+                self.directional_barrier_compare_terminal_direction
+                and not self.directional_barrier_walk_forward_enabled
+            )
+        ):
+            raise ValueError(
+                "Terminal-direction comparison requires directional barrier walk-forward research."
+            )
 
     @classmethod
     def from_env(cls, environ: Mapping[str, str]) -> ModelTrainingRuntimeConfig:
@@ -5584,6 +5890,13 @@ class ModelTrainingRuntimeConfig:
             raise ValueError(
                 "APP_MODEL_DIRECTIONAL_BARRIER_WALK_FORWARD_ENABLED must be true or false."
             )
+        terminal_compare_text = environ.get(
+            "APP_MODEL_DIRECTIONAL_BARRIER_COMPARE_TERMINAL_DIRECTION", "false"
+        ).strip().lower()
+        if terminal_compare_text not in {"true", "false"}:
+            raise ValueError(
+                "APP_MODEL_DIRECTIONAL_BARRIER_COMPARE_TERMINAL_DIRECTION must be true or false."
+            )
         try:
             return cls(
                 enabled=enabled_text == "true",
@@ -5602,6 +5915,9 @@ class ModelTrainingRuntimeConfig:
                 ),
                 directional_barrier_walk_forward_max_training_examples=int(
                     environ.get("APP_MODEL_DIRECTIONAL_BARRIER_MAX_TRAINING_EXAMPLES", "4000")
+                ),
+                directional_barrier_compare_terminal_direction=(
+                    terminal_compare_text == "true"
                 ),
                 interval_seconds=float(
                     environ.get("APP_MODEL_TRAINING_INTERVAL_SECONDS", "86400")
@@ -7716,6 +8032,9 @@ class LocalApplicationOrchestrator:
                 "directional_barrier_walk_forward_max_training_examples": (
                     config.directional_barrier_walk_forward_max_training_examples
                 ),
+                "directional_barrier_compare_terminal_direction": (
+                    config.directional_barrier_compare_terminal_direction
+                ),
                 "minimum_training_samples": config.minimum_training_samples,
                 "minimum_calibration_samples": config.minimum_calibration_samples,
                 "promotion_policy": {
@@ -7878,6 +8197,9 @@ class LocalApplicationOrchestrator:
                         ),
                         "directional_barrier_walk_forward_max_training_examples": (
                             config.directional_barrier_walk_forward_max_training_examples
+                        ),
+                        "directional_barrier_compare_terminal_direction": (
+                            config.directional_barrier_compare_terminal_direction
                         ),
                         "feature_ablation_results": [],
                     },
@@ -8152,6 +8474,9 @@ class LocalApplicationOrchestrator:
                                         maximum_training_examples_per_fold=(
                                             config.directional_barrier_walk_forward_max_training_examples
                                         ),
+                                        compare_terminal_direction_baseline=(
+                                            config.directional_barrier_compare_terminal_direction
+                                        ),
                                     )
                                 except Exception as exc:
                                     walk_forward_result = {
@@ -8255,6 +8580,9 @@ class LocalApplicationOrchestrator:
             )
             summary_payload["directional_barrier_walk_forward_max_training_examples"] = (
                 config.directional_barrier_walk_forward_max_training_examples
+            )
+            summary_payload["directional_barrier_compare_terminal_direction"] = (
+                config.directional_barrier_compare_terminal_direction
             )
             summary_payload["training_config_fingerprint"] = (
                 training_config_fingerprint

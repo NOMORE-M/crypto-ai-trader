@@ -329,3 +329,10 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 - Merge commit: [745e58299b83dd66f27142a0567cac3618f950ea](https://github.com/NOMORE-M/crypto-ai-trader/commit/745e58299b83dd66f27142a0567cac3618f950ea)
 - Pull request: pending
 - Summary: Add deterministic expanding chronological folds crossed with balanced unseen-instrument groups; purge training/validation outcome windows at each boundary; add per-instrument training-only sampling caps, fold-level calibrated/abstention reports and aggregate held-out confusion/Brier/log-loss/class metrics; expose the nine-fit study behind a separate disabled-by-default environment switch requiring feature ablation; add isolation/calibration/config tests and operator/research documentation. No artifact registration, model promotion, production routing or SHORT execution is introduced.
+
+
+## PR #52 — feat(learning): compare barrier risk with terminal direction baseline
+- Merged (UTC): pending
+- Merge commit: pending
+- Pull request: pending
+- Summary: Add an opt-in matched comparator inside each calibrated first-passage walk-forward fold; train the existing terminal-direction model on the same capped training rows; score its independently calibrated P(down) against the identical LOWER_FIRST held-out labels; report AP, Brier, Brier skill, log loss, direction calibration counts and barrier-minus-baseline deltas; exclude uncalibrated baseline folds from paired aggregation; gate the extra nine fits behind a third disabled-by-default environment setting; add tests and update README/research/handover documentation. No registry promotion, production routing or SHORT execution.
