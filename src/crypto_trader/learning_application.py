@@ -4580,11 +4580,17 @@ class LinearModelTrainer:
         high_support = (
             high.get("sample_count", 0) if isinstance(high, dict) else 0
         )
-        complete = any(
-            value is not None for value in (observed_delta, gross_delta, net_delta)
-        )
+        has_both_extreme_bands = low_support > 0 and high_support > 0
+        if not has_both_extreme_bands:
+            status = "insufficient_extreme_band_support"
+        elif any(
+            value is None for value in (observed_delta, gross_delta, net_delta)
+        ):
+            status = "partially_available"
+        else:
+            status = "completed"
         return {
-            "status": "completed" if complete else "insufficient_extreme_band_support",
+            "status": status,
             "comparison": "fixed_highest_probability_band_minus_lowest_probability_band",
             "low_probability_band": "[0.0, 0.2)",
             "high_probability_band": "[0.8, 1.0]",
