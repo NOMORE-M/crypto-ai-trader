@@ -5,7 +5,7 @@ import hashlib
 import io
 import sqlite3
 import zipfile
-from datetime import UTC, date, datetime
+from datetime import date
 from pathlib import Path
 
 import httpx
@@ -124,18 +124,9 @@ def test_archive_periods_use_monthly_files_for_complete_months() -> None:
     periods = _archive_periods(date(2024, 11, 15), date(2025, 1, 10))
 
     assert [(item.frequency, item.tag) for item in periods] == [
-        ("daily", "2024-11-15"),
+        *(("daily", f"2024-11-{day:02d}") for day in range(15, 31)),
         ("monthly", "2024-12"),
-        ("daily", "2025-01-01"),
-        ("daily", "2025-01-02"),
-        ("daily", "2025-01-03"),
-        ("daily", "2025-01-04"),
-        ("daily", "2025-01-05"),
-        ("daily", "2025-01-06"),
-        ("daily", "2025-01-07"),
-        ("daily", "2025-01-08"),
-        ("daily", "2025-01-09"),
-        ("daily", "2025-01-10"),
+        *(("daily", f"2025-01-{day:02d}") for day in range(1, 11)),
     ]
 
 
