@@ -256,6 +256,8 @@ def test_import_refuses_conflicting_existing_candle_without_overwrite(
             date(2024, 12, 1),
             date(2024, 12, 31),
             apply=True,
+            backup_verified=True,
+            application_stopped=True,
             client=client,
         )
         connection = sqlite3.connect(data / "market_data.sqlite3")
