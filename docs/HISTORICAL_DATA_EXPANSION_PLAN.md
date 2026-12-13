@@ -48,6 +48,12 @@ The importer only supplies OHLCV/trade-count/taker-volume candle fields. It does
 
 **Importing older rows does not automatically widen the scheduled model-training window.** The current `APP_MODEL_TRAINING_HISTORY_CANDLE_LIMIT` defaults to 60,000 5-minute candles, and the owner reported that same effective value locally. Training reads only the configured trailing window ending at the training timestamp, so candles imported older than that window remain stored/auditable but are not used by the current scheduled training fit. After the coverage audit and resource measurement, decide whether to increase that environment setting and review `APP_MODEL_TRAINING_MAX_EXAMPLES`, memory and runtime cost; do not silently change the local `.env` or assume archive import alone expands model samples.
 
+## Observation-retention inventory
+
+The existing read-only coverage command has an opt-in `--include-observations` flag. It groups market_observations by source ID, dataset, schema version, exchange, and symbol, and reports row count, distinct external IDs, first/last observed timestamps and date span. This reveals whether a symbol has existing spot_microstructure_5m / spot_depth_5m history and how far it extends before deciding on further imports.
+
+The option is deliberately opt-in because the observations table can be large and the aggregate query scans the table. It remains SQLite read-only, does not parse every JSON payload, does not assess the bucket_complete flag, and does not guarantee gap-free 5-minute coverage. Pair this inventory with the configured APP_MODEL_TRAINING_MAX_OBSERVATIONS value: a larger stored observation history is not consumed by training if the repository query is capped below the required range.
+
 ## First local coverage tool
 
 PR #71 adds a read-only coverage inventory to the SQLite maintenance utility:
@@ -82,7 +88,7 @@ These results justify better coverage and more evidence, not weakened calibratio
 
 ## Next engineering sequence
 
-1. Run the new read-only `crypto-ai-trader-sqlite coverage` inventory and reconcile per-symbol coverage with bootstrap dispositions across the discovered eligible Spot universe.
+1. Run the read-only `crypto-ai-trader-sqlite coverage` inventory, including `--include-observations`, and reconcile per-symbol candle/flow/depth date ranges with bootstrap dispositions across the discovered eligible Spot universe.
 2. Inspect existing Binance archive/API integration and determine which additional historical candle and aggregate-trade ranges are available per symbol.
 3. Use the PR #72 bounded archive importer for controlled historical 5m OHLCV backfill after its dry-run and separate verified-backup requirements; then evaluate whether aggregate-trade archives warrant a distinct importer.
 4. Separately investigate whether a trustworthy historical best-bid/ask source exists. If not, plan prospective quote capture with broad-universe rotation and explicit fit/test availability accounting.
