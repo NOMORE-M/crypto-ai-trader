@@ -2418,6 +2418,7 @@ class ModelTrainingCandidate:
     training_sample_count: int
     validation_sample_count: int
     test_sample_count: int
+    calibration_diagnostics: dict[str, object] | None = None
 
     @property
     def artifact(self) -> LinearModelArtifact:
@@ -2694,30 +2695,216 @@ class LinearModelTrainer:
         calibration_direction_ece = max(direction_class_ece, default=1.0)
         minimum_class_samples = self.config.minimum_calibration_class_samples
         minimum_partition_samples = self.config.minimum_calibration_samples
-        calibrated = (
-            sum(surge_labels) >= minimum_class_samples
-            and len(surge_labels) - sum(surge_labels) >= minimum_class_samples
-            and len(fit_examples) >= minimum_partition_samples
-            and len(audit_examples) >= minimum_partition_samples
-            and fit_positive_count >= minimum_class_samples
-            and fit_negative_count >= minimum_class_samples
-            and calibration_positive_count >= minimum_class_samples
-            and calibration_negative_count >= minimum_class_samples
-            and calibration_ece <= self.config.maximum_calibration_ece
+        maximum_calibration_ece = self.config.maximum_calibration_ece
+
+        # Measure fit and untouched-audit quality separately. Only fit metrics
+        # describe the data used to select temperature; audit metrics never
+        # influence temperature selection or the existing pass/fail gates.
+        def binary_probability_metrics(
+            logits: Sequence[float],
+            labels: Sequence[int],
+            temperature: float,
+        ) -> dict[str, float | None]:
+            if not logits or len(logits) != len(labels):
+                return {"brier_score": None, "log_loss": None}
+            probabilities = tuple(
+                min(1.0 - 1e-12, max(1e-12, _sigmoid(logit / temperature)))
+                for logit in logits
+            )
+            brier = sum(
+                (probability - float(label)) ** 2
+                for probability, label in zip(probabilities, labels, strict=True)
+            ) / len(labels)
+            log_loss = -sum(
+                math.log(probability) if label else math.log(1.0 - probability)
+                for probability, label in zip(probabilities, labels, strict=True)
+            ) / len(labels)
+            return {"brier_score": brier, "log_loss": log_loss}
+
+        def multiclass_probability_metrics(
+            logits: Sequence[Sequence[float]],
+            labels: Sequence[int],
+            temperature: float,
+        ) -> dict[str, float | None]:
+            if not logits or len(logits) != len(labels):
+                return {"brier_score": None, "log_loss": None}
+            probabilities = tuple(_softmax(row, temperature) for row in logits)
+            brier = sum(
+                sum(
+                    (probability - float(class_index == label)) ** 2
+                    for class_index, probability in enumerate(row)
+                )
+                for row, label in zip(probabilities, labels, strict=True)
+            ) / len(labels)
+            log_loss = -sum(
+                math.log(max(1e-12, row[label]))
+                for row, label in zip(probabilities, labels, strict=True)
+            ) / len(labels)
+            return {"brier_score": brier, "log_loss": log_loss}
+
+        temperature_minimum = self._TEMPERATURES[0]
+        temperature_maximum = self._TEMPERATURES[-1]
+
+        def temperature_search_diagnostics(temperature: float) -> dict[str, object]:
+            at_minimum = math.isclose(
+                temperature, temperature_minimum, rel_tol=1e-12, abs_tol=1e-15
+            )
+            at_maximum = math.isclose(
+                temperature, temperature_maximum, rel_tol=1e-12, abs_tol=1e-15
+            )
+            boundary = (
+                "minimum" if at_minimum
+                else "maximum" if at_maximum
+                else None
+            )
+            return {
+                "selected": temperature,
+                "search_minimum": temperature_minimum,
+                "search_maximum": temperature_maximum,
+                "search_candidate_count": len(self._TEMPERATURES),
+                "search_boundary": boundary,
+                "search_boundary_hit": boundary is not None,
+            }
+
+        fit_surge_metrics = binary_probability_metrics(
+            fit_surge_logits, fit_surge_labels, surge_temperature
         )
+        fit_surge_unit_metrics = binary_probability_metrics(
+            fit_surge_logits, fit_surge_labels, 1.0
+        )
+        audit_surge_metrics = binary_probability_metrics(
+            audit_surge_logits, audit_surge_labels, surge_temperature
+        )
+        fit_direction_metrics = multiclass_probability_metrics(
+            fit_direction_logits, fit_direction_labels, direction_temperature
+        )
+        fit_direction_unit_metrics = multiclass_probability_metrics(
+            fit_direction_logits, fit_direction_labels, 1.0
+        )
+        audit_direction_metrics = multiclass_probability_metrics(
+            audit_direction_logits, audit_direction_labels, direction_temperature
+        )
+
+        training_positive_count = sum(surge_labels)
+        training_negative_count = len(surge_labels) - training_positive_count
+        surge_rejection_reasons: list[str] = []
+        if training_positive_count < minimum_class_samples:
+            surge_rejection_reasons.append("training_positive_class_below_minimum")
+        if training_negative_count < minimum_class_samples:
+            surge_rejection_reasons.append("training_negative_class_below_minimum")
+        if len(fit_examples) < minimum_partition_samples:
+            surge_rejection_reasons.append("calibration_fit_partition_below_minimum")
+        if len(audit_examples) < minimum_partition_samples:
+            surge_rejection_reasons.append("calibration_audit_partition_below_minimum")
+        if fit_positive_count < minimum_class_samples:
+            surge_rejection_reasons.append("fit_positive_class_below_minimum")
+        if fit_negative_count < minimum_class_samples:
+            surge_rejection_reasons.append("fit_negative_class_below_minimum")
+        if calibration_positive_count < minimum_class_samples:
+            surge_rejection_reasons.append("audit_positive_class_below_minimum")
+        if calibration_negative_count < minimum_class_samples:
+            surge_rejection_reasons.append("audit_negative_class_below_minimum")
+        if calibration_ece > maximum_calibration_ece:
+            surge_rejection_reasons.append("audit_ece_above_maximum")
+        calibrated = not surge_rejection_reasons
+
         # Direction probabilities have a separate one-vs-rest reliability audit.
         # A good upward-surge model can still be promoted in surge-only mode when
         # direction is sparse or poorly calibrated; directional decisions remain
         # disabled until every class passes its own fit/audit count and ECE gates.
-        direction_calibrated = (
-            len(fit_examples) >= minimum_partition_samples
-            and len(audit_examples) >= minimum_partition_samples
-            and all(
-                count >= minimum_class_samples
-                for count in (*fit_direction_counts, *audit_direction_counts)
-            )
-            and calibration_direction_ece <= self.config.maximum_calibration_ece
+        direction_class_names = ("long", "short", "no_trade")
+        training_direction_counts = tuple(
+            direction_labels.count(class_index)
+            for class_index in range(len(_DIRECTION_ORDER))
         )
+        training_direction_count_by_class = dict(
+            zip(direction_class_names, training_direction_counts, strict=True)
+        )
+        fit_direction_count_by_class = dict(
+            zip(direction_class_names, fit_direction_counts, strict=True)
+        )
+        audit_direction_count_by_class = dict(
+            zip(direction_class_names, audit_direction_counts, strict=True)
+        )
+        direction_class_ece_by_class = dict(
+            zip(direction_class_names, direction_class_ece, strict=True)
+        )
+        direction_rejection_reasons: list[str] = []
+        if len(fit_examples) < minimum_partition_samples:
+            direction_rejection_reasons.append("calibration_fit_partition_below_minimum")
+        if len(audit_examples) < minimum_partition_samples:
+            direction_rejection_reasons.append("calibration_audit_partition_below_minimum")
+        for class_name, count in fit_direction_count_by_class.items():
+            if count < minimum_class_samples:
+                direction_rejection_reasons.append(
+                    f"fit_{class_name}_class_below_minimum"
+                )
+        for class_name, count in audit_direction_count_by_class.items():
+            if count < minimum_class_samples:
+                direction_rejection_reasons.append(
+                    f"audit_{class_name}_class_below_minimum"
+                )
+        if calibration_direction_ece > maximum_calibration_ece:
+            direction_rejection_reasons.append("audit_one_vs_rest_ece_above_maximum")
+        direction_calibrated = not direction_rejection_reasons
+
+        calibration_diagnostics: dict[str, object] = {
+            "status": "calibrated" if calibrated else "uncalibrated",
+            "calibrated": calibrated,
+            "direction_calibrated": direction_calibrated,
+            "surge_rejection_reasons": surge_rejection_reasons,
+            "direction_rejection_reasons": direction_rejection_reasons,
+            "calibration_method_version": _CALIBRATION_METHOD_VERSION,
+            "minimum_partition_samples": minimum_partition_samples,
+            "minimum_class_samples": minimum_class_samples,
+            "maximum_calibration_ece": maximum_calibration_ece,
+            "fit_partition_initial_sample_count": len(initial_fit_examples),
+            "fit_partition_purged_sample_count": (
+                len(initial_fit_examples) - len(fit_examples)
+            ),
+            "surge": {
+                "calibrated": calibrated,
+                "training_sample_count": len(surge_labels),
+                "training_positive_count": training_positive_count,
+                "training_negative_count": training_negative_count,
+                "fit_sample_count": len(fit_examples),
+                "fit_positive_count": fit_positive_count,
+                "fit_negative_count": fit_negative_count,
+                "audit_sample_count": len(audit_examples),
+                "audit_positive_count": calibration_positive_count,
+                "audit_negative_count": calibration_negative_count,
+                "audit_expected_calibration_error": calibration_ece,
+                "temperature_selection_objective": "brier_score_on_purged_fit_partition",
+                "fit_brier_score": fit_surge_metrics["brier_score"],
+                "fit_brier_score_at_temperature_one": (
+                    fit_surge_unit_metrics["brier_score"]
+                ),
+                "audit_brier_score": audit_surge_metrics["brier_score"],
+                "audit_log_loss": audit_surge_metrics["log_loss"],
+                "temperature": temperature_search_diagnostics(surge_temperature),
+                "rejection_reasons": surge_rejection_reasons,
+            },
+            "direction": {
+                "calibrated": direction_calibrated,
+                "training_sample_count": len(direction_labels),
+                "training_class_counts": training_direction_count_by_class,
+                "fit_sample_count": len(fit_examples),
+                "fit_class_counts": fit_direction_count_by_class,
+                "audit_sample_count": len(audit_examples),
+                "audit_class_counts": audit_direction_count_by_class,
+                "audit_one_vs_rest_ece_by_class": direction_class_ece_by_class,
+                "audit_maximum_one_vs_rest_ece": calibration_direction_ece,
+                "temperature_selection_objective": "log_loss_on_purged_fit_partition",
+                "fit_log_loss": fit_direction_metrics["log_loss"],
+                "fit_log_loss_at_temperature_one": (
+                    fit_direction_unit_metrics["log_loss"]
+                ),
+                "audit_brier_score": audit_direction_metrics["brier_score"],
+                "audit_log_loss": audit_direction_metrics["log_loss"],
+                "temperature": temperature_search_diagnostics(direction_temperature),
+                "rejection_reasons": direction_rejection_reasons,
+            },
+        }
         artifact = LinearModelArtifact(
             model_id=model_id,
             model_version=model_version,
@@ -2787,6 +2974,7 @@ class LinearModelTrainer:
             training_sample_count=len(split.training),
             validation_sample_count=len(split.validation),
             test_sample_count=len(split.test),
+            calibration_diagnostics=calibration_diagnostics,
         )
 
     def train_early_surge_research(
@@ -6858,6 +7046,7 @@ class ModelTrainingCycleSummary:
     feature_ablation_enabled: bool = False
     feature_ablation_horizons_run: int = 0
     feature_ablation_results: tuple[dict[str, object], ...] = ()
+    calibration_diagnostics_by_horizon: tuple[tuple[str, dict[str, object]], ...] = ()
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "started_at", _aware(self.started_at, "training started_at"))
@@ -6912,6 +7101,10 @@ class ModelTrainingCycleSummary:
             "feature_ablation_results": [
                 dict(item) for item in self.feature_ablation_results
             ],
+            "calibration_diagnostics_by_horizon": {
+                name: dict(diagnostics)
+                for name, diagnostics in self.calibration_diagnostics_by_horizon
+            },
         }
 
 
@@ -9095,6 +9288,7 @@ class LocalApplicationOrchestrator:
 
             issues: list[str] = []
             rejections: list[str] = []
+            calibration_diagnostics_by_horizon: dict[str, dict[str, object]] = {}
             labelled_by_horizon: dict[str, list[LabelledTrainingExample]] = {
                 horizon.name: [] for horizon in self.config.prediction_horizons
             }
@@ -9268,6 +9462,12 @@ class LocalApplicationOrchestrator:
                 for horizon in self.config.prediction_horizons:
                     selected_examples = tuple(non_overlapping_by_horizon[horizon.name])
                     if len(selected_examples) < config.minimum_labelled_examples:
+                        calibration_diagnostics_by_horizon[horizon.name] = {
+                            "status": "not_attempted",
+                            "labelled_example_count": len(selected_examples),
+                            "minimum_labelled_examples": config.minimum_labelled_examples,
+                            "rejection_reasons": ["insufficient_labelled_examples"],
+                        }
                         continue
                     try:
                         split = await asyncio.to_thread(
@@ -9356,6 +9556,14 @@ class LocalApplicationOrchestrator:
                             model_id=model_id,
                             model_version=model_version,
                         )
+                        calibration_diagnostics_by_horizon[horizon.name] = (
+                            dict(candidate.calibration_diagnostics)
+                            if candidate.calibration_diagnostics is not None
+                            else {
+                                "status": "unavailable",
+                                "rejection_reasons": ["trainer_did_not_return_diagnostics"],
+                            }
+                        )
                         self.model_registry.register_candidate(candidate)
                         registered += 1
                         try:
@@ -9369,6 +9577,13 @@ class LocalApplicationOrchestrator:
                         else:
                             promoted += 1
                     except Exception as exc:
+                        if horizon.name not in calibration_diagnostics_by_horizon:
+                            calibration_diagnostics_by_horizon[horizon.name] = {
+                                "status": "unavailable",
+                                "rejection_reasons": [
+                                    f"candidate_training_error:{type(exc).__name__}"
+                                ],
+                            }
                         issues.append(f"{horizon.name}:{type(exc).__name__}")
                         if cycle_id is not None:
                             self._record_issue(
@@ -9425,6 +9640,10 @@ class LocalApplicationOrchestrator:
                 feature_ablation_enabled=config.feature_ablation_enabled,
                 feature_ablation_horizons_run=feature_ablation_horizons_run,
                 feature_ablation_results=tuple(feature_ablation_results),
+                calibration_diagnostics_by_horizon=tuple(
+                    (name, calibration_diagnostics_by_horizon[name])
+                    for name in sorted(calibration_diagnostics_by_horizon)
+                ),
             )
             summary_payload = summary.to_payload()
             summary_payload["directional_barrier_walk_forward_enabled"] = (

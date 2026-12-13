@@ -583,3 +583,25 @@ For each completed window, let `sell_pressure` be the positive part of seller qu
 The score is intentionally conservative about missing evidence. All flow buckets must be complete; buyer and seller notionals must be present, finite and non-negative; and the candle open timestamps must exactly match the same expected flow buckets. If any constituent candle, bucket or notional is missing or misaligned, the feature is `None`. It is not filled with zero and does not use future observations.
 
 This is only a *candidate absorption proxy*. It cannot identify the passive counterparty, distinguish absorption from hidden liquidity replenishment, prove accumulation or guarantee an upward move. The same sell pressure can occur during a downtrend. Use the existing `spot_flow` feature-family ablation to compare the prior flow inputs with and without incremental value from this feature on identical purged splits. Require repeatable improvement in early-surge prediction and net LONG protective-path outcomes after costs, across future windows and unseen instruments. Spot flow is forward-only; older historical candles cannot reconstruct these observations.
+
+## 24. Calibration method v3 and per-horizon failure diagnostics
+
+PR #65 updates the production calibration-method contract to version 3. Binary surge and multiclass direction temperature scaling now search 81 logarithmically spaced temperatures from 0.1 to 10, rather than the earlier coarse nine-value grid. Binary temperature is selected by Brier score; multiclass temperature is selected by log loss.
+
+The data separation remains unchanged: model weights are fitted on the training partition, temperature is selected on the earlier validation-fit partition after purging outcomes that overlap the later audit period, and the later validation audit is not used to choose temperature. The held-out test partition remains untouched for promotion metrics. The artifact validator accepts method versions 1–3, while runtime routing and promotion still require the current method version.
+
+A denser search only reduces discretisation error in the temperature choice. It cannot fix weak ranking, a missing class, a small calibration partition, non-stationarity or poor held-out skill. In particular, the owner's historical 15-minute candidate failed calibration and class-support checks, while all eight horizons also lacked selected-signal spread evidence. These are separate failure classes.
+
+The PR #66 research branch adds `calibration_diagnostics_by_horizon` to the persisted `/api/training` summary. For each horizon it reports:
+
+- Training, earlier-fit and later-audit sample counts, positive/negative surge support, and the number of earlier validation rows purged because their outcome windows overlap the later audit.
+- Binary surge audit ECE, Brier score and log loss, plus fit Brier before and after temperature selection.
+- Selected temperature, search bounds, candidate count and whether the selected value hit the minimum or maximum search boundary.
+- Separate LONG/SHORT/NO_TRADE support and one-vs-rest ECE for the terminal-direction head, including its selected temperature and audit scoring metrics.
+- Explicit machine-readable rejection reasons for partition size, training/fit/audit class support and audit ECE failures.
+
+These diagnostics explain why the existing calibration gates fail; they do not relax or replace them. The fit partition is the only partition used to choose temperature. Later-audit metrics are descriptive and cannot be fed back into temperature selection or model tuning. A selected temperature on a search boundary is a reason to investigate the search range and the raw logit distribution, not an automatic permission to widen the grid.
+
+After a fresh owner-PC training run using method v3, inspect all horizons separately. Compare audit ECE with Brier and log loss, check whether the selected temperature hits a boundary, and distinguish calibration rejection from held-out Brier-skill, selected-signal count, spread-coverage and after-cost rejection. Do not change ECE limits, minimum class counts, spread requirements or positive expectancy requirements simply to obtain a promoted model.
+
+Further alternatives such as Platt scaling, beta calibration and isotonic regression should remain offline candidates. Compare them on identical time-purged data with an untouched later reliability audit, adequate per-class support and natural class prevalence. Do not choose the method by audit ECE alone or by the best result across many unreported experiments.

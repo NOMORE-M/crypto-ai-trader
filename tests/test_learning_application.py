@@ -2073,6 +2073,12 @@ async def test_scheduled_training_builds_candidate_from_completed_stored_candles
     assert training_status["training_data_sampling"] == (
         "uniform_time_span_with_non_overlapping_horizon_outcomes"
     )
+    calibration_by_horizon = training_status["calibration_diagnostics_by_horizon"]
+    assert HORIZON_1M.name in calibration_by_horizon
+    horizon_calibration = calibration_by_horizon[HORIZON_1M.name]
+    assert "surge" in horizon_calibration
+    assert "direction" in horizon_calibration
+    assert isinstance(horizon_calibration["surge"]["rejection_reasons"], list)
     assert result.feature_ablation_enabled is True
     assert result.feature_ablation_horizons_run == 1
     assert len(result.feature_ablation_results) == 9
@@ -3858,6 +3864,28 @@ def test_linear_model_trains_calibrates_and_serialises_without_test_leakage() ->
     assert candidate.artifact.calibration_direction_neutral_count >= 5
     assert candidate.artifact.direction_calibrated is True
     assert len(candidate.artifact.training_instruments) == 1
+    calibration = candidate.calibration_diagnostics
+    assert calibration is not None
+    assert calibration["calibration_method_version"] == 3
+    assert calibration["fit_partition_initial_sample_count"] == 15
+    assert calibration["fit_partition_purged_sample_count"] == 0
+    surge_calibration = calibration["surge"]
+    assert surge_calibration["calibrated"] is True
+    assert surge_calibration["fit_sample_count"] == 15
+    assert surge_calibration["audit_sample_count"] == 15
+    assert surge_calibration["fit_positive_count"] >= 5
+    assert surge_calibration["fit_negative_count"] >= 5
+    assert surge_calibration["audit_positive_count"] >= 5
+    assert surge_calibration["audit_negative_count"] >= 5
+    assert surge_calibration["audit_expected_calibration_error"] <= 0.20
+    assert surge_calibration["temperature"]["search_candidate_count"] == 81
+    assert surge_calibration["temperature"]["search_minimum"] == pytest.approx(0.1)
+    assert surge_calibration["temperature"]["search_maximum"] == pytest.approx(10.0)
+    direction_calibration = calibration["direction"]
+    assert direction_calibration["calibrated"] is True
+    assert direction_calibration["fit_class_counts"].keys() == {
+        "long", "short", "no_trade"
+    }
     restored_artifact = LinearModelArtifact.from_json(candidate.artifact.to_json())
     assert restored_artifact == candidate.artifact
 
@@ -3900,6 +3928,16 @@ def test_calibration_requires_minimum_positive_and_negative_validation_examples(
     assert candidate.artifact.calibration_surge_negative_count == 15
     assert candidate.artifact.calibration_fit_sample_count == 15
     assert candidate.artifact.calibration_sample_count == 15
+    calibration = candidate.calibration_diagnostics
+    assert calibration is not None
+    surge_calibration = calibration["surge"]
+    assert surge_calibration["calibrated"] is False
+    assert surge_calibration["fit_positive_count"] == 1
+    assert surge_calibration["fit_negative_count"] == 14
+    assert surge_calibration["audit_positive_count"] == 0
+    assert surge_calibration["audit_negative_count"] == 15
+    assert "fit_positive_class_below_minimum" in surge_calibration["rejection_reasons"]
+    assert "audit_positive_class_below_minimum" in surge_calibration["rejection_reasons"]
 
 
 def test_surge_calibration_does_not_require_directional_class_diversity() -> None:

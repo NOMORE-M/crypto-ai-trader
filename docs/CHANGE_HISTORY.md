@@ -419,3 +419,9 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 - Merge commit: [3d3098f965278751a97a473949e1f4ce6f8bd529](https://github.com/NOMORE-M/crypto-ai-trader/commit/3d3098f965278751a97a473949e1f4ce6f8bd529)
 - Pull request: [#65](https://github.com/NOMORE-M/crypto-ai-trader/pull/65)
 - Summary: Replace the coarse nine-value temperature grid with an 81-point logarithmic search spanning 0.1–10 for binary and multiclass temperature scaling; bump calibration method version so artifacts from the previous search are not treated as current; add regression coverage for the expanded ordered range and updated artifact version. Preserve purged earlier-validation fitting, untouched later-validation audit, all promotion/evidence thresholds and paper/live execution boundaries.
+
+## PR #66 — feat(learning): expose per-horizon calibration failure diagnostics
+- Merged (UTC): pending
+- Merge commit: pending
+- Pull request: [#66](https://github.com/NOMORE-M/crypto-ai-trader/pull/66)
+- Summary: Report per-horizon surge and direction calibration diagnostics through the scheduled training summary, including training/fit/audit class support, fit rows purged before calibration, audit ECE and proper scoring metrics, selected temperatures and search-boundary hits, and explicit fail-closed rejection codes. Keep temperature selection confined to the purged earlier fit partition and preserve the untouched later audit and all existing acceptance gates. Add regression tests and update operator/research handover documentation; no production routing, decision, risk or execution policy changes.

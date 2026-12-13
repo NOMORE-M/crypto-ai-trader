@@ -1,6 +1,6 @@
 # Next-session handover — Crypto AI Trader
 
-**Last updated:** Sunday, 13 December 2026 (Sydney)  
+**Last updated:** Monday, 14 December 2026 (Sydney)  
 **Purpose:** Continue from the current integrated release. The immediate milestone is a documented 72-hour paper-runtime soak, followed by storage integrity/backup and evidence-based model investigation.
 
 ## 1. Current GitHub state
@@ -10,9 +10,10 @@
 - PR #61 — `ui: refresh local paper-trading dashboard` — merged as `57593ba061af2af3983627ff533b71dfdaddd5d4`. It added the responsive local read-only dashboard and bundled `dashboard.html` asset.
 - PR #62 — `ui: add dedicated dashboard pages and clearer status colours` — merged as `6640019dbd21eeb9fdaba7b2dc9d5d35f403f35f`. The dashboard has independent Overview, Portfolio, Open Positions, Closed Positions, Activity, Learning and Integrity pages, with colour-coded P/L and runtime-health states. PR-head and post-merge quality checks passed on Python 3.11 and 3.12.
 - PR #63 — `docs: refresh operational handover and next-stage checklist` — merged as `35605d7ebc1f5259eddf7ca1985c44c9c785f71e`; merge-history finalisation and PR-link correction advanced `main` to `bc83759bb93d164ae961189ad6780621d8f52aaf`. PR-head change-history, Ruff, mypy and pytest passed on Python 3.11 and 3.12; post-merge quality run 778 passed on the exact `bc83759` tip on both versions.
-- PR #65 — calibration temperature search — has passed change-history validation, Ruff, mypy and pytest on Python 3.11 and 3.12 on head `26cd9bb`. It updates calibration method version to v3 and searches 81 logarithmic temperatures; the branch also fixes the artifact validator to accept v3. Merge status is recorded separately from the historical owner-PC v2 training result.
-- Latest owner-confirmed local checkout: `~/GitHubTraderBot`, branch `main`, commit `bc83759`, tracking `origin/main`. The working tree is aligned with `origin/main`; three untracked backups remain preserved: `.env.backup.20261212-035855`, `.env.backup.20261212-035902` and `src/crypto_trader/trading_execution.py.backup`.
-- The remote branch listing before PR #65 contained `main` and `research/calibration-temperature-search-v3`. The calibration branch is disposable after its validated PR is merged. Every future PR must update `docs/CHANGE_HISTORY.md`; merge-history finalisation fills in the UTC timestamp and merge commit.
+- PR #65 — `Improve probability calibration temperature search` — merged as `3d3098f965278751a97a473949e1f4ce6f8bd529` on 13 December 2026 at 15:28:53 UTC. The final PR head `f300c32` passed change-history validation, Ruff, strict mypy and pytest on Python 3.11 and 3.12. It adds an 81-point logarithmic temperature search over 0.1–10, calibration method v3 and the artifact-validator compatibility fix.
+- PR #66 — `Expose per-horizon calibration failure diagnostics` — draft on `research/calibration-failure-diagnostics-v1`. The first PR quality run #788 passed change-history validation, Ruff, strict mypy and pytest on Python 3.11 and 3.12 for head `f34b8d7`. The branch adds horizon-level fit/audit evidence and reason codes without changing calibration or promotion gates.
+- Latest owner-confirmed local checkout snapshot (13 December): `~/GitHubTraderBot`, branch `main`, commit `bc83759`, with three preserved untracked backups: `.env.backup.20261212-035855`, `.env.backup.20261212-035902` and `src/crypto_trader/trading_execution.py.backup`. Remote `main` has since advanced to `3d3098f` through PR #65; the local checkout has not yet been confirmed at that newer tip. Preserve all three backups during the next local sync.
+- Current remote branch inventory: `main` and `research/calibration-failure-diagnostics-v1`. The PR #65 calibration branch was removed after merge. The diagnostics branch is disposable after its validated PR is merged. Every PR must update `docs/CHANGE_HISTORY.md`; merge-history finalisation fills in the UTC timestamp and merge commit.
 
 ## 2. Project objective and safety boundary
 
@@ -41,7 +42,7 @@ Current compatibility contracts on `main`:
 - Surge label version 4.
 - Feature schema version 3.
 - Market feature definition version 7 on `main` following PR #58.
-- Calibration method version 3 after PR #65; `main` remains v2 until that PR is merged.
+- Calibration method version 3 after PR #65.
 - Outcome sampling method version 5.
 - Default market candle interval 5m; default forecast horizons begin at 15m and extend through 24h.
 - Historical bootstrap target is 60,000 closed 5-minute candles (about 208.3 days); live inference history is up to 1,000 closed 5-minute candles.
@@ -184,6 +185,19 @@ Training ID `c73f0f75b2b74857b6b99e65bd63edb1` ran from 05:25:19 to 05:44:43 UTC
 
 All eight newly registered horizon candidates had `selected_signals_with_spread=0`; estimated net strategy return was unavailable for every horizon. Held-out signal counts were also below minimum on several horizons, and surge Brier skill was below its minimum on 15m, 30m, 1h, 8h and 24h. The 15m candidate additionally failed probability calibration and minimum calibration-class support. Some longer horizons had positive Brier skill, but they still failed the spread/after-cost evidence gate. This is an expected fail-closed rejection, not a reason to relax any promotion gate. The candle-only historical path does not itself supply historical point-in-time bid/ask spread.
 
+### Per-horizon calibration diagnostics — PR #66 research branch
+
+The next disposable branch, `research/calibration-failure-diagnostics-v1`, adds `calibration_diagnostics_by_horizon` to the persisted `/api/training` result. Each horizon reports:
+
+- Upward-surge training, purged-fit and untouched-audit sample counts, with positive/negative class counts for each partition.
+- Fit rows removed because their outcome windows overlapped the later audit period.
+- Audit ECE, Brier score and log loss; fit Brier before/after temperature selection.
+- Selected binary and directional temperatures, the searched range and whether the optimum hit either endpoint.
+- Separate LONG/SHORT/NO_TRADE fit/audit support and one-vs-rest ECE for direction.
+- Explicit fail-closed rejection codes, so class support, partition size and ECE failures are distinguishable.
+
+The earlier fit partition alone selects temperature. Later-audit metrics are diagnostic only and do not tune the model. The branch does not change the calibration threshold, class-support requirements, promotion gates, routing or execution. The owner-PC training run above predates calibration v3 and this diagnostics payload; a fresh local training run is required to collect these fields.
+
 ### Paper portfolio and ledger
 
 At the same snapshot, the simulated USDT account had initial funding of 10,000, cash of approximately 9,487.06, equity of 9,980.40 and total P/L of -19.60 USDT (-0.196%). Realised P/L was -12.20, unrealised P/L was -7.40 and recorded fees were 4.99 USDT. There were 10 open positions and 45 closed positions (13 positive and 32 negative realised outcomes). All 10 open positions had persisted stop-loss and horizon-exit values; their persisted market marks were approximately 4.5–6 seconds old at the snapshot. These are simulator/ledger observations, not evidence of future profitability or real-exchange fill quality.
@@ -230,14 +244,14 @@ If using one microstructure feed across a full 60,000-candle history, the observ
 
 ## 8. Next work, in order
 
-1. **Local sync and initial checks are complete.** The owner has fast-forwarded `~/GitHubTraderBot` to `bc83759`, preserved the three untracked backups, and supplied successful health, cycle, bootstrap, training, models, portfolio and reconciliation responses. Do not repeat the update unless `main` advances again.
-2. **Finish visual dashboard confirmation.** The API endpoints are healthy, but no browser screenshot was supplied. Confirm the Overview, Portfolio, Open Positions and Closed Positions pages each display only their own content, with the paper/live badges and status colours visible.
-3. **Start and record the formal 72-hour paper soak.** The 10:54:21 UTC snapshot on 13 December 2026 is the baseline, not a proven formal soak start. Record a separate explicit UTC start time and commit `bc83759` (or a later verified `main` tip). Keep the application running continuously; record health, recent cycles, protective monitor, bootstrap, training/model states and ledger reconciliation at regular checkpoints.
-4. **Stop and investigate immediately** if the scheduler stops, cycle errors persist or rise, protective-monitor errors accumulate, market-data gaps are unresolved, or reconciliation becomes inconsistent/unavailable. A model remaining unready and recording `NO_TRADE` is not itself a reason to stop.
-5. **After a continuous 72-hour soak, perform the offline storage audit and backup.** Stop cleanly, run `python -m crypto_trader.sqlite_maintenance check --data-dir /mnt/archive/crypto-ai-trader/data`, then create a coordinated backup to a new separate-disk destination and run `verify-backup`. Keep all four stores from the same backup generation together.
-6. **Investigate genuine spread evidence and retrain on current 5-minute data.** All eight latest candidates had zero selected signals with point-in-time spread. Plan bounded forward-only capture/provider coverage for a small explicit watchlist only after reviewing resource limits. Then inspect fresh per-horizon calibration, signal support, spread coverage and after-cost results.
-7. **Only after operational and data-quality evidence is complete, run bounded research.** If justified, enable the feature-ablation study for one horizon, compare feature groups on identical purged partitions and preserve the complete report. Restore all research-only flags to `false`; keep repeated nine-fold studies disabled unless a separate controlled run is explicitly planned.
-8. Continue research into Spot-flow/absorption, price structure, depth and downside barriers only when real-data held-out evidence justifies it. Subgroup comparisons remain descriptive; missing spread or feature evidence is unavailable, never zero.
+1. **Finish PR #66 calibration diagnostics.** Review per-horizon counts, ECE, Brier/log-loss, selected temperatures, endpoint hits and rejection reasons. Require change-history, Ruff, strict mypy and pytest to pass on Python 3.11 and 3.12 before merging.
+2. **Synchronise the owner's local checkout after PR #66 is merged.** The last owner-confirmed checkout is `bc83759`; remote `main` is now `3d3098f`. Preserve the three untracked backups and do not move, replace or rebuild the four SQLite stores.
+3. **Run a fresh local training cycle using calibration method v3.** Inspect `/api/training.calibration_diagnostics_by_horizon` for all eight horizons. Determine whether each failure is caused by low training/fit/audit class support, calibration-partition purging, audit ECE or a boundary-hit temperature. Do not adjust acceptance thresholds merely to obtain a pass.
+4. **Separate calibration failures from economic promotion failures.** All eight historical candidates had zero selected signals with point-in-time spread. Build bounded forward-only spread capture for a small explicit watchlist only after checking disk, RAM, request weight and recovery behaviour; never impute missing spread as zero.
+5. **Finish visual dashboard confirmation.** Confirm the Overview, Portfolio, Open Positions and Closed Positions pages each display only their own content, with the paper/live badges and status colours visible.
+6. **Start and record the formal 72-hour paper soak.** The 10:54:21 UTC snapshot on 13 December 2026 is the pre-soak baseline, not a formal soak start. Record a separate UTC start and the exact verified `main` commit. Collect health, cycle, protective monitor, bootstrap, training/model and ledger checkpoints.
+7. **After the continuous soak, perform offline storage integrity and backup.** Stop cleanly, run `python -m crypto_trader.sqlite_maintenance check --data-dir /mnt/archive/crypto-ai-trader/data`, then create a coordinated backup to a new separate-disk destination and run `verify-backup`. Keep all four stores from the same backup generation together.
+8. **Only then run bounded feature and downside research.** Use identical purged partitions and natural class prevalence; review sell-absorption, Spot flow/depth, early-surge and first-passage outputs on real data. Restore all optional research flags to `false` after each controlled run.
 9. Do not weaken calibration, spread-coverage, after-cost, drawdown or independent risk gates. Paper P/L and simulated fills do not establish future profitability. Live execution remains out of scope and requires a separate owner-approved design and review.
 
 ## 9. New-chat continuation prompt
