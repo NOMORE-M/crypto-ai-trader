@@ -12,7 +12,8 @@
 - PR #49 — research-only first-passage directional barrier labels — merged as `4ac8bfa62105c4be7324336530e3779b8fe8cdab`; the history workflow finalized `main` at `b301969131aab7364227f5450674154064391d4b`, and post-merge quality CI passed on Python 3.11/3.12.
 - PR #50 — four-class directional barrier research head — merged as `608f119c424ecc668c71e65919d6cb83533cbf75`; merge-history finalized `main` at `af54374cb394381bc11f9c25cfac18b739a981a6`, and post-merge Ruff, strict mypy and pytest passed on Python 3.11/3.12.
 - PR #51 — expanding-window/unseen-instrument first-passage evaluation — merged as `745e58299b83dd66f27142a0567cac3618f950ea`; merge-history finalized `main` at `16d51d5b1a61f585204e9839e8ed393ad1da876a`, and post-merge Ruff, strict mypy and pytest passed on Python 3.11/3.12.
-- PR #52 — matched first-passage vs terminal-direction comparison — active work on `feat/barrier-vs-terminal-direction-research`; PR not opened yet. Adds an optional calibrated `P(down)` baseline trained and evaluated against the same `LOWER_FIRST` held-out rows as the barrier head.
+- PR #52 — matched first-passage vs terminal-direction comparison — merged as `f096f423bb900a46a96c22ba3651eea474dec5fc`; merge-history finalized `main` at `dd0a5c6483667c47b624605d446975def8517687`, and post-merge Ruff, strict mypy and pytest passed on Python 3.11/3.12.
+- PR #53 — paired barrier comparator stability diagnostics — active work on `feat/barrier-comparator-stability-research`; PR not opened yet. Adds descriptive win/tie/loss counts and median/range of paired AP/Brier deltas, grouped by time window and held-out asset group.
 - The disposable branch `feat/early-entry-outcome-research` is merged (PR #47). Older merged workspaces include `feat/sequence-correct-spot-depth` (PR #46), `feat/spot-microstructure-capture` (PR #45), and `fix/economic-promotion-evidence` (PR #44).
 
 The GitHub connection used for this work supports branch creation, file commits, pull requests and merging, but did not expose a branch-delete operation. The merged disposable branches have **not** been deleted. After confirming each merge, remove those merged branches through GitHub's branch management UI. Keep `main` and any open PR branch.
@@ -23,7 +24,7 @@ Every PR targeting `main` must update `docs/CHANGE_HISTORY.md` with its own `PR 
 
 Primary objective: find assets while they are still relatively cheap to enter, before a sustained upward move, and exit under a realistic LONG paper protective path. A conventional late breakout signal is not equivalent to an early accumulation signal.
 
-Secondary objective: identify downside risk / SHORT conditions as a separate research problem. The production direction classifier remains based on terminal horizon return and does not establish short-strategy expectancy. PR #49 adds research-only first-passage labels, PR #50 adds the four-class classifier, and PR #51 adds repeated time/asset holdout evidence. The active PR #52 compares `P(LOWER_FIRST)` with the existing calibrated terminal-direction `P(down)` on identical held-out rows. None changes production routing or enables short execution.
+Secondary objective: identify downside risk / SHORT conditions as a separate research problem. The production direction classifier remains based on terminal horizon return and does not establish short-strategy expectancy. PR #49 adds research-only first-passage labels, PR #50 adds the four-class classifier, PR #51 adds repeated time/asset holdout evidence, and PR #52 compares `P(LOWER_FIRST)` with terminal `P(down)` on identical held-out rows. The active PR #53 adds descriptive paired-fold consistency only. None changes production routing or enables short execution.
 
 Operating boundary remains paper-only:
 - `TRADING_MODE=paper`
@@ -111,6 +112,13 @@ PR #52 adds a matched terminal-direction baseline to each calibrated barrier wal
 - The third opt-in setting is `APP_MODEL_DIRECTIONAL_BARRIER_COMPARE_TERMINAL_DIRECTION=true`; it requires feature ablation and the walk-forward flag. It adds nine extra candidate fits per selected horizon.
 - This is a prediction comparison only. It does not register or promote either research candidate, alter production routing, or authorize a short/long trade.
 
+PR #53 adds descriptive paired-comparator stability diagnostics:
+- Summarises mean, median, minimum and maximum barrier-minus-terminal-direction AP and Brier deltas.
+- Counts folds where the barrier model is better, terminal direction is better, or they tie. AP is better when the delta is positive; Brier is better when the delta is negative.
+- Provides marginal breakdowns by expanding time window and by held-out instrument group, so a mean gain concentrated in one regime or asset group is visible.
+- These are descriptive robustness statistics, not confidence intervals or significance tests. The nine crossed folds share expanding training history and repeat asset groups across time windows; do not treat them as nine independent observations.
+- If a future inferential result is needed, design a separate block/cluster procedure that accounts for repeated instruments and overlapping time histories.
+
 ## 5. Market data and features
 
 - Binance Spot is the only shipped exchange adapter.
@@ -131,7 +139,7 @@ Outstanding local proof:
 1. Confirm the 5-minute 60,000-candle bootstrap has actually run. The old 1-minute data is a separate timeframe series and does not count.
 2. Run fresh scheduled training; verify label v4, feature v6 and sampling v5 in the training summary.
 3. Inspect per-horizon raw labels, non-overlapping examples, purged windows, early positive/negative counts, first-passage class counts and candidate rejection reasons.
-4. Enable the bounded feature-ablation study for one horizon and record `early_surge_research_head` and `directional_barrier_research_head`, including per-class calibration-fit/audit counts. For repeated validation, also enable `APP_MODEL_DIRECTIONAL_BARRIER_WALK_FORWARD_ENABLED` and record all nine folds, held-out groups, fold status and aggregate metrics. For the paired comparison, additionally enable `APP_MODEL_DIRECTIONAL_BARRIER_COMPARE_TERMINAL_DIRECTION` and record paired-fold count, terminal baseline calibration status, AP/Brier/log-loss and barrier-minus-baseline deltas.
+4. Enable the bounded feature-ablation study for one horizon and record `early_surge_research_head` and `directional_barrier_research_head`, including per-class calibration-fit/audit counts. For repeated validation, also enable `APP_MODEL_DIRECTIONAL_BARRIER_WALK_FORWARD_ENABLED` and record all nine folds, held-out groups, fold status and aggregate metrics. For the paired comparison, additionally enable `APP_MODEL_DIRECTIONAL_BARRIER_COMPARE_TERMINAL_DIRECTION` and record paired-fold count, terminal baseline calibration status, AP/Brier/log-loss and barrier-minus-baseline deltas, plus consistency by time window and asset group.
 5. Confirm historical spread coverage and after-cost signal quality.
 6. Complete backup/restore and safe-restart checks.
 7. Complete and record the continuous 72-hour paper soak.
@@ -170,11 +178,11 @@ If using one microstructure feed across a full 60,000-candle history, the observ
 
 ## 8. Next work, in order
 
-1. Complete PR #52 on `feat/barrier-vs-terminal-direction-research`: run Ruff, strict mypy and pytest on Python 3.11/3.12, verify the change-history gate, open the PR and merge only on a clean required-check matrix.
-2. Remove merged disposable branches after verifying PR #44–#51 are in `main`; keep only `main` and currently open workspaces.
+1. Complete PR #53 on `feat/barrier-comparator-stability-research`: run Ruff, strict mypy and pytest on Python 3.11/3.12, verify the change-history gate, open the PR and merge only on a clean required-check matrix.
+2. Remove merged disposable branches after verifying PR #44–#52 are in `main`; keep only `main` and currently open workspaces.
 3. Run the read-only owner-PC data/training audit and one-horizon early-surge plus four-class barrier study.
 4. Run the nine-fold expanding-window/unseen-instrument barrier study on actual 5-minute history. Require stable calibration and classwise metrics across folds; use the matched comparator to see whether first-passage `P(LOWER_FIRST)` adds to terminal-direction `P(down)` on the same held-out observations.
-5. Inspect calibration coverage and confidence intervals across folds/assets. An uncalibrated baseline or unsupported class must remain excluded from the paired claim.
+5. Inspect calibration coverage and paired win/tie/loss counts, median/range, and marginal stability by time window and held-out asset group. Do not treat crossed folds as independent observations or interpret the descriptive summary as a confidence interval. An uncalibrated baseline or unsupported class must remain excluded from the paired claim.
 6. Evaluate whether ambiguous rows should be excluded or treated conservatively for any binary downside-risk experiment; record the choice before training.
 7. If results justify it, extend early and barrier heads to price structure, Spot flow, Spot depth and volatility on identical splits; only accept groups with repeatable incremental held-out and after-cost value.
 8. Compare one constrained nonlinear challenger (e.g. shallow boosted trees) against the linear baseline only after targets/features demonstrate value.
