@@ -706,6 +706,7 @@ def test_paper_execution_config_loads_explicit_environment_values() -> None:
             "PAPER_TRADING_MAX_FILL_QUANTITY_PER_TICK": "0.25",
             "PAPER_TRADING_MAX_TICKER_AGE_SECONDS": "4.5",
             "PAPER_TRADING_ORDER_EXPIRY_SECONDS": "120",
+            "PAPER_TRADING_MAX_OPEN_POSITIONS": "20",
         }
     )
 
@@ -717,6 +718,35 @@ def test_paper_execution_config_loads_explicit_environment_values() -> None:
     assert config.maximum_fill_quantity_per_tick == Decimal("0.25")
     assert config.maximum_ticker_age_seconds == 4.5
     assert config.order_expiry_seconds == 120
+    assert config.maximum_open_positions == 20
+
+
+def test_paper_execution_config_defaults_and_validates_open_position_limit() -> None:
+    assert PaperExecutionConfig().maximum_open_positions == 5
+    with pytest.raises(ValueError, match="maximum_open_positions"):
+        PaperExecutionConfig(maximum_open_positions=0)
+    with pytest.raises(ValueError, match="maximum_open_positions"):
+        PaperExecutionConfig(maximum_open_positions=True)  # type: ignore[arg-type]
+
+
+@pytest.mark.asyncio
+async def test_trading_module_uses_configured_open_position_limit_by_default() -> None:
+    instrument = make_instrument()
+    clock = FakeClock()
+    source = FakeMarketDataSource(clock)
+    source.set_quote(instrument)
+    config = PaperExecutionConfig(
+        database_path=":memory:",
+        maximum_open_positions=20,
+    )
+    module = TradingExecutionModule(
+        market_data_source=source,
+        config=config,
+        clock=clock,
+    )
+
+    assert module.risk_manager.limits.maximum_open_positions == 20
+    await module.close()
 
 
 def test_paper_execution_config_rejects_invalid_environment_numbers() -> None:
@@ -727,6 +757,14 @@ def test_paper_execution_config_rejects_invalid_environment_numbers() -> None:
     with pytest.raises(ValueError, match="maximum_ticker_age_seconds"):
         PaperExecutionConfig.from_env(
             {"PAPER_TRADING_MAX_TICKER_AGE_SECONDS": "nan"}
+        )
+    with pytest.raises(ValueError, match="invalid numeric setting"):
+        PaperExecutionConfig.from_env(
+            {"PAPER_TRADING_MAX_OPEN_POSITIONS": "many"}
+        )
+    with pytest.raises(ValueError, match="maximum_open_positions"):
+        PaperExecutionConfig.from_env(
+            {"PAPER_TRADING_MAX_OPEN_POSITIONS": "0"}
         )
 
 
