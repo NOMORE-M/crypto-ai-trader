@@ -3816,7 +3816,7 @@ def test_temperature_calibration_searches_a_dense_logarithmic_range() -> None:
     assert temperatures[-1] == pytest.approx(10.0)
     assert all(
         left < right
-        for left, right in zip(temperatures, temperatures[1:])
+        for left, right in zip(temperatures, temperatures[1:], strict=False)
     )
 
 
