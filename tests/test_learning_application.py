@@ -2993,6 +2993,9 @@ def test_directional_barrier_walk_forward_research_aggregates_calibrated_folds()
     assert aggregate["mean_test_lower_first_average_precision"] is not None
     assert aggregate["test_class_counts"]["LOWER_FIRST"] > 0
     assert len(aggregate["test_confusion_matrix"]) == 4
+    consistency = report["paired_comparison_consistency"]
+    assert consistency["paired_fold_count"] == 0
+    assert "no independent-sample confidence interval" in consistency["method"]
 
 
 def test_walk_forward_barrier_head_compares_with_terminal_direction_down_probability() -> None:
@@ -3066,6 +3069,32 @@ def test_walk_forward_barrier_head_compares_with_terminal_direction_down_probabi
     assert aggregate["mean_terminal_direction_probability_down_log_loss"] is not None
     assert aggregate["mean_barrier_minus_terminal_direction_average_precision"] is not None
     assert aggregate["mean_barrier_minus_terminal_direction_brier_score"] is not None
+
+    consistency = report["paired_comparison_consistency"]
+    assert consistency["paired_fold_count"] == report[
+        "terminal_direction_comparator_fold_count"
+    ]
+    assert "no independent-sample confidence interval" in consistency["method"]
+    ap_delta = consistency["average_precision_delta"]
+    brier_delta = consistency["brier_score_delta"]
+    assert ap_delta["fold_count"] >= 1
+    assert brier_delta["fold_count"] >= 1
+    assert ap_delta["median_delta"] is not None
+    assert brier_delta["minimum_delta"] is not None
+    assert ap_delta["barrier_better_fold_count"] + (
+        ap_delta["terminal_direction_better_fold_count"]
+        + ap_delta["tie_fold_count"]
+    ) == ap_delta["fold_count"]
+    assert len(consistency["by_time_window"]) == 2
+    assert len(consistency["by_instrument_group"]) == 2
+    assert all(
+        item["paired_fold_count"] >= 1
+        for item in consistency["by_time_window"]
+    )
+    assert all(
+        item["paired_fold_count"] >= 1
+        for item in consistency["by_instrument_group"]
+    )
 
 
 def test_directional_barrier_splitter_rejects_insufficient_unseen_asset_groups() -> None:
