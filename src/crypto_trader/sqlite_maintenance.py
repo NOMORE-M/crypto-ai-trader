@@ -52,6 +52,165 @@ def _verify_file(path: Path) -> None:
         raise SQLiteMaintenanceError(f"Integrity check failed for {path.name}.") from exc
 
 
+
+def market_data_coverage(
+    directory: Path,
+    *,
+    timeframe: str | None = None,
+) -> dict[str, object]:
+    """Return a read-only per-market/timeframe candle coverage inventory.
+
+    Counts and date ranges are descriptive only: this report does not claim
+    candle continuity, fill gaps, or modify any of the SQLite stores.
+    """
+    root = directory.expanduser().resolve()
+    if not root.is_dir():
+        raise SQLiteMaintenanceError(f"Database directory does not exist: {root}")
+    database_path = root / "market_data.sqlite3"
+    if not database_path.is_file():
+        raise SQLiteMaintenanceError(
+            f"Market-data database is missing: {database_path.name}"
+        )
+
+    uri = f"file:{quote(database_path.as_posix(), safe='/:')}?mode=ro"
+    try:
+        connection = sqlite3.connect(uri, uri=True, timeout=10.0)
+        connection.row_factory = sqlite3.Row
+        try:
+            connection.execute("PRAGMA query_only = ON")
+            table = connection.execute(
+                "SELECT 1 FROM sqlite_schema WHERE type='table' AND name='market_candles'"
+            ).fetchone()
+            if table is None:
+                raise SQLiteMaintenanceError(
+                    "Market-data database has no market_candles table."
+                )
+
+            columns = {
+                str(row["name"])
+                for row in connection.execute("PRAGMA table_info(market_candles)")
+            }
+            required_columns = {
+                "exchange_id",
+                "market_type",
+                "product_type",
+                "symbol",
+                "timeframe",
+                "open_time_ms",
+                "close_time_ms",
+            }
+            missing_columns = required_columns - columns
+            if missing_columns:
+                raise SQLiteMaintenanceError(
+                    "Market-data candle schema is missing required columns: "
+                    + ", ".join(sorted(missing_columns))
+                )
+
+            where = " WHERE timeframe = ?" if timeframe else ""
+            parameters: tuple[object, ...] = (timeframe,) if timeframe else ()
+            rows = connection.execute(
+                "SELECT exchange_id, market_type, product_type, symbol, timeframe, "
+                "COUNT(*) AS stored_candles, MIN(open_time_ms) AS first_open_ms, "
+                "MAX(close_time_ms) AS last_close_ms "
+                "FROM market_candles"
+                + where
+                + " GROUP BY exchange_id, market_type, product_type, symbol, timeframe "
+                "ORDER BY exchange_id, market_type, product_type, quote_asset, symbol, timeframe"
+                if "quote_asset" in columns
+                else "SELECT exchange_id, market_type, product_type, symbol, timeframe, "
+                "COUNT(*) AS stored_candles, MIN(open_time_ms) AS first_open_ms, "
+                "MAX(close_time_ms) AS last_close_ms FROM market_candles"
+                + where
+                + " GROUP BY exchange_id, market_type, product_type, symbol, timeframe "
+                "ORDER BY exchange_id, market_type, product_type, symbol, timeframe",
+                parameters,
+            ).fetchall()
+
+            inactive_counts: dict[tuple[str, str, str, str, str], int] = {}
+            inactive_table = connection.execute(
+                "SELECT 1 FROM sqlite_schema WHERE type='table' "
+                "AND name='market_inactive_intervals'"
+            ).fetchone()
+            if inactive_table is not None:
+                inactive_rows = connection.execute(
+                    "SELECT exchange_id, market_type, product_type, symbol, timeframe, "
+                    "COUNT(*) AS interval_count FROM market_inactive_intervals "
+                    "GROUP BY exchange_id, market_type, product_type, symbol, timeframe"
+                ).fetchall()
+                inactive_counts = {
+                    (
+                        str(row["exchange_id"]),
+                        str(row["market_type"]),
+                        str(row["product_type"]),
+                        str(row["symbol"]),
+                        str(row["timeframe"]),
+                    ): int(row["interval_count"])
+                    for row in inactive_rows
+                }
+
+            instruments: list[dict[str, object]] = []
+            total_candles = 0
+            for row in rows:
+                first_ms = int(row["first_open_ms"])
+                last_ms = int(row["last_close_ms"])
+                try:
+                    first_time = datetime.fromtimestamp(first_ms / 1000, tz=UTC)
+                    last_time = datetime.fromtimestamp(last_ms / 1000, tz=UTC)
+                except (OverflowError, OSError, ValueError) as exc:
+                    raise SQLiteMaintenanceError(
+                        "Market-data database contains an invalid candle timestamp."
+                    ) from exc
+                count = int(row["stored_candles"])
+                total_candles += count
+                key = (
+                    str(row["exchange_id"]),
+                    str(row["market_type"]),
+                    str(row["product_type"]),
+                    str(row["symbol"]),
+                    str(row["timeframe"]),
+                )
+                instruments.append(
+                    {
+                        "exchange_id": key[0],
+                        "market_type": key[1],
+                        "product_type": key[2],
+                        "symbol": key[3],
+                        "timeframe": key[4],
+                        "stored_candles": count,
+                        "first_open_time_utc": first_time.isoformat(),
+                        "last_close_time_utc": last_time.isoformat(),
+                        "date_span_days": round(
+                            (last_time - first_time).total_seconds() / 86_400,
+                            3,
+                        ),
+                        "verified_inactive_interval_count": inactive_counts.get(key, 0),
+                    }
+                )
+
+            return {
+                "report_version": 1,
+                "database": str(database_path),
+                "generated_at_utc": datetime.now(UTC).isoformat(),
+                "timeframe_filter": timeframe,
+                "market_symbol_timeframe_groups": len(instruments),
+                "total_stored_candles": total_candles,
+                "timeframes": sorted({item["timeframe"] for item in instruments}),
+                "coverage_note": (
+                    "Counts and first/last timestamps only; this report does not "
+                    "assert uninterrupted cadence or infer missing candles."
+                ),
+                "markets": instruments,
+            }
+        finally:
+            connection.close()
+    except SQLiteMaintenanceError:
+        raise
+    except (OSError, sqlite3.Error) as exc:
+        raise SQLiteMaintenanceError(
+            "Could not read the market-data SQLite database in read-only mode."
+        ) from exc
+
+
 def verify_stores(directory: Path, *, require_manifest: bool = False) -> tuple[str, ...]:
     """Verify every expected database and, when present, the backup manifest."""
     root = directory.expanduser().resolve()
@@ -154,6 +313,17 @@ def _build_parser() -> argparse.ArgumentParser:
     check = commands.add_parser("check", help="Run SQLite quick_check and foreign_key_check.")
     check.add_argument("--data-dir", type=Path, default=Path("data"))
 
+    coverage = commands.add_parser(
+        "coverage",
+        help="Report per-symbol historical candle coverage without changing the database.",
+    )
+    coverage.add_argument("--data-dir", type=Path, default=Path("data"))
+    coverage.add_argument(
+        "--timeframe",
+        default=None,
+        help="Optional exact timeframe filter such as 5m or 1h.",
+    )
+
     backup = commands.add_parser("backup", help="Create a verified, checksummed backup set.")
     backup.add_argument("--data-dir", type=Path, default=Path("data"))
     backup.add_argument("--destination", type=Path, required=True)
@@ -171,6 +341,12 @@ def main(argv: list[str] | None = None) -> int:
             print("SQLite integrity checks passed:")
             for name in verified:
                 print(f"  OK  {name}")
+        elif arguments.command == "coverage":
+            report = market_data_coverage(
+                arguments.data_dir,
+                timeframe=arguments.timeframe,
+            )
+            print(json.dumps(report, indent=2, sort_keys=True))
         elif arguments.command == "backup":
             destination = backup_stores(arguments.data_dir, arguments.destination)
             print(f"Verified backup created: {destination}")
