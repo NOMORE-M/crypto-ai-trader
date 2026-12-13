@@ -3003,6 +3003,16 @@ def test_directional_barrier_walk_forward_research_aggregates_calibrated_folds()
     assert aggregate["mean_test_lower_first_average_precision"] is not None
     assert aggregate["test_class_counts"]["LOWER_FIRST"] > 0
     assert len(aggregate["test_confusion_matrix"]) == 4
+    pooled_risk_audit = aggregate["test_lower_first_long_risk_audit"]
+    assert pooled_risk_audit["status"] == "completed"
+    assert pooled_risk_audit["fold_audit_count"] == 9
+    assert pooled_risk_audit["sample_count"] == aggregate["test_sample_count"]
+    assert pooled_risk_audit["strategy_outcome_count"] == 0
+    assert len(pooled_risk_audit["buckets"]) == 5
+    assert all(
+        bucket["estimated_net_strategy_mean_return"] is None
+        for bucket in pooled_risk_audit["buckets"]
+    )
     consistency = report["paired_comparison_consistency"]
     assert consistency["paired_fold_count"] == 0
     assert "no independent-sample confidence interval" in consistency["method"]
@@ -3228,6 +3238,114 @@ def test_lower_first_long_risk_audit_buckets_protective_returns_and_spread_cover
     assert buckets[4]["strategy_gross_mean_return"] == "0.04"
     assert buckets[4]["selected_signals_with_spread"] == 0
     assert buckets[4]["estimated_net_strategy_mean_return"] is None
+
+
+def test_aggregate_lower_first_long_risk_buckets_weights_each_population_correctly() -> None:
+    trainer = LinearModelTrainer()
+    fold_audits: tuple[object, ...] = (
+        {
+            "status": "completed",
+            "sample_count": 4,
+            "strategy_outcome_count": 2,
+            "buckets": [{
+                "probability_bin": "[0.0, 0.2)",
+                "sample_count": 4,
+                "mean_predicted_lower_first_probability": "0.1",
+                "observed_lower_first_count": 1,
+                "strategy_outcome_count": 2,
+                "strategy_gross_mean_return": "0.02",
+                "strategy_gross_positive_count": 1,
+                "mean_maximum_adverse_return": "-0.03",
+                "mean_maximum_favourable_return": "0.04",
+                "strategy_exit_reason_counts": {
+                    "stop-loss": 1,
+                    "horizon-expiry": 1,
+                },
+                "selected_signals_with_spread": 1,
+                "spread_coverage": "0.5",
+                "estimated_net_strategy_mean_return": "0.01",
+                "estimated_net_strategy_positive_count": 0,
+            }],
+        },
+        {
+            "status": "completed",
+            "sample_count": 6,
+            "strategy_outcome_count": 4,
+            "buckets": [{
+                "probability_bin": "[0.0, 0.2)",
+                "sample_count": 6,
+                "mean_predicted_lower_first_probability": "0.3",
+                "observed_lower_first_count": 3,
+                "strategy_outcome_count": 4,
+                "strategy_gross_mean_return": "-0.01",
+                "strategy_gross_positive_count": 1,
+                "mean_maximum_adverse_return": "-0.06",
+                "mean_maximum_favourable_return": "0.02",
+                "strategy_exit_reason_counts": {
+                    "trailing-stop": 2,
+                    "horizon-expiry": 2,
+                },
+                "selected_signals_with_spread": 3,
+                "spread_coverage": "0.75",
+                "estimated_net_strategy_mean_return": "-0.02",
+                "estimated_net_strategy_positive_count": 1,
+            }],
+        },
+        {
+            "status": "skipped_uncalibrated_research_only",
+            "sample_count": 1000,
+            "strategy_outcome_count": 1000,
+            "buckets": [],
+        },
+    )
+
+    report = trainer._aggregate_lower_first_long_risk_buckets(fold_audits)
+
+    assert report["status"] == "completed"
+    assert report["fold_audit_count"] == 2
+    assert report["unavailable_or_uncalibrated_fold_count"] == 1
+    assert report["sample_count"] == 10
+    assert report["strategy_outcome_count"] == 6
+    low_bucket = report["buckets"][0]
+    assert low_bucket["sample_count"] == 10
+    assert Decimal(str(
+        low_bucket["mean_predicted_lower_first_probability"]
+    )) == Decimal("0.22")
+    assert low_bucket["observed_lower_first_count"] == 4
+    assert Decimal(str(
+        low_bucket["observed_lower_first_prevalence"]
+    )) == Decimal("0.4")
+    assert Decimal(str(
+        low_bucket["strategy_gross_mean_return"]
+    )) == Decimal("0")
+    assert low_bucket["strategy_gross_positive_count"] == 2
+    assert Decimal(str(
+        low_bucket["strategy_gross_positive_rate"]
+    )) == Decimal(2) / Decimal(6)
+    assert Decimal(str(
+        low_bucket["mean_maximum_adverse_return"]
+    )) == Decimal("-0.048")
+    assert Decimal(str(
+        low_bucket["mean_maximum_favourable_return"]
+    )) == Decimal("0.028")
+    assert low_bucket["strategy_exit_reason_counts"] == {
+        "stop-loss": 1,
+        "trailing-stop": 2,
+        "horizon-expiry": 3,
+    }
+    assert low_bucket["selected_signals_with_spread"] == 4
+    assert Decimal(str(low_bucket["spread_coverage"])) == Decimal(4) / Decimal(6)
+    assert Decimal(str(
+        low_bucket["estimated_net_strategy_mean_return"]
+    )) == Decimal("-0.0125")
+    assert low_bucket["estimated_net_strategy_positive_count"] == 1
+    assert Decimal(str(
+        low_bucket["estimated_net_strategy_positive_rate"]
+    )) == Decimal("0.25")
+    assert Decimal(str(
+        low_bucket["estimated_net_strategy_coverage_of_test_rows"]
+    )) == Decimal("0.4")
+    assert report["buckets"][1]["sample_count"] == 0
 
 
 def test_directional_barrier_research_head_fails_closed_without_training_class_variation() -> None:
