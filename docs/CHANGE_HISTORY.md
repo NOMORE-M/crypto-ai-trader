@@ -325,7 +325,7 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 
 
 ## PR #51 — feat(learning): evaluate barrier research across unseen assets and time folds
-- Merged (UTC): pending
-- Merge commit: pending
+- Merged (UTC): 2026-12-13 02:11:26 UTC
+- Merge commit: [745e58299b83dd66f27142a0567cac3618f950ea](https://github.com/NOMORE-M/crypto-ai-trader/commit/745e58299b83dd66f27142a0567cac3618f950ea)
 - Pull request: pending
 - Summary: Add deterministic expanding chronological folds crossed with balanced unseen-instrument groups; purge training/validation outcome windows at each boundary; add per-instrument training-only sampling caps, fold-level calibrated/abstention reports and aggregate held-out confusion/Brier/log-loss/class metrics; expose the nine-fit study behind a separate disabled-by-default environment switch requiring feature ablation; add isolation/calibration/config tests and operator/research documentation. No artifact registration, model promotion, production routing or SHORT execution is introduced.
