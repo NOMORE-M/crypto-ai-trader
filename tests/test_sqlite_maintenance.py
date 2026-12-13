@@ -8,7 +8,9 @@ import pytest
 from crypto_trader.sqlite_maintenance import (
     DATABASE_FILES,
     SQLiteMaintenanceError,
+    _build_parser,
     backup_stores,
+    main,
     market_data_coverage,
     verify_stores,
 )
@@ -197,3 +199,120 @@ def test_market_data_coverage_rejects_missing_database_or_table(tmp_path: Path) 
 
     with pytest.raises(SQLiteMaintenanceError, match="no market_candles table"):
         market_data_coverage(data)
+
+
+
+def test_binance_archive_import_cli_defaults_to_dry_run() -> None:
+    parser = _build_parser()
+    arguments = parser.parse_args(
+        [
+            "import-binance-spot-klines",
+            "--data-dir",
+            "data",
+            "--symbol",
+            "BTC/USDT",
+            "--symbol",
+            "ETH/USDT",
+            "--start-date",
+            "2024-12-01",
+            "--end-date",
+            "2024-12-31",
+        ]
+    )
+
+    assert arguments.command == "import-binance-spot-klines"
+    assert arguments.symbol == ["BTC/USDT", "ETH/USDT"]
+    assert arguments.apply is False
+    assert arguments.all_stored_spot_symbols is False
+    assert arguments.backup_dir is None
+    assert arguments.max_archives == 24
+    assert arguments.max_archive_mb == 50
+
+
+def test_binance_archive_import_cli_requires_explicit_apply_and_backup_path() -> None:
+    parser = _build_parser()
+    arguments = parser.parse_args(
+        [
+            "import-binance-spot-klines",
+            "--symbol",
+            "BTC/USDT",
+            "--start-date",
+            "2024-12-01",
+            "--end-date",
+            "2024-12-31",
+            "--apply",
+            "--confirm-application-stopped",
+            "--backup-dir",
+            "/mnt/backup/verified",
+        ]
+    )
+
+    assert arguments.apply is True
+    assert arguments.backup_dir == Path("/mnt/backup/verified")
+
+
+def test_binance_archive_import_cli_accepts_all_persisted_spot_symbols() -> None:
+    arguments = _build_parser().parse_args(
+        [
+            "import-binance-spot-klines",
+            "--all-stored-spot-symbols",
+            "--start-date",
+            "2024-12-01",
+            "--end-date",
+            "2024-12-31",
+        ]
+    )
+
+    assert arguments.all_stored_spot_symbols is True
+    assert arguments.apply is False
+
+
+def test_binance_archive_apply_requires_stopped_application_acknowledgement(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    result = main(
+        [
+            "import-binance-spot-klines",
+            "--data-dir",
+            str(tmp_path / "data"),
+            "--symbol",
+            "BTC/USDT",
+            "--start-date",
+            "2024-12-01",
+            "--end-date",
+            "2024-12-31",
+            "--apply",
+            "--backup-dir",
+            str(tmp_path / "not-a-backup"),
+        ]
+    )
+
+    assert result == 1
+    assert "--confirm-application-stopped is required with --apply" in (
+        capsys.readouterr().err
+    )
+
+
+def test_binance_archive_apply_fails_closed_without_verified_backup(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    result = main(
+        [
+            "import-binance-spot-klines",
+            "--data-dir",
+            str(tmp_path / "data"),
+            "--symbol",
+            "BTC/USDT",
+            "--start-date",
+            "2024-12-01",
+            "--end-date",
+            "2024-12-31",
+            "--apply",
+            "--confirm-application-stopped",
+        ]
+    )
+
+    assert result == 1
+    assert "--backup-dir is required with --apply" in capsys.readouterr().err
