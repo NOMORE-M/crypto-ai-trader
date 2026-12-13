@@ -117,14 +117,16 @@ The default paths are shown in .env.example; the owner's local .env may point to
 
 For a read-only inventory of stored historical candles across every symbol and timeframe, run `crypto-ai-trader-sqlite coverage --data-dir /path/to/data`. Add `--timeframe 5m` to filter the report. It prints JSON with per-market candle counts, earliest open/latest close timestamps, date-span and verified-inactive-interval counts. It never writes to the database and deliberately does not claim that the rows form a gap-free series; run it before planning an archive backfill or increasing historical retention.
 
-For broader historical Binance Spot 5-minute candles, use the bounded public-archive importer. Supply any number of symbols in a UTF-8 file (one `BASE/QUOTE` symbol per line); this is not limited to the ten-symbol live microstructure watchlist. The first invocation is a **dry run** and downloads/checksums archives without writing:
+For broader historical Binance Spot 5-minute candles, use the bounded public-archive importer. The simplest broad-universe invocation uses the union of symbols recorded in the local Binance Spot ticker and candle tables, including inactive historical symbols. You can also supply any number of extra symbols in a UTF-8 file (one `BASE/QUOTE` per line); neither method is limited to the ten-symbol live microstructure watchlist. The first invocation is a **dry run** and downloads/checksums archives without writing:
 
 ```bash
 crypto-ai-trader-sqlite import-binance-spot-klines \
   --data-dir /mnt/archive/crypto-ai-trader/data \
-  --symbols-file /path/to/binance-spot-symbols.txt \
+  --all-stored-spot-symbols \
   --start-date 2024-01-01 --end-date 2024-01-31
 ```
+
+Add `--symbols-file /path/to/additional-symbols.txt` or repeat `--symbol BASE/QUOTE` to supplement the persisted symbol set. The symbols-file and the local database symbol selection can also be used without one another.
 
 The importer chooses monthly archives for complete months and daily archives for partial month edges, verifies each `.CHECKSUM`, normalises pre-2025 millisecond and 2025-onward microsecond Spot timestamps, and refuses conflicting rows. It defaults to at most 24 archive files and 50 MiB per compressed archive; change those bounds deliberately for larger batches. A 404 is reported as unavailable, not converted into synthetic candles. Exact existing rows are skipped, so a completed archive may be safely retried.
 
@@ -140,7 +142,7 @@ crypto-ai-trader-sqlite verify-backup \
 crypto-ai-trader-sqlite import-binance-spot-klines \
   --data-dir /mnt/archive/crypto-ai-trader/data \
   --backup-dir /mnt/backup/crypto-ai-trader-before-archive-import \
-  --symbols-file /path/to/binance-spot-symbols.txt \
+  --all-stored-spot-symbols \
   --start-date 2024-01-01 --end-date 2024-01-31 --apply
 ```
 
