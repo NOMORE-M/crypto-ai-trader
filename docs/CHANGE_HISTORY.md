@@ -315,3 +315,10 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 - Merge commit: [4ac8bfa62105c4be7324336530e3779b8fe8cdab](https://github.com/NOMORE-M/crypto-ai-trader/commit/4ac8bfa62105c4be7324336530e3779b8fe8cdab)
 - Pull request: pending
 - Summary: Add a future-only first-passage research outcome for upper-first, lower-first, neither-barrier and same-candle ambiguous paths; use next-candle-open entry, explicit configurable barriers, post-entry gap timing and conservative ambiguity; add chronological batch labelling with shared history validation and incomplete-tail omission; add regression tests and direction/model research documentation. No production direction, surge label, routing or execution behaviour changes.
+
+
+## PR #50 — feat(learning): evaluate a research-only first-passage classifier
+- Merged (UTC): pending
+- Merge commit: pending
+- Pull request: pending
+- Summary: Attach first-passage labels only during the opt-in feature-ablation workflow; fit a four-class softmax classifier with training-only scaling/weights, purged validation temperature selection and per-class later-validation reliability audits; report held-out multiclass Brier/skill, log loss, confusion matrix and class-wise metrics; fail closed when any class is missing from training/calibration; add tests and update operator/research documentation. No artifact, registry promotion, production routing or SHORT execution is introduced.
