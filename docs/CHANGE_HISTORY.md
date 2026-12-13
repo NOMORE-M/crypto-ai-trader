@@ -394,7 +394,7 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 - Summary: Load persisted exchange-verified inactive intervals for the analyzed candle window and pass them to live candle-quality validation, matching historical-bootstrap validation. Add regression coverage proving fully verified gaps are accepted as warnings while unverified gaps remain rejected. No candle records, bootstrap state, training artifacts, model promotion policy or paper/live execution settings are changed.
 
 ## PR #61 — ui: refresh local paper-trading dashboard
-- Merged (UTC): pending
-- Merge commit: pending
+- Merged (UTC): 2026-12-13 06:22:35 UTC
+- Merge commit: [57593ba061af2af3983627ff533b71dfdaddd5d4](https://github.com/NOMORE-M/crypto-ai-trader/commit/57593ba061af2af3983627ff533b71dfdaddd5d4)
 - Pull request: pending
 - Summary: Redesign the existing local read-only dashboard with responsive navigation and layout, runtime-health tiles, paper portfolio KPI cards, clearer position/cycle/decision/model tables, historical-bootstrap progress, training evaluation summaries, ledger reconciliation status and manual/automatic refresh. Preserve the existing GET-only API, loopback binding, paper-only/live-disabled boundary, and avoid external assets or services. Add page-contract regression assertions.
