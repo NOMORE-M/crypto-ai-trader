@@ -117,6 +117,35 @@ The default paths are shown in .env.example; the owner's local .env may point to
 
 For a read-only inventory of stored historical candles across every symbol and timeframe, run `crypto-ai-trader-sqlite coverage --data-dir /path/to/data`. Add `--timeframe 5m` to filter the report. It prints JSON with per-market candle counts, earliest open/latest close timestamps, date-span and verified-inactive-interval counts. It never writes to the database and deliberately does not claim that the rows form a gap-free series; run it before planning an archive backfill or increasing historical retention.
 
+For broader historical Binance Spot 5-minute candles, use the bounded public-archive importer. Supply any number of symbols in a UTF-8 file (one `BASE/QUOTE` symbol per line); this is not limited to the ten-symbol live microstructure watchlist. The first invocation is a **dry run** and downloads/checksums archives without writing:
+
+```bash
+crypto-ai-trader-sqlite import-binance-spot-klines \
+  --data-dir /mnt/archive/crypto-ai-trader/data \
+  --symbols-file /path/to/binance-spot-symbols.txt \
+  --start-date 2024-01-01 --end-date 2024-01-31
+```
+
+The importer chooses monthly archives for complete months and daily archives for partial month edges, verifies each `.CHECKSUM`, normalises pre-2025 millisecond and 2025-onward microsecond Spot timestamps, and refuses conflicting rows. It defaults to at most 24 archive files and 50 MiB per compressed archive; change those bounds deliberately for larger batches. A 404 is reported as unavailable, not converted into synthetic candles. Exact existing rows are skipped, so a completed archive may be safely retried.
+
+**Applying writes is deliberately guarded.** Stop the application first, create and verify a coordinated four-store backup on a separate destination, then provide that verified backup directory:
+
+```bash
+crypto-ai-trader-sqlite backup \
+  --data-dir /mnt/archive/crypto-ai-trader/data \
+  --destination /mnt/backup/crypto-ai-trader-before-archive-import
+crypto-ai-trader-sqlite verify-backup \
+  --backup-dir /mnt/backup/crypto-ai-trader-before-archive-import
+# After stopping crypto-ai-trader:
+crypto-ai-trader-sqlite import-binance-spot-klines \
+  --data-dir /mnt/archive/crypto-ai-trader/data \
+  --backup-dir /mnt/backup/crypto-ai-trader-before-archive-import \
+  --symbols-file /path/to/binance-spot-symbols.txt \
+  --start-date 2024-01-01 --end-date 2024-01-31 --apply
+```
+
+The CLI verifies the backup manifest and checksums again before writing. Writes commit one archive at a time, not as one global batch; if a later archive fails, earlier completed archives remain committed and may be safely retried. Keep the runtime stopped throughout an applying run. Historical OHLCV/aggregate-trade archives do **not** reconstruct historical best-bid/ask or satisfy point-in-time spread evidence.
+
 ## Safety configuration
 
 Review the local .env and retain these settings:
