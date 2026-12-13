@@ -858,3 +858,12 @@ The pooled fixed-band LONG outcome audit now has two additional marginal breakdo
 For each subgroup the report also compares the lowest fixed probability band ([0.0,0.2)) with the highest ([0.8,1.0]). It reports high-minus-low observed LOWER_FIRST prevalence, LONG protective-path gross mean return and estimated after-cost mean return. A higher observed downside-first prevalence and lower LONG return in the high-probability band are directionally consistent with a useful Spot LONG-risk warning.
 
 Missing low/high band support, missing strategy returns or missing spread leaves the relevant contrast unavailable. The diagnostic does not choose a threshold, impute evidence, create an entry veto or establish statistical significance. Look for consistency across all time windows and asset groups; a pooled relationship concentrated in one segment is not robust evidence.
+
+
+## 24. Ordered five-band consistency of the LOWER_FIRST risk score
+
+In addition to the fixed lowest-versus-highest comparison, the walk-forward report now evaluates the ordering across all five pre-defined `P(LOWER_FIRST)` bands. Expected directions are: observed LOWER_FIRST prevalence non-decreasing, LONG protective-path gross mean return non-increasing, and after-cost mean return non-increasing (on spread-covered rows only).
+
+For each metric it reports supported band values, ordered-pair and consecutive-band counts, agreement counts/rates and strict monotonic counts. Fewer than three supported bands produces `insufficient_band_support`; missing bands are never filled or interpolated. The overall, time-window and held-out-asset summaries all carry this diagnostic.
+
+Treat this as a descriptive shape check only. The crossed fold views reuse time histories and asset groups, so these agreement counts are not independent-sample confidence or significance tests. Review the underlying supports, calibration and spread coverage before drawing any conclusion.
