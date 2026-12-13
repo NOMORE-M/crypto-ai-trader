@@ -31,6 +31,7 @@ from crypto_trader.learning_application import (
     ApplicationRuntimeConfig,
     ForecastEvaluationExample,
     ForecastEvaluator,
+    DirectionalBarrierOutcome,
     HistoricalOutcomeLabeler,
     IncompleteOutcomeWindowError,
     InvalidEvaluationDataError,
@@ -2617,6 +2618,84 @@ def diverse_walk_forward_split() -> WalkForwardSplit:
         purged_validation_count=0,
         validation_start=validation_start,
         test_start=test_start,
+    )
+
+
+def attach_directional_barrier_outcomes(
+    split: WalkForwardSplit,
+) -> WalkForwardSplit:
+    class_order = (
+        "UPPER_FIRST",
+        "LOWER_FIRST",
+        "NEITHER",
+        "AMBIGUOUS",
+    )
+
+    def attach(
+        examples: tuple[LabelledTrainingExample, ...],
+    ) -> tuple[LabelledTrainingExample, ...]:
+        output: list[LabelledTrainingExample] = []
+        for index, example in enumerate(examples):
+            barrier_class = class_order[index % len(class_order)]
+            time_up = (
+                Decimal("30")
+                if barrier_class in {"UPPER_FIRST", "AMBIGUOUS"} else None
+            )
+            time_down = (
+                Decimal("30")
+                if barrier_class in {"LOWER_FIRST", "AMBIGUOUS"} else None
+            )
+            barrier = DirectionalBarrierOutcome(
+                instrument=example.features.instrument,
+                timeframe=example.features.timeframe,
+                horizon=example.outcome.horizon,
+                feature_as_of=example.features.as_of,
+                outcome_end_time=example.outcome.outcome_end_time,
+                entry_price=Decimal("100"),
+                upper_barrier_price=Decimal("105"),
+                lower_barrier_price=Decimal("94"),
+                upside_fraction=Decimal("0.05"),
+                downside_fraction=Decimal("0.06"),
+                barrier_class=barrier_class,
+                time_to_upside_seconds=time_up,
+                time_to_downside_seconds=time_down,
+            )
+            output.append(
+                replace(example, directional_barrier_outcome=barrier)
+            )
+        return tuple(output)
+
+    return replace(
+        split,
+        training=attach(split.training),
+        validation=attach(split.validation),
+        test=attach(split.test),
+    )
+
+
+def set_barrier_class(
+    example: LabelledTrainingExample,
+    barrier_class: str,
+) -> LabelledTrainingExample:
+    current = example.directional_barrier_outcome
+    if current is None:
+        raise AssertionError("Synthetic barrier fixture is missing its outcome.")
+    time_up = (
+        Decimal("30")
+        if barrier_class in {"UPPER_FIRST", "AMBIGUOUS"} else None
+    )
+    time_down = (
+        Decimal("30")
+        if barrier_class in {"LOWER_FIRST", "AMBIGUOUS"} else None
+    )
+    return replace(
+        example,
+        directional_barrier_outcome=replace(
+            current,
+            barrier_class=barrier_class,
+            time_to_upside_seconds=time_up,
+            time_to_downside_seconds=time_down,
+        ),
     )
 
 
