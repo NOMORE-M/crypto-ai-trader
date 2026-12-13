@@ -2204,6 +2204,7 @@ async def test_training_retries_immediately_after_training_config_changes() -> N
         fingerprint = training_status["training_config_fingerprint"]
         assert isinstance(fingerprint, str)
         assert len(fingerprint) == 64
+        assert training_status["model_candidate_evaluation_version"] == 2
     finally:
         await trading.close()
         application.close()
