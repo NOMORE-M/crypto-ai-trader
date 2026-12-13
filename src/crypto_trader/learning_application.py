@@ -4039,11 +4039,21 @@ class LinearModelTrainer:
                             risk_audit
                         )
                     ),
+                    "band_monotonicity": (
+                        self._summarise_lower_first_long_risk_band_monotonicity(
+                            risk_audit
+                        )
+                    ),
                 })
             return output
 
         risk_band_extremes = self._summarise_lower_first_long_risk_band_extremes(
             pooled_long_risk_audit
+        )
+        risk_band_monotonicity = (
+            self._summarise_lower_first_long_risk_band_monotonicity(
+                pooled_long_risk_audit
+            )
         )
         risk_audit_by_time_window = grouped_long_risk_audits("time_fold_index")
         risk_audit_by_instrument_group = grouped_long_risk_audits(
@@ -4110,6 +4120,9 @@ class LinearModelTrainer:
                 "mean_test_class_metrics": mean_class_metrics,
                 "test_lower_first_long_risk_audit": pooled_long_risk_audit,
                 "test_lower_first_long_risk_band_extremes": risk_band_extremes,
+                "test_lower_first_long_risk_band_monotonicity": (
+                    risk_band_monotonicity
+                ),
                 "test_lower_first_long_risk_audit_by_time_window": (
                     risk_audit_by_time_window
                 ),
@@ -4530,6 +4543,169 @@ class LinearModelTrainer:
                 "LONG protective-path returns are taken from the existing historical "
                 "stop/trailing/horizon simulation. After-cost means include only rows "
                 "with point-in-time spread; missing spreads are not imputed."
+            ),
+        }
+
+    def _summarise_lower_first_long_risk_band_monotonicity(
+        self,
+        risk_audit: Mapping[str, object],
+    ) -> dict[str, object]:
+        """Describe ordered risk-band consistency without inferential claims."""
+        raw_buckets = risk_audit.get("buckets")
+        if not isinstance(raw_buckets, list):
+            raw_buckets = []
+        labels = (
+            "[0.0, 0.2)",
+            "[0.2, 0.4)",
+            "[0.4, 0.6)",
+            "[0.6, 0.8)",
+            "[0.8, 1.0]",
+        )
+        by_label = {
+            bucket.get("probability_bin"): bucket
+            for bucket in raw_buckets
+            if isinstance(bucket, dict)
+        }
+
+        def finite_decimal(value: object) -> Decimal | None:
+            if value is None:
+                return None
+            try:
+                parsed = Decimal(str(value))
+            except (InvalidOperation, ValueError):
+                return None
+            return parsed if parsed.is_finite() else None
+
+        metrics: tuple[tuple[str, str, str], ...] = (
+            (
+                "observed_lower_first_prevalence",
+                "non_decreasing",
+                "higher risk bands should have at least as high observed downside-first prevalence",
+            ),
+            (
+                "strategy_gross_mean_return",
+                "non_increasing",
+                "higher risk bands should have no higher LONG gross protective-path return",
+            ),
+            (
+                "estimated_net_strategy_mean_return",
+                "non_increasing",
+                (
+                    "higher risk bands should have no higher LONG after-cost return "
+                    "where spread is observed"
+                ),
+            ),
+        )
+        metric_results: dict[str, dict[str, object]] = {}
+        for metric_name, expected_direction, interpretation in metrics:
+            points: list[tuple[int, str, int, Decimal]] = []
+            for band_index, label in enumerate(labels):
+                bucket = by_label.get(label)
+                if not isinstance(bucket, dict):
+                    continue
+                raw_support = bucket.get("sample_count")
+                support = (
+                    raw_support
+                    if isinstance(raw_support, int)
+                    and not isinstance(raw_support, bool)
+                    and raw_support > 0
+                    else 0
+                )
+                value = finite_decimal(bucket.get(metric_name))
+                if support and value is not None:
+                    points.append((band_index, label, support, value))
+
+            all_available_pairs = [
+                (points[index], points[index + 1])
+                for index in range(len(points) - 1)
+            ]
+            consecutive_pairs = [
+                (left, right)
+                for left, right in all_available_pairs
+                if right[0] - left[0] == 1
+            ]
+
+            def agrees(
+                left: tuple[int, str, int, Decimal],
+                right: tuple[int, str, int, Decimal],
+                *,
+                direction: str = expected_direction,
+            ) -> bool:
+                return (
+                    right[3] >= left[3]
+                    if direction == "non_decreasing"
+                    else right[3] <= left[3]
+                )
+
+            agreeing_count = sum(
+                agrees(left, right) for left, right in all_available_pairs
+            )
+            consecutive_agreeing_count = sum(
+                agrees(left, right) for left, right in consecutive_pairs
+            )
+            strict_count = 0
+            for left, right in consecutive_pairs:
+                strict_count += (
+                    right[3] > left[3]
+                    if expected_direction == "non_decreasing"
+                    else right[3] < left[3]
+                )
+
+            metric_results[metric_name] = {
+                "status": "completed" if len(points) >= 3 else "insufficient_band_support",
+                "expected_direction": expected_direction,
+                "available_band_count": len(points),
+                "available_bands": [
+                    {
+                        "probability_bin": label,
+                        "sample_count": support,
+                        "value": str(value),
+                    }
+                    for _, label, support, value in points
+                ],
+                "ordered_available_pair_count": len(all_available_pairs),
+                "ordered_available_pair_agreement_count": agreeing_count,
+                "ordered_available_pair_agreement_rate": (
+                    str(Decimal(agreeing_count) / Decimal(len(all_available_pairs)))
+                    if all_available_pairs else None
+                ),
+                "consecutive_band_pair_count": len(consecutive_pairs),
+                "consecutive_band_agreement_count": consecutive_agreeing_count,
+                "consecutive_band_agreement_rate": (
+                    str(
+                        Decimal(consecutive_agreeing_count)
+                        / Decimal(len(consecutive_pairs))
+                    )
+                    if consecutive_pairs else None
+                ),
+                "strictly_ordered_consecutive_pair_count": strict_count,
+                "interpretation_note": interpretation,
+            }
+
+        complete_metric_count = sum(
+            result["status"] == "completed"
+            for result in metric_results.values()
+        )
+        return {
+            "status": (
+                "completed"
+                if complete_metric_count == len(metrics)
+                else (
+                    "partially_available"
+                    if complete_metric_count
+                    else "insufficient_band_support"
+                )
+            ),
+            "aggregation_method": (
+                "ordered comparisons over available fixed probability bands; "
+                "no interpolation, threshold selection or inferential statistics"
+            ),
+            "metrics": metric_results,
+            "interpretation_note": (
+                "Descriptive monotonicity diagnostics across the five pre-defined "
+                "P(LOWER_FIRST) bands. Pair counts and actual band supports are shown. "
+                "Missing bands are not filled; marginal subgroup views reuse the same "
+                "crossed held-out observations and are not independent samples."
             ),
         }
 

@@ -3007,6 +3007,18 @@ def test_directional_barrier_walk_forward_research_aggregates_calibrated_folds()
     assert pooled_risk_audit["status"] == "completed"
     assert len(aggregate["test_lower_first_long_risk_audit_by_time_window"]) == 3
     assert len(aggregate["test_lower_first_long_risk_audit_by_instrument_group"]) == 3
+    monotonicity = aggregate["test_lower_first_long_risk_band_monotonicity"]
+    assert monotonicity["status"] in {
+        "completed",
+        "partially_available",
+        "insufficient_band_support",
+    }
+    for metric_name in (
+        "observed_lower_first_prevalence",
+        "strategy_gross_mean_return",
+        "estimated_net_strategy_mean_return",
+    ):
+        assert monotonicity["metrics"][metric_name]["available_band_count"] <= 5
     for group_rows in (
         aggregate["test_lower_first_long_risk_audit_by_time_window"],
         aggregate["test_lower_first_long_risk_audit_by_instrument_group"],
@@ -3014,6 +3026,11 @@ def test_directional_barrier_walk_forward_research_aggregates_calibrated_folds()
         for group in group_rows:
             assert group["fold_count"] == 3
             assert group["risk_audit"]["sample_count"] > 0
+            assert group["band_monotonicity"]["status"] in {
+                "completed",
+                "partially_available",
+                "insufficient_band_support",
+            }
             assert group["high_vs_low_band"]["status"] in {
                 "completed",
                 "partially_available",
@@ -3360,6 +3377,141 @@ def test_aggregate_lower_first_long_risk_buckets_weights_each_population_correct
         low_bucket["estimated_net_strategy_coverage_of_test_rows"]
     )) == Decimal("0.4")
     assert report["buckets"][1]["sample_count"] == 0
+
+
+def test_lower_first_risk_band_monotonicity_counts_expected_ordered_trends() -> None:
+    trainer = LinearModelTrainer()
+    labels = (
+        "[0.0, 0.2)",
+        "[0.2, 0.4)",
+        "[0.4, 0.6)",
+        "[0.6, 0.8)",
+        "[0.8, 1.0]",
+    )
+    prevalence = ("0.05", "0.10", "0.25", "0.40", "0.70")
+    gross = ("0.04", "0.03", "0.01", "-0.01", "-0.05")
+    net = ("0.035", "0.02", "0.005", "-0.02", "-0.07")
+    audit = {
+        "status": "completed",
+        "buckets": [
+            {
+                "probability_bin": label,
+                "sample_count": 100 - (index * 5),
+                "observed_lower_first_prevalence": prevalence[index],
+                "strategy_gross_mean_return": gross[index],
+                "estimated_net_strategy_mean_return": net[index],
+            }
+            for index, label in enumerate(labels)
+        ],
+    }
+
+    report = trainer._summarise_lower_first_long_risk_band_monotonicity(audit)
+
+    assert report["status"] == "completed"
+    metrics = report["metrics"]
+    prevalence_result = metrics["observed_lower_first_prevalence"]
+    assert prevalence_result["status"] == "completed"
+    assert prevalence_result["available_band_count"] == 5
+    assert prevalence_result["ordered_available_pair_count"] == 4
+    assert prevalence_result["ordered_available_pair_agreement_count"] == 4
+    assert prevalence_result["ordered_available_pair_agreement_rate"] == "1"
+    assert prevalence_result["consecutive_band_pair_count"] == 4
+    assert prevalence_result["consecutive_band_agreement_count"] == 4
+    assert prevalence_result["strictly_ordered_consecutive_pair_count"] == 4
+
+    gross_result = metrics["strategy_gross_mean_return"]
+    assert gross_result["status"] == "completed"
+    assert gross_result["expected_direction"] == "non_increasing"
+    assert gross_result["consecutive_band_agreement_rate"] == "1"
+
+    net_result = metrics["estimated_net_strategy_mean_return"]
+    assert net_result["status"] == "completed"
+    assert net_result["expected_direction"] == "non_increasing"
+    assert net_result["consecutive_band_agreement_count"] == 4
+
+
+def test_lower_first_risk_band_monotonicity_does_not_fill_missing_probability_bands() -> None:
+    trainer = LinearModelTrainer()
+    audit = {
+        "status": "completed",
+        "buckets": [
+            {
+                "probability_bin": "[0.0, 0.2)",
+                "sample_count": 20,
+                "observed_lower_first_prevalence": "0.1",
+                "strategy_gross_mean_return": "0.02",
+                "estimated_net_strategy_mean_return": "0.01",
+            },
+            {
+                "probability_bin": "[0.4, 0.6)",
+                "sample_count": 12,
+                "observed_lower_first_prevalence": "0.3",
+                "strategy_gross_mean_return": "-0.01",
+                "estimated_net_strategy_mean_return": None,
+            },
+            {
+                "probability_bin": "[0.8, 1.0]",
+                "sample_count": 5,
+                "observed_lower_first_prevalence": "0.7",
+                "strategy_gross_mean_return": "-0.03",
+                "estimated_net_strategy_mean_return": None,
+            },
+        ],
+    }
+
+    report = trainer._summarise_lower_first_long_risk_band_monotonicity(audit)
+
+    assert report["status"] == "partially_available"
+    prevalence = report["metrics"]["observed_lower_first_prevalence"]
+    assert prevalence["available_band_count"] == 3
+    assert prevalence["ordered_available_pair_count"] == 2
+    assert prevalence["consecutive_band_pair_count"] == 0
+    assert prevalence["ordered_available_pair_agreement_rate"] == "1"
+    assert report["metrics"]["strategy_gross_mean_return"]["status"] == "completed"
+    net = report["metrics"]["estimated_net_strategy_mean_return"]
+    assert net["status"] == "insufficient_band_support"
+    assert net["available_band_count"] == 1
+    assert net["ordered_available_pair_count"] == 0
+
+
+def test_lower_first_risk_band_monotonicity_reports_non_monotonic_pairs() -> None:
+    trainer = LinearModelTrainer()
+    audit = {
+        "status": "completed",
+        "buckets": [
+            {
+                "probability_bin": "[0.0, 0.2)",
+                "sample_count": 20,
+                "observed_lower_first_prevalence": "0.1",
+                "strategy_gross_mean_return": "0.02",
+                "estimated_net_strategy_mean_return": "0.01",
+            },
+            {
+                "probability_bin": "[0.2, 0.4)",
+                "sample_count": 20,
+                "observed_lower_first_prevalence": "0.2",
+                "strategy_gross_mean_return": "0.03",
+                "estimated_net_strategy_mean_return": "0.02",
+            },
+            {
+                "probability_bin": "[0.4, 0.6)",
+                "sample_count": 20,
+                "observed_lower_first_prevalence": "0.15",
+                "strategy_gross_mean_return": "-0.01",
+                "estimated_net_strategy_mean_return": "-0.03",
+            },
+        ],
+    }
+
+    report = trainer._summarise_lower_first_long_risk_band_monotonicity(audit)
+
+    prevalence = report["metrics"]["observed_lower_first_prevalence"]
+    assert prevalence["ordered_available_pair_count"] == 2
+    assert prevalence["ordered_available_pair_agreement_count"] == 1
+    assert prevalence["ordered_available_pair_agreement_rate"] == "0.5"
+    gross = report["metrics"]["strategy_gross_mean_return"]
+    assert gross["ordered_available_pair_agreement_count"] == 1
+    assert gross["ordered_available_pair_agreement_rate"] == "0.5"
 
 
 def test_lower_first_long_risk_band_extremes_report_high_minus_low_deltas() -> None:
