@@ -2996,7 +2996,21 @@ def test_directional_barrier_walk_forward_research_aggregates_calibrated_folds()
 
 
 def test_walk_forward_barrier_head_compares_with_terminal_direction_down_probability() -> None:
-    examples = multi_instrument_directional_barrier_examples()
+    raw_examples = multi_instrument_directional_barrier_examples()
+    examples = tuple(
+        replace(
+            example,
+            features=replace(
+                example.features,
+                additional_features={
+                    "price_structure.breakout_distance": (
+                        Decimal((index % 7) - 3) / Decimal("1000")
+                    ),
+                },
+            ),
+        )
+        for index, example in enumerate(raw_examples)
+    )
     trainer = LinearModelTrainer(
         LinearModelTrainingConfig(
             epochs=20,
@@ -3014,6 +3028,7 @@ def test_walk_forward_barrier_head_compares_with_terminal_direction_down_probabi
         minimum_training_instruments=5,
         maximum_training_examples_per_fold=120,
         compare_terminal_direction_baseline=True,
+        included_feature_families=("price_structure",),
     )
 
     assert report["status"] == "completed"
@@ -3032,6 +3047,9 @@ def test_walk_forward_barrier_head_compares_with_terminal_direction_down_probabi
         }
         if baseline["status"] == "completed":
             assert baseline["calibrated"] is True
+            assert fold["included_feature_families"] == ["price_structure"]
+            assert baseline["included_feature_families"] == ["price_structure"]
+            assert baseline["feature_count"] == fold["feature_count"]
             assert baseline["probability_source"] == (
                 "calibrated_terminal_direction_probability_down"
             )
