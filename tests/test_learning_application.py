@@ -2775,6 +2775,27 @@ def test_label_historical_examples_attach_barrier_outcomes_only_when_requested()
     assert research[0].directional_barrier_outcome.barrier_class == "UPPER_FIRST"
 
 
+def test_labelled_training_example_rejects_barrier_entry_price_mismatch() -> None:
+    example = attach_directional_barrier_outcomes(
+        diverse_walk_forward_split()
+    ).training[0]
+    barrier = example.directional_barrier_outcome
+    assert barrier is not None
+    mismatched_barrier = replace(
+        barrier,
+        entry_price=Decimal("101"),
+        upper_barrier_price=Decimal("106.05"),
+        lower_barrier_price=Decimal("94.94"),
+    )
+
+    with pytest.raises(ValueError, match="feature/entry row"):
+        LabelledTrainingExample(
+            features=example.features,
+            outcome=example.outcome,
+            directional_barrier_outcome=mismatched_barrier,
+        )
+
+
 def test_directional_barrier_research_head_fails_closed_without_training_class_variation() -> None:
     split = attach_directional_barrier_outcomes(diverse_walk_forward_split())
     split = replace(
