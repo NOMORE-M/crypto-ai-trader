@@ -2750,6 +2750,96 @@ def _instrument_key_for_test(selected: Instrument) -> str:
     ))
 
 
+def test_label_historical_examples_attach_barrier_outcomes_only_when_requested() -> None:
+    rows = (
+        candle(0, "100", "101", "99"),
+        replace(candle(1, "103", "106", "99"), open=Decimal("100")),
+    )
+    analyses = (analysis_for(rows[0]),)
+    learning = LearningApplicationModule()
+
+    ordinary = learning.label_historical_examples(
+        analyses,
+        rows,
+        HORIZON_1M,
+    )
+    research = learning.label_historical_examples(
+        analyses,
+        rows,
+        HORIZON_1M,
+        include_directional_barrier_outcomes=True,
+    )
+
+    assert ordinary[0].directional_barrier_outcome is None
+    assert research[0].directional_barrier_outcome is not None
+    assert research[0].directional_barrier_outcome.barrier_class == "UPPER_FIRST"
+
+
+def test_directional_barrier_research_head_fails_closed_without_training_class_variation() -> None:
+    split = attach_directional_barrier_outcomes(diverse_walk_forward_split())
+    split = replace(
+        split,
+        training=tuple(
+            set_barrier_class(example, "UPPER_FIRST")
+            for example in split.training
+        ),
+    )
+    trainer = LinearModelTrainer(
+        LinearModelTrainingConfig(
+            epochs=20,
+            minimum_training_samples=30,
+            minimum_calibration_samples=15,
+            minimum_calibration_class_samples=1,
+            maximum_calibration_ece=1.0,
+        )
+    )
+
+    result = trainer.train_directional_barrier_research(split)
+
+    assert result["status"] == "insufficient_training_class_variation"
+    assert result["calibrated"] is False
+    assert result["training_class_counts"] == {
+        "UPPER_FIRST": 60,
+        "LOWER_FIRST": 0,
+        "NEITHER": 0,
+        "AMBIGUOUS": 0,
+    }
+
+
+def test_directional_barrier_research_head_requires_all_validation_audit_classes() -> None:
+    split = attach_directional_barrier_outcomes(diverse_walk_forward_split())
+    validation = (
+        *split.validation[:15],
+        *tuple(
+            set_barrier_class(example, "UPPER_FIRST")
+            for example in split.validation[15:]
+        ),
+    )
+    trainer = LinearModelTrainer(
+        LinearModelTrainingConfig(
+            epochs=20,
+            minimum_training_samples=30,
+            minimum_calibration_samples=15,
+            minimum_calibration_class_samples=1,
+            maximum_calibration_ece=1.0,
+        )
+    )
+
+    result = trainer.train_directional_barrier_research(
+        replace(split, validation=validation)
+    )
+
+    assert result["status"] == "uncalibrated_research_only"
+    assert result["calibrated"] is False
+    assert result["calibration_status"] == "class_coverage_insufficient"
+    assert result["calibration_audit_class_counts"] == {
+        "UPPER_FIRST": 15,
+        "LOWER_FIRST": 0,
+        "NEITHER": 0,
+        "AMBIGUOUS": 0,
+    }
+
+
 def test_grouped_feature_ablation_uses_identical_temporal_partitions() -> None:
     split = attach_directional_barrier_outcomes(diverse_walk_forward_split())
 
