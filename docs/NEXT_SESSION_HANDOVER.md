@@ -12,9 +12,10 @@
 - PR #63 — `docs: refresh operational handover and next-stage checklist` — merged as `35605d7ebc1f5259eddf7ca1985c44c9c785f71e`; merge-history finalisation and PR-link correction advanced `main` to `bc83759bb93d164ae961189ad6780621d8f52aaf`. PR-head change-history, Ruff, mypy and pytest passed on Python 3.11 and 3.12; post-merge quality run 778 passed on the exact `bc83759` tip on both versions.
 - PR #65 — `Improve probability calibration temperature search` — merged as `3d3098f965278751a97a473949e1f4ce6f8bd529` on 13 December 2026 at 15:28:53 UTC. The final PR head `f300c32` passed change-history validation, Ruff, strict mypy and pytest on Python 3.11 and 3.12. It adds an 81-point logarithmic temperature search over 0.1–10, calibration method v3 and the artifact-validator compatibility fix.
 - PR #66 — `Expose per-horizon calibration failure diagnostics` — merged as `da2c021286275309a5b24d52231fb734c80ea495` on 13 December 2026 at 15:35:34 UTC. Final-head CI run #789 passed change-history validation, Ruff, strict mypy and pytest on Python 3.11 and 3.12. It adds fit/audit counts, calibration scoring metrics, temperature-boundary indicators and explicit rejection reasons to `/api/training`; calibration and promotion gates are unchanged.
-- Latest owner-confirmed local checkout (13 December 2026): `~/GitHubTraderBot`, branch `main`, commit `d3420d6`, which was aligned with `origin/main` before PR #68 merged. The remote `main` tip is now `c67e490`; the owner-PC checkout has not yet been confirmed at that merge. Local Ruff, strict mypy and pytest at `d3420d6` passed: 387 passed, one optional Binance integration test skipped. Three untracked backups remain preserved: `.env.backup.20261212-035855`, `.env.backup.20261212-035902` and `src/crypto_trader/trading_execution.py.backup`; never remove or overwrite them.
+- Latest owner-confirmed local checkout (13 December 2026): `~/GitHubTraderBot`, branch `main`, commit `27b0071`, fast-forwarded to `origin/main` after PRs #68 and #69. Local `ruff check .` passed and pytest passed 388 tests with 1 optional Binance integration test skipped on Python 3.12.3; coverage was 82%. The pasted local command did not run `mypy`, although PR #68 and PR #69 CI passed strict mypy on Python 3.11 and 3.12. Three untracked backups remain preserved: `.env.backup.20261212-035855`, `.env.backup.20261212-035902` and `src/crypto_trader/trading_execution.py.backup`; never remove or overwrite them.
 - PR #68 — `Fix directional softmax probability rounding` — merged as `c67e490880c1fd2b4fbe1ee413549264824bd874` on 13 December 2026 at 16:11:04 UTC. CI passed change-history validation, Ruff, strict mypy and pytest on Python 3.11 and 3.12 (388 passed, one optional integration test skipped on each version). It corrects floating-point probability-sum overflow at the model forecast boundary and versions candidate evaluation in the training fingerprint so the existing v3 run is retried after deployment. It does not alter calibration, promotion, risk or execution gates.
-- Current branch inventory during this handover update: permanent `main` plus `docs/record-pr68-merge-handover` for this documentation PR. The PR #68 fix branch was deleted after merge. Earlier calibration/research branches were deleted after their merges. Every PR must update `docs/CHANGE_HISTORY.md`; merge-history finalisation fills in the UTC timestamp and merge commit.
+- PR #69 — `Refresh handover after PR 68 merge` — merged as `9e073067f1bac2a157171441a2713968ed4ada4e` on 13 December 2026 at 16:13:48 UTC. It records the PR #68 merge and safe owner-PC resync steps.
+- Current branch inventory during this handover update: permanent `main` plus `docs/record-postfix-training-20261213` for this documentation PR. The PR #68 fix branch and PR #69 documentation branch were deleted after merge. Earlier calibration/research branches were deleted after their merges. Every PR must update `docs/CHANGE_HISTORY.md`; merge-history finalisation fills in the UTC timestamp and merge commit.
 
 ## 2. Project objective and safety boundary
 
@@ -159,16 +160,14 @@ PR #53 adds descriptive paired-comparator stability diagnostics:
 
 ## 6. Latest owner-PC runtime and model checkpoint
 
-The owner first supplied a complete pre-sync local snapshot on **13 December 2026 at approximately 10:54:21 UTC** at `bc83759`. The latest owner-provided terminal/API snapshot in this handover is from **13 December 2026, 15:46–16:04 UTC**, after syncing to `d3420d6` and running calibration method v3. These are owner-reported local measurements; GitHub Actions does not inspect the local databases or runtime.
+The owner first supplied a complete pre-sync local snapshot on **13 December 2026 at approximately 10:54:21 UTC** at `bc83759`. The prior calibration-v3 diagnostic run was at 15:46–16:04 UTC on `d3420d6`; the latest owner-provided terminal/API snapshot is from **13 December 2026, 16:34–16:52 UTC**, after syncing to `27b0071` and deploying PR #68. These are owner-reported local measurements; GitHub Actions does not inspect the local databases or runtime.
 
 ### Runtime and market-data health
 
-- Checkout: `main` at `d3420d6`, matching `origin/main`; no tracked changes were reported. The only untracked files were the three preserved backups listed in section 1.
-- `.env` review confirmed `TRADING_MODE=paper`, `LIVE_TRADING_ENABLED=false`, `APP_DASHBOARD_HOST=127.0.0.1`, 5-minute candles, the eight default horizons, scheduled training enabled, and research ablation disabled. All four SQLite files point to `/mnt/archive/crypto-ai-trader/data`.
-- Storage snapshot: the data directory was approximately 14 GB, including active WAL/SHM files; `/mnt/archive` reported 83 GB free. Do not run offline SQLite maintenance while the app is active.
-- `/api/health` at `2026-12-13T15:46:14Z`: scheduler running; protective-exit monitor running at 5-second intervals with 2 checks and 0 errors; `trading_mode=paper`; `live_trading_enabled=false`; `model_ready=false`.
-- The latest cycle completed at `2026-12-13T15:45:10Z`: 540 discovered instruments, 50 selected and processed, 400 `NO_TRADE` decisions, 0 directional decisions, 0 orders submitted and 0 cycle errors.
-- `/api/reconciliation` at `2026-12-13T15:46:18Z`: `consistent=true`, empty issues list; 836 orders, 104 fills, 65 positions, 208 ledger entries and 6 protective plans audited.
+- Checkout: `main` at `27b0071`, fast-forwarded from `d3420d6` to `origin/main`. `git status` showed no tracked modifications; the only untracked files were the three preserved backups listed in section 1.
+- Local validation on Python 3.12.3: editable install succeeded; `ruff check .` passed; pytest completed with 388 passed and 1 optional Binance integration test skipped (82% total coverage). The pasted local command omitted `mypy`; the exact PR #68 code passed strict mypy in PR CI on Python 3.11 and 3.12.
+- `crypto-ai-trader` launched at `2026-12-13T16:34:22` and reported the loopback dashboard at `http://127.0.0.1:8765`. This transcript did not include a post-restart `/api/health`, `/api/reconciliation` or visual dashboard check, so those are not claimed as verified here.
+- The earlier `/api/health` at `2026-12-13T15:46:14Z` reported scheduler running, protective-exit monitor running at 5-second intervals with 2 checks and 0 errors, `trading_mode=paper`, `live_trading_enabled=false`, `model_ready=false`. `/api/reconciliation` at `2026-12-13T15:46:18Z` reported `consistent=true` with 836 orders, 104 fills, 65 positions, 208 ledger entries and 6 protective plans audited; these checks predate the latest restart.
 - The 10:54 UTC 50-cycle sample spans about 45 minutes and remains only an initial clean sample, **not** a 72-hour soak. The 5-minute bootstrap's last reported disposition remains 540 instruments accounted for, 404 `target_met`, 136 `available_history_exhausted`, 0 pending; this was not re-queried in the latest snapshot.
 
 ### Historical scheduled training and model state — calibration v2
@@ -222,6 +221,39 @@ PR #68 merged as `c67e490880c1fd2b4fbe1ee413549264824bd874` on 13 December 2026 
 
 No horizon was promoted in the v3 run. A calibrated diagnostic status is not a promotion approval or evidence of profitable expectancy. The 15m/30m surge class-support failures also remain unresolved and must be assessed on natural-prevalence data without calibration-set balancing.
 
+### Post-fix calibration-v3 verification — owner-PC run
+
+Training ID `25f470097f0c49d7a925795c695a8b3d` ran from `2026-12-13T16:34:46Z` to `2026-12-13T16:52:06Z` on commit `27b0071`, after the owner fast-forwarded PR #68. It completed `candidate_rejected` after processing 30/30 instruments, registering 8 candidates and promoting 0. There were no training issues. Compatibility versions were surge label v4, feature schema v3, market feature definition v7, calibration method v3, candidate-evaluation version 2 and outcome sampling v5. Feature ablation and directional-barrier walk-forward remained disabled.
+
+| Horizon | Non-overlapping examples | Surge calibration | Direction calibration | Surge audit ECE | Direction max one-vs-rest ECE |
+|---|---:|---|---|---:|---:|
+| 15m | 49,934 | **Failed** — fit positives 2 (minimum 5); audit positives 5 | Passed | 0.0061 (diagnostic only; class support fails) | 0.0692 |
+| 30m | 49,212 | Passed — fit/audit positives 6/11 | Passed | 0.0116 | 0.0521 |
+| 1h | 48,627 | Passed — fit/audit positives 15/16 | Passed | 0.0129 | 0.0844 |
+| 4h | 23,299 | Passed — fit/audit positives 45/36 | Passed | 0.0128 | 0.0995 |
+| 8h | 15,406 | Passed — fit/audit positives 43/56 | Passed | 0.0503 | 0.1315 |
+| 12h | 9,285 | Passed — fit/audit positives 29/61 | Passed | 0.0716 | 0.1369 |
+| 18h | 6,615 | Passed — fit/audit positives 21/53 | Passed | 0.0722 | 0.1013 |
+| 24h | 5,134 | Passed — fit/audit positives 26/58 | Passed | 0.1869 | 0.1801 |
+
+All temperature searches avoided both grid endpoints. The 15m fit partition started with 987 rows, purged 21 for overlap with the later audit, and retained 966; its 2 positive surge labels are below the per-class minimum. The 15m audit has 5 positive labels, so the remaining failure is specifically fit support. This is the only horizon whose surge head remains uncalibrated. **Seven of eight horizons have both surge and direction calibration passing.**
+
+The 24h surge ECE (0.1869) and direction maximum ECE (0.1801) are below the 0.20 limit but close enough to warrant monitoring on future untouched audits. Do not treat a calibration pass as model readiness or profitability.
+
+All eight candidates were evaluated; the prior `Directional probabilities cannot sum to more than one` errors on 1h/4h/8h did not recur. No candidate was promoted. The common economic blocker was `held_out_strategy_spread_coverage_below_minimum` with `held_out_strategy_net_return_unavailable` on **all eight horizons**. Additional failures were:
+- Held-out surge Brier skill below minimum: 30m, 4h, 8h, 12h, 18h and 24h.
+- Held-out strategy signal count below minimum: 15m, 30m, 1h, 12h and 18h.
+- 15m also failed `candidate_surge_probabilities_are_not_calibrated`.
+
+These are separate model-evidence gates. Do not relax the calibration, held-out Brier-skill, minimum-signal, spread-coverage or positive after-cost return requirements.
+
+### Spread-evidence investigation
+
+The code path confirms that the canonical spread evidence can come from point-in-time `features.spread_percent`, `execution.spread_percent` or `spot_flow.spread_percent`. The Spot flow provider derives the latter from persisted `bookTicker` best-bid/ask observations and only accepts a quote no older than two base-candle intervals at the feature timestamp. Missing spread is not imputed. Capture is forward-only: it cannot populate old historical candles.
+
+The capture is optional and limited to ten Binance Spot symbols. It uses `MARKET_DATA_SPOT_MICROSTRUCTURE_CAPTURE_ENABLED` and `MARKET_DATA_SPOT_MICROSTRUCTURE_CAPTURE_SYMBOLS`; training observation retention is controlled by `APP_MODEL_TRAINING_MAX_OBSERVATIONS` (default 5,000). The README estimates that 5,000 five-minute observations span about 17.4 days, while 60,000 span the full 60,000-candle / roughly 208-day history for one feed. Do not raise this cap or enable capture blindly; inspect actual disk/RAM and local settings first.
+
+For the exact 30-symbol universe in run `25f4700`, the 20% instrument holdout is deterministically six symbols, ordered by SHA-256 of the canonical `binance|crypto|spot|SYMBOL` identity: `ZHONGJIB/USDT`, `YFI/USDT`, `XTZ/USDT`, `牛来/USDT`, `XEC/USDT` and `XAI/USDT`. A spread-capture plan must include these held-out instruments to measure test-set spread coverage. Because the same feature schema is used across training and test data, also assess representative training-instrument coverage; capturing only held-out symbols would leave flow features unavailable in the fit population. The ten-symbol cap allows at most four additional training symbols. Do not enable a watchlist until the owner's effective settings and actual `/api/models` test metrics are inspected.
 ### Paper portfolio and ledger
 
 At the same snapshot, the simulated USDT account had initial funding of 10,000, cash of approximately 9,487.06, equity of 9,980.40 and total P/L of -19.60 USDT (-0.196%). Realised P/L was -12.20, unrealised P/L was -7.40 and recorded fees were 4.99 USDT. There were 10 open positions and 45 closed positions (13 positive and 32 negative realised outcomes). All 10 open positions had persisted stop-loss and horizon-exit values; their persisted market marks were approximately 4.5–6 seconds old at the snapshot. These are simulator/ledger observations, not evidence of future profitability or real-exchange fill quality.
@@ -268,10 +300,10 @@ If using one microstructure feed across a full 60,000-candle history, the observ
 
 ## 8. Next work, in order
 
-1. **Synchronise the owner-PC checkout to merged `main` at or beyond `c67e490`.** The last owner-confirmed local tip is `d3420d6`; run `git status --short --branch`, fetch, and fast-forward only. Preserve all three untracked backups and all four SQLite stores.
-2. **Restart the application on the merged commit.** The new candidate-evaluation fingerprint should trigger one fresh evaluation of the existing local data immediately; no `.env` change or manual SQLite operation is required. Confirm the new run reports `model_candidate_evaluation_version: 2` and calibration method v3.
-3. **Review the post-fix calibration-v3 training payload.** Inspect all eight horizons in `/api/training.calibration_diagnostics_by_horizon`. Confirm whether 1h/4h/8h now have normal candidate metrics; track the 15m/30m natural-prevalence class-support issue separately. Preserve training ID, commit, timeframe and full report.
-4. **Separate calibration failures from economic promotion failures.** A calibrated candidate can still fail held-out signal count, spread coverage and after-cost expectancy. Build bounded forward-only spread capture for a small explicit watchlist only after checking disk, RAM, request weight and reconnect behaviour; never impute missing spread as zero.
+1. **Inspect held-out model metrics and effective local capture settings.** Obtain the registered-model `/api/models` payload with test counts, strategy signal counts, spread coverage and Brier skill. Separately print only the capture/watchlist and training-observation-limit keys from `.env`; do not paste the entire environment file or secrets.
+2. **Plan forward-only spread capture from the measured split.** The exact latest 30-symbol batch has six deterministic held-out instruments: `ZHONGJIB/USDT`, `YFI/USDT`, `XTZ/USDT`, `牛来/USDT`, `XEC/USDT` and `XAI/USDT`. Assess inclusion of these six plus up to four representative fit instruments, the 10-symbol hard limit, the current 5,000-observation default (about 17.4 days at 5m) and the 60,000-observation full-history option. Do not turn on capture or raise the cap before reviewing actual disk/RAM, storage headroom, rate limits and the likely history window needed for validation/test.
+3. **Keep 15m surge calibration separate.** Its fit support is only 2 positives versus the minimum 5; the audit has 5. Collect more natural-prevalence evidence or evaluate an appropriately longer/sparser-safe horizon strategy, preserving the existing class minimum and untouched audit.
+4. **Track economic promotion gates by horizon.** Every horizon currently lacks complete point-in-time spread coverage and an after-cost net return. 30m/4h/8h/12h/18h/24h also fail held-out surge Brier skill; 15m/30m/1h/12h/18h fail minimum selected-signal count. A calibrated status alone does not solve any of these gates.
 5. **Keep calibration changes evidence-led.** Compare the 81-point method with alternative calibrators only on identical time-purged partitions with an untouched later audit, natural class prevalence and sufficient per-class support. Do not tune on the audit set or change the existing thresholds to force a pass.
 6. **Finish visual dashboard confirmation.** Confirm the Overview, Portfolio, Open Positions and Closed Positions pages each display only their own content, with the paper/live badges and status colours visible.
 7. **Start and record the formal 72-hour paper soak.** The 10:54:21 UTC snapshot on 13 December 2026 is the pre-soak baseline, not a formal soak start. Record a separate UTC start and the exact verified `main` commit. Collect health, cycle, protective monitor, bootstrap, training/model and ledger checkpoints.
