@@ -71,7 +71,7 @@ Current compatibility versions:
 | Surge label | 4 |
 | Feature schema | 3 |
 | Market feature definition | 7 |
-| Calibration method | 2 |
+| Calibration method | 3 |
 | Outcome sampling method | 5 |
 
 Outcome-sampling versions 1–4, market-feature definitions 1–6 and surge-label versions 1–3 remain readable for audit, but are not eligible for current model promotion or routing. A fresh training summary must report outcome-sampling version 5, market-feature definition version 7 and surge-label version 4 before current model readiness can be reassessed.
