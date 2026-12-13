@@ -4438,6 +4438,7 @@ class LinearModelTrainer:
                     str(gross_return_sum / Decimal(strategy_return_count))
                     if strategy_return_count else None
                 ),
+                "strategy_gross_positive_count": gross_positive_count,
                 "strategy_gross_positive_rate": (
                     str(Decimal(gross_positive_count) / Decimal(strategy_return_count))
                     if strategy_return_count else None
@@ -4457,6 +4458,9 @@ class LinearModelTrainer:
                 "estimated_net_strategy_mean_return": (
                     str(sum(spread_returns, start=_ZERO) / Decimal(spread_count))
                     if spread_count else None
+                ),
+                "estimated_net_strategy_positive_count": sum(
+                    value > _ZERO for value in spread_returns
                 ),
                 "estimated_net_strategy_positive_rate": (
                     str(
@@ -4490,12 +4494,11 @@ class LinearModelTrainer:
         self,
         fold_audits: Sequence[object],
     ) -> dict[str, object]:
-        """Pool calibrated held-out LONG-risk bands with their correct denominators.
+        """Pool calibrated held-out LONG-risk bands using their true supports.
 
-        Means are reconstructed from each fold's reported mean and support:
-        test-level metrics are weighted by test rows, gross protective-path
-        returns by strategy outcomes, and after-cost returns by spread-covered
-        strategy outcomes. Missing observations are never imputed.
+        Probability/prevalence and excursion values use test-row support, gross
+        returns use rows with simulated protective-path outcomes, and net returns
+        use only rows with observed spread. Missing evidence is never imputed.
         """
         labels = (
             "[0.0, 0.2)",
@@ -4527,13 +4530,6 @@ class LinearModelTrainer:
                 return value
             return 0
 
-        def inferred_count(rate: object, denominator: int) -> int:
-            parsed = decimal_value(rate)
-            if parsed is None or denominator <= 0:
-                return 0
-            bounded = min(_ONE, max(_ZERO, parsed))
-            return int((bounded * Decimal(denominator) + Decimal("0.5")))
-
         pooled_buckets: list[dict[str, object]] = []
         for label in labels:
             rows: list[Mapping[str, object]] = []
@@ -4563,37 +4559,20 @@ class LinearModelTrainer:
                 count_value(row.get("selected_signals_with_spread")) for row in rows
             )
 
-            def weighted_mean(
-                mean_key: str,
-                denominator_key: str,
-                *,
-                fallback_denominator: int = 0,
-            ) -> Decimal | None:
-                total = _ZERO
-                support = 0
-                for row in rows:
-                    denominator = count_value(row.get(denominator_key))
-                    if denominator == 0 and denominator_key == "sample_count":
-                        denominator = fallback_denominator
-                    value = decimal_value(row.get(mean_key))
-                    if value is None or denominator <= 0:
-                        continue
-                    total += value * Decimal(denominator)
-                    support += denominator
-                return total / Decimal(support) if support else None
-
+            predicted_probability_sum = _ZERO
+            predicted_probability_support = 0
             gross_return_sum = _ZERO
             gross_positive_count = 0
+            gross_support = 0
             net_return_sum = _ZERO
             net_positive_count = 0
-            adverse_sum = _ZERO
-            favourable_sum = _ZERO
-            predicted_probability_sum = _ZERO
-            exit_reason_counts: dict[str, int] = {}
-            adverse_support = 0
-            gross_support = 0
             net_support = 0
-            probability_support = 0
+            adverse_sum = _ZERO
+            adverse_support = 0
+            favourable_sum = _ZERO
+            favourable_support = 0
+            exit_reason_counts: dict[str, int] = {}
+
             for row in rows:
                 row_sample_count = count_value(row.get("sample_count"))
                 row_strategy_count = count_value(row.get("strategy_outcome_count"))
@@ -4606,36 +4585,31 @@ class LinearModelTrainer:
                     predicted_probability_sum += predicted_probability * Decimal(
                         row_sample_count
                     )
-                    probability_support += row_sample_count
+                    predicted_probability_support += row_sample_count
 
-                for key, accumulator in (
-                    ("mean_maximum_adverse_return", "adverse"),
-                    ("mean_maximum_favourable_return", "favourable"),
-                ):
-                    value = decimal_value(row.get(key))
-                    if value is not None and row_sample_count:
-                        if accumulator == "adverse":
-                            adverse_sum += value * Decimal(row_sample_count)
-                        else:
-                            favourable_sum += value * Decimal(row_sample_count)
-                        adverse_support += row_sample_count
+                adverse = decimal_value(row.get("mean_maximum_adverse_return"))
+                if adverse is not None and row_sample_count:
+                    adverse_sum += adverse * Decimal(row_sample_count)
+                    adverse_support += row_sample_count
+                favourable = decimal_value(row.get("mean_maximum_favourable_return"))
+                if favourable is not None and row_sample_count:
+                    favourable_sum += favourable * Decimal(row_sample_count)
+                    favourable_support += row_sample_count
 
                 gross_mean = decimal_value(row.get("strategy_gross_mean_return"))
                 if gross_mean is not None and row_strategy_count:
                     gross_return_sum += gross_mean * Decimal(row_strategy_count)
                     gross_support += row_strategy_count
-                gross_positive_count += inferred_count(
-                    row.get("strategy_gross_positive_rate"),
-                    row_strategy_count,
+                gross_positive_count += count_value(
+                    row.get("strategy_gross_positive_count")
                 )
 
                 net_mean = decimal_value(row.get("estimated_net_strategy_mean_return"))
                 if net_mean is not None and row_spread_count:
                     net_return_sum += net_mean * Decimal(row_spread_count)
                     net_support += row_spread_count
-                net_positive_count += inferred_count(
-                    row.get("estimated_net_strategy_positive_rate"),
-                    row_spread_count,
+                net_positive_count += count_value(
+                    row.get("estimated_net_strategy_positive_count")
                 )
 
                 raw_exit_counts = row.get("strategy_exit_reason_counts")
@@ -4654,8 +4628,11 @@ class LinearModelTrainer:
                 ),
                 "sample_count": sample_count,
                 "mean_predicted_lower_first_probability": (
-                    str(predicted_probability_sum / Decimal(probability_support))
-                    if probability_support else None
+                    str(
+                        predicted_probability_sum
+                        / Decimal(predicted_probability_support)
+                    )
+                    if predicted_probability_support else None
                 ),
                 "observed_lower_first_count": lower_first_count,
                 "observed_lower_first_prevalence": (
@@ -4667,6 +4644,7 @@ class LinearModelTrainer:
                     str(gross_return_sum / Decimal(gross_support))
                     if gross_support else None
                 ),
+                "strategy_gross_positive_count": gross_positive_count,
                 "strategy_gross_positive_rate": (
                     str(Decimal(gross_positive_count) / Decimal(gross_support))
                     if gross_support else None
@@ -4676,8 +4654,8 @@ class LinearModelTrainer:
                     if adverse_support else None
                 ),
                 "mean_maximum_favourable_return": (
-                    str(favourable_sum / Decimal(adverse_support))
-                    if adverse_support else None
+                    str(favourable_sum / Decimal(favourable_support))
+                    if favourable_support else None
                 ),
                 "strategy_exit_reason_counts": exit_reason_counts,
                 "selected_signals_with_spread": spread_count,
@@ -4689,6 +4667,7 @@ class LinearModelTrainer:
                     str(net_return_sum / Decimal(net_support))
                     if net_support else None
                 ),
+                "estimated_net_strategy_positive_count": net_positive_count,
                 "estimated_net_strategy_positive_rate": (
                     str(Decimal(net_positive_count) / Decimal(net_support))
                     if net_support else None
