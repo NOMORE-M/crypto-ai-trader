@@ -1866,6 +1866,19 @@ def test_model_training_runtime_config_loads_and_validates_schedule() -> None:
     assert config.training_epochs == 40
     assert config.feature_ablation_enabled is True
     assert config.feature_ablation_max_horizons == 2
+    assert config.directional_barrier_walk_forward_enabled is False
+
+    walk_forward_config = ModelTrainingRuntimeConfig.from_env({
+        "APP_MODEL_FEATURE_ABLATION_ENABLED": "true",
+        "APP_MODEL_DIRECTIONAL_BARRIER_WALK_FORWARD_ENABLED": "true",
+        "APP_MODEL_DIRECTIONAL_BARRIER_TIME_FOLDS": "4",
+        "APP_MODEL_DIRECTIONAL_BARRIER_INSTRUMENT_GROUPS": "3",
+        "APP_MODEL_DIRECTIONAL_BARRIER_MAX_TRAINING_EXAMPLES": "2500",
+    })
+    assert walk_forward_config.directional_barrier_walk_forward_enabled is True
+    assert walk_forward_config.directional_barrier_walk_forward_time_folds == 4
+    assert walk_forward_config.directional_barrier_walk_forward_instrument_groups == 3
+    assert walk_forward_config.directional_barrier_walk_forward_max_training_examples == 2500
 
     with pytest.raises(ValueError, match="true or false"):
         ModelTrainingRuntimeConfig.from_env({"APP_MODEL_TRAINING_ENABLED": "yes"})
@@ -1873,6 +1886,25 @@ def test_model_training_runtime_config_loads_and_validates_schedule() -> None:
         ModelTrainingRuntimeConfig.from_env({
             "APP_MODEL_FEATURE_ABLATION_ENABLED": "yes",
         })
+    with pytest.raises(ValueError, match="true or false"):
+        ModelTrainingRuntimeConfig.from_env({
+            "APP_MODEL_DIRECTIONAL_BARRIER_WALK_FORWARD_ENABLED": "yes",
+        })
+    with pytest.raises(ValueError, match="requires feature ablation"):
+        ModelTrainingRuntimeConfig(
+            directional_barrier_walk_forward_enabled=True,
+        )
+    with pytest.raises(ValueError, match="15 folds"):
+        ModelTrainingRuntimeConfig(
+            feature_ablation_enabled=True,
+            directional_barrier_walk_forward_enabled=True,
+            directional_barrier_walk_forward_time_folds=4,
+            directional_barrier_walk_forward_instrument_groups=4,
+        )
+    with pytest.raises(ValueError, match="training cap"):
+        ModelTrainingRuntimeConfig(
+            directional_barrier_walk_forward_max_training_examples=10,
+        )
     with pytest.raises(ValueError, match="horizon limit"):
         ModelTrainingRuntimeConfig(feature_ablation_max_horizons=9)
     with pytest.raises(ValueError, match="invalid numeric setting"):
