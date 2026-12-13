@@ -94,11 +94,13 @@ def _mock_archive_client(
 ) -> httpx.Client:
     digest = checksum or hashlib.sha256(archive_bytes).hexdigest()
 
+    checksum_filename = Path(filename).with_suffix(".zip").name
+
     def handler(request: httpx.Request) -> httpx.Response:
         if request.url.path.endswith(".CHECKSUM"):
             return httpx.Response(
                 200,
-                text=f"{digest}  {filename}\n",
+                text=f"{digest}  {checksum_filename}\n",
                 request=request,
             )
         if missing:
