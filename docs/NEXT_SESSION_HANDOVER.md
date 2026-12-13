@@ -15,7 +15,8 @@
 - PR #52 — matched first-passage vs terminal-direction comparison — merged as `f096f423bb900a46a96c22ba3651eea474dec5fc`; merge-history finalized `main` at `dd0a5c6483667c47b624605d446975def8517687`, and post-merge Ruff, strict mypy and pytest passed on Python 3.11/3.12.
 - PR #53 — paired barrier comparator stability diagnostics — merged as `2a52a44ed3c3012699993b1c08c3293605a285a4`; merge-history finalized `main` at `88facca90ea6fc5ab2bebdd419b263459277e3ea`, and post-merge Ruff, strict mypy and pytest passed on Python 3.11/3.12.
 - PR #54 — held-out LONG outcomes by LOWER_FIRST risk score — merged as `1746bc3f333f43ccb090e16db1d33fdd4084caf4`; merge-history finalized `main` at `1e7bcaab7d84ded623a8860a4d87fe6c46bcd319`, and post-merge quality CI passed.
-- PR #55 — pooled LONG protective-path risk-band aggregation — work in progress on `feat/lower-first-long-risk-aggregation`; branch is seven commits ahead of current `main`, with support-aware pooling, exact positive counts and tests for unequal denominators. PR not opened yet.
+- PR #55 — pooled LONG protective-path risk-band aggregation — merged as `a0485538e423b07e5c07923b38da18dec67e37b4`; merge-history finalized `main` at `25eff402ab56eccdfddf65ddf1620aa62a03e6a1`, and PR-head CI passed Ruff, strict mypy and pytest (371 passed, 1 skipped) on Python 3.11 and 3.12.
+- PR #56 — LONG-risk band stability by time window and held-out asset group — work in progress on `feat/lower-first-risk-strata-stability`; adds marginal subgroup pooling and fixed highest-versus-lowest risk-band contrasts without inferential claims. PR not opened yet.
 - The disposable branch `feat/early-entry-outcome-research` is merged (PR #47). Older merged workspaces include `feat/sequence-correct-spot-depth` (PR #46), `feat/spot-microstructure-capture` (PR #45), and `fix/economic-promotion-evidence` (PR #44).
 
 The GitHub connection used for this work supports branch creation, file commits, pull requests and merging, but did not expose a branch-delete operation. The merged disposable branches have **not** been deleted. After confirming each merge, remove those merged branches through GitHub's branch management UI. Keep `main` and any open PR branch.
@@ -26,7 +27,7 @@ Every PR targeting `main` must update `docs/CHANGE_HISTORY.md` with its own `PR 
 
 Primary objective: find assets while they are still relatively cheap to enter, before a sustained upward move, and exit under a realistic LONG paper protective path. A conventional late breakout signal is not equivalent to an early accumulation signal.
 
-Secondary objective: identify downside risk / SHORT conditions as a separate research problem. The production direction classifier remains based on terminal horizon return and does not establish short-strategy expectancy. PRs #49–#53 build research-only first-passage labels, classifier, repeated time/asset evaluation, matched terminal-direction comparison and descriptive fold-consistency diagnostics. PR #54 adds fixed-band LONG protective-path outcomes by calibrated `P(LOWER_FIRST)`; active PR #55 pools those bands across calibrated test folds using the correct support for each metric. None changes production routing or enables short execution.
+Secondary objective: identify downside risk / SHORT conditions as a separate research problem. The production direction classifier remains based on terminal horizon return and does not establish short-strategy expectancy. PRs #49–#53 build research-only first-passage labels, classifier, repeated time/asset evaluation, matched terminal-direction comparison and descriptive fold-consistency diagnostics. PR #54 adds fixed-band LONG protective-path outcomes, PR #55 pools those bands across calibrated test folds, and active PR #56 checks whether the high-versus-low risk relationship persists marginally by time window and held-out asset group. None changes production routing or enables short execution.
 
 Operating boundary remains paper-only:
 - `TRADING_MODE=paper`
@@ -129,6 +130,12 @@ PR #55 pools those fixed score bands across calibrated folds:
 - Positive-return counts are summed exactly from fold counts, exit reasons are summed, and fold contribution/sample support are explicit for each band.
 - Uncalibrated/unavailable fold audits are counted but excluded from pooled outcomes. The pooled result is a descriptive summary of the same held-out observations, not another independent test or a threshold-selection procedure.
 
+PR #56 adds marginal stability views to that pooled audit:
+- Re-pools the same fixed bands independently for each of the three expanding future-time windows and each of the three held-out instrument groups.
+- Reports high-minus-low differences between the [0.8,1.0] and [0.0,0.2) bands for observed LOWER_FIRST prevalence, LONG gross mean return and after-cost mean return.
+- A missing extreme band or missing strategy/spread evidence leaves the contrast unavailable; it is not imputed.
+- These are overlapping descriptive views of the same crossed folds, not independent samples, confidence intervals, significance tests or entry thresholds.
+
 PR #53 adds descriptive paired-comparator stability diagnostics:
 - Summarises mean, median, minimum and maximum barrier-minus-terminal-direction AP and Brier deltas.
 - Counts folds where the barrier model is better, terminal direction is better, or they tie. AP is better when the delta is positive; Brier is better when the delta is negative.
@@ -156,7 +163,7 @@ Outstanding local proof:
 1. Confirm the 5-minute 60,000-candle bootstrap has actually run. The old 1-minute data is a separate timeframe series and does not count.
 2. Run fresh scheduled training; verify label v4, feature v6 and sampling v5 in the training summary.
 3. Inspect per-horizon raw labels, non-overlapping examples, purged windows, early positive/negative counts, first-passage class counts and candidate rejection reasons.
-4. Enable the bounded feature-ablation study for one horizon and record `early_surge_research_head` and `directional_barrier_research_head`, including per-class calibration-fit/audit counts. For repeated validation, also enable `APP_MODEL_DIRECTIONAL_BARRIER_WALK_FORWARD_ENABLED` and record all nine folds, held-out groups, fold status and aggregate metrics. For the paired comparison, additionally enable `APP_MODEL_DIRECTIONAL_BARRIER_COMPARE_TERMINAL_DIRECTION` and record paired-fold count, terminal baseline calibration status, AP/Brier/log-loss, barrier-minus-baseline deltas and consistency by time window/asset group. Inspect both per-fold `test_lower_first_long_risk_audit` and pooled `aggregate_calibrated_fold_metrics.test_lower_first_long_risk_audit`; use each band's own denominator and preserve explicit strategy/spread coverage.
+4. Enable the bounded feature-ablation study for one horizon and record `early_surge_research_head` and `directional_barrier_research_head`, including per-class calibration-fit/audit counts. For repeated validation, also enable `APP_MODEL_DIRECTIONAL_BARRIER_WALK_FORWARD_ENABLED` and record all nine folds, held-out groups, fold status and aggregate metrics. For the paired comparison, additionally enable `APP_MODEL_DIRECTIONAL_BARRIER_COMPARE_TERMINAL_DIRECTION` and record paired-fold count, terminal baseline calibration status, AP/Brier/log-loss, barrier-minus-baseline deltas and consistency by time window/asset group. Inspect per-fold, pooled, by-time-window and by-instrument-group LONG-risk audits. Check the extreme-band high-minus-low prevalence/gross/net contrasts; preserve each denominator and leave missing support unavailable.
 5. Confirm historical spread coverage and after-cost signal quality.
 6. Complete backup/restore and safe-restart checks.
 7. Complete and record the continuous 72-hour paper soak.
@@ -195,12 +202,12 @@ If using one microstructure feed across a full 60,000-candle history, the observ
 
 ## 8. Next work, in order
 
-1. Complete PR #55 on `feat/lower-first-long-risk-aggregation`: run Ruff, strict mypy and pytest on Python 3.11/3.12, verify the change-history gate, open the PR and merge only on a clean required-check matrix.
-2. Remove merged disposable branches after verifying PR #44–#54 are in `main`; keep only `main` and currently open workspaces.
+1. Complete PR #56 on `feat/lower-first-risk-strata-stability`: run Ruff, strict mypy and pytest on Python 3.11/3.12, verify the change-history gate, open the PR and merge only on a clean required-check matrix.
+2. Remove merged disposable branches after verifying PR #44–#55 are in `main`; keep only `main` and currently open workspaces.
 3. Run the read-only owner-PC data/training audit and one-horizon early-surge plus four-class barrier study.
 4. Run the nine-fold expanding-window/unseen-instrument barrier study on actual 5-minute history. Require stable calibration and classwise metrics across folds; use the matched comparator to see whether first-passage `P(LOWER_FIRST)` adds to terminal-direction `P(down)` on the same held-out observations.
-5. Inspect per-fold and pooled fixed-bin LONG protective-path audits. Verify that higher LOWER_FIRST bands correspond to worse protective-path outcomes across future windows/assets, with credible point-in-time spread coverage and after-cost results. Do not set a live/production filter from one test.
-6. Inspect whether any single asset group, time window or regime dominates the result. Fold diagnostics and pooled bands are descriptive, not independent-sample confidence intervals.
+5. Inspect pooled, by-time-window and by-instrument-group LONG-risk bands. Verify that higher LOWER_FIRST bands correspond to worse protective-path outcomes across future windows/assets, with credible point-in-time spread coverage and after-cost results. Do not set a live/production filter from one test.
+6. Inspect whether any single asset group, time window or regime dominates the result. Subgroup views are marginal summaries of the same crossed folds, not independent samples or confidence intervals.
 7. Evaluate whether ambiguous rows should be excluded or treated conservatively for any binary downside-risk experiment; record the choice before training.
 8. If results justify it, extend early and barrier heads to price structure, Spot flow, Spot depth and volatility on identical splits; only accept groups with repeatable incremental held-out and after-cost value.
 9. Compare one constrained nonlinear challenger (e.g. shallow boosted trees) against the linear baseline only after targets/features demonstrate value.
