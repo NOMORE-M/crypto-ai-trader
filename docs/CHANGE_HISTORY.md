@@ -401,5 +401,5 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 ## PR #62 — ui: add dedicated dashboard pages and clearer status colours
 - Merged (UTC): 2026-12-13 10:44:19 UTC
 - Merge commit: [6640019dbd21eeb9fdaba7b2dc9d5d35f403f35f](https://github.com/NOMORE-M/crypto-ai-trader/commit/6640019dbd21eeb9fdaba7b2dc9d5d35f403f35f)
-- Pull request: pending
+- Pull request: [#62](https://github.com/NOMORE-M/crypto-ai-trader/pull/62)
 - Summary: Replace anchor-scrolling dashboard sections with isolated Overview, Portfolio, Open Positions, Closed Positions, Activity, Learning and Integrity pages; add active-tab navigation, distinct position summaries and full-width detail tables; strengthen positive/negative P/L colour treatment and runtime-health states; retain the local read-only API, loopback-only binding, paper-only/live-disabled boundary, ten-second refresh and no external dependencies.
