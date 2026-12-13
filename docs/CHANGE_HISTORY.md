@@ -381,7 +381,7 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 
 
 ## PR #59 — feat(trading): configure paper open-position limit
-- Merged (UTC): pending
-- Merge commit: pending
+- Merged (UTC): 2026-12-13 03:53:39 UTC
+- Merge commit: [94875cdb87ab6a0d6f7b4f966f180567dd911b66](https://github.com/NOMORE-M/crypto-ai-trader/commit/94875cdb87ab6a0d6f7b4f966f180567dd911b66)
 - Pull request: pending
 - Summary: Make the paper execution maximum number of distinct open positions configurable through `PAPER_TRADING_MAX_OPEN_POSITIONS`, defaulting to the existing safe value of five; validate positive integer values and wire the value into the default independent risk limits; add configuration, risk-gate and runtime wiring regression tests; document the separate per-cycle order cap and unchanged exposure/loss controls. Paper-only/live-disabled behaviour is unchanged.
