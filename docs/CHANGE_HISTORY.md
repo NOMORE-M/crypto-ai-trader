@@ -339,7 +339,7 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 
 
 ## PR #53 — feat(learning): summarise paired barrier comparison stability
-- Merged (UTC): pending
-- Merge commit: pending
+- Merged (UTC): 2026-12-13 02:26:59 UTC
+- Merge commit: [2a52a44ed3c3012699993b1c08c3293605a285a4](https://github.com/NOMORE-M/crypto-ai-trader/commit/2a52a44ed3c3012699993b1c08c3293605a285a4)
 - Pull request: pending
 - Summary: Add descriptive fold-consistency summaries for matched barrier vs terminal-direction AP/Brier deltas; report mean/median/min/max and better/worse/tie counts overall and by time window / held-out asset group; explicitly avoid naive independent-fold confidence intervals because training windows and asset groups are dependent; add tests and update README/research documentation. No model, registry, production routing or execution behaviour changes.
