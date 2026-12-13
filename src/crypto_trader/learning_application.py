@@ -2813,6 +2813,13 @@ class LinearModelTrainer:
         # direction is sparse or poorly calibrated; directional decisions remain
         # disabled until every class passes its own fit/audit count and ECE gates.
         direction_class_names = ("long", "short", "no_trade")
+        training_direction_counts = tuple(
+            direction_labels.count(class_index)
+            for class_index in range(len(_DIRECTION_ORDER))
+        )
+        training_direction_count_by_class = dict(
+            zip(direction_class_names, training_direction_counts, strict=True)
+        )
         fit_direction_count_by_class = dict(
             zip(direction_class_names, fit_direction_counts, strict=True)
         )
@@ -2842,6 +2849,11 @@ class LinearModelTrainer:
         direction_calibrated = not direction_rejection_reasons
 
         calibration_diagnostics: dict[str, object] = {
+            "status": "calibrated" if calibrated else "uncalibrated",
+            "calibrated": calibrated,
+            "direction_calibrated": direction_calibrated,
+            "surge_rejection_reasons": surge_rejection_reasons,
+            "direction_rejection_reasons": direction_rejection_reasons,
             "calibration_method_version": _CALIBRATION_METHOD_VERSION,
             "minimum_partition_samples": minimum_partition_samples,
             "minimum_class_samples": minimum_class_samples,
@@ -2852,6 +2864,9 @@ class LinearModelTrainer:
             ),
             "surge": {
                 "calibrated": calibrated,
+                "training_sample_count": len(surge_labels),
+                "training_positive_count": training_positive_count,
+                "training_negative_count": training_negative_count,
                 "fit_sample_count": len(fit_examples),
                 "fit_positive_count": fit_positive_count,
                 "fit_negative_count": fit_negative_count,
@@ -2859,6 +2874,7 @@ class LinearModelTrainer:
                 "audit_positive_count": calibration_positive_count,
                 "audit_negative_count": calibration_negative_count,
                 "audit_expected_calibration_error": calibration_ece,
+                "temperature_selection_objective": "brier_score_on_purged_fit_partition",
                 "fit_brier_score": fit_surge_metrics["brier_score"],
                 "fit_brier_score_at_temperature_one": (
                     fit_surge_unit_metrics["brier_score"]
@@ -2870,12 +2886,15 @@ class LinearModelTrainer:
             },
             "direction": {
                 "calibrated": direction_calibrated,
+                "training_sample_count": len(direction_labels),
+                "training_class_counts": training_direction_count_by_class,
                 "fit_sample_count": len(fit_examples),
                 "fit_class_counts": fit_direction_count_by_class,
                 "audit_sample_count": len(audit_examples),
                 "audit_class_counts": audit_direction_count_by_class,
                 "audit_one_vs_rest_ece_by_class": direction_class_ece_by_class,
                 "audit_maximum_one_vs_rest_ece": calibration_direction_ece,
+                "temperature_selection_objective": "log_loss_on_purged_fit_partition",
                 "fit_log_loss": fit_direction_metrics["log_loss"],
                 "fit_log_loss_at_temperature_one": (
                     fit_direction_unit_metrics["log_loss"]
