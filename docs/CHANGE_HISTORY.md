@@ -449,3 +449,9 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 - Merge commit: [f07be057ec9ce07a2d42848579d9520e108ed9ec](https://github.com/NOMORE-M/crypto-ai-trader/commit/f07be057ec9ce07a2d42848579d9520e108ed9ec)
 - Pull request: [#70](https://github.com/NOMORE-M/crypto-ai-trader/pull/70)
 - Summary: Record the owner-PC fast-forward to `27b0071`, local Ruff/pytest result, and post-PR #68 calibration-v3 training run `25f470097f0c49d7a925795c695a8b3d`. Document that the probability-sum errors are gone, seven of eight horizons now pass both calibration heads, 15m remains below the fit-positive minimum, and all eight candidates remain rejected on economic evidence including missing point-in-time spread/after-cost return. Record the deterministic six-instrument holdout for the supplied 30-symbol universe and the forward-only, ten-symbol spread-capture constraints. Documentation only; no code, database, local environment file, trading settings or promotion gates change.
+
+## PR #71 — feat(maintenance): add read-only market data coverage report
+- Merged (UTC): pending
+- Merge commit: pending
+- Pull request: [#71](https://github.com/NOMORE-M/crypto-ai-trader/pull/71)
+- Summary: Add a read-only SQLite coverage inventory across all stored exchange/market/product/symbol/timeframe groups, with candle counts, first/last timestamps, date spans and verified-inactive interval counts; support an optional timeframe filter; add tests and operator documentation. The report does not infer continuity, invent candles, or modify any store.
