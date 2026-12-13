@@ -803,3 +803,16 @@ The next disposable branch, `feat/directional-barrier-model-research`, adds a fo
 Scaling and weights are fitted on training rows only. A single softmax temperature is chosen on an earlier validation-fit subset after purging outcomes that overlap the later calibration audit. Reliability is then audited independently for `UPPER_FIRST`, `LOWER_FIRST`, `NEITHER` and `AMBIGUOUS`. Missing training classes prevent model fitting; missing validation-fit or audit classes leave the model uncalibrated. The experiment reports multiclass Brier/skill, log loss, accuracy, macro recall, confusion matrix and per-class Brier, precision, recall and average precision on the untouched test set.
 
 No outcome class is collapsed into another. In particular, `AMBIGUOUS` OHLC paths remain a separate outcome rather than being guessed as upper- or lower-first. The model creates no deployable artifact, is not registered/promoted and is not consumed by the LONG/SHORT decision engine. It is not a short strategy or a result about profitability. A validated `LOWER_FIRST` probability may later be studied as a Spot LONG-risk warning; actual short exposure remains out of scope.
+
+
+## 18. Repeated future-window and unseen-asset barrier evaluation
+
+The active disposable branch feat/directional-barrier-walkforward-research adds a nine-fold research evaluator: three expanding future-time windows crossed with three deterministic, balanced unseen-instrument groups. Every asset group is held out in each test window, while all other groups supply the training and validation rows. Training outcomes that reach the validation boundary and validation outcomes that reach the test boundary are purged.
+
+The fold report includes its held-out markets, sample counts, time boundaries, purged counts, class coverage, calibration result and held-out metrics. Only fully calibrated folds contribute to the aggregate metrics. The aggregate report retains all fold-level abstentions, pools the confusion matrix/class support, and reports unweighted means of Brier/skill, log loss, accuracy, macro recall and class-wise metrics, including LOWER_FIRST average precision.
+
+The training partition alone may be uniformly thinned per instrument to a maximum of 4,000 rows per fold. Validation and test are left intact and retain natural prevalence. This avoids making the nine-fold study unbounded on the owner's 5-minute history.
+
+Scheduled use is gated by both APP_MODEL_FEATURE_ABLATION_ENABLED=true and APP_MODEL_DIRECTIONAL_BARRIER_WALK_FORWARD_ENABLED=true. The walk-forward setting is disabled by default; its default 3×3 design adds nine fits per selected horizon. Start with one horizon. A low/uncalibrated result or insufficient unseen-market coverage is a valid research outcome and must not cause calibration thresholds to be weakened.
+
+No result enters production inference, registry promotion, LONG/SHORT proposal or execution. This study can later establish whether a first-passage downside-risk warning generalises across time and assets; it does not currently prove a short strategy or a profitable LONG filter.

@@ -1866,6 +1866,19 @@ def test_model_training_runtime_config_loads_and_validates_schedule() -> None:
     assert config.training_epochs == 40
     assert config.feature_ablation_enabled is True
     assert config.feature_ablation_max_horizons == 2
+    assert config.directional_barrier_walk_forward_enabled is False
+
+    walk_forward_config = ModelTrainingRuntimeConfig.from_env({
+        "APP_MODEL_FEATURE_ABLATION_ENABLED": "true",
+        "APP_MODEL_DIRECTIONAL_BARRIER_WALK_FORWARD_ENABLED": "true",
+        "APP_MODEL_DIRECTIONAL_BARRIER_TIME_FOLDS": "4",
+        "APP_MODEL_DIRECTIONAL_BARRIER_INSTRUMENT_GROUPS": "3",
+        "APP_MODEL_DIRECTIONAL_BARRIER_MAX_TRAINING_EXAMPLES": "2500",
+    })
+    assert walk_forward_config.directional_barrier_walk_forward_enabled is True
+    assert walk_forward_config.directional_barrier_walk_forward_time_folds == 4
+    assert walk_forward_config.directional_barrier_walk_forward_instrument_groups == 3
+    assert walk_forward_config.directional_barrier_walk_forward_max_training_examples == 2500
 
     with pytest.raises(ValueError, match="true or false"):
         ModelTrainingRuntimeConfig.from_env({"APP_MODEL_TRAINING_ENABLED": "yes"})
@@ -1873,6 +1886,25 @@ def test_model_training_runtime_config_loads_and_validates_schedule() -> None:
         ModelTrainingRuntimeConfig.from_env({
             "APP_MODEL_FEATURE_ABLATION_ENABLED": "yes",
         })
+    with pytest.raises(ValueError, match="true or false"):
+        ModelTrainingRuntimeConfig.from_env({
+            "APP_MODEL_DIRECTIONAL_BARRIER_WALK_FORWARD_ENABLED": "yes",
+        })
+    with pytest.raises(ValueError, match="requires feature ablation"):
+        ModelTrainingRuntimeConfig(
+            directional_barrier_walk_forward_enabled=True,
+        )
+    with pytest.raises(ValueError, match="15 folds"):
+        ModelTrainingRuntimeConfig(
+            feature_ablation_enabled=True,
+            directional_barrier_walk_forward_enabled=True,
+            directional_barrier_walk_forward_time_folds=4,
+            directional_barrier_walk_forward_instrument_groups=4,
+        )
+    with pytest.raises(ValueError, match="training cap"):
+        ModelTrainingRuntimeConfig(
+            directional_barrier_walk_forward_max_training_examples=10,
+        )
     with pytest.raises(ValueError, match="horizon limit"):
         ModelTrainingRuntimeConfig(feature_ablation_max_horizons=9)
     with pytest.raises(ValueError, match="invalid numeric setting"):
@@ -1961,6 +1993,9 @@ async def test_scheduled_training_builds_candidate_from_completed_stored_candles
         training_epochs=30,
         feature_ablation_enabled=True,
         feature_ablation_max_horizons=1,
+        directional_barrier_walk_forward_enabled=True,
+        directional_barrier_walk_forward_time_folds=3,
+        directional_barrier_walk_forward_instrument_groups=3,
     )
 
     price_pattern = (
@@ -2027,10 +2062,10 @@ async def test_scheduled_training_builds_candidate_from_completed_stored_candles
     )
     assert result.feature_ablation_enabled is True
     assert result.feature_ablation_horizons_run == 1
-    assert len(result.feature_ablation_results) == 8
+    assert len(result.feature_ablation_results) == 9
     assert result.feature_ablation_results[0]["experiment"] == "baseline"
     assert result.feature_ablation_results[0]["status"] == "completed"
-    barrier_result = result.feature_ablation_results[-1]
+    barrier_result = result.feature_ablation_results[-2]
     assert barrier_result["experiment"] == "directional_barrier_research_head"
     assert barrier_result["status"] == "insufficient_training_class_variation"
     assert barrier_result["training_class_counts"] == {
@@ -2040,6 +2075,13 @@ async def test_scheduled_training_builds_candidate_from_completed_stored_candles
         "AMBIGUOUS": 18,
     }
     assert barrier_result["calibrated"] is False
+    walk_forward_result = result.feature_ablation_results[-1]
+    assert walk_forward_result["experiment"] == (
+        "directional_barrier_walk_forward_research"
+    )
+    assert walk_forward_result["status"] == "insufficient_walk_forward_data"
+    assert walk_forward_result["calibrated"] is False
+    assert result.candidates_registered == 1
     versions = registry.model_versions(HORIZON_1M.name)
     assert len(versions) == 1
     assert versions[0]["status"] in {"candidate", "active"}
@@ -2709,6 +2751,82 @@ def set_barrier_class(
     )
 
 
+def multi_instrument_directional_barrier_examples(
+    *,
+    instrument_count: int = 10,
+    timestamps_per_instrument: int = 120,
+    horizon: PredictionHorizon = HORIZON_1M,
+    time_step: timedelta = timedelta(hours=1),
+) -> tuple[LabelledTrainingExample, ...]:
+    class_order = (
+        "UPPER_FIRST",
+        "LOWER_FIRST",
+        "NEITHER",
+        "AMBIGUOUS",
+    )
+    output: list[LabelledTrainingExample] = []
+    for asset_index in range(instrument_count):
+        selected = Instrument(
+            exchange_id="binance",
+            symbol=f"WFCOIN{asset_index}/USDT",
+            base_asset=f"WFCOIN{asset_index}",
+            quote_asset="USDT",
+            product_type="spot",
+            supports_long=True,
+            supports_short=False,
+        )
+        for time_index in range(timestamps_per_instrument):
+            base = diverse_labelled_example(time_index)
+            feature_time = BASE + (time_step * time_index)
+            feature = replace(
+                base.features,
+                instrument=selected,
+                as_of=feature_time,
+                return_1=Decimal((time_index % 7) - 3) / Decimal("1000"),
+                rsi_14=Decimal("35") + Decimal((time_index + asset_index) % 50),
+            )
+            outcome_end = feature_time + horizon.duration
+            outcome = replace(
+                base.outcome,
+                instrument=selected,
+                horizon=horizon,
+                feature_as_of=feature_time,
+                outcome_end_time=outcome_end,
+            )
+            barrier_class = class_order[(time_index + asset_index) % 4]
+            time_up = (
+                Decimal("60")
+                if barrier_class in {"UPPER_FIRST", "AMBIGUOUS"} else None
+            )
+            time_down = (
+                Decimal("60")
+                if barrier_class in {"LOWER_FIRST", "AMBIGUOUS"} else None
+            )
+            barrier = DirectionalBarrierOutcome(
+                instrument=selected,
+                timeframe=feature.timeframe,
+                horizon=horizon,
+                feature_as_of=feature_time,
+                outcome_end_time=outcome_end,
+                entry_price=outcome.entry_price,
+                upper_barrier_price=outcome.entry_price * Decimal("1.05"),
+                lower_barrier_price=outcome.entry_price * Decimal("0.94"),
+                upside_fraction=Decimal("0.05"),
+                downside_fraction=Decimal("0.06"),
+                barrier_class=barrier_class,
+                time_to_upside_seconds=time_up,
+                time_to_downside_seconds=time_down,
+            )
+            output.append(
+                LabelledTrainingExample(
+                    features=feature,
+                    outcome=outcome,
+                    directional_barrier_outcome=barrier,
+                )
+            )
+    return tuple(output)
+
+
 def test_temporal_splitter_keeps_held_out_instruments_out_of_fit_and_validation() -> None:
     examples: list[LabelledTrainingExample] = []
     for asset_index in range(8):
@@ -2758,6 +2876,120 @@ def _instrument_key_for_test(selected: Instrument) -> str:
         selected.product_type,
         selected.symbol,
     ))
+
+
+def test_directional_barrier_splitter_crosses_expanding_time_and_asset_folds() -> None:
+    examples = multi_instrument_directional_barrier_examples()
+    folds = TemporalDatasetSplitter().split_directional_barrier_walk_forward_folds(
+        examples,
+        time_fold_count=3,
+        instrument_group_count=3,
+        minimum_training_instruments=5,
+    )
+
+    assert len(folds) == 9
+    all_instruments = {
+        _instrument_key_for_test(example.features.instrument)
+        for example in examples
+    }
+    for time_fold in range(3):
+        time_group = folds[time_fold * 3:(time_fold + 1) * 3]
+        held_out_groups = [
+            set(fold.held_out_instruments) for fold in time_group
+        ]
+        assert set.union(*held_out_groups) == all_instruments
+        assert sum(len(group) for group in held_out_groups) == len(all_instruments)
+        assert len({
+            min(example.features.as_of for example in fold.test)
+            for fold in time_group
+        }) == 1
+        for fold in time_group:
+            training_ids = {
+                _instrument_key_for_test(item.features.instrument)
+                for item in fold.training
+            }
+            validation_ids = {
+                _instrument_key_for_test(item.features.instrument)
+                for item in fold.validation
+            }
+            test_ids = {
+                _instrument_key_for_test(item.features.instrument)
+                for item in fold.test
+            }
+            assert len(training_ids) >= 5
+            assert training_ids.isdisjoint(test_ids)
+            assert validation_ids.isdisjoint(test_ids)
+            assert test_ids == set(fold.held_out_instruments)
+            assert all(
+                item.outcome.outcome_end_time < fold.validation_start
+                for item in fold.training
+            )
+            assert all(
+                item.outcome.outcome_end_time < fold.test_start
+                for item in fold.validation
+            )
+    test_windows = [
+        min(item.features.as_of for item in folds[index].test)
+        for index in (0, 3, 6)
+    ]
+    assert test_windows[0] < test_windows[1] < test_windows[2]
+    assert max(
+        item.features.as_of for item in folds[0].test
+    ) < min(item.features.as_of for item in folds[3].test)
+
+
+def test_directional_barrier_walk_forward_research_aggregates_calibrated_folds() -> None:
+    examples = multi_instrument_directional_barrier_examples()
+    trainer = LinearModelTrainer(
+        LinearModelTrainingConfig(
+            epochs=20,
+            minimum_training_samples=30,
+            minimum_calibration_samples=15,
+            minimum_calibration_class_samples=2,
+            maximum_calibration_ece=1.0,
+        )
+    )
+
+    report = trainer.evaluate_directional_barrier_walk_forward_research(
+        examples,
+        time_fold_count=3,
+        instrument_group_count=3,
+        minimum_training_instruments=5,
+        maximum_training_examples_per_fold=120,
+    )
+
+    assert report["experiment"] == "directional_barrier_walk_forward_research"
+    assert report["status"] == "completed"
+    assert report["calibrated"] is True
+    assert report["fold_count"] == 9
+    assert report["calibrated_fold_count"] == 9
+    fold_results = report["fold_results"]
+    assert isinstance(fold_results, list)
+    assert all(result["calibrated"] is True for result in fold_results)
+    assert all(result["training_sample_count"] <= 120 for result in fold_results)
+    assert all(
+        result["training_sample_count_before_cap"] > 120
+        for result in fold_results
+    )
+    aggregate = report["aggregate_calibrated_fold_metrics"]
+    assert isinstance(aggregate, dict)
+    assert aggregate["test_sample_count"] > 0
+    assert aggregate["mean_test_multiclass_brier_score"] is not None
+    assert aggregate["mean_test_log_loss"] is not None
+    assert aggregate["mean_test_lower_first_average_precision"] is not None
+    assert aggregate["test_class_counts"]["LOWER_FIRST"] > 0
+    assert len(aggregate["test_confusion_matrix"]) == 4
+
+
+def test_directional_barrier_splitter_rejects_insufficient_unseen_asset_groups() -> None:
+    examples = multi_instrument_directional_barrier_examples(instrument_count=6)
+    with pytest.raises(InvalidTrainingDataError, match="minimum training instrument"):
+        TemporalDatasetSplitter().split_directional_barrier_walk_forward_folds(
+            examples,
+            time_fold_count=2,
+            instrument_group_count=3,
+            minimum_training_instruments=5,
+        )
 
 
 def test_label_historical_examples_attach_barrier_outcomes_only_when_requested() -> None:

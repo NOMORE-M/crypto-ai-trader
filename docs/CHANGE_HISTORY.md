@@ -322,3 +322,10 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 - Merge commit: [608f119c424ecc668c71e65919d6cb83533cbf75](https://github.com/NOMORE-M/crypto-ai-trader/commit/608f119c424ecc668c71e65919d6cb83533cbf75)
 - Pull request: pending
 - Summary: Attach first-passage labels only during the opt-in feature-ablation workflow; fit a four-class softmax classifier with training-only scaling/weights, purged validation temperature selection and per-class later-validation reliability audits; report held-out multiclass Brier/skill, log loss, confusion matrix and class-wise metrics; fail closed when any class is missing from training/calibration; add tests and update operator/research documentation. No artifact, registry promotion, production routing or SHORT execution is introduced.
+
+
+## PR #51 — feat(learning): evaluate barrier research across unseen assets and time folds
+- Merged (UTC): pending
+- Merge commit: pending
+- Pull request: pending
+- Summary: Add deterministic expanding chronological folds crossed with balanced unseen-instrument groups; purge training/validation outcome windows at each boundary; add per-instrument training-only sampling caps, fold-level calibrated/abstention reports and aggregate held-out confusion/Brier/log-loss/class metrics; expose the nine-fit study behind a separate disabled-by-default environment switch requiring feature ablation; add isolation/calibration/config tests and operator/research documentation. No artifact registration, model promotion, production routing or SHORT execution is introduced.

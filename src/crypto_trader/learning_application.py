@@ -1144,6 +1144,211 @@ class TemporalDatasetSplitter:
             held_out_instruments=held_out_instruments,
         )
 
+    def split_directional_barrier_walk_forward_folds(
+        self,
+        examples: Sequence[LabelledTrainingExample],
+        *,
+        time_fold_count: int = 3,
+        instrument_group_count: int = 3,
+        initial_training_fraction: float = 0.45,
+        validation_fraction: float = 0.15,
+        test_fraction: float = 0.10,
+        minimum_training_instruments: int = 5,
+    ) -> tuple[WalkForwardSplit, ...]:
+        """Build expanding time folds crossed with rotating unseen-asset groups.
+
+        Every instrument group is tested in every future time window. Within a
+        fold, training/validation markets and test markets are disjoint, while
+        the train window expands and test windows move forward without overlap.
+        Outcome windows reaching a partition boundary are purged. This is a
+        research evidence tool, not a promotion or deployment gate.
+        """
+        if time_fold_count < 2:
+            raise ValueError("At least two chronological walk-forward folds are required.")
+        if instrument_group_count < 2:
+            raise ValueError("At least two unseen-instrument groups are required.")
+        for name, value in (
+            ("initial_training_fraction", initial_training_fraction),
+            ("validation_fraction", validation_fraction),
+            ("test_fraction", test_fraction),
+        ):
+            if not math.isfinite(value) or value <= 0 or value >= 1:
+                raise ValueError(f"{name} must be finite and between zero and one.")
+        final_test_fraction = (
+            initial_training_fraction
+            + ((time_fold_count - 1) * test_fraction)
+            + validation_fraction
+            + test_fraction
+        )
+        if final_test_fraction > 1.0:
+            raise ValueError(
+                "Walk-forward fractions do not leave enough history for every time fold."
+            )
+        if minimum_training_instruments < 1:
+            raise ValueError("Minimum training instrument count must be positive.")
+        if not examples:
+            raise InvalidTrainingDataError(
+                "Cannot create directional barrier folds from an empty dataset."
+            )
+
+        retained, _ = self.purge_overlapping_outcomes(examples)
+        if not retained:
+            raise InvalidTrainingDataError(
+                "No examples remain after purging overlapping outcome windows."
+            )
+        if any(example.directional_barrier_outcome is None for example in retained):
+            raise InvalidTrainingDataError(
+                "Every walk-forward example must contain a directional barrier outcome."
+            )
+        if len({example.features.timeframe for example in retained}) != 1:
+            raise InvalidTrainingDataError(
+                "Directional barrier folds require one timeframe."
+            )
+
+        instrument_keys = tuple(sorted({
+            _instrument_provenance_key(example.features.instrument)
+            for example in retained
+        }))
+        if instrument_group_count > len(instrument_keys):
+            raise InvalidTrainingDataError(
+                "Instrument group count cannot exceed the number of instruments."
+            )
+        # Stable hash ordering avoids provider-order dependence. Round-robin
+        # assignment makes groups balanced and covers every market exactly once.
+        holdout_order = sorted(
+            instrument_keys,
+            key=lambda key: hashlib.sha256(key.encode("utf-8")).hexdigest(),
+        )
+        holdout_groups = tuple(
+            tuple(holdout_order[index::instrument_group_count])
+            for index in range(instrument_group_count)
+        )
+        if any(
+            len(instrument_keys) - len(group) < minimum_training_instruments
+            for group in holdout_groups
+        ):
+            raise InvalidTrainingDataError(
+                "Rotating unseen-instrument groups cannot retain the required "
+                "minimum training instrument count."
+            )
+
+        timestamps = sorted({
+            example.features.as_of for example in retained
+        })
+        if len(timestamps) < 10:
+            raise InvalidTrainingDataError(
+                "At least ten unique timestamps are required for walk-forward folds."
+            )
+
+        output: list[WalkForwardSplit] = []
+        for time_fold_index in range(time_fold_count):
+            train_end_fraction = (
+                initial_training_fraction + time_fold_index * test_fraction
+            )
+            validation_end_fraction = train_end_fraction + validation_fraction
+            test_end_fraction = validation_end_fraction + test_fraction
+            train_end_index = max(1, int(len(timestamps) * train_end_fraction))
+            validation_end_index = max(
+                train_end_index + 1,
+                int(len(timestamps) * validation_end_fraction),
+            )
+            test_end_index = max(
+                validation_end_index + 1,
+                int(len(timestamps) * test_end_fraction),
+            )
+            if test_end_index > len(timestamps):
+                raise InvalidTrainingDataError(
+                    "Walk-forward fold boundaries exceed the available timestamps."
+                )
+            validation_start = timestamps[train_end_index]
+            test_start = timestamps[validation_end_index]
+            test_end = (
+                timestamps[test_end_index]
+                if test_end_index < len(timestamps)
+                else timestamps[-1] + timedelta(microseconds=1)
+            )
+
+            for held_out_group in holdout_groups:
+                held_out_set = set(held_out_group)
+                fit_examples = tuple(
+                    example for example in retained
+                    if _instrument_provenance_key(example.features.instrument)
+                    not in held_out_set
+                )
+                initial_training = tuple(
+                    example for example in fit_examples
+                    if example.features.as_of < validation_start
+                )
+                initial_validation = tuple(
+                    example for example in fit_examples
+                    if validation_start <= example.features.as_of < test_start
+                )
+                training = tuple(
+                    example for example in initial_training
+                    if example.outcome.outcome_end_time < validation_start
+                )
+                validation = tuple(
+                    example for example in initial_validation
+                    if example.outcome.outcome_end_time < test_start
+                )
+                test = tuple(
+                    example for example in retained
+                    if _instrument_provenance_key(example.features.instrument)
+                    in held_out_set
+                    and test_start <= example.features.as_of < test_end
+                )
+                training_instruments = {
+                    _instrument_provenance_key(example.features.instrument)
+                    for example in training
+                }
+                validation_instruments = {
+                    _instrument_provenance_key(example.features.instrument)
+                    for example in validation
+                }
+                test_instruments = {
+                    _instrument_provenance_key(example.features.instrument)
+                    for example in test
+                }
+                if len(training_instruments) < minimum_training_instruments:
+                    raise InvalidTrainingDataError(
+                        "A directional barrier fold has too few training instruments."
+                    )
+                if not training or not validation or not test:
+                    raise InvalidTrainingDataError(
+                        "A directional barrier fold has an empty partition."
+                    )
+                if (
+                    training_instruments & test_instruments
+                    or validation_instruments & test_instruments
+                    or test_instruments != held_out_set
+                ):
+                    raise InvalidTrainingDataError(
+                        "A directional barrier fold does not preserve unseen-asset isolation."
+                    )
+                if any(
+                    example.outcome.outcome_end_time >= validation_start
+                    for example in training
+                ) or any(
+                    example.outcome.outcome_end_time >= test_start
+                    for example in validation
+                ):
+                    raise InvalidTrainingDataError(
+                        "A directional barrier fold contains an unpurged boundary outcome."
+                    )
+                output.append(
+                    WalkForwardSplit(
+                        training=training,
+                        validation=validation,
+                        test=test,
+                        purged_training_count=len(initial_training) - len(training),
+                        purged_validation_count=len(initial_validation) - len(validation),
+                        validation_start=validation_start,
+                        test_start=test_start,
+                        held_out_instruments=tuple(sorted(held_out_group)),
+                    )
+                )
+        return tuple(output)
+
 
 @dataclass(frozen=True, slots=True)
 class ForecastEvaluationExample:
@@ -3393,6 +3598,267 @@ class LinearModelTrainer:
             ),
         }
 
+    def evaluate_directional_barrier_walk_forward_research(
+        self,
+        examples: Sequence[LabelledTrainingExample],
+        *,
+        time_fold_count: int = 3,
+        instrument_group_count: int = 3,
+        initial_training_fraction: float = 0.45,
+        validation_fraction: float = 0.15,
+        test_fraction: float = 0.10,
+        minimum_training_instruments: int = 5,
+        maximum_training_examples_per_fold: int = 4000,
+        included_feature_families: Sequence[str] | None = (),
+    ) -> dict[str, object]:
+        """Evaluate the barrier head across future windows and unseen assets.
+
+        Each asset group is held out in each non-overlapping test window. Only
+        calibrated folds contribute to aggregate metrics; all fold outcomes and
+        abstentions remain visible in the returned report. Only training rows
+        may be uniformly thinned, separately per instrument; validation and test
+        distributions are never sampled or class-balanced.
+        """
+        if maximum_training_examples_per_fold < self.config.minimum_training_samples:
+            raise ValueError(
+                "Walk-forward training cap cannot be below the model training minimum."
+            )
+        try:
+            splits = TemporalDatasetSplitter().split_directional_barrier_walk_forward_folds(
+                examples,
+                time_fold_count=time_fold_count,
+                instrument_group_count=instrument_group_count,
+                initial_training_fraction=initial_training_fraction,
+                validation_fraction=validation_fraction,
+                test_fraction=test_fraction,
+                minimum_training_instruments=minimum_training_instruments,
+            )
+        except InvalidTrainingDataError as exc:
+            return {
+                "experiment": "directional_barrier_walk_forward_research",
+                "status": "insufficient_walk_forward_data",
+                "calibrated": False,
+                "error_type": type(exc).__name__,
+                "error": str(exc),
+                "time_fold_count": time_fold_count,
+                "instrument_group_count": instrument_group_count,
+                "fold_count": 0,
+                "calibrated_fold_count": 0,
+                "fold_results": [],
+            }
+
+        def cap_training_examples(
+            training: Sequence[LabelledTrainingExample],
+        ) -> tuple[LabelledTrainingExample, ...]:
+            if len(training) <= maximum_training_examples_per_fold:
+                return tuple(training)
+            grouped: dict[str, list[LabelledTrainingExample]] = {}
+            for example in training:
+                key = _instrument_provenance_key(example.features.instrument)
+                grouped.setdefault(key, []).append(example)
+            ordered = {
+                key: sorted(items, key=lambda item: item.features.as_of)
+                for key, items in sorted(grouped.items())
+            }
+            if len(ordered) > maximum_training_examples_per_fold:
+                raise InvalidTrainingDataError(
+                    "Walk-forward training cap is smaller than the training instrument count."
+                )
+            base_quota, remainder = divmod(
+                maximum_training_examples_per_fold,
+                len(ordered),
+            )
+            sampled: list[LabelledTrainingExample] = []
+            for group_index, items in enumerate(ordered.values()):
+                quota = min(
+                    len(items),
+                    base_quota + int(group_index < remainder),
+                )
+                if quota >= len(items):
+                    chosen = items
+                elif quota == 1:
+                    chosen = [items[-1]]
+                else:
+                    indices = {
+                        round(index * (len(items) - 1) / (quota - 1))
+                        for index in range(quota)
+                    }
+                    chosen = [items[index] for index in sorted(indices)]
+                sampled.extend(chosen)
+            sampled.sort(
+                key=lambda item: (
+                    item.features.as_of,
+                    _instrument_provenance_key(item.features.instrument),
+                )
+            )
+            return tuple(sampled)
+        fold_results: list[dict[str, object]] = []
+        for fold_index, original_split in enumerate(splits):
+            sampled_training = cap_training_examples(original_split.training)
+            split = replace(original_split, training=sampled_training)
+            first_test_time = min(
+                example.features.as_of for example in split.test
+            )
+            last_test_time = max(
+                example.features.as_of for example in split.test
+            )
+            fold_metadata: dict[str, object] = {
+                "training_sample_count_before_cap": len(original_split.training),
+                "fold_index": fold_index + 1,
+                "time_fold_index": (fold_index // instrument_group_count) + 1,
+                "instrument_group_index": (fold_index % instrument_group_count) + 1,
+                "held_out_instruments": list(split.held_out_instruments),
+                "training_instrument_count": len({
+                    _instrument_provenance_key(example.features.instrument)
+                    for example in split.training
+                }),
+                "validation_instrument_count": len({
+                    _instrument_provenance_key(example.features.instrument)
+                    for example in split.validation
+                }),
+                "training_sample_count": len(split.training),
+                "validation_sample_count": len(split.validation),
+                "test_sample_count": len(split.test),
+                "purged_training_count": split.purged_training_count,
+                "purged_validation_count": split.purged_validation_count,
+                "validation_start": split.validation_start.isoformat(),
+                "test_start": split.test_start.isoformat(),
+                "test_first_feature_time": first_test_time.isoformat(),
+                "test_last_feature_time": last_test_time.isoformat(),
+            }
+            try:
+                result = self.train_directional_barrier_research(
+                    split,
+                    included_feature_families=included_feature_families,
+                )
+            except Exception as exc:
+                fold_results.append({
+                    **fold_metadata,
+                    "status": "failed",
+                    "calibrated": False,
+                    "error_type": type(exc).__name__,
+                })
+            else:
+                fold_results.append({**fold_metadata, **result})
+
+        calibrated_folds = tuple(
+            result for result in fold_results
+            if result.get("calibrated") is True
+            and result.get("status") == "completed"
+        )
+
+        def mean_numeric_metric(key: str) -> str | None:
+            values: list[float] = []
+            for result in calibrated_folds:
+                raw = result.get(key)
+                if raw is None:
+                    continue
+                try:
+                    value = float(str(raw))
+                except ValueError:
+                    continue
+                if math.isfinite(value):
+                    values.append(value)
+            return str(sum(values) / len(values)) if values else None
+
+        class_names = _DIRECTIONAL_BARRIER_ORDER
+        pooled_confusion = [
+            [0 for _ in class_names] for _ in class_names
+        ]
+        pooled_class_counts = {name: 0 for name in class_names}
+        for result in calibrated_folds:
+            raw_matrix = result.get("test_confusion_matrix")
+            raw_counts = result.get("test_class_counts")
+            if (
+                isinstance(raw_matrix, list)
+                and len(raw_matrix) == len(class_names)
+                and isinstance(raw_counts, dict)
+            ):
+                for actual_index, row in enumerate(raw_matrix):
+                    if isinstance(row, list) and len(row) == len(class_names):
+                        for predicted_index, value in enumerate(row):
+                            if isinstance(value, int) and not isinstance(value, bool):
+                                pooled_confusion[actual_index][predicted_index] += value
+                for class_name in class_names:
+                    raw_count = raw_counts.get(class_name)
+                    if isinstance(raw_count, int) and not isinstance(raw_count, bool):
+                        pooled_class_counts[class_name] += raw_count
+
+        class_metric_keys = ("precision", "recall", "average_precision", "brier_score")
+        mean_class_metrics: dict[str, dict[str, str | None]] = {}
+        for class_name in class_names:
+            mean_class_metrics[class_name] = {}
+            for metric_key in class_metric_keys:
+                values: list[float] = []
+                for result in calibrated_folds:
+                    raw_classes = result.get("test_class_metrics")
+                    raw_class = (
+                        raw_classes.get(class_name)
+                        if isinstance(raw_classes, dict) else None
+                    )
+                    raw_value = (
+                        raw_class.get(metric_key)
+                        if isinstance(raw_class, dict) else None
+                    )
+                    if raw_value is not None:
+                        try:
+                            value = float(str(raw_value))
+                        except ValueError:
+                            continue
+                        if math.isfinite(value):
+                            values.append(value)
+                mean_class_metrics[class_name][metric_key] = (
+                    str(sum(values) / len(values)) if values else None
+                )
+
+        def integer_metric(result: Mapping[str, object], key: str) -> int:
+            raw = result.get(key)
+            return raw if isinstance(raw, int) and not isinstance(raw, bool) else 0
+
+        fold_count = len(fold_results)
+        calibrated_fold_count = len(calibrated_folds)
+        if calibrated_fold_count == fold_count:
+            status = "completed"
+        elif calibrated_fold_count:
+            status = "partially_calibrated_research_only"
+        else:
+            status = "uncalibrated_research_only"
+        return {
+            "experiment": "directional_barrier_walk_forward_research",
+            "status": status,
+            "calibrated": calibrated_fold_count == fold_count,
+            "time_fold_count": time_fold_count,
+            "instrument_group_count": instrument_group_count,
+            "fold_count": fold_count,
+            "calibrated_fold_count": calibrated_fold_count,
+            "uncalibrated_or_failed_fold_count": fold_count - calibrated_fold_count,
+            "aggregation_method": (
+                "unweighted_mean_across_calibrated_folds; pooled_confusion_matrix"
+            ),
+            "fold_results": fold_results,
+            "aggregate_calibrated_fold_metrics": {
+                "test_sample_count": sum(
+                    integer_metric(result, "test_sample_count")
+                    for result in calibrated_folds
+                ),
+                "test_class_counts": pooled_class_counts,
+                "test_confusion_matrix": pooled_confusion,
+                "mean_test_accuracy": mean_numeric_metric("test_accuracy"),
+                "mean_test_macro_recall": mean_numeric_metric("test_macro_recall"),
+                "mean_test_multiclass_brier_score": mean_numeric_metric(
+                    "test_multiclass_brier_score"
+                ),
+                "mean_test_multiclass_brier_skill_score": mean_numeric_metric(
+                    "test_multiclass_brier_skill_score"
+                ),
+                "mean_test_log_loss": mean_numeric_metric("test_log_loss"),
+                "mean_test_lower_first_average_precision": (
+                    mean_class_metrics["LOWER_FIRST"]["average_precision"]
+                ),
+                "mean_test_class_metrics": mean_class_metrics,
+            },
+        }
+
     def _fit_softmax_classes(
         self,
         vectors: Sequence[Sequence[float]],
@@ -4698,6 +5164,24 @@ class LearningApplicationModule:
             results.append(directional_barrier_result)
         return tuple(results)
 
+    def run_directional_barrier_walk_forward_study(
+        self,
+        examples: Sequence[LabelledTrainingExample],
+        *,
+        time_fold_count: int = 3,
+        instrument_group_count: int = 3,
+        minimum_training_instruments: int = 5,
+        maximum_training_examples_per_fold: int = 4000,
+    ) -> dict[str, object]:
+        """Run the opt-in multi-fold, unseen-instrument barrier research audit."""
+        return self.model_trainer.evaluate_directional_barrier_walk_forward_research(
+            examples,
+            time_fold_count=time_fold_count,
+            instrument_group_count=instrument_group_count,
+            minimum_training_instruments=minimum_training_instruments,
+            maximum_training_examples_per_fold=maximum_training_examples_per_fold,
+        )
+
     def build_and_train_candidate(
         self,
         instrument: Instrument,
@@ -4979,6 +5463,10 @@ class ModelTrainingRuntimeConfig:
     promotion_policy: ModelPromotionPolicy = ModelPromotionPolicy()
     feature_ablation_enabled: bool = False
     feature_ablation_max_horizons: int = 1
+    directional_barrier_walk_forward_enabled: bool = False
+    directional_barrier_walk_forward_time_folds: int = 3
+    directional_barrier_walk_forward_instrument_groups: int = 3
+    directional_barrier_walk_forward_max_training_examples: int = 4000
 
     def __post_init__(self) -> None:
         for name, value in (
@@ -5045,6 +5533,36 @@ class ModelTrainingRuntimeConfig:
             raise ValueError("Training epochs must be positive.")
         if not 1 <= self.feature_ablation_max_horizons <= 8:
             raise ValueError("Feature-ablation horizon limit must be between 1 and 8.")
+        if (
+            not isinstance(self.directional_barrier_walk_forward_enabled, bool)
+            or (self.directional_barrier_walk_forward_enabled
+                and not self.feature_ablation_enabled)
+        ):
+            raise ValueError(
+                "Directional barrier walk-forward research requires feature ablation."
+            )
+        if not 2 <= self.directional_barrier_walk_forward_time_folds <= 5:
+            raise ValueError(
+                "Directional barrier time folds must be between 2 and 5."
+            )
+        if not 2 <= self.directional_barrier_walk_forward_instrument_groups <= 5:
+            raise ValueError(
+                "Directional barrier instrument groups must be between 2 and 5."
+            )
+        if (
+            self.directional_barrier_walk_forward_time_folds
+            * self.directional_barrier_walk_forward_instrument_groups > 15
+        ):
+            raise ValueError(
+                "Directional barrier walk-forward study is capped at 15 folds."
+            )
+        if self.directional_barrier_walk_forward_max_training_examples < (
+            self.minimum_training_samples
+        ):
+            raise ValueError(
+                "Directional barrier walk-forward training cap cannot be below "
+                "the model training minimum."
+            )
 
     @classmethod
     def from_env(cls, environ: Mapping[str, str]) -> ModelTrainingRuntimeConfig:
@@ -5059,12 +5577,31 @@ class ModelTrainingRuntimeConfig:
             raise ValueError(
                 "APP_MODEL_FEATURE_ABLATION_ENABLED must be true or false."
             )
+        barrier_walk_forward_text = environ.get(
+            "APP_MODEL_DIRECTIONAL_BARRIER_WALK_FORWARD_ENABLED", "false"
+        ).strip().lower()
+        if barrier_walk_forward_text not in {"true", "false"}:
+            raise ValueError(
+                "APP_MODEL_DIRECTIONAL_BARRIER_WALK_FORWARD_ENABLED must be true or false."
+            )
         try:
             return cls(
                 enabled=enabled_text == "true",
                 feature_ablation_enabled=ablation_enabled_text == "true",
                 feature_ablation_max_horizons=int(
                     environ.get("APP_MODEL_FEATURE_ABLATION_MAX_HORIZONS", "1")
+                ),
+                directional_barrier_walk_forward_enabled=(
+                    barrier_walk_forward_text == "true"
+                ),
+                directional_barrier_walk_forward_time_folds=int(
+                    environ.get("APP_MODEL_DIRECTIONAL_BARRIER_TIME_FOLDS", "3")
+                ),
+                directional_barrier_walk_forward_instrument_groups=int(
+                    environ.get("APP_MODEL_DIRECTIONAL_BARRIER_INSTRUMENT_GROUPS", "3")
+                ),
+                directional_barrier_walk_forward_max_training_examples=int(
+                    environ.get("APP_MODEL_DIRECTIONAL_BARRIER_MAX_TRAINING_EXAMPLES", "4000")
                 ),
                 interval_seconds=float(
                     environ.get("APP_MODEL_TRAINING_INTERVAL_SECONDS", "86400")
@@ -7167,6 +7704,18 @@ class LocalApplicationOrchestrator:
                 "feature_ablation_max_horizons": (
                     config.feature_ablation_max_horizons
                 ),
+                "directional_barrier_walk_forward_enabled": (
+                    config.directional_barrier_walk_forward_enabled
+                ),
+                "directional_barrier_walk_forward_time_folds": (
+                    config.directional_barrier_walk_forward_time_folds
+                ),
+                "directional_barrier_walk_forward_instrument_groups": (
+                    config.directional_barrier_walk_forward_instrument_groups
+                ),
+                "directional_barrier_walk_forward_max_training_examples": (
+                    config.directional_barrier_walk_forward_max_training_examples
+                ),
                 "minimum_training_samples": config.minimum_training_samples,
                 "minimum_calibration_samples": config.minimum_calibration_samples,
                 "promotion_policy": {
@@ -7317,6 +7866,18 @@ class LocalApplicationOrchestrator:
                         "feature_ablation_enabled": config.feature_ablation_enabled,
                         "feature_ablation_max_horizons": (
                             config.feature_ablation_max_horizons
+                        ),
+                        "directional_barrier_walk_forward_enabled": (
+                            config.directional_barrier_walk_forward_enabled
+                        ),
+                        "directional_barrier_walk_forward_time_folds": (
+                            config.directional_barrier_walk_forward_time_folds
+                        ),
+                        "directional_barrier_walk_forward_instrument_groups": (
+                            config.directional_barrier_walk_forward_instrument_groups
+                        ),
+                        "directional_barrier_walk_forward_max_training_examples": (
+                            config.directional_barrier_walk_forward_max_training_examples
                         ),
                         "feature_ablation_results": [],
                     },
@@ -7574,6 +8135,37 @@ class LocalApplicationOrchestrator:
                                 {"horizon_name": horizon.name, **item}
                                 for item in ablation_rows
                             )
+                            if config.directional_barrier_walk_forward_enabled:
+                                try:
+                                    walk_forward_result = await asyncio.to_thread(
+                                        self.learning_module.run_directional_barrier_walk_forward_study,
+                                        selected_examples,
+                                        time_fold_count=(
+                                            config.directional_barrier_walk_forward_time_folds
+                                        ),
+                                        instrument_group_count=(
+                                            config.directional_barrier_walk_forward_instrument_groups
+                                        ),
+                                        minimum_training_instruments=(
+                                            config.promotion_policy.minimum_training_instruments
+                                        ),
+                                        maximum_training_examples_per_fold=(
+                                            config.directional_barrier_walk_forward_max_training_examples
+                                        ),
+                                    )
+                                except Exception as exc:
+                                    walk_forward_result = {
+                                        "experiment": (
+                                            "directional_barrier_walk_forward_research"
+                                        ),
+                                        "status": "failed",
+                                        "calibrated": False,
+                                        "error_type": type(exc).__name__,
+                                    }
+                                feature_ablation_results.append({
+                                    "horizon_name": horizon.name,
+                                    **walk_forward_result,
+                                })
                             feature_ablation_horizons_run += 1
                         candidate = await asyncio.to_thread(
                             self.learning_module.train_candidate,
@@ -7652,6 +8244,18 @@ class LocalApplicationOrchestrator:
                 feature_ablation_results=tuple(feature_ablation_results),
             )
             summary_payload = summary.to_payload()
+            summary_payload["directional_barrier_walk_forward_enabled"] = (
+                config.directional_barrier_walk_forward_enabled
+            )
+            summary_payload["directional_barrier_walk_forward_time_folds"] = (
+                config.directional_barrier_walk_forward_time_folds
+            )
+            summary_payload["directional_barrier_walk_forward_instrument_groups"] = (
+                config.directional_barrier_walk_forward_instrument_groups
+            )
+            summary_payload["directional_barrier_walk_forward_max_training_examples"] = (
+                config.directional_barrier_walk_forward_max_training_examples
+            )
             summary_payload["training_config_fingerprint"] = (
                 training_config_fingerprint
             )

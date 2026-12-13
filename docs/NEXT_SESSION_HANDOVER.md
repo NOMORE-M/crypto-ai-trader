@@ -10,7 +10,8 @@
 - PR #47 — research-only first-third early-surge target and held-out timing diagnostics — merged as `f21c8002cb8ba0831ada1f7c1270b6021a497674`.
 - PR #48 — research-only early-surge classifier — merged as `e9aa287af1ae8bce6ea31bf1c3ba35cd2a803dba`; latest PR-head CI passed Ruff, strict mypy and pytest on Python 3.11 and 3.12, plus the PR history check. Post-merge `main` quality CI also passed.
 - PR #49 — research-only first-passage directional barrier labels — merged as `4ac8bfa62105c4be7324336530e3779b8fe8cdab`; the history workflow finalized `main` at `b301969131aab7364227f5450674154064391d4b`, and post-merge quality CI passed on Python 3.11/3.12.
-- PR #50 — four-class directional barrier research head — work in progress on `feat/directional-barrier-model-research`; PR not opened yet. The branch adds first-passage labels to training rows only when feature ablation is enabled and evaluates a metrics-only four-class head.
+- PR #50 — four-class directional barrier research head — merged as `608f119c424ecc668c71e65919d6cb83533cbf75`; merge-history finalized `main` at `af54374cb394381bc11f9c25cfac18b739a981a6`, and post-merge Ruff, strict mypy and pytest passed on Python 3.11/3.12.
+- PR #51 — expanding-window/unseen-instrument first-passage evaluation — work in progress on `feat/directional-barrier-walkforward-research`; PR not opened yet. Adds a 3×3 repeated fold study behind a second disabled-by-default setting.
 - The disposable branch `feat/early-entry-outcome-research` is merged (PR #47). Older merged workspaces include `feat/sequence-correct-spot-depth` (PR #46), `feat/spot-microstructure-capture` (PR #45), and `fix/economic-promotion-evidence` (PR #44).
 
 The GitHub connection used for this work supports branch creation, file commits, pull requests and merging, but did not expose a branch-delete operation. The merged disposable branches have **not** been deleted. After confirming each merge, remove those merged branches through GitHub's branch management UI. Keep `main` and any open PR branch.
@@ -21,7 +22,7 @@ Every PR targeting `main` must update `docs/CHANGE_HISTORY.md` with its own `PR 
 
 Primary objective: find assets while they are still relatively cheap to enter, before a sustained upward move, and exit under a realistic LONG paper protective path. A conventional late breakout signal is not equivalent to an early accumulation signal.
 
-Secondary objective: identify downside risk / SHORT conditions as a separate research problem. The production direction classifier is still based on terminal horizon return and does not establish short-strategy expectancy. PR #49 adds a separate research-only first-passage label, and the active PR #50 branch adds a metrics-only four-class classifier. Neither changes production routing or enables short execution.
+Secondary objective: identify downside risk / SHORT conditions as a separate research problem. The production direction classifier remains based on terminal horizon return and does not establish short-strategy expectancy. PR #49 adds research-only first-passage labels and PR #50 adds the four-class classifier. The active PR #51 adds repeated time/asset holdout evidence only. None changes production routing or enables short execution.
 
 Operating boundary remains paper-only:
 - `TRADING_MODE=paper`
@@ -81,14 +82,24 @@ PR #49 adds a separate first-passage outcome label:
 - A batch labeler validates the candle history once, checks each forward outcome window, and omits incomplete trailing horizons.
 - This remains research-only; it does not change the terminal direction label, surge-label v4, model routing, decision rules or execution.
 
-The active PR #50 branch adds the four-class first-passage classifier:
+PR #50 adds the four-class first-passage classifier:
 - Barrier outcomes are attached to historical examples only when `APP_MODEL_FEATURE_ABLATION_ENABLED=true`; ordinary scheduled training does not calculate these extra research labels.
 - The softmax head fits normalisation and weights on training rows only, calibrates temperature on an earlier purged validation subset, and audits each class on later validation rows.
 - Any missing training class prevents fitting; any class missing from the validation fit/audit leaves the head explicitly uncalibrated. `NEITHER` and `AMBIGUOUS` remain distinct.
 - The held-out report contains multiclass Brier/skill, log loss, confusion matrix, macro recall and class-wise Brier, precision, recall and average precision, including explicit `LOWER_FIRST` diagnostics.
 - The head is metrics-only: no artifact, model registry record, promotion, production routing, SHORT proposal or execution.
 
-The opt-in workflow now performs six surge-feature fits plus the binary early-surge and four-class barrier research heads: up to eight fits per selected horizon. It remains disabled by default and bounded by `APP_MODEL_FEATURE_ABLATION_MAX_HORIZONS`.
+The opt-in fixed-split workflow performs six surge-feature fits plus the binary early-surge and four-class barrier research heads: up to eight fits per selected horizon. The additional repeated barrier study adds nine more fits, for up to 17 total per selected horizon when both switches are enabled. Both switches remain disabled by default and the horizon count is bounded by `APP_MODEL_FEATURE_ABLATION_MAX_HORIZONS`.
+
+PR #51 adds repeated future-window and unseen-instrument evaluation:
+- Three expanding chronological test windows are crossed with three deterministic balanced instrument groups, yielding nine folds per selected horizon. Every asset group is tested in every time window.
+- Each fold trains and calibrates on non-held-out instruments only, and tests on its disjoint held-out instrument group in a later time window.
+- Training outcomes reaching validation start and validation outcomes reaching test start are purged. Test windows progress forward without overlap.
+- The training partition alone is evenly thinned per instrument to at most 4,000 rows per fold by default; validation and test rows are left intact at natural prevalence.
+- Every fold reports sample counts, held-out instruments, boundaries, purged rows, calibration status and held-out metrics. Only calibrated folds contribute to aggregate metrics; all abstentions remain visible.
+- The aggregate report includes pooled class counts/confusion matrix and mean Brier/skill, log loss, accuracy, macro recall and class-wise metrics, including LOWER_FIRST average precision.
+- The scheduled study is separately disabled by default. It requires APP_MODEL_FEATURE_ABLATION_ENABLED=true and APP_MODEL_DIRECTIONAL_BARRIER_WALK_FORWARD_ENABLED=true. The second setting adds nine fits per selected horizon; use one horizon initially.
+- It creates no artifact or registry row and is not consumed by production inference, model promotion, LONG/SHORT decisions or execution.
 
 ## 5. Market data and features
 
@@ -110,7 +121,7 @@ Outstanding local proof:
 1. Confirm the 5-minute 60,000-candle bootstrap has actually run. The old 1-minute data is a separate timeframe series and does not count.
 2. Run fresh scheduled training; verify label v4, feature v6 and sampling v5 in the training summary.
 3. Inspect per-horizon raw labels, non-overlapping examples, purged windows, early positive/negative counts, first-passage class counts and candidate rejection reasons.
-4. Enable the bounded feature-ablation study for one horizon and record both `early_surge_research_head` and `directional_barrier_research_head`, including per-class calibration-fit/audit counts.
+4. Enable the bounded feature-ablation study for one horizon and record both `early_surge_research_head` and `directional_barrier_research_head`, including per-class calibration-fit/audit counts. For repeated validation, also enable `APP_MODEL_DIRECTIONAL_BARRIER_WALK_FORWARD_ENABLED` and record all nine folds, held-out groups, fold status and aggregate metrics.
 5. Confirm historical spread coverage and after-cost signal quality.
 6. Complete backup/restore and safe-restart checks.
 7. Complete and record the continuous 72-hour paper soak.
@@ -133,22 +144,24 @@ Keep paper/live/dashboard safety settings unchanged. For one bounded research ho
 ```dotenv
 APP_MODEL_FEATURE_ABLATION_ENABLED=true
 APP_MODEL_FEATURE_ABLATION_MAX_HORIZONS=1
+# Optional; adds nine more barrier-model fits on repeated time/asset holdouts.
+APP_MODEL_DIRECTIONAL_BARRIER_WALK_FORWARD_ENABLED=true
 ```
 
 Run the local application and inspect:
 - `http://127.0.0.1:8765/api/training`
 - `http://127.0.0.1:8765/api/models`
 
-Preserve the complete `feature_ablation_results` payload with the training ID, code commit, timeframe, horizon, training/validation/test counts, natural class prevalence and spread coverage. Inspect `early_surge_research_head` and `directional_barrier_research_head`; the latter must show all four class counts, class-specific validation fit/audit counts, classwise ECE, held-out confusion matrix and `LOWER_FIRST` precision/recall/AP. Treat a missing class as an abstention, not a reason to reduce calibration thresholds. Restore `APP_MODEL_FEATURE_ABLATION_ENABLED=false` after the controlled run.
+Preserve the complete `feature_ablation_results` payload with the training ID, code commit, timeframe, horizon, training/validation/test counts, natural class prevalence and spread coverage. Inspect `early_surge_research_head` and `directional_barrier_research_head`; the latter must show all four class counts, class-specific validation fit/audit counts, classwise ECE, held-out confusion matrix and `LOWER_FIRST` precision/recall/AP. For `directional_barrier_walk_forward_research`, inspect all nine fold records, unseen group isolation, test windows, per-fold calibration/abstention, pooled confusion and aggregate class metrics. Treat missing classes or insufficient assets as abstentions, not a reason to reduce thresholds. Restore both research switches to `false` after the controlled run.
 
 If using one microstructure feed across a full 60,000-candle history, the observation cap may need to be 60,000 per instrument. If both flow and depth feeds are enabled, it may need to be 120,000. Do not increase the cap or enable capture blindly; review RAM, database growth, watchlist size and Binance request weight first.
 
 ## 8. Next work, in order
 
-1. Complete PR #50 on `feat/directional-barrier-model-research`: run Ruff, strict mypy and pytest on Python 3.11/3.12, verify the PR change-history check, open the PR and merge only on a clean required-check matrix.
-2. Remove merged disposable branches after verifying PR #44–#49 are in `main`; keep only `main` and currently open workspaces.
-3. Run the read-only owner-PC data/training audit and the one-horizon early-surge plus directional-barrier research experiment described above.
-4. Compare the early-surge and first-passage heads across multiple rolling future-time folds, unseen instruments and regimes. Do not treat one test fold as sufficient.
+1. Complete PR #51 on `feat/directional-barrier-walkforward-research`: run Ruff, strict mypy and pytest on Python 3.11/3.12, verify the change-history gate, open the PR and merge only on a clean required-check matrix.
+2. Remove merged disposable branches after verifying PR #44–#50 are in `main`; keep only `main` and currently open workspaces.
+3. Run the read-only owner-PC data/training audit and one-horizon early-surge plus four-class barrier study.
+4. Run the nine-fold expanding-window/unseen-instrument barrier study on actual 5-minute history. Require stable calibration and classwise metrics across folds; compare the LOWER_FIRST warning value against the ordinary terminal-direction baseline on identical held-out observations.
 5. Evaluate whether ambiguous rows should be excluded or treated conservatively for any binary downside-risk experiment; record the choice before training.
 6. If results justify it, extend early and barrier heads to price structure, Spot flow, Spot depth and volatility on identical splits; only accept groups with repeatable incremental held-out and after-cost value.
 7. Compare one constrained nonlinear challenger (e.g. shallow boosted trees) against the linear baseline only after targets/features demonstrate value.
