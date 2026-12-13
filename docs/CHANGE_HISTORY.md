@@ -411,5 +411,5 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 ## PR #64 — docs: record owner-PC paper runtime checkpoint
 - Merged (UTC): 2026-12-13 11:01:11 UTC
 - Merge commit: [8f90e684f2f5915884a4c65b35753d164dfa1eb0](https://github.com/NOMORE-M/crypto-ai-trader/commit/8f90e684f2f5915884a4c65b35753d164dfa1eb0)
-- Pull request: pending
+- Pull request: [#64](https://github.com/NOMORE-M/crypto-ai-trader/pull/64)
 - Summary: Record the owner's 13 December 2026 local checkout sync and paper-runtime API snapshot, including 50 recent zero-error cycles, the 5-minute bootstrap dispositions, surge-label v4/feature v7/sampling v5 training rejection and missing point-in-time spread coverage, paper portfolio and reconciliation totals. Correct runbook maintenance/query commands to use the owner's active `/mnt/archive/crypto-ai-trader/data` directory. Clearly distinguish the initial ~45-minute clean sample from a formal 72-hour soak. No application code, databases, credentials, `.env`, risk limits or execution settings change.
