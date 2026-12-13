@@ -4641,7 +4641,22 @@ async def test_local_dashboard_is_loopback_only_and_get_only() -> None:
         assert "Open positions" in page
         assert "Closed positions" in page
         assert "Paper ledger integrity" in page
-        assert "Dashboard sections" in page
+        assert "Dashboard pages" in page
+        assert 'data-page="overview"' in page
+        assert 'data-page="portfolio"' in page
+        assert 'data-page="open-positions"' in page
+        assert 'data-page="closed-positions"' in page
+        assert 'data-page="activity"' in page
+        assert 'data-page="learning"' in page
+        assert 'data-page="integrity"' in page
+        assert 'data-page-link="overview"' in page
+        assert 'addEventListener("hashchange"' in page
+        assert 'class="health-tile"+(tone?" "+tone:"")' in page
+        assert "health-tile.warn" in page
+        assert ".metric-card.positive" in page
+        assert ".metric-card.negative" in page
+        assert 'id="open-summary"' in page
+        assert 'id="closed-summary"' in page
         assert "PAPER MODE" in page
         assert "LIVE EXECUTION LOCKED" in page
         assert "Refresh now" in page
