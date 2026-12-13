@@ -223,6 +223,7 @@ def test_binance_archive_import_cli_defaults_to_dry_run() -> None:
     assert arguments.command == "import-binance-spot-klines"
     assert arguments.symbol == ["BTC/USDT", "ETH/USDT"]
     assert arguments.apply is False
+    assert arguments.all_stored_spot_symbols is False
     assert arguments.backup_dir is None
     assert arguments.max_archives == 24
     assert arguments.max_archive_mb == 50
@@ -247,6 +248,22 @@ def test_binance_archive_import_cli_requires_explicit_apply_and_backup_path() ->
 
     assert arguments.apply is True
     assert arguments.backup_dir == Path("/mnt/backup/verified")
+
+
+def test_binance_archive_import_cli_accepts_all_persisted_spot_symbols() -> None:
+    arguments = _build_parser().parse_args(
+        [
+            "import-binance-spot-klines",
+            "--all-stored-spot-symbols",
+            "--start-date",
+            "2024-12-01",
+            "--end-date",
+            "2024-12-31",
+        ]
+    )
+
+    assert arguments.all_stored_spot_symbols is True
+    assert arguments.apply is False
 
 
 def test_binance_archive_apply_fails_closed_without_verified_backup(
