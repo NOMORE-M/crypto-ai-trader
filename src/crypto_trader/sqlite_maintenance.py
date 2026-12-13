@@ -384,14 +384,17 @@ def _build_parser() -> argparse.ArgumentParser:
     archive_import.add_argument(
         "--apply",
         action="store_true",
-    archive_import.add_argument(
-        "--confirm-application-stopped",
-        action="store_true",
-        help="Explicitly confirm crypto-ai-trader has been stopped before applying archive writes.",
-    )
         help=(
             "Write newly validated candles. Stop the trading application and "
             "verify a coordinated four-store backup before using this flag."
+        ),
+    )
+    archive_import.add_argument(
+        "--confirm-application-stopped",
+        action="store_true",
+        help=(
+            "Explicitly confirm crypto-ai-trader has been stopped before "
+            "applying archive writes."
         ),
     )
 
