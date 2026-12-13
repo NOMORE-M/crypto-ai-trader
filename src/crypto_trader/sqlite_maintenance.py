@@ -330,6 +330,14 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     archive_import.add_argument("--data-dir", type=Path, default=Path("data"))
     archive_import.add_argument(
+        "--backup-dir",
+        type=Path,
+        help=(
+            "Verified four-store backup directory required with --apply; the directory "
+            "must contain the backup manifest and all four SQLite stores."
+        ),
+    )
+    archive_import.add_argument(
         "--symbol",
         action="append",
         default=[],
@@ -424,6 +432,21 @@ def main(argv: list[str] | None = None) -> int:
                 )
             if arguments.max_archive_mb < 1:
                 raise SQLiteMaintenanceError("--max-archive-mb must be positive.")
+
+            if arguments.apply:
+                if arguments.backup_dir is None:
+                    raise SQLiteMaintenanceError(
+                        "--backup-dir is required with --apply; verify a coordinated "
+                        "four-store backup before importing data."
+                    )
+                verified_backup = verify_stores(
+                    arguments.backup_dir,
+                    require_manifest=True,
+                )
+                print(
+                    "Verified pre-import backup: " + ", ".join(verified_backup),
+                    file=sys.stderr,
+                )
 
             report = import_spot_klines(
                 arguments.data_dir,
