@@ -2204,6 +2204,7 @@ async def test_training_retries_immediately_after_training_config_changes() -> N
         fingerprint = training_status["training_config_fingerprint"]
         assert isinstance(fingerprint, str)
         assert len(fingerprint) == 64
+        assert training_status["model_candidate_evaluation_version"] == 2
     finally:
         await trading.close()
         application.close()
@@ -3899,6 +3900,44 @@ def test_linear_model_trains_calibrates_and_serialises_without_test_leakage() ->
     assert Decimal("0") <= forecast.surge_probability <= Decimal("1")
     assert forecast.lower_return_bound <= forecast.expected_return
     assert forecast.expected_return <= forecast.upper_return_bound
+
+
+def test_linear_model_prediction_clamps_softmax_rounding_to_probability_simplex() -> None:
+    split = diverse_walk_forward_split()
+    candidate = LinearModelTrainer(
+        LinearModelTrainingConfig(
+            epochs=40,
+            minimum_training_samples=30,
+            minimum_calibration_samples=15,
+        )
+    ).train_candidate(
+        split,
+        model_id="softmax-rounding",
+        model_version="1.0.0",
+    )
+    feature_count = len(candidate.artifact.feature_names)
+    direction_weights = tuple(
+        (bias, *(0.0 for _ in range(feature_count)))
+        for bias in (
+            56.03091700645709,
+            41.17197250442592,
+            -52.065873084706205,
+        )
+    )
+    artifact = replace(
+        candidate.artifact,
+        direction_weights=direction_weights,
+        direction_temperature=1.0,
+    )
+
+    forecast = LinearPredictionModel(artifact).predict(
+        split.test[0].features,
+        HORIZON_1M,
+    )
+
+    assert forecast.probability_up > Decimal("0.99")
+    assert forecast.probability_down >= Decimal("0")
+    assert forecast.probability_up + forecast.probability_down <= Decimal("1")
 
 
 def test_calibration_requires_minimum_positive_and_negative_validation_examples() -> None:

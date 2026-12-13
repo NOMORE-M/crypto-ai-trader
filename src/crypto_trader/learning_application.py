@@ -1723,6 +1723,8 @@ _FEATURE_SCHEMA_VERSION = 3
 _MARKET_FEATURE_DEFINITION_VERSION = 7
 _CALIBRATION_METHOD_VERSION = 3
 _OUTCOME_SAMPLING_METHOD_VERSION = 5
+# Bump when candidate forecast/evaluation behavior changes and prior runs must be retried.
+_MODEL_CANDIDATE_EVALUATION_VERSION = 2
 
 _DIRECTION_ORDER: tuple[TradeDirection, ...] = (
     TradeDirection.LONG,
@@ -2323,12 +2325,22 @@ class LinearPredictionModel:
         def decimal_probability(value: float) -> Decimal:
             return Decimal(str(max(0.0, min(1.0, value))))
 
+        probability_up = decimal_probability(probabilities[0])
+        # The omitted NO_TRADE class can be effectively zero. In that case,
+        # float normalisation may make the other two softmax values sum to
+        # 1.0000000000000002. Preserve the LONG probability and cap SHORT to
+        # the remaining simplex mass before converting the forecast contract.
+        probability_down = min(
+            decimal_probability(probabilities[1]),
+            _ONE - probability_up,
+        )
+
         return ModelForecast(
             horizon=horizon,
             generated_at=features.as_of,
             training_data_cutoff=self.artifact.training_data_cutoff,
-            probability_up=decimal_probability(probabilities[0]),
-            probability_down=decimal_probability(probabilities[1]),
+            probability_up=probability_up,
+            probability_down=probability_down,
             surge_probability=decimal_probability(surge_probability),
             expected_return=Decimal(str(expected_return)),
             lower_return_bound=Decimal(str(expected_return - radius)),
@@ -9028,6 +9040,7 @@ class LocalApplicationOrchestrator:
                 "feature_schema_version": _FEATURE_SCHEMA_VERSION,
                 "calibration_method_version": _CALIBRATION_METHOD_VERSION,
                 "outcome_sampling_method_version": _OUTCOME_SAMPLING_METHOD_VERSION,
+                "model_candidate_evaluation_version": _MODEL_CANDIDATE_EVALUATION_VERSION,
                 "market_feature_provider_namespaces": sorted(
                     getattr(
                         getattr(self.market, "feature_engine", None),
@@ -9221,6 +9234,7 @@ class LocalApplicationOrchestrator:
                         ),
                         "calibration_method_version": _CALIBRATION_METHOD_VERSION,
                         "outcome_sampling_method_version": _OUTCOME_SAMPLING_METHOD_VERSION,
+                        "model_candidate_evaluation_version": _MODEL_CANDIDATE_EVALUATION_VERSION,
                         "training_config_fingerprint": training_config_fingerprint,
                         "started_at": started_at.isoformat(),
                         "completed_at": started_at.isoformat(),
@@ -9673,6 +9687,9 @@ class LocalApplicationOrchestrator:
             )
             summary_payload["calibration_method_version"] = (
                 _CALIBRATION_METHOD_VERSION
+            )
+            summary_payload["model_candidate_evaluation_version"] = (
+                _MODEL_CANDIDATE_EVALUATION_VERSION
             )
             summary_payload["outcome_sampling_method_version"] = (
                 _OUTCOME_SAMPLING_METHOD_VERSION
