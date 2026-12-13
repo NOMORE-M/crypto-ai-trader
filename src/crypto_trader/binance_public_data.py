@@ -594,6 +594,8 @@ def import_spot_klines(
     end_date: date,
     *,
     apply: bool = False,
+    backup_verified: bool = False,
+    application_stopped: bool = False,
     max_archives: int = DEFAULT_MAX_ARCHIVES_PER_RUN,
     max_archive_bytes: int = DEFAULT_MAX_ARCHIVE_BYTES,
     client: httpx.Client | None = None,
@@ -603,6 +605,14 @@ def import_spot_klines(
     Dry-run is the default. Applying imports uses a per-archive SQLite write
     transaction and refuses to overwrite any non-identical existing candle.
     """
+    if apply and not application_stopped:
+        raise BinancePublicDataError(
+            "Applying archive candles requires explicit confirmation that the application is stopped."
+        )
+    if apply and not backup_verified:
+        raise BinancePublicDataError(
+            "Applying archive candles requires a separately verified four-store backup."
+        )
     if not symbols:
         raise BinancePublicDataError("At least one BASE/QUOTE symbol is required.")
     if max_archives < 1:
