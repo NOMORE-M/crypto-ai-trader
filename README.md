@@ -1,6 +1,6 @@
 # Crypto AI Trader
 
-**Current project snapshot: 12 December 2026 (UTC).** This README describes the current implementation and the latest confirmed owner-PC state. The dated record of merged work is maintained separately in [docs/CHANGE_HISTORY.md](docs/CHANGE_HISTORY.md).
+**Current project snapshot: 14 December 2026 (UTC).** This README describes the current implementation and the latest confirmed owner-PC state. The dated record of merged work is maintained separately in [docs/CHANGE_HISTORY.md](docs/CHANGE_HISTORY.md).
 
 ## Purpose
 
@@ -114,6 +114,8 @@ The application uses four distinct SQLite stores:
 | Model registry | Model artifacts, versions, candidates, active state and promotion history |
 
 The default paths are shown in .env.example; the owner's local .env may point to other local disks. Keep all four stores separate. The active database paths are owner configuration: do not move, delete, rebuild or substitute the databases as part of routine code updates. Make and verify a consistent backup before any planned storage maintenance.
+
+For a read-only inventory of stored historical candles across every symbol and timeframe, run `crypto-ai-trader-sqlite coverage --data-dir /path/to/data`. Add `--timeframe 5m` to filter the report. It prints JSON with per-market candle counts, earliest open/latest close timestamps, date-span and verified-inactive-interval counts. It never writes to the database and deliberately does not claim that the rows form a gap-free series; run it before planning an archive backfill or increasing historical retention.
 
 ## Safety configuration
 

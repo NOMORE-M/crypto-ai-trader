@@ -15,6 +15,26 @@ The project already has bounded, restart-safe historical candle bootstrap and a 
 2. **Aggregate trades:** Investigate historical archive/API availability independently. If used for flow features, preserve event-time alignment, completeness checks and explicit missingness.
 3. **Best bid/ask quotes:** These are required for point-in-time spread evidence. Candle or aggregate-trade history does not reconstruct the historical best bid/ask. The current bookTicker capture is forward-only unless a verifiable historical quote dataset/source is identified. Missing spread remains unavailable; never impute zero or infer it from OHLCV.
 
+## Confirmed public historical archive
+
+Binance's official [Binance Public Data repository](https://github.com/binance/binance-public-data) documents the public `data.binance.vision` archive. Spot klines are published as daily and monthly files, and the repository's helper scripts support historical Spot kline, trade and aggTrade downloads for symbols and date ranges. The archive documentation states that Spot timestamps switch to microseconds from **1 January 2025**; the importer must normalize those timestamps to the application's millisecond UTC representation without losing precision. Archive files are accompanied by SHA-256 checksum files; verify them before parsing or importing.
+
+The archive contains candles and trade datasets, not a historical top-of-book quote replay. It therefore broadens OHLCV/flow research but does not solve historical spread coverage. Prefer complete monthly archives for closed months and daily files for the current month, and deduplicate overlapping files by the existing candle primary key only after checking that duplicate rows agree.
+
+References:
+- [Binance Public Data format and timestamp notes](https://github.com/binance/binance-public-data/blob/master/README.md)
+- [Official Python download helper documentation](https://github.com/binance/binance-public-data/tree/master/python)
+
+## First local coverage tool
+
+PR #71 adds a read-only coverage inventory to the SQLite maintenance utility:
+
+```bash
+crypto-ai-trader-sqlite coverage --data-dir /mnt/archive/crypto-ai-trader/data --timeframe 5m
+```
+
+Omit `--timeframe` to include every stored timeframe. The JSON report includes every stored exchange/market/product/symbol/timeframe group, candle count, first open/last close, date span and count of recorded verified-inactive intervals. It scans the actual market-data database without changing it. The report is an inventory, not a guarantee of contiguous coverage; use the existing candle-quality and inactivity validation before training or importing new data.
+
 ## Coverage and training alignment
 
 - Keep dynamic discovery and the broad eligible universe. Do not hard-code the current ten capture symbols as the training universe.
@@ -39,7 +59,7 @@ These results justify better coverage and more evidence, not weakened calibratio
 
 ## Next engineering sequence
 
-1. Audit current historical candle coverage and bootstrap dispositions across the discovered eligible Spot universe.
+1. Run the new read-only `crypto-ai-trader-sqlite coverage` inventory and reconcile per-symbol coverage with bootstrap dispositions across the discovered eligible Spot universe.
 2. Inspect existing Binance archive/API integration and determine which additional historical candle and aggregate-trade ranges are available per symbol.
 3. Design a resumable broad-universe backfill using existing persistence, validation, gap/inactivity semantics and shared rate limiting.
 4. Separately investigate whether a trustworthy historical best-bid/ask source exists. If not, plan prospective quote capture with broad-universe rotation and explicit fit/test availability accounting.
