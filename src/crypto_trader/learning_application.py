@@ -370,10 +370,11 @@ class DirectionalBarrierOutcome:
 
 @dataclass(frozen=True, slots=True)
 class LabelledTrainingExample:
-    """A prediction-time feature snapshot paired with a future-only outcome."""
+    """A prediction-time feature snapshot paired with future-only outcomes."""
 
     features: PredictionFeatures
     outcome: OutcomeLabel
+    directional_barrier_outcome: DirectionalBarrierOutcome | None = None
 
     def __post_init__(self) -> None:
         if self.features.instrument != self.outcome.instrument:
@@ -382,6 +383,18 @@ class LabelledTrainingExample:
             raise ValueError("Feature and outcome timeframes do not match.")
         if self.features.as_of != self.outcome.feature_as_of:
             raise ValueError("Feature and outcome timestamps do not match.")
+        barrier = self.directional_barrier_outcome
+        if barrier is not None and (
+            barrier.instrument != self.features.instrument
+            or barrier.timeframe != self.features.timeframe
+            or barrier.feature_as_of != self.features.as_of
+            or barrier.horizon != self.outcome.horizon
+            or barrier.outcome_end_time != self.outcome.outcome_end_time
+            or barrier.entry_price != self.outcome.entry_price
+        ):
+            raise ValueError(
+                "Directional barrier outcome does not match its feature/entry row."
+            )
 
 
 class HistoricalOutcomeLabeler:
@@ -1510,6 +1523,12 @@ _DIRECTION_ORDER: tuple[TradeDirection, ...] = (
     TradeDirection.LONG,
     TradeDirection.SHORT,
     TradeDirection.NO_TRADE,
+)
+_DIRECTIONAL_BARRIER_ORDER: tuple[str, ...] = (
+    "UPPER_FIRST",
+    "LOWER_FIRST",
+    "NEITHER",
+    "AMBIGUOUS",
 )
 
 
@@ -2947,6 +2966,461 @@ class LinearModelTrainer:
             ),
         }
 
+    def train_directional_barrier_research(
+        self,
+        split: WalkForwardSplit,
+        *,
+        included_feature_families: Sequence[str] | None = (),
+    ) -> dict[str, object]:
+        """Fit a metrics-only four-class first-passage research classifier.
+
+        This model is deliberately not serialised, registered, promoted or
+        exposed to inference. Features and weights are fit on training rows,
+        temperature is selected on an earlier purged validation subset, and
+        reliability is audited on later validation rows. All reported
+        predictive metrics use only the untouched test partition.
+        """
+        base_result: dict[str, object] = {
+            "experiment": "directional_barrier_research_head",
+            "class_order": list(_DIRECTIONAL_BARRIER_ORDER),
+            "training_sample_count": len(split.training),
+            "validation_sample_count": len(split.validation),
+            "test_sample_count": len(split.test),
+        }
+        if (
+            len(split.training) < self.config.minimum_training_samples
+            or len(split.validation) < self.config.minimum_calibration_samples
+            or not split.test
+        ):
+            return {
+                **base_result,
+                "status": "insufficient_partition_samples",
+                "calibrated": False,
+            }
+
+        all_examples = (*split.training, *split.validation, *split.test)
+        missing_barrier_count = sum(
+            example.directional_barrier_outcome is None
+            for example in all_examples
+        )
+        if missing_barrier_count:
+            return {
+                **base_result,
+                "status": "missing_directional_barrier_labels",
+                "missing_directional_barrier_label_count": missing_barrier_count,
+                "calibrated": False,
+            }
+
+        def barrier_for(example: LabelledTrainingExample) -> DirectionalBarrierOutcome:
+            barrier = example.directional_barrier_outcome
+            if barrier is None:
+                raise ModelTrainingError(
+                    "Directional barrier research row is missing its outcome label."
+                )
+            return barrier
+
+        horizons = {barrier_for(example).horizon for example in all_examples}
+        timeframes = {example.features.timeframe for example in all_examples}
+        if len(horizons) != 1 or len(timeframes) != 1:
+            raise ModelTrainingError(
+                "Directional barrier research requires one horizon and one timeframe."
+            )
+        first_test_time = min(example.features.as_of for example in split.test)
+        validation_cutoff = max(
+            barrier_for(example).outcome_end_time for example in split.validation
+        )
+        if validation_cutoff >= first_test_time:
+            raise ModelTrainingError(
+                "Directional barrier validation outcomes overlap the held-out test partition."
+            )
+
+        raw_extra_feature_names = {
+            name
+            for example in split.training
+            for name, value in example.features.additional_features.items()
+            if value is not None
+        }
+        if any(
+            name in _LINEAR_FEATURE_NAMES or name.endswith(".is_missing")
+            for name in raw_extra_feature_names
+        ):
+            raise ModelTrainingError(
+                "Directional barrier additional features conflict with the reserved schema."
+            )
+        available_families = {
+            name.partition(".")[0] for name in raw_extra_feature_names
+        }
+        if included_feature_families is None:
+            selected_families = available_families
+            selected_extra_names = raw_extra_feature_names
+        else:
+            requested = tuple(included_feature_families)
+            if (
+                len(requested) != len(set(requested))
+                or any(
+                    not re.fullmatch(r"[a-z][a-z0-9_-]{0,63}", family)
+                    for family in requested
+                )
+            ):
+                raise ModelTrainingError(
+                    "Directional barrier feature-family selection is invalid."
+                )
+            unknown = set(requested) - available_families
+            if unknown:
+                raise ModelTrainingError(
+                    "Directional barrier feature-family selection references unavailable inputs."
+                )
+            selected_families = set(requested)
+            selected_extra_names = {
+                name for name in raw_extra_feature_names
+                if name.partition(".")[0] in selected_families
+            }
+
+        missingness_names = {
+            f"{name}.is_missing"
+            for name in (*_BASE_MISSINGNESS_SOURCE_NAMES, *selected_extra_names)
+        }
+        feature_names = (
+            *_LINEAR_FEATURE_NAMES,
+            *tuple(sorted(selected_extra_names | missingness_names)),
+        )
+        raw_training = tuple(
+            _model_feature_vector(
+                example.features,
+                feature_names,
+                require_additional_features=False,
+            )
+            for example in split.training
+        )
+        means = tuple(
+            sum(row[column] for row in raw_training) / len(raw_training)
+            for column in range(len(feature_names))
+        )
+        variances = tuple(
+            sum((row[column] - means[column]) ** 2 for row in raw_training)
+            / len(raw_training)
+            for column in range(len(feature_names))
+        )
+        scales = tuple(
+            math.sqrt(value) if value > 1e-12 else 1.0
+            for value in variances
+        )
+        training_vectors = tuple(
+            _normalise_vector(row, means, scales) for row in raw_training
+        )
+
+        class_indices = {
+            class_name: index
+            for index, class_name in enumerate(_DIRECTIONAL_BARRIER_ORDER)
+        }
+
+        def labels_for(
+            examples: Sequence[LabelledTrainingExample],
+        ) -> tuple[int, ...]:
+            return tuple(
+                class_indices[barrier_for(example).barrier_class]
+                for example in examples
+            )
+
+        training_labels = labels_for(split.training)
+
+        def class_counts(labels: Sequence[int]) -> dict[str, int]:
+            return {
+                class_name: sum(label == class_index for label in labels)
+                for class_index, class_name in enumerate(_DIRECTIONAL_BARRIER_ORDER)
+            }
+
+        training_counts = class_counts(training_labels)
+        base_result.update({
+            "feature_count": len(feature_names),
+            "included_feature_families": sorted(selected_families),
+            "training_class_counts": training_counts,
+        })
+        if any(count == 0 for count in training_counts.values()):
+            return {
+                **base_result,
+                "status": "insufficient_training_class_variation",
+                "calibrated": False,
+            }
+
+        weights = self._fit_softmax_classes(
+            training_vectors,
+            training_labels,
+            class_count=len(_DIRECTIONAL_BARRIER_ORDER),
+        )
+        validation_vectors = tuple(
+            _normalise_vector(
+                _model_feature_vector(
+                    example.features,
+                    feature_names,
+                    require_additional_features=False,
+                ),
+                means,
+                scales,
+            )
+            for example in split.validation
+        )
+        calibration_split_index = len(split.validation) // 2
+        initial_fit_examples = split.validation[:calibration_split_index]
+        audit_examples = split.validation[calibration_split_index:]
+        audit_start = (
+            min(example.features.as_of for example in audit_examples)
+            if audit_examples else None
+        )
+        fit_indices = tuple(
+            index
+            for index, example in enumerate(initial_fit_examples)
+            if audit_start is not None
+            and barrier_for(example).outcome_end_time < audit_start
+        )
+        fit_examples = tuple(initial_fit_examples[index] for index in fit_indices)
+        fit_vectors = tuple(validation_vectors[index] for index in fit_indices)
+        audit_vectors = validation_vectors[calibration_split_index:]
+        fit_labels = labels_for(fit_examples)
+        audit_labels = labels_for(audit_examples)
+        fit_counts = class_counts(fit_labels)
+        audit_counts = class_counts(audit_labels)
+        fit_logits = tuple(
+            _linear_logits(weights, vector) for vector in fit_vectors
+        )
+        audit_logits = tuple(
+            _linear_logits(weights, vector) for vector in audit_vectors
+        )
+        temperature = self._calibrate_multiclass(fit_logits, fit_labels)
+        audit_probability_rows = tuple(
+            _softmax(logits, temperature) for logits in audit_logits
+        )
+        calibration_ece_by_class = {
+            class_name: self._expected_calibration_error(
+                tuple(row[class_index] for row in audit_probability_rows),
+                tuple(int(label == class_index) for label in audit_labels),
+            )
+            for class_index, class_name in enumerate(_DIRECTIONAL_BARRIER_ORDER)
+        }
+        calibration_ece = max(calibration_ece_by_class.values(), default=1.0)
+        minimum_class_samples = self.config.minimum_calibration_class_samples
+        all_validation_classes_supported = all(
+            fit_counts[class_name] >= minimum_class_samples
+            and audit_counts[class_name] >= minimum_class_samples
+            for class_name in _DIRECTIONAL_BARRIER_ORDER
+        )
+        calibrated = (
+            len(fit_examples) >= self.config.minimum_calibration_samples
+            and len(audit_examples) >= self.config.minimum_calibration_samples
+            and all_validation_classes_supported
+            and calibration_ece <= self.config.maximum_calibration_ece
+        )
+
+        test_vectors = tuple(
+            _normalise_vector(
+                _model_feature_vector(
+                    example.features,
+                    feature_names,
+                    require_additional_features=False,
+                ),
+                means,
+                scales,
+            )
+            for example in split.test
+        )
+        test_labels = labels_for(split.test)
+        test_probability_rows = tuple(
+            _softmax(_linear_logits(weights, vector), temperature)
+            for vector in test_vectors
+        )
+        test_counts = class_counts(test_labels)
+        test_sample_count = len(test_labels)
+        class_count = len(_DIRECTIONAL_BARRIER_ORDER)
+        training_priors = tuple(
+            training_counts[class_name] / len(training_labels)
+            for class_name in _DIRECTIONAL_BARRIER_ORDER
+        )
+        model_brier = sum(
+            sum(
+                (row[class_index] - float(label == class_index)) ** 2
+                for class_index in range(class_count)
+            )
+            for row, label in zip(test_probability_rows, test_labels, strict=True)
+        ) / test_sample_count
+        reference_brier = sum(
+            sum(
+                (training_priors[class_index] - float(label == class_index)) ** 2
+                for class_index in range(class_count)
+            )
+            for label in test_labels
+        ) / test_sample_count
+        brier_skill = (
+            1.0 - model_brier / reference_brier
+            if reference_brier > 1e-15 else None
+        )
+        log_loss = -sum(
+            math.log(max(1e-12, row[label]))
+            for row, label in zip(test_probability_rows, test_labels, strict=True)
+        ) / test_sample_count
+
+        confusion = [[0 for _ in range(class_count)] for _ in range(class_count)]
+        predicted_labels: list[int] = []
+        for row, actual in zip(test_probability_rows, test_labels, strict=True):
+            predicted = max(range(class_count), key=lambda index: row[index])
+            predicted_labels.append(predicted)
+            confusion[actual][predicted] += 1
+        accuracy = sum(
+            confusion[index][index] for index in range(class_count)
+        ) / test_sample_count
+        per_class_metrics: dict[str, dict[str, str | None]] = {}
+        per_class_average_precision: dict[str, float | None] = {}
+        per_class_recalls: list[float] = []
+        for class_index, class_name in enumerate(_DIRECTIONAL_BARRIER_ORDER):
+            true_positive = confusion[class_index][class_index]
+            predicted_count = sum(
+                confusion[actual][class_index] for actual in range(class_count)
+            )
+            actual_count = test_counts[class_name]
+            precision = (
+                true_positive / predicted_count if predicted_count else None
+            )
+            recall = true_positive / actual_count if actual_count else None
+            if recall is not None:
+                per_class_recalls.append(recall)
+
+            binary_labels = tuple(
+                int(label == class_index) for label in test_labels
+            )
+            scores = tuple(
+                row[class_index] for row in test_probability_rows
+            )
+            positive_count = sum(binary_labels)
+            average_precision: float | None = None
+            if positive_count:
+                ranked = sorted(
+                    zip(scores, binary_labels, strict=True),
+                    key=lambda item: item[0],
+                    reverse=True,
+                )
+                cumulative_true = 0
+                cumulative_seen = 0
+                previous_score: float | None = None
+                group_true = 0
+                group_size = 0
+                area = 0.0
+                for score, label in ranked:
+                    if previous_score is not None and score != previous_score:
+                        if group_true:
+                            cumulative_true += group_true
+                            cumulative_seen += group_size
+                            area += (
+                                group_true / positive_count
+                            ) * (cumulative_true / cumulative_seen)
+                        group_true = 0
+                        group_size = 0
+                    previous_score = score
+                    group_true += label
+                    group_size += 1
+                if group_true:
+                    cumulative_true += group_true
+                    cumulative_seen += group_size
+                    area += (
+                        group_true / positive_count
+                    ) * (cumulative_true / cumulative_seen)
+                average_precision = area
+            per_class_average_precision[class_name] = average_precision
+            class_brier = sum(
+                (row[class_index] - float(label == class_index)) ** 2
+                for row, label in zip(test_probability_rows, test_labels, strict=True)
+            ) / test_sample_count
+            per_class_metrics[class_name] = {
+                "precision": str(precision) if precision is not None else None,
+                "recall": str(recall) if recall is not None else None,
+                "average_precision": (
+                    str(average_precision)
+                    if average_precision is not None else None
+                ),
+                "brier_score": str(class_brier),
+                "positive_count": str(actual_count),
+            }
+
+        predicted_counts = {
+            class_name: predicted_labels.count(class_index)
+            for class_index, class_name in enumerate(_DIRECTIONAL_BARRIER_ORDER)
+        }
+        macro_recall = (
+            sum(per_class_recalls) / len(per_class_recalls)
+            if per_class_recalls else 0.0
+        )
+        return {
+            **base_result,
+            "status": "completed" if calibrated else "uncalibrated_research_only",
+            "calibrated": calibrated,
+            "calibration_status": (
+                "passed"
+                if calibrated
+                else (
+                    "class_coverage_insufficient"
+                    if not all_validation_classes_supported
+                    else "reliability_threshold_not_met"
+                )
+            ),
+            "calibration_temperature": str(temperature),
+            "calibration_expected_calibration_error": str(calibration_ece),
+            "calibration_expected_calibration_error_by_class": {
+                class_name: str(value)
+                for class_name, value in calibration_ece_by_class.items()
+            },
+            "calibration_fit_sample_count": len(fit_examples),
+            "calibration_fit_class_counts": fit_counts,
+            "calibration_audit_sample_count": len(audit_examples),
+            "calibration_audit_class_counts": audit_counts,
+            "test_class_counts": test_counts,
+            "test_predicted_class_counts": predicted_counts,
+            "test_confusion_matrix": confusion,
+            "test_accuracy": str(accuracy),
+            "test_macro_recall": str(macro_recall),
+            "test_multiclass_brier_score": str(model_brier),
+            "test_multiclass_brier_skill_score": (
+                str(brier_skill) if brier_skill is not None else None
+            ),
+            "test_log_loss": str(log_loss),
+            "test_class_metrics": per_class_metrics,
+            "test_lower_first_average_precision": (
+                str(per_class_average_precision["LOWER_FIRST"])
+                if per_class_average_precision["LOWER_FIRST"] is not None else None
+            ),
+            "test_lower_first_precision": per_class_metrics["LOWER_FIRST"]["precision"],
+            "test_lower_first_recall": per_class_metrics["LOWER_FIRST"]["recall"],
+            "test_lower_first_probability_mean": str(
+                sum(row[class_indices["LOWER_FIRST"]] for row in test_probability_rows)
+                / test_sample_count
+            ),
+        }
+
+    def _fit_softmax_classes(
+        self,
+        vectors: Sequence[Sequence[float]],
+        labels: Sequence[int],
+        *,
+        class_count: int,
+    ) -> tuple[tuple[float, ...], ...]:
+        feature_count = len(vectors[0]) + 1
+        weights = [[0.0] * feature_count for _ in range(class_count)]
+        sample_count = len(vectors)
+        for epoch in range(self.config.epochs):
+            gradients = [[0.0] * feature_count for _ in range(class_count)]
+            for vector, label in zip(vectors, labels, strict=True):
+                extended = (1.0, *vector)
+                probabilities = _softmax(_linear_logits(weights, vector))
+                for class_index in range(class_count):
+                    error = probabilities[class_index] - float(class_index == label)
+                    for feature_index, value in enumerate(extended):
+                        gradients[class_index][feature_index] += error * value
+            rate = self.config.learning_rate / math.sqrt(1.0 + epoch / 100.0)
+            for class_index in range(class_count):
+                for feature_index in range(feature_count):
+                    gradient = gradients[class_index][feature_index] / sample_count
+                    if feature_index:
+                        gradient += self.config.l2_penalty * weights[class_index][feature_index]
+                    weights[class_index][feature_index] -= rate * gradient
+        return tuple(tuple(row) for row in weights)
+
     def _fit_softmax(
         self,
         vectors: Sequence[Sequence[float]],
@@ -3953,9 +4427,30 @@ class LearningApplicationModule:
         analyses: Sequence[MarketAnalysis],
         candles: Sequence[Candle],
         horizon: PredictionHorizon,
+        *,
+        include_directional_barrier_outcomes: bool = False,
     ) -> tuple[LabelledTrainingExample, ...]:
         features = tuple(PredictionFeatures.from_analysis(item) for item in analyses)
-        return self.outcome_labeler.label_many(features, candles, horizon)
+        examples = self.outcome_labeler.label_many(features, candles, horizon)
+        if not include_directional_barrier_outcomes or not examples:
+            return examples
+        barrier_outcomes = self.outcome_labeler.label_many_directional_barriers(
+            features,
+            candles,
+            horizon,
+        )
+        by_feature_time = {
+            outcome.feature_as_of: outcome for outcome in barrier_outcomes
+        }
+        output: list[LabelledTrainingExample] = []
+        for example in examples:
+            barrier = by_feature_time.get(example.features.as_of)
+            if barrier is None:
+                raise InvalidTrainingDataError(
+                    "Directional barrier labels do not cover the historical training rows."
+                )
+            output.append(replace(example, directional_barrier_outcome=barrier))
+        return tuple(output)
 
     @staticmethod
     def sample_historical_analyses(
@@ -4186,6 +4681,21 @@ class LearningApplicationModule:
             })
         else:
             results.append(early_surge_result)
+        try:
+            directional_barrier_result = (
+                self.model_trainer.train_directional_barrier_research(
+                    split,
+                    included_feature_families=(),
+                )
+            )
+        except Exception as exc:
+            results.append({
+                "experiment": "directional_barrier_research_head",
+                "status": "failed",
+                "error_type": type(exc).__name__,
+            })
+        else:
+            results.append(directional_barrier_result)
         return tuple(results)
 
     def build_and_train_candidate(
@@ -6934,6 +7444,9 @@ class LocalApplicationOrchestrator:
                                 horizon_analyses,
                                 completed_candles,
                                 horizon,
+                                include_directional_barrier_outcomes=(
+                                    config.feature_ablation_enabled
+                                ),
                             )
                             raw_labelled_counts[horizon.name] += len(examples)
                             labelled_by_horizon[horizon.name].extend(examples)

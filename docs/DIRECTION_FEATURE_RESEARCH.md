@@ -794,3 +794,12 @@ The batch API `label_many_directional_barriers` validates one chronological inst
 This target is research-only. It does not alter the existing terminal-return direction label, surge-label v4 fingerprint, production forecast contract, router, decision policy, registry or execution path. The first implementation is a label foundation; no SHORT probability or paper SHORT proposal is enabled by it.
 
 The next modelling experiment should compare a calibrated multi-class first-passage model against the terminal-direction baseline on the same purged chronological folds. Preserve `NEITHER` and `AMBIGUOUS` as distinct observed outcomes. If a binary LONG-risk / downside-event target is tested, document whether ambiguous rows are excluded or assigned a conservative adverse class before training. Evaluate per-class Brier/log-loss/reliability, average precision and after-cost strategy outcomes. On Spot, an eventual downside forecast should initially be used only as a LONG-risk warning; actual short exposure remains out of scope.
+
+
+## 17. Research-only four-class first-passage model
+
+The next disposable branch, `feat/directional-barrier-model-research`, adds a four-output regularised softmax classifier for the PR #49 first-passage label. It is run only inside the opt-in grouped feature-ablation study and shares the existing purged chronological partition.
+
+Scaling and weights are fitted on training rows only. A single softmax temperature is chosen on an earlier validation-fit subset after purging outcomes that overlap the later calibration audit. Reliability is then audited independently for `UPPER_FIRST`, `LOWER_FIRST`, `NEITHER` and `AMBIGUOUS`. Missing training classes prevent model fitting; missing validation-fit or audit classes leave the model uncalibrated. The experiment reports multiclass Brier/skill, log loss, accuracy, macro recall, confusion matrix and per-class Brier, precision, recall and average precision on the untouched test set.
+
+No outcome class is collapsed into another. In particular, `AMBIGUOUS` OHLC paths remain a separate outcome rather than being guessed as upper- or lower-first. The model creates no deployable artifact, is not registered/promoted and is not consumed by the LONG/SHORT decision engine. It is not a short strategy or a result about profitability. A validated `LOWER_FIRST` probability may later be studied as a Spot LONG-risk warning; actual short exposure remains out of scope.

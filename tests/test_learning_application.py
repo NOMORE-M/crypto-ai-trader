@@ -29,6 +29,7 @@ from crypto_trader.learning_application import (
     _LINEAR_FEATURE_NAMES,
     ApplicationRunStore,
     ApplicationRuntimeConfig,
+    DirectionalBarrierOutcome,
     ForecastEvaluationExample,
     ForecastEvaluator,
     HistoricalOutcomeLabeler,
@@ -2026,9 +2027,19 @@ async def test_scheduled_training_builds_candidate_from_completed_stored_candles
     )
     assert result.feature_ablation_enabled is True
     assert result.feature_ablation_horizons_run == 1
-    assert len(result.feature_ablation_results) == 7
+    assert len(result.feature_ablation_results) == 8
     assert result.feature_ablation_results[0]["experiment"] == "baseline"
     assert result.feature_ablation_results[0]["status"] == "completed"
+    barrier_result = result.feature_ablation_results[-1]
+    assert barrier_result["experiment"] == "directional_barrier_research_head"
+    assert barrier_result["status"] == "insufficient_training_class_variation"
+    assert barrier_result["training_class_counts"] == {
+        "UPPER_FIRST": 0,
+        "LOWER_FIRST": 0,
+        "NEITHER": 218,
+        "AMBIGUOUS": 18,
+    }
+    assert barrier_result["calibrated"] is False
     versions = registry.model_versions(HORIZON_1M.name)
     assert len(versions) == 1
     assert versions[0]["status"] in {"candidate", "active"}
@@ -2620,6 +2631,84 @@ def diverse_walk_forward_split() -> WalkForwardSplit:
     )
 
 
+def attach_directional_barrier_outcomes(
+    split: WalkForwardSplit,
+) -> WalkForwardSplit:
+    class_order = (
+        "UPPER_FIRST",
+        "LOWER_FIRST",
+        "NEITHER",
+        "AMBIGUOUS",
+    )
+
+    def attach(
+        examples: tuple[LabelledTrainingExample, ...],
+    ) -> tuple[LabelledTrainingExample, ...]:
+        output: list[LabelledTrainingExample] = []
+        for index, example in enumerate(examples):
+            barrier_class = class_order[index % len(class_order)]
+            time_up = (
+                Decimal("30")
+                if barrier_class in {"UPPER_FIRST", "AMBIGUOUS"} else None
+            )
+            time_down = (
+                Decimal("30")
+                if barrier_class in {"LOWER_FIRST", "AMBIGUOUS"} else None
+            )
+            barrier = DirectionalBarrierOutcome(
+                instrument=example.features.instrument,
+                timeframe=example.features.timeframe,
+                horizon=example.outcome.horizon,
+                feature_as_of=example.features.as_of,
+                outcome_end_time=example.outcome.outcome_end_time,
+                entry_price=Decimal("100"),
+                upper_barrier_price=Decimal("105"),
+                lower_barrier_price=Decimal("94"),
+                upside_fraction=Decimal("0.05"),
+                downside_fraction=Decimal("0.06"),
+                barrier_class=barrier_class,
+                time_to_upside_seconds=time_up,
+                time_to_downside_seconds=time_down,
+            )
+            output.append(
+                replace(example, directional_barrier_outcome=barrier)
+            )
+        return tuple(output)
+
+    return replace(
+        split,
+        training=attach(split.training),
+        validation=attach(split.validation),
+        test=attach(split.test),
+    )
+
+
+def set_barrier_class(
+    example: LabelledTrainingExample,
+    barrier_class: str,
+) -> LabelledTrainingExample:
+    current = example.directional_barrier_outcome
+    if current is None:
+        raise AssertionError("Synthetic barrier fixture is missing its outcome.")
+    time_up = (
+        Decimal("30")
+        if barrier_class in {"UPPER_FIRST", "AMBIGUOUS"} else None
+    )
+    time_down = (
+        Decimal("30")
+        if barrier_class in {"LOWER_FIRST", "AMBIGUOUS"} else None
+    )
+    return replace(
+        example,
+        directional_barrier_outcome=replace(
+            current,
+            barrier_class=barrier_class,
+            time_to_upside_seconds=time_up,
+            time_to_downside_seconds=time_down,
+        ),
+    )
+
+
 def test_temporal_splitter_keeps_held_out_instruments_out_of_fit_and_validation() -> None:
     examples: list[LabelledTrainingExample] = []
     for asset_index in range(8):
@@ -2671,8 +2760,119 @@ def _instrument_key_for_test(selected: Instrument) -> str:
     ))
 
 
+def test_label_historical_examples_attach_barrier_outcomes_only_when_requested() -> None:
+    rows = (
+        candle(0, "100", "101", "99"),
+        replace(candle(1, "103", "106", "99"), open=Decimal("100")),
+    )
+    analyses = (analysis_for(rows[0]),)
+    learning = LearningApplicationModule()
+
+    ordinary = learning.label_historical_examples(
+        analyses,
+        rows,
+        HORIZON_1M,
+    )
+    research = learning.label_historical_examples(
+        analyses,
+        rows,
+        HORIZON_1M,
+        include_directional_barrier_outcomes=True,
+    )
+
+    assert ordinary[0].directional_barrier_outcome is None
+    assert research[0].directional_barrier_outcome is not None
+    assert research[0].directional_barrier_outcome.barrier_class == "UPPER_FIRST"
+
+
+def test_labelled_training_example_rejects_barrier_entry_price_mismatch() -> None:
+    example = attach_directional_barrier_outcomes(
+        diverse_walk_forward_split()
+    ).training[0]
+    barrier = example.directional_barrier_outcome
+    assert barrier is not None
+    mismatched_barrier = replace(
+        barrier,
+        entry_price=Decimal("101"),
+        upper_barrier_price=Decimal("106.05"),
+        lower_barrier_price=Decimal("94.94"),
+    )
+
+    with pytest.raises(ValueError, match="feature/entry row"):
+        LabelledTrainingExample(
+            features=example.features,
+            outcome=example.outcome,
+            directional_barrier_outcome=mismatched_barrier,
+        )
+
+
+def test_directional_barrier_research_head_fails_closed_without_training_class_variation() -> None:
+    split = attach_directional_barrier_outcomes(diverse_walk_forward_split())
+    split = replace(
+        split,
+        training=tuple(
+            set_barrier_class(example, "UPPER_FIRST")
+            for example in split.training
+        ),
+    )
+    trainer = LinearModelTrainer(
+        LinearModelTrainingConfig(
+            epochs=20,
+            minimum_training_samples=30,
+            minimum_calibration_samples=15,
+            minimum_calibration_class_samples=1,
+            maximum_calibration_ece=1.0,
+        )
+    )
+
+    result = trainer.train_directional_barrier_research(split)
+
+    assert result["status"] == "insufficient_training_class_variation"
+    assert result["calibrated"] is False
+    assert result["training_class_counts"] == {
+        "UPPER_FIRST": 60,
+        "LOWER_FIRST": 0,
+        "NEITHER": 0,
+        "AMBIGUOUS": 0,
+    }
+
+
+def test_directional_barrier_research_head_requires_all_validation_audit_classes() -> None:
+    split = attach_directional_barrier_outcomes(diverse_walk_forward_split())
+    validation = (
+        *split.validation[:15],
+        *tuple(
+            set_barrier_class(example, "UPPER_FIRST")
+            for example in split.validation[15:]
+        ),
+    )
+    trainer = LinearModelTrainer(
+        LinearModelTrainingConfig(
+            epochs=20,
+            minimum_training_samples=30,
+            minimum_calibration_samples=15,
+            minimum_calibration_class_samples=1,
+            maximum_calibration_ece=1.0,
+        )
+    )
+
+    result = trainer.train_directional_barrier_research(
+        replace(split, validation=validation)
+    )
+
+    assert result["status"] == "uncalibrated_research_only"
+    assert result["calibrated"] is False
+    assert result["calibration_status"] == "class_coverage_insufficient"
+    assert result["calibration_audit_class_counts"] == {
+        "UPPER_FIRST": 15,
+        "LOWER_FIRST": 0,
+        "NEITHER": 0,
+        "AMBIGUOUS": 0,
+    }
+
+
 def test_grouped_feature_ablation_uses_identical_temporal_partitions() -> None:
-    split = diverse_walk_forward_split()
+    split = attach_directional_barrier_outcomes(diverse_walk_forward_split())
 
     def enrich(
         examples: tuple[LabelledTrainingExample, ...],
@@ -2717,6 +2917,7 @@ def test_grouped_feature_ablation_uses_identical_temporal_partitions() -> None:
                 epochs=30,
                 minimum_training_samples=30,
                 minimum_calibration_samples=15,
+                minimum_calibration_class_samples=1,
                 maximum_calibration_ece=1.0,
             )
         )
@@ -2736,8 +2937,18 @@ def test_grouped_feature_ablation_uses_identical_temporal_partitions() -> None:
         "volatility",
         "all_market_features",
         "early_surge_research_head",
+        "directional_barrier_research_head",
     ]
-    baseline, price, flow, depth, volatility, all_features, early_head = results
+    (
+        baseline,
+        price,
+        flow,
+        depth,
+        volatility,
+        all_features,
+        early_head,
+        barrier_head,
+    ) = results
     assert baseline["status"] == "completed"
     assert baseline["additional_feature_count"] == 0
     for item in (baseline, price, flow, depth, volatility, all_features):
@@ -2776,6 +2987,25 @@ def test_grouped_feature_ablation_uses_identical_temporal_partitions() -> None:
     assert early_head["test_early_surge_negative_count"] == 20
     assert early_head["test_brier_score"] is not None
     assert early_head["test_average_precision"] is not None
+    assert barrier_head["experiment"] == "directional_barrier_research_head"
+    assert barrier_head["status"] == "completed"
+    assert barrier_head["calibrated"] is True
+    assert barrier_head["training_class_counts"] == {
+        "UPPER_FIRST": 15,
+        "LOWER_FIRST": 15,
+        "NEITHER": 15,
+        "AMBIGUOUS": 15,
+    }
+    assert barrier_head["test_class_counts"] == {
+        "UPPER_FIRST": 8,
+        "LOWER_FIRST": 8,
+        "NEITHER": 7,
+        "AMBIGUOUS": 7,
+    }
+    assert barrier_head["test_multiclass_brier_score"] is not None
+    assert barrier_head["test_log_loss"] is not None
+    assert barrier_head["test_lower_first_average_precision"] is not None
+    assert barrier_head["test_confusion_matrix"] is not None
     assert all_features["additional_feature_count"] > price["additional_feature_count"]
 
 

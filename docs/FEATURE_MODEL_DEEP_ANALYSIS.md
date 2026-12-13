@@ -475,3 +475,22 @@ The present three-class direction head is trained from the terminal close return
 The disposable branch `feat/directional-barrier-research` adds a research-only first-passage label with four states: `UPPER_FIRST`, `LOWER_FIRST`, `NEITHER` and `AMBIGUOUS`. It uses next-candle-open entry, configurable +5% / -6% default barriers, timestamps a subsequent candle gap at that candle open relative to entry, and explicitly marks one-candle touches of both barriers as ambiguous. The batch labeler is chronological, validates data gaps and omits only incomplete trailing horizons.
 
 This is label infrastructure only. It does not change production direction outputs, surge-label v4, model routing, SHORT decisions or execution. It is not a model-performance result. The next step is a research-only calibrated model and held-out comparison against terminal-return direction, with separate treatment for neutral/no-barrier and ambiguous paths. Use downside probability as a Spot LONG-risk warning until an independently costed and supported short strategy exists.
+
+
+## 17. Four-class first-passage research classifier
+
+The disposable branch `feat/directional-barrier-model-research` builds a four-output regularised softmax classifier over the first-passage outcomes added in PR #49. It runs only inside the existing opt-in feature-ablation study and returns metrics only.
+
+The experiment:
+- Attaches the barrier outcome to each historical example only when the feature-ablation flag is enabled; ordinary model training does not compute or carry the extra label.
+- Uses the existing purged chronological train/validation/test partition.
+- Fits feature scaling and model weights on training rows only, preserving the natural class distribution.
+- Chooses one softmax temperature on an earlier validation subset after purging outcomes that extend into the later validation audit.
+- Audits one-vs-rest reliability independently for all four classes on later validation rows. Calibration is marked failed when any class is below the configured minimum sample count or any class ECE exceeds the configured limit.
+- Reports untouched-test multiclass Brier score/skill, log loss, accuracy, macro recall, confusion matrix, and class-wise Brier, precision, recall and average precision. `LOWER_FIRST` precision/recall/AP are made explicit for downside-risk analysis.
+
+If any training class is absent, the experiment returns `insufficient_training_class_variation`. If any class is absent from the calibration fit or audit, the result remains `uncalibrated_research_only`. It does not merge `NEITHER` or `AMBIGUOUS` into either direction and it does not infer an intrabar order.
+
+The result is appended as `directional_barrier_research_head` in `feature_ablation_results`. It creates no artifact, registry row, production forecast, SHORT proposal or decision-engine input. A `LOWER_FIRST` probability may eventually be investigated as a Spot LONG-risk warning, but this implementation does not create a SHORT strategy or prove profitable downside trades.
+
+The opt-in workflow now runs six surge-model feature comparisons, one binary early-surge research head and one four-class directional barrier head: up to eight small linear fits per selected horizon. It remains disabled by default and is bounded by `APP_MODEL_FEATURE_ABLATION_MAX_HORIZONS`.
