@@ -241,6 +241,7 @@ def test_binance_archive_import_cli_requires_explicit_apply_and_backup_path() ->
             "--end-date",
             "2024-12-31",
             "--apply",
+            "--confirm-application-stopped",
             "--backup-dir",
             "/mnt/backup/verified",
         ]
@@ -266,6 +267,33 @@ def test_binance_archive_import_cli_accepts_all_persisted_spot_symbols() -> None
     assert arguments.apply is False
 
 
+def test_binance_archive_apply_requires_stopped_application_acknowledgement(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    result = main(
+        [
+            "import-binance-spot-klines",
+            "--data-dir",
+            str(tmp_path / "data"),
+            "--symbol",
+            "BTC/USDT",
+            "--start-date",
+            "2024-12-01",
+            "--end-date",
+            "2024-12-31",
+            "--apply",
+            "--backup-dir",
+            str(tmp_path / "not-a-backup"),
+        ]
+    )
+
+    assert result == 1
+    assert "--confirm-application-stopped is required with --apply" in (
+        capsys.readouterr().err
+    )
+
+
 def test_binance_archive_apply_fails_closed_without_verified_backup(
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
@@ -282,6 +310,7 @@ def test_binance_archive_apply_fails_closed_without_verified_backup(
             "--end-date",
             "2024-12-31",
             "--apply",
+            "--confirm-application-stopped",
         ]
     )
 
