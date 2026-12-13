@@ -433,7 +433,7 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 - Summary: Record the merged PR #66 calibration diagnostics, current main and disposable-branch state, the verified Python 3.11/3.12 validation result, and the owner-PC versus remote-main commit difference. Clarify the next operator steps for local sync, a fresh v3 training run, per-horizon diagnostic review, spread coverage and the formal paper soak. No application code, database, configuration, risk or execution changes.
 
 ## PR #68 — fix(learning): clamp directional softmax probability rounding
-- Merged (UTC): pending
-- Merge commit: pending
+- Merged (UTC): 2026-12-13 16:11:04 UTC
+- Merge commit: [c67e490880c1fd2b4fbe1ee413549264824bd874](https://github.com/NOMORE-M/crypto-ai-trader/commit/c67e490880c1fd2b4fbe1ee413549264824bd874)
 - Pull request: [#68](https://github.com/NOMORE-M/crypto-ai-trader/pull/68)
 - Summary: Prevent candidate evaluation from failing when the LONG and SHORT components of a three-class softmax sum to slightly more than one after floating-point rounding and Decimal conversion. Cap the exported SHORT probability at the remaining probability mass, add a deterministic regression test and version the candidate-evaluation fingerprint so the pre-fix completed training run is retried after deployment. Calibration method, class-support thresholds, labels, promotion gates, model routing, risk and execution remain unchanged.
