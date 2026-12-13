@@ -1,0 +1,500 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light">
+<title>Crypto AI Trader — Paper Dashboard</title>
+<style>
+:root{
+ color-scheme:light;
+ --ink:#17243a;--muted:#65748b;--line:#e4eaf2;--panel:#fff;
+ --canvas:#f3f6fb;--navy:#101d32;--navy-2:#172b47;--blue:#3568d4;
+ --blue-soft:#edf3ff;--green:#147a55;--green-soft:#e8f7f0;
+ --amber:#98620c;--amber-soft:#fff5df;--red:#b33d45;--red-soft:#fff0f0;
+ --shadow:0 8px 28px rgba(24,42,69,.055);
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth;scroll-padding-top:88px}
+body{margin:0;background:var(--canvas);color:var(--ink);font:14px/1.55 Inter,ui-sans-serif,system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+button{font:inherit}
+a{color:inherit}
+.masthead{background:linear-gradient(112deg,var(--navy),var(--navy-2));color:#fff;padding:26px max(22px,calc((100vw - 1360px)/2))}
+.masthead-inner{max-width:1360px;margin:auto;display:flex;align-items:center;justify-content:space-between;gap:24px;flex-wrap:wrap}
+.brand{display:flex;align-items:center;gap:14px}
+.brand-mark{width:42px;height:42px;border-radius:13px;display:grid;place-items:center;background:linear-gradient(145deg,#6d9cff,#3c6fd4);font-weight:800;font-size:20px;box-shadow:0 5px 16px rgba(52,105,211,.35)}
+.eyebrow{margin:0 0 4px;color:#a9bddb;text-transform:uppercase;letter-spacing:.13em;font-size:10px;font-weight:750}
+h1{font-size:22px;line-height:1.2;margin:0;font-weight:750;letter-spacing:-.025em}
+.subtitle{margin:5px 0 0;color:#bfcee2;font-size:12px}
+.header-actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.mode-pill,.lock-pill{display:inline-flex;align-items:center;gap:7px;padding:8px 11px;border-radius:999px;font-size:11px;font-weight:750;letter-spacing:.045em}
+.mode-pill{background:rgba(39,185,132,.16);color:#9be4c4;border:1px solid rgba(113,224,174,.26)}
+.lock-pill{background:rgba(255,255,255,.08);color:#e1e9f5;border:1px solid rgba(255,255,255,.15)}
+.dot{width:7px;height:7px;border-radius:50%;background:currentColor;display:inline-block}
+.refresh-button{border:1px solid rgba(255,255,255,.22);background:#fff;color:var(--navy);border-radius:9px;padding:9px 13px;font-size:12px;font-weight:700;cursor:pointer}
+.refresh-button:hover{background:#edf3ff}
+.refresh-button:disabled{opacity:.6;cursor:wait}
+.shell{max-width:1360px;margin:auto;padding:0 22px 40px}
+.nav{display:flex;gap:6px;overflow-x:auto;padding:13px 0 15px;border-bottom:1px solid var(--line);margin-bottom:23px}
+.nav a{text-decoration:none;color:var(--muted);font-size:12px;font-weight:650;padding:7px 11px;border-radius:8px;white-space:nowrap}
+.nav a:hover,.nav a:focus-visible{background:#e8eef8;color:var(--ink);outline:none}
+.section{margin:25px 0 0;scroll-margin-top:90px}
+.section-heading{display:flex;align-items:flex-end;justify-content:space-between;gap:14px;margin-bottom:13px;flex-wrap:wrap}
+.section-heading h2{font-size:16px;margin:0;letter-spacing:-.015em}
+.section-heading p{font-size:11px;color:var(--muted);margin:3px 0 0}
+.overline{font-size:10px;text-transform:uppercase;letter-spacing:.1em;color:var(--muted);font-weight:750}
+.health-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+.health-tile,.panel,.metric-card{background:var(--panel);border:1px solid var(--line);border-radius:13px;box-shadow:var(--shadow)}
+.health-tile{padding:14px 16px;min-height:92px}
+.tile-label{font-size:11px;color:var(--muted);font-weight:650}
+.tile-value{font-size:15px;font-weight:750;margin-top:7px;display:flex;align-items:center;gap:8px;overflow-wrap:anywhere}
+.tile-detail{font-size:11px;color:var(--muted);margin-top:3px}
+.status-mark{width:8px;height:8px;border-radius:50%;background:#a4afbe;flex:0 0 auto}
+.status-mark.ok{background:#22a477;box-shadow:0 0 0 3px #e5f6ef}
+.status-mark.warn{background:#d69a29;box-shadow:0 0 0 3px #fff5df}
+.status-mark.bad{background:#d55b62;box-shadow:0 0 0 3px #fff0f0}
+.notice{margin-top:13px;border:1px solid #d9e5f6;background:#eef4fd;border-radius:11px;padding:11px 14px;color:#385273;font-size:12px;display:flex;gap:10px;align-items:flex-start}
+.notice strong{color:#203d65}
+.panel{padding:17px 18px;min-width:0}
+.metrics-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.metric-card{padding:15px 16px;box-shadow:none}
+.metric-label{font-size:11px;color:var(--muted);font-weight:650}
+.metric-value{font-size:22px;letter-spacing:-.035em;font-weight:780;margin-top:5px;overflow-wrap:anywhere}
+.metric-sub{font-size:10px;color:var(--muted);margin-top:4px}
+.positive{color:var(--green)!important}.negative{color:var(--red)!important}
+.muted{color:var(--muted)}
+.small-note{font-size:10px;color:var(--muted);margin:12px 2px 0;line-height:1.5}
+.panel-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:13px}
+.panel-title{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:13px}
+.panel-title h3{font-size:13px;margin:0;font-weight:750}
+.panel-title span{font-size:10px;color:var(--muted)}
+.badge{display:inline-flex;align-items:center;gap:6px;border-radius:999px;padding:4px 8px;font-size:10px;font-weight:750;white-space:nowrap;background:#edf1f6;color:#536176}
+.badge.ok{background:var(--green-soft);color:var(--green)}
+.badge.warn{background:var(--amber-soft);color:var(--amber)}
+.badge.bad{background:var(--red-soft);color:var(--red)}
+.table-wrap{width:100%;overflow:auto;border:1px solid var(--line);border-radius:9px}
+table{border-collapse:separate;border-spacing:0;width:100%;min-width:620px;font-size:11px}
+th,td{padding:10px 11px;text-align:left;border-bottom:1px solid #edf0f5;white-space:nowrap;vertical-align:middle}
+th{background:#f7f9fc;color:#65748b;font-size:9px;text-transform:uppercase;letter-spacing:.055em;font-weight:750;position:sticky;top:0}
+tbody tr:last-child td{border-bottom:0}
+tbody tr:hover{background:#f8faff}
+.empty{padding:17px 5px;color:var(--muted);font-size:12px}
+.progress-track{height:9px;background:#edf1f6;border-radius:99px;overflow:hidden;margin:12px 0 8px}
+.progress-fill{height:100%;background:linear-gradient(90deg,#477fe0,#43b99a);border-radius:99px;transition:width .25s ease}
+.progress-meta{display:flex;justify-content:space-between;gap:12px;color:var(--muted);font-size:10px}
+.detail-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-top:12px}
+.detail-box{background:#f7f9fc;border:1px solid #edf0f5;border-radius:9px;padding:11px}
+.detail-box strong{display:block;font-size:15px}
+.detail-box span{display:block;font-size:10px;color:var(--muted);margin-top:2px}
+.list{display:grid;gap:7px;margin-top:12px}
+.list-item{padding:9px 11px;background:#f8f9fc;border:1px solid #edf0f5;border-radius:8px;font-size:11px;overflow-wrap:anywhere}
+.list-item.warn{border-color:#f0dfb9;background:#fffaf0;color:#765116}
+.list-item.bad{border-color:#f1d1d3;background:#fff7f7;color:#8f343b}
+.status-line{display:flex;align-items:center;gap:9px;flex-wrap:wrap}
+#refresh-meta{color:#b8c8df;font-size:10px}
+.footer{border-top:1px solid var(--line);margin-top:32px;padding:16px 0 0;color:var(--muted);font-size:10px;display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap}
+:focus-visible{outline:3px solid #8eb2ff;outline-offset:2px}
+@media(max-width:900px){.health-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.metrics-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:680px){.masthead{padding:20px 16px}.shell{padding:0 14px 28px}.masthead-inner{align-items:flex-start}.header-actions{width:100%}.health-grid,.panel-grid{grid-template-columns:1fr}.metrics-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.metric-card{padding:12px}.metric-value{font-size:18px}.panel{padding:14px}.nav{margin-bottom:16px}}
+@media(max-width:380px){.metrics-grid{grid-template-columns:1fr}.mode-pill,.lock-pill{font-size:10px}}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}*,*::before,*::after{transition:none!important}}
+</style>
+</head>
+<body>
+<header class="masthead">
+ <div class="masthead-inner">
+  <div class="brand">
+   <div class="brand-mark" aria-hidden="true">C</div>
+   <div>
+    <p class="eyebrow">Local market intelligence</p>
+    <h1>Crypto AI Trader</h1>
+    <p class="subtitle">Paper-trading command centre · read-only dashboard</p>
+   </div>
+  </div>
+  <div class="header-actions">
+   <span class="mode-pill"><span class="dot"></span>PAPER MODE</span>
+   <span class="lock-pill">LIVE EXECUTION LOCKED</span>
+   <button class="refresh-button" id="refresh-button" type="button">Refresh now ↻</button>
+   <span id="refresh-meta" aria-live="polite">Connecting…</span>
+  </div>
+ </div>
+</header>
+<div class="shell">
+ <nav class="nav" aria-label="Dashboard sections">
+  <a href="#overview">Overview</a>
+  <a href="#portfolio">Portfolio</a>
+  <a href="#activity">Activity</a>
+  <a href="#learning">Learning</a>
+  <a href="#integrity">Integrity</a>
+ </nav>
+ <main>
+  <section class="section" id="overview" aria-labelledby="overview-title">
+   <div class="section-heading">
+    <div><span class="overline">System overview</span><h2 id="overview-title">Runtime health</h2><p>Live status from the local application process.</p></div>
+    <span id="health-badge" class="badge">Connecting</span>
+   </div>
+   <div class="health-grid" id="health-indicators" aria-live="polite">
+    <article class="health-tile"><div class="tile-label">Scheduler</div><div class="tile-value">Checking…</div><div class="tile-detail">Application cycle runner</div></article>
+    <article class="health-tile"><div class="tile-label">Forecast models</div><div class="tile-value">Checking…</div><div class="tile-detail">Readiness status</div></article>
+    <article class="health-tile"><div class="tile-label">Protective exits</div><div class="tile-value">Checking…</div><div class="tile-detail">Paper position monitor</div></article>
+    <article class="health-tile"><div class="tile-label">Last cycle</div><div class="tile-value">Checking…</div><div class="tile-detail">Most recent completed scan</div></article>
+   </div>
+   <div class="notice"><strong>Paper-only boundary</strong><span>This dashboard is read-only. The application reports paper account activity only; live order execution is not implemented and remains disabled.</span></div>
+  </section>
+
+  <section class="section" id="portfolio" aria-labelledby="portfolio-title">
+   <div class="section-heading"><div><span class="overline">Simulated account</span><h2 id="portfolio-title">Portfolio overview</h2><p>Equity and P/L are calculated from the paper ledger and persisted market marks.</p></div><span id="portfolio-badge" class="badge">Loading</span></div>
+   <div id="portfolio-summary" class="metrics-grid"><article class="metric-card"><div class="metric-label">Paper account</div><div class="metric-value">Loading…</div></article></div>
+   <p class="small-note" id="portfolio-note">P/L includes filled fees. Open-position unrealised P/L is shown gross of future exit fees.</p>
+   <div class="panel-grid" style="margin-top:13px">
+    <section class="panel" aria-labelledby="open-title"><div class="panel-title"><h3 id="open-title">Open positions</h3><span id="open-count">—</span></div><div id="open-positions" class="empty">Loading positions…</div></section>
+    <section class="panel" aria-labelledby="closed-title"><div class="panel-title"><h3 id="closed-title">Closed positions</h3><span id="closed-count">—</span></div><div id="closed-positions" class="empty">Loading history…</div></section>
+   </div>
+  </section>
+
+  <section class="section" id="activity" aria-labelledby="activity-title">
+   <div class="section-heading"><div><span class="overline">Market operations</span><h2 id="activity-title">Recent activity</h2><p>Completed application cycles and recorded paper decisions.</p></div></div>
+   <div class="panel-grid">
+    <section class="panel" aria-labelledby="cycles-title"><div class="panel-title"><h3 id="cycles-title">Recent cycles</h3><span>Latest 50</span></div><div id="cycles" class="empty">Loading cycles…</div></section>
+    <section class="panel" aria-labelledby="decisions-title"><div class="panel-title"><h3 id="decisions-title">Recent decisions</h3><span>Latest 100</span></div><div id="decisions" class="empty">Loading decisions…</div></section>
+   </div>
+  </section>
+
+  <section class="section" id="learning" aria-labelledby="learning-title">
+   <div class="section-heading"><div><span class="overline">Data and model lifecycle</span><h2 id="learning-title">Learning pipeline</h2><p>Historical coverage, scheduled training and registered model versions.</p></div></div>
+   <div class="panel-grid">
+    <section class="panel" aria-labelledby="history-title"><div class="panel-title"><h3 id="history-title">Historical bootstrap</h3><span id="history-badge" class="badge">Loading</span></div><div id="history" class="empty">Loading bootstrap state…</div></section>
+    <section class="panel" aria-labelledby="training-title"><div class="panel-title"><h3 id="training-title">Scheduled training</h3><span id="training-badge" class="badge">Loading</span></div><div id="training" class="empty">Loading training summary…</div></section>
+   </div>
+   <section class="panel" style="margin-top:13px" aria-labelledby="models-title"><div class="panel-title"><h3 id="models-title">Model registry</h3><span id="models-count">—</span></div><div id="models" class="empty">Loading registered models…</div></section>
+  </section>
+
+  <section class="section" id="integrity" aria-labelledby="integrity-title">
+   <div class="section-heading"><div><span class="overline">Operational safeguards</span><h2 id="integrity-title">Paper ledger integrity</h2><p>Read-only reconciliation of orders, fills, positions and ledger entries.</p></div><span id="reconciliation-badge" class="badge">Checking</span></div>
+   <div class="panel"><div id="reconciliation" class="empty">Reconciliation has not been checked.</div></div>
+  </section>
+ </main>
+ <footer class="footer"><span>Crypto AI Trader · local-first · paper mode only</span><span>Auto-refresh every 10 seconds · no external assets or analytics</span></footer>
+</div>
+<script>
+const byId=id=>document.getElementById(id);
+let refreshInProgress=false;
+function number(value,digits){
+ const n=Number(value);
+ return value===null||value===undefined||value===""||!Number.isFinite(n)?"—":
+  n.toLocaleString(undefined,{maximumFractionDigits:digits===undefined?2:digits});
+}
+function money(value,asset,digits){
+ const rendered=number(value,digits===undefined?4:digits);
+ return rendered==="—"?"—":rendered+(asset?" "+asset:"");
+}
+function percent(value){const n=Number(value);return Number.isFinite(n)?number(n,2)+"%":"—";}
+function signedTone(value){const n=Number(value);return Number.isFinite(n)&&n>0?"positive":Number.isFinite(n)&&n<0?"negative":"";}
+function dateTime(value){
+ if(!value)return "—";
+ const date=new Date(value);
+ return Number.isNaN(date.getTime())?String(value):date.toLocaleString();
+}
+function age(value){
+ const seconds=Number(value);
+ if(!Number.isFinite(seconds))return "—";
+ if(seconds<60)return Math.round(seconds)+"s";
+ if(seconds<3600)return Math.floor(seconds/60)+"m";
+ return (seconds/3600).toFixed(1)+"h";
+}
+function badge(label,tone){
+ const node=document.createElement("span");
+ node.className="badge"+(tone?" "+tone:"");
+ node.textContent=label;
+ return node;
+}
+function setBadge(id,label,tone){byId(id).replaceChildren(badge(label,tone));}
+function tile(label,value,detail,tone){
+ const article=document.createElement("article");article.className="health-tile";
+ const name=document.createElement("div");name.className="tile-label";name.textContent=label;
+ const val=document.createElement("div");val.className="tile-value";
+ const mark=document.createElement("span");mark.className="status-mark"+(tone?" "+tone:"");
+ const text=document.createElement("span");text.textContent=value;
+ val.append(mark,text);
+ const desc=document.createElement("div");desc.className="tile-detail";desc.textContent=detail||"";
+ article.append(name,val,desc);return article;
+}
+function metric(label,value,detail,tone){
+ const article=document.createElement("article");article.className="metric-card";
+ const name=document.createElement("div");name.className="metric-label";name.textContent=label;
+ const val=document.createElement("div");val.className="metric-value"+(tone?" "+tone:"");val.textContent=value;
+ const sub=document.createElement("div");sub.className="metric-sub";sub.textContent=detail||"";
+ article.append(name,val,sub);return article;
+}
+function table(headers,rows,emptyMessage){
+ if(!rows||!rows.length){
+  const empty=document.createElement("div");empty.className="empty";empty.textContent=emptyMessage;return empty;
+ }
+ const wrap=document.createElement("div");wrap.className="table-wrap";
+ const t=document.createElement("table");
+ const thead=document.createElement("thead"),head=document.createElement("tr");
+ headers.forEach(label=>{const th=document.createElement("th");th.scope="col";th.textContent=label;head.append(th);});
+ thead.append(head);t.append(thead);
+ const tbody=document.createElement("tbody");
+ rows.forEach(row=>{
+  const tr=document.createElement("tr");
+  row.forEach(item=>{
+   const td=document.createElement("td");
+   if(item&&typeof item==="object"){
+    td.textContent=item.text===null||item.text===undefined?"—":String(item.text);
+    if(item.tone)td.className=item.tone;
+    if(item.title)td.title=item.title;
+   }else td.textContent=item===null||item===undefined?"—":String(item);
+   tr.append(td);
+  });
+  tbody.append(tr);
+ });
+ t.append(tbody);wrap.append(t);return wrap;
+}
+function detail(label,value){
+ const box=document.createElement("div");box.className="detail-box";
+ const strong=document.createElement("strong");strong.textContent=value;
+ const caption=document.createElement("span");caption.textContent=label;
+ box.append(strong,caption);return box;
+}
+function list(items,tone){
+ const wrap=document.createElement("div");wrap.className="list";
+ items.forEach(value=>{
+  const row=document.createElement("div");row.className="list-item"+(tone?" "+tone:"");row.textContent=value;wrap.append(row);
+ });
+ return wrap;
+}
+function errorBlock(message){
+ const node=document.createElement("div");node.className="empty";node.textContent=message;return node;
+}
+function renderHealth(health){
+ if(health.__error){
+  setBadge("health-badge","API unavailable","bad");
+  byId("health-indicators").replaceChildren(
+   tile("Scheduler","Unavailable","Could not reach local API","bad"),
+   tile("Forecast models","Unknown","Status unavailable","warn"),
+   tile("Protective exits","Unknown","Status unavailable","warn"),
+   tile("Last cycle","Unknown","Status unavailable","warn")
+  );return;
+ }
+ setBadge("health-badge","Local API connected","ok");
+ const last=health.last_cycle;
+ byId("health-indicators").replaceChildren(
+  tile("Scheduler",health.scheduler_running?"Running":"Stopped","Application cycle runner",health.scheduler_running?"ok":"warn"),
+  tile("Forecast models",health.model_ready?"Ready":"No model · NO_TRADE",health.model_ready?"Model router has a ready model":"No eligible promoted model",health.model_ready?"ok":"warn"),
+  tile("Protective exits",health.protective_exit_monitor_running?"Monitoring":"Stopped",
+   number(health.protective_exit_monitor_checks,0)+" checks · "+number(health.protective_exit_monitor_errors,0)+" errors",
+   health.protective_exit_monitor_running&&Number(health.protective_exit_monitor_errors)===0?"ok":"warn"),
+  tile("Last cycle",last?String(last.status||"Completed"):"Not yet run",last?dateTime(last.completed_at):"Waiting for first completed cycle",last&&Number(last.error_count)>0?"warn":"ok")
+ );
+}
+function renderPortfolio(portfolio){
+ if(portfolio.__error||portfolio.status!=="available"){
+  setBadge("portfolio-badge","Unavailable","bad");
+  byId("portfolio-summary").replaceChildren(metric("Paper account","Unavailable","Portfolio endpoint could not be read","bad"));
+  byId("open-positions").replaceChildren(errorBlock("Position data unavailable."));
+  byId("closed-positions").replaceChildren(errorBlock("Position history unavailable."));
+  return;
+ }
+ const asset=portfolio.quote_asset||"";
+ setBadge("portfolio-badge","Paper account · "+asset,"ok");
+ const pnlTone=signedTone(portfolio.total_pnl);
+ byId("portfolio-summary").replaceChildren(
+  metric("Account equity",money(portfolio.equity,asset),"Initial funding "+money(portfolio.initial_cash,asset)),
+  metric("Available cash",money(portfolio.cash_balance,asset),"Uncommitted paper balance"),
+  metric("Total P/L",money(portfolio.total_pnl,asset),percent(portfolio.total_pnl_percent)+" since initial funding",pnlTone),
+  metric("Realised P/L",money(portfolio.realised_pnl,asset),"Closed positions · after allocated fees",signedTone(portfolio.realised_pnl)),
+  metric("Unrealised P/L",money(portfolio.unrealised_pnl,asset),"Open positions · current persisted marks",signedTone(portfolio.unrealised_pnl)),
+  metric("Fees paid",money(portfolio.fees_paid,asset),"Recorded paper execution fees")
+ );
+ byId("portfolio-note").textContent="Marks last updated: "+dateTime(portfolio.mark_updated_at)+". Total P/L includes all filled fees; open-position gross P/L does not estimate future exit fees.";
+ const open=portfolio.open_positions||[],closed=portfolio.closed_positions||[];
+ byId("open-count").textContent=open.length+" open";
+ byId("closed-count").textContent=closed.length+" closed";
+ byId("open-positions").replaceChildren(table(
+  ["Instrument","Side","Qty","Avg entry","Mark","Gross P/L","Return","Stop","Target","Mark age"],
+  open.map(x=>[
+   x.symbol,x.side,number(x.quantity,6),number(x.average_entry_price,6),number(x.mark_price,6),
+   {text:money(x.unrealised_pnl_gross,x.quote_asset||asset),tone:signedTone(x.unrealised_pnl_gross)},
+   {text:percent(x.unrealised_return_percent),tone:signedTone(x.unrealised_return_percent)},
+   number(x.stop_loss_price,6),number(x.take_profit_price,6),age(x.mark_age_seconds)
+  ]),
+  "No open paper positions."
+ ));
+ byId("closed-positions").replaceChildren(table(
+  ["Instrument","Side","Qty","Opened","Closed","Avg entry","Avg exit","Net P/L","Return","Fees"],
+  closed.map(x=>[
+   x.symbol,x.side,number(x.quantity,6),dateTime(x.opened_at),dateTime(x.closed_at),
+   number(x.average_entry_price,6),number(x.average_exit_price,6),
+   {text:money(x.realised_pnl,asset),tone:signedTone(x.realised_pnl)},
+   {text:percent(x.return_percent),tone:signedTone(x.return_percent)},money(x.fees_paid,asset)
+  ]),
+  "No closed paper positions recorded."
+ ));
+}
+function renderCycles(cycles){
+ if(cycles.__error||!Array.isArray(cycles)){byId("cycles").replaceChildren(errorBlock("Cycle history is unavailable."));return;}
+ byId("cycles").replaceChildren(table(
+  ["Started","Status","Processed","Decisions","Fills","Errors"],
+  cycles.slice(0,12).map(x=>[
+   dateTime(x.started_at),x.status,
+   number(x.processed_instruments,0)+"/"+number(x.selected_instruments,0),
+   number(x.decisions_recorded,0),number(x.orders_filled,0),
+   {text:number(x.error_count,0),tone:Number(x.error_count)>0?"negative":""}
+  ]),
+  "No completed cycles recorded yet."
+ ));
+}
+function renderDecisions(decisions){
+ if(decisions.__error||!Array.isArray(decisions)){byId("decisions").replaceChildren(errorBlock("Decision history is unavailable."));return;}
+ byId("decisions").replaceChildren(table(
+  ["Assessed","Instrument","Horizon","Direction","Confidence","Model","Order"],
+  decisions.slice(0,15).map(x=>[
+   dateTime(x.assessed_at),x.symbol,x.horizon_name,
+   {text:x.direction,tone:x.direction==="NO_TRADE"?"muted":"positive"},
+   x.confidence===null?"—":percent(Number(x.confidence)*100),
+   x.model_version||"—",x.order_status||"—"
+  ]),
+  "No decisions recorded yet."
+ ));
+}
+function renderHistory(history){
+ if(history.__error){setBadge("history-badge","Unavailable","bad");byId("history").replaceChildren(errorBlock("Historical bootstrap status unavailable."));return;}
+ const status=String(history.status||"unknown").replaceAll("_"," ");
+ setBadge("history-badge",status,status==="completed"?"ok":status==="disabled"?"":"warn");
+ if(history.status==="not_started"||history.status==="disabled"){
+  byId("history").replaceChildren(errorBlock(history.status==="disabled"?"Historical bootstrap is disabled.":"Waiting for the first market-universe scan."));
+  return;
+ }
+ const completed=Number(history.completed_instruments)||0,total=Number(history.total_instruments)||0;
+ const progress=total>0?Math.min(100,Math.max(0,completed/total*100)):0;
+ const wrap=document.createElement("div");
+ const summary=document.createElement("div");summary.className="progress-meta";
+ const left=document.createElement("span");left.textContent=completed+" of "+(total||"—")+" instruments completed";
+ const right=document.createElement("strong");right.textContent=number(progress,1)+"%";
+ summary.append(left,right);wrap.append(summary);
+ const track=document.createElement("div");track.className="progress-track";
+ const fill=document.createElement("div");fill.className="progress-fill";fill.style.width=progress+"%";fill.setAttribute("role","progressbar");fill.setAttribute("aria-valuenow",String(Math.round(progress)));fill.setAttribute("aria-valuemin","0");fill.setAttribute("aria-valuemax","100");track.append(fill);wrap.append(track);
+ const details=document.createElement("div");details.className="detail-grid";
+ details.append(
+  detail("Target met",number(history.target_met_instruments,0)),
+  detail("History exhausted",number(history.available_history_exhausted_instruments,0)),
+  detail("Pending",number(history.pending_instruments,0))
+ );wrap.append(details);
+ const meta=document.createElement("p");meta.className="small-note";
+ meta.textContent="Target: "+number(history.target_candles_per_instrument,0)+" closed "+(history.timeframe||"")+" candles · Last updated "+dateTime(history.updated_at)+
+  (history.last_instrument?" · Last instrument "+history.last_instrument+" ("+number(history.last_candles_stored,0)+" stored)":"");
+ wrap.append(meta);
+ if(history.last_error)wrap.append(list(["Last error: "+history.last_error],"warn"));
+ byId("history").replaceChildren(wrap);
+}
+function renderTraining(training){
+ if(training.__error){setBadge("training-badge","Unavailable","bad");byId("training").replaceChildren(errorBlock("Training summary unavailable."));return;}
+ if(training.status==="not_run"){setBadge("training-badge","Not run","");byId("training").replaceChildren(errorBlock("No training attempt recorded."));return;}
+ const raw=String(training.status||"unknown"),label=raw.replaceAll("_"," ");
+ const tone=raw.includes("rejected")?"warn":raw==="completed"||raw==="partial_promotion"?"ok":"";
+ setBadge("training-badge",label,tone);
+ const wrap=document.createElement("div");
+ const metrics=document.createElement("div");metrics.className="detail-grid";
+ metrics.append(
+  detail("Candidates",number(training.candidates_registered,0)),
+  detail("Promoted",number(training.models_promoted,0)),
+  detail("Instruments",number(training.instruments_processed??training.instruments_considered,0))
+ );wrap.append(metrics);
+ const meta=document.createElement("p");meta.className="small-note";
+ meta.textContent="Completed: "+dateTime(training.completed_at)+" · Training started: "+dateTime(training.started_at);
+ wrap.append(meta);
+ const horizons=training.labelled_examples_by_horizon||{};
+ const horizonKeys=Object.keys(horizons);
+ if(horizonKeys.length){
+  const rows=horizonKeys.map(key=>[key,number(horizons[key],0)]);
+  const h=document.createElement("div");h.className="list";
+  rows.forEach(row=>{const item=document.createElement("div");item.className="list-item";item.textContent=row[0]+" · "+row[1]+" labelled examples";h.append(item);});
+  const heading=document.createElement("p");heading.className="overline";heading.textContent="Labelled examples by horizon";
+  wrap.append(heading,h);
+ }
+ const rejections=Array.isArray(training.rejections)?training.rejections:[];
+ if(rejections.length){
+  const heading=document.createElement("p");heading.className="overline";heading.textContent="Promotion gate rejections ("+rejections.length+")";wrap.append(heading);
+  wrap.append(list(rejections.slice(0,8),"warn"));
+ }
+ const issues=Array.isArray(training.issues)?training.issues:[];
+ if(issues.length){
+  const heading=document.createElement("p");heading.className="overline";heading.textContent="Training issues ("+issues.length+")";wrap.append(heading);
+  wrap.append(list(issues.slice(0,5).map(x=>typeof x==="string"?x:JSON.stringify(x)),"bad"));
+ }
+ if(!rejections.length&&!issues.length&&Number(training.models_promoted)===0){
+  wrap.append(list(["No candidates were promoted. Review the recorded evaluation summary before changing promotion policy."],"warn"));
+ }
+ byId("training").replaceChildren(wrap);
+}
+function renderModels(models){
+ if(models.__error||!Array.isArray(models)){byId("models").replaceChildren(errorBlock("Model registry is unavailable."));return;}
+ byId("models-count").textContent=models.length+" registered";
+ byId("models").replaceChildren(table(
+  ["Model","Version","Horizon","State","Training instruments","Calibration ECE","Promoted"],
+  models.slice(0,30).map(x=>[
+   x.model_id,x.model_version,x.horizon_name,x.status,
+   number(x.training_instrument_count,0),
+   x.calibration_ece?number(x.calibration_ece,4):"—",dateTime(x.promoted_at)
+  ]),
+  "No models registered."
+ ));
+}
+function renderReconciliation(reconciliation){
+ if(reconciliation.__error||reconciliation.status==="unavailable"){
+  setBadge("reconciliation-badge","Unavailable","bad");
+  byId("reconciliation").replaceChildren(errorBlock("Reconciliation unavailable · "+((reconciliation.issues||[]).join(", ")||"local ledger check could not be read")));
+  return;
+ }
+ if(reconciliation.status==="consistent"){
+  setBadge("reconciliation-badge","Consistent","ok");
+  const wrap=document.createElement("div");
+  const line=document.createElement("div");line.className="status-line";
+  line.append(badge("Ledger consistent","ok"));
+  const msg=document.createElement("span");msg.textContent="No reconciliation discrepancies reported.";line.append(msg);wrap.append(line);
+  const details=document.createElement("div");details.className="detail-grid";
+  details.append(
+   detail("Orders audited",number(reconciliation.orders_audited,0)),
+   detail("Fills audited",number(reconciliation.fills_audited,0)),
+   detail("Positions audited",number(reconciliation.positions_audited,0)),
+   detail("Ledger entries",number(reconciliation.ledger_entries_audited,0))
+  );wrap.append(details);byId("reconciliation").replaceChildren(wrap);
+ }else{
+  setBadge("reconciliation-badge","Inconsistent","bad");
+  const wrap=document.createElement("div");wrap.append(badge("Review required","bad"));
+  wrap.append(list((reconciliation.issues||["Unspecified reconciliation issue"]).map(String),"bad"));
+  byId("reconciliation").replaceChildren(wrap);
+ }
+}
+async function getJson(path){
+ try{
+  const response=await fetch(path,{cache:"no-store"});
+  if(!response.ok)throw new Error("HTTP "+response.status);
+  return await response.json();
+ }catch(error){return {__error:true,message:String(error)};}
+}
+async function refresh(){
+ if(refreshInProgress)return;
+ refreshInProgress=true;
+ const button=byId("refresh-button");button.disabled=true;
+ byId("refresh-meta").textContent="Refreshing…";
+ try{
+  const [health,portfolio,cycles,decisions,history,training,models,reconciliation]=await Promise.all([
+   getJson("/api/health"),getJson("/api/portfolio"),getJson("/api/cycles"),getJson("/api/decisions"),
+   getJson("/api/history-bootstrap"),getJson("/api/training"),getJson("/api/models"),getJson("/api/reconciliation")
+  ]);
+  renderHealth(health);renderPortfolio(portfolio);renderCycles(cycles);renderDecisions(decisions);
+  renderHistory(history);renderTraining(training);renderModels(models);renderReconciliation(reconciliation);
+  const failed=[health,portfolio,cycles,decisions,history,training,models,reconciliation].filter(x=>x.__error).length;
+  byId("refresh-meta").textContent=(failed?failed+" section(s) unavailable · ":"Updated ")+new Date().toLocaleTimeString();
+ }finally{
+  refreshInProgress=false;button.disabled=false;
+ }
+}
+byId("refresh-button").addEventListener("click",refresh);
+refresh();
+setInterval(refresh,10000);
+</script>
+</body>
+</html>
