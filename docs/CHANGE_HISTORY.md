@@ -353,7 +353,7 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 
 
 ## PR #55 — feat(learning): pool LONG outcomes by lower-first risk band
-- Merged (UTC): pending
-- Merge commit: pending
+- Merged (UTC): 2026-12-13 02:42:22 UTC
+- Merge commit: [a0485538e423b07e5c07923b38da18dec67e37b4](https://github.com/NOMORE-M/crypto-ai-trader/commit/a0485538e423b07e5c07923b38da18dec67e37b4)
 - Pull request: pending
 - Summary: Aggregate fixed-band calibrated LOWER_FIRST held-out LONG protective-path audits across walk-forward folds; use test-row, strategy-outcome and spread-covered supports for their respective means/rates; preserve exact positive-return counts and summed exit reasons; expose per-band contributing fold counts and spread coverage; exclude unavailable/uncalibrated folds and never impute missing strategy returns or spreads; add unequal-support regression coverage and update operator/research/handover docs. No threshold selection, production entry policy, model registry, routing or execution changes.
