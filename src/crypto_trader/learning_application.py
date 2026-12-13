@@ -5441,6 +5441,10 @@ class ModelTrainingRuntimeConfig:
     promotion_policy: ModelPromotionPolicy = ModelPromotionPolicy()
     feature_ablation_enabled: bool = False
     feature_ablation_max_horizons: int = 1
+    directional_barrier_walk_forward_enabled: bool = False
+    directional_barrier_walk_forward_time_folds: int = 3
+    directional_barrier_walk_forward_instrument_groups: int = 3
+    directional_barrier_walk_forward_max_training_examples: int = 4000
 
     def __post_init__(self) -> None:
         for name, value in (
@@ -5507,6 +5511,36 @@ class ModelTrainingRuntimeConfig:
             raise ValueError("Training epochs must be positive.")
         if not 1 <= self.feature_ablation_max_horizons <= 8:
             raise ValueError("Feature-ablation horizon limit must be between 1 and 8.")
+        if (
+            not isinstance(self.directional_barrier_walk_forward_enabled, bool)
+            or (self.directional_barrier_walk_forward_enabled
+                and not self.feature_ablation_enabled)
+        ):
+            raise ValueError(
+                "Directional barrier walk-forward research requires feature ablation."
+            )
+        if not 2 <= self.directional_barrier_walk_forward_time_folds <= 5:
+            raise ValueError(
+                "Directional barrier time folds must be between 2 and 5."
+            )
+        if not 2 <= self.directional_barrier_walk_forward_instrument_groups <= 5:
+            raise ValueError(
+                "Directional barrier instrument groups must be between 2 and 5."
+            )
+        if (
+            self.directional_barrier_walk_forward_time_folds
+            * self.directional_barrier_walk_forward_instrument_groups > 15
+        ):
+            raise ValueError(
+                "Directional barrier walk-forward study is capped at 15 folds."
+            )
+        if self.directional_barrier_walk_forward_max_training_examples < (
+            self.minimum_training_samples
+        ):
+            raise ValueError(
+                "Directional barrier walk-forward training cap cannot be below "
+                "the model training minimum."
+            )
 
     @classmethod
     def from_env(cls, environ: Mapping[str, str]) -> ModelTrainingRuntimeConfig:
@@ -5521,12 +5555,31 @@ class ModelTrainingRuntimeConfig:
             raise ValueError(
                 "APP_MODEL_FEATURE_ABLATION_ENABLED must be true or false."
             )
+        barrier_walk_forward_text = environ.get(
+            "APP_MODEL_DIRECTIONAL_BARRIER_WALK_FORWARD_ENABLED", "false"
+        ).strip().lower()
+        if barrier_walk_forward_text not in {"true", "false"}:
+            raise ValueError(
+                "APP_MODEL_DIRECTIONAL_BARRIER_WALK_FORWARD_ENABLED must be true or false."
+            )
         try:
             return cls(
                 enabled=enabled_text == "true",
                 feature_ablation_enabled=ablation_enabled_text == "true",
                 feature_ablation_max_horizons=int(
                     environ.get("APP_MODEL_FEATURE_ABLATION_MAX_HORIZONS", "1")
+                ),
+                directional_barrier_walk_forward_enabled=(
+                    barrier_walk_forward_text == "true"
+                ),
+                directional_barrier_walk_forward_time_folds=int(
+                    environ.get("APP_MODEL_DIRECTIONAL_BARRIER_TIME_FOLDS", "3")
+                ),
+                directional_barrier_walk_forward_instrument_groups=int(
+                    environ.get("APP_MODEL_DIRECTIONAL_BARRIER_INSTRUMENT_GROUPS", "3")
+                ),
+                directional_barrier_walk_forward_max_training_examples=int(
+                    environ.get("APP_MODEL_DIRECTIONAL_BARRIER_MAX_TRAINING_EXAMPLES", "4000")
                 ),
                 interval_seconds=float(
                     environ.get("APP_MODEL_TRAINING_INTERVAL_SECONDS", "86400")
