@@ -7863,6 +7863,18 @@ class LocalApplicationOrchestrator:
                         "feature_ablation_max_horizons": (
                             config.feature_ablation_max_horizons
                         ),
+                        "directional_barrier_walk_forward_enabled": (
+                            config.directional_barrier_walk_forward_enabled
+                        ),
+                        "directional_barrier_walk_forward_time_folds": (
+                            config.directional_barrier_walk_forward_time_folds
+                        ),
+                        "directional_barrier_walk_forward_instrument_groups": (
+                            config.directional_barrier_walk_forward_instrument_groups
+                        ),
+                        "directional_barrier_walk_forward_max_training_examples": (
+                            config.directional_barrier_walk_forward_max_training_examples
+                        ),
                         "feature_ablation_results": [],
                     },
                     separators=(",", ":"),
@@ -8120,22 +8132,32 @@ class LocalApplicationOrchestrator:
                                 for item in ablation_rows
                             )
                             if config.directional_barrier_walk_forward_enabled:
-                                walk_forward_result = await asyncio.to_thread(
-                                    self.learning_module.run_directional_barrier_walk_forward_study,
-                                    selected_examples,
-                                    time_fold_count=(
-                                        config.directional_barrier_walk_forward_time_folds
-                                    ),
-                                    instrument_group_count=(
-                                        config.directional_barrier_walk_forward_instrument_groups
-                                    ),
-                                    minimum_training_instruments=(
-                                        config.promotion_policy.minimum_training_instruments
-                                    ),
-                                    maximum_training_examples_per_fold=(
-                                        config.directional_barrier_walk_forward_max_training_examples
-                                    ),
-                                )
+                                try:
+                                    walk_forward_result = await asyncio.to_thread(
+                                        self.learning_module.run_directional_barrier_walk_forward_study,
+                                        selected_examples,
+                                        time_fold_count=(
+                                            config.directional_barrier_walk_forward_time_folds
+                                        ),
+                                        instrument_group_count=(
+                                            config.directional_barrier_walk_forward_instrument_groups
+                                        ),
+                                        minimum_training_instruments=(
+                                            config.promotion_policy.minimum_training_instruments
+                                        ),
+                                        maximum_training_examples_per_fold=(
+                                            config.directional_barrier_walk_forward_max_training_examples
+                                        ),
+                                    )
+                                except Exception as exc:
+                                    walk_forward_result = {
+                                        "experiment": (
+                                            "directional_barrier_walk_forward_research"
+                                        ),
+                                        "status": "failed",
+                                        "calibrated": False,
+                                        "error_type": type(exc).__name__,
+                                    }
                                 feature_ablation_results.append({
                                     "horizon_name": horizon.name,
                                     **walk_forward_result,
@@ -8218,6 +8240,18 @@ class LocalApplicationOrchestrator:
                 feature_ablation_results=tuple(feature_ablation_results),
             )
             summary_payload = summary.to_payload()
+            summary_payload["directional_barrier_walk_forward_enabled"] = (
+                config.directional_barrier_walk_forward_enabled
+            )
+            summary_payload["directional_barrier_walk_forward_time_folds"] = (
+                config.directional_barrier_walk_forward_time_folds
+            )
+            summary_payload["directional_barrier_walk_forward_instrument_groups"] = (
+                config.directional_barrier_walk_forward_instrument_groups
+            )
+            summary_payload["directional_barrier_walk_forward_max_training_examples"] = (
+                config.directional_barrier_walk_forward_max_training_examples
+            )
             summary_payload["training_config_fingerprint"] = (
                 training_config_fingerprint
             )
