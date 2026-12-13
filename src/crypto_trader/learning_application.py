@@ -1521,6 +1521,12 @@ _DIRECTION_ORDER: tuple[TradeDirection, ...] = (
     TradeDirection.SHORT,
     TradeDirection.NO_TRADE,
 )
+_DIRECTIONAL_BARRIER_ORDER: tuple[str, ...] = (
+    "UPPER_FIRST",
+    "LOWER_FIRST",
+    "NEITHER",
+    "AMBIGUOUS",
+)
 
 
 class ModelTrainingError(LearningApplicationError):
