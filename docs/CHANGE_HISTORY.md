@@ -390,5 +390,5 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 ## PR #60 — fix(market): honor verified inactivity during live analysis
 - Merged (UTC): 2026-12-13 05:21:37 UTC
 - Merge commit: [2aed452e585627805d333284b162aef0637a9c85](https://github.com/NOMORE-M/crypto-ai-trader/commit/2aed452e585627805d333284b162aef0637a9c85)
-- Pull request: pending
+- Pull request: [#60](https://github.com/NOMORE-M/crypto-ai-trader/pull/60)
 - Summary: Load persisted exchange-verified inactive intervals for the analyzed candle window and pass them to live candle-quality validation, matching historical-bootstrap validation. Add regression coverage proving fully verified gaps are accepted as warnings while unverified gaps remain rejected. No candle records, bootstrap state, training artifacts, model promotion policy or paper/live execution settings are changed.
