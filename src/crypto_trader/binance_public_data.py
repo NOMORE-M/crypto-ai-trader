@@ -5,11 +5,11 @@ import hashlib
 import io
 import sqlite3
 import zipfile
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
-from collections.abc import Sequence
 from urllib.parse import quote
 
 import httpx
