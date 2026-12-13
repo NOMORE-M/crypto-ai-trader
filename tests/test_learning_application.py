@@ -2062,10 +2062,10 @@ async def test_scheduled_training_builds_candidate_from_completed_stored_candles
     )
     assert result.feature_ablation_enabled is True
     assert result.feature_ablation_horizons_run == 1
-    assert len(result.feature_ablation_results) == 8
+    assert len(result.feature_ablation_results) == 9
     assert result.feature_ablation_results[0]["experiment"] == "baseline"
     assert result.feature_ablation_results[0]["status"] == "completed"
-    barrier_result = result.feature_ablation_results[-1]
+    barrier_result = result.feature_ablation_results[-2]
     assert barrier_result["experiment"] == "directional_barrier_research_head"
     assert barrier_result["status"] == "insufficient_training_class_variation"
     assert barrier_result["training_class_counts"] == {
@@ -2955,6 +2955,7 @@ def test_directional_barrier_walk_forward_research_aggregates_calibrated_folds()
         time_fold_count=3,
         instrument_group_count=3,
         minimum_training_instruments=5,
+        maximum_training_examples_per_fold=120,
     )
 
     assert report["experiment"] == "directional_barrier_walk_forward_research"
@@ -2965,6 +2966,11 @@ def test_directional_barrier_walk_forward_research_aggregates_calibrated_folds()
     fold_results = report["fold_results"]
     assert isinstance(fold_results, list)
     assert all(result["calibrated"] is True for result in fold_results)
+    assert all(result["training_sample_count"] <= 120 for result in fold_results)
+    assert all(
+        result["training_sample_count_before_cap"] > 120
+        for result in fold_results
+    )
     aggregate = report["aggregate_calibrated_fold_metrics"]
     assert isinstance(aggregate, dict)
     assert aggregate["test_sample_count"] > 0
