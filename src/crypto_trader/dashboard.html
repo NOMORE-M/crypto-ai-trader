@@ -38,6 +38,18 @@ h1{font-size:22px;line-height:1.2;margin:0;font-weight:750;letter-spacing:-.025e
 .nav{display:flex;gap:6px;overflow-x:auto;padding:13px 0 15px;border-bottom:1px solid var(--line);margin-bottom:23px}
 .nav a{text-decoration:none;color:var(--muted);font-size:12px;font-weight:650;padding:7px 11px;border-radius:8px;white-space:nowrap}
 .nav a:hover,.nav a:focus-visible{background:#e8eef8;color:var(--ink);outline:none}
+.nav a[aria-current="page"]{background:var(--blue-soft);color:#244fae;box-shadow:inset 0 0 0 1px #d4e1ff}
+.page-view[hidden]{display:none!important}
+.page-view{min-height:360px}
+.health-tile.ok{background:linear-gradient(145deg,#f3fbf7,#fff);border-color:#c7ead8}
+.health-tile.warn{background:linear-gradient(145deg,#fffaf0,#fff);border-color:#f0dfb9}
+.health-tile.bad{background:linear-gradient(145deg,#fff5f5,#fff);border-color:#efc9cc}
+.metric-card.positive{background:linear-gradient(145deg,#f0fbf5,#fff);border-color:#bce7d1}
+.metric-card.negative{background:linear-gradient(145deg,#fff3f3,#fff);border-color:#efc7ca}
+.metric-card.positive .metric-value{color:var(--green)}
+.metric-card.negative .metric-value{color:var(--red)}
+.metric-card.positive,.metric-card.negative{border-left:4px solid currentColor;padding-left:12px}
+#open-positions table,#closed-positions table{min-width:1080px}
 .section{margin:25px 0 0;scroll-margin-top:90px}
 .section-heading{display:flex;align-items:flex-end;justify-content:space-between;gap:14px;margin-bottom:13px;flex-wrap:wrap}
 .section-heading h2{font-size:16px;margin:0;letter-spacing:-.015em}
@@ -120,15 +132,17 @@ tbody tr:hover{background:#f8faff}
  </div>
 </header>
 <div class="shell">
- <nav class="nav" aria-label="Dashboard sections">
-  <a href="#overview">Overview</a>
-  <a href="#portfolio">Portfolio</a>
-  <a href="#activity">Activity</a>
-  <a href="#learning">Learning</a>
-  <a href="#integrity">Integrity</a>
+ <nav class="nav" aria-label="Dashboard pages">
+  <a href="#overview" data-page-link="overview" aria-current="page">Overview</a>
+  <a href="#portfolio" data-page-link="portfolio">Portfolio</a>
+  <a href="#open-positions" data-page-link="open-positions">Open Positions</a>
+  <a href="#closed-positions" data-page-link="closed-positions">Closed Positions</a>
+  <a href="#activity" data-page-link="activity">Activity</a>
+  <a href="#learning" data-page-link="learning">Learning</a>
+  <a href="#integrity" data-page-link="integrity">Integrity</a>
  </nav>
  <main>
-  <section class="section" id="overview" aria-labelledby="overview-title">
+  <section class="section page-view" id="overview" data-page="overview" aria-labelledby="overview-title">
    <div class="section-heading">
     <div><span class="overline">System overview</span><h2 id="overview-title">Runtime health</h2><p>Live status from the local application process.</p></div>
     <span id="health-badge" class="badge">Connecting</span>
@@ -142,17 +156,36 @@ tbody tr:hover{background:#f8faff}
    <div class="notice"><strong>Paper-only boundary</strong><span>This dashboard is read-only. The application reports paper account activity only; live order execution is not implemented and remains disabled.</span></div>
   </section>
 
-  <section class="section" id="portfolio" aria-labelledby="portfolio-title">
-   <div class="section-heading"><div><span class="overline">Simulated account</span><h2 id="portfolio-title">Portfolio overview</h2><p>Equity and P/L are calculated from the paper ledger and persisted market marks.</p></div><span id="portfolio-badge" class="badge">Loading</span></div>
+  <section class="section page-view" id="portfolio" data-page="portfolio" aria-labelledby="portfolio-title">
+   <div class="section-heading"><div><span class="overline">Simulated account</span><h2 id="portfolio-title">Portfolio overview</h2><p>Account equity, available cash and paper-trading performance.</p></div><span id="portfolio-badge" class="badge">Loading</span></div>
    <div id="portfolio-summary" class="metrics-grid"><article class="metric-card"><div class="metric-label">Paper account</div><div class="metric-value">Loading…</div></article></div>
    <p class="small-note" id="portfolio-note">P/L includes filled fees. Open-position unrealised P/L is shown gross of future exit fees.</p>
-   <div class="panel-grid" style="margin-top:13px">
-    <section class="panel" aria-labelledby="open-title"><div class="panel-title"><h3 id="open-title">Open positions</h3><span id="open-count">—</span></div><div id="open-positions" class="empty">Loading positions…</div></section>
-    <section class="panel" aria-labelledby="closed-title"><div class="panel-title"><h3 id="closed-title">Closed positions</h3><span id="closed-count">—</span></div><div id="closed-positions" class="empty">Loading history…</div></section>
-   </div>
   </section>
 
-  <section class="section" id="activity" aria-labelledby="activity-title">
+  <section class="section page-view" id="open-positions" data-page="open-positions" aria-labelledby="open-page-title" hidden>
+   <div class="section-heading"><div><span class="overline">Live paper exposure</span><h2 id="open-page-title">Open positions</h2><p>Every currently held paper position, current mark, protective levels and unrealised performance.</p></div><span id="open-count" class="badge">—</span></div>
+   <div id="open-summary" class="metrics-grid">
+    <article class="metric-card"><div class="metric-label">Open positions</div><div class="metric-value">Loading…</div></article>
+   </div>
+   <section class="panel" style="margin-top:13px" aria-label="Open position details">
+    <div class="panel-title"><h3>Position details</h3><span>All available fields</span></div>
+    <div id="open-positions" class="empty">Loading positions…</div>
+   </section>
+   <p class="small-note">Unrealised P/L is shown gross of future exit fees. Mark age indicates the age of the persisted market mark.</p>
+  </section>
+
+  <section class="section page-view" id="closed-positions" data-page="closed-positions" aria-labelledby="closed-page-title" hidden>
+   <div class="section-heading"><div><span class="overline">Paper trading history</span><h2 id="closed-page-title">Closed positions</h2><p>Completed paper trades with entry, exit, realised P/L, return and fees.</p></div><span id="closed-count" class="badge">—</span></div>
+   <div id="closed-summary" class="metrics-grid">
+    <article class="metric-card"><div class="metric-label">Closed positions</div><div class="metric-value">Loading…</div></article>
+   </div>
+   <section class="panel" style="margin-top:13px" aria-label="Closed position details">
+    <div class="panel-title"><h3>Trade history</h3><span>All available fields</span></div>
+    <div id="closed-positions" class="empty">Loading history…</div>
+   </section>
+  </section>
+
+  <section class="section page-view" id="activity" data-page="activity" aria-labelledby="activity-title" hidden>
    <div class="section-heading"><div><span class="overline">Market operations</span><h2 id="activity-title">Recent activity</h2><p>Completed application cycles and recorded paper decisions.</p></div></div>
    <div class="panel-grid">
     <section class="panel" aria-labelledby="cycles-title"><div class="panel-title"><h3 id="cycles-title">Recent cycles</h3><span>Latest 50</span></div><div id="cycles" class="empty">Loading cycles…</div></section>
@@ -160,7 +193,7 @@ tbody tr:hover{background:#f8faff}
    </div>
   </section>
 
-  <section class="section" id="learning" aria-labelledby="learning-title">
+  <section class="section page-view" id="learning" data-page="learning" aria-labelledby="learning-title" hidden>
    <div class="section-heading"><div><span class="overline">Data and model lifecycle</span><h2 id="learning-title">Learning pipeline</h2><p>Historical coverage, scheduled training and registered model versions.</p></div></div>
    <div class="panel-grid">
     <section class="panel" aria-labelledby="history-title"><div class="panel-title"><h3 id="history-title">Historical bootstrap</h3><span id="history-badge" class="badge">Loading</span></div><div id="history" class="empty">Loading bootstrap state…</div></section>
@@ -169,7 +202,7 @@ tbody tr:hover{background:#f8faff}
    <section class="panel" style="margin-top:13px" aria-labelledby="models-title"><div class="panel-title"><h3 id="models-title">Model registry</h3><span id="models-count">—</span></div><div id="models" class="empty">Loading registered models…</div></section>
   </section>
 
-  <section class="section" id="integrity" aria-labelledby="integrity-title">
+  <section class="section page-view" id="integrity" data-page="integrity" aria-labelledby="integrity-title" hidden>
    <div class="section-heading"><div><span class="overline">Operational safeguards</span><h2 id="integrity-title">Paper ledger integrity</h2><p>Read-only reconciliation of orders, fills, positions and ledger entries.</p></div><span id="reconciliation-badge" class="badge">Checking</span></div>
    <div class="panel"><div id="reconciliation" class="empty">Reconciliation has not been checked.</div></div>
   </section>
@@ -210,7 +243,7 @@ function badge(label,tone){
 }
 function setBadge(id,label,tone){byId(id).replaceChildren(badge(label,tone));}
 function tile(label,value,detail,tone){
- const article=document.createElement("article");article.className="health-tile";
+ const article=document.createElement("article");article.className="health-tile"+(tone?" "+tone:"");
  const name=document.createElement("div");name.className="tile-label";name.textContent=label;
  const val=document.createElement("div");val.className="tile-value";
  const mark=document.createElement("span");mark.className="status-mark"+(tone?" "+tone:"");
@@ -277,21 +310,29 @@ function renderHealth(health){
    tile("Last cycle","Unknown","Status unavailable","warn")
   );return;
  }
- setBadge("health-badge","Local API connected","ok");
  const last=health.last_cycle;
+ const monitorErrors=Number(health.protective_exit_monitor_errors)||0;
+ const runtimeHasErrors=monitorErrors>0||(last&&Number(last.error_count)>0);
+ const runtimeNeedsAttention=!health.scheduler_running||!health.protective_exit_monitor_running||runtimeHasErrors;
+ setBadge("health-badge",runtimeHasErrors?"Runtime errors":runtimeNeedsAttention?"Review runtime":"Runtime healthy",runtimeHasErrors?"bad":runtimeNeedsAttention?"warn":"ok");
  byId("health-indicators").replaceChildren(
   tile("Scheduler",health.scheduler_running?"Running":"Stopped","Application cycle runner",health.scheduler_running?"ok":"warn"),
-  tile("Forecast models",health.model_ready?"Ready":"No model · NO_TRADE",health.model_ready?"Model router has a ready model":"No eligible promoted model",health.model_ready?"ok":"warn"),
+  tile("Forecast models",health.model_ready?"Ready":"No model · NO_TRADE",health.model_ready?"Model router has a ready model":"No eligible promoted model · decisions remain NO_TRADE",health.model_ready?"ok":"warn"),
   tile("Protective exits",health.protective_exit_monitor_running?"Monitoring":"Stopped",
-   number(health.protective_exit_monitor_checks,0)+" checks · "+number(health.protective_exit_monitor_errors,0)+" errors",
-   health.protective_exit_monitor_running&&Number(health.protective_exit_monitor_errors)===0?"ok":"warn"),
-  tile("Last cycle",last?String(last.status||"Completed"):"Not yet run",last?dateTime(last.completed_at):"Waiting for first completed cycle",last&&Number(last.error_count)>0?"warn":"ok")
+   number(health.protective_exit_monitor_checks,0)+" checks · "+number(monitorErrors,0)+" errors",
+   monitorErrors>0?"bad":health.protective_exit_monitor_running?"ok":"warn"),
+  tile("Last cycle",last?String(last.status||"Completed"):"Not yet run",last?dateTime(last.completed_at):"Waiting for first completed cycle",
+   !last?"warn":Number(last.error_count)>0?"bad":"ok")
  );
 }
 function renderPortfolio(portfolio){
  if(portfolio.__error||portfolio.status!=="available"){
   setBadge("portfolio-badge","Unavailable","bad");
   byId("portfolio-summary").replaceChildren(metric("Paper account","Unavailable","Portfolio endpoint could not be read","bad"));
+  byId("open-count").textContent="Unavailable";
+  byId("closed-count").textContent="Unavailable";
+  byId("open-summary").replaceChildren(metric("Open positions","Unavailable","Position data could not be read","bad"));
+  byId("closed-summary").replaceChildren(metric("Closed positions","Unavailable","Position history could not be read","bad"));
   byId("open-positions").replaceChildren(errorBlock("Position data unavailable."));
   byId("closed-positions").replaceChildren(errorBlock("Position history unavailable."));
   return;
@@ -311,6 +352,15 @@ function renderPortfolio(portfolio){
  const open=portfolio.open_positions||[],closed=portfolio.closed_positions||[];
  byId("open-count").textContent=open.length+" open";
  byId("closed-count").textContent=closed.length+" closed";
+ byId("open-summary").replaceChildren(
+  metric("Open positions",number(open.length,0),"Currently held paper trades"),
+  metric("Unrealised P/L",money(portfolio.unrealised_pnl,asset),"Current persisted marks",signedTone(portfolio.unrealised_pnl))
+ );
+ byId("closed-summary").replaceChildren(
+  metric("Closed positions",number(closed.length,0),"Completed paper trades"),
+  metric("Realised P/L",money(portfolio.realised_pnl,asset),"Net of allocated entry and exit fees",signedTone(portfolio.realised_pnl)),
+  metric("Fees paid",money(portfolio.fees_paid,asset),"Total recorded paper execution fees")
+ );
  byId("open-positions").replaceChildren(table(
   ["Instrument","Side","Qty","Avg entry","Mark","Gross P/L","Return","Stop","Target","Mark age"],
   open.map(x=>[
@@ -492,6 +542,25 @@ async function refresh(){
   refreshInProgress=false;button.disabled=false;
  }
 }
+function showPage(requestedPage,scrollToTop){
+ const views=Array.from(document.querySelectorAll(".page-view"));
+ const activeView=views.find(view=>view.dataset.page===requestedPage)||views[0];
+ if(!activeView)return;
+ views.forEach(view=>{view.hidden=view!==activeView;});
+ document.querySelectorAll("[data-page-link]").forEach(link=>{
+  if(link.dataset.pageLink===activeView.dataset.page)link.setAttribute("aria-current","page");
+  else link.removeAttribute("aria-current");
+ });
+ const heading=activeView.querySelector("h2");
+ document.title="Crypto AI Trader"+(heading?" — "+heading.textContent:"");
+ if(scrollToTop)window.scrollTo(0,0);
+}
+function syncPageFromHash(){
+ const page=decodeURIComponent(window.location.hash.slice(1))||"overview";
+ showPage(page,false);
+}
+window.addEventListener("hashchange",()=>showPage(decodeURIComponent(window.location.hash.slice(1))||"overview",true));
+syncPageFromHash();
 byId("refresh-button").addEventListener("click",refresh);
 refresh();
 setInterval(refresh,10000);
