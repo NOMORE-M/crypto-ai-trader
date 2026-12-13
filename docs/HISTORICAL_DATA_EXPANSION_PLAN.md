@@ -25,9 +25,9 @@ References:
 - [Binance Public Data format and timestamp notes](https://github.com/binance/binance-public-data/blob/master/README.md)
 - [Official Python download helper documentation](https://github.com/binance/binance-public-data/tree/master/python)
 
-## Bounded archive importer — PR #72
+## Bounded archive importer — merged PR #72
 
-The repository now includes `crypto_trader.binance_public_data` and exposes it through the existing maintenance CLI:
+The merged main branch (commit 5f84248) now includes crypto_trader.binance_public_data and exposes it through the existing maintenance CLI. This implementation covers Spot 5m klines only; public aggTrades may be available historically, but a compatible import into the application's stored observation schema remains separate future work:
 
 ```bash
 crypto-ai-trader-sqlite import-binance-spot-klines \
@@ -44,7 +44,7 @@ The importer verifies the official SHA-256 checksum, ZIP CRC, expected CSV membe
 
 Dry-run is the default: archives are downloaded, verified, parsed and compared against the existing database through a read-only SQLite connection. It reports source rows, would-be inserts and exact existing rows. Applying requires explicit `--apply`, `--confirm-application-stopped` and `--backup-dir`; the CLI verifies a manifest and checksums for all four stores, and rejects a backup path overlapping the live data directory. The underlying import function also refuses writes unless it receives both explicit safety acknowledgements. Stop the application and create the backup on a separate destination before applying. Every archive is its own SQLite transaction: earlier archives remain committed if a later archive fails. Reruns are safe because identical existing rows are skipped and conflicting existing rows fail closed rather than being overwritten.
 
-The importer only supplies OHLCV/trade-count/taker-volume candle fields. It does not import historical best-bid/ask quotes, infer spread, fill gaps, or create synthetic candles. A 404 archive is reported as unavailable. Review coverage and the dry-run report before applying anything.
+The importer only supplies OHLCV/trade-count/taker-volume candle fields. It does not import historical aggTrades, historical best-bid/ask quotes, infer spread, fill gaps, or create synthetic candles. A 404 archive is reported as unavailable. Review coverage and the dry-run report before applying anything. PR #72 is merged; no archive has been imported into the owner's live local SQLite stores by this work.
 
 **Importing older rows does not automatically widen the scheduled model-training window.** The current `APP_MODEL_TRAINING_HISTORY_CANDLE_LIMIT` defaults to 60,000 5-minute candles, and the owner reported that same effective value locally. Training reads only the configured trailing window ending at the training timestamp, so candles imported older than that window remain stored/auditable but are not used by the current scheduled training fit. After the coverage audit and resource measurement, decide whether to increase that environment setting and review `APP_MODEL_TRAINING_MAX_EXAMPLES`, memory and runtime cost; do not silently change the local `.env` or assume archive import alone expands model samples.
 
