@@ -17,7 +17,8 @@
 - PR #54 — held-out LONG outcomes by LOWER_FIRST risk score — merged as `1746bc3f333f43ccb090e16db1d33fdd4084caf4`; merge-history finalized `main` at `1e7bcaab7d84ded623a8860a4d87fe6c46bcd319`, and post-merge quality CI passed.
 - PR #55 — pooled LONG protective-path risk-band aggregation — merged as `a0485538e423b07e5c07923b38da18dec67e37b4`; merge-history finalized `main` at `25eff402ab56eccdfddf65ddf1620aa62a03e6a1`, and PR-head CI passed Ruff, strict mypy and pytest (371 passed, 1 skipped) on Python 3.11 and 3.12.
 - PR #56 — LONG-risk band stability by time window and held-out asset group — merged as `10d726e83696d4d4dc81b08f38a26dd30f209483`; merge-history finalized `main` at `b48b3003ae987bd1a5c4a148d19511e5aaf822c0`, and post-merge Ruff, strict mypy and pytest passed on Python 3.11/3.12.
-- PR #57 — ordered LOWER_FIRST risk-band consistency — work in progress on `feat/lower-first-risk-band-monotonicity`; adds ordered and consecutive-bin agreement diagnostics for downside-first prevalence and LONG gross/after-cost returns across all five risk bands, overall and by time/asset group. PR not opened yet.
+- PR #57 — ordered LOWER_FIRST risk-band consistency — merged as `c44b2914fb2b21f4bd83a25ca19c5d3994d52afe`; merge-history finalized `main` at `8aba946c7bf24512ceb1bac5488645ae799b928e`, and PR-head plus post-merge Ruff, strict mypy and pytest passed on Python 3.11/3.12 (377 passed, 1 skipped per version).
+- PR #58 — Spot flow sell-absorption candidate — work in progress on `feat/spot-flow-sell-absorption`; adds a v7 point-in-time 3/5/15/60-bar interaction of aggressive sell quote-notional pressure and same-window downside price impact. It is an unvalidated research feature, not a production signal. PR not opened yet.
 - The disposable branch `feat/early-entry-outcome-research` is merged (PR #47). Older merged workspaces include `feat/sequence-correct-spot-depth` (PR #46), `feat/spot-microstructure-capture` (PR #45), and `fix/economic-promotion-evidence` (PR #44).
 
 The GitHub connection used for this work supports branch creation, file commits, pull requests and merging, but did not expose a branch-delete operation. The merged disposable branches have **not** been deleted. After confirming each merge, remove those merged branches through GitHub's branch management UI. Keep `main` and any open PR branch.
@@ -28,7 +29,7 @@ Every PR targeting `main` must update `docs/CHANGE_HISTORY.md` with its own `PR 
 
 Primary objective: find assets while they are still relatively cheap to enter, before a sustained upward move, and exit under a realistic LONG paper protective path. A conventional late breakout signal is not equivalent to an early accumulation signal.
 
-Secondary objective: identify downside risk / SHORT conditions as a separate research problem. The production direction classifier remains based on terminal horizon return and does not establish short-strategy expectancy. PRs #49–#53 build research-only first-passage labels, classifier, repeated time/asset evaluation, matched terminal-direction comparison and descriptive fold-consistency diagnostics. PR #54 adds fixed-band LONG protective-path outcomes, PR #55 pools those bands across calibrated folds, PR #56 breaks them down by time window and held-out asset group, and active PR #57 measures ordered-band consistency across the five probability bands. None changes production routing or enables short execution.
+Secondary objective: identify downside risk / SHORT conditions as a separate research problem. The production direction classifier remains based on terminal horizon return and does not establish short-strategy expectancy. PRs #49–#53 build research-only first-passage labels, classifier, repeated time/asset evaluation, matched terminal-direction comparison and descriptive fold-consistency diagnostics. PRs #54–#57 add descriptive LOWER_FIRST risk-band audits of LONG protective-path outcomes. The active PR #58 instead returns to the primary upward-surge objective with a research-only sell-absorption proxy. Neither stream changes production routing or enables short execution.
 
 Operating boundary remains paper-only:
 - `TRADING_MODE=paper`
@@ -50,7 +51,7 @@ Five primary production modules remain authoritative:
 Current compatibility contracts on `main`:
 - Surge label version 4.
 - Feature schema version 3.
-- Market feature definition version 6.
+- Market feature definition version 7 on the PR #58 branch (main remains v6 until merge).
 - Calibration method version 2.
 - Outcome sampling method version 5.
 - Default market candle interval 5m; default forecast horizons begin at 15m and extend through 24h.
@@ -59,6 +60,8 @@ Current compatibility contracts on `main`:
 The production baseline remains a regularised linear model with separate terminal-direction, upward-surge and LONG strategy-return outputs. Every horizon has its own artifact and promotion state. LONG paper proposals require calibration, a surge threshold, expected return beyond estimated costs and independent risk approval. Spot instruments do not support short opening.
 
 Model promotion currently requires at least five selected surge-threshold signals, complete point-in-time spread coverage for selected signals, and positive estimated mean strategy return after fees, slippage and spread, alongside statistical/calibration gates. Treat this as a minimum evidence gate, not proof of profitability.
+
+PR #58 adds a v7 Spot-flow sell-absorption candidate from already captured aggTrade data. Its windowed score is available only when buyer/seller quote notionals are complete and price candles exactly align to the flow buckets. It is research-only and has no separate runtime toggle; it enters the existing `spot_flow` feature-family ablation.
 
 ## 4. Upward-surge target and early-entry work already completed
 
@@ -161,6 +164,7 @@ PR #53 adds descriptive paired-comparator stability diagnostics:
 - Price-structure, flow, volatility and depth features are versioned and their predictive value still needs grouped ablation on the owner's real data.
 - Cross-asset BTC/ETH relative strength and breadth, seasonal relative volume, CVD/large-trade distribution and a true downside barrier remain research opportunities, not accepted model inputs.
 - A feature being implemented does not guarantee it is populated historically and point-in-time available in both training and live inference.
+- PR #58 adds `spot_flow.microstructure_sell_absorption_score_{3,5,15,60}_bars`, computed only from complete flow notionals and an exactly time-aligned price window. It remains unavailable (`None`) when the flow or corresponding price window is incomplete/misaligned. It is a candidate proxy, not proof of hidden buyers or an impending reversal.
 
 ## 6. The most important missing evidence
 
@@ -170,9 +174,9 @@ The last owner-provided runtime checkpoint in README/runbook was an older 1-minu
 
 Outstanding local proof:
 1. Confirm the 5-minute 60,000-candle bootstrap has actually run. The old 1-minute data is a separate timeframe series and does not count.
-2. Run fresh scheduled training; verify label v4, feature v6 and sampling v5 in the training summary.
+2. Run fresh scheduled training; on the PR #58 branch verify label v4, feature v7 and sampling v5 in the training summary (main remains feature v6 until PR #58 merges).
 3. Inspect per-horizon raw labels, non-overlapping examples, purged windows, early positive/negative counts, first-passage class counts and candidate rejection reasons.
-4. Enable the bounded feature-ablation study for one horizon and record `early_surge_research_head` and `directional_barrier_research_head`, including per-class calibration-fit/audit counts. For repeated validation, also enable `APP_MODEL_DIRECTIONAL_BARRIER_WALK_FORWARD_ENABLED` and record all nine folds, held-out groups, fold status and aggregate metrics. For the paired comparison, additionally enable `APP_MODEL_DIRECTIONAL_BARRIER_COMPARE_TERMINAL_DIRECTION` and record paired-fold count, terminal baseline calibration status, AP/Brier/log-loss, barrier-minus-baseline deltas and consistency by time window/asset group. Inspect per-fold, pooled, by-time-window and by-instrument-group LONG-risk audits. Check the extreme-band high-minus-low prevalence/gross/net contrasts; preserve each denominator and leave missing support unavailable.
+4. Enable the bounded feature-ablation study for one horizon and record `early_surge_research_head`, `directional_barrier_research_head` and the `spot_flow` feature-family ablation. For PR #58, compare the Spot-flow feature group on identical purged partitions, record sell-absorption column coverage and early-surge held-out metrics, and include after-cost results. For repeated barrier work, preserve the nine-fold class calibration/comparison and LONG-risk band diagnostics; missing spread or feature evidence stays unavailable, not zero.
 5. Confirm historical spread coverage and after-cost signal quality.
 6. Complete backup/restore and safe-restart checks.
 7. Complete and record the continuous 72-hour paper soak.
@@ -205,15 +209,15 @@ Run the local application and inspect:
 - `http://127.0.0.1:8765/api/training`
 - `http://127.0.0.1:8765/api/models`
 
-Preserve the complete `feature_ablation_results` payload with the training ID, code commit, timeframe, horizon, training/validation/test counts, natural class prevalence and spread coverage. Inspect `early_surge_research_head` and `directional_barrier_research_head`; the latter must show all four class counts, class-specific validation fit/audit counts, classwise ECE, held-out confusion matrix and `LOWER_FIRST` precision/recall/AP. For `directional_barrier_walk_forward_research`, inspect all nine fold records, unseen group isolation, test windows, per-fold calibration/abstention, pooled confusion and aggregate class metrics. For paired comparison, check terminal baseline calibration support, paired-fold count, terminal `P(down)` AP/Brier/Brier skill/log-loss and barrier-minus-baseline deltas, plus descriptive consistency by time window and asset group. Inspect per-fold, pooled, by-time-window and by-instrument-group `test_lower_first_long_risk_audit` plus `test_lower_first_long_risk_band_extremes` and `test_lower_first_long_risk_band_monotonicity`; compare ordered/consecutive-band agreement for observed LOWER_FIRST prevalence and LONG gross/after-cost returns, keeping unsupported bands visible. Missing spread is deliberately not imputed. Treat missing classes, uncalibrated baselines or insufficient assets as abstentions, not a reason to reduce thresholds. Restore all three research switches to `false` after the controlled run.
+Preserve the complete `feature_ablation_results` payload with training ID, code commit, timeframe/horizon and train/validation/test counts. Inspect the early-surge and four-class barrier research outputs. For PR #58, inspect the `spot_flow` ablation, v7 feature coverage and the held-out early-surge/after-cost deltas with and without the flow family; do not infer feature value from synthetic tests. Preserve the walk-forward and risk-band diagnostics for downside research, with missing evidence left unavailable. Restore `APP_MODEL_FEATURE_ABLATION_ENABLED=false` after the controlled run.
 
 If using one microstructure feed across a full 60,000-candle history, the observation cap may need to be 60,000 per instrument. If both flow and depth feeds are enabled, it may need to be 120,000. Do not increase the cap or enable capture blindly; review RAM, database growth, watchlist size and Binance request weight first.
 
 ## 8. Next work, in order
 
-1. Complete PR #57 on `feat/lower-first-risk-band-monotonicity`: run Ruff, strict mypy and pytest on Python 3.11/3.12, verify the change-history gate, open the PR and merge only on a clean required-check matrix.
-2. Remove merged disposable branches after verifying PR #44–#56 are in `main`; keep only `main` and currently open workspaces.
-3. Run the read-only owner-PC data/training audit and one-horizon early-surge plus four-class barrier study.
+1. Complete PR #58 on `feat/spot-flow-sell-absorption`: run Ruff, strict mypy and pytest on Python 3.11/3.12, verify the change-history gate, open the PR and merge only on a clean required-check matrix.
+2. Remove merged disposable branches after verifying PR #44–#57 are in `main`; keep only `main` and currently open workspaces.
+3. After PR #58 merges, enable Spot microstructure capture for a small explicit watchlist, allow complete forward-only buckets to accumulate, then run the owner-PC data/training audit with feature definition v7 and one-horizon early-surge ablation. Check actual absorption coverage before assessing any model lift.
 4. Run the nine-fold expanding-window/unseen-instrument barrier study on actual 5-minute history. Require stable calibration and classwise metrics across folds; use the matched comparator to see whether first-passage `P(LOWER_FIRST)` adds to terminal-direction `P(down)` on the same held-out observations.
 5. Inspect pooled, by-time-window and by-instrument-group LONG-risk bands. Verify that higher LOWER_FIRST bands correspond to worse protective-path outcomes across future windows/assets, with credible point-in-time spread coverage and after-cost results. Do not set a live/production filter from one test.
 6. Inspect whether any single asset group, time window or regime dominates the result. Subgroup views are marginal summaries of the same crossed folds, not independent samples or confidence intervals.
