@@ -2323,12 +2323,22 @@ class LinearPredictionModel:
         def decimal_probability(value: float) -> Decimal:
             return Decimal(str(max(0.0, min(1.0, value))))
 
+        probability_up = decimal_probability(probabilities[0])
+        # The omitted NO_TRADE class can be effectively zero. In that case,
+        # float normalisation may make the other two softmax values sum to
+        # 1.0000000000000002. Preserve the LONG probability and cap SHORT to
+        # the remaining simplex mass before converting the forecast contract.
+        probability_down = min(
+            decimal_probability(probabilities[1]),
+            _ONE - probability_up,
+        )
+
         return ModelForecast(
             horizon=horizon,
             generated_at=features.as_of,
             training_data_cutoff=self.artifact.training_data_cutoff,
-            probability_up=decimal_probability(probabilities[0]),
-            probability_down=decimal_probability(probabilities[1]),
+            probability_up=probability_up,
+            probability_down=probability_down,
             surge_probability=decimal_probability(surge_probability),
             expected_return=Decimal(str(expected_return)),
             lower_return_bound=Decimal(str(expected_return - radius)),
