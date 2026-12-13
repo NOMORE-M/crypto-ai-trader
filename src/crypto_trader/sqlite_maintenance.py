@@ -13,10 +13,11 @@ import json
 import shutil
 import sqlite3
 import sys
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from pathlib import Path
 from urllib.parse import quote
 
+from crypto_trader.binance_public_data import import_spot_klines
 from crypto_trader.foundation import backup_sqlite_database, verify_sqlite_connection
 
 DATABASE_FILES = (
@@ -315,6 +316,61 @@ def _build_parser() -> argparse.ArgumentParser:
         help="Optional exact timeframe filter such as 5m or 1h.",
     )
 
+    archive_import = commands.add_parser(
+        "import-binance-spot-klines",
+        help=(
+            "Download and checksum-verify bounded Binance Spot 5m archives; "
+            "dry-run unless --apply is supplied."
+        ),
+        description=(
+            "Historical archive import for any supplied Spot symbols. "
+            "Before --apply, stop the application and create/verify a coordinated "
+            "four-store backup. Each archive uses an independent SQLite transaction."
+        ),
+    )
+    archive_import.add_argument("--data-dir", type=Path, default=Path("data"))
+    archive_import.add_argument(
+        "--symbol",
+        action="append",
+        default=[],
+        help="Spot symbol in BASE/QUOTE form. Repeat for multiple symbols.",
+    )
+    archive_import.add_argument(
+        "--symbols-file",
+        type=Path,
+        help="Optional UTF-8 file with one BASE/QUOTE symbol per line; blank lines and # comments are ignored.",
+    )
+    archive_import.add_argument(
+        "--start-date",
+        required=True,
+        help="Inclusive UTC archive start date in YYYY-MM-DD format.",
+    )
+    archive_import.add_argument(
+        "--end-date",
+        required=True,
+        help="Inclusive UTC archive end date in YYYY-MM-DD format.",
+    )
+    archive_import.add_argument(
+        "--max-archives",
+        type=int,
+        default=24,
+        help="Maximum archive files per run (default: 24).",
+    )
+    archive_import.add_argument(
+        "--max-archive-mb",
+        type=int,
+        default=50,
+        help="Maximum compressed archive size in MiB (default: 50).",
+    )
+    archive_import.add_argument(
+        "--apply",
+        action="store_true",
+        help=(
+            "Write newly validated candles. Stop the trading application and "
+            "verify a coordinated four-store backup before using this flag."
+        ),
+    )
+
     backup = commands.add_parser("backup", help="Create a verified, checksummed backup set.")
     backup.add_argument("--data-dir", type=Path, default=Path("data"))
     backup.add_argument("--destination", type=Path, required=True)
@@ -338,6 +394,54 @@ def main(argv: list[str] | None = None) -> int:
                 timeframe=arguments.timeframe,
             )
             print(json.dumps(report, indent=2, sort_keys=True))
+        elif arguments.command == "import-binance-spot-klines":
+            symbols = list(arguments.symbol)
+            if arguments.symbols_file is not None:
+                symbols_path = arguments.symbols_file.expanduser()
+                try:
+                    file_symbols = [
+                        line.strip()
+                        for line in symbols_path.read_text(encoding="utf-8").splitlines()
+                        if line.strip() and not line.lstrip().startswith("#")
+                    ]
+                except OSError as exc:
+                    raise SQLiteMaintenanceError(
+                        f"Could not read symbols file: {symbols_path}"
+                    ) from exc
+                symbols.extend(file_symbols)
+
+            try:
+                start_date = date.fromisoformat(arguments.start_date)
+                end_date = date.fromisoformat(arguments.end_date)
+            except ValueError as exc:
+                raise SQLiteMaintenanceError(
+                    "Archive dates must use the YYYY-MM-DD format."
+                ) from exc
+
+            if not symbols:
+                raise SQLiteMaintenanceError(
+                    "Supply at least one --symbol or a non-empty --symbols-file."
+                )
+            if arguments.max_archive_mb < 1:
+                raise SQLiteMaintenanceError("--max-archive-mb must be positive.")
+
+            report = import_spot_klines(
+                arguments.data_dir,
+                symbols,
+                start_date,
+                end_date,
+                apply=arguments.apply,
+                max_archives=arguments.max_archives,
+                max_archive_bytes=arguments.max_archive_mb * 1024 * 1024,
+            )
+            print(json.dumps(report, indent=2, sort_keys=True))
+            if not arguments.apply:
+                print(
+                    "DRY RUN ONLY: no candles were written. Review the report, "
+                    "stop the application, and verify a coordinated four-store "
+                    "backup before rerunning with --apply.",
+                    file=sys.stderr,
+                )
         elif arguments.command == "backup":
             destination = backup_stores(arguments.data_dir, arguments.destination)
             print(f"Verified backup created: {destination}")
