@@ -360,7 +360,7 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 
 
 ## PR #56 — feat(learning): report LONG-risk band stability by time and asset
-- Merged (UTC): pending
-- Merge commit: pending
+- Merged (UTC): 2026-12-13 02:47:04 UTC
+- Merge commit: [10d726e83696d4d4dc81b08f38a26dd30f209483](https://github.com/NOMORE-M/crypto-ai-trader/commit/10d726e83696d4d4dc81b08f38a26dd30f209483)
 - Pull request: pending
 - Summary: Add marginal five-band LOWER_FIRST LONG protective-path audits by expanding time window and held-out instrument group; report fixed highest-versus-lowest band differences for observed downside-first prevalence, gross LONG protective-path mean return and estimated after-cost mean return; leave missing extreme-band or strategy/spread support unavailable; preserve per-group fold/sample supports; add tests and update README, research and handover documentation. These are descriptive overlapping views, not independent samples, confidence intervals, threshold selection or trading rules. No production routing or execution changes.
