@@ -396,5 +396,5 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 ## PR #61 — ui: refresh local paper-trading dashboard
 - Merged (UTC): 2026-12-13 06:22:35 UTC
 - Merge commit: [57593ba061af2af3983627ff533b71dfdaddd5d4](https://github.com/NOMORE-M/crypto-ai-trader/commit/57593ba061af2af3983627ff533b71dfdaddd5d4)
-- Pull request: pending
+- Pull request: [#61](https://github.com/NOMORE-M/crypto-ai-trader/pull/61)
 - Summary: Redesign the existing local read-only dashboard with responsive navigation and layout, runtime-health tiles, paper portfolio KPI cards, clearer position/cycle/decision/model tables, historical-bootstrap progress, training evaluation summaries, ledger reconciliation status and manual/automatic refresh. Preserve the existing GET-only API, loopback binding, paper-only/live-disabled boundary, and avoid external assets or services. Add page-contract regression assertions.
