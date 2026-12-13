@@ -4528,10 +4528,22 @@ class MarketIntelligenceModule:
         ticker: MarketTicker | None = None, order_book: OrderBookSnapshot | None = None,
         observations: Sequence[MarketObservation] | None = None,
     ) -> MarketAnalysis:
+        verified_inactive_intervals: tuple[MarketInactivityInterval, ...] = ()
+        if candles:
+            verified_inactive_intervals = await self.repository.get_inactive_intervals(
+                instrument,
+                timeframe,
+                start_time=min(item.open_time for item in candles),
+                end_time=(
+                    max(item.close_time for item in candles)
+                    + timedelta(milliseconds=1)
+                ),
+            )
         quality = self.quality_validator.validate_candles(
             instrument,
             timeframe,
             candles,
+            verified_inactive_intervals=verified_inactive_intervals,
         )
         if not quality.is_valid:
             raise InsufficientMarketDataError(
