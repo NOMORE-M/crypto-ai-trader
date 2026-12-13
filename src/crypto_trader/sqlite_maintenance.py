@@ -111,14 +111,6 @@ def market_data_coverage(
             rows = connection.execute(
                 "SELECT exchange_id, market_type, product_type, symbol, timeframe, "
                 "COUNT(*) AS stored_candles, MIN(open_time_ms) AS first_open_ms, "
-                "MAX(close_time_ms) AS last_close_ms "
-                "FROM market_candles"
-                + where
-                + " GROUP BY exchange_id, market_type, product_type, symbol, timeframe "
-                "ORDER BY exchange_id, market_type, product_type, quote_asset, symbol, timeframe"
-                if "quote_asset" in columns
-                else "SELECT exchange_id, market_type, product_type, symbol, timeframe, "
-                "COUNT(*) AS stored_candles, MIN(open_time_ms) AS first_open_ms, "
                 "MAX(close_time_ms) AS last_close_ms FROM market_candles"
                 + where
                 + " GROUP BY exchange_id, market_type, product_type, symbol, timeframe "
