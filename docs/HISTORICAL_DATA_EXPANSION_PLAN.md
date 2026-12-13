@@ -46,6 +46,8 @@ Dry-run is the default: archives are downloaded, verified, parsed and compared a
 
 The importer only supplies OHLCV/trade-count/taker-volume candle fields. It does not import historical best-bid/ask quotes, infer spread, fill gaps, or create synthetic candles. A 404 archive is reported as unavailable. Review coverage and the dry-run report before applying anything.
 
+**Importing older rows does not automatically widen the scheduled model-training window.** The current `APP_MODEL_TRAINING_HISTORY_CANDLE_LIMIT` defaults to 60,000 5-minute candles, and the owner reported that same effective value locally. Training reads only the configured trailing window ending at the training timestamp, so candles imported older than that window remain stored/auditable but are not used by the current scheduled training fit. After the coverage audit and resource measurement, decide whether to increase that environment setting and review `APP_MODEL_TRAINING_MAX_EXAMPLES`, memory and runtime cost; do not silently change the local `.env` or assume archive import alone expands model samples.
+
 ## First local coverage tool
 
 PR #71 adds a read-only coverage inventory to the SQLite maintenance utility:
