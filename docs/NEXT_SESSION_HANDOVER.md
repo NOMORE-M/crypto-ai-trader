@@ -19,10 +19,9 @@
 - PR #56 — LONG-risk band stability by time window and held-out asset group — merged as `10d726e83696d4d4dc81b08f38a26dd30f209483`; merge-history finalized `main` at `b48b3003ae987bd1a5c4a148d19511e5aaf822c0`, and post-merge Ruff, strict mypy and pytest passed on Python 3.11/3.12.
 - PR #57 — ordered LOWER_FIRST risk-band consistency — merged as `c44b2914fb2b21f4bd83a25ca19c5d3994d52afe`; merge-history finalized `main` at `8aba946c7bf24512ceb1bac5488645ae799b928e`, and PR-head plus post-merge Ruff, strict mypy and pytest passed on Python 3.11/3.12 (377 passed, 1 skipped per version).
 - PR #58 — Spot-flow sell-absorption candidate — merged as `0cc1ffac679ab25402c6a56d308041a40d9a0816`; it adds a v7 point-in-time 3/5/15/60-bar interaction of aggressive sell quote-notional pressure and same-window downside price impact. This remains an unvalidated research feature, not a production signal; PR-head Ruff, strict mypy and pytest checks passed.
-- PR #59 — configurable paper open-position limit — current workspace `feat/configurable-paper-position-limit`; makes the independent risk-gate cap configurable without weakening the other risk checks. Pending PR/CI.
-- The disposable branch `feat/early-entry-outcome-research` is merged (PR #47). Older merged workspaces include `feat/sequence-correct-spot-depth` (PR #46), `feat/spot-microstructure-capture` (PR #45), and `fix/economic-promotion-evidence` (PR #44).
+- PR #59 — configurable paper open-position limit — open on `feat/configurable-paper-position-limit`; makes the independent risk-gate cap configurable without weakening the other risk checks. The current head passed the change-history gate and quality checks on Python 3.11 and 3.12; merge is pending final review.
 
-Repository settings currently have `delete_branch_on_merge=false`. The available GitHub connection supports branch creation and merge but does not expose branch deletion or repository-setting mutation. Merged workspace branches therefore remain until removed in GitHub's Branches page; keep `main` and any open PR branch.
+Repository settings currently have `delete_branch_on_merge=false`. Remote workspaces for merged PRs #44–#58 have now been deleted manually; only `main` and the open PR #59 branch remain. Future merged feature branches will still need manual deletion unless automatic deletion is enabled.
 
 Every PR targeting `main` must update `docs/CHANGE_HISTORY.md` with its own `PR #N` entry. The merge-history workflow fills in the actual UTC merge date and commit after merge.
 
@@ -216,9 +215,9 @@ If using one microstructure feed across a full 60,000-candle history, the observ
 
 ## 8. Next work, in order
 
-1. Complete PR #59 on `feat/configurable-paper-position-limit`: run Ruff, strict mypy and pytest on Python 3.11/3.12; merge only after the required checks pass.
-2. Remove merged disposable branches after verifying PR #44–#58 are in `main`; keep only `main` and current unmerged workspaces. Automatic deletion is not currently enabled.
-3. Run the owner-PC data/training audit on current feature definition v7, after enabling Spot microstructure capture for a small explicit watchlist and allowing complete forward-only buckets to accumulate. Compare the Spot-flow feature group and inspect actual absorption coverage before assessing any model lift. Check actual absorption coverage before assessing any model lift.
+1. Review and merge PR #59 after its required Python 3.11/3.12 checks pass; then manually delete `feat/configurable-paper-position-limit` because automatic branch deletion is disabled.
+2. For future PRs, verify the merge before manually deleting each disposable remote branch; retain `main` and any open PR branches.
+3. Run the owner-PC data/training audit on current feature definition v7, after enabling Spot microstructure capture for a small explicit watchlist and allowing complete forward-only buckets to accumulate. Compare the Spot-flow feature group and inspect actual absorption coverage before assessing any model lift.
 4. Run the nine-fold expanding-window/unseen-instrument barrier study on actual 5-minute history. Require stable calibration and classwise metrics across folds; use the matched comparator to see whether first-passage `P(LOWER_FIRST)` adds to terminal-direction `P(down)` on the same held-out observations.
 5. Inspect pooled, by-time-window and by-instrument-group LONG-risk bands. Verify that higher LOWER_FIRST bands correspond to worse protective-path outcomes across future windows/assets, with credible point-in-time spread coverage and after-cost results. Do not set a live/production filter from one test.
 6. Inspect whether any single asset group, time window or regime dominates the result. Subgroup views are marginal summaries of the same crossed folds, not independent samples or confidence intervals.
