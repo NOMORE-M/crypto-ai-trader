@@ -5759,6 +5759,7 @@ class ModelTrainingRuntimeConfig:
     directional_barrier_walk_forward_time_folds: int = 3
     directional_barrier_walk_forward_instrument_groups: int = 3
     directional_barrier_walk_forward_max_training_examples: int = 4000
+    directional_barrier_compare_terminal_direction: bool = False
 
     def __post_init__(self) -> None:
         for name, value in (
@@ -5855,6 +5856,16 @@ class ModelTrainingRuntimeConfig:
                 "Directional barrier walk-forward training cap cannot be below "
                 "the model training minimum."
             )
+        if (
+            not isinstance(self.directional_barrier_compare_terminal_direction, bool)
+            or (
+                self.directional_barrier_compare_terminal_direction
+                and not self.directional_barrier_walk_forward_enabled
+            )
+        ):
+            raise ValueError(
+                "Terminal-direction comparison requires directional barrier walk-forward research."
+            )
 
     @classmethod
     def from_env(cls, environ: Mapping[str, str]) -> ModelTrainingRuntimeConfig:
@@ -5876,6 +5887,13 @@ class ModelTrainingRuntimeConfig:
             raise ValueError(
                 "APP_MODEL_DIRECTIONAL_BARRIER_WALK_FORWARD_ENABLED must be true or false."
             )
+        terminal_compare_text = environ.get(
+            "APP_MODEL_DIRECTIONAL_BARRIER_COMPARE_TERMINAL_DIRECTION", "false"
+        ).strip().lower()
+        if terminal_compare_text not in {"true", "false"}:
+            raise ValueError(
+                "APP_MODEL_DIRECTIONAL_BARRIER_COMPARE_TERMINAL_DIRECTION must be true or false."
+            )
         try:
             return cls(
                 enabled=enabled_text == "true",
@@ -5894,6 +5912,9 @@ class ModelTrainingRuntimeConfig:
                 ),
                 directional_barrier_walk_forward_max_training_examples=int(
                     environ.get("APP_MODEL_DIRECTIONAL_BARRIER_MAX_TRAINING_EXAMPLES", "4000")
+                ),
+                directional_barrier_compare_terminal_direction=(
+                    terminal_compare_text == "true"
                 ),
                 interval_seconds=float(
                     environ.get("APP_MODEL_TRAINING_INTERVAL_SECONDS", "86400")
@@ -8008,6 +8029,9 @@ class LocalApplicationOrchestrator:
                 "directional_barrier_walk_forward_max_training_examples": (
                     config.directional_barrier_walk_forward_max_training_examples
                 ),
+                "directional_barrier_compare_terminal_direction": (
+                    config.directional_barrier_compare_terminal_direction
+                ),
                 "minimum_training_samples": config.minimum_training_samples,
                 "minimum_calibration_samples": config.minimum_calibration_samples,
                 "promotion_policy": {
@@ -8170,6 +8194,9 @@ class LocalApplicationOrchestrator:
                         ),
                         "directional_barrier_walk_forward_max_training_examples": (
                             config.directional_barrier_walk_forward_max_training_examples
+                        ),
+                        "directional_barrier_compare_terminal_direction": (
+                            config.directional_barrier_compare_terminal_direction
                         ),
                         "feature_ablation_results": [],
                     },
@@ -8444,6 +8471,9 @@ class LocalApplicationOrchestrator:
                                         maximum_training_examples_per_fold=(
                                             config.directional_barrier_walk_forward_max_training_examples
                                         ),
+                                        compare_terminal_direction_baseline=(
+                                            config.directional_barrier_compare_terminal_direction
+                                        ),
                                     )
                                 except Exception as exc:
                                     walk_forward_result = {
@@ -8547,6 +8577,9 @@ class LocalApplicationOrchestrator:
             )
             summary_payload["directional_barrier_walk_forward_max_training_examples"] = (
                 config.directional_barrier_walk_forward_max_training_examples
+            )
+            summary_payload["directional_barrier_compare_terminal_direction"] = (
+                config.directional_barrier_compare_terminal_direction
             )
             summary_payload["training_config_fingerprint"] = (
                 training_config_fingerprint
