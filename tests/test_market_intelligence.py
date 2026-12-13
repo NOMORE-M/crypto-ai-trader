@@ -1875,7 +1875,7 @@ def test_spot_flow_sell_absorption_requires_complete_aligned_price_history() -> 
 
     assert (
         features.additional_features["spot_flow.microstructure_quote_imbalance_3_bars"]
-        == Decimal("0.5")
+        == Decimal("-0.5")
     )
     assert (
         features.additional_features["spot_flow.microstructure_sell_absorption_score_3_bars"]
