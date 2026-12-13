@@ -8,6 +8,7 @@ import pytest
 from crypto_trader.sqlite_maintenance import (
     DATABASE_FILES,
     SQLiteMaintenanceError,
+    _build_parser,
     backup_stores,
     market_data_coverage,
     verify_stores,
@@ -197,3 +198,51 @@ def test_market_data_coverage_rejects_missing_database_or_table(tmp_path: Path) 
 
     with pytest.raises(SQLiteMaintenanceError, match="no market_candles table"):
         market_data_coverage(data)
+
+
+
+def test_binance_archive_import_cli_defaults_to_dry_run() -> None:
+    parser = _build_parser()
+    arguments = parser.parse_args(
+        [
+            "import-binance-spot-klines",
+            "--data-dir",
+            "data",
+            "--symbol",
+            "BTC/USDT",
+            "--symbol",
+            "ETH/USDT",
+            "--start-date",
+            "2024-12-01",
+            "--end-date",
+            "2024-12-31",
+        ]
+    )
+
+    assert arguments.command == "import-binance-spot-klines"
+    assert arguments.symbol == ["BTC/USDT", "ETH/USDT"]
+    assert arguments.apply is False
+    assert arguments.backup_dir is None
+    assert arguments.max_archives == 24
+    assert arguments.max_archive_mb == 50
+
+
+def test_binance_archive_import_cli_requires_explicit_apply_and_backup_path() -> None:
+    parser = _build_parser()
+    arguments = parser.parse_args(
+        [
+            "import-binance-spot-klines",
+            "--symbol",
+            "BTC/USDT",
+            "--start-date",
+            "2024-12-01",
+            "--end-date",
+            "2024-12-31",
+            "--apply",
+            "--backup-dir",
+            "/mnt/backup/verified",
+        ]
+    )
+
+    assert arguments.apply is True
+    assert arguments.backup_dir == Path("/mnt/backup/verified")
