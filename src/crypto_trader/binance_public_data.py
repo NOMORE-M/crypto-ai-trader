@@ -109,6 +109,13 @@ def _timestamp_to_milliseconds(value: str, field: str) -> tuple[int, str]:
     raise BinancePublicDataError(f"Archive {field} timestamp is out of range.")
 
 
+def _datetime_to_milliseconds(value: datetime) -> int:
+    """Convert an aware UTC datetime to epoch milliseconds without float rounding."""
+    utc_value = value.astimezone(UTC)
+    delta = utc_value - datetime(1970, 1, 1, tzinfo=UTC)
+    return delta.days * 86_400_000 + delta.seconds * 1000 + delta.microseconds // 1000
+
+
 def _timestamp_datetime(timestamp_ms: int, field: str) -> datetime:
     try:
         return datetime(1970, 1, 1, tzinfo=UTC) + timedelta(milliseconds=timestamp_ms)
@@ -152,14 +159,15 @@ def _download_archive(
             declared_length = response.headers.get("content-length")
             if declared_length is not None:
                 try:
-                    if int(declared_length) > max_archive_bytes:
-                        raise BinancePublicDataError(
-                            f"Archive {filename} exceeds the {max_archive_bytes}-byte download limit."
-                        )
+                    content_length = int(declared_length)
                 except ValueError as exc:
                     raise BinancePublicDataError(
                         f"Archive {filename} has an invalid Content-Length header."
                     ) from exc
+                if content_length > max_archive_bytes:
+                    raise BinancePublicDataError(
+                        f"Archive {filename} exceeds the {max_archive_bytes}-byte download limit."
+                    )
 
             payload = bytearray()
             for chunk in response.iter_bytes():
@@ -328,8 +336,8 @@ def _candle_database_row(candle: Candle) -> tuple[object, ...]:
         candle.instrument.product_type,
         candle.instrument.symbol,
         candle.timeframe,
-        int(candle.open_time.timestamp() * 1000),
-        int(candle.close_time.timestamp() * 1000),
+        _datetime_to_milliseconds(candle.open_time),
+        _datetime_to_milliseconds(candle.close_time),
         str(candle.open),
         str(candle.high),
         str(candle.low),
@@ -398,8 +406,8 @@ def _compare_and_store(
             f"Market-data database does not exist: {database_path}"
         )
 
-    first_open_ms = int(candles[0].open_time.timestamp() * 1000)
-    last_open_ms = int(candles[-1].open_time.timestamp() * 1000)
+    first_open_ms = _datetime_to_milliseconds(candles[0].open_time)
+    last_open_ms = _datetime_to_milliseconds(candles[-1].open_time)
     instrument = candles[0].instrument
     uri = f"file:{quote(database_path.resolve().as_posix(), safe='/:')}?mode=ro"
     try:
