@@ -318,7 +318,7 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 
 
 ## PR #50 — feat(learning): evaluate a research-only first-passage classifier
-- Merged (UTC): pending
-- Merge commit: pending
+- Merged (UTC): 2026-12-13 01:40:20 UTC
+- Merge commit: [608f119c424ecc668c71e65919d6cb83533cbf75](https://github.com/NOMORE-M/crypto-ai-trader/commit/608f119c424ecc668c71e65919d6cb83533cbf75)
 - Pull request: pending
 - Summary: Attach first-passage labels only during the opt-in feature-ablation workflow; fit a four-class softmax classifier with training-only scaling/weights, purged validation temperature selection and per-class later-validation reliability audits; report held-out multiclass Brier/skill, log loss, confusion matrix and class-wise metrics; fail closed when any class is missing from training/calibration; add tests and update operator/research documentation. No artifact, registry promotion, production routing or SHORT execution is introduced.
