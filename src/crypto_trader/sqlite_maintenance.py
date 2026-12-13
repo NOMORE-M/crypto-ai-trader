@@ -439,8 +439,18 @@ def main(argv: list[str] | None = None) -> int:
                         "--backup-dir is required with --apply; verify a coordinated "
                         "four-store backup before importing data."
                     )
+                data_directory = arguments.data_dir.expanduser().resolve()
+                backup_directory = arguments.backup_dir.expanduser().resolve()
+                if (
+                    backup_directory == data_directory
+                    or backup_directory in data_directory.parents
+                    or data_directory in backup_directory.parents
+                ):
+                    raise SQLiteMaintenanceError(
+                        "--backup-dir must be separate from and outside the live data directory."
+                    )
                 verified_backup = verify_stores(
-                    arguments.backup_dir,
+                    backup_directory,
                     require_manifest=True,
                 )
                 print(
