@@ -1722,6 +1722,149 @@ def test_spot_microstructure_feature_provider_adds_causal_flow_and_quote_feature
     )
 
 
+def _spot_flow_observations(
+    candles: Sequence[Candle],
+    *,
+    buyer_quote_volume: str,
+    seller_quote_volume: str,
+    complete: bool = True,
+) -> tuple[MarketObservation, ...]:
+    selected = instrument()
+    return tuple(
+        MarketObservation(
+            source_id="binance-spot",
+            dataset="spot_microstructure_1m",
+            observed_at=item.close_time,
+            payload={
+                "bucket_start_ms": int(item.open_time.timestamp() * 1000),
+                "timeframe": "1m",
+                "bucket_complete": complete,
+                "buyer_quote_volume": buyer_quote_volume,
+                "seller_quote_volume": seller_quote_volume,
+                "trade_count": 10,
+            },
+            instrument=selected,
+            external_id="BTCUSDT:" + str(int(item.open_time.timestamp() * 1000)),
+        )
+        for item in candles
+    )
+
+
+def test_spot_flow_sell_absorption_is_high_when_selling_has_little_downside_impact() -> None:
+    selected = instrument()
+    flat_candles = tuple(
+        replace(
+            candle(index, "100"),
+            open=Decimal("100"),
+            high=Decimal("101"),
+            low=Decimal("99"),
+            close=Decimal("100"),
+        )
+        for index in range(3)
+    )
+    engine = MarketFeatureEngine(providers=(SpotMicrostructureFeatureProvider(),))
+
+    flat = engine.calculate(
+        selected,
+        "1m",
+        flat_candles,
+        observations=_spot_flow_observations(
+            flat_candles,
+            buyer_quote_volume="100",
+            seller_quote_volume="300",
+        ),
+    )
+    assert (
+        flat.additional_features["spot_flow.microstructure_sell_absorption_score_3_bars"]
+        == Decimal("0.5")
+    )
+
+    falling_candles = (
+        flat_candles[0],
+        flat_candles[1],
+        replace(
+            flat_candles[2],
+            high=Decimal("101"),
+            low=Decimal("89"),
+            close=Decimal("90"),
+        ),
+    )
+    falling = engine.calculate(
+        selected,
+        "1m",
+        falling_candles,
+        observations=_spot_flow_observations(
+            falling_candles,
+            buyer_quote_volume="100",
+            seller_quote_volume="300",
+        ),
+    )
+    falling_score = falling.additional_features[
+        "spot_flow.microstructure_sell_absorption_score_3_bars"
+    ]
+    assert falling_score is not None
+    assert falling_score == Decimal("0.25") / Decimal("0.6")
+    assert falling_score < flat.additional_features[
+        "spot_flow.microstructure_sell_absorption_score_3_bars"
+    ]
+
+
+def test_spot_flow_sell_absorption_is_zero_without_net_aggressive_selling() -> None:
+    candles = tuple(
+        replace(
+            candle(index, "100"),
+            open=Decimal("100"),
+            high=Decimal("101"),
+            low=Decimal("99"),
+            close=Decimal("100"),
+        )
+        for index in range(3)
+    )
+    features = MarketFeatureEngine(
+        providers=(SpotMicrostructureFeatureProvider(),)
+    ).calculate(
+        instrument(),
+        "1m",
+        candles,
+        observations=_spot_flow_observations(
+            candles,
+            buyer_quote_volume="300",
+            seller_quote_volume="100",
+        ),
+    )
+
+    assert (
+        features.additional_features["spot_flow.microstructure_sell_absorption_score_3_bars"]
+        == Decimal("0")
+    )
+
+
+def test_spot_flow_sell_absorption_requires_complete_aligned_price_history() -> None:
+    selected = instrument()
+    candles = (
+        candle(23, "100"),
+        candle(25, "100"),
+        candle(26, "100"),
+    )
+    features = MarketFeatureEngine(
+        providers=(SpotMicrostructureFeatureProvider(),)
+    ).calculate(
+        selected,
+        "1m",
+        candles,
+        observations=_spot_flow_observations(
+            candles,
+            buyer_quote_volume="100",
+            seller_quote_volume="300",
+        ),
+    )
+
+    assert (
+        features.additional_features["spot_flow.microstructure_sell_absorption_score_3_bars"]
+        is None
+    )
+
+
 def test_market_data_config_requires_explicit_microstructure_watchlist() -> None:
     config = MarketIntelligenceConfig.from_env({
         "MARKET_DATA_SPOT_MICROSTRUCTURE_CAPTURE_ENABLED": "true",
