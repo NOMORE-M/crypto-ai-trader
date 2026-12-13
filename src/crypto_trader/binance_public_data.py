@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
-from typing import Sequence
+from collections.abc import Sequence
 from urllib.parse import quote
 
 import httpx
@@ -302,7 +302,6 @@ def _parse_archive(
             if period.start_date >= SPOT_MICROSECOND_TIMESTAMP_START
             else "milliseconds"
         )
-        epoch = datetime(1970, 1, 1, tzinfo=UTC)
         period_start = datetime(
             period.start_date.year, period.start_date.month, period.start_date.day, tzinfo=UTC
         )
