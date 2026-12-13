@@ -415,7 +415,7 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 - Summary: Record the owner's 13 December 2026 local checkout sync and paper-runtime API snapshot, including 50 recent zero-error cycles, the 5-minute bootstrap dispositions, surge-label v4/feature v7/sampling v5 training rejection and missing point-in-time spread coverage, paper portfolio and reconciliation totals. Correct runbook maintenance/query commands to use the owner's active `/mnt/archive/crypto-ai-trader/data` directory. Clearly distinguish the initial ~45-minute clean sample from a formal 72-hour soak. No application code, databases, credentials, `.env`, risk limits or execution settings change.
 
 ## PR #65 — improve probability calibration temperature search
-- Merged (UTC): pending
-- Merge commit: pending
+- Merged (UTC): 2026-12-13 15:28:53 UTC
+- Merge commit: [3d3098f965278751a97a473949e1f4ce6f8bd529](https://github.com/NOMORE-M/crypto-ai-trader/commit/3d3098f965278751a97a473949e1f4ce6f8bd529)
 - Pull request: [#65](https://github.com/NOMORE-M/crypto-ai-trader/pull/65)
 - Summary: Replace the coarse nine-value temperature grid with an 81-point logarithmic search spanning 0.1–10 for binary and multiclass temperature scaling; bump calibration method version so artifacts from the previous search are not treated as current; add regression coverage for the expanded ordered range and updated artifact version. Preserve purged earlier-validation fitting, untouched later-validation audit, all promotion/evidence thresholds and paper/live execution boundaries.
