@@ -607,7 +607,8 @@ def import_spot_klines(
     """
     if apply and not application_stopped:
         raise BinancePublicDataError(
-            "Applying archive candles requires explicit confirmation that the application is stopped."
+            "Applying archive candles requires explicit confirmation that "
+            "the application is stopped."
         )
     if apply and not backup_verified:
         raise BinancePublicDataError(
