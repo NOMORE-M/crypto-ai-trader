@@ -16,6 +16,7 @@ from crypto_trader.binance_public_data import (
     _archive_periods,
     _timestamp_to_milliseconds,
     import_spot_klines,
+    stored_spot_symbols,
 )
 
 CANDLE_TABLE_SQL = """
@@ -356,3 +357,52 @@ def test_import_bounds_archive_count_before_network_requests(tmp_path: Path) -> 
             )
     finally:
         client.close()
+
+
+def test_stored_spot_symbols_uses_union_of_ticker_and_candle_history(
+    tmp_path: Path,
+) -> None:
+    data = _create_data_directory(tmp_path)
+    connection = sqlite3.connect(data / "market_data.sqlite3")
+    try:
+        connection.execute(
+            "INSERT INTO market_candles VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (
+                "binance", "crypto", "spot", "BTC/USDT", "5m",
+                1733011200000, 1733011499999,
+                "100", "101", "99", "100.5", "2", "200.5", 3, "1", "100",
+            ),
+        )
+        connection.execute(
+            """
+            CREATE TABLE market_tickers (
+                exchange_id TEXT NOT NULL,
+                market_type TEXT NOT NULL,
+                product_type TEXT NOT NULL,
+                symbol TEXT NOT NULL
+            )
+            """
+        )
+        connection.executemany(
+            "INSERT INTO market_tickers VALUES (?, ?, ?, ?)",
+            (
+                ("binance", "crypto", "spot", "ETH/USDT"),
+                ("binance", "crypto", "spot", "BTC/USDT"),
+                ("other", "crypto", "spot", "OTHER/USDT"),
+                ("binance", "crypto", "future", "BTC/USDT"),
+            ),
+        )
+        connection.commit()
+    finally:
+        connection.close()
+
+    assert stored_spot_symbols(data) == ("BTC/USDT", "ETH/USDT")
+
+
+def test_stored_spot_symbols_fails_when_database_has_no_spot_universe(
+    tmp_path: Path,
+) -> None:
+    data = _create_data_directory(tmp_path)
+
+    with pytest.raises(BinancePublicDataError, match="No Binance Spot symbols"):
+        stored_spot_symbols(data)
