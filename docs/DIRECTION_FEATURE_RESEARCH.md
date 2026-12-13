@@ -834,3 +834,11 @@ The comparator report now includes fold-consistency diagnostics for barrier-minu
 These are descriptive robustness summaries, not confidence intervals or significance tests. The nine folds are crossed and dependent: the training windows expand over shared history, and asset groups repeat across later test windows. Do not calculate naive standard errors by treating the nine fold cells as independent. Use this report to detect whether a mean improvement is concentrated in one time regime or one asset group, and design a proper clustered/block inferential analysis separately if needed.
 
 Only folds where both barrier and terminal-direction baselines are independently calibrated are used in these paired summaries. Uncalibrated folds remain visible in the fold list and are not treated as wins or losses.
+
+## 21. Does `P(LOWER_FIRST)` identify poor LONG protective-path outcomes?
+
+The calibrated barrier head now adds a held-out LONG-risk audit in fixed 20-percentage-point probability bands. It does not choose an entry filter or train another model. For each band it reports observed LOWER_FIRST prevalence and the existing simulated LONG protective-path result: gross strategy return, positive-return rate, mean adverse/favourable excursion and stop/trailing/horizon exit counts.
+
+After-cost figures subtract configured round-trip fees/slippage and point-in-time spread only where spread is present, finite and non-negative. Missing spreads remain missing; coverage is explicit. Rows lacking a simulated strategy return contribute to probability and class prevalence but not to strategy-return aggregates.
+
+Review these per-fold bands across all nine time/asset folds. A useful LONG-risk score should show higher `P(LOWER_FIRST)` bands having systematically worse LONG protective-path outcomes on unseen assets and future windows, with sufficient point-in-time spread coverage. Do not choose a P(Lower_First) threshold from one test set, and do not infer profitability from synthetic tests. This remains research-only and does not affect entry policy, short execution or production inference.
