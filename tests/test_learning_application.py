@@ -3154,6 +3154,70 @@ def test_labelled_training_example_rejects_barrier_entry_price_mismatch() -> Non
         )
 
 
+def test_lower_first_long_risk_audit_buckets_protective_returns_and_spread_coverage() -> None:
+    raw_examples = multi_instrument_directional_barrier_examples(
+        instrument_count=10,
+        timestamps_per_instrument=120,
+    )[:5]
+    strategy_returns = (
+        Decimal("0.01"),
+        Decimal("0.02"),
+        Decimal("-0.01"),
+        Decimal("0.03"),
+        Decimal("0.04"),
+    )
+    examples: list[LabelledTrainingExample] = []
+    for index, (example, strategy_return) in enumerate(
+        zip(raw_examples, strategy_returns, strict=True)
+    ):
+        examples.append(
+            replace(
+                example,
+                features=replace(
+                    example.features,
+                    spread_percent=(
+                        Decimal("0.20") if index < 4 else None
+                    ),
+                ),
+                outcome=replace(
+                    example.outcome,
+                    strategy_realised_return=strategy_return,
+                    strategy_exit_reason=(
+                        "stop-loss" if index == 1 else "horizon-expiry"
+                    ),
+                ),
+            )
+        )
+
+    trainer = LinearModelTrainer(
+        LinearModelTrainingConfig(
+            paper_fee_rate=Decimal("0.001"),
+            paper_slippage_basis_points=Decimal("5"),
+        )
+    )
+    report = trainer._summarise_lower_first_long_risk_buckets(
+        tuple(examples),
+        (0.1, 0.3, 0.5, 0.7, 0.9),
+    )
+
+    assert report["status"] == "completed"
+    assert report["sample_count"] == 5
+    assert report["strategy_outcome_count"] == 5
+    buckets = report["buckets"]
+    assert len(buckets) == 5
+    assert [bucket["sample_count"] for bucket in buckets] == [1, 1, 1, 1, 1]
+    assert buckets[0]["observed_lower_first_prevalence"] == "0"
+    assert buckets[1]["observed_lower_first_prevalence"] == "1"
+    assert buckets[1]["strategy_gross_mean_return"] == "0.02"
+    # 2% gross - 0.2% spread - 0.2% fees - 0.1% slippage = 1.5% net.
+    assert buckets[1]["estimated_net_strategy_mean_return"] == "0.015"
+    assert buckets[1]["spread_coverage"] == "1"
+    assert buckets[1]["strategy_exit_reason_counts"] == {"stop-loss": 1}
+    assert buckets[4]["strategy_gross_mean_return"] == "0.04"
+    assert buckets[4]["selected_signals_with_spread"] == 0
+    assert buckets[4]["estimated_net_strategy_mean_return"] is None
+
+
 def test_directional_barrier_research_head_fails_closed_without_training_class_variation() -> None:
     split = attach_directional_barrier_outcomes(diverse_walk_forward_split())
     split = replace(
@@ -3211,6 +3275,9 @@ def test_directional_barrier_research_head_requires_all_validation_audit_classes
     assert result["status"] == "uncalibrated_research_only"
     assert result["calibrated"] is False
     assert result["calibration_status"] == "class_coverage_insufficient"
+    assert result["test_lower_first_long_risk_audit"]["status"] == (
+        "skipped_uncalibrated_research_only"
+    )
     assert result["calibration_audit_class_counts"] == {
         "UPPER_FIRST": 15,
         "LOWER_FIRST": 0,
