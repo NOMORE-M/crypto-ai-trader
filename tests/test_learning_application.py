@@ -2751,7 +2751,7 @@ def _instrument_key_for_test(selected: Instrument) -> str:
 
 
 def test_grouped_feature_ablation_uses_identical_temporal_partitions() -> None:
-    split = diverse_walk_forward_split()
+    split = attach_directional_barrier_outcomes(diverse_walk_forward_split())
 
     def enrich(
         examples: tuple[LabelledTrainingExample, ...],
@@ -2796,6 +2796,7 @@ def test_grouped_feature_ablation_uses_identical_temporal_partitions() -> None:
                 epochs=30,
                 minimum_training_samples=30,
                 minimum_calibration_samples=15,
+                minimum_calibration_class_samples=1,
                 maximum_calibration_ece=1.0,
             )
         )
@@ -2815,8 +2816,18 @@ def test_grouped_feature_ablation_uses_identical_temporal_partitions() -> None:
         "volatility",
         "all_market_features",
         "early_surge_research_head",
+        "directional_barrier_research_head",
     ]
-    baseline, price, flow, depth, volatility, all_features, early_head = results
+    (
+        baseline,
+        price,
+        flow,
+        depth,
+        volatility,
+        all_features,
+        early_head,
+        barrier_head,
+    ) = results
     assert baseline["status"] == "completed"
     assert baseline["additional_feature_count"] == 0
     for item in (baseline, price, flow, depth, volatility, all_features):
@@ -2855,6 +2866,25 @@ def test_grouped_feature_ablation_uses_identical_temporal_partitions() -> None:
     assert early_head["test_early_surge_negative_count"] == 20
     assert early_head["test_brier_score"] is not None
     assert early_head["test_average_precision"] is not None
+    assert barrier_head["experiment"] == "directional_barrier_research_head"
+    assert barrier_head["status"] == "completed"
+    assert barrier_head["calibrated"] is True
+    assert barrier_head["training_class_counts"] == {
+        "UPPER_FIRST": 15,
+        "LOWER_FIRST": 15,
+        "NEITHER": 15,
+        "AMBIGUOUS": 15,
+    }
+    assert barrier_head["test_class_counts"] == {
+        "UPPER_FIRST": 8,
+        "LOWER_FIRST": 8,
+        "NEITHER": 7,
+        "AMBIGUOUS": 7,
+    }
+    assert barrier_head["test_multiclass_brier_score"] is not None
+    assert barrier_head["test_log_loss"] is not None
+    assert barrier_head["test_lower_first_average_precision"] is not None
+    assert barrier_head["test_confusion_matrix"] is not None
     assert all_features["additional_feature_count"] > price["additional_feature_count"]
 
 
