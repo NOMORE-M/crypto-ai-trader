@@ -1867,6 +1867,7 @@ def test_model_training_runtime_config_loads_and_validates_schedule() -> None:
     assert config.feature_ablation_enabled is True
     assert config.feature_ablation_max_horizons == 2
     assert config.directional_barrier_walk_forward_enabled is False
+    assert config.directional_barrier_compare_terminal_direction is False
 
     walk_forward_config = ModelTrainingRuntimeConfig.from_env({
         "APP_MODEL_FEATURE_ABLATION_ENABLED": "true",
@@ -1874,11 +1875,13 @@ def test_model_training_runtime_config_loads_and_validates_schedule() -> None:
         "APP_MODEL_DIRECTIONAL_BARRIER_TIME_FOLDS": "4",
         "APP_MODEL_DIRECTIONAL_BARRIER_INSTRUMENT_GROUPS": "3",
         "APP_MODEL_DIRECTIONAL_BARRIER_MAX_TRAINING_EXAMPLES": "2500",
+        "APP_MODEL_DIRECTIONAL_BARRIER_COMPARE_TERMINAL_DIRECTION": "true",
     })
     assert walk_forward_config.directional_barrier_walk_forward_enabled is True
     assert walk_forward_config.directional_barrier_walk_forward_time_folds == 4
     assert walk_forward_config.directional_barrier_walk_forward_instrument_groups == 3
     assert walk_forward_config.directional_barrier_walk_forward_max_training_examples == 2500
+    assert walk_forward_config.directional_barrier_compare_terminal_direction is True
 
     with pytest.raises(ValueError, match="true or false"):
         ModelTrainingRuntimeConfig.from_env({"APP_MODEL_TRAINING_ENABLED": "yes"})
@@ -1890,6 +1893,15 @@ def test_model_training_runtime_config_loads_and_validates_schedule() -> None:
         ModelTrainingRuntimeConfig.from_env({
             "APP_MODEL_DIRECTIONAL_BARRIER_WALK_FORWARD_ENABLED": "yes",
         })
+    with pytest.raises(ValueError, match="true or false"):
+        ModelTrainingRuntimeConfig.from_env({
+            "APP_MODEL_DIRECTIONAL_BARRIER_COMPARE_TERMINAL_DIRECTION": "yes",
+        })
+    with pytest.raises(ValueError, match="requires directional barrier walk-forward"):
+        ModelTrainingRuntimeConfig(
+            feature_ablation_enabled=True,
+            directional_barrier_compare_terminal_direction=True,
+        )
     with pytest.raises(ValueError, match="requires feature ablation"):
         ModelTrainingRuntimeConfig(
             directional_barrier_walk_forward_enabled=True,
@@ -2979,6 +2991,61 @@ def test_directional_barrier_walk_forward_research_aggregates_calibrated_folds()
     assert aggregate["mean_test_lower_first_average_precision"] is not None
     assert aggregate["test_class_counts"]["LOWER_FIRST"] > 0
     assert len(aggregate["test_confusion_matrix"]) == 4
+
+
+def test_walk_forward_barrier_head_compares_with_terminal_direction_down_probability() -> None:
+    examples = multi_instrument_directional_barrier_examples()
+    trainer = LinearModelTrainer(
+        LinearModelTrainingConfig(
+            epochs=20,
+            minimum_training_samples=30,
+            minimum_calibration_samples=15,
+            minimum_calibration_class_samples=2,
+            maximum_calibration_ece=1.0,
+        )
+    )
+
+    report = trainer.evaluate_directional_barrier_walk_forward_research(
+        examples,
+        time_fold_count=2,
+        instrument_group_count=2,
+        minimum_training_instruments=5,
+        maximum_training_examples_per_fold=120,
+        compare_terminal_direction_baseline=True,
+    )
+
+    assert report["status"] == "completed"
+    assert report["calibrated"] is True
+    assert report["compare_terminal_direction_baseline"] is True
+    assert report["fold_count"] == 4
+    fold_results = report["fold_results"]
+    assert isinstance(fold_results, list)
+    assert len(fold_results) == 4
+    for fold in fold_results:
+        assert fold["calibrated"] is True
+        baseline = fold["terminal_direction_baseline"]
+        assert baseline["status"] in {
+            "completed",
+            "uncalibrated_terminal_direction_baseline",
+        }
+        if baseline["status"] == "completed":
+            assert baseline["calibrated"] is True
+            assert baseline["probability_source"] == (
+                "calibrated_terminal_direction_probability_down"
+            )
+            assert baseline["test_sample_count"] == fold["test_sample_count"]
+            assert baseline["test_brier_score"] is not None
+            assert baseline["test_log_loss"] is not None
+            assert baseline["barrier_minus_terminal_direction_average_precision"] is not None
+            assert baseline["barrier_minus_terminal_direction_brier_score"] is not None
+
+    aggregate = report["aggregate_calibrated_fold_metrics"]
+    assert isinstance(aggregate, dict)
+    assert report["terminal_direction_comparator_fold_count"] >= 1
+    assert aggregate["mean_terminal_direction_probability_down_brier_score"] is not None
+    assert aggregate["mean_terminal_direction_probability_down_log_loss"] is not None
+    assert aggregate["mean_barrier_minus_terminal_direction_average_precision"] is not None
+    assert aggregate["mean_barrier_minus_terminal_direction_brier_score"] is not None
 
 
 def test_directional_barrier_splitter_rejects_insufficient_unseen_asset_groups() -> None:
