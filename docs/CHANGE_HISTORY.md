@@ -439,7 +439,7 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 - Summary: Prevent candidate evaluation from failing when the LONG and SHORT components of a three-class softmax sum to slightly more than one after floating-point rounding and Decimal conversion. Cap the exported SHORT probability at the remaining probability mass, add a deterministic regression test and version the candidate-evaluation fingerprint so the pre-fix completed training run is retried after deployment. Calibration method, class-support thresholds, labels, promotion gates, model routing, risk and execution remain unchanged.
 
 ## PR #69 — docs: refresh handover after PR #68 merge
-- Merged (UTC): pending
-- Merge commit: pending
+- Merged (UTC): 2026-12-13 16:13:48 UTC
+- Merge commit: [9e073067f1bac2a157171441a2713968ed4ada4e](https://github.com/NOMORE-M/crypto-ai-trader/commit/9e073067f1bac2a157171441a2713968ed4ada4e)
 - Pull request: [#69](https://github.com/NOMORE-M/crypto-ai-trader/pull/69)
 - Summary: Record PR #68's merge commit/time and passing Python 3.11/3.12 checks; update the owner-PC versus remote-main position after the merge; replace stale draft status and next steps with a safe local fast-forward, preservation of backups and SQLite stores, and the versioned fresh calibration-v3 rerun. Documentation only; no code, database, local environment file, risk, model-policy or execution changes.
