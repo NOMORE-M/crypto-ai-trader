@@ -423,5 +423,5 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 ## PR #66 — feat(learning): expose per-horizon calibration failure diagnostics
 - Merged (UTC): pending
 - Merge commit: pending
-- Pull request: pending
+- Pull request: [#66](https://github.com/NOMORE-M/crypto-ai-trader/pull/66)
 - Summary: Report per-horizon surge and direction calibration diagnostics through the scheduled training summary, including training/fit/audit class support, fit rows purged before calibration, audit ECE and proper scoring metrics, selected temperatures and search-boundary hits, and explicit fail-closed rejection codes. Keep temperature selection confined to the purged earlier fit partition and preserve the untouched later audit and all existing acceptance gates. Add regression tests and update operator/research handover documentation; no production routing, decision, risk or execution policy changes.
