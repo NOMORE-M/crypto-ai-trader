@@ -112,14 +112,26 @@ def _create_market_data_store(path: Path) -> None:
         connection.executemany(
             "INSERT INTO market_candles VALUES (?, ?, ?, ?, ?, ?, ?)",
             (
-                ("binance", "crypto", "spot", "BTC/USDT", "5m", 1_700_000_000_000, 1_700_000_299_999),
-                ("binance", "crypto", "spot", "BTC/USDT", "5m", 1_700_000_300_000, 1_700_000_599_999),
-                ("binance", "crypto", "spot", "ETH/USDT", "1h", 1_700_000_000_000, 1_700_003_599_999),
+                (
+                    "binance", "crypto", "spot", "BTC/USDT", "5m",
+                    1_700_000_000_000, 1_700_000_299_999,
+                ),
+                (
+                    "binance", "crypto", "spot", "BTC/USDT", "5m",
+                    1_700_000_300_000, 1_700_000_599_999,
+                ),
+                (
+                    "binance", "crypto", "spot", "ETH/USDT", "1h",
+                    1_700_000_000_000, 1_700_003_599_999,
+                ),
             ),
         )
         connection.execute(
             "INSERT INTO market_inactive_intervals VALUES (?, ?, ?, ?, ?, ?, ?)",
-            ("binance", "crypto", "spot", "BTC/USDT", "5m", 1_700_000_600_000, 1_700_000_899_999),
+            (
+                "binance", "crypto", "spot", "BTC/USDT", "5m",
+                1_700_000_600_000, 1_700_000_899_999,
+            ),
         )
         connection.commit()
     finally:
