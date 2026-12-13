@@ -559,3 +559,16 @@ The walk-forward aggregate now retains the pooled five-band `P(LOWER_FIRST)` LON
 Each subgroup reports its contributing fold count and support-aware five-band audit. It also compares the pre-defined lowest band ([0.0,0.2)) with the highest band ([0.8,1.0]) by reporting high-minus-low observed LOWER_FIRST prevalence, LONG gross protective-path mean return, and estimated after-cost mean return. A positive prevalence delta means the high score band contains more downside-first events; a negative return delta means its LONG protective-path outcome is worse.
 
 If either extreme band has no rows, or if strategy/spread observations are unavailable, the corresponding contrast remains `null` and the subgroup reports insufficient support. No score threshold is selected, no missing spread/return is imputed, and no confidence interval or significance claim is produced. These grouped summaries are intended to reveal whether a pooled relationship is concentrated in a single future window or a handful of asset groups before any further modelling or policy discussion.
+
+
+## 24. Ordered risk-band consistency across the five fixed bins
+
+The walk-forward risk audit now reports whether the relationship is directionally consistent across all five fixed `P(LOWER_FIRST)` probability bands, not just between the lowest and highest bands. It evaluates three metrics separately:
+
+- Observed LOWER_FIRST prevalence should be non-decreasing as the predicted-risk band rises.
+- Mean LONG protective-path gross return should be non-increasing.
+- Mean after-cost LONG protective-path return should be non-increasing, using only spread-covered strategy outcomes.
+
+For each metric the report includes available band values and sample support, all ordered comparisons between available bands, adjacent-band comparisons (only when bins are consecutive), agreement counts/rates and strict monotonic comparison counts. If fewer than three bands contain the metric, that metric is marked `insufficient_band_support`; if some metrics are available and others are not, the overall result is `partially_available`. Missing bands are not interpolated.
+
+The same diagnostic is included in the overall pooled report and each marginal time-window/held-out-asset report. These are descriptive shape checks over the existing crossed folds, not independent samples, statistical tests, confidence intervals or proof that a score threshold improves trading. A monotonic pattern should be examined alongside class calibration, per-band support, spread coverage, time-window consistency and the LONG protective-path results.
