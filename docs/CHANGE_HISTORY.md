@@ -403,3 +403,8 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 - Merge commit: [6640019dbd21eeb9fdaba7b2dc9d5d35f403f35f](https://github.com/NOMORE-M/crypto-ai-trader/commit/6640019dbd21eeb9fdaba7b2dc9d5d35f403f35f)
 - Pull request: [#62](https://github.com/NOMORE-M/crypto-ai-trader/pull/62)
 - Summary: Replace anchor-scrolling dashboard sections with isolated Overview, Portfolio, Open Positions, Closed Positions, Activity, Learning and Integrity pages; add active-tab navigation, distinct position summaries and full-width detail tables; strengthen positive/negative P/L colour treatment and runtime-health states; retain the local read-only API, loopback-only binding, paper-only/live-disabled boundary, ten-second refresh and no external dependencies.
+## PR #63 — docs: refresh operational handover and next-stage checklist
+- Merged (UTC): pending
+- Merge commit: pending
+- Pull request: pending
+- Summary: Update the next-session handover with merged PRs #60–#62, the latest main tip and passing quality runs; distinguish confirmed local startup/training observations from evidence not yet supplied; prioritise local checkout synchronisation, post-PR #60 cycle validation, the 72-hour paper soak, offline SQLite integrity/backup verification and real-data model evidence. No application code, databases, credentials, risk limits or trading execution settings change.
