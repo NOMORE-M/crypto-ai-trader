@@ -2023,7 +2023,7 @@ class LinearModelArtifact:
             raise ValueError("Model artifact is missing required base missingness columns.")
         if self.surge_label_version not in {1, 2, 3, 4}:
             raise ValueError("Model artifact surge_label_version is unsupported.")
-        if self.calibration_method_version not in {1, 2}:
+        if self.calibration_method_version not in {1, 2, 3}:
             raise ValueError("Model artifact calibration_method_version is unsupported.")
         if self.outcome_sampling_method_version not in {1, 2, 3, 4, 5}:
             raise ValueError("Model artifact outcome_sampling_method_version is unsupported.")
