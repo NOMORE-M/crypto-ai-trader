@@ -215,8 +215,8 @@ If using one microstructure feed across a full 60,000-candle history, the observ
 
 ## 8. Next work, in order
 
-1. Review and merge PR #59 after its required Python 3.11/3.12 checks pass; then manually delete `feat/configurable-paper-position-limit` because automatic branch deletion is disabled.
-2. For future PRs, verify the merge before manually deleting each disposable remote branch; retain `main` and any open PR branches.
+1. PR #59 is merged; its feature branch is no longer listed remotely. Verify the final `main` tip and keep local workspaces aligned with it.
+2. For future PRs, verify the merge and remove disposable remote branches when they remain; retain `main` and any open PR branches.
 3. Run the owner-PC data/training audit on current feature definition v7, after enabling Spot microstructure capture for a small explicit watchlist and allowing complete forward-only buckets to accumulate. Compare the Spot-flow feature group and inspect actual absorption coverage before assessing any model lift.
 4. Run the nine-fold expanding-window/unseen-instrument barrier study on actual 5-minute history. Require stable calibration and classwise metrics across folds; use the matched comparator to see whether first-passage `P(LOWER_FIRST)` adds to terminal-direction `P(down)` on the same held-out observations.
 5. Inspect pooled, by-time-window and by-instrument-group LONG-risk bands. Verify that higher LOWER_FIRST bands correspond to worse protective-path outcomes across future windows/assets, with credible point-in-time spread coverage and after-cost results. Do not set a live/production filter from one test.
