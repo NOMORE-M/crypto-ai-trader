@@ -16,6 +16,17 @@ The latest local checkout confirmation predates PR #62: the owner's `~/GitHubTra
 
 ## 2. Project objective and safety boundary
 
+Primary objective: find assets while they are still relatively cheap to enter, before a sustained upward move, and exit under a realistic LONG paper protective path. A conventional late breakout signal is not equivalent to an early accumulation signal.
+
+Secondary objective: identify downside risk / SHORT conditions as a separate research problem. The production direction classifier remains based on terminal horizon return and does not establish short-strategy expectancy. PRs #49–#53 build research-only first-passage labels, classifier, repeated time/asset evaluation, matched terminal-direction comparison and descriptive fold-consistency diagnostics. PRs #54–#57 add descriptive LOWER_FIRST risk-band audits of LONG protective-path outcomes. PR #58 also returned to the primary upward-surge objective with a research-only sell-absorption proxy. Neither stream changes production routing or enables short execution.
+
+Operating boundary remains paper-only:
+- `TRADING_MODE=paper`
+- `LIVE_TRADING_ENABLED=false`
+- `APP_DASHBOARD_HOST=127.0.0.1`
+
+Do not implement or enable live order execution as part of routine feature/model work. Do not weaken calibration, spread-coverage or after-cost promotion gates to force model readiness.
+
 ## 3. Current architecture and model state
 
 Five primary production modules remain authoritative:
