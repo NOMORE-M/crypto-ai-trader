@@ -223,25 +223,19 @@ def _parse_archive(
         raise BinancePublicDataError(f"Archive {filename} is not a valid ZIP file.") from exc
 
     with archive:
-        csv_members = [
-            item for item in archive.infolist() if not item.is_dir() and item.filename.endswith(".csv")
-        ]
+        members = [item for item in archive.infolist() if not item.is_dir()]
         expected_csv = f"{native_symbol}-{SPOT_KLINE_INTERVAL}-{period.tag}.csv"
-        if len(csv_members) != 1 or Path(csv_members[0].filename).name != expected_csv:
+        if len(members) != 1 or Path(members[0].filename).name != expected_csv:
             raise BinancePublicDataError(
-                f"Archive {filename} does not contain exactly {expected_csv}."
+                f"Archive {filename} must contain only {expected_csv}."
             )
-        member = csv_members[0]
+        member = members[0]
         if member.file_size > max_uncompressed_bytes:
             raise BinancePublicDataError(
                 f"Archive {filename} expands beyond the {max_uncompressed_bytes}-byte limit."
             )
-        corrupt_member = archive.testzip()
-        if corrupt_member is not None:
-            raise BinancePublicDataError(
-                f"Archive {filename} failed ZIP CRC validation for {corrupt_member}."
-            )
-
+        # Reading the single CSV member to EOF below performs zipfile's CRC
+        # validation without a second decompression pass over the archive.
         expected_unit = (
             "microseconds"
             if period.start_date >= SPOT_MICROSECOND_TIMESTAMP_START
@@ -326,6 +320,8 @@ def _parse_archive(
         except (OSError, UnicodeError, csv.Error, zipfile.BadZipFile) as exc:
             raise BinancePublicDataError(f"Could not parse archive {filename}.") from exc
 
+    if not candles:
+        raise BinancePublicDataError(f"Archive {filename} contains no candle rows.")
     return tuple(candles)
 
 
