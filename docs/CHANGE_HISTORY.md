@@ -374,7 +374,7 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 
 
 ## PR #58 — feat(market): add Spot-flow sell-absorption candidate
-- Merged (UTC): pending
-- Merge commit: pending
+- Merged (UTC): 2026-12-13 03:03:38 UTC
+- Merge commit: [0cc1ffac679ab25402c6a56d308041a40d9a0816](https://github.com/NOMORE-M/crypto-ai-trader/commit/0cc1ffac679ab25402c6a56d308041a40d9a0816)
 - Pull request: pending
 - Summary: Add 3/5/15/60-bar Spot sell-absorption candidate using net aggressive sell quote-notional pressure relative to downside price impact over exactly aligned completed candle windows; fail closed on missing/incomplete buckets, missing/non-finite/negative flow notionals or misaligned price candles; bump market-feature definition to v7 so older models require retraining; add feature/provider and version regression tests; document capture dependency, formula and research acceptance. The feature is a research proxy only and does not alter decision policy, registry promotion or execution.
