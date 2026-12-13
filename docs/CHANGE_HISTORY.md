@@ -457,7 +457,7 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 - Summary: Add a read-only SQLite coverage inventory across all stored exchange/market/product/symbol/timeframe groups, with candle counts, first/last timestamps, date spans and verified-inactive interval counts; support an optional timeframe filter; add tests and operator documentation. The report does not infer continuity, invent candles, or modify any store.
 
 ## PR #72 — feat(market): add bounded checksum-verified Binance Spot archive import
-- Merged (UTC): pending
-- Merge commit: pending
+- Merged (UTC): 2026-12-13 23:53:10 UTC
+- Merge commit: [56dd79b206dbcba69011bb7c5477a583ac5d54f5](https://github.com/NOMORE-M/crypto-ai-trader/commit/56dd79b206dbcba69011bb7c5477a583ac5d54f5)
 - Pull request: [#72](https://github.com/NOMORE-M/crypto-ai-trader/pull/72)
 - Summary: Add a bounded 5m Binance Spot archive downloader/importer for arbitrary supplied symbol lists; verify SHA-256 checksums, validate the 12-column CSV, normalize the documented pre-/post-1 January 2025 timestamp units, enforce exact 5m candle boundaries, and use per-archive SQLite transactions. Default to dry-run, skip identical stored candles, refuse conflicting rows, select all locally persisted Spot symbols (including inactive historical symbols) or add arbitrary external symbols, require explicit stopped-application acknowledgement plus a separately located verified four-store backup before CLI apply, add mocked archive/SQLite tests and document safe operations. No training, model-promotion, spread inference, risk or execution policy changes.
