@@ -3848,6 +3848,31 @@ class LinearModelTrainer:
             raw = result.get(key)
             return raw if isinstance(raw, int) and not isinstance(raw, bool) else 0
 
+        terminal_comparator_folds: list[Mapping[str, object]] = []
+        if compare_terminal_direction_baseline:
+            for fold in calibrated_folds:
+                raw_baseline = fold.get("terminal_direction_baseline")
+                if (
+                    isinstance(raw_baseline, dict)
+                    and raw_baseline.get("status") == "completed"
+                    and raw_baseline.get("calibrated") is True
+                ):
+                    terminal_comparator_folds.append(raw_baseline)
+
+        def mean_comparator_metric(key: str) -> str | None:
+            values: list[float] = []
+            for result in terminal_comparator_folds:
+                raw = result.get(key)
+                if raw is None:
+                    continue
+                try:
+                    value = float(str(raw))
+                except ValueError:
+                    continue
+                if math.isfinite(value):
+                    values.append(value)
+            return str(sum(values) / len(values)) if values else None
+
         fold_count = len(fold_results)
         calibrated_fold_count = len(calibrated_folds)
         if calibrated_fold_count == fold_count:
@@ -3862,6 +3887,8 @@ class LinearModelTrainer:
             "calibrated": calibrated_fold_count == fold_count,
             "time_fold_count": time_fold_count,
             "instrument_group_count": instrument_group_count,
+            "compare_terminal_direction_baseline": compare_terminal_direction_baseline,
+            "terminal_direction_comparator_fold_count": len(terminal_comparator_folds),
             "fold_count": fold_count,
             "calibrated_fold_count": calibrated_fold_count,
             "uncalibrated_or_failed_fold_count": fold_count - calibrated_fold_count,
@@ -3889,6 +3916,28 @@ class LinearModelTrainer:
                     mean_class_metrics["LOWER_FIRST"]["average_precision"]
                 ),
                 "mean_test_class_metrics": mean_class_metrics,
+                "mean_terminal_direction_probability_down_average_precision": (
+                    mean_comparator_metric("test_average_precision")
+                ),
+                "mean_terminal_direction_probability_down_brier_score": (
+                    mean_comparator_metric("test_brier_score")
+                ),
+                "mean_terminal_direction_probability_down_brier_skill_score": (
+                    mean_comparator_metric("test_brier_skill_score")
+                ),
+                "mean_terminal_direction_probability_down_log_loss": (
+                    mean_comparator_metric("test_log_loss")
+                ),
+                "mean_barrier_minus_terminal_direction_average_precision": (
+                    mean_comparator_metric(
+                        "barrier_minus_terminal_direction_average_precision"
+                    )
+                ),
+                "mean_barrier_minus_terminal_direction_brier_score": (
+                    mean_comparator_metric(
+                        "barrier_minus_terminal_direction_brier_score"
+                    )
+                ),
             },
         }
 
@@ -5410,6 +5459,7 @@ class LearningApplicationModule:
         instrument_group_count: int = 3,
         minimum_training_instruments: int = 5,
         maximum_training_examples_per_fold: int = 4000,
+        compare_terminal_direction_baseline: bool = False,
     ) -> dict[str, object]:
         """Run the opt-in multi-fold, unseen-instrument barrier research audit."""
         return self.model_trainer.evaluate_directional_barrier_walk_forward_research(
@@ -5418,6 +5468,10 @@ class LearningApplicationModule:
             instrument_group_count=instrument_group_count,
             minimum_training_instruments=minimum_training_instruments,
             maximum_training_examples_per_fold=maximum_training_examples_per_fold,
+            compare_terminal_direction_baseline=compare_terminal_direction_baseline,
+            surge_label_configuration_fingerprint=(
+                self.outcome_labeler.configuration_fingerprint
+            ),
         )
 
     def build_and_train_candidate(
