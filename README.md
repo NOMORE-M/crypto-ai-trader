@@ -162,7 +162,7 @@ All endpoints are read-only GET requests.
 | /api/cycles | Recent cycle results and errors |
 | /api/decisions | Recent decisions and execution outcomes |
 | /api/history-bootstrap | Discovered instruments, bootstrap dispositions and latest gap/inactivity diagnostics |
-| /api/training | Latest training summary, versions, sample counts and rejection reasons |
+| /api/training | Latest training summary, versions, per-horizon calibration fit/audit counts, purged rows, ECE, Brier/log-loss, selected temperature and explicit calibration rejection reasons |
 | /api/models | Model registry versions, surge/direction calibration, held-out skill and selected-signal gross/estimated after-fee-slippage diagnostics, including historical spread coverage |
 | /api/reconciliation | Paper-ledger consistency and audit results |
 | /api/portfolio | Paper equity, cash, P&L, fees and position history |
