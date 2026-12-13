@@ -385,3 +385,10 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 - Merge commit: [94875cdb87ab6a0d6f7b4f966f180567dd911b66](https://github.com/NOMORE-M/crypto-ai-trader/commit/94875cdb87ab6a0d6f7b4f966f180567dd911b66)
 - Pull request: [#59](https://github.com/NOMORE-M/crypto-ai-trader/pull/59)
 - Summary: Make the paper execution maximum number of distinct open positions configurable through `PAPER_TRADING_MAX_OPEN_POSITIONS`, defaulting to the existing safe value of five; validate positive integer values and wire the value into the default independent risk limits; add configuration, risk-gate and runtime wiring regression tests; document the separate per-cycle order cap and unchanged exposure/loss controls. Paper-only/live-disabled behaviour is unchanged.
+
+
+## PR #60 — fix(market): honor verified inactivity during live analysis
+- Merged (UTC): pending
+- Merge commit: pending
+- Pull request: pending
+- Summary: Load persisted exchange-verified inactive intervals for the analyzed candle window and pass them to live candle-quality validation, matching historical-bootstrap validation. Add regression coverage proving fully verified gaps are accepted as warnings while unverified gaps remain rejected. No candle records, bootstrap state, training artifacts, model promotion policy or paper/live execution settings are changed.

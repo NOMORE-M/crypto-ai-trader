@@ -627,6 +627,57 @@ async def test_market_module_verifies_and_persists_zero_trade_gaps() -> None:
 
 
 @pytest.mark.asyncio
+async def test_market_analysis_accepts_persisted_verified_inactive_candle_gaps() -> None:
+    selected = instrument()
+    candles = (candle(0), candle(1), candle(4), candle(5), candle(6))
+    repository = SQLiteMarketDataStore(":memory:")
+    market = MarketIntelligenceModule(
+        adapters=(BinanceSpotAdapter(),),
+        repository=repository,
+    )
+    inactive_interval = MarketInactivityInterval(
+        instrument=selected,
+        timeframe="1m",
+        start_time=candles[1].close_time + timedelta(milliseconds=1),
+        end_time=candles[2].open_time,
+        verified_at=datetime.now(UTC),
+    )
+    await repository.save_inactive_interval(inactive_interval)
+
+    try:
+        analysis = await market.analyse(selected, "1m", candles)
+        assert analysis.quality.is_valid
+        assert analysis.quality.missing_intervals == 0
+        assert analysis.quality.verified_inactive_candles == 2
+        assert any(
+            issue.code == "verified_inactivity"
+            for issue in analysis.quality.issues
+        )
+    finally:
+        await market.close()
+
+
+@pytest.mark.asyncio
+async def test_market_analysis_rejects_unverified_inactive_candle_gaps() -> None:
+    selected = instrument()
+    candles = (candle(0), candle(1), candle(4), candle(5), candle(6))
+    repository = SQLiteMarketDataStore(":memory:")
+    market = MarketIntelligenceModule(
+        adapters=(BinanceSpotAdapter(),),
+        repository=repository,
+    )
+
+    try:
+        with pytest.raises(
+            InsufficientMarketDataError,
+            match="Candle series failed data-quality validation",
+        ):
+            await market.analyse(selected, "1m", candles)
+    finally:
+        await market.close()
+
+
+@pytest.mark.asyncio
 async def test_sqlite_store_writes_to_existing_market_scoped_candle_schema(
     tmp_path: Path,
 ) -> None:
