@@ -2980,6 +2980,16 @@ def test_directional_barrier_walk_forward_research_aggregates_calibrated_folds()
     fold_results = report["fold_results"]
     assert isinstance(fold_results, list)
     assert all(result["calibrated"] is True for result in fold_results)
+    for result in fold_results:
+        long_risk_audit = result["test_lower_first_long_risk_audit"]
+        assert long_risk_audit["status"] == "completed"
+        assert long_risk_audit["sample_count"] == result["test_sample_count"]
+        assert sum(
+            bucket["sample_count"] for bucket in long_risk_audit["buckets"]
+        ) == result["test_sample_count"]
+        # This synthetic fixture has no simulated LONG returns; do not substitute
+        # terminal returns and do not invent after-cost strategy evidence.
+        assert long_risk_audit["strategy_outcome_count"] == 0
     assert all(result["training_sample_count"] <= 120 for result in fold_results)
     assert all(
         result["training_sample_count_before_cap"] > 120
