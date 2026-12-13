@@ -390,8 +390,11 @@ class LabelledTrainingExample:
             or barrier.feature_as_of != self.features.as_of
             or barrier.horizon != self.outcome.horizon
             or barrier.outcome_end_time != self.outcome.outcome_end_time
+            or barrier.entry_price != self.outcome.entry_price
         ):
-            raise ValueError("Directional barrier outcome does not match its feature row.")
+            raise ValueError(
+                "Directional barrier outcome does not match its feature/entry row."
+            )
 
 
 class HistoricalOutcomeLabeler:
