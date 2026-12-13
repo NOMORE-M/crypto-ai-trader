@@ -592,7 +592,7 @@ The data separation remains unchanged: model weights are fitted on the training 
 
 A denser search only reduces discretisation error in the temperature choice. It cannot fix weak ranking, a missing class, a small calibration partition, non-stationarity or poor held-out skill. In particular, the owner's historical 15-minute candidate failed calibration and class-support checks, while all eight horizons also lacked selected-signal spread evidence. These are separate failure classes.
 
-The PR #66 research branch adds `calibration_diagnostics_by_horizon` to the persisted `/api/training` summary. For each horizon it reports:
+Merged PR #66 adds `calibration_diagnostics_by_horizon` to the persisted `/api/training` summary. For each horizon it reports:
 
 - Training, earlier-fit and later-audit sample counts, positive/negative surge support, and the number of earlier validation rows purged because their outcome windows overlap the later audit.
 - Binary surge audit ECE, Brier score and log loss, plus fit Brier before and after temperature selection.
