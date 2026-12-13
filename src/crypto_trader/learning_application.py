@@ -5160,6 +5160,24 @@ class LearningApplicationModule:
             results.append(directional_barrier_result)
         return tuple(results)
 
+    def run_directional_barrier_walk_forward_study(
+        self,
+        examples: Sequence[LabelledTrainingExample],
+        *,
+        time_fold_count: int = 3,
+        instrument_group_count: int = 3,
+        minimum_training_instruments: int = 5,
+        maximum_training_examples_per_fold: int = 4000,
+    ) -> dict[str, object]:
+        """Run the opt-in multi-fold, unseen-instrument barrier research audit."""
+        return self.model_trainer.evaluate_directional_barrier_walk_forward_research(
+            examples,
+            time_fold_count=time_fold_count,
+            instrument_group_count=instrument_group_count,
+            minimum_training_instruments=minimum_training_instruments,
+            maximum_training_examples_per_fold=maximum_training_examples_per_fold,
+        )
+
     def build_and_train_candidate(
         self,
         instrument: Instrument,
@@ -7682,6 +7700,18 @@ class LocalApplicationOrchestrator:
                 "feature_ablation_max_horizons": (
                     config.feature_ablation_max_horizons
                 ),
+                "directional_barrier_walk_forward_enabled": (
+                    config.directional_barrier_walk_forward_enabled
+                ),
+                "directional_barrier_walk_forward_time_folds": (
+                    config.directional_barrier_walk_forward_time_folds
+                ),
+                "directional_barrier_walk_forward_instrument_groups": (
+                    config.directional_barrier_walk_forward_instrument_groups
+                ),
+                "directional_barrier_walk_forward_max_training_examples": (
+                    config.directional_barrier_walk_forward_max_training_examples
+                ),
                 "minimum_training_samples": config.minimum_training_samples,
                 "minimum_calibration_samples": config.minimum_calibration_samples,
                 "promotion_policy": {
@@ -8089,6 +8119,27 @@ class LocalApplicationOrchestrator:
                                 {"horizon_name": horizon.name, **item}
                                 for item in ablation_rows
                             )
+                            if config.directional_barrier_walk_forward_enabled:
+                                walk_forward_result = await asyncio.to_thread(
+                                    self.learning_module.run_directional_barrier_walk_forward_study,
+                                    selected_examples,
+                                    time_fold_count=(
+                                        config.directional_barrier_walk_forward_time_folds
+                                    ),
+                                    instrument_group_count=(
+                                        config.directional_barrier_walk_forward_instrument_groups
+                                    ),
+                                    minimum_training_instruments=(
+                                        config.promotion_policy.minimum_training_instruments
+                                    ),
+                                    maximum_training_examples_per_fold=(
+                                        config.directional_barrier_walk_forward_max_training_examples
+                                    ),
+                                )
+                                feature_ablation_results.append({
+                                    "horizon_name": horizon.name,
+                                    **walk_forward_result,
+                                })
                             feature_ablation_horizons_run += 1
                         candidate = await asyncio.to_thread(
                             self.learning_module.train_candidate,
