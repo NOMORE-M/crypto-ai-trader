@@ -3963,9 +3963,30 @@ class LearningApplicationModule:
         analyses: Sequence[MarketAnalysis],
         candles: Sequence[Candle],
         horizon: PredictionHorizon,
+        *,
+        include_directional_barrier_outcomes: bool = False,
     ) -> tuple[LabelledTrainingExample, ...]:
         features = tuple(PredictionFeatures.from_analysis(item) for item in analyses)
-        return self.outcome_labeler.label_many(features, candles, horizon)
+        examples = self.outcome_labeler.label_many(features, candles, horizon)
+        if not include_directional_barrier_outcomes or not examples:
+            return examples
+        barrier_outcomes = self.outcome_labeler.label_many_directional_barriers(
+            features,
+            candles,
+            horizon,
+        )
+        by_feature_time = {
+            outcome.feature_as_of: outcome for outcome in barrier_outcomes
+        }
+        output: list[LabelledTrainingExample] = []
+        for example in examples:
+            barrier = by_feature_time.get(example.features.as_of)
+            if barrier is None:
+                raise InvalidTrainingDataError(
+                    "Directional barrier labels do not cover the historical training rows."
+                )
+            output.append(replace(example, directional_barrier_outcome=barrier))
+        return tuple(output)
 
     @staticmethod
     def sample_historical_analyses(
@@ -6944,6 +6965,9 @@ class LocalApplicationOrchestrator:
                                 horizon_analyses,
                                 completed_candles,
                                 horizon,
+                                include_directional_barrier_outcomes=(
+                                    config.feature_ablation_enabled
+                                ),
                             )
                             raw_labelled_counts[horizon.name] += len(examples)
                             labelled_by_horizon[horizon.name].extend(examples)
