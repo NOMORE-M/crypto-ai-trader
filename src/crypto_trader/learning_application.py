@@ -1721,7 +1721,7 @@ _BASE_MISSINGNESS_FEATURE_NAMES: tuple[str, ...] = tuple(
 )
 _FEATURE_SCHEMA_VERSION = 3
 _MARKET_FEATURE_DEFINITION_VERSION = 7
-_CALIBRATION_METHOD_VERSION = 2
+_CALIBRATION_METHOD_VERSION = 3
 _OUTCOME_SAMPLING_METHOD_VERSION = 5
 
 _DIRECTION_ORDER: tuple[TradeDirection, ...] = (
@@ -2023,7 +2023,7 @@ class LinearModelArtifact:
             raise ValueError("Model artifact is missing required base missingness columns.")
         if self.surge_label_version not in {1, 2, 3, 4}:
             raise ValueError("Model artifact surge_label_version is unsupported.")
-        if self.calibration_method_version not in {1, 2}:
+        if self.calibration_method_version not in {1, 2, 3}:
             raise ValueError("Model artifact calibration_method_version is unsupported.")
         if self.outcome_sampling_method_version not in {1, 2, 3, 4, 5}:
             raise ValueError("Model artifact outcome_sampling_method_version is unsupported.")
@@ -2427,16 +2427,13 @@ class ModelTrainingCandidate:
 class LinearModelTrainer:
     """Fit deterministic baseline predictors on train; calibrate on validation only."""
 
-    _TEMPERATURES: tuple[float, ...] = (
-        0.5,
-        0.7,
-        0.85,
-        1.0,
-        1.15,
-        1.3,
-        1.5,
-        2.0,
-        3.0,
+    # Search a broad logarithmic range with enough resolution to avoid the
+    # coarse nine-point grid missing useful temperature values. Calibration
+    # still fits only on the purged validation-fit partition; the later audit
+    # partition remains untouched.
+    _TEMPERATURES: tuple[float, ...] = tuple(
+        10.0 ** (-1.0 + (2.0 * index / 80.0))
+        for index in range(81)
     )
 
     def __init__(self, config: LinearModelTrainingConfig | None = None) -> None:

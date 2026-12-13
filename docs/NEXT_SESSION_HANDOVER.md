@@ -10,8 +10,9 @@
 - PR #61 — `ui: refresh local paper-trading dashboard` — merged as `57593ba061af2af3983627ff533b71dfdaddd5d4`. It added the responsive local read-only dashboard and bundled `dashboard.html` asset.
 - PR #62 — `ui: add dedicated dashboard pages and clearer status colours` — merged as `6640019dbd21eeb9fdaba7b2dc9d5d35f403f35f`. The dashboard has independent Overview, Portfolio, Open Positions, Closed Positions, Activity, Learning and Integrity pages, with colour-coded P/L and runtime-health states. PR-head and post-merge quality checks passed on Python 3.11 and 3.12.
 - PR #63 — `docs: refresh operational handover and next-stage checklist` — merged as `35605d7ebc1f5259eddf7ca1985c44c9c785f71e`; merge-history finalisation and PR-link correction advanced `main` to `bc83759bb93d164ae961189ad6780621d8f52aaf`. PR-head change-history, Ruff, mypy and pytest passed on Python 3.11 and 3.12; post-merge quality run 778 passed on the exact `bc83759` tip on both versions.
+- PR #65 — calibration temperature search — has passed change-history validation, Ruff, mypy and pytest on Python 3.11 and 3.12 on head `26cd9bb`. It updates calibration method version to v3 and searches 81 logarithmic temperatures; the branch also fixes the artifact validator to accept v3. Merge status is recorded separately from the historical owner-PC v2 training result.
 - Latest owner-confirmed local checkout: `~/GitHubTraderBot`, branch `main`, commit `bc83759`, tracking `origin/main`. The working tree is aligned with `origin/main`; three untracked backups remain preserved: `.env.backup.20261212-035855`, `.env.backup.20261212-035902` and `src/crypto_trader/trading_execution.py.backup`.
-- The latest remote branch listing contained only `main`. Every future PR must update `docs/CHANGE_HISTORY.md`; merge-history finalisation fills in the UTC timestamp and merge commit.
+- The remote branch listing before PR #65 contained `main` and `research/calibration-temperature-search-v3`. The calibration branch is disposable after its validated PR is merged. Every future PR must update `docs/CHANGE_HISTORY.md`; merge-history finalisation fills in the UTC timestamp and merge commit.
 
 ## 2. Project objective and safety boundary
 
@@ -40,7 +41,7 @@ Current compatibility contracts on `main`:
 - Surge label version 4.
 - Feature schema version 3.
 - Market feature definition version 7 on `main` following PR #58.
-- Calibration method version 2.
+- Calibration method version 3 after PR #65; `main` remains v2 until that PR is merged.
 - Outcome sampling method version 5.
 - Default market candle interval 5m; default forecast horizons begin at 15m and extend through 24h.
 - Historical bootstrap target is 60,000 closed 5-minute candles (about 208.3 days); live inference history is up to 1,000 closed 5-minute candles.
