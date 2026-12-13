@@ -3264,13 +3264,19 @@ class SpotMicrostructureFeatureProvider:
             )
             buyer_quote: Decimal = _ZERO
             seller_quote: Decimal = _ZERO
+            flow_notional_complete = True
             for payload in valid_payloads:
-                buyer_quote += (
-                    self._decimal(payload, "buyer_quote_volume") or _ZERO
-                )
-                seller_quote += (
-                    self._decimal(payload, "seller_quote_volume") or _ZERO
-                )
+                buyer_value = self._decimal(payload, "buyer_quote_volume")
+                seller_value = self._decimal(payload, "seller_quote_volume")
+                if (
+                    buyer_value is None
+                    or seller_value is None
+                    or buyer_value < _ZERO
+                    or seller_value < _ZERO
+                ):
+                    flow_notional_complete = False
+                buyer_quote += buyer_value if buyer_value is not None else _ZERO
+                seller_quote += seller_value if seller_value is not None else _ZERO
             total_quote = buyer_quote + seller_quote
             output["microstructure_quote_imbalance_" + str(window) + "_bars"] = (
                 (buyer_quote - seller_quote) / total_quote
@@ -3298,7 +3304,11 @@ class SpotMicrostructureFeatureProvider:
                 absorption_feature = (
                     "microstructure_sell_absorption_score_" + str(window) + "_bars"
                 )
-                if not price_window_complete or total_quote <= _ZERO:
+                if (
+                    not price_window_complete
+                    or not flow_notional_complete
+                    or total_quote <= _ZERO
+                ):
                     output[absorption_feature] = None
                 else:
                     first_open = price_window[0].open
