@@ -336,3 +336,10 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 - Merge commit: [f096f423bb900a46a96c22ba3651eea474dec5fc](https://github.com/NOMORE-M/crypto-ai-trader/commit/f096f423bb900a46a96c22ba3651eea474dec5fc)
 - Pull request: pending
 - Summary: Add an opt-in matched comparator inside each calibrated first-passage walk-forward fold; train the existing terminal-direction model on the same capped training rows; score its independently calibrated P(down) against the identical LOWER_FIRST held-out labels; report AP, Brier, Brier skill, log loss, direction calibration counts and barrier-minus-baseline deltas; exclude uncalibrated baseline folds from paired aggregation; gate the extra nine fits behind a third disabled-by-default environment setting; add tests and update README/research/handover documentation. No registry promotion, production routing or SHORT execution.
+
+
+## PR #53 — feat(learning): summarise paired barrier comparison stability
+- Merged (UTC): pending
+- Merge commit: pending
+- Pull request: pending
+- Summary: Add descriptive fold-consistency summaries for matched barrier vs terminal-direction AP/Brier deltas; report mean/median/min/max and better/worse/tie counts overall and by time window / held-out asset group; explicitly avoid naive independent-fold confidence intervals because training windows and asset groups are dependent; add tests and update README/research documentation. No model, registry, production routing or execution behaviour changes.
