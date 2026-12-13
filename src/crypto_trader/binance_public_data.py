@@ -260,7 +260,8 @@ def _parse_archive(
                             continue
                         if len(row) != 12:
                             raise BinancePublicDataError(
-                                f"Archive {filename} row {row_number} has {len(row)} columns; expected 12."
+                                f"Archive {filename} row {row_number} has {len(row)} columns; "
+                                "expected 12."
                             )
 
                         open_ms, open_unit = _timestamp_to_milliseconds(
@@ -271,26 +272,31 @@ def _parse_archive(
                         )
                         if open_unit != close_unit or open_unit != expected_unit:
                             raise BinancePublicDataError(
-                                f"Archive {filename} row {row_number} uses an unexpected timestamp unit."
+                                f"Archive {filename} row {row_number} uses an "
+                                "unexpected timestamp unit."
                             )
                         if open_ms % SPOT_KLINE_INTERVAL_MS != 0:
                             raise BinancePublicDataError(
-                                f"Archive {filename} row {row_number} is not aligned to a 5m boundary."
+                                f"Archive {filename} row {row_number} is not "
+                                "aligned to a 5m boundary."
                             )
                         if close_ms != open_ms + SPOT_KLINE_INTERVAL_MS - 1:
                             raise BinancePublicDataError(
-                                f"Archive {filename} row {row_number} has an invalid 5m close timestamp."
+                                f"Archive {filename} row {row_number} has an "
+                                "invalid 5m close timestamp."
                             )
                         if previous_open_ms is not None and open_ms <= previous_open_ms:
                             raise BinancePublicDataError(
-                                f"Archive {filename} contains duplicate or unordered candle timestamps."
+                                f"Archive {filename} contains duplicate or "
+                                "unordered candle timestamps."
                             )
                         previous_open_ms = open_ms
 
                         open_time = _timestamp_datetime(open_ms, "kline open")
                         if not period_start <= open_time < period_end_exclusive:
                             raise BinancePublicDataError(
-                                f"Archive {filename} row {row_number} falls outside its declared period."
+                                f"Archive {filename} row {row_number} falls "
+                                "outside its declared period."
                             )
 
                         try:
