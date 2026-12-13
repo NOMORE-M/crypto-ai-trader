@@ -10,6 +10,7 @@ from crypto_trader.sqlite_maintenance import (
     SQLiteMaintenanceError,
     _build_parser,
     backup_stores,
+    main,
     market_data_coverage,
     verify_stores,
 )
@@ -246,3 +247,26 @@ def test_binance_archive_import_cli_requires_explicit_apply_and_backup_path() ->
 
     assert arguments.apply is True
     assert arguments.backup_dir == Path("/mnt/backup/verified")
+
+
+def test_binance_archive_apply_fails_closed_without_verified_backup(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    result = main(
+        [
+            "import-binance-spot-klines",
+            "--data-dir",
+            str(tmp_path / "data"),
+            "--symbol",
+            "BTC/USDT",
+            "--start-date",
+            "2024-12-01",
+            "--end-date",
+            "2024-12-31",
+            "--apply",
+        ]
+    )
+
+    assert result == 1
+    assert "--backup-dir is required with --apply" in capsys.readouterr().err
