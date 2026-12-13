@@ -3598,6 +3598,193 @@ class LinearModelTrainer:
             ),
         }
 
+    def evaluate_directional_barrier_walk_forward_research(
+        self,
+        examples: Sequence[LabelledTrainingExample],
+        *,
+        time_fold_count: int = 3,
+        instrument_group_count: int = 3,
+        initial_training_fraction: float = 0.45,
+        validation_fraction: float = 0.15,
+        test_fraction: float = 0.10,
+        minimum_training_instruments: int = 5,
+        included_feature_families: Sequence[str] | None = (),
+    ) -> dict[str, object]:
+        """Evaluate the barrier head across future windows and unseen assets.
+
+        Each asset group is held out in each non-overlapping test window. Only
+        calibrated folds contribute to aggregate metrics; all fold outcomes and
+        abstentions remain visible in the returned report.
+        """
+        splits = TemporalDatasetSplitter().split_directional_barrier_walk_forward_folds(
+            examples,
+            time_fold_count=time_fold_count,
+            instrument_group_count=instrument_group_count,
+            initial_training_fraction=initial_training_fraction,
+            validation_fraction=validation_fraction,
+            test_fraction=test_fraction,
+            minimum_training_instruments=minimum_training_instruments,
+        )
+        fold_results: list[dict[str, object]] = []
+        for fold_index, split in enumerate(splits):
+            first_test_time = min(
+                example.features.as_of for example in split.test
+            )
+            last_test_time = max(
+                example.features.as_of for example in split.test
+            )
+            fold_metadata: dict[str, object] = {
+                "fold_index": fold_index + 1,
+                "time_fold_index": (fold_index // instrument_group_count) + 1,
+                "instrument_group_index": (fold_index % instrument_group_count) + 1,
+                "held_out_instruments": list(split.held_out_instruments),
+                "training_instrument_count": len({
+                    _instrument_provenance_key(example.features.instrument)
+                    for example in split.training
+                }),
+                "validation_instrument_count": len({
+                    _instrument_provenance_key(example.features.instrument)
+                    for example in split.validation
+                }),
+                "training_sample_count": len(split.training),
+                "validation_sample_count": len(split.validation),
+                "test_sample_count": len(split.test),
+                "purged_training_count": split.purged_training_count,
+                "purged_validation_count": split.purged_validation_count,
+                "validation_start": split.validation_start.isoformat(),
+                "test_start": split.test_start.isoformat(),
+                "test_first_feature_time": first_test_time.isoformat(),
+                "test_last_feature_time": last_test_time.isoformat(),
+            }
+            try:
+                result = self.train_directional_barrier_research(
+                    split,
+                    included_feature_families=included_feature_families,
+                )
+            except Exception as exc:
+                fold_results.append({
+                    **fold_metadata,
+                    "status": "failed",
+                    "calibrated": False,
+                    "error_type": type(exc).__name__,
+                })
+            else:
+                fold_results.append({**fold_metadata, **result})
+
+        calibrated_folds = tuple(
+            result for result in fold_results
+            if result.get("calibrated") is True
+            and result.get("status") == "completed"
+        )
+
+        def mean_numeric_metric(key: str) -> str | None:
+            values: list[float] = []
+            for result in calibrated_folds:
+                raw = result.get(key)
+                if raw is None:
+                    continue
+                try:
+                    value = float(str(raw))
+                except ValueError:
+                    continue
+                if math.isfinite(value):
+                    values.append(value)
+            return str(sum(values) / len(values)) if values else None
+
+        class_names = _DIRECTIONAL_BARRIER_ORDER
+        pooled_confusion = [
+            [0 for _ in class_names] for _ in class_names
+        ]
+        pooled_class_counts = {name: 0 for name in class_names}
+        for result in calibrated_folds:
+            raw_matrix = result.get("test_confusion_matrix")
+            raw_counts = result.get("test_class_counts")
+            if (
+                isinstance(raw_matrix, list)
+                and len(raw_matrix) == len(class_names)
+                and isinstance(raw_counts, dict)
+            ):
+                for actual_index, row in enumerate(raw_matrix):
+                    if isinstance(row, list) and len(row) == len(class_names):
+                        for predicted_index, value in enumerate(row):
+                            if isinstance(value, int) and not isinstance(value, bool):
+                                pooled_confusion[actual_index][predicted_index] += value
+                for class_name in class_names:
+                    raw_count = raw_counts.get(class_name)
+                    if isinstance(raw_count, int) and not isinstance(raw_count, bool):
+                        pooled_class_counts[class_name] += raw_count
+
+        class_metric_keys = ("precision", "recall", "average_precision", "brier_score")
+        mean_class_metrics: dict[str, dict[str, str | None]] = {}
+        for class_name in class_names:
+            mean_class_metrics[class_name] = {}
+            for metric_key in class_metric_keys:
+                values: list[float] = []
+                for result in calibrated_folds:
+                    raw_classes = result.get("test_class_metrics")
+                    raw_class = (
+                        raw_classes.get(class_name)
+                        if isinstance(raw_classes, dict) else None
+                    )
+                    raw_value = (
+                        raw_class.get(metric_key)
+                        if isinstance(raw_class, dict) else None
+                    )
+                    if raw_value is not None:
+                        try:
+                            value = float(str(raw_value))
+                        except ValueError:
+                            continue
+                        if math.isfinite(value):
+                            values.append(value)
+                mean_class_metrics[class_name][metric_key] = (
+                    str(sum(values) / len(values)) if values else None
+                )
+
+        fold_count = len(fold_results)
+        calibrated_fold_count = len(calibrated_folds)
+        if calibrated_fold_count == fold_count:
+            status = "completed"
+        elif calibrated_fold_count:
+            status = "partially_calibrated_research_only"
+        else:
+            status = "uncalibrated_research_only"
+        return {
+            "experiment": "directional_barrier_walk_forward_research",
+            "status": status,
+            "calibrated": calibrated_fold_count == fold_count,
+            "time_fold_count": time_fold_count,
+            "instrument_group_count": instrument_group_count,
+            "fold_count": fold_count,
+            "calibrated_fold_count": calibrated_fold_count,
+            "uncalibrated_or_failed_fold_count": fold_count - calibrated_fold_count,
+            "aggregation_method": (
+                "unweighted_mean_across_calibrated_folds; pooled_confusion_matrix"
+            ),
+            "fold_results": fold_results,
+            "aggregate_calibrated_fold_metrics": {
+                "test_sample_count": sum(
+                    int(result.get("test_sample_count", 0))
+                    for result in calibrated_folds
+                ),
+                "test_class_counts": pooled_class_counts,
+                "test_confusion_matrix": pooled_confusion,
+                "mean_test_accuracy": mean_numeric_metric("test_accuracy"),
+                "mean_test_macro_recall": mean_numeric_metric("test_macro_recall"),
+                "mean_test_multiclass_brier_score": mean_numeric_metric(
+                    "test_multiclass_brier_score"
+                ),
+                "mean_test_multiclass_brier_skill_score": mean_numeric_metric(
+                    "test_multiclass_brier_skill_score"
+                ),
+                "mean_test_log_loss": mean_numeric_metric("test_log_loss"),
+                "mean_test_lower_first_average_precision": (
+                    mean_class_metrics["LOWER_FIRST"]["average_precision"]
+                ),
+                "mean_test_class_metrics": mean_class_metrics,
+            },
+        }
+
     def _fit_softmax_classes(
         self,
         vectors: Sequence[Sequence[float]],
