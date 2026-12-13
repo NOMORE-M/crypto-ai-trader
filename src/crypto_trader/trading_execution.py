@@ -98,6 +98,7 @@ class PaperExecutionConfig:
     maximum_fill_quantity_per_tick: Decimal | None = None
     maximum_ticker_age_seconds: float = 5.0
     order_expiry_seconds: int = 86400
+    maximum_open_positions: int = 5
 
     def __post_init__(self) -> None:
         quote = self.quote_asset.strip().upper()
@@ -139,6 +140,12 @@ class PaperExecutionConfig:
             raise ValueError("maximum_ticker_age_seconds must be positive.")
         if self.order_expiry_seconds < 1:
             raise ValueError("order_expiry_seconds must be positive.")
+        if (
+            not isinstance(self.maximum_open_positions, int)
+            or isinstance(self.maximum_open_positions, bool)
+            or self.maximum_open_positions < 1
+        ):
+            raise ValueError("maximum_open_positions must be at least one.")
 
     @classmethod
     def from_env(
@@ -165,6 +172,9 @@ class PaperExecutionConfig:
             )
             order_expiry = int(
                 source.get("PAPER_TRADING_ORDER_EXPIRY_SECONDS", "86400")
+            )
+            maximum_open_positions = int(
+                source.get("PAPER_TRADING_MAX_OPEN_POSITIONS", "5")
             )
         except (InvalidOperation, ValueError) as exc:
             raise ValueError(
@@ -200,6 +210,7 @@ class PaperExecutionConfig:
             maximum_fill_quantity_per_tick=fill_cap,
             maximum_ticker_age_seconds=ticker_age,
             order_expiry_seconds=order_expiry,
+            maximum_open_positions=maximum_open_positions,
         )
 
 
@@ -2138,7 +2149,7 @@ class TradingExecutionModule(OrderExecutor):
             maximum_portfolio_exposure_fraction=Decimal("0.60"),
             maximum_daily_loss_fraction=Decimal("0.05"),
             maximum_drawdown_fraction=Decimal("0.15"),
-            maximum_open_positions=5,
+            maximum_open_positions=self.config.maximum_open_positions,
             maximum_market_price_age_seconds=self.config.maximum_ticker_age_seconds,
         )
         self.risk_manager = IndependentRiskManager(
