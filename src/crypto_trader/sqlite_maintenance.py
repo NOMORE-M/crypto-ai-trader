@@ -186,7 +186,7 @@ def market_data_coverage(
                 "timeframe_filter": timeframe,
                 "market_symbol_timeframe_groups": len(instruments),
                 "total_stored_candles": total_candles,
-                "timeframes": sorted({item["timeframe"] for item in instruments}),
+                "timeframes": sorted({str(row["timeframe"]) for row in rows}),
                 "coverage_note": (
                     "Counts and first/last timestamps only; this report does not "
                     "assert uninterrupted cadence or infer missing candles."
