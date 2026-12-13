@@ -4713,13 +4713,6 @@ class LinearModelTrainer:
         *,
         class_count: int,
     ) -> tuple[tuple[float, ...], ...]:
-    def _fit_softmax_classes(
-        self,
-        vectors: Sequence[Sequence[float]],
-        labels: Sequence[int],
-        *,
-        class_count: int,
-    ) -> tuple[tuple[float, ...], ...]:
         feature_count = len(vectors[0]) + 1
         weights = [[0.0] * feature_count for _ in range(class_count)]
         sample_count = len(vectors)
