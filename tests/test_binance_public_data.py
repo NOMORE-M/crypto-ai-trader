@@ -219,6 +219,8 @@ def test_import_uses_microsecond_timestamps_for_2025_spot_archives(
             date(2025, 1, 1),
             date(2025, 1, 31),
             apply=True,
+            backup_verified=True,
+            application_stopped=True,
             client=client,
         )
         assert report["new_candles"] == 1
