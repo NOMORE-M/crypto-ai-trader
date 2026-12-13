@@ -3608,25 +3608,94 @@ class LinearModelTrainer:
         validation_fraction: float = 0.15,
         test_fraction: float = 0.10,
         minimum_training_instruments: int = 5,
+        maximum_training_examples_per_fold: int = 4000,
         included_feature_families: Sequence[str] | None = (),
     ) -> dict[str, object]:
         """Evaluate the barrier head across future windows and unseen assets.
 
         Each asset group is held out in each non-overlapping test window. Only
         calibrated folds contribute to aggregate metrics; all fold outcomes and
-        abstentions remain visible in the returned report.
+        abstentions remain visible in the returned report. Only training rows
+        may be uniformly thinned, separately per instrument; validation and test
+        distributions are never sampled or class-balanced.
         """
-        splits = TemporalDatasetSplitter().split_directional_barrier_walk_forward_folds(
-            examples,
-            time_fold_count=time_fold_count,
-            instrument_group_count=instrument_group_count,
-            initial_training_fraction=initial_training_fraction,
-            validation_fraction=validation_fraction,
-            test_fraction=test_fraction,
-            minimum_training_instruments=minimum_training_instruments,
-        )
+        if maximum_training_examples_per_fold < self.config.minimum_training_samples:
+            raise ValueError(
+                "Walk-forward training cap cannot be below the model training minimum."
+            )
+        try:
+            splits = TemporalDatasetSplitter().split_directional_barrier_walk_forward_folds(
+                examples,
+                time_fold_count=time_fold_count,
+                instrument_group_count=instrument_group_count,
+                initial_training_fraction=initial_training_fraction,
+                validation_fraction=validation_fraction,
+                test_fraction=test_fraction,
+                minimum_training_instruments=minimum_training_instruments,
+            )
+        except InvalidTrainingDataError as exc:
+            return {
+                "experiment": "directional_barrier_walk_forward_research",
+                "status": "insufficient_walk_forward_data",
+                "calibrated": False,
+                "error_type": type(exc).__name__,
+                "error": str(exc),
+                "time_fold_count": time_fold_count,
+                "instrument_group_count": instrument_group_count,
+                "fold_count": 0,
+                "calibrated_fold_count": 0,
+                "fold_results": [],
+            }
+
+        def cap_training_examples(
+            training: Sequence[LabelledTrainingExample],
+        ) -> tuple[LabelledTrainingExample, ...]:
+            if len(training) <= maximum_training_examples_per_fold:
+                return tuple(training)
+            grouped: dict[str, list[LabelledTrainingExample]] = {}
+            for example in training:
+                key = _instrument_provenance_key(example.features.instrument)
+                grouped.setdefault(key, []).append(example)
+            ordered = {
+                key: sorted(items, key=lambda item: item.features.as_of)
+                for key, items in sorted(grouped.items())
+            }
+            if len(ordered) > maximum_training_examples_per_fold:
+                raise InvalidTrainingDataError(
+                    "Walk-forward training cap is smaller than the training instrument count."
+                )
+            base_quota, remainder = divmod(
+                maximum_training_examples_per_fold,
+                len(ordered),
+            )
+            sampled: list[LabelledTrainingExample] = []
+            for group_index, items in enumerate(ordered.values()):
+                quota = min(
+                    len(items),
+                    base_quota + int(group_index < remainder),
+                )
+                if quota >= len(items):
+                    chosen = items
+                elif quota == 1:
+                    chosen = [items[-1]]
+                else:
+                    indices = {
+                        round(index * (len(items) - 1) / (quota - 1))
+                        for index in range(quota)
+                    }
+                    chosen = [items[index] for index in sorted(indices)]
+                sampled.extend(chosen)
+            sampled.sort(
+                key=lambda item: (
+                    item.features.as_of,
+                    _instrument_provenance_key(item.features.instrument),
+                )
+            )
+            return tuple(sampled)
         fold_results: list[dict[str, object]] = []
-        for fold_index, split in enumerate(splits):
+        for fold_index, original_split in enumerate(splits):
+            sampled_training = cap_training_examples(original_split.training)
+            split = replace(original_split, training=sampled_training)
             first_test_time = min(
                 example.features.as_of for example in split.test
             )
@@ -3634,6 +3703,7 @@ class LinearModelTrainer:
                 example.features.as_of for example in split.test
             )
             fold_metadata: dict[str, object] = {
+                "training_sample_count_before_cap": len(original_split.training),
                 "fold_index": fold_index + 1,
                 "time_fold_index": (fold_index // instrument_group_count) + 1,
                 "instrument_group_index": (fold_index % instrument_group_count) + 1,
