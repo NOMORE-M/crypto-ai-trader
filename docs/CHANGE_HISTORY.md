@@ -425,3 +425,9 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 - Merge commit: [da2c021286275309a5b24d52231fb734c80ea495](https://github.com/NOMORE-M/crypto-ai-trader/commit/da2c021286275309a5b24d52231fb734c80ea495)
 - Pull request: [#66](https://github.com/NOMORE-M/crypto-ai-trader/pull/66)
 - Summary: Report per-horizon surge and direction calibration diagnostics through the scheduled training summary, including training/fit/audit class support, fit rows purged before calibration, audit ECE and proper scoring metrics, selected temperatures and search-boundary hits, and explicit fail-closed rejection codes. Keep temperature selection confined to the purged earlier fit partition and preserve the untouched later audit and all existing acceptance gates. Add regression tests and update operator/research handover documentation; no production routing, decision, risk or execution policy changes.
+
+## PR #67 — docs: refresh handover after calibration diagnostics merge
+- Merged (UTC): pending
+- Merge commit: pending
+- Pull request: pending
+- Summary: Record the merged PR #66 calibration diagnostics, current main and disposable-branch state, the verified Python 3.11/3.12 validation result, and the owner-PC versus remote-main commit difference. Clarify the next operator steps for local sync, a fresh v3 training run, per-horizon diagnostic review, spread coverage and the formal paper soak. No application code, database, configuration, risk or execution changes.
