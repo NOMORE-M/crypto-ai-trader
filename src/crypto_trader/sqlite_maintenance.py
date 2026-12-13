@@ -13,7 +13,7 @@ import json
 import shutil
 import sqlite3
 import sys
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from urllib.parse import quote
 
@@ -57,6 +57,7 @@ def market_data_coverage(
     directory: Path,
     *,
     timeframe: str | None = None,
+    include_observations: bool = False,
 ) -> dict[str, object]:
     """Return a read-only per-market/timeframe candle coverage inventory.
 
@@ -179,6 +180,88 @@ def market_data_coverage(
                     }
                 )
 
+            observation_groups: list[dict[str, object]] = []
+            total_observations = 0
+            observation_datasets: list[str] = []
+            if include_observations:
+                observation_table = connection.execute(
+                    "SELECT 1 FROM sqlite_schema WHERE type='table' "
+                    "AND name='market_observations'"
+                ).fetchone()
+                if observation_table is not None:
+                    observation_columns = {
+                        str(row["name"])
+                        for row in connection.execute(
+                            "PRAGMA table_info(market_observations)"
+                        )
+                    }
+                    observation_required = {
+                        "source_id",
+                        "dataset",
+                        "schema_version",
+                        "exchange_id",
+                        "symbol",
+                        "observed_at_ms",
+                    }
+                    if observation_required - observation_columns:
+                        raise SQLiteMaintenanceError(
+                            "Market-data observation schema is missing required columns: "
+                            + ", ".join(sorted(observation_required - observation_columns))
+                        )
+                    grouped_observations = connection.execute(
+                        "SELECT source_id, dataset, schema_version, exchange_id, symbol, "
+                        "COUNT(*) AS stored_observations, "
+                        "COUNT(DISTINCT external_id) AS distinct_external_ids, "
+                        "MIN(observed_at_ms) AS first_observed_ms, "
+                        "MAX(observed_at_ms) AS last_observed_ms "
+                        "FROM market_observations "
+                        "GROUP BY source_id, dataset, schema_version, exchange_id, symbol "
+                        "ORDER BY source_id, dataset, schema_version, exchange_id, symbol"
+                    ).fetchall()
+                    for row in grouped_observations:
+                        first_ms = int(row["first_observed_ms"])
+                        last_ms = int(row["last_observed_ms"])
+                        try:
+                            first_time = (
+                                datetime(1970, 1, 1, tzinfo=UTC)
+                                + timedelta(milliseconds=first_ms)
+                            )
+                            last_time = (
+                                datetime(1970, 1, 1, tzinfo=UTC)
+                                + timedelta(milliseconds=last_ms)
+                            )
+                        except (OverflowError, ValueError) as exc:
+                            raise SQLiteMaintenanceError(
+                                "Market-data database contains an invalid observation timestamp."
+                            ) from exc
+                        count = int(row["stored_observations"])
+                        total_observations += count
+                        dataset = str(row["dataset"])
+                        observation_datasets.append(dataset)
+                        observation_groups.append(
+                            {
+                                "source_id": str(row["source_id"]),
+                                "dataset": dataset,
+                                "schema_version": int(row["schema_version"]),
+                                "exchange_id": (
+                                    str(row["exchange_id"])
+                                    if row["exchange_id"] is not None
+                                    else None
+                                ),
+                                "symbol": (
+                                    str(row["symbol"]) if row["symbol"] is not None else None
+                                ),
+                                "stored_observations": count,
+                                "distinct_external_ids": int(row["distinct_external_ids"]),
+                                "first_observed_time_utc": first_time.isoformat(),
+                                "last_observed_time_utc": last_time.isoformat(),
+                                "date_span_days": round(
+                                    (last_time - first_time).total_seconds() / 86_400,
+                                    3,
+                                ),
+                            }
+                        )
+
             return {
                 "report_version": 1,
                 "database": str(database_path),
@@ -192,6 +275,22 @@ def market_data_coverage(
                     "assert uninterrupted cadence or infer missing candles."
                 ),
                 "markets": instruments,
+                "observations_included": include_observations,
+                "market_observation_groups": (
+                    len(observation_groups) if include_observations else None
+                ),
+                "total_stored_observations": (
+                    total_observations if include_observations else None
+                ),
+                "observation_datasets": sorted(set(observation_datasets)),
+                "observation_coverage_note": (
+                    "Counts and first/last timestamps only; this report does not "
+                    "validate per-bucket completeness or infer missing observations."
+                    if include_observations
+                    else "Observation aggregation was not requested; pass "
+                    "--include-observations to inspect stored observation history."
+                ),
+                "observations": observation_groups,
             }
         finally:
             connection.close()
@@ -313,7 +412,15 @@ def _build_parser() -> argparse.ArgumentParser:
     coverage.add_argument(
         "--timeframe",
         default=None,
-        help="Optional exact timeframe filter such as 5m or 1h.",
+        help="Optional exact candle timeframe filter such as 5m or 1h.",
+    )
+    coverage.add_argument(
+        "--include-observations",
+        action="store_true",
+        help=(
+            "Also group market_observations by source, dataset, schema and symbol. "
+            "This performs an additional read-only aggregation query."
+        ),
     )
 
     archive_import = commands.add_parser(
@@ -419,6 +526,7 @@ def main(argv: list[str] | None = None) -> int:
             report = market_data_coverage(
                 arguments.data_dir,
                 timeframe=arguments.timeframe,
+                include_observations=arguments.include_observations,
             )
             print(json.dumps(report, indent=2, sort_keys=True))
         elif arguments.command == "import-binance-spot-klines":
