@@ -2027,9 +2027,19 @@ async def test_scheduled_training_builds_candidate_from_completed_stored_candles
     )
     assert result.feature_ablation_enabled is True
     assert result.feature_ablation_horizons_run == 1
-    assert len(result.feature_ablation_results) == 7
+    assert len(result.feature_ablation_results) == 8
     assert result.feature_ablation_results[0]["experiment"] == "baseline"
     assert result.feature_ablation_results[0]["status"] == "completed"
+    barrier_result = result.feature_ablation_results[-1]
+    assert barrier_result["experiment"] == "directional_barrier_research_head"
+    assert barrier_result["status"] == "insufficient_training_class_variation"
+    assert barrier_result["training_class_counts"] == {
+        "UPPER_FIRST": 0,
+        "LOWER_FIRST": 0,
+        "NEITHER": 218,
+        "AMBIGUOUS": 18,
+    }
+    assert barrier_result["calibrated"] is False
     versions = registry.model_versions(HORIZON_1M.name)
     assert len(versions) == 1
     assert versions[0]["status"] in {"candidate", "active"}
