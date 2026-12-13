@@ -357,3 +357,10 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 - Merge commit: [a0485538e423b07e5c07923b38da18dec67e37b4](https://github.com/NOMORE-M/crypto-ai-trader/commit/a0485538e423b07e5c07923b38da18dec67e37b4)
 - Pull request: pending
 - Summary: Aggregate fixed-band calibrated LOWER_FIRST held-out LONG protective-path audits across walk-forward folds; use test-row, strategy-outcome and spread-covered supports for their respective means/rates; preserve exact positive-return counts and summed exit reasons; expose per-band contributing fold counts and spread coverage; exclude unavailable/uncalibrated folds and never impute missing strategy returns or spreads; add unequal-support regression coverage and update operator/research/handover docs. No threshold selection, production entry policy, model registry, routing or execution changes.
+
+
+## PR #56 — feat(learning): report LONG-risk band stability by time and asset
+- Merged (UTC): pending
+- Merge commit: pending
+- Pull request: pending
+- Summary: Add marginal five-band LOWER_FIRST LONG protective-path audits by expanding time window and held-out instrument group; report fixed highest-versus-lowest band differences for observed downside-first prevalence, gross LONG protective-path mean return and estimated after-cost mean return; leave missing extreme-band or strategy/spread support unavailable; preserve per-group fold/sample supports; add tests and update README, research and handover documentation. These are descriptive overlapping views, not independent samples, confidence intervals, threshold selection or trading rules. No production routing or execution changes.

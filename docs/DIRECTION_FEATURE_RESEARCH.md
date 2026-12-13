@@ -850,3 +850,11 @@ The aggregate calibrated-fold payload now contains `test_lower_first_long_risk_a
 Means use support-aware denominators: probability/prevalence and excursion values are weighted by held-out test rows; gross LONG protective-path returns use rows with a simulated strategy outcome; after-cost returns use only strategy outcomes with an observed point-in-time spread. Positive-return counts are accumulated exactly from fold counts. Exit reasons are summed, and spread coverage is shown against both strategy outcomes and all test rows.
 
 Uncalibrated folds and absent strategy/spread observations are never imputed. Treat this pooled report as a descriptive summary of the same walk-forward held-out observations, not as an additional independent validation sample. Inspect per-fold and per-group reports as well; a pooled mean can hide regime or asset concentration.
+
+## 23. Risk-band stability across time windows and unseen asset groups
+
+The pooled fixed-band LONG outcome audit now has two additional marginal breakdowns: one by expanding future-time window and one by held-out instrument group. Each subgroup preserves the five fixed `P(LOWER_FIRST)` bands, calibrated-fold support, strategy-outcome support and spread coverage. These are views over the same crossed walk-forward observations, not independent samples.
+
+For each subgroup the report also compares the lowest fixed probability band ([0.0,0.2)) with the highest ([0.8,1.0]). It reports high-minus-low observed LOWER_FIRST prevalence, LONG protective-path gross mean return and estimated after-cost mean return. A higher observed downside-first prevalence and lower LONG return in the high-probability band are directionally consistent with a useful Spot LONG-risk warning.
+
+Missing low/high band support, missing strategy returns or missing spread leaves the relevant contrast unavailable. The diagnostic does not choose a threshold, impute evidence, create an entry veto or establish statistical significance. Look for consistency across all time windows and asset groups; a pooled relationship concentrated in one segment is not robust evidence.
