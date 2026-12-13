@@ -17,7 +17,7 @@ from datetime import UTC, date, datetime
 from pathlib import Path
 from urllib.parse import quote
 
-from crypto_trader.binance_public_data import import_spot_klines
+from crypto_trader.binance_public_data import import_spot_klines, stored_spot_symbols
 from crypto_trader.foundation import backup_sqlite_database, verify_sqlite_connection
 
 DATABASE_FILES = (
@@ -349,6 +349,14 @@ def _build_parser() -> argparse.ArgumentParser:
         help="Optional UTF-8 file with one BASE/QUOTE symbol per line; blank lines and # comments are ignored.",
     )
     archive_import.add_argument(
+        "--all-stored-spot-symbols",
+        action="store_true",
+        help=(
+            "Include the union of Binance Spot symbols recorded in local market ticker "
+            "and candle tables, including inactive historical symbols."
+        ),
+    )
+    archive_import.add_argument(
         "--start-date",
         required=True,
         help="Inclusive UTC archive start date in YYYY-MM-DD format.",
@@ -404,6 +412,8 @@ def main(argv: list[str] | None = None) -> int:
             print(json.dumps(report, indent=2, sort_keys=True))
         elif arguments.command == "import-binance-spot-klines":
             symbols = list(arguments.symbol)
+            if arguments.all_stored_spot_symbols:
+                symbols.extend(stored_spot_symbols(arguments.data_dir))
             if arguments.symbols_file is not None:
                 symbols_path = arguments.symbols_file.expanduser()
                 try:
