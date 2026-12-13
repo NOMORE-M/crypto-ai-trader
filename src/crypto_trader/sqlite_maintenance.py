@@ -202,6 +202,7 @@ def market_data_coverage(
                         "exchange_id",
                         "symbol",
                         "observed_at_ms",
+                        "external_id",
                     }
                     if observation_required - observation_columns:
                         raise SQLiteMaintenanceError(
