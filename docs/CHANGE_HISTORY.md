@@ -343,3 +343,10 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 - Merge commit: [2a52a44ed3c3012699993b1c08c3293605a285a4](https://github.com/NOMORE-M/crypto-ai-trader/commit/2a52a44ed3c3012699993b1c08c3293605a285a4)
 - Pull request: pending
 - Summary: Add descriptive fold-consistency summaries for matched barrier vs terminal-direction AP/Brier deltas; report mean/median/min/max and better/worse/tie counts overall and by time window / held-out asset group; explicitly avoid naive independent-fold confidence intervals because training windows and asset groups are dependent; add tests and update README/research documentation. No model, registry, production routing or execution behaviour changes.
+
+
+## PR #54 — feat(learning): audit LONG outcomes by lower-first risk score
+- Merged (UTC): pending
+- Merge commit: pending
+- Pull request: pending
+- Summary: Add a calibrated-test-only fixed-band audit of `P(LOWER_FIRST)` against the existing simulated LONG protective-path outcomes; report observed downside-first prevalence, gross protective-path return/positive rate, adverse/favourable excursion and exit reasons; estimate after-cost returns only where finite point-in-time spread is present, with explicit coverage and no imputation; add tests for bucket assignment, fees/slippage/spread arithmetic and uncalibrated abstention; update README and research documentation. No threshold selection, production entry-policy, registry, routing or execution change.

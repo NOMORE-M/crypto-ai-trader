@@ -13,7 +13,8 @@
 - PR #50 — four-class directional barrier research head — merged as `608f119c424ecc668c71e65919d6cb83533cbf75`; merge-history finalized `main` at `af54374cb394381bc11f9c25cfac18b739a981a6`, and post-merge Ruff, strict mypy and pytest passed on Python 3.11/3.12.
 - PR #51 — expanding-window/unseen-instrument first-passage evaluation — merged as `745e58299b83dd66f27142a0567cac3618f950ea`; merge-history finalized `main` at `16d51d5b1a61f585204e9839e8ed393ad1da876a`, and post-merge Ruff, strict mypy and pytest passed on Python 3.11/3.12.
 - PR #52 — matched first-passage vs terminal-direction comparison — merged as `f096f423bb900a46a96c22ba3651eea474dec5fc`; merge-history finalized `main` at `dd0a5c6483667c47b624605d446975def8517687`, and post-merge Ruff, strict mypy and pytest passed on Python 3.11/3.12.
-- PR #53 — paired barrier comparator stability diagnostics — active work on `feat/barrier-comparator-stability-research`; PR not opened yet. Adds descriptive win/tie/loss counts and median/range of paired AP/Brier deltas, grouped by time window and held-out asset group.
+- PR #53 — paired barrier comparator stability diagnostics — merged as `2a52a44ed3c3012699993b1c08c3293605a285a4`; merge-history finalized `main` at `88facca90ea6fc5ab2bebdd419b263459277e3ea`, and post-merge Ruff, strict mypy and pytest passed on Python 3.11/3.12.
+- PR #54 — held-out LONG outcomes by LOWER_FIRST risk score — active work on `feat/lower-first-long-risk-audit`; PR not opened yet. Adds fixed probability-band diagnostics against the existing simulated LONG protective-exit result, including after-cost returns only where point-in-time spread is available.
 - The disposable branch `feat/early-entry-outcome-research` is merged (PR #47). Older merged workspaces include `feat/sequence-correct-spot-depth` (PR #46), `feat/spot-microstructure-capture` (PR #45), and `fix/economic-promotion-evidence` (PR #44).
 
 The GitHub connection used for this work supports branch creation, file commits, pull requests and merging, but did not expose a branch-delete operation. The merged disposable branches have **not** been deleted. After confirming each merge, remove those merged branches through GitHub's branch management UI. Keep `main` and any open PR branch.
@@ -24,7 +25,7 @@ Every PR targeting `main` must update `docs/CHANGE_HISTORY.md` with its own `PR 
 
 Primary objective: find assets while they are still relatively cheap to enter, before a sustained upward move, and exit under a realistic LONG paper protective path. A conventional late breakout signal is not equivalent to an early accumulation signal.
 
-Secondary objective: identify downside risk / SHORT conditions as a separate research problem. The production direction classifier remains based on terminal horizon return and does not establish short-strategy expectancy. PR #49 adds research-only first-passage labels, PR #50 adds the four-class classifier, PR #51 adds repeated time/asset holdout evidence, and PR #52 compares `P(LOWER_FIRST)` with terminal `P(down)` on identical held-out rows. The active PR #53 adds descriptive paired-fold consistency only. None changes production routing or enables short execution.
+Secondary objective: identify downside risk / SHORT conditions as a separate research problem. The production direction classifier remains based on terminal horizon return and does not establish short-strategy expectancy. PRs #49–#53 build research-only first-passage labels, classifier, repeated time/asset evaluation, matched terminal-direction comparison and descriptive fold-consistency diagnostics. The active PR #54 asks whether calibrated `P(LOWER_FIRST)` stratifies the existing LONG protective-path outcomes. None changes production routing or enables short execution.
 
 Operating boundary remains paper-only:
 - `TRADING_MODE=paper`
@@ -112,6 +113,14 @@ PR #52 adds a matched terminal-direction baseline to each calibrated barrier wal
 - The third opt-in setting is `APP_MODEL_DIRECTIONAL_BARRIER_COMPARE_TERMINAL_DIRECTION=true`; it requires feature ablation and the walk-forward flag. It adds nine extra candidate fits per selected horizon.
 - This is a prediction comparison only. It does not register or promote either research candidate, alter production routing, or authorize a short/long trade.
 
+PR #54 adds a held-out LONG protective-path audit by calibrated `P(LOWER_FIRST)` band:
+- Uses fixed 20-percentage-point score bands ([0.0,0.2), ... [0.8,1.0]); it does not select a trading threshold or create a LONG veto rule.
+- Reports each band's test sample count, mean predicted downside-first probability, observed LOWER_FIRST count/prevalence, and the existing simulated LONG protective-path gross return and positive-return rate.
+- Also reports mean adverse/favourable excursion and stop-loss/trailing-stop/horizon-expiry counts, to show how downside-risk score relates to the actual protective exit path.
+- After-cost results subtract configured round-trip fees and slippage plus point-in-time spread, and are reported only where spread is finite, non-negative and available. Missing spread is not imputed; coverage is explicit.
+- The audit is emitted only when the barrier head passed its validation calibration checks. Uncalibrated heads explicitly skip the risk-band report.
+- This is a held-out diagnostic only. It does not alter production entry policy, produce an automatic short, or prove profitability. Check all folds, future windows and asset groups on real 5-minute data.
+
 PR #53 adds descriptive paired-comparator stability diagnostics:
 - Summarises mean, median, minimum and maximum barrier-minus-terminal-direction AP and Brier deltas.
 - Counts folds where the barrier model is better, terminal direction is better, or they tie. AP is better when the delta is positive; Brier is better when the delta is negative.
@@ -139,7 +148,7 @@ Outstanding local proof:
 1. Confirm the 5-minute 60,000-candle bootstrap has actually run. The old 1-minute data is a separate timeframe series and does not count.
 2. Run fresh scheduled training; verify label v4, feature v6 and sampling v5 in the training summary.
 3. Inspect per-horizon raw labels, non-overlapping examples, purged windows, early positive/negative counts, first-passage class counts and candidate rejection reasons.
-4. Enable the bounded feature-ablation study for one horizon and record `early_surge_research_head` and `directional_barrier_research_head`, including per-class calibration-fit/audit counts. For repeated validation, also enable `APP_MODEL_DIRECTIONAL_BARRIER_WALK_FORWARD_ENABLED` and record all nine folds, held-out groups, fold status and aggregate metrics. For the paired comparison, additionally enable `APP_MODEL_DIRECTIONAL_BARRIER_COMPARE_TERMINAL_DIRECTION` and record paired-fold count, terminal baseline calibration status, AP/Brier/log-loss and barrier-minus-baseline deltas, plus consistency by time window and asset group.
+4. Enable the bounded feature-ablation study for one horizon and record `early_surge_research_head` and `directional_barrier_research_head`, including per-class calibration-fit/audit counts. For repeated validation, also enable `APP_MODEL_DIRECTIONAL_BARRIER_WALK_FORWARD_ENABLED` and record all nine folds, held-out groups, fold status and aggregate metrics. For the paired comparison, additionally enable `APP_MODEL_DIRECTIONAL_BARRIER_COMPARE_TERMINAL_DIRECTION` and record paired-fold count, terminal baseline calibration status, AP/Brier/log-loss, barrier-minus-baseline deltas and consistency by time window/asset group. Inspect the `test_lower_first_long_risk_audit` buckets on each calibrated fold and compare higher-risk bands with the LONG protective-path gross and after-cost outcomes; note the spread coverage in each band.
 5. Confirm historical spread coverage and after-cost signal quality.
 6. Complete backup/restore and safe-restart checks.
 7. Complete and record the continuous 72-hour paper soak.
@@ -172,22 +181,23 @@ Run the local application and inspect:
 - `http://127.0.0.1:8765/api/training`
 - `http://127.0.0.1:8765/api/models`
 
-Preserve the complete `feature_ablation_results` payload with the training ID, code commit, timeframe, horizon, training/validation/test counts, natural class prevalence and spread coverage. Inspect `early_surge_research_head` and `directional_barrier_research_head`; the latter must show all four class counts, class-specific validation fit/audit counts, classwise ECE, held-out confusion matrix and `LOWER_FIRST` precision/recall/AP. For `directional_barrier_walk_forward_research`, inspect all nine fold records, unseen group isolation, test windows, per-fold calibration/abstention, pooled confusion and aggregate class metrics. For paired comparison, check terminal baseline calibration support, paired-fold count, terminal `P(down)` AP/Brier/Brier skill/log-loss and barrier-minus-baseline deltas. Treat missing classes, uncalibrated baselines or insufficient assets as abstentions, not a reason to reduce thresholds. Restore all three research switches to `false` after the controlled run.
+Preserve the complete `feature_ablation_results` payload with the training ID, code commit, timeframe, horizon, training/validation/test counts, natural class prevalence and spread coverage. Inspect `early_surge_research_head` and `directional_barrier_research_head`; the latter must show all four class counts, class-specific validation fit/audit counts, classwise ECE, held-out confusion matrix and `LOWER_FIRST` precision/recall/AP. For `directional_barrier_walk_forward_research`, inspect all nine fold records, unseen group isolation, test windows, per-fold calibration/abstention, pooled confusion and aggregate class metrics. For paired comparison, check terminal baseline calibration support, paired-fold count, terminal `P(down)` AP/Brier/Brier skill/log-loss and barrier-minus-baseline deltas, plus descriptive consistency by time and asset group. For each calibrated fold, inspect fixed-bin `test_lower_first_long_risk_audit`: observed LOWER_FIRST prevalence, LONG protective-path strategy returns/exit reasons/adverse excursions, spread coverage and estimated net return. Missing spread is deliberately not imputed. Treat missing classes, uncalibrated baselines or insufficient assets as abstentions, not a reason to reduce thresholds. Restore all three research switches to `false` after the controlled run.
 
 If using one microstructure feed across a full 60,000-candle history, the observation cap may need to be 60,000 per instrument. If both flow and depth feeds are enabled, it may need to be 120,000. Do not increase the cap or enable capture blindly; review RAM, database growth, watchlist size and Binance request weight first.
 
 ## 8. Next work, in order
 
-1. Complete PR #53 on `feat/barrier-comparator-stability-research`: run Ruff, strict mypy and pytest on Python 3.11/3.12, verify the change-history gate, open the PR and merge only on a clean required-check matrix.
-2. Remove merged disposable branches after verifying PR #44–#52 are in `main`; keep only `main` and currently open workspaces.
+1. Complete PR #54 on `feat/lower-first-long-risk-audit`: run Ruff, strict mypy and pytest on Python 3.11/3.12, verify the change-history gate, open the PR and merge only on a clean required-check matrix.
+2. Remove merged disposable branches after verifying PR #44–#53 are in `main`; keep only `main` and currently open workspaces.
 3. Run the read-only owner-PC data/training audit and one-horizon early-surge plus four-class barrier study.
 4. Run the nine-fold expanding-window/unseen-instrument barrier study on actual 5-minute history. Require stable calibration and classwise metrics across folds; use the matched comparator to see whether first-passage `P(LOWER_FIRST)` adds to terminal-direction `P(down)` on the same held-out observations.
-5. Inspect calibration coverage and paired win/tie/loss counts, median/range, and marginal stability by time window and held-out asset group. Do not treat crossed folds as independent observations or interpret the descriptive summary as a confidence interval. An uncalibrated baseline or unsupported class must remain excluded from the paired claim.
-6. Evaluate whether ambiguous rows should be excluded or treated conservatively for any binary downside-risk experiment; record the choice before training.
-7. If results justify it, extend early and barrier heads to price structure, Spot flow, Spot depth and volatility on identical splits; only accept groups with repeatable incremental held-out and after-cost value.
-8. Compare one constrained nonlinear challenger (e.g. shallow boosted trees) against the linear baseline only after targets/features demonstrate value.
-9. Strengthen future-time, unseen-asset, confidence-interval, drawdown and cost-sensitivity evidence before any production promotion.
-10. Finish operational paper soak and reconciliation. Live execution remains a separate future design/review.
+5. Inspect calibration coverage, paired AP/Brier consistency and the fixed-bin LONG protective-path audit. Verify that higher LOWER_FIRST bands correspond to worse protective-path outcomes across future windows/assets, with credible point-in-time spread coverage and after-cost results. Do not set a live/production filter from one test.
+6. Inspect whether any single asset group, time window or regime dominates the result. Fold diagnostics are descriptive, not independent-sample confidence intervals.
+7. Evaluate whether ambiguous rows should be excluded or treated conservatively for any binary downside-risk experiment; record the choice before training.
+8. If results justify it, extend early and barrier heads to price structure, Spot flow, Spot depth and volatility on identical splits; only accept groups with repeatable incremental held-out and after-cost value.
+9. Compare one constrained nonlinear challenger (e.g. shallow boosted trees) against the linear baseline only after targets/features demonstrate value.
+10. Strengthen future-time, unseen-asset, confidence-interval, drawdown and cost-sensitivity evidence before any production promotion.
+11. Finish operational paper soak and reconciliation. Live execution remains a separate future design/review.
 
 ## 9. New-chat continuation prompt
 
