@@ -826,3 +826,11 @@ The active comparator branch trains the terminal-direction model independently o
 For each fold, compare LOWER_FIRST average precision, Brier score, Brier skill and log loss. AP measures ranking of downside-first outcomes; Brier and log loss assess probability quality. Report barrier-minus-terminal-direction AP and Brier deltas, with positive AP and negative Brier deltas favouring the barrier model. Also retain the baseline's native three-class direction Brier and calibration class counts as context. Only independently calibrated terminal-direction folds enter the paired aggregate; otherwise the baseline is marked uncalibrated and no winner is named.
 
 Enable the comparison only with APP_MODEL_DIRECTIONAL_BARRIER_COMPARE_TERMINAL_DIRECTION=true, alongside the feature-ablation and walk-forward flags. This adds nine baseline candidate fits per selected horizon; the total bounded opt-in workload may reach 26 fits per horizon. It remains disabled by default, produces no registered model, and has no production trading effect. A better LOWER_FIRST probability would justify further testing as a Spot LONG-risk warning, not an automatic short or a proven profitable filter.
+
+## 20. Paired comparison stability diagnostics
+
+The comparator report now includes fold-consistency diagnostics for barrier-minus-terminal-direction AP and Brier deltas. It reports the mean, median, min/max and barrier-better / terminal-direction-better / tie counts, both overall and marginally by time window and held-out asset group. Positive AP and negative Brier remain the directions that favour the barrier model.
+
+These are descriptive robustness summaries, not confidence intervals or significance tests. The nine folds are crossed and dependent: the training windows expand over shared history, and asset groups repeat across later test windows. Do not calculate naive standard errors by treating the nine fold cells as independent. Use this report to detect whether a mean improvement is concentrated in one time regime or one asset group, and design a proper clustered/block inferential analysis separately if needed.
+
+Only folds where both barrier and terminal-direction baselines are independently calibrated are used in these paired summaries. Uncalibrated folds remain visible in the fold list and are not treated as wins or losses.
