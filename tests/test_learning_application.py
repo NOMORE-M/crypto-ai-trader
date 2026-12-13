@@ -3220,7 +3220,9 @@ def test_lower_first_long_risk_audit_buckets_protective_returns_and_spread_cover
     assert buckets[1]["observed_lower_first_prevalence"] == "1"
     assert buckets[1]["strategy_gross_mean_return"] == "0.02"
     # 2% gross - 0.2% spread - 0.2% fees - 0.1% slippage = 1.5% net.
-    assert buckets[1]["estimated_net_strategy_mean_return"] == "0.015"
+    assert Decimal(str(
+        buckets[1]["estimated_net_strategy_mean_return"]
+    )) == Decimal("0.015")
     assert buckets[1]["spread_coverage"] == "1"
     assert buckets[1]["strategy_exit_reason_counts"] == {"stop-loss": 1}
     assert buckets[4]["strategy_gross_mean_return"] == "0.04"
