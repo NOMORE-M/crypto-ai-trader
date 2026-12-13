@@ -4590,7 +4590,10 @@ class LinearModelTrainer:
             (
                 "estimated_net_strategy_mean_return",
                 "non_increasing",
-                "higher risk bands should have no higher LONG after-cost return where spread is observed",
+                (
+                    "higher risk bands should have no higher LONG after-cost return "
+                    "where spread is observed"
+                ),
             ),
         )
         metric_results: dict[str, dict[str, object]] = {}
@@ -4617,19 +4620,27 @@ class LinearModelTrainer:
                         "value": str(value),
                     })
 
-            all_available_pairs = list(zip(points, points[1:]))
+            all_available_pairs = [
+                (points[index], points[index + 1])
+                for index in range(len(points) - 1)
+            ]
             consecutive_pairs = [
                 (left, right)
                 for left, right in all_available_pairs
                 if int(right["band_index"]) - int(left["band_index"]) == 1
             ]
 
-            def agrees(left: Mapping[str, object], right: Mapping[str, object]) -> bool:
+            def agrees(
+                left: Mapping[str, object],
+                right: Mapping[str, object],
+                *,
+                direction: str = expected_direction,
+            ) -> bool:
                 left_value = Decimal(str(left["value"]))
                 right_value = Decimal(str(right["value"]))
                 return (
                     right_value >= left_value
-                    if expected_direction == "non_decreasing"
+                    if direction == "non_decreasing"
                     else right_value <= left_value
                 )
 
