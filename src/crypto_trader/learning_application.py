@@ -1144,6 +1144,207 @@ class TemporalDatasetSplitter:
             held_out_instruments=held_out_instruments,
         )
 
+    def split_directional_barrier_walk_forward_folds(
+        self,
+        examples: Sequence[LabelledTrainingExample],
+        *,
+        fold_count: int = 3,
+        initial_training_fraction: float = 0.45,
+        validation_fraction: float = 0.15,
+        test_fraction: float = 0.10,
+        minimum_training_instruments: int = 5,
+    ) -> tuple[WalkForwardSplit, ...]:
+        """Build expanding chronological folds with rotating unseen-asset tests.
+
+        Each fold trains and calibrates on the same instrument group, then tests
+        on a disjoint, deterministically assigned instrument group in a later,
+        non-overlapping time window. The training window expands by one test
+        window per fold. Outcomes reaching or crossing a partition boundary
+        are purged. This is intended for research evidence, not promotion.
+        """
+        if fold_count < 2:
+            raise ValueError("At least two walk-forward folds are required.")
+        for name, value in (
+            ("initial_training_fraction", initial_training_fraction),
+            ("validation_fraction", validation_fraction),
+            ("test_fraction", test_fraction),
+        ):
+            if not math.isfinite(value) or value <= 0 or value >= 1:
+                raise ValueError(f"{name} must be finite and between zero and one.")
+        final_test_fraction = (
+            initial_training_fraction
+            + ((fold_count - 1) * test_fraction)
+            + validation_fraction
+            + test_fraction
+        )
+        if final_test_fraction > 1.0:
+            raise ValueError(
+                "Walk-forward fractions do not leave enough history for every fold."
+            )
+        if minimum_training_instruments < 1:
+            raise ValueError("Minimum training instrument count must be positive.")
+        if not examples:
+            raise InvalidTrainingDataError(
+                "Cannot create directional barrier folds from an empty dataset."
+            )
+
+        retained, _ = self.purge_overlapping_outcomes(examples)
+        if not retained:
+            raise InvalidTrainingDataError(
+                "No examples remain after purging overlapping outcome windows."
+            )
+        if any(example.directional_barrier_outcome is None for example in retained):
+            raise InvalidTrainingDataError(
+                "Every walk-forward example must contain a directional barrier outcome."
+            )
+        timeframes = {example.features.timeframe for example in retained}
+        if len(timeframes) != 1:
+            raise InvalidTrainingDataError(
+                "Directional barrier folds require one timeframe."
+            )
+
+        instrument_keys = tuple(sorted({
+            _instrument_provenance_key(example.features.instrument)
+            for example in retained
+        }))
+        if fold_count > len(instrument_keys):
+            raise InvalidTrainingDataError(
+                "Walk-forward fold count cannot exceed the number of instruments."
+            )
+        # Stable hash ordering avoids depending on provider response order while
+        # round-robin groups ensure every instrument is held out exactly once.
+        holdout_order = sorted(
+            instrument_keys,
+            key=lambda key: hashlib.sha256(key.encode("utf-8")).hexdigest(),
+        )
+        holdout_groups = tuple(
+            tuple(holdout_order[index::fold_count])
+            for index in range(fold_count)
+        )
+        if any(
+            len(instrument_keys) - len(group) < minimum_training_instruments
+            for group in holdout_groups
+        ):
+            raise InvalidTrainingDataError(
+                "Rotating unseen-instrument folds cannot retain the required "
+                "minimum number of training instruments."
+            )
+
+        timestamps = sorted({
+            example.features.as_of for example in retained
+        })
+        if len(timestamps) < 10:
+            raise InvalidTrainingDataError(
+                "At least ten unique timestamps are required for walk-forward folds."
+            )
+        output: list[WalkForwardSplit] = []
+        for fold_index, held_out_group in enumerate(holdout_groups):
+            train_end_fraction = (
+                initial_training_fraction + fold_index * test_fraction
+            )
+            validation_end_fraction = train_end_fraction + validation_fraction
+            test_end_fraction = validation_end_fraction + test_fraction
+            train_end_index = max(1, int(len(timestamps) * train_end_fraction))
+            validation_end_index = max(
+                train_end_index + 1,
+                int(len(timestamps) * validation_end_fraction),
+            )
+            test_end_index = max(
+                validation_end_index + 1,
+                int(len(timestamps) * test_end_fraction),
+            )
+            if test_end_index > len(timestamps):
+                raise InvalidTrainingDataError(
+                    "Walk-forward fold boundaries exceed the available timestamps."
+                )
+
+            validation_start = timestamps[train_end_index]
+            test_start = timestamps[validation_end_index]
+            test_end = (
+                timestamps[test_end_index]
+                if test_end_index < len(timestamps)
+                else timestamps[-1] + timedelta(microseconds=1)
+            )
+            held_out_set = set(held_out_group)
+            fit_examples = tuple(
+                example for example in retained
+                if _instrument_provenance_key(example.features.instrument)
+                not in held_out_set
+            )
+            initial_training = tuple(
+                example for example in fit_examples
+                if example.features.as_of < validation_start
+            )
+            initial_validation = tuple(
+                example for example in fit_examples
+                if validation_start <= example.features.as_of < test_start
+            )
+            training = tuple(
+                example for example in initial_training
+                if example.outcome.outcome_end_time < validation_start
+            )
+            validation = tuple(
+                example for example in initial_validation
+                if example.outcome.outcome_end_time < test_start
+            )
+            test = tuple(
+                example for example in retained
+                if _instrument_provenance_key(example.features.instrument)
+                in held_out_set
+                and test_start <= example.features.as_of < test_end
+            )
+            training_instruments = {
+                _instrument_provenance_key(example.features.instrument)
+                for example in training
+            }
+            validation_instruments = {
+                _instrument_provenance_key(example.features.instrument)
+                for example in validation
+            }
+            test_instruments = {
+                _instrument_provenance_key(example.features.instrument)
+                for example in test
+            }
+            if len(training_instruments) < minimum_training_instruments:
+                raise InvalidTrainingDataError(
+                    f"Walk-forward fold {fold_index + 1} has too few training instruments."
+                )
+            if not training or not validation or not test:
+                raise InvalidTrainingDataError(
+                    f"Walk-forward fold {fold_index + 1} has an empty partition."
+                )
+            if (
+                training_instruments & test_instruments
+                or validation_instruments & test_instruments
+                or test_instruments != held_out_set
+            ):
+                raise InvalidTrainingDataError(
+                    f"Walk-forward fold {fold_index + 1} does not preserve unseen-asset isolation."
+                )
+            if any(
+                example.outcome.outcome_end_time >= validation_start
+                for example in training
+            ) or any(
+                example.outcome.outcome_end_time >= test_start
+                for example in validation
+            ):
+                raise InvalidTrainingDataError(
+                    f"Walk-forward fold {fold_index + 1} contains an unpurged boundary outcome."
+                )
+            output.append(
+                WalkForwardSplit(
+                    training=training,
+                    validation=validation,
+                    test=test,
+                    purged_training_count=len(initial_training) - len(training),
+                    purged_validation_count=len(initial_validation) - len(validation),
+                    validation_start=validation_start,
+                    test_start=test_start,
+                    held_out_instruments=tuple(sorted(held_out_group)),
+                )
+            )
+        return tuple(output)
+
 
 @dataclass(frozen=True, slots=True)
 class ForecastEvaluationExample:
