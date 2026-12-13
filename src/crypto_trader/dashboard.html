@@ -156,7 +156,7 @@ tbody tr:hover{background:#f8faff}
    <div class="notice"><strong>Paper-only boundary</strong><span>This dashboard is read-only. The application reports paper account activity only; live order execution is not implemented and remains disabled.</span></div>
   </section>
 
-  <section class="section page-view" id="portfolio" data-page="portfolio" aria-labelledby="portfolio-title">
+  <section class="section page-view" id="portfolio" data-page="portfolio" aria-labelledby="portfolio-title" hidden>
    <div class="section-heading"><div><span class="overline">Simulated account</span><h2 id="portfolio-title">Portfolio overview</h2><p>Account equity, available cash and paper-trading performance.</p></div><span id="portfolio-badge" class="badge">Loading</span></div>
    <div id="portfolio-summary" class="metrics-grid"><article class="metric-card"><div class="metric-label">Paper account</div><div class="metric-value">Loading…</div></article></div>
    <p class="small-note" id="portfolio-note">P/L includes filled fees. Open-position unrealised P/L is shown gross of future exit fees.</p>
@@ -169,7 +169,7 @@ tbody tr:hover{background:#f8faff}
    </div>
    <section class="panel" style="margin-top:13px" aria-label="Open position details">
     <div class="panel-title"><h3>Position details</h3><span>All available fields</span></div>
-    <div id="open-positions" class="empty">Loading positions…</div>
+    <div id="open-positions-table" class="empty">Loading positions…</div>
    </section>
    <p class="small-note">Unrealised P/L is shown gross of future exit fees. Mark age indicates the age of the persisted market mark.</p>
   </section>
@@ -181,7 +181,7 @@ tbody tr:hover{background:#f8faff}
    </div>
    <section class="panel" style="margin-top:13px" aria-label="Closed position details">
     <div class="panel-title"><h3>Trade history</h3><span>All available fields</span></div>
-    <div id="closed-positions" class="empty">Loading history…</div>
+    <div id="closed-positions-table" class="empty">Loading history…</div>
    </section>
   </section>
 
@@ -333,8 +333,8 @@ function renderPortfolio(portfolio){
   byId("closed-count").textContent="Unavailable";
   byId("open-summary").replaceChildren(metric("Open positions","Unavailable","Position data could not be read","bad"));
   byId("closed-summary").replaceChildren(metric("Closed positions","Unavailable","Position history could not be read","bad"));
-  byId("open-positions").replaceChildren(errorBlock("Position data unavailable."));
-  byId("closed-positions").replaceChildren(errorBlock("Position history unavailable."));
+  byId("open-positions-table").replaceChildren(errorBlock("Position data unavailable."));
+  byId("closed-positions-table").replaceChildren(errorBlock("Position history unavailable."));
   return;
  }
  const asset=portfolio.quote_asset||"";
@@ -361,7 +361,7 @@ function renderPortfolio(portfolio){
   metric("Realised P/L",money(portfolio.realised_pnl,asset),"Net of allocated entry and exit fees",signedTone(portfolio.realised_pnl)),
   metric("Fees paid",money(portfolio.fees_paid,asset),"Total recorded paper execution fees")
  );
- byId("open-positions").replaceChildren(table(
+ byId("open-positions-table").replaceChildren(table(
   ["Instrument","Side","Qty","Avg entry","Mark","Gross P/L","Return","Stop","Target","Mark age"],
   open.map(x=>[
    x.symbol,x.side,number(x.quantity,6),number(x.average_entry_price,6),number(x.mark_price,6),
@@ -371,7 +371,7 @@ function renderPortfolio(portfolio){
   ]),
   "No open paper positions."
  ));
- byId("closed-positions").replaceChildren(table(
+ byId("closed-positions-table").replaceChildren(table(
   ["Instrument","Side","Qty","Opened","Closed","Avg entry","Avg exit","Net P/L","Return","Fees"],
   closed.map(x=>[
    x.symbol,x.side,number(x.quantity,6),dateTime(x.opened_at),dateTime(x.closed_at),
