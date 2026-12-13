@@ -384,6 +384,11 @@ def _build_parser() -> argparse.ArgumentParser:
     archive_import.add_argument(
         "--apply",
         action="store_true",
+    archive_import.add_argument(
+        "--confirm-application-stopped",
+        action="store_true",
+        help="Explicitly confirm crypto-ai-trader has been stopped before applying archive writes.",
+    )
         help=(
             "Write newly validated candles. Stop the trading application and "
             "verify a coordinated four-store backup before using this flag."
@@ -446,7 +451,13 @@ def main(argv: list[str] | None = None) -> int:
             if arguments.max_archive_mb < 1:
                 raise SQLiteMaintenanceError("--max-archive-mb must be positive.")
 
+            backup_verified = False
+            application_stopped = False
             if arguments.apply:
+                if not arguments.confirm_application_stopped:
+                    raise SQLiteMaintenanceError(
+                        "--confirm-application-stopped is required with --apply."
+                    )
                 if arguments.backup_dir is None:
                     raise SQLiteMaintenanceError(
                         "--backup-dir is required with --apply; verify a coordinated "
@@ -470,6 +481,8 @@ def main(argv: list[str] | None = None) -> int:
                     "Verified pre-import backup: " + ", ".join(verified_backup),
                     file=sys.stderr,
                 )
+                backup_verified = True
+                application_stopped = True
 
             report = import_spot_klines(
                 arguments.data_dir,
@@ -477,6 +490,8 @@ def main(argv: list[str] | None = None) -> int:
                 start_date,
                 end_date,
                 apply=arguments.apply,
+                backup_verified=backup_verified,
+                application_stopped=application_stopped,
                 max_archives=arguments.max_archives,
                 max_archive_bytes=arguments.max_archive_mb * 1024 * 1024,
             )
