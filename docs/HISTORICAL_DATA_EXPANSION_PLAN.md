@@ -25,6 +25,25 @@ References:
 - [Binance Public Data format and timestamp notes](https://github.com/binance/binance-public-data/blob/master/README.md)
 - [Official Python download helper documentation](https://github.com/binance/binance-public-data/tree/master/python)
 
+## Bounded archive importer — PR #72
+
+The repository now includes `crypto_trader.binance_public_data` and exposes it through the existing maintenance CLI:
+
+```bash
+crypto-ai-trader-sqlite import-binance-spot-klines \
+  --data-dir /mnt/archive/crypto-ai-trader/data \
+  --symbols-file /path/to/binance-spot-symbols.txt \
+  --start-date 2024-01-01 --end-date 2024-01-31
+```
+
+One `BASE/QUOTE` Spot symbol per line is accepted; blank lines and lines beginning with `#` are ignored. The supplied symbol count is not capped at ten. Instead, total archive files per run are bounded (default 24) and each compressed archive is bounded (default 50 MiB); raise those limits only after estimating disk, memory and duration. Complete months use monthly ZIPs and partial month edges use daily ZIPs.
+
+The importer verifies the official SHA-256 checksum, ZIP CRC, expected CSV member and 12-column kline format. It normalizes pre-2025 Spot timestamps as milliseconds and timestamps from 1 January 2025 onward as microseconds, then converts them to the app's integer UTC epoch milliseconds. Each row must align exactly to a 5-minute boundary and have close time open+299,999ms. Each accepted row is passed through the shared `Candle` domain contract before any database operation.
+
+Dry-run is the default: archives are downloaded, verified, parsed and compared against the existing database through a read-only SQLite connection. It reports source rows, would-be inserts and exact existing rows. Applying requires explicit `--apply` **and** `--backup-dir`; the CLI verifies a manifest and checksums for all four stores, and rejects a backup path overlapping the live data directory. Stop the application and create the backup on a separate destination before applying. Every archive is its own SQLite transaction: earlier archives remain committed if a later archive fails. Reruns are safe because identical existing rows are skipped and conflicting existing rows fail closed rather than being overwritten.
+
+The importer only supplies OHLCV/trade-count/taker-volume candle fields. It does not import historical best-bid/ask quotes, infer spread, fill gaps, or create synthetic candles. A 404 archive is reported as unavailable. Review coverage and the dry-run report before applying anything.
+
 ## First local coverage tool
 
 PR #71 adds a read-only coverage inventory to the SQLite maintenance utility:
@@ -61,7 +80,7 @@ These results justify better coverage and more evidence, not weakened calibratio
 
 1. Run the new read-only `crypto-ai-trader-sqlite coverage` inventory and reconcile per-symbol coverage with bootstrap dispositions across the discovered eligible Spot universe.
 2. Inspect existing Binance archive/API integration and determine which additional historical candle and aggregate-trade ranges are available per symbol.
-3. Design a resumable broad-universe backfill using existing persistence, validation, gap/inactivity semantics and shared rate limiting.
+3. Use the PR #72 bounded archive importer for controlled historical 5m OHLCV backfill after its dry-run and separate verified-backup requirements; then evaluate whether aggregate-trade archives warrant a distinct importer.
 4. Separately investigate whether a trustworthy historical best-bid/ask source exists. If not, plan prospective quote capture with broad-universe rotation and explicit fit/test availability accounting.
 5. Estimate storage, RAM, network/request weight and completion time before changing retention or capture settings.
 6. Implement in small reviewed PRs with tests and updated operator documentation. Keep paper-only/live-disabled settings and all promotion gates unchanged.
