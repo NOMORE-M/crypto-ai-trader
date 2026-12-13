@@ -494,3 +494,22 @@ If any training class is absent, the experiment returns `insufficient_training_c
 The result is appended as `directional_barrier_research_head` in `feature_ablation_results`. It creates no artifact, registry row, production forecast, SHORT proposal or decision-engine input. A `LOWER_FIRST` probability may eventually be investigated as a Spot LONG-risk warning, but this implementation does not create a SHORT strategy or prove profitable downside trades.
 
 The opt-in workflow now runs six surge-model feature comparisons, one binary early-surge research head and one four-class directional barrier head: up to eight small linear fits per selected horizon. It remains disabled by default and is bounded by `APP_MODEL_FEATURE_ABLATION_MAX_HORIZONS`.
+
+
+## 18. Expanding-window and unseen-instrument validation
+
+The disposable branch feat/directional-barrier-walkforward-research adds a research-only evaluator that crosses three expanding chronological test windows with three deterministic, balanced instrument groups. Every instrument group is held out in every future test window, so each market is evaluated on later observations while excluded from that fold's training and validation sets. The result is nine fits per selected horizon.
+
+Each fold:
+- Uses only non-held-out instruments for fit and validation, and only its held-out group for test.
+- Expands the training window by one test-window interval for each later time fold.
+- Uses chronological validation and test windows that advance without overlap.
+- Purges training outcomes ending at or beyond validation start, and validation outcomes ending at or beyond test start.
+- Reports held-out instrument identities, counts, boundaries and purged rows.
+- Fits feature scaling/weights on training only, selects temperature on an earlier purged validation slice, and requires class coverage/reliability in the later validation audit.
+
+Only calibrated folds contribute to aggregate metrics. The report retains all fold-level failures/abstentions, provides a pooled confusion matrix and class counts, and reports unweighted means across calibrated folds for multiclass Brier/skill, log loss, accuracy, macro recall and class-wise precision/recall/AP/Brier. LOWER_FIRST average precision is included explicitly. The per-fold training set is evenly thinned per instrument to a maximum of 4,000 rows by default; validation and test rows are not sampled or class-balanced.
+
+The scheduled application exposes this as a separate opt-in setting, APP_MODEL_DIRECTIONAL_BARRIER_WALK_FORWARD_ENABLED=true, and it requires APP_MODEL_FEATURE_ABLATION_ENABLED=true. It is disabled by default. Three time folds × three instrument groups adds nine additional linear fits per selected horizon; the total feature-ablation and research workload can therefore reach 17 fits per horizon. Begin with one horizon and the default 3×3 setting. Insufficient asset count, missing class coverage or failed calibration must remain visible as an uncalibrated result rather than being fixed by lowering thresholds.
+
+This is evidence infrastructure, not a production strategy. It does not register a model, promote an artifact, feed inference, authorize a SHORT, or establish profitability. A LOWER_FIRST probability may be evaluated later as a Spot LONG-risk warning, after multi-period and multi-asset results are stable.
