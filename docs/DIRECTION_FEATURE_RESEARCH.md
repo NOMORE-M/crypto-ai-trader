@@ -842,3 +842,11 @@ The calibrated barrier head now adds a held-out LONG-risk audit in fixed 20-perc
 After-cost figures subtract configured round-trip fees/slippage and point-in-time spread only where spread is present, finite and non-negative. Missing spreads remain missing; coverage is explicit. Rows lacking a simulated strategy return contribute to probability and class prevalence but not to strategy-return aggregates.
 
 Review these per-fold bands across all nine time/asset folds. A useful LONG-risk score should show higher `P(LOWER_FIRST)` bands having systematically worse LONG protective-path outcomes on unseen assets and future windows, with sufficient point-in-time spread coverage. Do not choose a P(Lower_First) threshold from one test set, and do not infer profitability from synthetic tests. This remains research-only and does not affect entry policy, short execution or production inference.
+
+## 22. Pooled LONG-risk bands for the full walk-forward study
+
+The aggregate calibrated-fold payload now contains `test_lower_first_long_risk_audit` as a pooled companion to the fold-level audits. It combines the five fixed `P(LOWER_FIRST)` score bands across completed calibrated folds and reports total test support, the number of calibrated fold audits and the number of folds contributing observations to each band.
+
+Means use support-aware denominators: probability/prevalence and excursion values are weighted by held-out test rows; gross LONG protective-path returns use rows with a simulated strategy outcome; after-cost returns use only strategy outcomes with an observed point-in-time spread. Positive-return counts are accumulated exactly from fold counts. Exit reasons are summed, and spread coverage is shown against both strategy outcomes and all test rows.
+
+Uncalibrated folds and absent strategy/spread observations are never imputed. Treat this pooled report as a descriptive summary of the same walk-forward held-out observations, not as an additional independent validation sample. Inspect per-fold and per-group reports as well; a pooled mean can hide regime or asset concentration.

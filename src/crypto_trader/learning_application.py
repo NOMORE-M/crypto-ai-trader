@@ -24,7 +24,7 @@ from bisect import bisect_left, bisect_right
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Protocol
@@ -4007,6 +4007,13 @@ class LinearModelTrainer:
             "by_instrument_group": grouped_fold_delta_summary(group_index=1),
         }
 
+        pooled_long_risk_audit = self._aggregate_lower_first_long_risk_buckets(
+            tuple(
+                result.get("test_lower_first_long_risk_audit")
+                for result in calibrated_folds
+            )
+        )
+
         def mean_comparator_metric(key: str) -> str | None:
             values: list[float] = []
             for result in terminal_comparator_folds:
@@ -4065,6 +4072,7 @@ class LinearModelTrainer:
                     mean_class_metrics["LOWER_FIRST"]["average_precision"]
                 ),
                 "mean_test_class_metrics": mean_class_metrics,
+                "test_lower_first_long_risk_audit": pooled_long_risk_audit,
                 "mean_terminal_direction_probability_down_average_precision": (
                     mean_comparator_metric("test_average_precision")
                 ),
@@ -4430,6 +4438,7 @@ class LinearModelTrainer:
                     str(gross_return_sum / Decimal(strategy_return_count))
                     if strategy_return_count else None
                 ),
+                "strategy_gross_positive_count": gross_positive_count,
                 "strategy_gross_positive_rate": (
                     str(Decimal(gross_positive_count) / Decimal(strategy_return_count))
                     if strategy_return_count else None
@@ -4449,6 +4458,9 @@ class LinearModelTrainer:
                 "estimated_net_strategy_mean_return": (
                     str(sum(spread_returns, start=_ZERO) / Decimal(spread_count))
                     if spread_count else None
+                ),
+                "estimated_net_strategy_positive_count": sum(
+                    value > _ZERO for value in spread_returns
                 ),
                 "estimated_net_strategy_positive_rate": (
                     str(
@@ -4475,6 +4487,222 @@ class LinearModelTrainer:
                 "LONG protective-path returns are taken from the existing historical "
                 "stop/trailing/horizon simulation. After-cost means include only rows "
                 "with point-in-time spread; missing spreads are not imputed."
+            ),
+        }
+
+    def _aggregate_lower_first_long_risk_buckets(
+        self,
+        fold_audits: Sequence[object],
+    ) -> dict[str, object]:
+        """Pool calibrated held-out LONG-risk bands using their true supports.
+
+        Probability/prevalence and excursion values use test-row support, gross
+        returns use rows with simulated protective-path outcomes, and net returns
+        use only rows with observed spread. Missing evidence is never imputed.
+        """
+        labels = (
+            "[0.0, 0.2)",
+            "[0.2, 0.4)",
+            "[0.4, 0.6)",
+            "[0.6, 0.8)",
+            "[0.8, 1.0]",
+        )
+        valid_audits: list[Mapping[str, object]] = []
+        for raw_audit in fold_audits:
+            if (
+                isinstance(raw_audit, dict)
+                and raw_audit.get("status") == "completed"
+                and isinstance(raw_audit.get("buckets"), list)
+            ):
+                valid_audits.append(raw_audit)
+
+        def decimal_value(value: object) -> Decimal | None:
+            if value is None:
+                return None
+            try:
+                parsed = Decimal(str(value))
+            except (InvalidOperation, ValueError):
+                return None
+            return parsed if parsed.is_finite() else None
+
+        def count_value(value: object) -> int:
+            if isinstance(value, int) and not isinstance(value, bool) and value >= 0:
+                return value
+            return 0
+
+        pooled_buckets: list[dict[str, object]] = []
+        for label in labels:
+            rows: list[Mapping[str, object]] = []
+            for audit in valid_audits:
+                raw_buckets = audit.get("buckets")
+                if not isinstance(raw_buckets, list):
+                    continue
+                matching = next(
+                    (
+                        item for item in raw_buckets
+                        if isinstance(item, dict)
+                        and item.get("probability_bin") == label
+                    ),
+                    None,
+                )
+                if matching is not None:
+                    rows.append(matching)
+
+            sample_count = sum(count_value(row.get("sample_count")) for row in rows)
+            lower_first_count = sum(
+                count_value(row.get("observed_lower_first_count")) for row in rows
+            )
+            strategy_count = sum(
+                count_value(row.get("strategy_outcome_count")) for row in rows
+            )
+            spread_count = sum(
+                count_value(row.get("selected_signals_with_spread")) for row in rows
+            )
+
+            predicted_probability_sum = _ZERO
+            predicted_probability_support = 0
+            gross_return_sum = _ZERO
+            gross_positive_count = 0
+            gross_support = 0
+            net_return_sum = _ZERO
+            net_positive_count = 0
+            net_support = 0
+            adverse_sum = _ZERO
+            adverse_support = 0
+            favourable_sum = _ZERO
+            favourable_support = 0
+            exit_reason_counts: dict[str, int] = {}
+
+            for row in rows:
+                row_sample_count = count_value(row.get("sample_count"))
+                row_strategy_count = count_value(row.get("strategy_outcome_count"))
+                row_spread_count = count_value(row.get("selected_signals_with_spread"))
+
+                predicted_probability = decimal_value(
+                    row.get("mean_predicted_lower_first_probability")
+                )
+                if predicted_probability is not None and row_sample_count:
+                    predicted_probability_sum += predicted_probability * Decimal(
+                        row_sample_count
+                    )
+                    predicted_probability_support += row_sample_count
+
+                adverse = decimal_value(row.get("mean_maximum_adverse_return"))
+                if adverse is not None and row_sample_count:
+                    adverse_sum += adverse * Decimal(row_sample_count)
+                    adverse_support += row_sample_count
+                favourable = decimal_value(row.get("mean_maximum_favourable_return"))
+                if favourable is not None and row_sample_count:
+                    favourable_sum += favourable * Decimal(row_sample_count)
+                    favourable_support += row_sample_count
+
+                gross_mean = decimal_value(row.get("strategy_gross_mean_return"))
+                if gross_mean is not None and row_strategy_count:
+                    gross_return_sum += gross_mean * Decimal(row_strategy_count)
+                    gross_support += row_strategy_count
+                gross_positive_count += count_value(
+                    row.get("strategy_gross_positive_count")
+                )
+
+                net_mean = decimal_value(row.get("estimated_net_strategy_mean_return"))
+                if net_mean is not None and row_spread_count:
+                    net_return_sum += net_mean * Decimal(row_spread_count)
+                    net_support += row_spread_count
+                net_positive_count += count_value(
+                    row.get("estimated_net_strategy_positive_count")
+                )
+
+                raw_exit_counts = row.get("strategy_exit_reason_counts")
+                if isinstance(raw_exit_counts, dict):
+                    for reason, raw_count in raw_exit_counts.items():
+                        if isinstance(reason, str):
+                            exit_reason_counts[reason] = (
+                                exit_reason_counts.get(reason, 0)
+                                + count_value(raw_count)
+                            )
+
+            pooled_buckets.append({
+                "probability_bin": label,
+                "fold_count_with_bin_rows": sum(
+                    count_value(row.get("sample_count")) > 0 for row in rows
+                ),
+                "sample_count": sample_count,
+                "mean_predicted_lower_first_probability": (
+                    str(
+                        predicted_probability_sum
+                        / Decimal(predicted_probability_support)
+                    )
+                    if predicted_probability_support else None
+                ),
+                "observed_lower_first_count": lower_first_count,
+                "observed_lower_first_prevalence": (
+                    str(Decimal(lower_first_count) / Decimal(sample_count))
+                    if sample_count else None
+                ),
+                "strategy_outcome_count": strategy_count,
+                "strategy_gross_mean_return": (
+                    str(gross_return_sum / Decimal(gross_support))
+                    if gross_support else None
+                ),
+                "strategy_gross_positive_count": gross_positive_count,
+                "strategy_gross_positive_rate": (
+                    str(Decimal(gross_positive_count) / Decimal(gross_support))
+                    if gross_support else None
+                ),
+                "mean_maximum_adverse_return": (
+                    str(adverse_sum / Decimal(adverse_support))
+                    if adverse_support else None
+                ),
+                "mean_maximum_favourable_return": (
+                    str(favourable_sum / Decimal(favourable_support))
+                    if favourable_support else None
+                ),
+                "strategy_exit_reason_counts": exit_reason_counts,
+                "selected_signals_with_spread": spread_count,
+                "spread_coverage": (
+                    str(Decimal(spread_count) / Decimal(strategy_count))
+                    if strategy_count else "0"
+                ),
+                "estimated_net_strategy_mean_return": (
+                    str(net_return_sum / Decimal(net_support))
+                    if net_support else None
+                ),
+                "estimated_net_strategy_positive_count": net_positive_count,
+                "estimated_net_strategy_positive_rate": (
+                    str(Decimal(net_positive_count) / Decimal(net_support))
+                    if net_support else None
+                ),
+                "estimated_net_strategy_coverage_of_test_rows": (
+                    str(Decimal(spread_count) / Decimal(sample_count))
+                    if sample_count else "0"
+                ),
+            })
+
+        total_sample_count = sum(
+            count_value(audit.get("sample_count")) for audit in valid_audits
+        )
+        total_strategy_outcome_count = sum(
+            count_value(audit.get("strategy_outcome_count"))
+            for audit in valid_audits
+        )
+        return {
+            "status": "completed" if valid_audits else "unavailable",
+            "aggregation_method": (
+                "pooled held-out rows; probability/prevalence/excursion weighted by "
+                "test rows, gross LONG returns weighted by rows with strategy outcomes, "
+                "after-cost returns weighted by rows with observed spread"
+            ),
+            "fold_audit_count": len(valid_audits),
+            "unavailable_or_uncalibrated_fold_count": (
+                len(fold_audits) - len(valid_audits)
+            ),
+            "sample_count": total_sample_count,
+            "strategy_outcome_count": total_strategy_outcome_count,
+            "buckets": pooled_buckets if valid_audits else [],
+            "interpretation_note": (
+                "Pooled descriptive research diagnostic, not a threshold or strategy "
+                "selection. After-cost metrics include only spread-covered strategy "
+                "outcomes; missing spread and missing strategy returns are not imputed."
             ),
         }
 
