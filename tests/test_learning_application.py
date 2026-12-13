@@ -1993,6 +1993,9 @@ async def test_scheduled_training_builds_candidate_from_completed_stored_candles
         training_epochs=30,
         feature_ablation_enabled=True,
         feature_ablation_max_horizons=1,
+        directional_barrier_walk_forward_enabled=True,
+        directional_barrier_walk_forward_time_folds=3,
+        directional_barrier_walk_forward_instrument_groups=3,
     )
 
     price_pattern = (
@@ -2072,6 +2075,13 @@ async def test_scheduled_training_builds_candidate_from_completed_stored_candles
         "AMBIGUOUS": 18,
     }
     assert barrier_result["calibrated"] is False
+    walk_forward_result = result.feature_ablation_results[-1]
+    assert walk_forward_result["experiment"] == (
+        "directional_barrier_walk_forward_research"
+    )
+    assert walk_forward_result["status"] == "insufficient_walk_forward_data"
+    assert walk_forward_result["calibrated"] is False
+    assert result.candidates_registered == 1
     versions = registry.model_versions(HORIZON_1M.name)
     assert len(versions) == 1
     assert versions[0]["status"] in {"candidate", "active"}
