@@ -3811,6 +3811,10 @@ class LinearModelTrainer:
                     str(sum(values) / len(values)) if values else None
                 )
 
+        def integer_metric(result: Mapping[str, object], key: str) -> int:
+            raw = result.get(key)
+            return raw if isinstance(raw, int) and not isinstance(raw, bool) else 0
+
         fold_count = len(fold_results)
         calibrated_fold_count = len(calibrated_folds)
         if calibrated_fold_count == fold_count:
@@ -3834,7 +3838,7 @@ class LinearModelTrainer:
             "fold_results": fold_results,
             "aggregate_calibrated_fold_metrics": {
                 "test_sample_count": sum(
-                    int(result.get("test_sample_count", 0))
+                    integer_metric(result, "test_sample_count")
                     for result in calibrated_folds
                 ),
                 "test_class_counts": pooled_class_counts,
