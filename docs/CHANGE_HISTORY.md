@@ -346,7 +346,7 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 
 
 ## PR #54 — feat(learning): audit LONG outcomes by lower-first risk score
-- Merged (UTC): pending
-- Merge commit: pending
+- Merged (UTC): 2026-12-13 02:33:44 UTC
+- Merge commit: [1746bc3f333f43ccb090e16db1d33fdd4084caf4](https://github.com/NOMORE-M/crypto-ai-trader/commit/1746bc3f333f43ccb090e16db1d33fdd4084caf4)
 - Pull request: pending
 - Summary: Add a calibrated-test-only fixed-band audit of `P(LOWER_FIRST)` against the existing simulated LONG protective-path outcomes; report observed downside-first prevalence, gross protective-path return/positive rate, adverse/favourable excursion and exit reasons; estimate after-cost returns only where finite point-in-time spread is present, with explicit coverage and no imputation; add tests for bucket assignment, fees/slippage/spread arithmetic and uncalibrated abstention; update README and research documentation. No threshold selection, production entry-policy, registry, routing or execution change.
