@@ -3552,10 +3552,26 @@ class LinearModelTrainer:
             sum(per_class_recalls) / len(per_class_recalls)
             if per_class_recalls else 0.0
         )
+        long_risk_audit = (
+            self._summarise_lower_first_long_risk_buckets(
+                split.test,
+                tuple(
+                    row[class_indices["LOWER_FIRST"]]
+                    for row in test_probability_rows
+                ),
+            )
+            if calibrated
+            else {
+                "status": "skipped_uncalibrated_research_only",
+                "bucket_method": "fixed 20 percentage-point probability intervals",
+                "buckets": [],
+            }
+        )
         return {
             **base_result,
             "status": "completed" if calibrated else "uncalibrated_research_only",
             "calibrated": calibrated,
+            "test_lower_first_long_risk_audit": long_risk_audit,
             "calibration_status": (
                 "passed"
                 if calibrated
@@ -4276,6 +4292,189 @@ class LinearModelTrainer:
             "barrier_minus_terminal_direction_brier_score": (
                 str(barrier_brier - brier)
                 if barrier_brier is not None else None
+            ),
+        }
+
+    def _summarise_lower_first_long_risk_buckets(
+        self,
+        examples: Sequence[LabelledTrainingExample],
+        lower_first_probabilities: Sequence[float],
+    ) -> dict[str, object]:
+        """Stratify held-out LONG protective-path outcomes by calibrated downside risk.
+
+        Fixed probability bins are descriptive only; they do not choose a trade
+        threshold. After-cost returns are reported only where a point-in-time
+        spread observation exists. Rows without a simulated LONG protective
+        return remain in target/prevalence counts but not strategy-return means.
+        """
+        if len(examples) != len(lower_first_probabilities):
+            raise ModelTrainingError(
+                "LONG risk audit probabilities do not match the test examples."
+            )
+
+        bins: tuple[tuple[Decimal, Decimal, str], ...] = (
+            (Decimal("0.0"), Decimal("0.2"), "[0.0, 0.2)"),
+            (Decimal("0.2"), Decimal("0.4"), "[0.2, 0.4)"),
+            (Decimal("0.4"), Decimal("0.6"), "[0.4, 0.6)"),
+            (Decimal("0.6"), Decimal("0.8"), "[0.6, 0.8)"),
+            (Decimal("0.8"), _ONE, "[0.8, 1.0]"),
+        )
+        fixed_round_trip_cost = (
+            self.config.paper_fee_rate * Decimal("2")
+            + self.config.paper_slippage_basis_points / Decimal("10000") * Decimal("2")
+        )
+        bucket_rows: list[dict[str, object]] = []
+
+        for bin_index, (lower, upper, label) in enumerate(bins):
+            selected: list[tuple[LabelledTrainingExample, Decimal]] = []
+            for example, raw_probability in zip(
+                examples,
+                lower_first_probabilities,
+                strict=True,
+            ):
+                probability = Decimal(str(raw_probability))
+                _probability(probability, "held-out LOWER_FIRST probability")
+                in_bin = (
+                    lower <= probability <= upper
+                    if bin_index == len(bins) - 1
+                    else lower <= probability < upper
+                )
+                if in_bin:
+                    selected.append((example, probability))
+
+            sample_count = len(selected)
+            if not selected:
+                bucket_rows.append({
+                    "probability_bin": label,
+                    "sample_count": 0,
+                    "mean_predicted_lower_first_probability": None,
+                    "observed_lower_first_count": 0,
+                    "observed_lower_first_prevalence": None,
+                    "strategy_outcome_count": 0,
+                    "strategy_gross_mean_return": None,
+                    "strategy_gross_positive_rate": None,
+                    "mean_maximum_adverse_return": None,
+                    "mean_maximum_favourable_return": None,
+                    "strategy_exit_reason_counts": {},
+                    "selected_signals_with_spread": 0,
+                    "spread_coverage": "0",
+                    "estimated_net_strategy_mean_return": None,
+                    "estimated_net_strategy_positive_rate": None,
+                })
+                continue
+
+            probabilities = [probability for _, probability in selected]
+            lower_first_count = sum(
+                example.directional_barrier_outcome is not None
+                and example.directional_barrier_outcome.barrier_class == "LOWER_FIRST"
+                for example, _ in selected
+            )
+            strategy_returns = [
+                example.outcome.strategy_realised_return
+                for example, _ in selected
+                if example.outcome.strategy_realised_return is not None
+            ]
+            strategy_return_count = len(strategy_returns)
+            gross_return_sum = sum(strategy_returns, start=_ZERO)
+            gross_positive_count = sum(value > _ZERO for value in strategy_returns)
+            spread_returns: list[Decimal] = []
+            exit_reason_counts: dict[str, int] = {}
+            for example, _ in selected:
+                if example.outcome.strategy_realised_return is None:
+                    continue
+                reason = example.outcome.strategy_exit_reason
+                exit_reason_counts[reason] = exit_reason_counts.get(reason, 0) + 1
+                spread_percent = example.features.spread_percent
+                if spread_percent is None:
+                    spread_percent = example.features.additional_features.get(
+                        "execution.spread_percent"
+                    )
+                if spread_percent is None:
+                    spread_percent = example.features.additional_features.get(
+                        "spot_flow.spread_percent"
+                    )
+                if (
+                    spread_percent is None
+                    or not spread_percent.is_finite()
+                    or spread_percent < _ZERO
+                ):
+                    continue
+                spread_cost = spread_percent / Decimal("100")
+                spread_returns.append(
+                    example.outcome.strategy_realised_return
+                    - fixed_round_trip_cost
+                    - spread_cost
+                )
+
+            adverse_values = [
+                example.outcome.maximum_adverse_return
+                for example, _ in selected
+            ]
+            favourable_values = [
+                example.outcome.maximum_favourable_return
+                for example, _ in selected
+            ]
+            spread_count = len(spread_returns)
+            bucket_rows.append({
+                "probability_bin": label,
+                "sample_count": sample_count,
+                "mean_predicted_lower_first_probability": str(
+                    sum(probabilities, start=_ZERO) / Decimal(sample_count)
+                ),
+                "observed_lower_first_count": lower_first_count,
+                "observed_lower_first_prevalence": str(
+                    Decimal(lower_first_count) / Decimal(sample_count)
+                ),
+                "strategy_outcome_count": strategy_return_count,
+                "strategy_gross_mean_return": (
+                    str(gross_return_sum / Decimal(strategy_return_count))
+                    if strategy_return_count else None
+                ),
+                "strategy_gross_positive_rate": (
+                    str(Decimal(gross_positive_count) / Decimal(strategy_return_count))
+                    if strategy_return_count else None
+                ),
+                "mean_maximum_adverse_return": (
+                    str(sum(adverse_values, start=_ZERO) / Decimal(sample_count))
+                ),
+                "mean_maximum_favourable_return": (
+                    str(sum(favourable_values, start=_ZERO) / Decimal(sample_count))
+                ),
+                "strategy_exit_reason_counts": exit_reason_counts,
+                "selected_signals_with_spread": spread_count,
+                "spread_coverage": (
+                    str(Decimal(spread_count) / Decimal(strategy_return_count))
+                    if strategy_return_count else "0"
+                ),
+                "estimated_net_strategy_mean_return": (
+                    str(sum(spread_returns, start=_ZERO) / Decimal(spread_count))
+                    if spread_count else None
+                ),
+                "estimated_net_strategy_positive_rate": (
+                    str(
+                        Decimal(sum(value > _ZERO for value in spread_returns))
+                        / Decimal(spread_count)
+                    )
+                    if spread_count else None
+                ),
+            })
+
+        return {
+            "status": "completed",
+            "bucket_method": (
+                "fixed 20 percentage-point LOWER_FIRST probability intervals; "
+                "descriptive only and not a trade threshold"
+            ),
+            "sample_count": len(examples),
+            "strategy_outcome_count": sum(
+                example.outcome.strategy_realised_return is not None
+                for example in examples
+            ),
+            "buckets": bucket_rows,
+            "interpretation_note": (
+                "LONG protective-path returns are taken from the existing historical "
+                "stop/trailing/horizon simulation. After-cost means include only rows "
+                "with point-in-time spread; missing spreads are not imputed."
             ),
         }
 
