@@ -3254,6 +3254,10 @@ class SpotMicrostructureFeatureProvider:
                 output["microstructure_quote_imbalance_" + str(window) + "_bars"] = None
                 output["microstructure_buyer_quote_fraction_" + str(window) + "_bars"] = None
                 output["microstructure_trade_count_" + str(window) + "_bars"] = None
+                if window in (3, 5, 15, 60):
+                    output[
+                        "microstructure_sell_absorption_score_" + str(window) + "_bars"
+                    ] = None
                 continue
             valid_payloads = tuple(
                 payload for payload in selected if payload is not None
@@ -3280,6 +3284,38 @@ class SpotMicrostructureFeatureProvider:
                 for payload in valid_payloads
             )
             output["microstructure_trade_count_" + str(window) + "_bars"] = Decimal(trade_count)
+
+            if window in (3, 5, 15, 60):
+                price_window = candles[-window:] if len(candles) >= window else ()
+                price_window_starts = tuple(
+                    _to_milliseconds(item.open_time, "flow feature candle open_time")
+                    for item in price_window
+                )
+                price_window_complete = (
+                    len(price_window) == window
+                    and price_window_starts == expected
+                )
+                absorption_feature = (
+                    "microstructure_sell_absorption_score_" + str(window) + "_bars"
+                )
+                if not price_window_complete or total_quote <= _ZERO:
+                    output[absorption_feature] = None
+                else:
+                    first_open = price_window[0].open
+                    last_close = price_window[-1].close
+                    net_sell_pressure = max(
+                        _ZERO,
+                        (seller_quote - buyer_quote) / total_quote,
+                    )
+                    downside_move = max(
+                        _ZERO,
+                        (first_open - last_close) / first_open,
+                    )
+                    pressure_and_impact = net_sell_pressure + downside_move
+                    output[absorption_feature] = (
+                        net_sell_pressure * net_sell_pressure / pressure_and_impact
+                        if pressure_and_impact > _ZERO else _ZERO
+                    )
 
         if quote_candidates:
             quote_time, quote_payload = max(quote_candidates, key=lambda item: item[0])
