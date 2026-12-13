@@ -816,3 +816,13 @@ The training partition alone may be uniformly thinned per instrument to a maximu
 Scheduled use is gated by both APP_MODEL_FEATURE_ABLATION_ENABLED=true and APP_MODEL_DIRECTIONAL_BARRIER_WALK_FORWARD_ENABLED=true. The walk-forward setting is disabled by default; its default 3×3 design adds nine fits per selected horizon. Start with one horizon. A low/uncalibrated result or insufficient unseen-market coverage is a valid research outcome and must not cause calibration thresholds to be weakened.
 
 No result enters production inference, registry promotion, LONG/SHORT proposal or execution. This study can later establish whether a first-passage downside-risk warning generalises across time and assets; it does not currently prove a short strategy or a profitable LONG filter.
+
+## 19. Matched comparator against the current direction head
+
+The current production direction model predicts terminal-horizon LONG/SHORT/NO_TRADE probabilities. Its calibrated P(down) is a useful baseline score, but it is not directly trained to predict whether the downside barrier is reached before the upside barrier. The first-passage classifier explicitly targets UPPER_FIRST, LOWER_FIRST, NEITHER and AMBIGUOUS.
+
+The active comparator branch trains the terminal-direction model independently on the same fold's capped training rows, using its existing terminal-return labels and its own purged validation calibration/audit. It then scores calibrated P(down) against the identical held-out LOWER_FIRST labels used to score the barrier model. Both scores therefore face the same test features, instruments, time window and outcome definition.
+
+For each fold, compare LOWER_FIRST average precision, Brier score, Brier skill and log loss. AP measures ranking of downside-first outcomes; Brier and log loss assess probability quality. Report barrier-minus-terminal-direction AP and Brier deltas, with positive AP and negative Brier deltas favouring the barrier model. Also retain the baseline's native three-class direction Brier and calibration class counts as context. Only independently calibrated terminal-direction folds enter the paired aggregate; otherwise the baseline is marked uncalibrated and no winner is named.
+
+Enable the comparison only with APP_MODEL_DIRECTIONAL_BARRIER_COMPARE_TERMINAL_DIRECTION=true, alongside the feature-ablation and walk-forward flags. This adds nine baseline candidate fits per selected horizon; the total bounded opt-in workload may reach 26 fits per horizon. It remains disabled by default, produces no registered model, and has no production trading effect. A better LOWER_FIRST probability would justify further testing as a Spot LONG-risk warning, not an automatic short or a proven profitable filter.
