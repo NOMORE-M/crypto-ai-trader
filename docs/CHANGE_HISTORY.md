@@ -367,7 +367,7 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 
 
 ## PR #57 — feat(learning): measure ordered LOWER_FIRST risk-band consistency
-- Merged (UTC): pending
-- Merge commit: pending
+- Merged (UTC): 2026-12-13 02:53:06 UTC
+- Merge commit: [c44b2914fb2b21f4bd83a25ca19c5d3994d52afe](https://github.com/NOMORE-M/crypto-ai-trader/commit/c44b2914fb2b21f4bd83a25ca19c5d3994d52afe)
 - Pull request: pending
 - Summary: Add descriptive ordered-band consistency diagnostics for observed LOWER_FIRST prevalence and LONG gross/after-cost protective-path returns across all five fixed probability bands; report available band supports, ordered and consecutive-pair agreement rates/counts and strict order counts; mark metrics insufficient when fewer than three bands are supported and preserve partial availability; expose the diagnostics overall and by time window/held-out asset group; add tests and update README/research documentation. No confidence intervals, significance claims, threshold selection, production routing or execution changes.
