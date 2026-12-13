@@ -4657,6 +4657,10 @@ async def test_local_dashboard_is_loopback_only_and_get_only() -> None:
         assert ".metric-card.negative" in page
         assert 'id="open-summary"' in page
         assert 'id="closed-summary"' in page
+        assert page.count('id="open-positions"') == 1
+        assert page.count('id="closed-positions"') == 1
+        assert page.count('id="open-positions-table"') == 1
+        assert page.count('id="closed-positions-table"') == 1
         assert "PAPER MODE" in page
         assert "LIVE EXECUTION LOCKED" in page
         assert "Refresh now" in page
