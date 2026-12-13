@@ -364,3 +364,10 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 - Merge commit: [10d726e83696d4d4dc81b08f38a26dd30f209483](https://github.com/NOMORE-M/crypto-ai-trader/commit/10d726e83696d4d4dc81b08f38a26dd30f209483)
 - Pull request: pending
 - Summary: Add marginal five-band LOWER_FIRST LONG protective-path audits by expanding time window and held-out instrument group; report fixed highest-versus-lowest band differences for observed downside-first prevalence, gross LONG protective-path mean return and estimated after-cost mean return; leave missing extreme-band or strategy/spread support unavailable; preserve per-group fold/sample supports; add tests and update README, research and handover documentation. These are descriptive overlapping views, not independent samples, confidence intervals, threshold selection or trading rules. No production routing or execution changes.
+
+
+## PR #57 — feat(learning): measure ordered LOWER_FIRST risk-band consistency
+- Merged (UTC): pending
+- Merge commit: pending
+- Pull request: pending
+- Summary: Add descriptive ordered-band consistency diagnostics for observed LOWER_FIRST prevalence and LONG gross/after-cost protective-path returns across all five fixed probability bands; report available band supports, ordered and consecutive-pair agreement rates/counts and strict order counts; mark metrics insufficient when fewer than three bands are supported and preserve partial availability; expose the diagnostics overall and by time window/held-out asset group; add tests and update README/research documentation. No confidence intervals, significance claims, threshold selection, production routing or execution changes.
