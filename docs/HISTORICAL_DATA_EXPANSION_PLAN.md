@@ -1,0 +1,49 @@
+# Broad-universe historical data and spread-coverage plan
+
+**Status:** Research plan; no runtime configuration changes authorised by this document.  
+**Owner clarification:** The intended research/training universe is the broad eligible Binance Spot market universe, not a fixed ten-symbol watchlist.
+
+## Scope and principles
+
+The ten-symbol limit belongs to the current optional live Spot microstructure capture path. It is not a limit on dynamic market discovery, historical candle bootstrap, historical trade downloads, or the intended training universe. Preserve rotating/broad instrument selection unless a separately evaluated design proves otherwise.
+
+The project already has bounded, restart-safe historical candle bootstrap and a 60,000 closed five-minute-candle target. Extend the existing pipeline rather than creating an unrelated downloader or bypassing its data-quality, gap, inactivity, persistence and request-pacing contracts.
+
+## Data sources must remain distinct
+
+1. **OHLCV candles:** Backfill every eligible symbol as far back as the exchange archive/API actually provides, bounded by symbol listing date and available history. Record per-symbol first/last timestamps, expected/observed bars, gaps, verified inactive intervals, and completion disposition. Do not fabricate candles.
+2. **Aggregate trades:** Investigate historical archive/API availability independently. If used for flow features, preserve event-time alignment, completeness checks and explicit missingness.
+3. **Best bid/ask quotes:** These are required for point-in-time spread evidence. Candle or aggregate-trade history does not reconstruct the historical best bid/ask. The current bookTicker capture is forward-only unless a verifiable historical quote dataset/source is identified. Missing spread remains unavailable; never impute zero or infer it from OHLCV.
+
+## Coverage and training alignment
+
+- Keep dynamic discovery and the broad eligible universe. Do not hard-code the current ten capture symbols as the training universe.
+- Measure historical coverage by symbol, timeframe, feature family and date range before selecting a backfill expansion.
+- Track training fit, calibration, validation and held-out test coverage separately. A feature available only on test assets or only in later periods can create availability shift; report that explicitly.
+- Because training batches rotate, any bounded forward capture design must coordinate with batch selection or use a scalable rotation/sampling schedule. A fixed watchlist cannot be assumed to cover future fit and held-out instruments.
+- Preserve natural class prevalence, purged chronological splits, point-in-time feature availability and all existing model-promotion gates.
+
+## Resource and operational controls
+
+Before changing observation retention, capture breadth, worker count or backfill concurrency, inspect actual database/WAL size, free disk, memory, request pacing/weight and restart/recovery behaviour. The current owner-reported settings include `APP_MODEL_TRAINING_MAX_OBSERVATIONS=5000`, `APP_MODEL_TRAINING_MAX_INSTRUMENTS=30` and a 60,000-candle history limit. These are observations, not a recommendation to raise them blindly.
+
+Build an audit/report first. It should estimate storage and elapsed collection time from measured row sizes and actual capture rates, expose per-symbol coverage and retention, and show which historical periods have usable candles, flow and spreads. Any expanded backfill should be bounded, resumable, idempotent and use the existing shared exchange request pacing.
+
+## Current evidence checkpoint
+
+The post-fix calibration-v3 run `25f470097f0c49d7a925795c695a8b3d` evaluated 30 instruments and registered eight candidates; none promoted. Seven horizons passed both calibration heads, while 15m surge fit support remained below its minimum. All eight candidates lacked adequate selected-signal spread coverage and had unavailable after-cost net return.
+
+The owner's follow-up diagnostic confirmed local `mypy` passes. The API query returned one qualifying 24h model row: seven selected strategy signals, zero with spread, gross mean return approximately -1.93%, Brier skill approximately -0.1172 and no estimated net return. Effective environment values showed microstructure capture settings unset (defaults apply), observation cap 5,000, training instrument cap 30 and history candle limit 60,000.
+
+These results justify better coverage and more evidence, not weakened calibration, sample, spread, Brier-skill, signal-count, risk or positive-after-cost promotion requirements.
+
+## Next engineering sequence
+
+1. Audit current historical candle coverage and bootstrap dispositions across the discovered eligible Spot universe.
+2. Inspect existing Binance archive/API integration and determine which additional historical candle and aggregate-trade ranges are available per symbol.
+3. Design a resumable broad-universe backfill using existing persistence, validation, gap/inactivity semantics and shared rate limiting.
+4. Separately investigate whether a trustworthy historical best-bid/ask source exists. If not, plan prospective quote capture with broad-universe rotation and explicit fit/test availability accounting.
+5. Estimate storage, RAM, network/request weight and completion time before changing retention or capture settings.
+6. Implement in small reviewed PRs with tests and updated operator documentation. Keep paper-only/live-disabled settings and all promotion gates unchanged.
+
+No local `.env`, databases, runtime settings or trading policy should be changed merely by adopting this plan.
