@@ -3758,6 +3758,9 @@ class LinearModelTrainer:
                                     surge_label_configuration_fingerprint=(
                                         surge_label_configuration_fingerprint
                                     ),
+                                    included_feature_families=(
+                                        included_feature_families
+                                    ),
                                 )
                             )
                         except Exception as exc:
@@ -3948,6 +3951,7 @@ class LinearModelTrainer:
         barrier_result: Mapping[str, object],
         fold_index: int,
         surge_label_configuration_fingerprint: str,
+        included_feature_families: Sequence[str] | None,
     ) -> dict[str, object]:
         """Score calibrated terminal P(down) against the same LOWER_FIRST target."""
         candidate = self.train_candidate(
@@ -3957,6 +3961,7 @@ class LinearModelTrainer:
             surge_label_configuration_fingerprint=(
                 surge_label_configuration_fingerprint
             ),
+            included_feature_families=included_feature_families,
         )
         calibration_ece = (
             candidate.artifact.calibration_direction_expected_calibration_error
@@ -4104,6 +4109,11 @@ class LinearModelTrainer:
             "calibrated": True,
             "comparison_target": "LOWER_FIRST",
             "probability_source": "calibrated_terminal_direction_probability_down",
+            "feature_count": len(candidate.artifact.feature_names),
+            "included_feature_families": (
+                list(included_feature_families)
+                if included_feature_families is not None else None
+            ),
             "test_sample_count": sample_count,
             "test_lower_first_positive_count": positive_count,
             "test_lower_first_prevalence": str(
