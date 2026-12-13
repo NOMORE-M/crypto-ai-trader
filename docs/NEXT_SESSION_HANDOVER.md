@@ -1,18 +1,17 @@
 # Next-session handover — Crypto AI Trader
 
 **Last updated:** Sunday, 13 December 2026 (Sydney)  
-**Purpose:** Resume from the current integrated release. The immediate milestone is operational validation and a recorded paper soak; do not start another feature stream until the current runtime evidence is collected.
+**Purpose:** Continue from the current integrated release. The immediate milestone is a documented 72-hour paper-runtime soak, followed by storage integrity/backup and evidence-based model investigation.
 
 ## 1. Current GitHub state
 
 - Permanent integration branch: `main`.
-- PR #60 — `fix(market): honor verified inactivity during live analysis` — merged as `2aed452e585627805d333284b162aef0637a9c85`. The analysis path now passes persisted exchange-verified inactive intervals into live candle-quality validation. The regression tests accept fully verified inactivity as a warning and continue to reject unverified gaps.
+- PR #60 — `fix(market): honor verified inactivity during live analysis` — merged as `2aed452e585627805d333284b162aef0637a9c85`. The analysis path now passes persisted exchange-verified inactive intervals into live candle-quality validation; fully verified inactivity is accepted as a warning and unverified gaps remain rejected.
 - PR #61 — `ui: refresh local paper-trading dashboard` — merged as `57593ba061af2af3983627ff533b71dfdaddd5d4`. It added the responsive local read-only dashboard and bundled `dashboard.html` asset.
-- PR #62 — `ui: add dedicated dashboard pages and clearer status colours` — merged as `6640019dbd21eeb9fdaba7b2dc9d5d35f403f35f`. The dashboard now has separate Overview, Portfolio, Open Positions, Closed Positions, Activity, Learning and Integrity pages; P/L and runtime-health states are colour-coded. The exact PR-head CI passed on Python 3.11 and 3.12 (386 passed, 1 skipped per version); post-merge quality CI run 774 also passed on both versions.
-- The latest `main` tip after merge-history finalisation and the PR #62 history link is `d72812c070a5b9790b7e7b2d4f0a4b04c54fed5b`. Post-merge quality workflow run 775 passed on Python 3.11 and 3.12.
-- The current remote branch list contains only `main`. Keep future work on short-lived branches and merge through pull requests; every PR must update `docs/CHANGE_HISTORY.md`. The merge-history workflow fills in the final timestamp and merge commit.
-
-The latest local checkout confirmation predates PR #62: the owner's `~/GitHubTraderBot` checkout was on `main` at `083e369` after PR #61, with the working tree clean apart from three preserved untracked backup files. The existing stash was also retained. Before the next runtime session, fetch and fast-forward local `main` to the current GitHub tip `d72812c`; preserve those backups, stash and all active data.
+- PR #62 — `ui: add dedicated dashboard pages and clearer status colours` — merged as `6640019dbd21eeb9fdaba7b2dc9d5d35f403f35f`. The dashboard has independent Overview, Portfolio, Open Positions, Closed Positions, Activity, Learning and Integrity pages, with colour-coded P/L and runtime-health states. PR-head and post-merge quality checks passed on Python 3.11 and 3.12.
+- PR #63 — `docs: refresh operational handover and next-stage checklist` — merged as `35605d7ebc1f5259eddf7ca1985c44c9c785f71e`; merge-history finalisation and PR-link correction advanced `main` to `bc83759bb93d164ae961189ad6780621d8f52aaf`. PR-head change-history, Ruff, mypy and pytest passed on Python 3.11 and 3.12; post-merge quality run 778 passed on the exact `bc83759` tip on both versions.
+- Latest owner-confirmed local checkout: `~/GitHubTraderBot`, branch `main`, commit `bc83759`, tracking `origin/main`. The working tree is aligned with `origin/main`; three untracked backups remain preserved: `.env.backup.20261212-035855`, `.env.backup.20261212-035902` and `src/crypto_trader/trading_execution.py.backup`.
+- The latest remote branch listing contained only `main`. Every future PR must update `docs/CHANGE_HISTORY.md`; merge-history finalisation fills in the UTC timestamp and merge commit.
 
 ## 2. Project objective and safety boundary
 
@@ -155,31 +154,48 @@ PR #53 adds descriptive paired-comparator stability diagnostics:
 - A feature being implemented does not guarantee it is populated historically and point-in-time available in both training and live inference.
 - PR #58 added `spot_flow.microstructure_sell_absorption_score_{3,5,15,60}_bars`, computed only from complete flow notionals and an exactly time-aligned price window. It remains unavailable (`None`) when the flow or corresponding price window is incomplete/misaligned. It is a candidate proxy, not proof of hidden buyers or an impending reversal.
 
-## 6. The most important missing evidence
+## 6. Latest owner-PC runtime and model checkpoint
 
-GitHub cannot inspect the owner's local SQLite stores or current running process. Do not infer local data quality, model readiness or profitability from source code, GitHub CI, synthetic fixtures or dashboard startup alone.
+The owner supplied a complete local terminal/API snapshot on **13 December 2026 at approximately 10:54:21 UTC** after synchronising the checkout to `bc83759`. These are owner-reported local measurements; GitHub Actions does not inspect the local databases or runtime.
 
-Latest owner-provided local observations from 13 December 2026:
+### Runtime and market-data health
 
-- The active local checkout was last confirmed on `main` at `083e369` (after PR #61); it has not yet been confirmed at the latest GitHub `main` tip `d72812c`.
-- The last reported application startup was at 06:25:44 UTC, logging the loopback dashboard URL `http://127.0.0.1:8765`. This confirms startup only; no subsequent cycle log or dashboard/API snapshot was supplied to prove sustained normal operation.
-- A training attempt completed at 05:44:43 UTC with status `candidate_rejected`, 8 candidates and 0 promoted. This is an evaluation outcome, not by itself a runtime failure. The owner has not yet supplied the corresponding full training payload proving the current label/feature/sampling versions, per-horizon evidence and rejection reasons.
-- A previous local bootstrap report listed 540 instruments accounted for (526 target-met, 14 available-history-exhausted and 0 pending). Re-check the active 5-minute series in `/api/history-bootstrap`; do not assume an older timeframe's coverage proves the current series is ready.
-- The active local database directory is `/mnt/archive/crypto-ai-trader/data`; the four configured stores are market data, application, model registry and paper trading. GitHub CI does not validate these local files.
+- Checkout: `main` at `bc83759`, matching `origin/main`. The only reported untracked files are the three preserved backups listed in section 1; do not remove or overwrite them.
+- `/api/health`: scheduler running; protective-exit monitor running at 5-second intervals with 2,353 checks and 0 errors; `trading_mode=paper`; `live_trading_enabled=false`; `model_ready=false`.
+- The latest cycle completed at `2026-12-13T10:54:15Z`: 540 discovered instruments, 50 selected and processed, 400 `NO_TRADE` decisions, 0 directional decisions, 0 orders submitted and 0 cycle errors.
+- The 50 records returned by `/api/cycles` all had status `completed` and `error_count=0`. They span approximately 10:08:34–10:53:49 UTC (about 45 minutes), with 50 instruments processed and 400 `NO_TRADE` decisions per cycle. This is a useful clean initial sample, **not** a 72-hour soak.
+- Five-minute bootstrap: `completed`, 540 instruments accounted for, 404 `target_met`, 136 `available_history_exhausted`, 0 pending, target 60,000 candles per instrument. Available-history exhaustion is a distinct disposition and is not the same as target-met.
 
-The most important remaining proof is operational: demonstrate that ordinary scheduler cycles continue after PR #60 without recurring unresolved-candle-gap failures; that the protective-exit monitor remains healthy; that candle/bootstrap state progresses; and that paper-ledger reconciliation stays consistent. Then complete and record a continuous 72-hour paper soak using the latest merged `main`.
+### Latest scheduled training and model state
 
-After the soak, inspect a fresh training run on the real 5-minute dataset. Verify `surge_label_version=4`, market feature definition v7 and `outcome_sampling_method_version=5`; inspect each horizon's sample counts, calibration, selected-signal spread coverage, after-cost metrics and candidate rejection reasons. A candidate rejection or `NO_TRADE` is acceptable when evidence is insufficient. Never weaken the existing promotion gates to force readiness.
+Training ID `c73f0f75b2b74857b6b99e65bd63edb1` ran from 05:25:19 to 05:44:43 UTC and completed with `candidate_rejected`: 30 instruments considered and with history, 8 candidates registered and 0 promoted. Compatibility versions were surge label v4, feature schema v3, market feature definition v7, calibration method v2 and outcome sampling v5. Feature ablation and the repeated directional-barrier walk-forward study were disabled.
 
-Outstanding local proof, in priority order:
+| Horizon | Labelled / non-overlapping examples |
+|---|---:|
+| 15m | 51,783 |
+| 30m | 51,121 |
+| 1h | 49,657 |
+| 4h | 24,229 |
+| 8h | 15,749 |
+| 12h | 9,630 |
+| 18h | 6,818 |
+| 24h | 5,290 |
 
-1. Update the owner's checkout to latest `main` and verify the dashboard's separate pages render.
-2. Capture fresh `/api/health`, `/api/cycles`, `/api/history-bootstrap`, `/api/training`, `/api/models`, `/api/portfolio` and `/api/reconciliation` evidence. Confirm the PR #60 live-analysis fix is exercised by normal cycles.
-3. Complete the continuous 72-hour paper soak and preserve timestamped checkpoints.
-4. Stop cleanly, run the exhaustive SQLite maintenance check against the actual active data directory, and create and verify a coordinated four-store backup on a separate destination.
-5. Review a fresh real-data training report and historical point-in-time spread coverage before starting any optional one-horizon feature-ablation experiment.
+All eight newly registered horizon candidates had `selected_signals_with_spread=0`; estimated net strategy return was unavailable for every horizon. Held-out signal counts were also below minimum on several horizons, and surge Brier skill was below its minimum on 15m, 30m, 1h, 8h and 24h. The 15m candidate additionally failed probability calibration and minimum calibration-class support. Some longer horizons had positive Brier skill, but they still failed the spread/after-cost evidence gate. This is an expected fail-closed rejection, not a reason to relax any promotion gate. The candle-only historical path does not itself supply historical point-in-time bid/ask spread.
 
-Never move, delete, rebuild or substitute the four SQLite stores during a code update. The local HDD database paths are owner configuration. Do not upload the databases or paste credentials into GitHub issues, logs or chat.
+### Paper portfolio and ledger
+
+At the same snapshot, the simulated USDT account had initial funding of 10,000, cash of approximately 9,487.06, equity of 9,980.40 and total P/L of -19.60 USDT (-0.196%). Realised P/L was -12.20, unrealised P/L was -7.40 and recorded fees were 4.99 USDT. There were 10 open positions and 45 closed positions (13 positive and 32 negative realised outcomes). All 10 open positions had persisted stop-loss and horizon-exit values; their persisted market marks were approximately 4.5–6 seconds old at the snapshot. These are simulator/ledger observations, not evidence of future profitability or real-exchange fill quality.
+
+`/api/reconciliation` reported `consistent=true` with an empty issues list: 831 orders, 100 fills, 65 positions, 200 ledger entries and 10 protective plans audited.
+
+### What remains unproven
+
+The 10:54 UTC snapshot is the **pre-soak operational baseline**. It does not prove the application will remain up for 72 hours or that the dashboard pages have been visually inspected in a browser. Record an explicit UTC soak start separately, keep the application on this verified commit, and collect regular checkpoints. After a continuous 72-hour window, stop cleanly, run the exhaustive SQLite integrity check against `/mnt/archive/crypto-ai-trader/data`, and create/verify a coordinated four-store backup on a separate destination.
+
+After the soak and backup, investigate the missing point-in-time spread coverage with a bounded, forward-only data-collection plan and fresh real-data training. Do not infer spread as zero, and do not enable a broad microstructure watchlist without checking disk, RAM and request weight. Keep every horizon at `NO_TRADE` until its own existing calibration, sample, spread and after-cost promotion gates are met.
+
+Never move, delete, rebuild or substitute the four SQLite stores during a code update. Do not upload the databases or paste credentials into GitHub issues, logs or chat.
 
 ## 7. Owner-PC research run
 
@@ -213,13 +229,13 @@ If using one microstructure feed across a full 60,000-candle history, the observ
 
 ## 8. Next work, in order
 
-1. **Synchronise the local runtime checkout.** In `~/GitHubTraderBot`, fetch and fast-forward `main` to `d72812c`. Keep the existing `.env`, preserved backup files, stash and active HDD databases unchanged.
-2. **Verify the dashboard and safety boundary.** Hard-refresh `http://127.0.0.1:8765`; confirm Overview shows only Overview, and Portfolio, Open Positions, Closed Positions, Activity, Learning and Integrity each show only their own page. Confirm paper mode, live execution locked and the new green/amber/red status treatment. Check `/api/health` still reports `trading_mode=paper` and `live_trading_enabled=false`.
-3. **Validate normal runtime cycles after PR #60.** Confirm cycle timestamps advance, error counts are understood and not persistently rising, verified inactive intervals are accepted as warnings, unverified gaps still block analysis, and the protective-exit monitor is running without accumulating errors. Stop and investigate if reconciliation is inconsistent/unavailable or unresolved market-data errors persist.
-4. **Run and record the formal 72-hour paper soak.** Start the observation window only after the latest `main` is running. Record the UTC start/end, commit SHA, health/cycle snapshots, 5-minute bootstrap coverage, training status and versions, model registry states, candle growth and paper reconciliation at regular checkpoints. This is a stability test, not a profitability test or a requirement to generate trades.
-5. **Perform the offline storage audit and backup.** After the soak, stop the application cleanly. Run `python -m crypto_trader.sqlite_maintenance check --data-dir /mnt/archive/crypto-ai-trader/data`, then create a coordinated backup to a new separate-disk destination and run `verify-backup`. Keep all four stores from the same backup generation together.
-6. **Audit fresh model evidence on actual 5-minute data.** Verify surge-label v4, market-feature definition v7 and outcome-sampling method v5, then inspect the per-horizon training counts, purged windows, calibration, selected-signal spread coverage, after-cost metrics and promotion rejections. A horizon without complete evidence remains NO_TRADE.
-7. **Only then run bounded research.** If data coverage and resource capacity justify it, enable the feature-ablation study for one horizon, compare feature groups on identical purged partitions and preserve the complete report. Restore all research-only flags to `false` afterwards. Keep the repeated nine-fold studies disabled unless a separate controlled run is explicitly planned.
+1. **Local sync and initial checks are complete.** The owner has fast-forwarded `~/GitHubTraderBot` to `bc83759`, preserved the three untracked backups, and supplied successful health, cycle, bootstrap, training, models, portfolio and reconciliation responses. Do not repeat the update unless `main` advances again.
+2. **Finish visual dashboard confirmation.** The API endpoints are healthy, but no browser screenshot was supplied. Confirm the Overview, Portfolio, Open Positions and Closed Positions pages each display only their own content, with the paper/live badges and status colours visible.
+3. **Start and record the formal 72-hour paper soak.** The 10:54:21 UTC snapshot on 13 December 2026 is the baseline, not a proven formal soak start. Record a separate explicit UTC start time and commit `bc83759` (or a later verified `main` tip). Keep the application running continuously; record health, recent cycles, protective monitor, bootstrap, training/model states and ledger reconciliation at regular checkpoints.
+4. **Stop and investigate immediately** if the scheduler stops, cycle errors persist or rise, protective-monitor errors accumulate, market-data gaps are unresolved, or reconciliation becomes inconsistent/unavailable. A model remaining unready and recording `NO_TRADE` is not itself a reason to stop.
+5. **After a continuous 72-hour soak, perform the offline storage audit and backup.** Stop cleanly, run `python -m crypto_trader.sqlite_maintenance check --data-dir /mnt/archive/crypto-ai-trader/data`, then create a coordinated backup to a new separate-disk destination and run `verify-backup`. Keep all four stores from the same backup generation together.
+6. **Investigate genuine spread evidence and retrain on current 5-minute data.** All eight latest candidates had zero selected signals with point-in-time spread. Plan bounded forward-only capture/provider coverage for a small explicit watchlist only after reviewing resource limits. Then inspect fresh per-horizon calibration, signal support, spread coverage and after-cost results.
+7. **Only after operational and data-quality evidence is complete, run bounded research.** If justified, enable the feature-ablation study for one horizon, compare feature groups on identical purged partitions and preserve the complete report. Restore all research-only flags to `false`; keep repeated nine-fold studies disabled unless a separate controlled run is explicitly planned.
 8. Continue research into Spot-flow/absorption, price structure, depth and downside barriers only when real-data held-out evidence justifies it. Subgroup comparisons remain descriptive; missing spread or feature evidence is unavailable, never zero.
 9. Do not weaken calibration, spread-coverage, after-cost, drawdown or independent risk gates. Paper P/L and simulated fills do not establish future profitability. Live execution remains out of scope and requires a separate owner-approved design and review.
 
