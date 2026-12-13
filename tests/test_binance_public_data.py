@@ -173,6 +173,8 @@ def test_import_is_dry_run_by_default_then_idempotently_applies(tmp_path: Path) 
             date(2024, 12, 1),
             date(2024, 12, 31),
             apply=True,
+            backup_verified=True,
+            application_stopped=True,
             client=client,
         )
         assert applied["applied"] is True
@@ -268,6 +270,8 @@ def test_import_refuses_conflicting_existing_candle_without_overwrite(
                 date(2024, 12, 1),
                 date(2024, 12, 31),
                 apply=True,
+                backup_verified=True,
+                application_stopped=True,
                 client=client,
             )
         assert _candle_count(data) == 1
@@ -357,6 +361,29 @@ def test_import_bounds_archive_count_before_network_requests(tmp_path: Path) -> 
             )
     finally:
         client.close()
+
+
+def test_archive_apply_requires_explicit_safety_preconditions(tmp_path: Path) -> None:
+    data = _create_data_directory(tmp_path)
+
+    with pytest.raises(BinancePublicDataError, match="application is stopped"):
+        import_spot_klines(
+            data,
+            ["BTC/USDT"],
+            date(2024, 12, 1),
+            date(2024, 12, 31),
+            apply=True,
+        )
+
+    with pytest.raises(BinancePublicDataError, match="verified four-store backup"):
+        import_spot_klines(
+            data,
+            ["BTC/USDT"],
+            date(2024, 12, 1),
+            date(2024, 12, 31),
+            apply=True,
+            application_stopped=True,
+        )
 
 
 def test_stored_spot_symbols_uses_union_of_ticker_and_candle_history(
