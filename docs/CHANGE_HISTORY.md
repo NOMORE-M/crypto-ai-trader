@@ -445,7 +445,7 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 - Summary: Record PR #68's merge commit/time and passing Python 3.11/3.12 checks; update the owner-PC versus remote-main position after the merge; replace stale draft status and next steps with a safe local fast-forward, preservation of backups and SQLite stores, and the versioned fresh calibration-v3 rerun. Documentation only; no code, database, local environment file, risk, model-policy or execution changes.
 
 ## PR #70 — docs: record post-fix calibration-v3 training results
-- Merged (UTC): pending
-- Merge commit: pending
+- Merged (UTC): 2026-12-13 23:30:36 UTC
+- Merge commit: [f07be057ec9ce07a2d42848579d9520e108ed9ec](https://github.com/NOMORE-M/crypto-ai-trader/commit/f07be057ec9ce07a2d42848579d9520e108ed9ec)
 - Pull request: [#70](https://github.com/NOMORE-M/crypto-ai-trader/pull/70)
 - Summary: Record the owner-PC fast-forward to `27b0071`, local Ruff/pytest result, and post-PR #68 calibration-v3 training run `25f470097f0c49d7a925795c695a8b3d`. Document that the probability-sum errors are gone, seven of eight horizons now pass both calibration heads, 15m remains below the fit-positive minimum, and all eight candidates remain rejected on economic evidence including missing point-in-time spread/after-cost return. Record the deterministic six-instrument holdout for the supplied 30-symbol universe and the forward-only, ten-symbol spread-capture constraints. Documentation only; no code, database, local environment file, trading settings or promotion gates change.
