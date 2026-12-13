@@ -1,42 +1,20 @@
 # Next-session handover — Crypto AI Trader
 
-**Last updated:** 13 December 2026 (Sydney)  
-**Purpose:** Continue the upward-surge-first research and engineering work without repeating the repository audit.
+**Last updated:** Sunday, 13 December 2026 (Sydney)  
+**Purpose:** Resume from the current integrated release. The immediate milestone is operational validation and a recorded paper soak; do not start another feature stream until the current runtime evidence is collected.
 
 ## 1. Current GitHub state
 
 - Permanent integration branch: `main`.
-- PR #46 — sequence-validated Spot depth capture — merged as `547413e96ec6fd55a48ab5f24831234cce500b15`.
-- PR #47 — research-only first-third early-surge target and held-out timing diagnostics — merged as `f21c8002cb8ba0831ada1f7c1270b6021a497674`.
-- PR #48 — research-only early-surge classifier — merged as `e9aa287af1ae8bce6ea31bf1c3ba35cd2a803dba`; latest PR-head CI passed Ruff, strict mypy and pytest on Python 3.11 and 3.12, plus the PR history check. Post-merge `main` quality CI also passed.
-- PR #49 — research-only first-passage directional barrier labels — merged as `4ac8bfa62105c4be7324336530e3779b8fe8cdab`; the history workflow finalized `main` at `b301969131aab7364227f5450674154064391d4b`, and post-merge quality CI passed on Python 3.11/3.12.
-- PR #50 — four-class directional barrier research head — merged as `608f119c424ecc668c71e65919d6cb83533cbf75`; merge-history finalized `main` at `af54374cb394381bc11f9c25cfac18b739a981a6`, and post-merge Ruff, strict mypy and pytest passed on Python 3.11/3.12.
-- PR #51 — expanding-window/unseen-instrument first-passage evaluation — merged as `745e58299b83dd66f27142a0567cac3618f950ea`; merge-history finalized `main` at `16d51d5b1a61f585204e9839e8ed393ad1da876a`, and post-merge Ruff, strict mypy and pytest passed on Python 3.11/3.12.
-- PR #52 — matched first-passage vs terminal-direction comparison — merged as `f096f423bb900a46a96c22ba3651eea474dec5fc`; merge-history finalized `main` at `dd0a5c6483667c47b624605d446975def8517687`, and post-merge Ruff, strict mypy and pytest passed on Python 3.11/3.12.
-- PR #53 — paired barrier comparator stability diagnostics — merged as `2a52a44ed3c3012699993b1c08c3293605a285a4`; merge-history finalized `main` at `88facca90ea6fc5ab2bebdd419b263459277e3ea`, and post-merge Ruff, strict mypy and pytest passed on Python 3.11/3.12.
-- PR #54 — held-out LONG outcomes by LOWER_FIRST risk score — merged as `1746bc3f333f43ccb090e16db1d33fdd4084caf4`; merge-history finalized `main` at `1e7bcaab7d84ded623a8860a4d87fe6c46bcd319`, and post-merge quality CI passed.
-- PR #55 — pooled LONG protective-path risk-band aggregation — merged as `a0485538e423b07e5c07923b38da18dec67e37b4`; merge-history finalized `main` at `25eff402ab56eccdfddf65ddf1620aa62a03e6a1`, and PR-head CI passed Ruff, strict mypy and pytest (371 passed, 1 skipped) on Python 3.11 and 3.12.
-- PR #56 — LONG-risk band stability by time window and held-out asset group — merged as `10d726e83696d4d4dc81b08f38a26dd30f209483`; merge-history finalized `main` at `b48b3003ae987bd1a5c4a148d19511e5aaf822c0`, and post-merge Ruff, strict mypy and pytest passed on Python 3.11/3.12.
-- PR #57 — ordered LOWER_FIRST risk-band consistency — merged as `c44b2914fb2b21f4bd83a25ca19c5d3994d52afe`; merge-history finalized `main` at `8aba946c7bf24512ceb1bac5488645ae799b928e`, and PR-head plus post-merge Ruff, strict mypy and pytest passed on Python 3.11/3.12 (377 passed, 1 skipped per version).
-- PR #58 — Spot-flow sell-absorption candidate — merged as `0cc1ffac679ab25402c6a56d308041a40d9a0816`; it adds a v7 point-in-time 3/5/15/60-bar interaction of aggressive sell quote-notional pressure and same-window downside price impact. This remains an unvalidated research feature, not a production signal; PR-head Ruff, strict mypy and pytest checks passed.
-- PR #59 — configurable paper open-position limit — merged into `main` as `94875cdb87ab6a0d6f7b4f966f180567dd911b66`; makes the independent risk-gate cap configurable without weakening the other risk checks. PR-head quality and post-merge quality passed on Python 3.11 and 3.12. The feature branch is no longer present in the repository branch list.
+- PR #60 — `fix(market): honor verified inactivity during live analysis` — merged as `2aed452e585627805d333284b162aef0637a9c85`. The analysis path now passes persisted exchange-verified inactive intervals into live candle-quality validation. The regression tests accept fully verified inactivity as a warning and continue to reject unverified gaps.
+- PR #61 — `ui: refresh local paper-trading dashboard` — merged as `57593ba061af2af3983627ff533b71dfdaddd5d4`. It added the responsive local read-only dashboard and bundled `dashboard.html` asset.
+- PR #62 — `ui: add dedicated dashboard pages and clearer status colours` — merged as `6640019dbd21eeb9fdaba7b2dc9d5d35f403f35f`. The dashboard now has separate Overview, Portfolio, Open Positions, Closed Positions, Activity, Learning and Integrity pages; P/L and runtime-health states are colour-coded. The exact PR-head CI passed on Python 3.11 and 3.12 (386 passed, 1 skipped per version); post-merge quality CI run 774 also passed on both versions.
+- The latest `main` tip after merge-history finalisation and the PR #62 history link is `d72812c070a5b9790b7e7b2d4f0a4b04c54fed5b`. Post-merge quality workflow run 775 passed on Python 3.11 and 3.12.
+- The current remote branch list contains only `main`. Keep future work on short-lived branches and merge through pull requests; every PR must update `docs/CHANGE_HISTORY.md`. The merge-history workflow fills in the final timestamp and merge commit.
 
-Repository settings currently have `delete_branch_on_merge=false`. Remote branches for merged PRs #44–#59 have been removed; the current branch list contains only `main`. Check and clean up any disposable feature branch that remains after future merges.
-
-Every PR targeting `main` must update `docs/CHANGE_HISTORY.md` with its own `PR #N` entry. The merge-history workflow fills in the actual UTC merge date and commit after merge.
+The latest local checkout confirmation predates PR #62: the owner's `~/GitHubTraderBot` checkout was on `main` at `083e369` after PR #61, with the working tree clean apart from three preserved untracked backup files. The existing stash was also retained. Before the next runtime session, fetch and fast-forward local `main` to the current GitHub tip `d72812c`; preserve those backups, stash and all active data.
 
 ## 2. Project objective and safety boundary
-
-Primary objective: find assets while they are still relatively cheap to enter, before a sustained upward move, and exit under a realistic LONG paper protective path. A conventional late breakout signal is not equivalent to an early accumulation signal.
-
-Secondary objective: identify downside risk / SHORT conditions as a separate research problem. The production direction classifier remains based on terminal horizon return and does not establish short-strategy expectancy. PRs #49–#53 build research-only first-passage labels, classifier, repeated time/asset evaluation, matched terminal-direction comparison and descriptive fold-consistency diagnostics. PRs #54–#57 add descriptive LOWER_FIRST risk-band audits of LONG protective-path outcomes. PR #58 also returned to the primary upward-surge objective with a research-only sell-absorption proxy. Neither stream changes production routing or enables short execution.
-
-Operating boundary remains paper-only:
-- `TRADING_MODE=paper`
-- `LIVE_TRADING_ENABLED=false`
-- `APP_DASHBOARD_HOST=127.0.0.1`
-
-Do not implement or enable live order execution as part of routine feature/model work. Do not weaken calibration, spread-coverage or after-cost promotion gates to force model readiness.
 
 ## 3. Current architecture and model state
 
@@ -168,20 +146,29 @@ PR #53 adds descriptive paired-comparator stability diagnostics:
 
 ## 6. The most important missing evidence
 
-The owner's four local SQLite databases were not accessible during this review. Do not claim that the model has a profitable edge based on source code or synthetic CI fixtures.
+GitHub cannot inspect the owner's local SQLite stores or current running process. Do not infer local data quality, model readiness or profitability from source code, GitHub CI, synthetic fixtures or dashboard startup alone.
 
-The last owner-provided runtime checkpoint in README/runbook was an older 1-minute series and an obsolete training summary; it showed `model_ready=false`. It is **not** evidence that current surge-label v4 / sampling v5 models have trained and promoted successfully on the new 5-minute dataset.
+Latest owner-provided local observations from 13 December 2026:
 
-Outstanding local proof:
-1. Confirm the 5-minute 60,000-candle bootstrap has actually run. The old 1-minute data is a separate timeframe series and does not count.
-2. Run fresh scheduled training on current `main`; verify label v4, feature v7 and sampling v5 in the training summary.
-3. Inspect per-horizon raw labels, non-overlapping examples, purged windows, early positive/negative counts, first-passage class counts and candidate rejection reasons.
-4. Enable the bounded feature-ablation study for one horizon and record `early_surge_research_head`, `directional_barrier_research_head` and the `spot_flow` feature-family ablation. For the merged PR #58 feature, compare the Spot-flow feature group on identical purged partitions, record sell-absorption column coverage and early-surge held-out metrics, and include after-cost results. For repeated barrier work, preserve the nine-fold class calibration/comparison and LONG-risk band diagnostics; missing spread or feature evidence stays unavailable, not zero.
-5. Confirm historical spread coverage and after-cost signal quality.
-6. Complete backup/restore and safe-restart checks.
-7. Complete and record the continuous 72-hour paper soak.
+- The active local checkout was last confirmed on `main` at `083e369` (after PR #61); it has not yet been confirmed at the latest GitHub `main` tip `d72812c`.
+- The last reported application startup was at 06:25:44 UTC, logging the loopback dashboard URL `http://127.0.0.1:8765`. This confirms startup only; no subsequent cycle log or dashboard/API snapshot was supplied to prove sustained normal operation.
+- A training attempt completed at 05:44:43 UTC with status `candidate_rejected`, 8 candidates and 0 promoted. This is an evaluation outcome, not by itself a runtime failure. The owner has not yet supplied the corresponding full training payload proving the current label/feature/sampling versions, per-horizon evidence and rejection reasons.
+- A previous local bootstrap report listed 540 instruments accounted for (526 target-met, 14 available-history-exhausted and 0 pending). Re-check the active 5-minute series in `/api/history-bootstrap`; do not assume an older timeframe's coverage proves the current series is ready.
+- The active local database directory is `/mnt/archive/crypto-ai-trader/data`; the four configured stores are market data, application, model registry and paper trading. GitHub CI does not validate these local files.
 
-Never move, delete, rebuild or substitute the four SQLite stores during a code update. Verify backups before any planned storage maintenance. At the full 540-instrument target, 60,000 5-minute candles can mean up to 32.4 million rows; check disk and memory before expanding.
+The most important remaining proof is operational: demonstrate that ordinary scheduler cycles continue after PR #60 without recurring unresolved-candle-gap failures; that the protective-exit monitor remains healthy; that candle/bootstrap state progresses; and that paper-ledger reconciliation stays consistent. Then complete and record a continuous 72-hour paper soak using the latest merged `main`.
+
+After the soak, inspect a fresh training run on the real 5-minute dataset. Verify `surge_label_version=4`, market feature definition v7 and `outcome_sampling_method_version=5`; inspect each horizon's sample counts, calibration, selected-signal spread coverage, after-cost metrics and candidate rejection reasons. A candidate rejection or `NO_TRADE` is acceptable when evidence is insufficient. Never weaken the existing promotion gates to force readiness.
+
+Outstanding local proof, in priority order:
+
+1. Update the owner's checkout to latest `main` and verify the dashboard's separate pages render.
+2. Capture fresh `/api/health`, `/api/cycles`, `/api/history-bootstrap`, `/api/training`, `/api/models`, `/api/portfolio` and `/api/reconciliation` evidence. Confirm the PR #60 live-analysis fix is exercised by normal cycles.
+3. Complete the continuous 72-hour paper soak and preserve timestamped checkpoints.
+4. Stop cleanly, run the exhaustive SQLite maintenance check against the actual active data directory, and create and verify a coordinated four-store backup on a separate destination.
+5. Review a fresh real-data training report and historical point-in-time spread coverage before starting any optional one-horizon feature-ablation experiment.
+
+Never move, delete, rebuild or substitute the four SQLite stores during a code update. The local HDD database paths are owner configuration. Do not upload the databases or paste credentials into GitHub issues, logs or chat.
 
 ## 7. Owner-PC research run
 
@@ -215,17 +202,15 @@ If using one microstructure feed across a full 60,000-candle history, the observ
 
 ## 8. Next work, in order
 
-1. PR #59 is merged; its feature branch is no longer listed remotely. Verify the final `main` tip and keep local workspaces aligned with it.
-2. For future PRs, verify the merge and remove disposable remote branches when they remain; retain `main` and any open PR branches.
-3. Run the owner-PC data/training audit on current feature definition v7, after enabling Spot microstructure capture for a small explicit watchlist and allowing complete forward-only buckets to accumulate. Compare the Spot-flow feature group and inspect actual absorption coverage before assessing any model lift.
-4. Run the nine-fold expanding-window/unseen-instrument barrier study on actual 5-minute history. Require stable calibration and classwise metrics across folds; use the matched comparator to see whether first-passage `P(LOWER_FIRST)` adds to terminal-direction `P(down)` on the same held-out observations.
-5. Inspect pooled, by-time-window and by-instrument-group LONG-risk bands. Verify that higher LOWER_FIRST bands correspond to worse protective-path outcomes across future windows/assets, with credible point-in-time spread coverage and after-cost results. Do not set a live/production filter from one test.
-6. Inspect whether any single asset group, time window or regime dominates the result. Subgroup views are marginal summaries of the same crossed folds, not independent samples or confidence intervals.
-7. Evaluate whether ambiguous rows should be excluded or treated conservatively for any binary downside-risk experiment; record the choice before training.
-8. If results justify it, extend early and barrier heads to price structure, Spot flow, Spot depth and volatility on identical splits; only accept groups with repeatable incremental held-out and after-cost value.
-9. Compare one constrained nonlinear challenger (e.g. shallow boosted trees) against the linear baseline only after targets/features demonstrate value.
-10. Strengthen future-time, unseen-asset, confidence-interval, drawdown and cost-sensitivity evidence before any production promotion.
-11. Finish operational paper soak and reconciliation. Live execution remains a separate future design/review.
+1. **Synchronise the local runtime checkout.** In `~/GitHubTraderBot`, fetch and fast-forward `main` to `d72812c`. Keep the existing `.env`, preserved backup files, stash and active HDD databases unchanged.
+2. **Verify the dashboard and safety boundary.** Hard-refresh `http://127.0.0.1:8765`; confirm Overview shows only Overview, and Portfolio, Open Positions, Closed Positions, Activity, Learning and Integrity each show only their own page. Confirm paper mode, live execution locked and the new green/amber/red status treatment. Check `/api/health` still reports `trading_mode=paper` and `live_trading_enabled=false`.
+3. **Validate normal runtime cycles after PR #60.** Confirm cycle timestamps advance, error counts are understood and not persistently rising, verified inactive intervals are accepted as warnings, unverified gaps still block analysis, and the protective-exit monitor is running without accumulating errors. Stop and investigate if reconciliation is inconsistent/unavailable or unresolved market-data errors persist.
+4. **Run and record the formal 72-hour paper soak.** Start the observation window only after the latest `main` is running. Record the UTC start/end, commit SHA, health/cycle snapshots, 5-minute bootstrap coverage, training status and versions, model registry states, candle growth and paper reconciliation at regular checkpoints. This is a stability test, not a profitability test or a requirement to generate trades.
+5. **Perform the offline storage audit and backup.** After the soak, stop the application cleanly. Run `python -m crypto_trader.sqlite_maintenance check --data-dir /mnt/archive/crypto-ai-trader/data`, then create a coordinated backup to a new separate-disk destination and run `verify-backup`. Keep all four stores from the same backup generation together.
+6. **Audit fresh model evidence on actual 5-minute data.** Verify surge-label v4, market-feature definition v7 and outcome-sampling method v5, then inspect the per-horizon training counts, purged windows, calibration, selected-signal spread coverage, after-cost metrics and promotion rejections. A horizon without complete evidence remains NO_TRADE.
+7. **Only then run bounded research.** If data coverage and resource capacity justify it, enable the feature-ablation study for one horizon, compare feature groups on identical purged partitions and preserve the complete report. Restore all research-only flags to `false` afterwards. Keep the repeated nine-fold studies disabled unless a separate controlled run is explicitly planned.
+8. Continue research into Spot-flow/absorption, price structure, depth and downside barriers only when real-data held-out evidence justifies it. Subgroup comparisons remain descriptive; missing spread or feature evidence is unavailable, never zero.
+9. Do not weaken calibration, spread-coverage, after-cost, drawdown or independent risk gates. Paper P/L and simulated fills do not establish future profitability. Live execution remains out of scope and requires a separate owner-approved design and review.
 
 ## 9. New-chat continuation prompt
 
