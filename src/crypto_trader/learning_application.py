@@ -370,10 +370,11 @@ class DirectionalBarrierOutcome:
 
 @dataclass(frozen=True, slots=True)
 class LabelledTrainingExample:
-    """A prediction-time feature snapshot paired with a future-only outcome."""
+    """A prediction-time feature snapshot paired with future-only outcomes."""
 
     features: PredictionFeatures
     outcome: OutcomeLabel
+    directional_barrier_outcome: DirectionalBarrierOutcome | None = None
 
     def __post_init__(self) -> None:
         if self.features.instrument != self.outcome.instrument:
@@ -382,6 +383,15 @@ class LabelledTrainingExample:
             raise ValueError("Feature and outcome timeframes do not match.")
         if self.features.as_of != self.outcome.feature_as_of:
             raise ValueError("Feature and outcome timestamps do not match.")
+        barrier = self.directional_barrier_outcome
+        if barrier is not None and (
+            barrier.instrument != self.features.instrument
+            or barrier.timeframe != self.features.timeframe
+            or barrier.feature_as_of != self.features.as_of
+            or barrier.horizon != self.outcome.horizon
+            or barrier.outcome_end_time != self.outcome.outcome_end_time
+        ):
+            raise ValueError("Directional barrier outcome does not match its feature row.")
 
 
 class HistoricalOutcomeLabeler:
