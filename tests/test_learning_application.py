@@ -4641,6 +4641,15 @@ async def test_local_dashboard_is_loopback_only_and_get_only() -> None:
         assert "Open positions" in page
         assert "Closed positions" in page
         assert "Paper ledger integrity" in page
+        assert "Dashboard sections" in page
+        assert "PAPER MODE" in page
+        assert "LIVE EXECUTION LOCKED" in page
+        assert "Refresh now" in page
+        assert "Portfolio overview" in page
+        assert "Learning pipeline" in page
+        assert "Auto-refresh every 10 seconds" in page
+        assert "no external assets or analytics" in page
+        assert '/api/history-bootstrap' in page
 
         request = Request(f"{base_url}/api/health", method="POST")
         with pytest.raises(HTTPError) as error:
