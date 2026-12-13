@@ -186,6 +186,111 @@ def test_market_data_coverage_can_filter_one_timeframe(tmp_path: Path) -> None:
     assert [item["symbol"] for item in report["markets"]] == ["BTC/USDT"]
 
 
+def test_market_data_coverage_can_include_observation_datasets_read_only(
+    tmp_path: Path,
+) -> None:
+    data = tmp_path / "data"
+    data.mkdir()
+    database = data / "market_data.sqlite3"
+    _create_market_data_store(database)
+    connection = sqlite3.connect(database)
+    try:
+        connection.execute(
+            """
+            CREATE TABLE market_observations (
+                observation_id TEXT PRIMARY KEY,
+                source_id TEXT NOT NULL,
+                dataset TEXT NOT NULL,
+                schema_version INTEGER NOT NULL,
+                exchange_id TEXT,
+                symbol TEXT,
+                instrument_json TEXT,
+                observed_at_ms INTEGER NOT NULL,
+                external_id TEXT,
+                payload_json TEXT NOT NULL
+            )
+            """
+        )
+        connection.executemany(
+            "INSERT INTO market_observations VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (
+                (
+                    "id-1", "binance-spot", "spot_microstructure_5m", 1,
+                    "binance", "BTC/USDT", None, 1_700_000_000_000,
+                    "BTCUSDT:1700000000000", "{}",
+                ),
+                (
+                    "id-2", "binance-spot", "spot_microstructure_5m", 1,
+                    "binance", "BTC/USDT", None, 1_700_000_300_000,
+                    "BTCUSDT:1700000300000", "{}",
+                ),
+                (
+                    "id-3", "binance-spot", "spot_depth_5m", 1,
+                    "binance", "ETH/USDT", None, 1_700_000_000_000,
+                    "ETHUSDT:1700000000000", "{}",
+                ),
+            ),
+        )
+        connection.commit()
+    finally:
+        connection.close()
+
+    report = market_data_coverage(data, include_observations=True)
+
+    assert report["observations_included"] is True
+    assert report["market_observation_groups"] == 2
+    assert report["total_stored_observations"] == 3
+    assert report["observation_datasets"] == [
+        "spot_depth_5m",
+        "spot_microstructure_5m",
+    ]
+    observations = report["observations"]
+    assert isinstance(observations, list)
+    btc = next(item for item in observations if item["symbol"] == "BTC/USDT")
+    assert btc["dataset"] == "spot_microstructure_5m"
+    assert btc["stored_observations"] == 2
+    assert btc["distinct_external_ids"] == 2
+    assert "T" in btc["first_observed_time_utc"]
+    assert "T" in btc["last_observed_time_utc"]
+    assert "does not validate per-bucket completeness" in (
+        report["observation_coverage_note"]
+    )
+
+    readonly = sqlite3.connect(f"file:{database.resolve().as_posix()}?mode=ro", uri=True)
+    try:
+        assert readonly.execute(
+            "SELECT COUNT(*) FROM market_observations"
+        ).fetchone()[0] == 3
+    finally:
+        readonly.close()
+
+
+def test_market_data_coverage_handles_absent_observation_table(
+    tmp_path: Path,
+) -> None:
+    data = tmp_path / "data"
+    data.mkdir()
+    _create_market_data_store(data / "market_data.sqlite3")
+
+    report = market_data_coverage(data, include_observations=True)
+
+    assert report["observations_included"] is True
+    assert report["market_observation_groups"] == 0
+    assert report["total_stored_observations"] == 0
+    assert report["observations"] == []
+
+
+def test_coverage_cli_observation_aggregation_is_opt_in() -> None:
+    parser = _build_parser()
+    default = parser.parse_args(["coverage", "--data-dir", "data"])
+    enabled = parser.parse_args(
+        ["coverage", "--data-dir", "data", "--include-observations"]
+    )
+
+    assert default.include_observations is False
+    assert enabled.include_observations is True
+
+
 def test_market_data_coverage_rejects_missing_database_or_table(tmp_path: Path) -> None:
     data = tmp_path / "data"
     data.mkdir()
