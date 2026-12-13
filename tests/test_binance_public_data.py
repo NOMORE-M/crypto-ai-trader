@@ -187,6 +187,8 @@ def test_import_is_dry_run_by_default_then_idempotently_applies(tmp_path: Path) 
             date(2024, 12, 1),
             date(2024, 12, 31),
             apply=True,
+            backup_verified=True,
+            application_stopped=True,
             client=client,
         )
         assert repeated["new_candles"] == 0
