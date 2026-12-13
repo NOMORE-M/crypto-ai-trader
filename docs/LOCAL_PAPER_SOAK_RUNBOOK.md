@@ -4,6 +4,12 @@
 
 **Safety boundary:** this procedure uses public market data and the local paper ledger only. Do not add Binance API credentials. Live trading is not implemented or enabled.
 
+## Updated paper execution and position limits
+
+The current default `PAPER_TRADING_MAX_OPEN_POSITIONS=5` caps distinct open paper positions. To allow up to 20, set `PAPER_TRADING_MAX_OPEN_POSITIONS=20` in the local `.env` and restart the application. This limit is independent of `APP_MAX_ORDERS_PER_CYCLE=5`, which caps submissions during one scheduler cycle; increase that setting separately only when more same-cycle submissions are operationally appropriate.
+
+A higher position count does not increase available cash or relax the independent maximum-order-notional, per-instrument exposure, total portfolio exposure, daily-loss or drawdown checks. A new distinct position is rejected once the configured count is reached; adding exposure to an already-open instrument does not consume another position slot. Reduce-only exits remain available subject to their existing position and quantity checks. Keep paper mode and live trading disabled.
+
 ## Updated paper exit configuration
 
 The current `main` implementation uses a default protective stop of **6%**. It also persists a trailing-profit stop that activates after a 5% favourable move and follows the best observed price at a 2% distance. Configure these with `APP_STOP_LOSS_FRACTION=0.06`, `APP_TRAILING_ACTIVATION_FRACTION=0.05`, and `APP_TRAILING_DISTANCE_FRACTION=0.02`.
