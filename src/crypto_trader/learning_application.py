@@ -4598,7 +4598,7 @@ class LinearModelTrainer:
         )
         metric_results: dict[str, dict[str, object]] = {}
         for metric_name, expected_direction, interpretation in metrics:
-            points: list[dict[str, object]] = []
+            points: list[tuple[int, str, int, Decimal]] = []
             for band_index, label in enumerate(labels):
                 bucket = by_label.get(label)
                 if not isinstance(bucket, dict):
@@ -4613,12 +4613,7 @@ class LinearModelTrainer:
                 )
                 value = finite_decimal(bucket.get(metric_name))
                 if support and value is not None:
-                    points.append({
-                        "band_index": band_index,
-                        "probability_bin": label,
-                        "sample_count": support,
-                        "value": str(value),
-                    })
+                    points.append((band_index, label, support, value))
 
             all_available_pairs = [
                 (points[index], points[index + 1])
@@ -4627,21 +4622,19 @@ class LinearModelTrainer:
             consecutive_pairs = [
                 (left, right)
                 for left, right in all_available_pairs
-                if int(right["band_index"]) - int(left["band_index"]) == 1
+                if right[0] - left[0] == 1
             ]
 
             def agrees(
-                left: Mapping[str, object],
-                right: Mapping[str, object],
+                left: tuple[int, str, int, Decimal],
+                right: tuple[int, str, int, Decimal],
                 *,
                 direction: str = expected_direction,
             ) -> bool:
-                left_value = Decimal(str(left["value"]))
-                right_value = Decimal(str(right["value"]))
                 return (
-                    right_value >= left_value
+                    right[3] >= left[3]
                     if direction == "non_decreasing"
-                    else right_value <= left_value
+                    else right[3] <= left[3]
                 )
 
             agreeing_count = sum(
@@ -4652,19 +4645,24 @@ class LinearModelTrainer:
             )
             strict_count = 0
             for left, right in consecutive_pairs:
-                left_value = Decimal(str(left["value"]))
-                right_value = Decimal(str(right["value"]))
                 strict_count += (
-                    right_value > left_value
+                    right[3] > left[3]
                     if expected_direction == "non_decreasing"
-                    else right_value < left_value
+                    else right[3] < left[3]
                 )
 
             metric_results[metric_name] = {
                 "status": "completed" if len(points) >= 3 else "insufficient_band_support",
                 "expected_direction": expected_direction,
                 "available_band_count": len(points),
-                "available_bands": points,
+                "available_bands": [
+                    {
+                        "probability_bin": label,
+                        "sample_count": support,
+                        "value": str(value),
+                    }
+                    for _, label, support, value in points
+                ],
                 "ordered_available_pair_count": len(all_available_pairs),
                 "ordered_available_pair_agreement_count": agreeing_count,
                 "ordered_available_pair_agreement_rate": (
