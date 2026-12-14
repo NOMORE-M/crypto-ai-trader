@@ -220,6 +220,7 @@ def test_ablation_uses_identical_partitions_and_cross_venue_only_features() -> N
     assert augmented.features.as_of == original.features.as_of
     assert "cross_venue.fresh_venue_count" not in original.features.additional_features
     assert augmented.features.additional_features["cross_venue.fresh_venue_count"] == Decimal("1")
+    assert set(result["feature_names"]) == set(augmented.features.additional_features)
     coverage = result["coverage"]
     assert isinstance(coverage, dict)
     training_coverage = coverage["training"]
