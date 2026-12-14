@@ -84,16 +84,17 @@ def make_registry(
 def make_candles(
     selected: Instrument,
     *,
-    start: datetime = ts("2026-01-01T00:00:00"),
+    start: datetime | None = None,
     count: int = 20,
     price_start: Decimal = Decimal("100"),
     price_step: Decimal = Decimal("1"),
     volume_start: Decimal = Decimal("1000"),
     volume_step: Decimal = Decimal("10"),
 ) -> tuple[Candle, ...]:
+    start_time = start if start is not None else ts("2026-01-01T00:00:00")
     result = []
     for index in range(count):
-        open_time = start + timedelta(minutes=5 * index)
+        open_time = start_time + timedelta(minutes=5 * index)
         price = price_start + price_step * index
         volume = volume_start + volume_step * index
         result.append(
@@ -118,8 +119,13 @@ def history_slice(
     selected_alias: AssetInstrumentAlias,
     candles: tuple[Candle, ...],
     *,
-    retrieved_at: datetime = ts("2026-01-01T02:00:00"),
+    retrieved_at: datetime | None = None,
 ) -> VenueHistorySlice:
+    retrieval_time = (
+        retrieved_at
+        if retrieved_at is not None
+        else ts("2026-01-01T02:00:00")
+    )
     requested_start = (
         candles[0].open_time
         if candles
@@ -128,14 +134,14 @@ def history_slice(
     requested_end = (
         candles[-1].close_time + timedelta(milliseconds=1)
         if candles
-        else retrieved_at
+        else retrieval_time
     )
     return VenueHistorySlice(
         canonical_asset_id="asset:bitcoin",
         alias=selected_alias,
         requested_start=requested_start,
         requested_end=requested_end,
-        retrieved_at=retrieved_at,
+        retrieved_at=retrieval_time,
         candles=candles,
     )
 
