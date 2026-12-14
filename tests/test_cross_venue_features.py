@@ -413,6 +413,7 @@ def test_duplicate_source_venue_instruments_fail_closed() -> None:
         {"short_return_bars": 0},
         {"long_return_bars": 1},
         {"volume_lookback_bars": True},
+        {"maximum_cross_venue_skew": timedelta(seconds=-1)},
     ],
 )
 def test_invalid_feature_config_is_rejected(kwargs: dict[str, object]) -> None:
@@ -451,3 +452,53 @@ def test_active_alias_without_a_history_slice_counts_as_missing_coverage() -> No
     assert features["cross_venue.configured_venue_count"] == Decimal("2")
     assert features["cross_venue.fresh_venue_count"] == Decimal("1")
     assert features["cross_venue.coverage_ratio"] == Decimal("0.5")
+
+
+
+def test_cross_venue_price_dispersion_requires_synchronous_sources() -> None:
+    bybit = instrument("bybit", "BTCUSDT", "BTC")
+    okx = instrument("okx", "BTC-USDT", "BTC")
+    registry = make_registry((primary(), bybit, okx))
+    bybit_history = history_slice(
+        bybit,
+        alias(bybit),
+        make_candles(bybit, start=ts("2026-01-01T00:00:00")),
+    )
+    okx_history = history_slice(
+        okx,
+        alias(okx),
+        make_candles(okx, start=ts("2026-01-01T00:05:00")),
+    )
+    calculator = CrossVenuePointInTimeFeatureCalculator(
+        registry,
+        CrossVenueFeatureConfig(
+            publication_lag=timedelta(0),
+            maximum_source_age=timedelta(hours=1),
+        ),
+    )
+
+    features = calculator.calculate(
+        primary(),
+        ts("2026-01-01T02:00:00"),
+        (bybit_history, okx_history),
+    )
+
+    assert features["cross_venue.fresh_venue_count"] == Decimal("2")
+    assert features["cross_venue.synchronous_venue_count"] == Decimal("1")
+    assert features["cross_venue.price_dispersion_bps"] is None
+
+
+def test_active_venue_without_a_history_slice_is_missing_coverage() -> None:
+    bybit = instrument("bybit", "BTCUSDT", "BTC")
+    registry = make_registry((primary(), bybit))
+    calculator = CrossVenuePointInTimeFeatureCalculator(registry)
+
+    features = calculator.calculate(
+        primary(),
+        ts("2026-01-01T01:00:00"),
+        (),
+    )
+
+    assert features["cross_venue.configured_venue_count"] == Decimal("1")
+    assert features["cross_venue.fresh_venue_count"] == Decimal("0")
+    assert features["cross_venue.coverage_ratio"] == Decimal("0")
