@@ -1709,6 +1709,58 @@ async def test_spot_microstructure_stream_buckets_aggressive_flow_and_top_of_boo
     await adapter.close()
 
 
+def test_spot_microstructure_features_match_stable_identity_not_listing_rules() -> None:
+    selected = instrument()
+    latest = candle(24)
+    bucket_start_ms = int(latest.open_time.timestamp() * 1000)
+    historical_instrument = replace(
+        selected,
+        is_active=False,
+        min_quantity=Decimal("0.001"),
+        min_notional=Decimal("5"),
+        price_increment=Decimal("0.01"),
+    )
+    observation = MarketObservation(
+        source_id="binance-spot",
+        dataset="spot_microstructure_1m",
+        observed_at=latest.close_time,
+        payload={
+            "bucket_start_ms": bucket_start_ms,
+            "timeframe": "1m",
+            "bucket_complete": True,
+            "buyer_quote_volume": "300",
+            "seller_quote_volume": "100",
+            "trade_count": 12,
+            "best_bid": None,
+            "best_ask": None,
+            "bid_quantity": None,
+            "ask_quantity": None,
+            "quote_observed_at_ms": None,
+        },
+        instrument=historical_instrument,
+        external_id="archive:BTCUSDT:" + str(bucket_start_ms),
+    )
+
+    features = MarketFeatureEngine(
+        providers=(SpotMicrostructureFeatureProvider(),)
+    ).calculate(
+        selected,
+        "1m",
+        (latest,),
+        observations=(observation,),
+    )
+
+    assert (
+        features.additional_features["spot_flow.microstructure_quote_imbalance_1_bars"]
+        == Decimal("0.5")
+    )
+    assert (
+        features.additional_features["spot_flow.microstructure_trade_count_1_bars"]
+        == Decimal("12")
+    )
+    assert features.additional_features["spot_flow.spread_percent"] is None
+
+
 def test_spot_microstructure_feature_provider_adds_causal_flow_and_quote_features() -> None:
     selected = instrument()
     latest = candle(24)
