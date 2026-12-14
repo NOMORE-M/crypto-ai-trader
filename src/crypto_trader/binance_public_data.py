@@ -1131,6 +1131,10 @@ def _compare_and_store_observations(
                 if existing is None:
                     insert_rows.append(expected)
                     continue
+                # instrument_json contains mutable exchange trading filters
+                # (listing state, lot size and price increments). PR #75 moved
+                # observation matching to stable exchange/market/symbol identity;
+                # do not treat a refreshed instrument contract as changed flow data.
                 current = tuple(existing[key] for key in (
                     "observation_id",
                     "source_id",
@@ -1138,12 +1142,22 @@ def _compare_and_store_observations(
                     "schema_version",
                     "exchange_id",
                     "symbol",
-                    "instrument_json",
                     "observed_at_ms",
                     "external_id",
                     "payload_json",
                 ))
-                if current != expected:
+                expected_identity_and_payload = (
+                    expected[0],
+                    expected[1],
+                    expected[2],
+                    expected[3],
+                    expected[4],
+                    expected[5],
+                    expected[7],
+                    expected[8],
+                    expected[9],
+                )
+                if current != expected_identity_and_payload:
                     raise BinancePublicDataError(
                         "Historical aggTrade bucket conflicts with an existing "
                         "market observation at "
@@ -1215,6 +1229,11 @@ def import_spot_aggtrades(
 
     if start_date > end_date:
         raise BinancePublicDataError("start_date must be on or before end_date.")
+    if end_date >= datetime.now(UTC).date():
+        raise BinancePublicDataError(
+            "end_date must be before the current UTC date; only completed UTC-day "
+            "archives can create complete five-minute observations."
+        )
     days_requested = (end_date - start_date).days + 1
     unique_symbols: dict[str, tuple[str, Instrument]] = {}
     for symbol in symbols:
