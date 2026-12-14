@@ -743,6 +743,38 @@ def test_aggtrade_import_refuses_conflicting_observation_without_overwrite(
         client.close()
 
 
+def test_aggtrade_import_rejects_current_or_future_utc_days_before_download(
+    tmp_path: Path,
+) -> None:
+    data = _create_data_directory(tmp_path)
+    current_utc_day = datetime.now(UTC).date()
+    client = httpx.Client(
+        transport=httpx.MockTransport(
+            lambda request: pytest.fail("No incomplete current/future day should be downloaded.")
+        )
+    )
+    try:
+        with pytest.raises(BinancePublicDataError, match="before the current UTC date"):
+            import_spot_aggtrades(
+                data,
+                ["BTC/USDT"],
+                current_utc_day,
+                current_utc_day,
+                client=client,
+            )
+        future_day = date.max
+        with pytest.raises(BinancePublicDataError, match="before the current UTC date"):
+            import_spot_aggtrades(
+                data,
+                ["BTC/USDT"],
+                future_day,
+                future_day,
+                client=client,
+            )
+    finally:
+        client.close()
+
+
 def test_aggtrade_import_requires_apply_preconditions_and_bounds_daily_archives(
     tmp_path: Path,
 ) -> None:
