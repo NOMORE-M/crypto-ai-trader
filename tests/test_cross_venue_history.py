@@ -441,3 +441,31 @@ def test_venue_history_slice_rejects_candle_closing_after_as_of_time() -> None:
             retrieved_at=ts("2026-01-02T00:00:00"),
             candles=(candle,),
         )
+
+
+
+def test_venue_history_slice_rejects_duplicate_or_unsorted_candles() -> None:
+    instrument = make_instrument()
+    opened = ts("2026-01-01T00:00:00")
+    alias = make_alias(instrument, opened)
+    candle = Candle(
+        instrument=instrument,
+        timeframe="5m",
+        open_time=opened,
+        close_time=opened + timedelta(minutes=5) - timedelta(milliseconds=1),
+        open=Decimal("100"),
+        high=Decimal("101"),
+        low=Decimal("99"),
+        close=Decimal("100"),
+        base_volume=Decimal("1"),
+    )
+
+    with pytest.raises(DomainValidationError, match="unique and chronological"):
+        VenueHistorySlice(
+            canonical_asset_id="asset:toncoin",
+            alias=alias,
+            requested_start=opened,
+            requested_end=ts("2026-01-01T01:00:00"),
+            retrieved_at=ts("2026-01-02T00:00:00"),
+            candles=(candle, candle),
+        )
