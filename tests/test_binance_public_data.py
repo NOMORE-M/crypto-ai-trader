@@ -554,7 +554,7 @@ def test_aggtrade_archive_import_builds_complete_five_minute_flow_buckets(
                 SELECT payload_json FROM market_observations
                 WHERE external_id = ?
                 """,
-                ("archive-aggTrades:BTCUSDT:1735689600000",),
+                ("archive-aggTrades:BTCUSDT:1735603200000",),
             ).fetchone()
         finally:
             connection.close()
