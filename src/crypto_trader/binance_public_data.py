@@ -3,6 +3,7 @@ from __future__ import annotations
 import csv
 import hashlib
 import io
+import json
 import sqlite3
 import zipfile
 from collections.abc import Sequence
@@ -14,7 +15,7 @@ from urllib.parse import quote
 
 import httpx
 
-from crypto_trader.foundation import Instrument
+from crypto_trader.foundation import Instrument, MarketObservation
 from crypto_trader.market_intelligence import Candle
 
 BINANCE_PUBLIC_DATA_BASE_URL = "https://data.binance.vision"
@@ -727,6 +728,608 @@ def import_spot_klines(
         "spread_note": (
             "Historical candles do not contain historical best-bid/ask quotes and "
             "do not create point-in-time spread evidence."
+        ),
+        "archives": archives,
+    }
+
+
+DEFAULT_MAX_AGGTRADE_ARCHIVES_PER_RUN = 24
+DEFAULT_MAX_AGGTRADE_ARCHIVE_BYTES = 256 * 1024 * 1024
+DEFAULT_MAX_AGGTRADE_UNCOMPRESSED_BYTES = 2 * 1024 * 1024 * 1024
+SPOT_MICROSTRUCTURE_DATASET = "spot_microstructure_5m"
+SPOT_MICROSTRUCTURE_SOURCE_ID = "binance-spot"
+
+
+@dataclass(slots=True)
+class _AggTradeBucket:
+    """Aggregated historical aggTrade values for one complete five-minute bucket."""
+
+    bucket_start_ms: int
+    buyer_base_volume: Decimal = Decimal("0")
+    seller_base_volume: Decimal = Decimal("0")
+    buyer_quote_volume: Decimal = Decimal("0")
+    seller_quote_volume: Decimal = Decimal("0")
+    aggregate_trade_count: int = 0
+    trade_count: int = 0
+    last_price: Decimal | None = None
+    last_aggregate_trade_id: int | None = None
+    last_trade_time_ms: int | None = None
+
+
+def _daily_archive_periods(start_date: date, end_date: date) -> tuple[ArchivePeriod, ...]:
+    if start_date > end_date:
+        raise BinancePublicDataError("start_date must be on or before end_date.")
+    days = (end_date - start_date).days + 1
+    return tuple(
+        ArchivePeriod("daily", start_date + timedelta(days=offset), start_date + timedelta(days=offset))
+        for offset in range(days)
+    )
+
+
+def _aggtrade_archive_url(native_symbol: str, period: ArchivePeriod) -> tuple[str, str]:
+    if period.frequency != "daily" or period.start_date != period.end_date:
+        raise BinancePublicDataError("Spot aggTrades archives are requested one UTC day at a time.")
+    symbol_path = quote(native_symbol, safe="")
+    filename = f"{native_symbol}-aggTrades-{period.tag}.zip"
+    path = (
+        f"data/spot/daily/aggTrades/{symbol_path}/"
+        f"{quote(filename, safe='-._')}"
+    )
+    return f"{BINANCE_PUBLIC_DATA_BASE_URL}/{path}", filename
+
+
+def _parse_boolean(value: str, field: str) -> bool:
+    selected = value.strip().casefold()
+    if selected == "true":
+        return True
+    if selected == "false":
+        return False
+    raise BinancePublicDataError(f"Archive field {field} must be true or false.")
+
+
+def _parse_aggtrade_archive(
+    archive_bytes: bytes,
+    *,
+    filename: str,
+    native_symbol: str,
+    instrument: Instrument,
+    period: ArchivePeriod,
+    max_uncompressed_bytes: int,
+) -> tuple[tuple[MarketObservation, ...], int]:
+    """Stream one complete daily aggTrades CSV into 288 full 5m observations."""
+    try:
+        archive = zipfile.ZipFile(io.BytesIO(archive_bytes))
+    except (OSError, zipfile.BadZipFile) as exc:
+        raise BinancePublicDataError(f"Archive {filename} is not a valid ZIP file.") from exc
+
+    day_start = datetime(
+        period.start_date.year,
+        period.start_date.month,
+        period.start_date.day,
+        tzinfo=UTC,
+    )
+    day_start_ms = _datetime_to_milliseconds(day_start)
+    day_end_ms = day_start_ms + 86_400_000
+    expected_unit = (
+        "microseconds"
+        if period.start_date >= SPOT_MICROSECOND_TIMESTAMP_START
+        else "milliseconds"
+    )
+    buckets = {
+        day_start_ms + offset * SPOT_KLINE_INTERVAL_MS: _AggTradeBucket(
+            bucket_start_ms=day_start_ms + offset * SPOT_KLINE_INTERVAL_MS
+        )
+        for offset in range(86_400_000 // SPOT_KLINE_INTERVAL_MS)
+    }
+    trade_rows = 0
+    previous_aggregate_trade_id: int | None = None
+    previous_last_trade_id: int | None = None
+    previous_timestamp_ms: int | None = None
+
+    with archive:
+        members = [item for item in archive.infolist() if not item.is_dir()]
+        expected_csv = f"{native_symbol}-aggTrades-{period.tag}.csv"
+        if len(members) != 1 or Path(members[0].filename).name != expected_csv:
+            raise BinancePublicDataError(
+                f"Archive {filename} must contain only {expected_csv}."
+            )
+        member = members[0]
+        if member.file_size > max_uncompressed_bytes:
+            raise BinancePublicDataError(
+                f"Archive {filename} expands beyond the "
+                f"{max_uncompressed_bytes}-byte limit."
+            )
+
+        try:
+            with archive.open(member) as binary_source:
+                with io.TextIOWrapper(binary_source, encoding="utf-8", newline="") as text_source:
+                    reader = csv.reader(text_source)
+                    for row_number, row in enumerate(reader, start=1):
+                        if not row:
+                            continue
+                        if len(row) != 8:
+                            raise BinancePublicDataError(
+                                f"Archive {filename} row {row_number} has {len(row)} "
+                                "columns; expected 8."
+                            )
+                        try:
+                            aggregate_trade_id = int(row[0])
+                            first_trade_id = int(row[3])
+                            last_trade_id = int(row[4])
+                        except (TypeError, ValueError) as exc:
+                            raise BinancePublicDataError(
+                                f"Archive {filename} row {row_number} has invalid trade IDs."
+                            ) from exc
+                        if (
+                            aggregate_trade_id < 0
+                            or first_trade_id < 0
+                            or last_trade_id < first_trade_id
+                        ):
+                            raise BinancePublicDataError(
+                                f"Archive {filename} row {row_number} has invalid trade ID bounds."
+                            )
+                        if (
+                            previous_aggregate_trade_id is not None
+                            and aggregate_trade_id <= previous_aggregate_trade_id
+                        ):
+                            raise BinancePublicDataError(
+                                f"Archive {filename} has duplicate or unordered aggregate trade IDs."
+                            )
+                        if (
+                            previous_last_trade_id is not None
+                            and first_trade_id <= previous_last_trade_id
+                        ):
+                            raise BinancePublicDataError(
+                                f"Archive {filename} has overlapping raw trade ID ranges."
+                            )
+
+                        trade_time_ms, timestamp_unit = _timestamp_to_milliseconds(
+                            row[5],
+                            "aggregate trade timestamp",
+                        )
+                        if timestamp_unit != expected_unit:
+                            raise BinancePublicDataError(
+                                f"Archive {filename} row {row_number} uses an "
+                                "unexpected timestamp unit."
+                            )
+                        if not day_start_ms <= trade_time_ms < day_end_ms:
+                            raise BinancePublicDataError(
+                                f"Archive {filename} row {row_number} falls outside its UTC day."
+                            )
+                        if (
+                            previous_timestamp_ms is not None
+                            and trade_time_ms < previous_timestamp_ms
+                        ):
+                            raise BinancePublicDataError(
+                                f"Archive {filename} contains out-of-order trade timestamps."
+                            )
+                        price = _decimal(row[1], "aggregate trade price")
+                        quantity = _decimal(row[2], "aggregate trade quantity")
+                        if price <= 0 or quantity <= 0:
+                            raise BinancePublicDataError(
+                                f"Archive {filename} row {row_number} has non-positive price or quantity."
+                            )
+                        buyer_is_maker = _parse_boolean(row[6], "isBuyerMaker")
+                        _parse_boolean(row[7], "isBestMatch")
+
+                        bucket_start_ms = (
+                            (trade_time_ms - day_start_ms) // SPOT_KLINE_INTERVAL_MS
+                        ) * SPOT_KLINE_INTERVAL_MS + day_start_ms
+                        bucket = buckets[bucket_start_ms]
+                        quote_quantity = price * quantity
+                        if buyer_is_maker:
+                            bucket.seller_base_volume += quantity
+                            bucket.seller_quote_volume += quote_quantity
+                        else:
+                            bucket.buyer_base_volume += quantity
+                            bucket.buyer_quote_volume += quote_quantity
+                        bucket.aggregate_trade_count += 1
+                        bucket.trade_count += last_trade_id - first_trade_id + 1
+                        bucket.last_price = price
+                        bucket.last_aggregate_trade_id = aggregate_trade_id
+                        bucket.last_trade_time_ms = trade_time_ms
+
+                        previous_aggregate_trade_id = aggregate_trade_id
+                        previous_last_trade_id = last_trade_id
+                        previous_timestamp_ms = trade_time_ms
+                        trade_rows += 1
+        except BinancePublicDataError:
+            raise
+        except (OSError, UnicodeError, csv.Error, zipfile.BadZipFile) as exc:
+            raise BinancePublicDataError(f"Could not parse archive {filename}.") from exc
+
+    observations: list[MarketObservation] = []
+    for bucket in buckets.values():
+        bucket_close_ms = bucket.bucket_start_ms + SPOT_KLINE_INTERVAL_MS - 1
+        observations.append(
+            MarketObservation(
+                source_id=SPOT_MICROSTRUCTURE_SOURCE_ID,
+                dataset=SPOT_MICROSTRUCTURE_DATASET,
+                observed_at=_timestamp_datetime(bucket_close_ms, "microstructure bucket close"),
+                payload={
+                    "bucket_start_ms": bucket.bucket_start_ms,
+                    "timeframe": "5m",
+                    "bucket_complete": True,
+                    "buyer_base_volume": str(bucket.buyer_base_volume),
+                    "seller_base_volume": str(bucket.seller_base_volume),
+                    "buyer_quote_volume": str(bucket.buyer_quote_volume),
+                    "seller_quote_volume": str(bucket.seller_quote_volume),
+                    "aggregate_trade_count": bucket.aggregate_trade_count,
+                    "trade_count": bucket.trade_count,
+                    "last_price": str(bucket.last_price) if bucket.last_price is not None else None,
+                    "last_aggregate_trade_id": bucket.last_aggregate_trade_id,
+                    "last_trade_time_ms": bucket.last_trade_time_ms,
+                    "book_update_id": None,
+                    "best_bid": None,
+                    "best_ask": None,
+                    "bid_quantity": None,
+                    "ask_quantity": None,
+                    "quote_observed_at_ms": None,
+                },
+                instrument=instrument,
+                schema_version=1,
+                external_id=(
+                    "archive-aggTrades:"
+                    + native_symbol
+                    + ":"
+                    + str(bucket.bucket_start_ms)
+                ),
+            )
+        )
+    return tuple(observations), trade_rows
+
+
+def _observation_database_row(observation: MarketObservation) -> tuple[object, ...]:
+    instrument = observation.instrument
+    exchange_id = instrument.exchange_id if instrument is not None else None
+    symbol = instrument.symbol if instrument is not None else None
+    instrument_key = (
+        f"{exchange_id}|{symbol}" if instrument is not None else "global"
+    )
+    instrument_data = None
+    if instrument is not None:
+        instrument_data = {
+            "exchange_id": instrument.exchange_id,
+            "symbol": instrument.symbol,
+            "base_asset": instrument.base_asset,
+            "quote_asset": instrument.quote_asset,
+            "market_type": instrument.market_type,
+            "product_type": instrument.product_type,
+            "supports_long": instrument.supports_long,
+            "supports_short": instrument.supports_short,
+            "is_active": instrument.is_active,
+            "min_quantity": (
+                str(instrument.min_quantity) if instrument.min_quantity is not None else None
+            ),
+            "min_notional": (
+                str(instrument.min_notional) if instrument.min_notional is not None else None
+            ),
+            "price_increment": (
+                str(instrument.price_increment) if instrument.price_increment is not None else None
+            ),
+            "quantity_increment": (
+                str(instrument.quantity_increment)
+                if instrument.quantity_increment is not None
+                else None
+            ),
+        }
+    identity = "|".join(
+        (
+            observation.source_id,
+            observation.dataset,
+            str(observation.schema_version),
+            instrument_key,
+            observation.external_id or observation.observed_at.isoformat(),
+        )
+    )
+    return (
+        hashlib.sha256(identity.encode()).hexdigest(),
+        observation.source_id,
+        observation.dataset,
+        observation.schema_version,
+        exchange_id,
+        symbol,
+        (
+            json.dumps(instrument_data, separators=(",", ":"), sort_keys=True)
+            if instrument_data is not None
+            else None
+        ),
+        _datetime_to_milliseconds(observation.observed_at),
+        observation.external_id,
+        json.dumps(
+            dict(observation.payload),
+            allow_nan=False,
+            separators=(",", ":"),
+            sort_keys=True,
+        ),
+    )
+
+
+def _compare_and_store_observations(
+    database_path: Path,
+    observations: Sequence[MarketObservation],
+    *,
+    apply: bool,
+    backup_verified: bool,
+    application_stopped: bool,
+) -> tuple[int, int]:
+    if apply and not application_stopped:
+        raise BinancePublicDataError(
+            "Applying historical observations requires explicit confirmation that "
+            "the application is stopped."
+        )
+    if apply and not backup_verified:
+        raise BinancePublicDataError(
+            "Applying historical observations requires a separately verified four-store backup."
+        )
+    if not observations:
+        return 0, 0
+    if not database_path.is_file():
+        raise BinancePublicDataError(
+            f"Market-data database does not exist: {database_path}"
+        )
+
+    expected_rows = tuple(_observation_database_row(item) for item in observations)
+    uri = f"file:{quote(database_path.resolve().as_posix(), safe='/:')}?mode=ro"
+    try:
+        connection = (
+            sqlite3.connect(database_path, timeout=30.0)
+            if apply
+            else sqlite3.connect(uri, uri=True, timeout=30.0)
+        )
+        connection.row_factory = sqlite3.Row
+        try:
+            if apply:
+                connection.execute("BEGIN IMMEDIATE")
+            else:
+                connection.execute("PRAGMA query_only = ON")
+            table = connection.execute(
+                "SELECT 1 FROM sqlite_schema WHERE type='table' "
+                "AND name='market_observations'"
+            ).fetchone()
+            if table is None:
+                raise BinancePublicDataError(
+                    "Market-data database does not contain a market_observations table."
+                )
+            columns = {
+                str(row["name"])
+                for row in connection.execute("PRAGMA table_info(market_observations)")
+            }
+            required = {
+                "observation_id",
+                "source_id",
+                "dataset",
+                "schema_version",
+                "exchange_id",
+                "symbol",
+                "instrument_json",
+                "observed_at_ms",
+                "external_id",
+                "payload_json",
+            }
+            missing = required - columns
+            if missing:
+                raise BinancePublicDataError(
+                    "Market observation schema is missing required columns: "
+                    + ", ".join(sorted(missing))
+                )
+
+            insert_rows: list[tuple[object, ...]] = []
+            existing_count = 0
+            for expected in expected_rows:
+                existing = connection.execute(
+                    """
+                    SELECT observation_id, source_id, dataset, schema_version,
+                           exchange_id, symbol, instrument_json, observed_at_ms,
+                           external_id, payload_json
+                    FROM market_observations
+                    WHERE observation_id = ?
+                    """,
+                    (expected[0],),
+                ).fetchone()
+                if existing is None:
+                    insert_rows.append(expected)
+                    continue
+                current = tuple(existing[key] for key in (
+                    "observation_id",
+                    "source_id",
+                    "dataset",
+                    "schema_version",
+                    "exchange_id",
+                    "symbol",
+                    "instrument_json",
+                    "observed_at_ms",
+                    "external_id",
+                    "payload_json",
+                ))
+                if current != expected:
+                    raise BinancePublicDataError(
+                        "Historical aggTrade bucket conflicts with an existing "
+                        "market observation at "
+                        f"{expected[8]}."
+                    )
+                existing_count += 1
+
+            if apply and insert_rows:
+                connection.executemany(
+                    """
+                    INSERT INTO market_observations (
+                        observation_id, source_id, dataset, schema_version,
+                        exchange_id, symbol, instrument_json, observed_at_ms,
+                        external_id, payload_json
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    insert_rows,
+                )
+            if apply:
+                connection.commit()
+            return len(insert_rows), existing_count
+        except Exception:
+            if apply:
+                connection.rollback()
+            raise
+        finally:
+            connection.close()
+    except BinancePublicDataError:
+        raise
+    except (OSError, sqlite3.Error, TypeError, ValueError) as exc:
+        raise BinancePublicDataError(
+            "Could not safely compare or store historical aggTrade observations."
+        ) from exc
+
+
+def import_spot_aggtrades(
+    data_directory: Path,
+    symbols: Sequence[str],
+    start_date: date,
+    end_date: date,
+    *,
+    apply: bool = False,
+    backup_verified: bool = False,
+    application_stopped: bool = False,
+    max_archives: int = DEFAULT_MAX_AGGTRADE_ARCHIVES_PER_RUN,
+    max_archive_bytes: int = DEFAULT_MAX_AGGTRADE_ARCHIVE_BYTES,
+    max_uncompressed_bytes: int = DEFAULT_MAX_AGGTRADE_UNCOMPRESSED_BYTES,
+    client: httpx.Client | None = None,
+) -> dict[str, object]:
+    """Validate daily Binance Spot aggTrade archives and create complete 5m flow buckets.
+
+    The default is dry-run. Each verified archive creates 288 5-minute
+    observations, including explicitly complete zero-trade buckets. Archive
+    observations have no bookTicker fields and never create spread evidence.
+    """
+    if apply and not application_stopped:
+        raise BinancePublicDataError(
+            "Applying historical observations requires explicit confirmation that "
+            "the application is stopped."
+        )
+    if apply and not backup_verified:
+        raise BinancePublicDataError(
+            "Applying historical observations requires a separately verified four-store backup."
+        )
+    if not symbols:
+        raise BinancePublicDataError("At least one BASE/QUOTE symbol is required.")
+    if max_archives < 1 or max_archive_bytes < 1 or max_uncompressed_bytes < 1:
+        raise BinancePublicDataError("All archive size and count limits must be positive.")
+
+    periods = _daily_archive_periods(start_date, end_date)
+    unique_symbols: dict[str, tuple[str, Instrument]] = {}
+    for symbol in symbols:
+        native_symbol, instrument = _normalise_symbol(symbol)
+        unique_symbols[instrument.symbol] = (native_symbol, instrument)
+
+    total_archives = len(unique_symbols) * len(periods)
+    if total_archives > max_archives:
+        raise BinancePublicDataError(
+            f"Requested {total_archives} daily aggTrade archives, exceeding "
+            f"max_archives={max_archives}. Narrow the date range or explicitly "
+            "raise --max-archives for a larger batch."
+        )
+
+    database_path = data_directory.expanduser().resolve() / "market_data.sqlite3"
+    if not database_path.is_file():
+        raise BinancePublicDataError(
+            f"Market-data database does not exist: {database_path}"
+        )
+
+    owned_client = client is None
+    http_client = client or httpx.Client(
+        timeout=httpx.Timeout(60.0, connect=15.0),
+        follow_redirects=True,
+    )
+    archives: list[dict[str, object]] = []
+    total_trades = 0
+    total_new_observations = 0
+    total_existing_observations = 0
+    unavailable_archives = 0
+    try:
+        for _, (native_symbol, instrument) in sorted(unique_symbols.items()):
+            for period in periods:
+                archive_url, filename = _aggtrade_archive_url(native_symbol, period)
+                archive_bytes = _download_archive(
+                    http_client,
+                    archive_url,
+                    filename,
+                    max_archive_bytes=max_archive_bytes,
+                )
+                if archive_bytes is None:
+                    unavailable_archives += 1
+                    archives.append(
+                        {
+                            "symbol": instrument.symbol,
+                            "archive": filename,
+                            "status": "unavailable",
+                            "source_aggtrade_rows": 0,
+                            "observations": 0,
+                            "new_observations": 0,
+                            "already_present": 0,
+                        }
+                    )
+                    continue
+
+                _verify_checksum(
+                    http_client,
+                    f"{archive_url}.CHECKSUM",
+                    filename,
+                    archive_bytes,
+                )
+                observations, trade_rows = _parse_aggtrade_archive(
+                    archive_bytes,
+                    filename=filename,
+                    native_symbol=native_symbol,
+                    instrument=instrument,
+                    period=period,
+                    max_uncompressed_bytes=max_uncompressed_bytes,
+                )
+                new_count, existing_count = _compare_and_store_observations(
+                    database_path,
+                    observations,
+                    apply=apply,
+                    backup_verified=backup_verified,
+                    application_stopped=application_stopped,
+                )
+                total_trades += trade_rows
+                total_new_observations += new_count
+                total_existing_observations += existing_count
+                archives.append(
+                    {
+                        "symbol": instrument.symbol,
+                        "archive": filename,
+                        "status": "applied" if apply else "validated",
+                        "source_aggtrade_rows": trade_rows,
+                        "observations": len(observations),
+                        "new_observations": new_count,
+                        "already_present": existing_count,
+                    }
+                )
+    finally:
+        if owned_client:
+            http_client.close()
+
+    return {
+        "report_version": 1,
+        "data_directory": str(database_path.parent),
+        "dataset": SPOT_MICROSTRUCTURE_DATASET,
+        "interval": "5m",
+        "start_date_inclusive": start_date.isoformat(),
+        "end_date_inclusive": end_date.isoformat(),
+        "symbol_count": len(unique_symbols),
+        "archive_count_requested": total_archives,
+        "archive_count_unavailable": unavailable_archives,
+        "archive_count_validated": total_archives - unavailable_archives,
+        "source_aggtrade_rows": total_trades,
+        "observations": total_new_observations + total_existing_observations,
+        "new_observations": total_new_observations,
+        "already_present": total_existing_observations,
+        "applied": apply,
+        "spread_note": (
+            "Historical aggTrades provide event-time aggressive buy/sell flow only. "
+            "They contain no best-bid/ask quotes and do not create spread evidence."
+        ),
+        "completeness_note": (
+            "Each checksum-verified full-day archive produces all 288 complete 5m "
+            "buckets, including zero-trade buckets. A missing 404 archive produces "
+            "no buckets and is reported unavailable."
         ),
         "archives": archives,
     }
