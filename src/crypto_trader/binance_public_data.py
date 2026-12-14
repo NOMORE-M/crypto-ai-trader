@@ -1124,7 +1124,9 @@ def _compare_and_store_observations(
             expected_observed_times_ms = tuple(
                 int(str(row[7])) for row in expected_rows
             )
-            first_observed_ms = min(expected_observed_times_ms)
+            first_observed_ms = (
+                min(expected_observed_times_ms) - SPOT_KLINE_INTERVAL_MS + 1
+            )
             last_observed_ms = max(expected_observed_times_ms)
             scope_row = expected_rows[0]
             existing_rows = connection.execute(
@@ -1152,7 +1154,30 @@ def _compare_and_store_observations(
             }
             existing_by_bucket: dict[int, list[sqlite3.Row]] = {}
             for row in existing_rows:
-                existing_by_bucket.setdefault(int(row["observed_at_ms"]), []).append(row)
+                try:
+                    stored_payload = json.loads(str(row["payload_json"]))
+                except (TypeError, ValueError) as exc:
+                    raise BinancePublicDataError(
+                        "An existing Spot flow observation has invalid JSON payload."
+                    ) from exc
+                if not isinstance(stored_payload, dict):
+                    raise BinancePublicDataError(
+                        "An existing Spot flow observation payload is not an object."
+                    )
+                bucket_value = stored_payload.get("bucket_start_ms")
+                if isinstance(bucket_value, bool) or not isinstance(
+                    bucket_value, (int, str)
+                ):
+                    raise BinancePublicDataError(
+                        "An existing Spot flow observation has an invalid bucket timestamp."
+                    )
+                try:
+                    bucket_start_ms = int(bucket_value)
+                except (TypeError, ValueError, OverflowError) as exc:
+                    raise BinancePublicDataError(
+                        "An existing Spot flow observation has an invalid bucket timestamp."
+                    ) from exc
+                existing_by_bucket.setdefault(bucket_start_ms, []).append(row)
 
             insert_rows: list[tuple[object, ...]] = []
             existing_count = 0
@@ -1169,7 +1194,13 @@ def _compare_and_store_observations(
                     # external_id. Never add a second record for the same
                     # point-in-time bucket: that could make the provider pick
                     # an arbitrary flow payload and discard valuable quotes.
-                    bucket_rows = existing_by_bucket.get(expected_observed_ms, [])
+                    expected_bucket_start_ms = (
+                        expected_observed_ms - SPOT_KLINE_INTERVAL_MS + 1
+                    )
+                    bucket_rows = existing_by_bucket.get(
+                        expected_bucket_start_ms,
+                        [],
+                    )
                     if bucket_rows:
                         existing_bucket_skipped += 1
                         continue
