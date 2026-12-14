@@ -705,6 +705,7 @@ def import_spot_klines(
                         "source_candles": len(candles),
                         "new_candles": new_count,
                         "already_present": existing_count,
+                        "existing_bucket_rows_skipped": bucket_skipped_count,
                     }
                 )
     finally:
@@ -1058,7 +1059,7 @@ def _compare_and_store_observations(
     apply: bool,
     backup_verified: bool,
     application_stopped: bool,
-) -> tuple[int, int]:
+) -> tuple[int, int, int]:
     if apply and not application_stopped:
         raise BinancePublicDataError(
             "Applying historical observations requires explicit confirmation that "
@@ -1069,7 +1070,7 @@ def _compare_and_store_observations(
             "Applying historical observations requires a separately verified four-store backup."
         )
     if not observations:
-        return 0, 0
+        return 0, 0, 0
     if not database_path.is_file():
         raise BinancePublicDataError(
             f"Market-data database does not exist: {database_path}"
@@ -1120,29 +1121,51 @@ def _compare_and_store_observations(
                     + ", ".join(sorted(missing))
                 )
 
-            observation_ids = tuple(str(row[0]) for row in expected_rows)
-            placeholders = ",".join("?" for _ in observation_ids)
+            first_observed_ms = min(int(row[7]) for row in expected_rows)
+            last_observed_ms = max(int(row[7]) for row in expected_rows)
+            scope_row = expected_rows[0]
             existing_rows = connection.execute(
                 """
                 SELECT observation_id, source_id, dataset, schema_version,
                        exchange_id, symbol, instrument_json, observed_at_ms,
                        external_id, payload_json
                 FROM market_observations
-                WHERE observation_id IN (
-                """
-                + placeholders
-                + ")",
-                observation_ids,
+                WHERE source_id = ? AND dataset = ? AND schema_version = ?
+                  AND exchange_id = ? AND symbol = ?
+                  AND observed_at_ms BETWEEN ? AND ?
+                """,
+                (
+                    scope_row[1],
+                    scope_row[2],
+                    scope_row[3],
+                    scope_row[4],
+                    scope_row[5],
+                    first_observed_ms,
+                    last_observed_ms,
+                ),
             ).fetchall()
             existing_by_id = {
                 str(row["observation_id"]): row for row in existing_rows
             }
+            existing_by_bucket: dict[int, list[sqlite3.Row]] = {}
+            for row in existing_rows:
+                existing_by_bucket.setdefault(int(row["observed_at_ms"]), []).append(row)
 
             insert_rows: list[tuple[object, ...]] = []
             existing_count = 0
+            existing_bucket_skipped = 0
             for expected in expected_rows:
                 existing = existing_by_id.get(str(expected[0]))
                 if existing is None:
+                    # A live bookTicker/aggTrade observation can already own
+                    # this symbol's completed bucket while using its live
+                    # external_id. Never add a second record for the same
+                    # point-in-time bucket: that could make the provider pick
+                    # an arbitrary flow payload and discard valuable quotes.
+                    bucket_rows = existing_by_bucket.get(int(expected[7]), [])
+                    if bucket_rows:
+                        existing_bucket_skipped += 1
+                        continue
                     insert_rows.append(expected)
                     continue
                 # instrument_json contains mutable exchange trading filters
@@ -1192,7 +1215,7 @@ def _compare_and_store_observations(
                 )
             if apply:
                 connection.commit()
-            return len(insert_rows), existing_count
+            return len(insert_rows), existing_count, existing_bucket_skipped
         except Exception:
             if apply:
                 connection.rollback()
@@ -1279,6 +1302,7 @@ def import_spot_aggtrades(
     total_trades = 0
     total_new_observations = 0
     total_existing_observations = 0
+    total_existing_bucket_rows_skipped = 0
     unavailable_archives = 0
     try:
         for _, (native_symbol, instrument) in sorted(unique_symbols.items()):
@@ -1319,16 +1343,19 @@ def import_spot_aggtrades(
                     period=period,
                     max_uncompressed_bytes=max_uncompressed_bytes,
                 )
-                new_count, existing_count = _compare_and_store_observations(
+                new_count, existing_count, bucket_skipped_count = (
+                    _compare_and_store_observations(
                     database_path,
                     observations,
                     apply=apply,
                     backup_verified=backup_verified,
-                    application_stopped=application_stopped,
+                        application_stopped=application_stopped,
+                    )
                 )
                 total_trades += trade_rows
                 total_new_observations += new_count
                 total_existing_observations += existing_count
+                total_existing_bucket_rows_skipped += bucket_skipped_count
                 archives.append(
                     {
                         "symbol": instrument.symbol,
@@ -1356,9 +1383,14 @@ def import_spot_aggtrades(
         "archive_count_unavailable": unavailable_archives,
         "archive_count_validated": total_archives - unavailable_archives,
         "source_aggtrade_rows": total_trades,
-        "observations": total_new_observations + total_existing_observations,
+        "observations": (
+            total_new_observations
+            + total_existing_observations
+            + total_existing_bucket_rows_skipped
+        ),
         "new_observations": total_new_observations,
         "already_present": total_existing_observations,
+        "existing_bucket_rows_skipped": total_existing_bucket_rows_skipped,
         "applied": apply,
         "spread_note": (
             "Historical aggTrades provide event-time aggressive buy/sell flow only. "
