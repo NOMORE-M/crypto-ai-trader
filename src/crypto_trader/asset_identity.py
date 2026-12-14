@@ -292,6 +292,18 @@ class AssetIdentityRegistry:
             return None
         return self._assets[alias.canonical_asset_id]
 
+    def aliases_for(
+        self,
+        canonical_asset_id: str,
+    ) -> tuple[AssetInstrumentAlias, ...]:
+        """Return every explicitly verified effective interval for an asset."""
+        asset_id = _normalise_asset_id(canonical_asset_id)
+        if asset_id not in self._assets:
+            raise DomainValidationError(
+                f"Unknown canonical asset identity: {asset_id}."
+            )
+        return self._aliases_by_asset.get(asset_id, ())
+
     def instruments_for(
         self,
         canonical_asset_id: str,
