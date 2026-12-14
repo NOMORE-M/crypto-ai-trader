@@ -493,7 +493,7 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 - Summary: Record PR #76's merge commit/time and passing Python 3.11/3.12 PR-head checks, advance the documented main integration base to d69ec2c after merge-history finalization, and note the owner PC remains last confirmed at 27b0071. Mark the historical daily aggTrade importer as integrated, explain the same-bucket live-observation preservation behavior, and prioritize safe owner-PC sync plus broad-universe dry-run/coverage review. Documentation only; no application code, local configuration, databases, models or trading policy changes.
 
 ## PR #78 — docs: finalize handover after PR #77 merge
-- Merged (UTC): pending
-- Merge commit: pending
+- Merged (UTC): 2026-12-14 00:27:46 UTC
+- Merge commit: [aa508a3350dbb2c358a5e5073424e0cf73f6576d](https://github.com/NOMORE-M/crypto-ai-trader/commit/aa508a3350dbb2c358a5e5073424e0cf73f6576d)
 - Pull request: https://github.com/NOMORE-M/crypto-ai-trader/pull/78
 - Summary: Record PR #77's merge commit and successful post-merge Python 3.11/3.12 quality run, advance the latest remote-main reference to 115faf68, state that only permanent main remains after automatic branch deletion, and instruct the owner to fast-forward to the latest origin/main rather than a pinned pre-finalizer SHA. Documentation only; no application, local configuration, SQLite, model or trading-policy changes.
