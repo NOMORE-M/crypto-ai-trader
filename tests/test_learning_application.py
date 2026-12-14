@@ -1952,7 +1952,6 @@ def test_model_training_runtime_config_loads_and_validates_schedule() -> None:
     assert alternate_split.minimum_labelled_examples == 150
 
 
-
 @pytest.mark.asyncio
 async def test_training_selection_includes_full_discovered_universe_outside_live_batch_cap() -> None:
     application, trading, _ = make_application_runtime(with_model=False)
