@@ -27,7 +27,7 @@ References:
 
 ## Bounded archive importer — merged PR #72
 
-The merged main branch (commit d69ec2c, after PR #76) includes `crypto_trader.binance_public_data` and exposes both the Spot 5m kline importer and the daily aggTrade flow importer through the existing maintenance CLI:
+PR #76 merged as `555fa56c158f28de3764ec2c054161d9a9300fa0` and integrated the daily aggTrade flow importer alongside the Spot 5m kline importer into `main`; both commands are exposed through the existing maintenance CLI:
 
 ```bash
 crypto-ai-trader-sqlite import-binance-spot-klines \
