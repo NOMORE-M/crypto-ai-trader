@@ -3149,6 +3149,20 @@ def _verified_inactive_gap_is_covered(
     return False
 
 
+def _same_instrument_identity(
+    left: Instrument | None,
+    right: Instrument,
+) -> bool:
+    """Compare stable exchange identity, ignoring mutable listing/trading filters."""
+    return (
+        left is not None
+        and left.exchange_id == right.exchange_id
+        and left.market_type == right.market_type
+        and left.product_type == right.product_type
+        and left.symbol == right.symbol
+    )
+
+
 def _mean(values: Sequence[Decimal]) -> Decimal | None:
     if not values:
         return None
@@ -3216,11 +3230,7 @@ class SpotMicrostructureFeatureProvider:
         for observation in observations:
             observed_instrument = observation.instrument
             if (
-                observed_instrument is None
-                or observed_instrument.exchange_id != instrument.exchange_id
-                or observed_instrument.market_type != instrument.market_type
-                or observed_instrument.product_type != instrument.product_type
-                or observed_instrument.symbol != instrument.symbol
+                not _same_instrument_identity(observed_instrument, instrument)
                 or observation.dataset != dataset
                 or observation.schema_version != 1
                 or observation.observed_at > latest.close_time
@@ -3595,7 +3605,10 @@ class MarketFeatureEngine:
         available_observations = tuple(
             item for item in observations
             if item.observed_at <= latest.close_time
-            and (item.instrument is None or item.instrument == instrument)
+            and (
+                item.instrument is None
+                or _same_instrument_identity(item.instrument, instrument)
+            )
         )
         extra: dict[str, Decimal | None] = {}
         # Binance Spot klines contain taker-buy base and quote volumes plus
