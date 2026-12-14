@@ -695,6 +695,7 @@ def import_spot_klines(
                             "source_candles": 0,
                             "new_candles": 0,
                             "already_present": 0,
+                            "existing_bucket_rows_skipped": 0,
                             "duplicate_rows_skipped": 0,
                         }
                     )
