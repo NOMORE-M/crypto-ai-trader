@@ -564,7 +564,7 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 - Summary: Add a standalone offline ablation that compares the existing early-surge baseline with a cross-venue-only feature family on the same already-purged chronological split. Enriches labelled examples at each row's own as-of time using preloaded verified venue-history slices, reports train/validation/test coverage, and skips the cross-venue fit when training has no fresh verified source coverage. Metrics-only; no network access, persistence, production feature registration, model registration, scheduled-training integration, paper execution or live-trading changes.
 
 ## PR #88 — fix(data): tolerate exact repeated Binance Spot kline rows
-- Merged (UTC): pending
-- Merge commit: pending
-- Pull request: pending
+- Merged (UTC): 2026-12-14 11:31:10 UTC
+- Merge commit: [71ccf088089aad4c1eaed2d157dcfb6d0c3aa13e](https://github.com/NOMORE-M/crypto-ai-trader/commit/71ccf088089aad4c1eaed2d157dcfb6d0c3aa13e)
+- Pull request: https://github.com/NOMORE-M/crypto-ai-trader/pull/88
 - Summary: Accept repeated rows in official Binance Spot kline archives only when the complete 12-field CSV row exactly matches the previously validated row at the same open timestamp. Continue rejecting conflicting duplicate timestamps and out-of-order new candles. Report skipped exact duplicate rows per archive and in the batch summary; add regression tests for the repeated-block case, conflicting duplicates and out-of-order timestamps. No SQLite writes, synthetic candles, quote/spread imputation, model policy, paper execution or live-trading changes.
