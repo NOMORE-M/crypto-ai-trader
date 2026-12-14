@@ -67,6 +67,7 @@ Omit `--timeframe` to include every stored timeframe. The JSON report includes e
 ## Coverage and training alignment
 
 - Keep dynamic discovery and the broad eligible universe. Do not hard-code the current ten capture symbols as the training universe.
+- Scheduled model training must select every currently discovered instrument in the configured exchange/market/quote scope by default. `APP_MODEL_TRAINING_MAX_INSTRUMENTS=0` means all; positive values are opt-in rotating caps only. Training must rotate the full universe independently of the live inference per-cycle batch. Keep the common pre-split snapshot budget and post-split fit cap bounded across all selected instruments. Use a bounded, configurable concurrent worker pool (APP_MODEL_TRAINING_WORKERS, default 4, range 1–8), rather than serial processing or unbounded fan-out; process one instrument per worker and aggregate results in deterministic order.
 - Measure historical coverage by symbol, timeframe, feature family and date range before selecting a backfill expansion.
 - Track training fit, calibration, validation and held-out test coverage separately. A feature available only on test assets or only in later periods can create availability shift; report that explicitly.
 - Because training batches rotate, any bounded forward capture design must coordinate with batch selection or use a scalable rotation/sampling schedule. A fixed watchlist cannot be assumed to cover future fit and held-out instruments.
