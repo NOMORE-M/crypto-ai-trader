@@ -1221,13 +1221,15 @@ def import_spot_aggtrades(
         native_symbol, instrument = _normalise_symbol(symbol)
         unique_symbols[instrument.symbol] = (native_symbol, instrument)
 
-    total_archives = len(unique_symbols) * len(periods)
+    total_archives = len(unique_symbols) * days_requested
     if total_archives > max_archives:
         raise BinancePublicDataError(
             f"Requested {total_archives} daily aggTrade archives, exceeding "
             f"max_archives={max_archives}. Narrow the date range or explicitly "
             "raise --max-archives for a larger batch."
         )
+    # Allocate the day list only after the symbol × day bound has passed.
+    periods = _daily_archive_periods(start_date, end_date)
 
     database_path = data_directory.expanduser().resolve() / "market_data.sqlite3"
     if not database_path.is_file():
