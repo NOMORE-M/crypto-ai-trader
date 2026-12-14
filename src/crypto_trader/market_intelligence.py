@@ -3214,8 +3214,13 @@ class SpotMicrostructureFeatureProvider:
         buckets: dict[int, Mapping[str, object]] = {}
         quote_candidates: list[tuple[int, Mapping[str, object]]] = []
         for observation in observations:
+            observed_instrument = observation.instrument
             if (
-                observation.instrument != instrument
+                observed_instrument is None
+                or observed_instrument.exchange_id != instrument.exchange_id
+                or observed_instrument.market_type != instrument.market_type
+                or observed_instrument.product_type != instrument.product_type
+                or observed_instrument.symbol != instrument.symbol
                 or observation.dataset != dataset
                 or observation.schema_version != 1
                 or observation.observed_at > latest.close_time
