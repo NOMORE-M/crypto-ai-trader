@@ -292,7 +292,7 @@ def test_calculator_does_not_stitch_return_across_a_missing_candle() -> None:
     assert features["cross_venue.median_price_return_long"] is None
 
 
-def test_calculator_excludes_unmapped_wrong_quote_and_derivative_sources() -> None:
+def test_calculator_excludes_wrong_quote_and_derivative_sources() -> None:
     bybit = instrument("bybit", "BTCUSDT", "BTC")
     wrong_quote = instrument(
         "kucoin",
@@ -486,6 +486,12 @@ def test_cross_venue_price_dispersion_requires_synchronous_sources() -> None:
     assert features["cross_venue.fresh_venue_count"] == Decimal("2")
     assert features["cross_venue.synchronous_venue_count"] == Decimal("1")
     assert features["cross_venue.price_dispersion_bps"] is None
+    expected_okx_return = (
+        okx_history.candles[-1].close
+        / okx_history.candles[-4].close
+        - Decimal("1")
+    )
+    assert features["cross_venue.median_price_return_short"] == expected_okx_return
 
 
 def test_active_venue_without_a_history_slice_is_missing_coverage() -> None:
