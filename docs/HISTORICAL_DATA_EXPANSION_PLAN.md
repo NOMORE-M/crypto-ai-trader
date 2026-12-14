@@ -72,6 +72,26 @@ Omit `--timeframe` to include every stored timeframe. The JSON report includes e
 - Because training batches rotate, any bounded forward capture design must coordinate with batch selection or use a scalable rotation/sampling schedule. A fixed watchlist cannot be assumed to cover future fit and held-out instruments.
 - Preserve natural class prevalence, purged chronological splits, point-in-time feature availability and all existing model-promotion gates.
 
+## Historical aggTrade flow import — PR #76
+
+The repository also provides `crypto-ai-trader-sqlite import-binance-spot-aggtrades` for daily Binance Spot aggTrade archives. It imports event-time flow into the existing `spot_microstructure_5m` observation schema, using a unique `archive-aggTrades:` external-ID prefix so archived rows do not overwrite live observations.
+
+The importer is intentionally daily-only because monthly aggregate-trade ZIPs can become large. It supports broad local symbol selection via `--all-stored-spot-symbols`, plus supplemental symbols via `--symbols-file` or repeated `--symbol`. Limits are per run (24 archive files by default), per compressed archive (256 MiB) and per uncompressed CSV (2 GiB). A full-day archive is streamed row-by-row into at most 288 in-memory bucket accumulators; raw trade rows are not retained in memory. Each archive is checksum/ZIP/CSV validated before observations are compared with the database.
+
+The flow convention matches the live stream:
+- `isBuyerMaker=true` means the buyer was maker, so the trade contributes seller-aggressive base/quote volume.
+- `isBuyerMaker=false` contributes buyer-aggressive volume.
+- `aggregate_trade_count` counts aggregate-trade CSV rows.
+- `trade_count` sums `lastTradeId - firstTradeId + 1` for the underlying trades.
+- The last aggregate trade ID, price and event timestamp are retained.
+- Every verified full-day file emits 288 `bucket_complete=true` five-minute observations. Buckets with no trade rows are confirmed zero-flow buckets. A missing 404 file is unavailable and emits no observations.
+
+Archive observations use `source_id=binance-spot`, `dataset=spot_microstructure_5m`, schema version 1, and current v8 provider identity matching. Quote fields (`best_bid`, `best_ask`, quote sizes and `quote_observed_at_ms`) are always null; this data cannot satisfy spread coverage. Historical flow buckets are stamped at their own five-minute close and the feature provider retains the point-in-time observation cutoff.
+
+As with kline import, dry-run is the default. Writes require explicit `--apply`, `--confirm-application-stopped`, a separate `--backup-dir`, and successful manifest/checksum verification of all four stores. Each day/symbol archive is its own transaction; identical observations are skipped, conflicts fail closed, and the operation is safely retryable. Keep the application stopped during all applying batches.
+
+The archive import adds history to SQLite, not automatically to the training window. The owner-reported observation limit is 5,000 records per instrument (about 17.4 days at 5m). Review per-dataset `--include-observations` coverage and actual disk/RAM/training runtime before increasing `APP_MODEL_TRAINING_MAX_OBSERVATIONS`; do not change local `.env` blindly.
+
 ## Resource and operational controls
 
 Before changing observation retention, capture breadth, worker count or backfill concurrency, inspect actual database/WAL size, free disk, memory, request pacing/weight and restart/recovery behaviour. The current owner-reported settings include `APP_MODEL_TRAINING_MAX_OBSERVATIONS=5000`, `APP_MODEL_TRAINING_MAX_INSTRUMENTS=30` and a 60,000-candle history limit. These are observations, not a recommendation to raise them blindly.
@@ -90,7 +110,7 @@ These results justify better coverage and more evidence, not weakened calibratio
 
 1. Run the read-only `crypto-ai-trader-sqlite coverage` inventory, including `--include-observations`, and reconcile per-symbol candle/flow/depth date ranges with bootstrap dispositions across the discovered eligible Spot universe.
 2. Inspect existing Binance archive/API integration and determine which additional historical candle and aggregate-trade ranges are available per symbol.
-3. Use the PR #72 bounded archive importer for controlled historical 5m OHLCV backfill after its dry-run and separate verified-backup requirements; then evaluate whether aggregate-trade archives warrant a distinct importer.
+3. Use the PR #72 bounded kline importer and PR #76 bounded daily aggTrade importer for controlled broad-universe history after separate dry-runs and verified-backup requirements. Compare resulting candle/flow coverage and the training observation window.
 4. Separately investigate whether a trustworthy historical best-bid/ask source exists. If not, plan prospective quote capture with broad-universe rotation and explicit fit/test availability accounting.
 5. Estimate storage, RAM, network/request weight and completion time before changing retention or capture settings.
 6. Implement in small reviewed PRs with tests and updated operator documentation. Keep paper-only/live-disabled settings and all promotion gates unchanged.
