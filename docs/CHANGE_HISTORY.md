@@ -487,7 +487,7 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 - Summary: Add a bounded daily-only Binance Spot aggTrades archive importer using the official eight-column CSV; verify SHA-256/ZIP/CSV, normalize pre-/post-2025 timestamp units, validate monotonic aggregate/raw trade IDs and event times, aggregate maker-side aggressive buy/sell volumes plus underlying trade counts into 288 complete 5m observations per verified full day, including confirmed zero-trade buckets; write into the existing spot_microstructure_5m schema with distinct archive external IDs; dry-run by default, per-archive transactions, exact-idempotent skip/conflict refusal, broad stored-symbol selection and the same stopped-application/separate verified-four-store-backup interlocks; add mocked tests and operator guidance. Historical archive payloads do not include quotes or spread; no training retention, model gates, routing, risk or execution settings change.
 
 ## PR #77 — docs: record merged historical aggTrade importer
-- Merged (UTC): pending
-- Merge commit: pending
+- Merged (UTC): 2026-12-14 00:24:24 UTC
+- Merge commit: [c2689f70898d1feeca8648c71b2697cf52cf42cb](https://github.com/NOMORE-M/crypto-ai-trader/commit/c2689f70898d1feeca8648c71b2697cf52cf42cb)
 - Pull request: https://github.com/NOMORE-M/crypto-ai-trader/pull/77
 - Summary: Record PR #76's merge commit/time and passing Python 3.11/3.12 PR-head checks, advance the documented main integration base to d69ec2c after merge-history finalization, and note the owner PC remains last confirmed at 27b0071. Mark the historical daily aggTrade importer as integrated, explain the same-bucket live-observation preservation behavior, and prioritize safe owner-PC sync plus broad-universe dry-run/coverage review. Documentation only; no application code, local configuration, databases, models or trading policy changes.
