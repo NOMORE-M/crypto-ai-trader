@@ -9067,7 +9067,7 @@ class LocalApplicationOrchestrator:
                 else set()
             )
             surge_label_configuration_fingerprint = (
-                self.learning_module.outcome_labeler.configuration_fingerprint
+                learning_module.outcome_labeler.configuration_fingerprint
             )
             surge_label_configuration_changed = (
                 previous is not None
@@ -9234,7 +9234,7 @@ class LocalApplicationOrchestrator:
                 self.model_registry,
                 self.config.prediction_horizons,
                 surge_label_configuration_fingerprint=(
-                    self.learning_module.outcome_labeler.configuration_fingerprint
+                    learning_module.outcome_labeler.configuration_fingerprint
                 ),
             )
             active_horizon_count = sum(
@@ -9618,7 +9618,7 @@ class LocalApplicationOrchestrator:
                         continue
                     try:
                         split = await asyncio.to_thread(
-                            self.learning_module.create_walk_forward_split,
+                            learning_module.create_walk_forward_split,
                             selected_examples,
                             training_fraction=config.training_fraction,
                             validation_fraction=config.validation_fraction,
@@ -9650,7 +9650,7 @@ class LocalApplicationOrchestrator:
                             < config.feature_ablation_max_horizons
                         ):
                             ablation_rows = await asyncio.to_thread(
-                                self.learning_module.run_feature_ablation_study,
+                                learning_module.run_feature_ablation_study,
                                 split,
                                 model_id_prefix=(
                                     f"research-ablation-{self.config.timeframe}-"
@@ -9665,7 +9665,7 @@ class LocalApplicationOrchestrator:
                             if config.directional_barrier_walk_forward_enabled:
                                 try:
                                     walk_forward_result = await asyncio.to_thread(
-                                        self.learning_module.run_directional_barrier_walk_forward_study,
+                                        learning_module.run_directional_barrier_walk_forward_study,
                                         selected_examples,
                                         time_fold_count=(
                                             config.directional_barrier_walk_forward_time_folds
@@ -9698,7 +9698,7 @@ class LocalApplicationOrchestrator:
                                 })
                             feature_ablation_horizons_run += 1
                         candidate = await asyncio.to_thread(
-                            self.learning_module.train_candidate,
+                            learning_module.train_candidate,
                             split,
                             model_id=model_id,
                             model_version=model_version,
@@ -9744,7 +9744,7 @@ class LocalApplicationOrchestrator:
                     self.model_registry,
                     self.config.prediction_horizons,
                     surge_label_configuration_fingerprint=(
-                        self.learning_module.outcome_labeler.configuration_fingerprint
+                        learning_module.outcome_labeler.configuration_fingerprint
                     ),
                     timeframe=self.config.timeframe,
                 )
