@@ -6482,19 +6482,46 @@ class LearningApplicationModule:
                     if metrics.strategy_early_surge_precision is not None else None
                 ),
             })
-        try:
-            early_surge_result = self.model_trainer.train_early_surge_research(
-                split,
-                included_feature_families=(),
+        early_surge_plan = (
+            ("early_surge_research_head", ()),
+            ("early_surge_price_structure", ("price_structure",)),
+            ("early_surge_spot_flow", ("spot_flow",)),
+            ("early_surge_spot_depth", ("spot_depth",)),
+            ("early_surge_volatility", ("volatility",)),
+            (
+                "early_surge_all_market_features",
+                ("price_structure", "spot_flow", "spot_depth", "volatility"),
+            ),
+        )
+        for experiment_name, requested_families in early_surge_plan:
+            selected_families = tuple(
+                family for family in requested_families if family in available
             )
-        except Exception as exc:
-            results.append({
-                "experiment": "early_surge_research_head",
-                "status": "failed",
-                "error_type": type(exc).__name__,
-            })
-        else:
-            results.append(early_surge_result)
+            if requested_families and not selected_families:
+                results.append({
+                    "experiment": experiment_name,
+                    "status": "skipped_no_features",
+                    "included_feature_families": [],
+                })
+                continue
+            try:
+                early_surge_result = self.model_trainer.train_early_surge_research(
+                    split,
+                    included_feature_families=selected_families,
+                )
+            except Exception as exc:
+                results.append({
+                    "experiment": experiment_name,
+                    "status": "failed",
+                    "included_feature_families": list(selected_families),
+                    "error_type": type(exc).__name__,
+                })
+            else:
+                results.append({
+                    **early_surge_result,
+                    "experiment": experiment_name,
+                    "included_feature_families": list(selected_families),
+                })
         try:
             directional_barrier_result = (
                 self.model_trainer.train_directional_barrier_research(

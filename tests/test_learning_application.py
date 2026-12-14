@@ -2100,8 +2100,18 @@ async def test_scheduled_training_builds_candidate_from_completed_stored_candles
     assert isinstance(horizon_calibration["surge"]["rejection_reasons"], list)
     assert result.feature_ablation_enabled is True
     assert result.feature_ablation_horizons_run == 1
-    assert len(result.feature_ablation_results) == 9
+    assert len(result.feature_ablation_results) == 14
     assert result.feature_ablation_results[0]["experiment"] == "baseline"
+    assert [
+        item["experiment"] for item in result.feature_ablation_results[6:12]
+    ] == [
+        "early_surge_research_head",
+        "early_surge_price_structure",
+        "early_surge_spot_flow",
+        "early_surge_spot_depth",
+        "early_surge_volatility",
+        "early_surge_all_market_features",
+    ]
     assert result.feature_ablation_results[0]["status"] == "completed"
     barrier_result = result.feature_ablation_results[-2]
     assert barrier_result["experiment"] == "directional_barrier_research_head"
@@ -3762,6 +3772,11 @@ def test_grouped_feature_ablation_uses_identical_temporal_partitions() -> None:
         "volatility",
         "all_market_features",
         "early_surge_research_head",
+        "early_surge_price_structure",
+        "early_surge_spot_flow",
+        "early_surge_spot_depth",
+        "early_surge_volatility",
+        "early_surge_all_market_features",
         "directional_barrier_research_head",
     ]
     (
@@ -3772,6 +3787,11 @@ def test_grouped_feature_ablation_uses_identical_temporal_partitions() -> None:
         volatility,
         all_features,
         early_head,
+        early_price,
+        early_flow,
+        early_depth,
+        early_volatility,
+        early_all_features,
         barrier_head,
     ) = results
     assert baseline["status"] == "completed"
@@ -3802,16 +3822,40 @@ def test_grouped_feature_ablation_uses_identical_temporal_partitions() -> None:
         "spot_depth",
         "volatility",
     ]
-    assert early_head["status"] == "completed"
-    assert early_head["calibrated"] is True
-    assert early_head["training_sample_count"] == 60
-    assert early_head["validation_sample_count"] == 30
-    assert early_head["test_sample_count"] == 30
-    assert early_head["training_early_surge_positive_count"] == 20
-    assert early_head["test_early_surge_positive_count"] == 10
-    assert early_head["test_early_surge_negative_count"] == 20
-    assert early_head["test_brier_score"] is not None
-    assert early_head["test_average_precision"] is not None
+
+    early_heads = (
+        early_head,
+        early_price,
+        early_flow,
+        early_depth,
+        early_volatility,
+        early_all_features,
+    )
+    assert [item["included_feature_families"] for item in early_heads] == [
+        [],
+        ["price_structure"],
+        ["spot_flow"],
+        ["spot_depth"],
+        ["volatility"],
+        ["price_structure", "spot_flow", "spot_depth", "volatility"],
+    ]
+    for item in early_heads:
+        assert item["status"] == "completed"
+        assert item["calibrated"] is True
+        assert item["training_sample_count"] == 60
+        assert item["validation_sample_count"] == 30
+        assert item["test_sample_count"] == 30
+        assert item["training_early_surge_positive_count"] == 20
+        assert item["test_early_surge_positive_count"] == 10
+        assert item["test_early_surge_negative_count"] == 20
+        assert item["test_brier_score"] is not None
+        assert item["test_average_precision"] is not None
+    assert early_price["feature_count"] > early_head["feature_count"]
+    assert early_flow["feature_count"] > early_head["feature_count"]
+    assert early_depth["feature_count"] > early_head["feature_count"]
+    assert early_volatility["feature_count"] > early_head["feature_count"]
+    assert early_all_features["feature_count"] > early_price["feature_count"]
+
     assert barrier_head["experiment"] == "directional_barrier_research_head"
     assert barrier_head["status"] == "completed"
     assert barrier_head["calibrated"] is True
