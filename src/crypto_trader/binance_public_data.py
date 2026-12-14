@@ -1152,8 +1152,16 @@ def _compare_and_store_observations(
             existing_by_id = {
                 str(row["observation_id"]): row for row in existing_rows
             }
+            expected_observation_ids = {
+                str(row[0]) for row in expected_rows
+            }
             existing_by_bucket: dict[int, list[sqlite3.Row]] = {}
             for row in existing_rows:
+                if str(row["observation_id"]) in expected_observation_ids:
+                    # Exact archive IDs are validated against their expected
+                    # payload below; a malformed or changed payload must be
+                    # reported as a conflict, not as a bucket-lookup failure.
+                    continue
                 try:
                     stored_payload = json.loads(str(row["payload_json"]))
                 except (TypeError, ValueError) as exc:
