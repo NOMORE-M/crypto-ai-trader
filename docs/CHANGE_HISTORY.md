@@ -540,3 +540,11 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 - Merge commit: pending
 - Pull request: https://github.com/NOMORE-M/crypto-ai-trader/pull/86
 - Summary: Add a standalone research-only calculator over provenance-tagged venue history slices. Require effective-dated canonical identity at the feature time, exact active Spot aliases, same quote asset and a different source exchange. Count active aliases even when history is missing. Exclude future/unpublished and stale candles using an explicit publication lag and maximum age. Calculate same-quote return, quote-volume ratio and price dispersion only over contiguous windows with synchronous venue endpoints; never bridge missing bars. No production feature-engine registration, training integration, SQLite writes, model policy, paper execution or live-trading changes.
+
+
+## PR #82 — feat(research): ablate early-surge feature families
+
+- Merged (UTC): pending
+- Merge commit: pending
+- Pull request: pending
+- Summary: Extend the opt-in early-surge research head from a baseline-only experiment to baseline, price-structure, Spot-flow, Spot-depth, volatility and all-supported-feature comparisons on the same purged chronological partitions; retain training-only fitting, natural prevalence, purged earlier calibration fit, later untouched calibration audit and untouched test; report unavailable families as skipped; expand regression coverage and update the documented fixed-split / total fit budget to 13 / 31 per horizon. Research-only metrics; no artifacts, registration, promotion, production routing, risk, paper execution or live-trading changes.
