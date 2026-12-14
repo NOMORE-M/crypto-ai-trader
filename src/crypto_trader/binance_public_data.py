@@ -762,7 +762,11 @@ def _daily_archive_periods(start_date: date, end_date: date) -> tuple[ArchivePer
         raise BinancePublicDataError("start_date must be on or before end_date.")
     days = (end_date - start_date).days + 1
     return tuple(
-        ArchivePeriod("daily", start_date + timedelta(days=offset), start_date + timedelta(days=offset))
+        ArchivePeriod(
+            "daily",
+            start_date + timedelta(days=offset),
+            start_date + timedelta(days=offset),
+        )
         for offset in range(days)
     )
 
@@ -874,7 +878,8 @@ def _parse_aggtrade_archive(
                             and aggregate_trade_id <= previous_aggregate_trade_id
                         ):
                             raise BinancePublicDataError(
-                                f"Archive {filename} has duplicate or unordered aggregate trade IDs."
+                                f"Archive {filename} has duplicate or unordered "
+                                "aggregate trade IDs."
                             )
                         if (
                             previous_last_trade_id is not None
@@ -908,7 +913,8 @@ def _parse_aggtrade_archive(
                         quantity = _decimal(row[2], "aggregate trade quantity")
                         if price <= 0 or quantity <= 0:
                             raise BinancePublicDataError(
-                                f"Archive {filename} row {row_number} has non-positive price or quantity."
+                                f"Archive {filename} row {row_number} has non-positive "
+                                "price or quantity."
                             )
                         buyer_is_maker = _parse_boolean(row[6], "isBuyerMaker")
                         _parse_boolean(row[7], "isBestMatch")
