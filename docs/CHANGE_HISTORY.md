@@ -473,3 +473,9 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 - Merge commit: [5e8aefb2182abfe26e1d5d96a4e7b5cf87f40334](https://github.com/NOMORE-M/crypto-ai-trader/commit/5e8aefb2182abfe26e1d5d96a4e7b5cf87f40334)
 - Pull request: https://github.com/NOMORE-M/crypto-ai-trader/pull/74
 - Summary: Extend the read-only market-data coverage report with an opt-in grouped inventory of market_observations by source, dataset, schema version, exchange and symbol; report stored counts, distinct external IDs and first/last observation timestamps; keep the extra full-table aggregation disabled by default; add tests for multiple datasets, absent observation tables and CLI opt-in; update operator and historical-data planning docs. No database writes, payload transformation, model, configuration or trading-policy changes.
+
+## PR #75 — fix(market): match flow observations by stable instrument identity
+- Merged (UTC): pending
+- Merge commit: pending
+- Pull request: https://github.com/NOMORE-M/crypto-ai-trader/pull/75
+- Summary: Match persisted Spot microstructure observations to candles by stable exchange, market type, product type and symbol identity rather than full Instrument equality, which can change when listing status or exchange trading filters change; preserve the point-in-time observation timestamp cutoff; add a regression test using historical listing metadata; bump market-feature definition to version 8 and update artifact compatibility/version tests so old artifacts require retraining. No trading decision, risk, spread-imputation, promotion or execution policy changes.
