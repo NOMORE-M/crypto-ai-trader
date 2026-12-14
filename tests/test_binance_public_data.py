@@ -92,6 +92,16 @@ def _make_archive(
     return output.getvalue()
 
 
+def _make_archive_rows(filename: str, rows: list[list[str]]) -> bytes:
+    csv_buffer = io.StringIO(newline="")
+    writer = csv.writer(csv_buffer, lineterminator="\n")
+    writer.writerows(rows)
+    output = io.BytesIO()
+    with zipfile.ZipFile(output, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+        archive.writestr(filename, csv_buffer.getvalue())
+    return output.getvalue()
+
+
 def _create_data_directory(tmp_path: Path) -> Path:
     data = tmp_path / "data"
     data.mkdir()
@@ -254,6 +264,140 @@ def test_import_uses_microsecond_timestamps_for_2025_spot_archives(
         finally:
             connection.close()
         assert stored == (1735689600000, 1735689899999)
+    finally:
+        client.close()
+
+
+def test_import_skips_exact_duplicate_kline_rows_and_reports_count(
+    tmp_path: Path,
+) -> None:
+    data = _create_data_directory(tmp_path)
+    filename = "CGPTUSDT-5m-2026-04.csv"
+    first_open_us = 1777161600000000
+
+    def row(open_us: int) -> list[str]:
+        return [
+            str(open_us),
+            "100",
+            "101",
+            "99",
+            "100.5",
+            "2",
+            str(open_us + 299_999_999),
+            "200.5",
+            "3",
+            "1",
+            "100",
+            "0",
+        ]
+
+    first_block = [row(first_open_us + offset * 300_000_000) for offset in range(15)]
+    rows = [
+        *first_block,
+        *first_block,
+        *(row(first_open_us + offset * 300_000_000) for offset in range(15, 18)),
+    ]
+    client = _mock_archive_client(filename, _make_archive_rows(filename, rows))
+
+    try:
+        report = import_spot_klines(
+            data,
+            ["CGPT/USDT"],
+            date(2026, 4, 1),
+            date(2026, 4, 30),
+            client=client,
+        )
+
+        assert report["source_candles"] == 18
+        assert report["duplicate_rows_skipped"] == 15
+        assert report["archives"][0]["duplicate_rows_skipped"] == 15
+        assert report["new_candles"] == 18
+        assert report["applied"] is False
+        assert _candle_count(data) == 0
+    finally:
+        client.close()
+
+
+def test_import_rejects_conflicting_duplicate_kline_row(tmp_path: Path) -> None:
+    data = _create_data_directory(tmp_path)
+    filename = "CGPTUSDT-5m-2026-04.csv"
+    first_open_us = 1777161600000000
+
+    def row(open_us: int, close_price: str = "100.5") -> list[str]:
+        return [
+            str(open_us),
+            "100",
+            "101",
+            "99",
+            close_price,
+            "2",
+            str(open_us + 299_999_999),
+            "200.5",
+            "3",
+            "1",
+            "100",
+            "0",
+        ]
+
+    rows = [
+        row(first_open_us),
+        row(first_open_us + 300_000_000),
+        row(first_open_us, close_price="100.6"),
+    ]
+    client = _mock_archive_client(filename, _make_archive_rows(filename, rows))
+
+    try:
+        with pytest.raises(BinancePublicDataError, match="conflicting duplicate"):
+            import_spot_klines(
+                data,
+                ["CGPT/USDT"],
+                date(2026, 4, 1),
+                date(2026, 4, 30),
+                client=client,
+            )
+        assert _candle_count(data) == 0
+    finally:
+        client.close()
+
+
+def test_import_rejects_out_of_order_unique_kline_timestamp(tmp_path: Path) -> None:
+    data = _create_data_directory(tmp_path)
+    filename = "CGPTUSDT-5m-2026-04.csv"
+    first_open_us = 1777161600000000
+
+    def row(open_us: int) -> list[str]:
+        return [
+            str(open_us),
+            "100",
+            "101",
+            "99",
+            "100.5",
+            "2",
+            str(open_us + 299_999_999),
+            "200.5",
+            "3",
+            "1",
+            "100",
+            "0",
+        ]
+
+    rows = [
+        row(first_open_us),
+        row(first_open_us + 600_000_000),
+        row(first_open_us + 300_000_000),
+    ]
+    client = _mock_archive_client(filename, _make_archive_rows(filename, rows))
+
+    try:
+        with pytest.raises(BinancePublicDataError, match="unordered candle timestamps"):
+            import_spot_klines(
+                data,
+                ["CGPT/USDT"],
+                date(2026, 4, 1),
+                date(2026, 4, 30),
+                client=client,
+            )
+        assert _candle_count(data) == 0
     finally:
         client.close()
 
