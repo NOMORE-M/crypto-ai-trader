@@ -463,7 +463,6 @@ def test_stored_spot_symbols_fails_when_database_has_no_spot_universe(
         stored_spot_symbols(data)
 
 
-
 def _make_aggtrade_archive(
     csv_filename: str,
     rows: list[list[str]],
@@ -487,7 +486,6 @@ def _observation_count(data: Path) -> int:
         )
     finally:
         connection.close()
-
 
 
 def test_aggtrade_archive_import_builds_complete_five_minute_flow_buckets(
