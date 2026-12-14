@@ -6828,6 +6828,8 @@ class ModelTrainingRuntimeConfig:
     # Zero means every instrument in the current discovered training universe.
     # Positive values opt into a rotating per-run cap for constrained hosts.
     maximum_instruments_per_run: int = 0
+    # Bounded parallel data preparation; each worker owns one instrument history.
+    maximum_concurrent_instruments: int = 4
     # Target upper bound for final fit rows per horizon. This also determines
     # the baseline pre-split feature-snapshot budget.
     maximum_examples_per_horizon: int = 30000
@@ -6867,6 +6869,8 @@ class ModelTrainingRuntimeConfig:
             raise ValueError(
                 "Training instrument cap must be zero (all discovered) or positive."
             )
+        if not 1 <= self.maximum_concurrent_instruments <= 8:
+            raise ValueError("Training workers must be between 1 and 8.")
         if self.maximum_observations_per_instrument < 1:
             raise ValueError("Training observation limit must be positive.")
         if self.maximum_examples_per_horizon < self.minimum_labelled_examples:
@@ -7052,6 +7056,9 @@ class ModelTrainingRuntimeConfig:
                 ),
                 maximum_instruments_per_run=int(
                     environ.get("APP_MODEL_TRAINING_MAX_INSTRUMENTS", "0")
+                ),
+                maximum_concurrent_instruments=int(
+                    environ.get("APP_MODEL_TRAINING_WORKERS", "4")
                 ),
                 maximum_examples_per_horizon=int(
                     environ.get("APP_MODEL_TRAINING_MAX_EXAMPLES", "30000")
@@ -9348,7 +9355,9 @@ class LocalApplicationOrchestrator:
             training_progress_payload.update({
                 "instruments_processed": 0,
                 "current_instrument": None,
+                "current_instruments": [],
                 "maximum_examples_per_instrument": maximum_examples_per_instrument,
+                "maximum_concurrent_instruments": config.maximum_concurrent_instruments,
                 "historical_snapshot_multiplier": config.historical_snapshot_multiplier,
                 "progress_fraction": 0.0,
             })
@@ -9372,136 +9381,200 @@ class LocalApplicationOrchestrator:
             if repository is None:
                 issues.append("historical_market_repository_unavailable")
             else:
-                for instrument_index, instrument in enumerate(selected, start=1):
+                worker_limit = min(
+                    config.maximum_concurrent_instruments,
+                    max(len(selected), 1),
+                )
+                worker_semaphore = asyncio.Semaphore(worker_limit)
+                progress_lock = asyncio.Lock()
+                active_instruments: set[str] = set()
+                completed_instruments = 0
+
+                async def process_training_instrument(
+                    instrument_index: int,
+                    instrument: Instrument,
+                ) -> None:
+                    nonlocal instruments_with_history, completed_instruments
                     instrument_key = _application_instrument_key(instrument)
-                    training_progress_payload.update({
-                        "instruments_processed": instrument_index - 1,
-                        "current_instrument": instrument_key,
-                        "progress_fraction": (
-                            (instrument_index - 1) / len(selected) if selected else 1.0
-                        ),
-                    })
-                    self.store.set_state_value(
-                        "model-training:last-summary",
-                        json.dumps(training_progress_payload, separators=(",", ":")),
-                        _aware(self.clock.now_utc(), "training progress time"),
-                    )
-                    self.logger.info(
-                        "Model training starting instrument: %d/%d key=%s",
-                        instrument_index,
-                        len(selected),
-                        instrument_key,
-                    )
+                    local_history_ready = False
+                    local_examples_by_horizon: dict[
+                        str, list[LabelledTrainingExample]
+                    ] = {
+                        horizon.name: [] for horizon in self.config.prediction_horizons
+                    }
                     stored_candles: Sequence[Candle] = ()
                     completed_candles: tuple[Candle, ...] = ()
                     observations: Sequence[MarketObservation] = ()
                     analyses: tuple[MarketAnalysis, ...] = ()
                     horizon_analyses: tuple[MarketAnalysis, ...] = ()
-                    examples: tuple[LabelledTrainingExample, ...] = ()
-                    try:
-                        history_start = started_at - (
-                            _timeframe_duration(self.config.timeframe)
-                            * config.history_candle_limit
-                        )
-                        stored_candles = await repository.get_candles(
-                            instrument,
-                            self.config.timeframe,
-                            start_time=history_start,
-                            end_time=started_at,
-                        )
-                        observations = await repository.get_observations(
-                            instrument=instrument,
-                            start_time=history_start,
-                            end_time=started_at,
-                            limit=config.maximum_observations_per_instrument,
-                        )
-                        completed_candles = tuple(
-                            sorted(
-                                (
-                                    item
-                                    for item in stored_candles
-                                    if item.close_time <= started_at
+                    async with worker_semaphore:
+                        async with progress_lock:
+                            active_instruments.add(instrument_key)
+                            training_progress_payload.update({
+                                "current_instrument": (
+                                    next(iter(active_instruments))
+                                    if len(active_instruments) == 1
+                                    else None
                                 ),
-                                key=lambda item: item.open_time,
-                            )
-                        )
-                        if len(completed_candles) < config.minimum_feature_history:
-                            continue
-                        analyses = await asyncio.to_thread(
-                            self.learning_module.build_historical_analysis,
-                            instrument,
-                            self.config.timeframe,
-                            completed_candles,
-                            minimum_history_candles=config.minimum_feature_history,
-                            maximum_feature_lookback_candles=config.maximum_feature_lookback,
-                            observations=observations,
-                            maximum_feature_snapshots=maximum_examples_per_instrument,
-                        )
-                        instruments_with_history += 1
-                        for horizon in self.config.prediction_horizons:
-                            horizon_analyses = (
-                                self.learning_module.sample_historical_analyses(
-                                    analyses,
-                                    horizon,
-                                    maximum_examples_per_instrument,
-                                )
-                            )
-                            examples = await asyncio.to_thread(
-                                self.learning_module.label_historical_examples,
-                                horizon_analyses,
-                                completed_candles,
-                                horizon,
-                                include_directional_barrier_outcomes=(
-                                    config.feature_ablation_enabled
+                                "current_instruments": sorted(active_instruments),
+                            })
+                            self.store.set_state_value(
+                                "model-training:last-summary",
+                                json.dumps(
+                                    training_progress_payload,
+                                    separators=(",", ":"),
                                 ),
+                                _aware(self.clock.now_utc(), "training progress time"),
                             )
-                            raw_labelled_counts[horizon.name] += len(examples)
-                            labelled_by_horizon[horizon.name].extend(examples)
-                    except Exception as exc:
-                        issue = (
-                            f"{_application_instrument_key(instrument)}:"
-                            f"{type(exc).__name__}"
-                        )
-                        issues.append(issue)
-                        if cycle_id is not None:
-                            self._record_issue(
-                                cycle_id,
-                                "scheduled_model_training_data",
-                                exc,
-                                _application_instrument_key(instrument),
-                            )
-                    finally:
-                        training_progress_payload.update({
-                            "instruments_processed": instrument_index,
-                            "current_instrument": None,
-                            "instruments_with_history": instruments_with_history,
-                            "labelled_examples_by_horizon": dict(raw_labelled_counts),
-                            "progress_fraction": (
-                                instrument_index / len(selected) if selected else 1.0
-                            ),
-                        })
-                        self.store.set_state_value(
-                            "model-training:last-summary",
-                            json.dumps(training_progress_payload, separators=(",", ":")),
-                            _aware(self.clock.now_utc(), "training progress time"),
-                        )
                         self.logger.info(
-                            "Model training data progress: instrument=%d/%d key=%s "
-                            "history_ready=%d examples=%s",
+                            "Model training starting instrument: %d/%d key=%s "
+                            "active_workers=%d/%d",
                             instrument_index,
                             len(selected),
-                            _application_instrument_key(instrument),
-                            instruments_with_history,
-                            raw_labelled_counts,
+                            instrument_key,
+                            len(active_instruments),
+                            worker_limit,
                         )
-                        # Drop per-instrument feature/label references before loading
-                        # the next 60,000-candle history from SQLite.
-                        stored_candles = ()
-                        completed_candles = ()
-                        observations = ()
-                        analyses = ()
-                        horizon_analyses = ()
-                        examples = ()
+                        try:
+                            history_start = started_at - (
+                                _timeframe_duration(self.config.timeframe)
+                                * config.history_candle_limit
+                            )
+                            stored_candles = await repository.get_candles(
+                                instrument,
+                                self.config.timeframe,
+                                start_time=history_start,
+                                end_time=started_at,
+                            )
+                            observations = await repository.get_observations(
+                                instrument=instrument,
+                                start_time=history_start,
+                                end_time=started_at,
+                                limit=config.maximum_observations_per_instrument,
+                            )
+                            completed_candles = tuple(
+                                sorted(
+                                    (
+                                        item
+                                        for item in stored_candles
+                                        if item.close_time <= started_at
+                                    ),
+                                    key=lambda item: item.open_time,
+                                )
+                            )
+                            if len(completed_candles) >= config.minimum_feature_history:
+                                analyses = await asyncio.to_thread(
+                                    self.learning_module.build_historical_analysis,
+                                    instrument,
+                                    self.config.timeframe,
+                                    completed_candles,
+                                    minimum_history_candles=config.minimum_feature_history,
+                                    maximum_feature_lookback_candles=(
+                                        config.maximum_feature_lookback
+                                    ),
+                                    observations=observations,
+                                    maximum_feature_snapshots=(
+                                        maximum_examples_per_instrument
+                                    ),
+                                )
+                                local_history_ready = True
+                                for horizon in self.config.prediction_horizons:
+                                    horizon_analyses = (
+                                        self.learning_module.sample_historical_analyses(
+                                            analyses,
+                                            horizon,
+                                            maximum_examples_per_instrument,
+                                        )
+                                    )
+                                    examples = await asyncio.to_thread(
+                                        self.learning_module.label_historical_examples,
+                                        horizon_analyses,
+                                        completed_candles,
+                                        horizon,
+                                        include_directional_barrier_outcomes=(
+                                            config.feature_ablation_enabled
+                                        ),
+                                    )
+                                    local_examples_by_horizon[horizon.name].extend(
+                                        examples
+                                    )
+                        except Exception as exc:
+                            issue = f"{instrument_key}:{type(exc).__name__}"
+                            issues.append(issue)
+                            if cycle_id is not None:
+                                self._record_issue(
+                                    cycle_id,
+                                    "scheduled_model_training_data",
+                                    exc,
+                                    instrument_key,
+                                )
+                        finally:
+                            async with progress_lock:
+                                if local_history_ready:
+                                    instruments_with_history += 1
+                                for horizon_name, instrument_examples in (
+                                    local_examples_by_horizon.items()
+                                ):
+                                    raw_labelled_counts[horizon_name] += len(
+                                        instrument_examples
+                                    )
+                                    labelled_by_horizon[horizon_name].extend(
+                                        instrument_examples
+                                    )
+                                completed_instruments += 1
+                                active_instruments.discard(instrument_key)
+                                training_progress_payload.update({
+                                    "instruments_processed": completed_instruments,
+                                    "current_instrument": (
+                                        next(iter(active_instruments))
+                                        if len(active_instruments) == 1
+                                        else None
+                                    ),
+                                    "current_instruments": sorted(active_instruments),
+                                    "instruments_with_history": instruments_with_history,
+                                    "labelled_examples_by_horizon": dict(raw_labelled_counts),
+                                    "progress_fraction": (
+                                        completed_instruments / len(selected)
+                                        if selected
+                                        else 1.0
+                                    ),
+                                })
+                                self.store.set_state_value(
+                                    "model-training:last-summary",
+                                    json.dumps(
+                                        training_progress_payload,
+                                        separators=(",", ":"),
+                                    ),
+                                    _aware(
+                                        self.clock.now_utc(),
+                                        "training progress time",
+                                    ),
+                                )
+                                progress_history_ready = instruments_with_history
+                                progress_counts = dict(raw_labelled_counts)
+                            self.logger.info(
+                                "Model training data progress: instrument=%d/%d key=%s "
+                                "history_ready=%d examples=%s",
+                                completed_instruments,
+                                len(selected),
+                                instrument_key,
+                                progress_history_ready,
+                                progress_counts,
+                            )
+
+                await asyncio.gather(*(
+                    process_training_instrument(index, instrument)
+                    for index, instrument in enumerate(selected, start=1)
+                ))
+                # Concurrent workers finish in nondeterministic order. Restore a stable
+                # timestamp/instrument ordering before temporal purging and splitting.
+                for horizon_examples in labelled_by_horizon.values():
+                    horizon_examples.sort(
+                        key=lambda item: (
+                            item.features.as_of,
+                            _application_instrument_key(item.features.instrument),
+                        )
+                    )
 
             registered = 0
             promoted = 0
