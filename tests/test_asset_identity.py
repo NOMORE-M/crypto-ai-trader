@@ -148,14 +148,18 @@ def test_contract_migration_can_change_address_without_changing_asset() -> None:
         aliases=(first, second),
     )
 
-    assert registry.alias_for(
+    old_alias = registry.alias_for(
         instrument,
         timestamp("2026-10-31T23:59:59"),
-    ).contract_address == "0xold"
-    assert registry.alias_for(
+    )
+    new_alias = registry.alias_for(
         instrument,
         timestamp("2026-11-01T00:00:00"),
-    ).contract_address == "0xnew"
+    )
+    assert old_alias is not None
+    assert new_alias is not None
+    assert old_alias.contract_address == "0xold"
+    assert new_alias.contract_address == "0xnew"
 
 
 def test_overlapping_alias_windows_for_one_instrument_are_rejected() -> None:
@@ -206,3 +210,29 @@ def test_naive_effective_timestamps_are_rejected() -> None:
             identity_method="official_rebrand",
             verified_at=timestamp("2026-12-14T00:00:00"),
         )
+
+
+
+def test_instruments_for_returns_only_explicitly_mapped_venues() -> None:
+    bybit = make_instrument("TON/USDT", "TON", exchange_id="bybit")
+    kucoin = make_instrument("TON-USDT", "TON", exchange_id="kucoin")
+    unmapped = make_instrument("TON/USDT", "TON", exchange_id="okx")
+    registry = AssetIdentityRegistry(
+        assets=(make_asset(),),
+        aliases=(
+            make_alias(bybit),
+            make_alias(kucoin),
+        ),
+    )
+
+    resolved = registry.instruments_for(
+        "asset:toncoin",
+        timestamp("2026-12-01T00:00:00"),
+    )
+    assert resolved == (bybit, kucoin)
+    assert registry.resolve(unmapped, timestamp("2026-12-01T00:00:00")) is None
+
+
+def test_canonical_asset_ids_must_be_namespaced_not_tickers() -> None:
+    with pytest.raises(DomainValidationError, match="namespaced stable identifier"):
+        make_asset("TON")
