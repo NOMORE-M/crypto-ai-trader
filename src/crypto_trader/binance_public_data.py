@@ -1121,8 +1121,11 @@ def _compare_and_store_observations(
                     + ", ".join(sorted(missing))
                 )
 
-            first_observed_ms = min(int(row[7]) for row in expected_rows)
-            last_observed_ms = max(int(row[7]) for row in expected_rows)
+            expected_observed_times_ms = tuple(
+                int(str(row[7])) for row in expected_rows
+            )
+            first_observed_ms = min(expected_observed_times_ms)
+            last_observed_ms = max(expected_observed_times_ms)
             scope_row = expected_rows[0]
             existing_rows = connection.execute(
                 """
@@ -1154,7 +1157,11 @@ def _compare_and_store_observations(
             insert_rows: list[tuple[object, ...]] = []
             existing_count = 0
             existing_bucket_skipped = 0
-            for expected in expected_rows:
+            for expected, expected_observed_ms in zip(
+                expected_rows,
+                expected_observed_times_ms,
+                strict=True,
+            ):
                 existing = existing_by_id.get(str(expected[0]))
                 if existing is None:
                     # A live bookTicker/aggTrade observation can already own
@@ -1162,7 +1169,7 @@ def _compare_and_store_observations(
                     # external_id. Never add a second record for the same
                     # point-in-time bucket: that could make the provider pick
                     # an arbitrary flow payload and discard valuable quotes.
-                    bucket_rows = existing_by_bucket.get(int(expected[7]), [])
+                    bucket_rows = existing_by_bucket.get(expected_observed_ms, [])
                     if bucket_rows:
                         existing_bucket_skipped += 1
                         continue
