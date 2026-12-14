@@ -671,6 +671,7 @@ def import_spot_klines(
                             "source_candles": 0,
                             "new_candles": 0,
                             "already_present": 0,
+                            "existing_bucket_rows_skipped": 0,
                         }
                     )
                     continue
@@ -705,7 +706,6 @@ def import_spot_klines(
                         "source_candles": len(candles),
                         "new_candles": new_count,
                         "already_present": existing_count,
-                        "existing_bucket_rows_skipped": bucket_skipped_count,
                     }
                 )
     finally:
@@ -1343,14 +1343,16 @@ def import_spot_aggtrades(
                     period=period,
                     max_uncompressed_bytes=max_uncompressed_bytes,
                 )
-                new_count, existing_count, bucket_skipped_count = (
-                    _compare_and_store_observations(
+                (
+                    new_count,
+                    existing_count,
+                    bucket_skipped_count,
+                ) = _compare_and_store_observations(
                     database_path,
                     observations,
                     apply=apply,
                     backup_verified=backup_verified,
-                        application_stopped=application_stopped,
-                    )
+                    application_stopped=application_stopped,
                 )
                 total_trades += trade_rows
                 total_new_observations += new_count
@@ -1365,6 +1367,7 @@ def import_spot_aggtrades(
                         "observations": len(observations),
                         "new_observations": new_count,
                         "already_present": existing_count,
+                        "existing_bucket_rows_skipped": bucket_skipped_count,
                     }
                 )
     finally:
