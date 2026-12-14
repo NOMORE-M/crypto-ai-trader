@@ -1860,6 +1860,11 @@ def test_model_training_runtime_config_loads_and_validates_schedule() -> None:
     assert config.retry_interval_seconds == 300
     assert config.history_candle_limit == 12000
     assert config.maximum_instruments_per_run == 3
+    assert ModelTrainingRuntimeConfig().maximum_instruments_per_run == 0
+    assert ModelTrainingRuntimeConfig.from_env({}).maximum_instruments_per_run == 0
+    assert ModelTrainingRuntimeConfig.from_env({
+        "APP_MODEL_TRAINING_MAX_INSTRUMENTS": "0",
+    }).maximum_instruments_per_run == 0
     assert config.maximum_examples_per_horizon == 1000
     assert config.historical_snapshot_multiplier == 3
     assert config.maximum_feature_snapshots_per_instrument(3) == 1786
@@ -1886,6 +1891,10 @@ def test_model_training_runtime_config_loads_and_validates_schedule() -> None:
     assert walk_forward_config.directional_barrier_walk_forward_max_training_examples == 2500
     assert walk_forward_config.directional_barrier_compare_terminal_direction is True
 
+    with pytest.raises(ValueError, match="zero (all discovered) or positive"):
+        ModelTrainingRuntimeConfig.from_env({
+            "APP_MODEL_TRAINING_MAX_INSTRUMENTS": "-1",
+        })
     with pytest.raises(ValueError, match="true or false"):
         ModelTrainingRuntimeConfig.from_env({"APP_MODEL_TRAINING_ENABLED": "yes"})
     with pytest.raises(ValueError, match="true or false"):
@@ -1941,6 +1950,47 @@ def test_model_training_runtime_config_loads_and_validates_schedule() -> None:
         validation_fraction=0.2,
     )
     assert alternate_split.minimum_labelled_examples == 150
+
+
+
+@pytest.mark.asyncio
+async def test_training_selection_includes_full_discovered_universe_outside_live_batch_cap() -> None:
+    application, trading, _ = make_application_runtime(with_model=False)
+    application.config = replace(application.config, maximum_instruments_per_cycle=2)
+    instruments = tuple(
+        Instrument(
+            exchange_id="binance",
+            symbol=f"ALT{index:03d}/USDT",
+            base_asset=f"ALT{index:03d}",
+            quote_asset="USDT",
+            product_type="spot",
+            supports_long=True,
+            supports_short=False,
+        )
+        for index in range(75)
+    )
+
+    live_batch = application._select_instrument_batch(instruments, "live-test")
+    full_training_universe = application._select_training_instruments(
+        instruments,
+        "training-all-test",
+        0,
+    )
+    capped_training_batch = application._select_training_instruments(
+        instruments,
+        "training-capped-test",
+        30,
+    )
+
+    assert len(live_batch) == 2
+    assert len(full_training_universe) == 75
+    assert {item.symbol for item in full_training_universe} == {
+        item.symbol for item in instruments
+    }
+    assert len(capped_training_batch) == 30
+
+    await trading.close()
+    application.close()
 
 
 def test_snapshot_multiplier_increases_pre_split_coverage_without_changing_fit_cap() -> None:
