@@ -99,6 +99,7 @@ def _normalise_symbol(symbol: str) -> tuple[str, Instrument]:
 
 def stored_spot_symbols(data_directory: Path) -> tuple[str, ...]:
     """Return the union of symbols ever stored in the local Binance Spot tables."""
+    periods = _daily_archive_periods(start_date, end_date)
     database_path = data_directory.expanduser().resolve() / "market_data.sqlite3"
     if not database_path.is_file():
         raise BinancePublicDataError(
@@ -627,7 +628,7 @@ def import_spot_klines(
         native_symbol, instrument = _normalise_symbol(symbol)
         unique_symbols[instrument.symbol] = (native_symbol, instrument)
 
-    total_archives = len(unique_symbols) * len(periods)
+    total_archives = len(unique_symbols) * days_requested
     if total_archives > max_archives:
         raise BinancePublicDataError(
             f"Requested {total_archives} archive files, exceeding max_archives={max_archives}. "
@@ -1212,7 +1213,9 @@ def import_spot_aggtrades(
     if max_archives < 1 or max_archive_bytes < 1 or max_uncompressed_bytes < 1:
         raise BinancePublicDataError("All archive size and count limits must be positive.")
 
-    periods = _daily_archive_periods(start_date, end_date)
+    if start_date > end_date:
+        raise BinancePublicDataError("start_date must be on or before end_date.")
+    days_requested = (end_date - start_date).days + 1
     unique_symbols: dict[str, tuple[str, Instrument]] = {}
     for symbol in symbols:
         native_symbol, instrument = _normalise_symbol(symbol)
