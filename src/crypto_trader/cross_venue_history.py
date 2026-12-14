@@ -231,7 +231,10 @@ class BybitSpotHistoryAdapter:
                 if response.status_code in {418, 429}:
                     raw_retry_after = response.headers.get("Retry-After", "")
                     try:
-                        retry_after = max(0.0, float(raw_retry_after))
+                        retry_after = float(raw_retry_after)
+                        if not math.isfinite(retry_after) or retry_after < 0:
+                            raise ValueError("invalid Retry-After")
+                        retry_after = min(retry_after, 60.0)
                     except ValueError:
                         retry_after = min(2.0 ** attempt, 15.0)
                     await self._pacer.defer_for(retry_after)
@@ -253,7 +256,12 @@ class BybitSpotHistoryAdapter:
                     continue
 
                 response.raise_for_status()
-                payload = response.json()
+                try:
+                    payload = response.json()
+                except ValueError as exc:
+                    raise MarketDataNormalizationError(
+                        "Bybit returned invalid JSON for its Spot kline response."
+                    ) from exc
                 if not isinstance(payload, dict):
                     raise MarketDataNormalizationError(
                         "Bybit returned a malformed Spot kline response."
@@ -414,6 +422,12 @@ class VenueHistorySlice:
         start = _aware_utc(self.requested_start, "requested_start")
         end = _aware_utc(self.requested_end, "requested_end")
         retrieved = _aware_utc(self.retrieved_at, "retrieved_at")
+        if start < self.alias.valid_from or (
+            self.alias.valid_until is not None and end > self.alias.valid_until
+        ):
+            raise DomainValidationError(
+                "Venue history slice exceeds its verified identity interval."
+            )
         if start >= end:
             raise DomainValidationError("Venue history slice end must follow start.")
         if self.canonical_asset_id != self.alias.canonical_asset_id:
@@ -430,6 +444,10 @@ class VenueHistorySlice:
             if not self.alias.is_valid_at(candle.open_time):
                 raise DomainValidationError(
                     "Venue history candle falls outside its verified identity interval."
+                )
+            if candle.close_time >= end:
+                raise DomainValidationError(
+                    "Venue history candle closes outside its requested as-of boundary."
                 )
             if candle.close_time >= retrieved:
                 raise DomainValidationError(
