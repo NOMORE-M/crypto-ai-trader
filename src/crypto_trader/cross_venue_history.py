@@ -432,7 +432,16 @@ class VenueHistorySlice:
             raise DomainValidationError("Venue history slice end must follow start.")
         if self.canonical_asset_id != self.alias.canonical_asset_id:
             raise DomainValidationError("Venue history slice identity does not match alias.")
+        previous_open_time: datetime | None = None
         for candle in self.candles:
+            if (
+                previous_open_time is not None
+                and candle.open_time <= previous_open_time
+            ):
+                raise DomainValidationError(
+                    "Venue history candles must be unique and chronological."
+                )
+            previous_open_time = candle.open_time
             if candle.instrument != self.alias.instrument:
                 raise DomainValidationError(
                     "Venue history slice contains a different instrument."
