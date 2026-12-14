@@ -99,7 +99,6 @@ def _normalise_symbol(symbol: str) -> tuple[str, Instrument]:
 
 def stored_spot_symbols(data_directory: Path) -> tuple[str, ...]:
     """Return the union of symbols ever stored in the local Binance Spot tables."""
-    periods = _daily_archive_periods(start_date, end_date)
     database_path = data_directory.expanduser().resolve() / "market_data.sqlite3"
     if not database_path.is_file():
         raise BinancePublicDataError(
