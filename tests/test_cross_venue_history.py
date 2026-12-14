@@ -4,8 +4,6 @@ from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
-from typing import Sequence
-
 import httpx
 import pytest
 
@@ -317,7 +315,8 @@ async def test_client_splits_alias_history_and_preserves_rebrand_suspension() ->
         timeframe="5m",
     )
 
-    assert slices == ()
+    assert len(slices) == 2
+    assert all(not item.candles for item in slices)
     assert len(adapter.calls) == 2
     assert adapter.calls[0] == (old_symbol, start, delisted)
     assert adapter.calls[1] == (new_symbol, relisted, end)
@@ -361,12 +360,84 @@ def test_venue_history_slice_rejects_candles_outside_identity_interval() -> None
         base_volume=Decimal("1"),
     )
 
-    with pytest.raises(DomainValidationError, match="outside its requested interval"):
+    with pytest.raises(DomainValidationError, match="outside its verified identity interval"):
         VenueHistorySlice(
             canonical_asset_id="asset:toncoin",
             alias=alias,
             requested_start=valid_from,
             requested_end=ts("2026-01-03T00:00:00"),
             retrieved_at=ts("2026-01-04T00:00:00"),
+            candles=(candle,),
+        )
+
+
+
+@pytest.mark.asyncio
+async def test_bybit_empty_history_is_not_filled_with_synthetic_candles() -> None:
+    client = httpx.AsyncClient(
+        transport=httpx.MockTransport(
+            lambda request: httpx.Response(200, json=bybit_response([]))
+        ),
+        base_url="https://api.bybit.com",
+    )
+    adapter = BybitSpotHistoryAdapter(client, requests_per_second=1000)
+
+    candles = await adapter.get_ohlcv(
+        make_instrument(),
+        "5m",
+        ts("2026-01-01T00:00:00"),
+        ts("2026-01-01T01:00:00"),
+    )
+
+    assert candles == ()
+    await adapter.close()
+    await client.aclose()
+
+
+@pytest.mark.asyncio
+async def test_bybit_rejects_invalid_json() -> None:
+    client = httpx.AsyncClient(
+        transport=httpx.MockTransport(
+            lambda request: httpx.Response(200, content=b"not-json")
+        ),
+        base_url="https://api.bybit.com",
+    )
+    adapter = BybitSpotHistoryAdapter(client, requests_per_second=1000)
+
+    with pytest.raises(MarketDataNormalizationError, match="invalid JSON"):
+        await adapter.get_ohlcv(
+            make_instrument(),
+            "5m",
+            ts("2026-01-01T00:00:00"),
+            ts("2026-01-01T01:00:00"),
+        )
+    await adapter.close()
+    await client.aclose()
+
+
+def test_venue_history_slice_rejects_candle_closing_after_as_of_time() -> None:
+    instrument = make_instrument()
+    valid_from = ts("2026-01-01T00:00:00")
+    alias = make_alias(instrument, valid_from)
+    open_time = ts("2026-01-01T00:00:00")
+    candle = Candle(
+        instrument=instrument,
+        timeframe="5m",
+        open_time=open_time,
+        close_time=open_time + timedelta(minutes=5) - timedelta(milliseconds=1),
+        open=Decimal("100"),
+        high=Decimal("101"),
+        low=Decimal("99"),
+        close=Decimal("100"),
+        base_volume=Decimal("1"),
+    )
+
+    with pytest.raises(DomainValidationError, match="as-of boundary"):
+        VenueHistorySlice(
+            canonical_asset_id="asset:toncoin",
+            alias=alias,
+            requested_start=valid_from,
+            requested_end=ts("2026-01-01T00:04:00"),
+            retrieved_at=ts("2026-01-02T00:00:00"),
             candles=(candle,),
         )
