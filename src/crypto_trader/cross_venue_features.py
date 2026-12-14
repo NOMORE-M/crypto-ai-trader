@@ -114,53 +114,60 @@ class CrossVenuePointInTimeFeatureCalculator:
         resolved_primary = self._registry.resolve(primary_instrument, point)
 
         output: dict[str, Decimal | None] = {
-            "configured_venue_count": _ZERO,
-            "fresh_venue_count": _ZERO,
-            "coverage_ratio": None,
-            "median_price_return_short": None,
-            "median_price_return_long": None,
-            "price_return_short_range": None,
-            "price_return_long_range": None,
-            "median_quote_volume_ratio": None,
-            "price_dispersion_bps": None,
-            "mean_source_age_seconds": None,
+            "cross_venue.configured_venue_count": _ZERO,
+            "cross_venue.fresh_venue_count": _ZERO,
+            "cross_venue.coverage_ratio": None,
+            "cross_venue.median_price_return_short": None,
+            "cross_venue.median_price_return_long": None,
+            "cross_venue.price_return_short_range": None,
+            "cross_venue.price_return_long_range": None,
+            "cross_venue.median_quote_volume_ratio": None,
+            "cross_venue.price_dispersion_bps": None,
+            "cross_venue.mean_source_age_seconds": None,
         }
         if resolved_primary is None:
             return MappingProxyType(output)
 
-        eligible_by_exchange: dict[str, VenueHistorySlice] = {}
-        for history in histories:
-            instrument = history.alias.instrument
-            if history.canonical_asset_id != resolved_primary.asset_id:
-                continue
+        active_aliases: dict[str, object] = {}
+        for active_alias in self._registry.aliases_for(resolved_primary.asset_id):
+            instrument = active_alias.instrument
             if instrument.exchange_id == primary_instrument.exchange_id:
                 continue
             if instrument.product_type != "spot":
                 continue
             if instrument.quote_asset != primary_instrument.quote_asset:
                 continue
+            if not active_alias.is_valid_at(point):
+                continue
+            exchange_id = instrument.exchange_id
+            previous_alias = active_aliases.get(exchange_id)
+            if previous_alias is not None:
+                raise DomainValidationError(
+                    "Multiple active Spot instruments for one source venue and "
+                    "canonical asset/quote scope are ambiguous."
+                )
+            active_aliases[exchange_id] = active_alias
 
-            # The exact alias must be the mapping active at this feature time.
-            active_alias = self._registry.alias_for(instrument, point)
+        histories_by_exchange: dict[str, VenueHistorySlice] = {}
+        for history in histories:
+            instrument = history.alias.instrument
+            if history.canonical_asset_id != resolved_primary.asset_id:
+                continue
+            active_alias = active_aliases.get(instrument.exchange_id)
             if active_alias is None or active_alias != history.alias:
                 continue
-
-            exchange_id = instrument.exchange_id
-            previous = eligible_by_exchange.get(exchange_id)
-            if previous is not None:
-                if previous.alias.instrument != instrument:
-                    raise DomainValidationError(
-                        "Multiple active Spot instruments for one source venue and "
-                        "canonical asset/quote scope are ambiguous."
-                    )
+            if instrument.exchange_id in histories_by_exchange:
                 raise DomainValidationError(
                     "Duplicate venue history slices were supplied for one instrument."
                 )
-            eligible_by_exchange[exchange_id] = history
+            histories_by_exchange[instrument.exchange_id] = history
 
-        output["configured_venue_count"] = Decimal(len(eligible_by_exchange))
+        output["cross_venue.configured_venue_count"] = Decimal(len(active_aliases))
         fresh: list[_FreshVenue] = []
-        for history in eligible_by_exchange.values():
+        for exchange_id in sorted(active_aliases):
+            history = histories_by_exchange.get(exchange_id)
+            if history is None:
+                continue
             candles = history.candles
             if any(candle.timeframe != self._config.timeframe for candle in candles):
                 raise DomainValidationError(
@@ -187,9 +194,9 @@ class CrossVenuePointInTimeFeatureCalculator:
                 )
             )
 
-        output["fresh_venue_count"] = Decimal(len(fresh))
+        output["cross_venue.fresh_venue_count"] = Decimal(len(fresh))
         if eligible_by_exchange:
-            output["coverage_ratio"] = (
+            output["cross_venue.coverage_ratio"] = (
                 Decimal(len(fresh)) / Decimal(len(eligible_by_exchange))
             )
         if not fresh:
@@ -210,6 +217,7 @@ class CrossVenuePointInTimeFeatureCalculator:
                 candles,
                 item.latest_index,
                 self._config.short_return_bars,
+                point,
             )
             if short_return is not None:
                 short_returns.append(short_return)
@@ -218,6 +226,7 @@ class CrossVenuePointInTimeFeatureCalculator:
                 candles,
                 item.latest_index,
                 self._config.long_return_bars,
+                point,
             )
             if long_return is not None:
                 long_returns.append(long_return)
@@ -226,17 +235,18 @@ class CrossVenuePointInTimeFeatureCalculator:
                 candles,
                 item.latest_index,
                 self._config.volume_lookback_bars,
+                point,
             )
             if volume_ratio is not None:
                 volume_ratios.append(volume_ratio)
 
-        output["median_price_return_short"] = _median(short_returns)
-        output["median_price_return_long"] = _median(long_returns)
-        output["price_return_short_range"] = self._range(short_returns)
-        output["price_return_long_range"] = self._range(long_returns)
-        output["median_quote_volume_ratio"] = _median(volume_ratios)
-        output["price_dispersion_bps"] = self._price_dispersion_bps(latest_prices)
-        output["mean_source_age_seconds"] = (
+        output["cross_venue.median_price_return_short"] = _median(short_returns)
+        output["cross_venue.median_price_return_long"] = _median(long_returns)
+        output["cross_venue.price_return_short_range"] = self._range(short_returns)
+        output["cross_venue.price_return_long_range"] = self._range(long_returns)
+        output["cross_venue.median_quote_volume_ratio"] = _median(volume_ratios)
+        output["cross_venue.price_dispersion_bps"] = self._price_dispersion_bps(latest_prices)
+        output["cross_venue.mean_source_age_seconds"] = (
             sum(source_ages, start=_ZERO) / Decimal(len(source_ages))
         )
         return MappingProxyType(output)
@@ -246,6 +256,7 @@ class CrossVenuePointInTimeFeatureCalculator:
         candles: Sequence[Candle],
         latest_index: int,
         lookback_bars: int,
+        as_of: datetime,
     ) -> Decimal | None:
         """Calculate a return only when every expected bar in its window exists."""
         first_index = latest_index - lookback_bars
@@ -267,6 +278,7 @@ class CrossVenuePointInTimeFeatureCalculator:
         candles: Sequence[Candle],
         latest_index: int,
         lookback_bars: int,
+        as_of: datetime,
     ) -> Decimal | None:
         """Compare latest quote volume with the prior contiguous-window mean."""
         first_index = latest_index - lookback_bars
@@ -277,6 +289,8 @@ class CrossVenuePointInTimeFeatureCalculator:
             return None
         for previous, current in zip(selected, selected[1:], strict=False):
             if current.open_time - previous.open_time != self._duration:
+                return None
+            if current.close_time + self._config.publication_lag > as_of:
                 return None
 
         latest_volume = selected[-1].quote_volume
