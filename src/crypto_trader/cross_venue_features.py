@@ -14,7 +14,7 @@ from decimal import Decimal
 from statistics import median
 from types import MappingProxyType
 
-from .asset_identity import AssetIdentityRegistry
+from .asset_identity import AssetIdentityRegistry, AssetInstrumentAlias
 from .cross_venue_history import VenueHistorySlice
 from .foundation import DomainValidationError, Instrument
 from .market_intelligence import Candle, _timeframe_duration
@@ -51,6 +51,10 @@ class CrossVenueFeatureConfig:
 
     def __post_init__(self) -> None:
         _timeframe_duration(self.timeframe)
+        if not isinstance(self.publication_lag, timedelta):
+            raise DomainValidationError("publication_lag must be a timedelta.")
+        if not isinstance(self.maximum_source_age, timedelta):
+            raise DomainValidationError("maximum_source_age must be a timedelta.")
         if self.publication_lag < timedelta(0):
             raise DomainValidationError("publication_lag cannot be negative.")
         if self.maximum_source_age <= timedelta(0):
@@ -128,7 +132,7 @@ class CrossVenuePointInTimeFeatureCalculator:
         if resolved_primary is None:
             return MappingProxyType(output)
 
-        active_aliases: dict[str, object] = {}
+        active_aliases: dict[str, AssetInstrumentAlias] = {}
         for active_alias in self._registry.aliases_for(resolved_primary.asset_id):
             instrument = active_alias.instrument
             if instrument.exchange_id == primary_instrument.exchange_id:
@@ -195,9 +199,9 @@ class CrossVenuePointInTimeFeatureCalculator:
             )
 
         output["cross_venue.fresh_venue_count"] = Decimal(len(fresh))
-        if eligible_by_exchange:
+        if active_aliases:
             output["cross_venue.coverage_ratio"] = (
-                Decimal(len(fresh)) / Decimal(len(eligible_by_exchange))
+                Decimal(len(fresh)) / Decimal(len(active_aliases))
             )
         if not fresh:
             return MappingProxyType(output)
@@ -267,6 +271,8 @@ class CrossVenuePointInTimeFeatureCalculator:
             return None
         for previous, current in zip(selected, selected[1:], strict=False):
             if current.open_time - previous.open_time != self._duration:
+                return None
+            if current.close_time + self._config.publication_lag > as_of:
                 return None
         starting_price = selected[0].close
         if starting_price <= _ZERO:
