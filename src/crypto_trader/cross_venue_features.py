@@ -48,6 +48,7 @@ class CrossVenueFeatureConfig:
     short_return_bars: int = 3
     long_return_bars: int = 12
     volume_lookback_bars: int = 12
+    maximum_cross_venue_skew: timedelta = timedelta(0)
 
     def __post_init__(self) -> None:
         _timeframe_duration(self.timeframe)
@@ -55,6 +56,10 @@ class CrossVenueFeatureConfig:
             raise DomainValidationError("publication_lag must be a timedelta.")
         if not isinstance(self.maximum_source_age, timedelta):
             raise DomainValidationError("maximum_source_age must be a timedelta.")
+        if not isinstance(self.maximum_cross_venue_skew, timedelta):
+            raise DomainValidationError("maximum_cross_venue_skew must be a timedelta.")
+        if self.maximum_cross_venue_skew < timedelta(0):
+            raise DomainValidationError("maximum_cross_venue_skew cannot be negative.")
         if self.publication_lag < timedelta(0):
             raise DomainValidationError("publication_lag cannot be negative.")
         if self.maximum_source_age <= timedelta(0):
@@ -120,6 +125,7 @@ class CrossVenuePointInTimeFeatureCalculator:
         output: dict[str, Decimal | None] = {
             "cross_venue.configured_venue_count": _ZERO,
             "cross_venue.fresh_venue_count": _ZERO,
+            "cross_venue.synchronous_venue_count": _ZERO,
             "cross_venue.coverage_ratio": None,
             "cross_venue.median_price_return_short": None,
             "cross_venue.median_price_return_long": None,
@@ -206,13 +212,30 @@ class CrossVenuePointInTimeFeatureCalculator:
         if not fresh:
             return MappingProxyType(output)
 
+        newest_available_at = max(
+            item.history.candles[item.latest_index].close_time
+            + self._config.publication_lag
+            for item in fresh
+        )
+        synchronous = [
+            item
+            for item in fresh
+            if newest_available_at
+            - (
+                item.history.candles[item.latest_index].close_time
+                + self._config.publication_lag
+            )
+            <= self._config.maximum_cross_venue_skew
+        ]
+        output["cross_venue.synchronous_venue_count"] = Decimal(len(synchronous))
+
         short_returns: list[Decimal] = []
         long_returns: list[Decimal] = []
         volume_ratios: list[Decimal] = []
         latest_prices: list[Decimal] = []
         source_ages = [Decimal(str(item.age.total_seconds())) for item in fresh]
 
-        for item in fresh:
+        for item in synchronous:
             candles = item.history.candles
             latest = candles[item.latest_index]
             latest_prices.append(latest.close)
@@ -269,10 +292,13 @@ class CrossVenuePointInTimeFeatureCalculator:
         selected = candles[first_index : latest_index + 1]
         if len(selected) != lookback_bars + 1:
             return None
+        if any(
+            candle.close_time + self._config.publication_lag > as_of
+            for candle in selected
+        ):
+            return None
         for previous, current in zip(selected, selected[1:], strict=False):
             if current.open_time - previous.open_time != self._duration:
-                return None
-            if current.close_time + self._config.publication_lag > as_of:
                 return None
         starting_price = selected[0].close
         if starting_price <= _ZERO:
@@ -293,10 +319,13 @@ class CrossVenuePointInTimeFeatureCalculator:
         selected = candles[first_index : latest_index + 1]
         if len(selected) != lookback_bars + 1:
             return None
+        if any(
+            candle.close_time + self._config.publication_lag > as_of
+            for candle in selected
+        ):
+            return None
         for previous, current in zip(selected, selected[1:], strict=False):
             if current.open_time - previous.open_time != self._duration:
-                return None
-            if current.close_time + self._config.publication_lag > as_of:
                 return None
 
         latest_volume = selected[-1].quote_volume
