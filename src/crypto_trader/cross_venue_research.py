@@ -208,7 +208,10 @@ class CrossVenueEarlySurgeAblation:
                     example.features.as_of,
                 )),
             )
-            collisions = sorted(set(existing).intersection(derived))
+            collisions = sorted(
+                name for name in existing
+                if name.partition(".")[0] == "cross_venue"
+            )
             if collisions:
                 raise DomainValidationError(
                     "Cross-venue ablation cannot overwrite existing feature values: "
