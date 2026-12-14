@@ -27,7 +27,7 @@ References:
 
 ## Bounded archive importer — merged PR #72
 
-The current merged main branch (commit a03ab000, after PRs #74 and #75) includes `crypto_trader.binance_public_data` and exposes the Spot 5m kline importer through the existing maintenance CLI. The separate daily aggTrade implementation is being reviewed on the unmerged PR #76 branch:
+The merged main branch (commit d69ec2c, after PR #76) includes `crypto_trader.binance_public_data` and exposes both the Spot 5m kline importer and the daily aggTrade flow importer through the existing maintenance CLI:
 
 ```bash
 crypto-ai-trader-sqlite import-binance-spot-klines \
@@ -72,9 +72,9 @@ Omit `--timeframe` to include every stored timeframe. The JSON report includes e
 - Because training batches rotate, any bounded forward capture design must coordinate with batch selection or use a scalable rotation/sampling schedule. A fixed watchlist cannot be assumed to cover future fit and held-out instruments.
 - Preserve natural class prevalence, purged chronological splits, point-in-time feature availability and all existing model-promotion gates.
 
-## Historical aggTrade flow import — PR #76 (pending review)
+## Historical aggTrade flow import — merged PR #76
 
-The unmerged PR #76 branch implements `crypto-ai-trader-sqlite import-binance-spot-aggtrades` for daily Binance Spot aggTrade archives. Do not treat the command as available on `main` until PR #76 merges. It imports event-time flow into the existing `spot_microstructure_5m` observation schema, using a unique `archive-aggTrades:` external-ID prefix so archived rows do not overwrite live observations.
+The merged main branch includes `crypto-ai-trader-sqlite import-binance-spot-aggtrades` for daily Binance Spot aggTrade archives. The importer writes into the existing observation table and does not create a new raw-trade table. It imports event-time flow into the existing `spot_microstructure_5m` observation schema, using a unique `archive-aggTrades:` external-ID prefix so archived rows do not overwrite live observations.
 
 The importer is intentionally daily-only because monthly aggregate-trade ZIPs can become large. It supports broad local symbol selection via `--all-stored-spot-symbols`, plus supplemental symbols via `--symbols-file` or repeated `--symbol`. Limits are per run (24 archive files by default), per compressed archive (256 MiB) and per uncompressed CSV (2 GiB). A full-day archive is streamed row-by-row into at most 288 in-memory bucket accumulators; raw trade rows are not retained in memory. Each archive is checksum/ZIP/CSV validated before observations are compared with the database.
 
@@ -88,7 +88,7 @@ The flow convention matches the live stream:
 
 Archive observations use `source_id=binance-spot`, `dataset=spot_microstructure_5m`, schema version 1, and current v8 provider identity matching. Quote fields (`best_bid`, `best_ask`, quote sizes and `quote_observed_at_ms`) are always null; this data cannot satisfy spread coverage. Historical flow buckets are stamped at their own five-minute close and the feature provider retains the point-in-time observation cutoff.
 
-As with kline import, dry-run is the default. Writes require explicit `--apply`, `--confirm-application-stopped`, a separate `--backup-dir`, and successful manifest/checksum verification of all four stores. Each day/symbol archive is its own transaction; identical observations are skipped, conflicts fail closed, and the operation is safely retryable. Keep the application stopped during all applying batches.
+As with kline import, dry-run is the default. Writes require explicit `--apply`, `--confirm-application-stopped`, a separate `--backup-dir`, and successful manifest/checksum verification of all four stores. Each day/symbol archive is its own transaction; identical observations are skipped, conflicts fail closed, and the operation is safely retryable. Keep the application stopped during all applying batches. If a different existing live observation already owns the same five-minute bucket, the archive observation is skipped by `bucket_start_ms` even when the live receive timestamp precedes the bucket close; this preserves the live observation's best-bid/ask fields and prevents duplicate same-time rows. The report exposes this count as `existing_bucket_rows_skipped`.
 
 The archive import adds history to SQLite, not automatically to the training window. The owner-reported observation limit is 5,000 records per instrument (about 17.4 days at 5m). Review per-dataset `--include-observations` coverage and actual disk/RAM/training runtime before increasing `APP_MODEL_TRAINING_MAX_OBSERVATIONS`; do not change local `.env` blindly.
 
