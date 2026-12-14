@@ -77,15 +77,14 @@ PR #47 adds a research-only derived label:
 - Held-out metrics include early count/prevalence, the share of successful surges that were early, median time-to-surge, and the share of existing surge-threshold-selected signals whose realised outcome was early.
 - These metrics do not change surge-label v4, production model weights, routing, decision rules or promotion policy.
 
-PR #48 adds a metrics-only early-surge classifier to the existing opt-in grouped feature-ablation runner:
-- Uses the baseline feature vector initially (no additional market-feature groups).
-- Fits feature scaling and classifier weights on training rows only, using natural class prevalence.
-- Fits probability temperature on an earlier validation subset after purging examples whose outcome windows overlap the later validation audit.
-- Audits reliability on later validation examples.
-- Reports Brier score/skill, log loss, average precision, precision/recall at 0.70 and selected-signal gross/estimated after-cost diagnostics on the untouched test partition.
-- The result appears in `/api/training` as an `early_surge_research_head` entry inside `feature_ablation_results`.
+PR #48 adds a metrics-only early-surge classifier to the existing opt-in grouped feature-ablation runner. The original baseline-only experiment remains the reference. The runner now compares the early-surge target across baseline, `price_structure`, `spot_flow`, `spot_depth`, `volatility`, and all supported families together, using the same purged chronological train/validation/test partitions:
+- Feature scaling and classifier weights are fitted on training rows only, using natural class prevalence.
+- Each experiment fits probability temperature on the earlier validation subset after purging outcomes that overlap the later validation audit.
+- Reliability is audited on the later, untouched validation rows.
+- Each held-out test report includes Brier score/skill, log loss, average precision, precision/recall at 0.70 and selected-signal gross/estimated after-cost diagnostics.
+- Results appear as separate early-surge entries in `feature_ablation_results`; unavailable feature families are explicitly reported as skipped.
 - Fail-closed tests verify that no early-positive training class returns `insufficient_training_class_variation`, and a validation audit missing either class returns `uncalibrated_research_only`.
-- It produces no model artifact, is not registered or promoted, and is never read by production inference or the decision engine.
+- All variants are metrics-only: no model artifact, registry row, promotion, production inference, decision-engine or execution effect is created.
 
 PR #49 adds a separate first-passage outcome label:
 - `UPPER_FIRST`, `LOWER_FIRST`, `NEITHER` and `AMBIGUOUS` describe which of configurable +5% / -6% barriers is reached first.
@@ -101,7 +100,7 @@ PR #50 adds the four-class first-passage classifier:
 - The held-out report contains multiclass Brier/skill, log loss, confusion matrix, macro recall and class-wise Brier, precision, recall and average precision, including explicit `LOWER_FIRST` diagnostics.
 - The head is metrics-only: no artifact, model registry record, promotion, production routing, SHORT proposal or execution.
 
-The opt-in fixed-split workflow performs six surge-feature fits plus the binary early-surge and four-class barrier research heads: up to eight fits per selected horizon. The repeated barrier study adds nine more fits, and the optional matched terminal-direction baseline adds another nine. The full controlled workload can therefore reach 26 fits per selected horizon when all switches are enabled. All switches remain disabled by default and the horizon count is bounded by `APP_MODEL_FEATURE_ABLATION_MAX_HORIZONS`.
+The opt-in fixed-split workflow performs six general-surge feature comparisons, six early-surge feature comparisons and one four-class barrier research head: up to 13 fits per selected horizon. The repeated barrier study adds nine more fits, and the optional matched terminal-direction baseline adds another nine. The full controlled workload can therefore reach 31 fits per selected horizon when all switches are enabled. All switches remain disabled by default and the horizon count is bounded by `APP_MODEL_FEATURE_ABLATION_MAX_HORIZONS`.
 
 PR #51 adds repeated future-window and unseen-instrument evaluation:
 - Three expanding chronological test windows are crossed with three deterministic balanced instrument groups, yielding nine folds per selected horizon. Every asset group is tested in every time window.
