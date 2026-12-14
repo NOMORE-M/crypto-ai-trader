@@ -582,7 +582,10 @@ def _build_parser() -> argparse.ArgumentParser:
     aggtrade_import.add_argument(
         "--apply",
         action="store_true",
-        help="Write validated flow buckets; requires a verified backup and stopped-app confirmation.",
+        help=(
+            "Write validated flow buckets; requires a verified backup and "
+            "stopped-app confirmation."
+        ),
     )
     aggtrade_import.add_argument(
         "--confirm-application-stopped",
