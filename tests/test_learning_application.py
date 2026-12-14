@@ -1891,7 +1891,7 @@ def test_model_training_runtime_config_loads_and_validates_schedule() -> None:
     assert walk_forward_config.directional_barrier_walk_forward_max_training_examples == 2500
     assert walk_forward_config.directional_barrier_compare_terminal_direction is True
 
-    with pytest.raises(ValueError, match="zero (all discovered) or positive"):
+    with pytest.raises(ValueError, match=r"zero \(all discovered\) or positive"):
         ModelTrainingRuntimeConfig.from_env({
             "APP_MODEL_TRAINING_MAX_INSTRUMENTS": "-1",
         })
