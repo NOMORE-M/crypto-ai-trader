@@ -17,7 +17,12 @@ from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from urllib.parse import quote
 
-from crypto_trader.binance_public_data import import_spot_klines, stored_spot_symbols
+from crypto_trader.binance_public_data import (
+    DEFAULT_MAX_AGGTRADE_ARCHIVE_BYTES,
+    import_spot_aggtrades,
+    import_spot_klines,
+    stored_spot_symbols,
+)
 from crypto_trader.foundation import backup_sqlite_database, verify_sqlite_connection
 
 DATABASE_FILES = (
@@ -506,6 +511,85 @@ def _build_parser() -> argparse.ArgumentParser:
         ),
     )
 
+    aggtrade_import = commands.add_parser(
+        "import-binance-spot-aggtrades",
+        help=(
+            "Download checksum-verified daily Spot aggTrade archives into complete "
+            "5m flow observations; dry-run unless --apply is supplied."
+        ),
+        description=(
+            "Aggregate historical Binance Spot aggTrades into the existing "
+            "spot_microstructure_5m observation schema. Archived trades do not "
+            "provide bookTicker quotes or historical spread."
+        ),
+    )
+    aggtrade_import.add_argument("--data-dir", type=Path, default=Path("data"))
+    aggtrade_import.add_argument(
+        "--backup-dir",
+        type=Path,
+        help="Separate verified four-store backup directory required with --apply.",
+    )
+    aggtrade_import.add_argument(
+        "--symbol",
+        action="append",
+        default=[],
+        help="Spot symbol in BASE/QUOTE form. Repeat for multiple symbols.",
+    )
+    aggtrade_import.add_argument(
+        "--symbols-file",
+        type=Path,
+        help=(
+            "Optional UTF-8 file with one BASE/QUOTE symbol per line; "
+            "blank lines and # comments are ignored."
+        ),
+    )
+    aggtrade_import.add_argument(
+        "--all-stored-spot-symbols",
+        action="store_true",
+        help=(
+            "Include the union of Binance Spot symbols recorded in local market ticker "
+            "and candle tables, including inactive historical symbols."
+        ),
+    )
+    aggtrade_import.add_argument(
+        "--start-date",
+        required=True,
+        help="Inclusive UTC day in YYYY-MM-DD format.",
+    )
+    aggtrade_import.add_argument(
+        "--end-date",
+        required=True,
+        help="Inclusive UTC day in YYYY-MM-DD format.",
+    )
+    aggtrade_import.add_argument(
+        "--max-archives",
+        type=int,
+        default=24,
+        help="Maximum daily archive files per run (default: 24).",
+    )
+    aggtrade_import.add_argument(
+        "--max-archive-mb",
+        type=int,
+        default=DEFAULT_MAX_AGGTRADE_ARCHIVE_BYTES // (1024 * 1024),
+        help="Maximum compressed daily archive size in MiB (default: 256).",
+    )
+    aggtrade_import.add_argument(
+        "--max-uncompressed-gb",
+        type=int,
+        default=2,
+        help="Maximum uncompressed daily CSV size in GiB (default: 2).",
+    )
+    aggtrade_import.add_argument(
+        "--apply",
+        action="store_true",
+        help="Write validated flow buckets; requires a verified backup and stopped-app confirmation.",
+    )
+    aggtrade_import.add_argument(
+        "--confirm-application-stopped",
+        action="store_true",
+        help="Explicitly confirm crypto-ai-trader has been stopped before applying writes.",
+    )
+
     backup = commands.add_parser("backup", help="Create a verified, checksummed backup set.")
     backup.add_argument("--data-dir", type=Path, default=Path("data"))
     backup.add_argument("--destination", type=Path, required=True)
@@ -530,6 +614,95 @@ def main(argv: list[str] | None = None) -> int:
                 include_observations=arguments.include_observations,
             )
             print(json.dumps(report, indent=2, sort_keys=True))
+        elif arguments.command == "import-binance-spot-aggtrades":
+            symbols = list(arguments.symbol)
+            if arguments.all_stored_spot_symbols:
+                symbols.extend(stored_spot_symbols(arguments.data_dir))
+            if arguments.symbols_file is not None:
+                symbols_path = arguments.symbols_file.expanduser()
+                try:
+                    file_symbols = [
+                        line.strip()
+                        for line in symbols_path.read_text(encoding="utf-8").splitlines()
+                        if line.strip() and not line.lstrip().startswith("#")
+                    ]
+                except OSError as exc:
+                    raise SQLiteMaintenanceError(
+                        f"Could not read symbols file: {symbols_path}"
+                    ) from exc
+                symbols.extend(file_symbols)
+
+            try:
+                start_date = date.fromisoformat(arguments.start_date)
+                end_date = date.fromisoformat(arguments.end_date)
+            except ValueError as exc:
+                raise SQLiteMaintenanceError(
+                    "Archive dates must use the YYYY-MM-DD format."
+                ) from exc
+
+            if not symbols:
+                raise SQLiteMaintenanceError(
+                    "Supply at least one --symbol, --symbols-file or "
+                    "--all-stored-spot-symbols."
+                )
+            if arguments.max_archive_mb < 1 or arguments.max_uncompressed_gb < 1:
+                raise SQLiteMaintenanceError(
+                    "--max-archive-mb and --max-uncompressed-gb must be positive."
+                )
+
+            backup_verified = False
+            application_stopped = False
+            if arguments.apply:
+                if not arguments.confirm_application_stopped:
+                    raise SQLiteMaintenanceError(
+                        "--confirm-application-stopped is required with --apply."
+                    )
+                if arguments.backup_dir is None:
+                    raise SQLiteMaintenanceError(
+                        "--backup-dir is required with --apply; verify a coordinated "
+                        "four-store backup before importing observations."
+                    )
+                data_directory = arguments.data_dir.expanduser().resolve()
+                backup_directory = arguments.backup_dir.expanduser().resolve()
+                if (
+                    backup_directory == data_directory
+                    or backup_directory in data_directory.parents
+                    or data_directory in backup_directory.parents
+                ):
+                    raise SQLiteMaintenanceError(
+                        "--backup-dir must be separate from and outside the live data directory."
+                    )
+                verified_backup = verify_stores(
+                    backup_directory,
+                    require_manifest=True,
+                )
+                print(
+                    "Verified pre-import backup: " + ", ".join(verified_backup),
+                    file=sys.stderr,
+                )
+                backup_verified = True
+                application_stopped = True
+
+            report = import_spot_aggtrades(
+                arguments.data_dir,
+                symbols,
+                start_date,
+                end_date,
+                apply=arguments.apply,
+                backup_verified=backup_verified,
+                application_stopped=application_stopped,
+                max_archives=arguments.max_archives,
+                max_archive_bytes=arguments.max_archive_mb * 1024 * 1024,
+                max_uncompressed_bytes=arguments.max_uncompressed_gb * 1024 * 1024 * 1024,
+            )
+            print(json.dumps(report, indent=2, sort_keys=True))
+            if not arguments.apply:
+                print(
+                    "DRY RUN ONLY: no flow observations were written. Review the report, "
+                    "stop the application, and verify a coordinated four-store backup "
+                    "before rerunning with --apply.",
+                    file=sys.stderr,
+                )
         elif arguments.command == "import-binance-spot-klines":
             symbols = list(arguments.symbol)
             if arguments.all_stored_spot_symbols:
