@@ -9828,6 +9828,9 @@ class LocalApplicationOrchestrator:
                 _OUTCOME_SAMPLING_METHOD_VERSION
             )
             summary_payload["instruments_processed"] = len(selected)
+            summary_payload["maximum_concurrent_instruments"] = (
+                config.maximum_concurrent_instruments
+            )
             summary_payload["current_instrument"] = None
             summary_payload["maximum_examples_per_instrument"] = (
                 maximum_examples_per_instrument
