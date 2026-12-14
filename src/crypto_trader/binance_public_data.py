@@ -627,7 +627,7 @@ def import_spot_klines(
         native_symbol, instrument = _normalise_symbol(symbol)
         unique_symbols[instrument.symbol] = (native_symbol, instrument)
 
-    total_archives = len(unique_symbols) * days_requested
+    total_archives = len(unique_symbols) * len(periods)
     if total_archives > max_archives:
         raise BinancePublicDataError(
             f"Requested {total_archives} archive files, exceeding max_archives={max_archives}. "
