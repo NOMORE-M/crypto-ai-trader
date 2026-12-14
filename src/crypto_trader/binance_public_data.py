@@ -1121,19 +1121,28 @@ def _compare_and_store_observations(
                     + ", ".join(sorted(missing))
                 )
 
+            observation_ids = tuple(str(row[0]) for row in expected_rows)
+            placeholders = ",".join("?" for _ in observation_ids)
+            existing_rows = connection.execute(
+                """
+                SELECT observation_id, source_id, dataset, schema_version,
+                       exchange_id, symbol, instrument_json, observed_at_ms,
+                       external_id, payload_json
+                FROM market_observations
+                WHERE observation_id IN (
+                """
+                + placeholders
+                + ")",
+                observation_ids,
+            ).fetchall()
+            existing_by_id = {
+                str(row["observation_id"]): row for row in existing_rows
+            }
+
             insert_rows: list[tuple[object, ...]] = []
             existing_count = 0
             for expected in expected_rows:
-                existing = connection.execute(
-                    """
-                    SELECT observation_id, source_id, dataset, schema_version,
-                           exchange_id, symbol, instrument_json, observed_at_ms,
-                           external_id, payload_json
-                    FROM market_observations
-                    WHERE observation_id = ?
-                    """,
-                    (expected[0],),
-                ).fetchone()
+                existing = existing_by_id.get(str(expected[0]))
                 if existing is None:
                     insert_rows.append(expected)
                     continue
