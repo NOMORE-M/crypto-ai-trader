@@ -555,3 +555,10 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 - Merge commit: pending
 - Pull request: https://github.com/NOMORE-M/crypto-ai-trader/pull/83
 - Summary: Remove the implicit 10/30-market scheduled training batch default and decouple training rotation from the 50-instrument live inference cycle cap. `APP_MODEL_TRAINING_MAX_INSTRUMENTS=0` now selects every instrument dynamically discovered in the configured exchange/market/quote scope; positive values remain an explicit rotating resource cap. Add a bounded history/feature worker pool (APP_MODEL_TRAINING_WORKERS, default 4, range 1–8), with one instrument per worker and deterministic post-collection ordering. Preserve the shared per-instrument snapshot budget, the 30,000-row post-split fit ceiling, purged temporal splits, unseen-instrument holdout, natural class prevalence and all promotion gates. Add regression tests for a 75-symbol universe, a separately bounded live inference batch and concurrent training workers. No live capture, order routing, paper execution or promotion policy changes.
+
+
+## PR #87 — feat(research): add cross-venue early-surge ablation harness
+- Merged (UTC): pending
+- Merge commit: pending
+- Pull request: https://github.com/NOMORE-M/crypto-ai-trader/pull/87
+- Summary: Add a standalone offline ablation that compares the existing early-surge baseline with a cross-venue-only feature family on the same already-purged chronological split. Enriches labelled examples at each row's own as-of time using preloaded verified venue-history slices, reports train/validation/test coverage, and skips the cross-venue fit when training has no fresh verified source coverage. Metrics-only; no network access, persistence, production feature registration, model registration, scheduled-training integration, paper execution or live-trading changes.
