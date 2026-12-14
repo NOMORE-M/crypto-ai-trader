@@ -14,6 +14,7 @@ from datetime import datetime
 from decimal import Decimal
 from typing import Protocol
 
+from .asset_identity import AssetIdentityRegistry
 from .cross_venue_features import (
     CrossVenueFeatureConfig,
     CrossVenuePointInTimeFeatureCalculator,
@@ -83,13 +84,13 @@ class CrossVenueEarlySurgeAblation:
 
     def __init__(
         self,
-        registry: object,
+        registry: AssetIdentityRegistry,
         *,
         trainer: EarlySurgeResearchTrainer | None = None,
         feature_config: CrossVenueFeatureConfig | None = None,
     ) -> None:
         self._calculator = CrossVenuePointInTimeFeatureCalculator(
-            registry,  # type: ignore[arg-type]
+            registry,
             feature_config,
         )
         self._trainer = trainer if trainer is not None else LinearModelTrainer()
