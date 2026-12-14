@@ -544,5 +544,5 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 ## PR #87 — feat(research): add cross-venue early-surge ablation harness
 - Merged (UTC): pending
 - Merge commit: pending
-- Pull request: pending
+- Pull request: https://github.com/NOMORE-M/crypto-ai-trader/pull/87
 - Summary: Add a standalone offline ablation that compares the existing early-surge baseline with a cross-venue-only feature family on the same already-purged chronological split. Enriches labelled examples at each row's own as-of time using preloaded verified venue-history slices, reports train/validation/test coverage, and skips the cross-venue fit when training has no fresh verified source coverage. Metrics-only; no network access, persistence, production feature registration, model registration, scheduled-training integration, paper execution or live-trading changes.
