@@ -548,3 +548,10 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 - Merge commit: pending
 - Pull request: pending
 - Summary: Extend the opt-in early-surge research head from a baseline-only experiment to baseline, price-structure, Spot-flow, Spot-depth, volatility and all-supported-feature comparisons on the same purged chronological partitions; retain training-only fitting, natural prevalence, purged earlier calibration fit, later untouched calibration audit and untouched test; report unavailable families as skipped; expand regression coverage and update the documented fixed-split / total fit budget to 13 / 31 per horizon. Research-only metrics; no artifacts, registration, promotion, production routing, risk, paper execution or live-trading changes.
+
+
+## PR #83 — feat(learning): train across the full discovered market universe
+- Merged (UTC): pending
+- Merge commit: pending
+- Pull request: pending
+- Summary: Remove the implicit 10/30-market scheduled training batch default and decouple training rotation from the 50-instrument live inference cycle cap. `APP_MODEL_TRAINING_MAX_INSTRUMENTS=0` now selects every instrument dynamically discovered in the configured exchange/market/quote scope; positive values remain an explicit rotating resource cap. Preserve one-instrument-at-a-time history loading, the shared per-instrument snapshot budget, the 30,000-row post-split fit ceiling, purged temporal splits, unseen-instrument holdout, natural class prevalence and all promotion gates. Add regression tests for a 75-symbol universe with a separately bounded live inference batch. No live capture, order routing, paper execution or promotion policy changes.
