@@ -449,23 +449,24 @@ These diagnostics are persisted in model candidate metrics, exposed by the model
 Tests cover early first-third hits, late hits, stop-before-target paths and the held-out diagnostic calculations. The next research increment is to run this measurement on the owner's 5-minute data, then decide whether a separately calibrated early-surge prediction head is justified. Do not train or promote a second head solely because the new label exists.
 
 
-## 15. Research-only early-surge classifier
+## 15. Research-only early-surge classifier and feature-family ablations
 
-The second disposable branch, `feat/early-surge-research-head`, adds a small regularised linear classifier for the derived early-surge target. It runs only inside the existing opt-in grouped feature-ablation study, using the same purged train/validation/test split. The first implementation uses the baseline feature vector (no additional market-feature families) to keep the initial comparison interpretable.
+The early-surge research head is a small regularised linear classifier for the derived first-third-of-horizon target. It runs only inside the existing opt-in grouped feature-ablation study, using the exact same purged chronological train/validation/test split as the general upward-surge feature comparisons. The initial baseline experiment is retained as `early_surge_research_head`; the runner now adds separate early-target comparisons for `price_structure`, `spot_flow`, `spot_depth`, `volatility`, and all supported market-feature families together.
 
-The research head follows the same temporal discipline as the production trainer:
+Each experiment follows the same temporal discipline:
 
-- Feature normalisation is fit on the training partition only.
-- Binary weights are fit on training rows using the natural class prevalence; no class balancing or resampling is applied.
+- Feature normalisation and binary classifier weights are fitted on training rows only.
+- Training, calibration-fit, calibration-audit and test rows retain their natural event prevalence; there is no class balancing or resampling.
 - Probability temperature is selected on the earlier, purged validation-fit subset.
-- Calibration reliability is audited on later, untouched validation rows.
-- Brier score/skill, log loss, average precision, precision/recall at 0.70, and selected-signal gross/after-cost diagnostics are calculated only on the untouched test partition.
+- Calibration reliability is audited on the later, untouched validation rows.
+- Brier score/skill, log loss, average precision, precision/recall at 0.70 and selected-signal gross/estimated after-cost diagnostics are calculated only on the untouched test partition.
+- Each report identifies its included feature families and partition counts. A requested family with no available training inputs is explicitly reported as `skipped_no_features`, not substituted with another feature set.
 
-The result is appended to `feature_ablation_results` as `early_surge_research_head`. It is a metrics-only experiment: it creates no artifact, is not registered, cannot be promoted, does not modify the production forecast contract and is not read by the router or decision engine. A low or uncalibrated result is useful evidence; do not relax the sample or calibration requirements to force a pass.
+The result entries appear separately in `feature_ablation_results` as `early_surge_research_head`, `early_surge_price_structure`, `early_surge_spot_flow`, `early_surge_spot_depth`, `early_surge_volatility` and `early_surge_all_market_features`. These are metrics-only experiments: they create no artifact, are not registered or promoted, do not modify the production forecast contract and are never read by the router or decision engine. A low, missing or uncalibrated result is useful evidence; do not relax sample or calibration requirements to force a pass.
 
-The existing grouped surge-feature comparison contains six fits (baseline, price structure, Spot flow, Spot depth, volatility and all supported market features). Enabling the runner now adds at most one more early-surge research fit for each selected horizon, for a maximum of seven linear fits per horizon. It remains disabled by default and is bounded by `APP_MODEL_FEATURE_ABLATION_MAX_HORIZONS`.
+The fixed-split grouped study now contains 13 fits per selected horizon: six general upward-surge feature comparisons, six early-surge feature comparisons, and one four-class first-passage research head. The optional repeated barrier study adds nine fits, and its optional matched terminal-direction baseline adds another nine; the full controlled workload therefore reaches at most 31 fits per selected horizon. The runner remains disabled by default and is bounded by `APP_MODEL_FEATURE_ABLATION_MAX_HORIZONS`.
 
-The next evidence gate is a fresh owner-PC run on the actual 5-minute dataset. Inspect early-target class counts, calibration audit counts, held-out average precision/Brier skill, selected early-signal count, spread coverage and after-cost return together. The model should only become a production candidate after multi-fold future-time and unseen-instrument validation demonstrates stable incremental value.
+The next evidence gate remains a fresh owner-PC run on the actual 5-minute dataset. Compare early-target fit/audit/test class counts, calibration status and ECE, held-out AP/Brier skill/log loss, selected early-signal count, spread coverage and after-cost return together. Retain a feature family only when it improves held-out early-entry quality consistently across future periods and unseen instruments, not because its coefficients or a single split appear promising. No variant becomes a production candidate without additional multi-fold evidence and all existing independent promotion gates.
 
 
 ## 16. Independent downside-before-upside research label
@@ -493,7 +494,7 @@ If any training class is absent, the experiment returns `insufficient_training_c
 
 The result is appended as `directional_barrier_research_head` in `feature_ablation_results`. It creates no artifact, registry row, production forecast, SHORT proposal or decision-engine input. A `LOWER_FIRST` probability may eventually be investigated as a Spot LONG-risk warning, but this implementation does not create a SHORT strategy or prove profitable downside trades.
 
-The opt-in workflow now runs six surge-model feature comparisons, one binary early-surge research head and one four-class directional barrier head: up to eight small linear fits per selected horizon. It remains disabled by default and is bounded by `APP_MODEL_FEATURE_ABLATION_MAX_HORIZONS`.
+The opt-in workflow now runs six general-surge feature comparisons, six early-surge feature comparisons and one four-class directional barrier head: up to 13 small linear fits per selected horizon. It remains disabled by default and is bounded by `APP_MODEL_FEATURE_ABLATION_MAX_HORIZONS`.
 
 
 ## 18. Expanding-window and unseen-instrument validation
@@ -510,7 +511,7 @@ Each fold:
 
 Only calibrated folds contribute to aggregate metrics. The report retains all fold-level failures/abstentions, provides a pooled confusion matrix and class counts, and reports unweighted means across calibrated folds for multiclass Brier/skill, log loss, accuracy, macro recall and class-wise precision/recall/AP/Brier. LOWER_FIRST average precision is included explicitly. The per-fold training set is evenly thinned per instrument to a maximum of 4,000 rows by default; validation and test rows are not sampled or class-balanced.
 
-The scheduled application exposes this as a separate opt-in setting, APP_MODEL_DIRECTIONAL_BARRIER_WALK_FORWARD_ENABLED=true, and it requires APP_MODEL_FEATURE_ABLATION_ENABLED=true. It is disabled by default. Three time folds × three instrument groups adds nine additional linear fits per selected horizon; the total feature-ablation and research workload can therefore reach 17 fits per horizon. Begin with one horizon and the default 3×3 setting. Insufficient asset count, missing class coverage or failed calibration must remain visible as an uncalibrated result rather than being fixed by lowering thresholds.
+The scheduled application exposes this as a separate opt-in setting, APP_MODEL_DIRECTIONAL_BARRIER_WALK_FORWARD_ENABLED=true, and it requires APP_MODEL_FEATURE_ABLATION_ENABLED=true. It is disabled by default. Three time folds × three instrument groups adds nine additional linear fits per selected horizon; the 13 fixed-split fits plus those nine folds can therefore reach 22 fits per horizon. Begin with one horizon and the default 3×3 setting. Insufficient asset count, missing class coverage or failed calibration must remain visible as an uncalibrated result rather than being fixed by lowering thresholds.
 
 This is evidence infrastructure, not a production strategy. It does not register a model, promote an artifact, feed inference, authorize a SHORT, or establish profitability. A LOWER_FIRST probability may be evaluated later as a Spot LONG-risk warning, after multi-period and multi-asset results are stable.
 
@@ -524,7 +525,7 @@ Each completed paired fold reports baseline LOWER_FIRST average precision, Brier
 
 The walk-forward aggregate separately reports the number of successfully calibrated paired folds and means for the terminal baseline metrics and paired deltas. Fold-level calibration failures remain visible. This distinguishes three questions: whether terminal close direction predicts a downside-first path at all, whether the explicit barrier target improves ranking/calibration of that path, and whether either probability has usable value as a LONG-risk warning after later cost-sensitive strategy testing.
 
-The matched comparison is gated by APP_MODEL_DIRECTIONAL_BARRIER_COMPARE_TERMINAL_DIRECTION=true. It requires APP_MODEL_FEATURE_ABLATION_ENABLED=true and APP_MODEL_DIRECTIONAL_BARRIER_WALK_FORWARD_ENABLED=true. It adds nine terminal-direction candidate fits on top of the nine barrier fits; with the eight fixed-split fits, the opt-in maximum becomes 26 fits per horizon. It creates no model registry entry or deployed artifact and never enters production inference or decision policy. The default remains disabled.
+The matched comparison is gated by APP_MODEL_DIRECTIONAL_BARRIER_COMPARE_TERMINAL_DIRECTION=true. It requires APP_MODEL_FEATURE_ABLATION_ENABLED=true and APP_MODEL_DIRECTIONAL_BARRIER_WALK_FORWARD_ENABLED=true. It adds nine terminal-direction candidate fits on top of the nine barrier fits; with the 13 fixed-split fits, the opt-in maximum becomes 31 fits per horizon. It creates no model registry entry or deployed artifact and never enters production inference or decision policy. The default remains disabled.
 
 ## 20. Paired comparator consistency across time and asset groups
 
