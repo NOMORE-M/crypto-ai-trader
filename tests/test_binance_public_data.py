@@ -3,6 +3,7 @@ from __future__ import annotations
 import csv
 import hashlib
 import io
+import json
 import sqlite3
 import zipfile
 from datetime import date
@@ -15,6 +16,7 @@ from crypto_trader.binance_public_data import (
     BinancePublicDataError,
     _archive_periods,
     _timestamp_to_milliseconds,
+    import_spot_aggtrades,
     import_spot_klines,
     stored_spot_symbols,
 )
@@ -40,6 +42,23 @@ CREATE TABLE market_candles (
     PRIMARY KEY (
         exchange_id, market_type, product_type, symbol, timeframe, open_time_ms
     )
+)
+"""
+
+
+
+OBSERVATION_TABLE_SQL = """
+CREATE TABLE market_observations (
+    observation_id TEXT PRIMARY KEY,
+    source_id TEXT NOT NULL,
+    dataset TEXT NOT NULL,
+    schema_version INTEGER NOT NULL,
+    exchange_id TEXT,
+    symbol TEXT,
+    instrument_json TEXT,
+    observed_at_ms INTEGER NOT NULL,
+    external_id TEXT,
+    payload_json TEXT NOT NULL
 )
 """
 
@@ -79,6 +98,7 @@ def _create_data_directory(tmp_path: Path) -> Path:
     connection = sqlite3.connect(data / "market_data.sqlite3")
     try:
         connection.execute(CANDLE_TABLE_SQL)
+        connection.execute(OBSERVATION_TABLE_SQL)
         connection.commit()
     finally:
         connection.close()
@@ -441,3 +461,312 @@ def test_stored_spot_symbols_fails_when_database_has_no_spot_universe(
 
     with pytest.raises(BinancePublicDataError, match="No Binance Spot symbols"):
         stored_spot_symbols(data)
+
+
+
+def _make_aggtrade_archive(
+    csv_filename: str,
+    rows: list[list[str]],
+) -> bytes:
+    csv_buffer = io.StringIO(newline="")
+    writer = csv.writer(csv_buffer, lineterminator="\n")
+    writer.writerows(rows)
+    output = io.BytesIO()
+    with zipfile.ZipFile(output, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+        archive.writestr(csv_filename, csv_buffer.getvalue())
+    return output.getvalue()
+
+
+def _observation_count(data: Path) -> int:
+    connection = sqlite3.connect(data / "market_data.sqlite3")
+    try:
+        return int(
+            connection.execute(
+                "SELECT COUNT(*) FROM market_observations"
+            ).fetchone()[0]
+        )
+    finally:
+        connection.close()
+
+
+
+def test_aggtrade_archive_import_builds_complete_five_minute_flow_buckets(
+    tmp_path: Path,
+) -> None:
+    data = _create_data_directory(tmp_path)
+    date_value = date(2024, 12, 31)
+    archive_filename = "BTCUSDT-aggTrades-2024-12-31.zip"
+    csv_filename = "BTCUSDT-aggTrades-2024-12-31.csv"
+    bucket_start_ms = 1735689300000
+    archive_rows = [
+        [
+            "5", "100", "2", "1000", "1001",
+            str(bucket_start_ms + 60_000), "true", "true",
+        ],
+        [
+            "6", "101", "1", "1002", "1004",
+            str(bucket_start_ms + 120_000), "false", "true",
+        ],
+    ]
+    payload = _make_aggtrade_archive(csv_filename, archive_rows)
+    client = _mock_archive_client(archive_filename, payload)
+
+    try:
+        dry_run = import_spot_aggtrades(
+            data,
+            ["BTC/USDT"],
+            date_value,
+            date_value,
+            client=client,
+        )
+        assert dry_run["applied"] is False
+        assert dry_run["source_aggtrade_rows"] == 2
+        assert dry_run["observations"] == 288
+        assert dry_run["new_observations"] == 288
+        assert _observation_count(data) == 0
+
+        applied = import_spot_aggtrades(
+            data,
+            ["BTC/USDT"],
+            date_value,
+            date_value,
+            apply=True,
+            backup_verified=True,
+            application_stopped=True,
+            client=client,
+        )
+        assert applied["applied"] is True
+        assert applied["new_observations"] == 288
+        assert _observation_count(data) == 288
+
+        connection = sqlite3.connect(data / "market_data.sqlite3")
+        try:
+            row = connection.execute(
+                """
+                SELECT observed_at_ms, payload_json
+                FROM market_observations
+                WHERE external_id = ?
+                """,
+                (f"archive-aggTrades:BTCUSDT:{bucket_start_ms}",),
+            ).fetchone()
+            empty_row = connection.execute(
+                """
+                SELECT payload_json FROM market_observations
+                WHERE external_id = ?
+                """,
+                ("archive-aggTrades:BTCUSDT:1735689600000",),
+            ).fetchone()
+        finally:
+            connection.close()
+
+        assert row is not None
+        assert row[0] == bucket_start_ms + 299_999
+        flow = json.loads(row[1])
+        assert flow["bucket_complete"] is True
+        assert flow["aggregate_trade_count"] == 2
+        assert flow["trade_count"] == 5
+        assert flow["buyer_base_volume"] == "1"
+        assert flow["seller_base_volume"] == "2"
+        assert flow["buyer_quote_volume"] == "101"
+        assert flow["seller_quote_volume"] == "200"
+        assert flow["last_price"] == "101"
+        assert flow["last_aggregate_trade_id"] == 6
+        assert flow["last_trade_time_ms"] == bucket_start_ms + 120_000
+        assert flow["best_bid"] is None
+        assert flow["best_ask"] is None
+        assert flow["quote_observed_at_ms"] is None
+
+        assert empty_row is not None
+        empty = json.loads(empty_row[0])
+        assert empty["bucket_complete"] is True
+        assert empty["aggregate_trade_count"] == 0
+        assert empty["trade_count"] == 0
+        assert empty["buyer_quote_volume"] == "0"
+        assert empty["seller_quote_volume"] == "0"
+
+        repeated = import_spot_aggtrades(
+            data,
+            ["BTC/USDT"],
+            date_value,
+            date_value,
+            apply=True,
+            backup_verified=True,
+            application_stopped=True,
+            client=client,
+        )
+        assert repeated["new_observations"] == 0
+        assert repeated["already_present"] == 288
+        assert _observation_count(data) == 288
+    finally:
+        client.close()
+
+
+def test_aggtrade_import_normalises_2025_microsecond_timestamps(
+    tmp_path: Path,
+) -> None:
+    data = _create_data_directory(tmp_path)
+    archive_filename = "BTCUSDT-aggTrades-2025-01-01.zip"
+    csv_filename = "BTCUSDT-aggTrades-2025-01-01.csv"
+    bucket_start_ms = 1735689600000
+    archive_rows = [
+        [
+            "50", "10", "0.5", "500", "500",
+            str((bucket_start_ms + 30_000) * 1000), "false", "true",
+        ],
+    ]
+    payload = _make_aggtrade_archive(csv_filename, archive_rows)
+    client = _mock_archive_client(archive_filename, payload)
+
+    try:
+        report = import_spot_aggtrades(
+            data,
+            ["BTC/USDT"],
+            date(2025, 1, 1),
+            date(2025, 1, 1),
+            apply=True,
+            backup_verified=True,
+            application_stopped=True,
+            client=client,
+        )
+        assert report["new_observations"] == 288
+        connection = sqlite3.connect(data / "market_data.sqlite3")
+        try:
+            row = connection.execute(
+                "SELECT observed_at_ms, payload_json FROM market_observations "
+                "WHERE external_id = ?",
+                (f"archive-aggTrades:BTCUSDT:{bucket_start_ms}",),
+            ).fetchone()
+        finally:
+            connection.close()
+        assert row is not None
+        payload = json.loads(row[1])
+        assert payload["last_trade_time_ms"] == bucket_start_ms + 30_000
+        assert row[0] == bucket_start_ms + 299_999
+    finally:
+        client.close()
+
+
+def test_aggtrade_import_refuses_conflicting_observation_without_overwrite(
+    tmp_path: Path,
+) -> None:
+    data = _create_data_directory(tmp_path)
+    day = date(2024, 12, 31)
+    archive_filename = "BTCUSDT-aggTrades-2024-12-31.zip"
+    csv_filename = "BTCUSDT-aggTrades-2024-12-31.csv"
+    bucket_start_ms = 1735689300000
+    payload = _make_aggtrade_archive(
+        csv_filename,
+        [[
+            "5", "100", "2", "1000", "1001",
+            str(bucket_start_ms + 60_000), "true", "true",
+        ]],
+    )
+    client = _mock_archive_client(archive_filename, payload)
+
+    try:
+        import_spot_aggtrades(
+            data,
+            ["BTC/USDT"],
+            day,
+            day,
+            apply=True,
+            backup_verified=True,
+            application_stopped=True,
+            client=client,
+        )
+        connection = sqlite3.connect(data / "market_data.sqlite3")
+        try:
+            connection.execute(
+                """
+                UPDATE market_observations
+                SET payload_json = '{}'
+                WHERE external_id = ?
+                """,
+                (f"archive-aggTrades:BTCUSDT:{bucket_start_ms}",),
+            )
+            connection.commit()
+        finally:
+            connection.close()
+
+        with pytest.raises(BinancePublicDataError, match="conflicts"):
+            import_spot_aggtrades(
+                data,
+                ["BTC/USDT"],
+                day,
+                day,
+                apply=True,
+                backup_verified=True,
+                application_stopped=True,
+                client=client,
+            )
+        assert _observation_count(data) == 288
+        connection = sqlite3.connect(data / "market_data.sqlite3")
+        try:
+            payload_json = connection.execute(
+                "SELECT payload_json FROM market_observations WHERE external_id = ?",
+                (f"archive-aggTrades:BTCUSDT:{bucket_start_ms}",),
+            ).fetchone()[0]
+        finally:
+            connection.close()
+        assert payload_json == "{}"
+    finally:
+        client.close()
+
+
+def test_aggtrade_import_requires_apply_preconditions_and_bounds_daily_archives(
+    tmp_path: Path,
+) -> None:
+    data = _create_data_directory(tmp_path)
+    with pytest.raises(BinancePublicDataError, match="application is stopped"):
+        import_spot_aggtrades(
+            data,
+            ["BTC/USDT"],
+            date(2024, 12, 31),
+            date(2024, 12, 31),
+            apply=True,
+        )
+
+    client = httpx.Client(
+        transport=httpx.MockTransport(
+            lambda request: pytest.fail("No request should occur above the archive bound.")
+        )
+    )
+    try:
+        with pytest.raises(BinancePublicDataError, match="max_archives"):
+            import_spot_aggtrades(
+                data,
+                ["BTC/USDT", "ETH/USDT"],
+                date(2024, 12, 31),
+                date(2025, 1, 1),
+                max_archives=3,
+                client=client,
+            )
+    finally:
+        client.close()
+
+
+def test_aggtrade_import_reports_missing_archive_without_complete_buckets(
+    tmp_path: Path,
+) -> None:
+    data = _create_data_directory(tmp_path)
+    archive_filename = "BTCUSDT-aggTrades-2024-12-31.zip"
+    payload = _make_aggtrade_archive(
+        "BTCUSDT-aggTrades-2024-12-31.csv",
+        [],
+    )
+    client = _mock_archive_client(archive_filename, payload, missing=True)
+
+    try:
+        report = import_spot_aggtrades(
+            data,
+            ["BTC/USDT"],
+            date(2024, 12, 31),
+            date(2024, 12, 31),
+            client=client,
+        )
+        assert report["archive_count_unavailable"] == 1
+        assert report["observations"] == 0
+        assert report["new_observations"] == 0
+        assert _observation_count(data) == 0
+    finally:
+        client.close()
