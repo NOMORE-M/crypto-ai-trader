@@ -602,6 +602,18 @@ def test_aggtrade_archive_import_builds_complete_five_minute_flow_buckets(
         finally:
             connection.close()
 
+        # The current exchange listing contract may differ from the historical
+        # snapshot stored with an observation. Stable identity/payload remain equal.
+        connection = sqlite3.connect(data / "market_data.sqlite3")
+        try:
+            connection.execute(
+                "UPDATE market_observations SET instrument_json = ?",
+                ('{"historical_filter_snapshot":"old"}',),
+            )
+            connection.commit()
+        finally:
+            connection.close()
+
         repeated = import_spot_aggtrades(
             data,
             ["BTC/USDT"],
