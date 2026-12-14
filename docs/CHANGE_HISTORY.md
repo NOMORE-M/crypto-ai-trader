@@ -518,3 +518,10 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 - Merge commit: [b3503bb29e411e7da482662b6a87c585528dcd03](https://github.com/NOMORE-M/crypto-ai-trader/commit/b3503bb29e411e7da482662b6a87c585528dcd03)
 - Pull request: pending
 - Summary: Record PR #80's merge commit, successful PR-head and post-merge Python 3.11/3.12 quality checks, automatic deletion of its disposable branch, and the latest remote-main reference. Refresh owner-PC fast-forward guidance and correct the historical-data plan to recognise PR #72/#76 importers as already integrated, while preserving the last owner-confirmed local commit and backup protections. Documentation only; no model, source, local data, configuration, training, paper or live-trading behaviour changes.
+
+
+## PR #84 — feat(research): add effective-dated cross-venue asset identity registry
+- Merged (UTC): pending
+- Merge commit: pending
+- Pull request: https://github.com/NOMORE-M/crypto-ai-trader/pull/84
+- Summary: Add a research-only immutable registry mapping exact exchange/market/product instruments to stable canonical asset IDs over evidence-backed half-open time intervals. Reject ticker-only IDs, overlapping mappings, unknown assets, non-HTTPS evidence, naive timestamps and contract-based aliases without contract addresses. Preserve the Bybit TON-to-GRAM transition gap, distinguish OPG Spot from Linear, and support dated AERO contract migration metadata. Add registry tests and implementation notes. No venue downloads, data imports, SQLite changes, training integration, local configuration, model policy, paper execution or live-trading changes.
