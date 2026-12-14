@@ -232,7 +232,7 @@ class AssetIdentityRegistry:
         ] = {}
         for key, items in aliases_by_instrument.items():
             ordered = tuple(sorted(items, key=lambda item: item.valid_from))
-            for previous, current in zip(ordered, ordered[1:]):
+            for previous, current in zip(ordered, ordered[1:], strict=False):
                 if (
                     previous.valid_until is None
                     or current.valid_from < previous.valid_until
