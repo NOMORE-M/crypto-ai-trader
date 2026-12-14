@@ -517,4 +517,4 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 - Merged (UTC): pending
 - Merge commit: pending
 - Pull request: pending
-- Summary: Record PR #80's merge commit, successful PR-head Python 3.11/3.12 quality checks, automatic deletion of its disposable branch, and the latest remote-main reference. Refresh owner-PC fast-forward guidance while preserving the last owner-confirmed local commit and backup protections. Documentation only; no model, source, local data, configuration, training, paper or live-trading behaviour changes.
+- Summary: Record PR #80's merge commit, successful PR-head and post-merge Python 3.11/3.12 quality checks, automatic deletion of its disposable branch, and the latest remote-main reference. Refresh owner-PC fast-forward guidance and correct the historical-data plan to recognise PR #72/#76 importers as already integrated, while preserving the last owner-confirmed local commit and backup protections. Documentation only; no model, source, local data, configuration, training, paper or live-trading behaviour changes.
