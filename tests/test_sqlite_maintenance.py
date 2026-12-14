@@ -421,3 +421,51 @@ def test_binance_archive_apply_fails_closed_without_verified_backup(
 
     assert result == 1
     assert "--backup-dir is required with --apply" in capsys.readouterr().err
+
+
+def test_aggtrade_archive_cli_defaults_to_dry_run_and_broad_symbols() -> None:
+    arguments = _build_parser().parse_args(
+        [
+            "import-binance-spot-aggtrades",
+            "--all-stored-spot-symbols",
+            "--start-date",
+            "2024-12-01",
+            "--end-date",
+            "2024-12-02",
+        ]
+    )
+
+    assert arguments.command == "import-binance-spot-aggtrades"
+    assert arguments.all_stored_spot_symbols is True
+    assert arguments.apply is False
+    assert arguments.backup_dir is None
+    assert arguments.max_archives == 24
+    assert arguments.max_archive_mb == 256
+    assert arguments.max_uncompressed_gb == 2
+
+
+def test_aggtrade_archive_cli_fails_closed_without_stopped_app_confirmation(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    result = main(
+        [
+            "import-binance-spot-aggtrades",
+            "--data-dir",
+            str(tmp_path / "data"),
+            "--symbol",
+            "BTC/USDT",
+            "--start-date",
+            "2024-12-31",
+            "--end-date",
+            "2024-12-31",
+            "--apply",
+            "--backup-dir",
+            str(tmp_path / "backup"),
+        ]
+    )
+
+    assert result == 1
+    assert "--confirm-application-stopped is required with --apply" in (
+        capsys.readouterr().err
+    )
