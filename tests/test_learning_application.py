@@ -1891,10 +1891,20 @@ def test_model_training_runtime_config_loads_and_validates_schedule() -> None:
     assert walk_forward_config.directional_barrier_walk_forward_max_training_examples == 2500
     assert walk_forward_config.directional_barrier_compare_terminal_direction is True
 
-    with pytest.raises(ValueError, match=r"zero \(all discovered\) or positive"):
+    with pytest.raises(ValueError, match="invalid numeric setting"):
         ModelTrainingRuntimeConfig.from_env({
             "APP_MODEL_TRAINING_MAX_INSTRUMENTS": "-1",
         })
+    with pytest.raises(ValueError, match="zero (all discovered) or positive"):
+        ModelTrainingRuntimeConfig(maximum_instruments_per_run=-1)
+    assert ModelTrainingRuntimeConfig().maximum_concurrent_instruments == 4
+    assert ModelTrainingRuntimeConfig.from_env({
+        "APP_MODEL_TRAINING_WORKERS": "2",
+    }).maximum_concurrent_instruments == 2
+    with pytest.raises(ValueError, match="invalid numeric setting"):
+        ModelTrainingRuntimeConfig.from_env({"APP_MODEL_TRAINING_WORKERS": "9"})
+    with pytest.raises(ValueError, match="between 1 and 8"):
+        ModelTrainingRuntimeConfig(maximum_concurrent_instruments=9)
     with pytest.raises(ValueError, match="true or false"):
         ModelTrainingRuntimeConfig.from_env({"APP_MODEL_TRAINING_ENABLED": "yes"})
     with pytest.raises(ValueError, match="true or false"):
