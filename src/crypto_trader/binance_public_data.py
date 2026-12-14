@@ -45,6 +45,14 @@ class ArchivePeriod:
         return self.start_date.isoformat()
 
 
+@dataclass(frozen=True, slots=True)
+class ParsedKlineArchive:
+    """Validated unique candles and exact duplicate rows skipped from one archive."""
+
+    candles: tuple[Candle, ...]
+    duplicate_rows_skipped: int
+
+
 def _archive_periods(start_date: date, end_date: date) -> tuple[ArchivePeriod, ...]:
     if start_date > end_date:
         raise BinancePublicDataError("start_date must be on or before end_date.")
@@ -278,7 +286,7 @@ def _parse_archive(
     instrument: Instrument,
     period: ArchivePeriod,
     max_uncompressed_bytes: int,
-) -> tuple[Candle, ...]:
+) -> ParsedKlineArchive:
     try:
         archive = zipfile.ZipFile(io.BytesIO(archive_bytes))
     except (OSError, zipfile.BadZipFile) as exc:
@@ -312,6 +320,8 @@ def _parse_archive(
 
         candles: list[Candle] = []
         previous_open_ms: int | None = None
+        seen_rows: dict[int, tuple[str, ...]] = {}
+        duplicate_rows_skipped = 0
         try:
             with archive.open(member) as binary_source:
                 with io.TextIOWrapper(binary_source, encoding="utf-8", newline="") as text_source:
@@ -346,19 +356,29 @@ def _parse_archive(
                                 f"Archive {filename} row {row_number} has an "
                                 "invalid 5m close timestamp."
                             )
-                        if previous_open_ms is not None and open_ms <= previous_open_ms:
-                            raise BinancePublicDataError(
-                                f"Archive {filename} contains duplicate or "
-                                "unordered candle timestamps."
-                            )
-                        previous_open_ms = open_ms
-
                         open_time = _timestamp_datetime(open_ms, "kline open")
                         if not period_start <= open_time < period_end_exclusive:
                             raise BinancePublicDataError(
                                 f"Archive {filename} row {row_number} falls "
                                 "outside its declared period."
                             )
+
+                        row_signature = tuple(row)
+                        previous_row = seen_rows.get(open_ms)
+                        if previous_row is not None:
+                            if row_signature == previous_row:
+                                duplicate_rows_skipped += 1
+                                continue
+                            raise BinancePublicDataError(
+                                f"Archive {filename} contains a conflicting "
+                                "duplicate candle timestamp."
+                            )
+                        if previous_open_ms is not None and open_ms < previous_open_ms:
+                            raise BinancePublicDataError(
+                                f"Archive {filename} contains unordered candle timestamps."
+                            )
+                        previous_open_ms = open_ms
+                        seen_rows[open_ms] = row_signature
 
                         try:
                             trade_count = int(row[8])
@@ -389,7 +409,10 @@ def _parse_archive(
 
     if not candles:
         raise BinancePublicDataError(f"Archive {filename} contains no candle rows.")
-    return tuple(candles)
+    return ParsedKlineArchive(
+        candles=tuple(candles),
+        duplicate_rows_skipped=duplicate_rows_skipped,
+    )
 
 
 def _candle_database_row(candle: Candle) -> tuple[object, ...]:
@@ -649,6 +672,7 @@ def import_spot_klines(
     total_source_candles = 0
     total_new_candles = 0
     total_existing_candles = 0
+    total_duplicate_rows_skipped = 0
     unavailable_archives = 0
 
     try:
@@ -672,6 +696,7 @@ def import_spot_klines(
                             "new_candles": 0,
                             "already_present": 0,
                             "existing_bucket_rows_skipped": 0,
+                            "duplicate_rows_skipped": 0,
                         }
                     )
                     continue
@@ -682,7 +707,7 @@ def import_spot_klines(
                     filename,
                     archive_bytes,
                 )
-                candles = _parse_archive(
+                parsed_archive = _parse_archive(
                     archive_bytes,
                     filename=filename,
                     native_symbol=native_symbol,
@@ -690,6 +715,7 @@ def import_spot_klines(
                     period=period,
                     max_uncompressed_bytes=max_archive_bytes * 10,
                 )
+                candles = parsed_archive.candles
                 new_count, existing_count = _compare_and_store(
                     database_path,
                     candles,
@@ -698,6 +724,7 @@ def import_spot_klines(
                 total_source_candles += len(candles)
                 total_new_candles += new_count
                 total_existing_candles += existing_count
+                total_duplicate_rows_skipped += parsed_archive.duplicate_rows_skipped
                 archives.append(
                     {
                         "symbol": instrument.symbol,
@@ -706,6 +733,7 @@ def import_spot_klines(
                         "source_candles": len(candles),
                         "new_candles": new_count,
                         "already_present": existing_count,
+                        "duplicate_rows_skipped": parsed_archive.duplicate_rows_skipped,
                     }
                 )
     finally:
@@ -725,6 +753,7 @@ def import_spot_klines(
         "source_candles": total_source_candles,
         "new_candles": total_new_candles,
         "already_present": total_existing_candles,
+        "duplicate_rows_skipped": total_duplicate_rows_skipped,
         "applied": apply,
         "spread_note": (
             "Historical candles do not contain historical best-bid/ask quotes and "
