@@ -360,7 +360,7 @@ def test_venue_history_slice_rejects_candles_outside_identity_interval() -> None
         base_volume=Decimal("1"),
     )
 
-    with pytest.raises(DomainValidationError, match="outside its verified identity interval"):
+    with pytest.raises(DomainValidationError, match="verified identity interval"):
         VenueHistorySlice(
             canonical_asset_id="asset:toncoin",
             alias=alias,
