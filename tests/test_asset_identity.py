@@ -236,3 +236,31 @@ def test_instruments_for_returns_only_explicitly_mapped_venues() -> None:
 def test_canonical_asset_ids_must_be_namespaced_not_tickers() -> None:
     with pytest.raises(DomainValidationError, match="namespaced stable identifier"):
         make_asset("TON")
+
+
+
+def test_registry_returns_all_verified_alias_intervals_for_asset() -> None:
+    old = make_instrument("TON/USDT", "TON")
+    new = make_instrument("GRAM/USDT", "GRAM")
+    registry = AssetIdentityRegistry(
+        assets=(make_asset(),),
+        aliases=(
+            make_alias(
+                old,
+                valid_from="2025-01-01T00:00:00",
+                valid_until="2026-06-16T08:00:00",
+            ),
+            make_alias(
+                new,
+                valid_from="2026-06-22T08:00:00",
+            ),
+        ),
+    )
+
+    assert registry.aliases_for("asset:toncoin") == tuple(
+        sorted(
+            registry.aliases_for("asset:toncoin"),
+            key=lambda item: item.valid_from,
+        )
+    )
+    assert len(registry.aliases_for("asset:toncoin")) == 2
