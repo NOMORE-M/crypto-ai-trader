@@ -1953,7 +1953,7 @@ def test_model_training_runtime_config_loads_and_validates_schedule() -> None:
 
 
 @pytest.mark.asyncio
-async def test_training_selection_includes_full_discovered_universe_outside_live_batch_cap() -> None:
+async def test_training_uses_full_universe_independent_of_live_batch_cap() -> None:
     application, trading, _ = make_application_runtime(with_model=False)
     application.config = replace(application.config, maximum_instruments_per_cycle=2)
     instruments = tuple(
