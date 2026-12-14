@@ -525,3 +525,10 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 - Merge commit: pending
 - Pull request: https://github.com/NOMORE-M/crypto-ai-trader/pull/84
 - Summary: Add a research-only immutable registry mapping exact exchange/market/product instruments to stable canonical asset IDs over evidence-backed half-open time intervals. Reject ticker-only IDs, overlapping mappings, unknown assets, non-HTTPS evidence, naive timestamps and contract-based aliases without contract addresses. Preserve the Bybit TON-to-GRAM transition gap, distinguish OPG Spot from Linear, and support dated AERO contract migration metadata. Add registry tests and implementation notes. No venue downloads, data imports, SQLite changes, training integration, local configuration, model policy, paper execution or live-trading changes.
+
+
+## PR #85 — feat(research): add read-only Bybit cross-venue Spot history
+- Merged (UTC): pending
+- Merge commit: pending
+- Pull request: pending
+- Summary: Add a read-only Bybit V5 Spot candle adapter with bounded newest-first pagination, Decimal normalization, retries and fail-closed response validation. Add a coordinator that fetches only exact, evidence-backed Spot aliases in their effective time windows and returns venue-specific history slices without persistence, quote conversion, gap filling, Binance candle/label merging or training integration. Add contract tests for pagination, malformed and rate-limited responses, derivatives rejection, alias boundaries and the TON-to-GRAM suspension. No SQLite writes, imports, model policy, paper execution or live-trading changes.
