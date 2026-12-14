@@ -159,26 +159,26 @@ class CrossVenuePointInTimeFeatureCalculator:
             active_aliases[exchange_id] = active_alias
 
         histories_by_exchange: dict[str, VenueHistorySlice] = {}
-        for history in histories:
-            instrument = history.alias.instrument
-            if history.canonical_asset_id != resolved_primary.asset_id:
+        for supplied_history in histories:
+            instrument = supplied_history.alias.instrument
+            if supplied_history.canonical_asset_id != resolved_primary.asset_id:
                 continue
-            active_alias = active_aliases.get(instrument.exchange_id)
-            if active_alias is None or active_alias != history.alias:
+            configured_alias = active_aliases.get(instrument.exchange_id)
+            if configured_alias is None or configured_alias != supplied_history.alias:
                 continue
             if instrument.exchange_id in histories_by_exchange:
                 raise DomainValidationError(
                     "Duplicate venue history slices were supplied for one instrument."
                 )
-            histories_by_exchange[instrument.exchange_id] = history
+            histories_by_exchange[instrument.exchange_id] = supplied_history
 
         output["cross_venue.configured_venue_count"] = Decimal(len(active_aliases))
         fresh: list[_FreshVenue] = []
         for exchange_id in sorted(active_aliases):
-            history = histories_by_exchange.get(exchange_id)
-            if history is None:
+            selected_history = histories_by_exchange.get(exchange_id)
+            if selected_history is None:
                 continue
-            candles = history.candles
+            candles = selected_history.candles
             if any(candle.timeframe != self._config.timeframe for candle in candles):
                 raise DomainValidationError(
                     "Venue history timeframe does not match the feature configuration."
@@ -198,7 +198,7 @@ class CrossVenuePointInTimeFeatureCalculator:
                 continue
             fresh.append(
                 _FreshVenue(
-                    history=history,
+                    history=selected_history,
                     latest_index=latest_index,
                     age=age,
                 )
