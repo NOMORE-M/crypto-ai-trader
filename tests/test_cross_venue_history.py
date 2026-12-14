@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
+
 import httpx
 import pytest
 
@@ -522,5 +523,29 @@ async def test_bybit_rejects_off_interval_candle_timestamps() -> None:
             ts("2026-01-01T00:00:00"),
             ts("2026-01-01T01:00:00"),
         )
+    await adapter.close()
+    await client.aclose()
+
+
+
+@pytest.mark.asyncio
+async def test_bybit_omits_partial_candle_at_requested_end_boundary() -> None:
+    opened = ts("2026-01-01T00:00:00")
+    client = httpx.AsyncClient(
+        transport=httpx.MockTransport(
+            lambda request: httpx.Response(200, json=bybit_response([row(opened)]))
+        ),
+        base_url="https://api.bybit.com",
+    )
+    adapter = BybitSpotHistoryAdapter(client, requests_per_second=1000)
+
+    candles = await adapter.get_ohlcv(
+        make_instrument(),
+        "5m",
+        opened,
+        opened + timedelta(minutes=4),
+    )
+
+    assert candles == ()
     await adapter.close()
     await client.aclose()
