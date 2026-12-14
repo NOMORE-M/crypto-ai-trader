@@ -631,6 +631,112 @@ def test_aggtrade_archive_import_builds_complete_five_minute_flow_buckets(
         client.close()
 
 
+def test_aggtrade_import_preserves_existing_live_bucket_and_quotes(
+    tmp_path: Path,
+) -> None:
+    data = _create_data_directory(tmp_path)
+    day = date(2024, 12, 31)
+    archive_filename = "BTCUSDT-aggTrades-2024-12-31.zip"
+    csv_filename = "BTCUSDT-aggTrades-2024-12-31.csv"
+    bucket_start_ms = 1735689300000
+    bucket_close_ms = bucket_start_ms + 299_999
+    payload = _make_aggtrade_archive(
+        csv_filename,
+        [[
+            "5", "100", "2", "1000", "1001",
+            str(bucket_start_ms + 60_000), "true", "true",
+        ]],
+    )
+    client = _mock_archive_client(archive_filename, payload)
+    live_payload = {
+        "bucket_start_ms": bucket_start_ms,
+        "timeframe": "5m",
+        "bucket_complete": True,
+        "buyer_base_volume": "0",
+        "seller_base_volume": "2",
+        "buyer_quote_volume": "0",
+        "seller_quote_volume": "200",
+        "aggregate_trade_count": 1,
+        "trade_count": 2,
+        "last_price": "100",
+        "last_aggregate_trade_id": 5,
+        "last_trade_time_ms": bucket_start_ms + 60_000,
+        "book_update_id": 123,
+        "best_bid": "99",
+        "best_ask": "101",
+        "bid_quantity": "3",
+        "ask_quantity": "4",
+        "quote_observed_at_ms": bucket_close_ms,
+    }
+    connection = sqlite3.connect(data / "market_data.sqlite3")
+    try:
+        connection.execute(
+            "INSERT INTO market_observations VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (
+                "existing-live-observation",
+                "binance-spot",
+                "spot_microstructure_5m",
+                1,
+                "binance",
+                "BTC/USDT",
+                "{}",
+                bucket_close_ms,
+                f"BTCUSDT:{bucket_start_ms}",
+                json.dumps(live_payload, separators=(",", ":"), sort_keys=True),
+            ),
+        )
+        connection.commit()
+    finally:
+        connection.close()
+
+    try:
+        dry_run = import_spot_aggtrades(
+            data,
+            ["BTC/USDT"],
+            day,
+            day,
+            client=client,
+        )
+        assert dry_run["observations"] == 288
+        assert dry_run["new_observations"] == 287
+        assert dry_run["already_present"] == 0
+        assert dry_run["existing_bucket_rows_skipped"] == 1
+        assert _observation_count(data) == 1
+
+        applied = import_spot_aggtrades(
+            data,
+            ["BTC/USDT"],
+            day,
+            day,
+            apply=True,
+            backup_verified=True,
+            application_stopped=True,
+            client=client,
+        )
+        assert applied["new_observations"] == 287
+        assert applied["existing_bucket_rows_skipped"] == 1
+        assert _observation_count(data) == 288
+
+        connection = sqlite3.connect(data / "market_data.sqlite3")
+        try:
+            row = connection.execute(
+                "SELECT external_id, payload_json FROM market_observations "
+                "WHERE observed_at_ms = ?",
+                (bucket_close_ms,),
+            ).fetchall()
+        finally:
+            connection.close()
+
+        assert len(row) == 1
+        assert row[0][0] == f"BTCUSDT:{bucket_start_ms}"
+        stored_live_payload = json.loads(row[0][1])
+        assert stored_live_payload["best_bid"] == "99"
+        assert stored_live_payload["best_ask"] == "101"
+        assert stored_live_payload["quote_observed_at_ms"] == bucket_close_ms
+    finally:
+        client.close()
+
+
 def test_aggtrade_import_normalises_2025_microsecond_timestamps(
     tmp_path: Path,
 ) -> None:
