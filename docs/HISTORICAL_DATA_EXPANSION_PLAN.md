@@ -25,7 +25,7 @@ References:
 - [Binance Public Data format and timestamp notes](https://github.com/binance/binance-public-data/blob/master/README.md)
 - [Official Python download helper documentation](https://github.com/binance/binance-public-data/tree/master/python)
 
-## Bounded archive importer — merged PR #72
+## Bounded archive importers — merged PRs #72 and #76
 
 PR #76 merged as `555fa56c158f28de3764ec2c054161d9a9300fa0` and integrated the daily aggTrade flow importer alongside the Spot 5m kline importer into `main`; both commands are exposed through the existing maintenance CLI:
 
@@ -109,8 +109,8 @@ These results justify better coverage and more evidence, not weakened calibratio
 ## Next engineering sequence
 
 1. Run the read-only `crypto-ai-trader-sqlite coverage` inventory, including `--include-observations`, and reconcile per-symbol candle/flow/depth date ranges with bootstrap dispositions across the discovered eligible Spot universe.
-2. Inspect existing Binance archive/API integration and determine which additional historical candle and aggregate-trade ranges are available per symbol. Review and merge PR #76 only after both Python-version CI matrices pass.
-3. Use the PR #72 bounded kline importer and PR #76 bounded daily aggTrade importer for controlled broad-universe history after separate dry-runs and verified-backup requirements. Compare resulting candle/flow coverage and the training observation window.
+2. The bounded Binance Spot 5m kline importer (PR #72) and daily aggTrade importer (PR #76) are already merged and passed both Python-version CI matrices. Do not repeat their implementation review; dry-run archive availability across the broad stored-symbol universe and record unavailable dates, file counts, inserts/skips and per-symbol coverage. No archive import into the owner's local SQLite stores has been confirmed.
+3. Use the already-merged PR #72 kline importer and PR #76 daily aggTrade importer for controlled broad-universe history only after separate dry-runs, an application stop and a verified four-store backup on a separate destination. Compare resulting candle/flow coverage and the effective training history/observation windows; imports do not create historical bid/ask spread.
 4. Separately investigate whether a trustworthy historical best-bid/ask source exists. If not, plan prospective quote capture with broad-universe rotation and explicit fit/test availability accounting.
 5. Estimate storage, RAM, network/request weight and completion time before changing retention or capture settings.
 6. Implement in small reviewed PRs with tests and updated operator documentation. Keep paper-only/live-disabled settings and all promotion gates unchanged.
