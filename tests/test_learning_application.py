@@ -1845,6 +1845,7 @@ def test_model_training_runtime_config_loads_and_validates_schedule() -> None:
             "APP_MODEL_TRAINING_HISTORY_CANDLE_LIMIT": "12000",
             "APP_MODEL_TRAINING_MAX_INSTRUMENTS": "3",
             "APP_MODEL_TRAINING_MAX_EXAMPLES": "1000",
+            "APP_MODEL_TRAINING_SNAPSHOT_MULTIPLIER": "3",
             "APP_MODEL_TRAINING_MIN_LABELLED": "1000",
             "APP_MODEL_MINIMUM_CALIBRATION_CLASS_SAMPLES": "7",
             "APP_MODEL_MAXIMUM_CALIBRATION_ECE": "0.12",
@@ -1860,6 +1861,8 @@ def test_model_training_runtime_config_loads_and_validates_schedule() -> None:
     assert config.history_candle_limit == 12000
     assert config.maximum_instruments_per_run == 3
     assert config.maximum_examples_per_horizon == 1000
+    assert config.historical_snapshot_multiplier == 3
+    assert config.maximum_feature_snapshots_per_instrument(3) == 1786
     assert config.instrument_holdout_fraction == 0.20
     assert config.promotion_policy.minimum_calibration_class_samples == 7
     assert config.promotion_policy.maximum_calibration_ece == Decimal("0.12")
@@ -1919,6 +1922,10 @@ def test_model_training_runtime_config_loads_and_validates_schedule() -> None:
         )
     with pytest.raises(ValueError, match="horizon limit"):
         ModelTrainingRuntimeConfig(feature_ablation_max_horizons=9)
+    with pytest.raises(ValueError, match="between 1 and 4"):
+        ModelTrainingRuntimeConfig(historical_snapshot_multiplier=5)
+    with pytest.raises(ValueError, match="between 1 and 4"):
+        ModelTrainingRuntimeConfig(historical_snapshot_multiplier=0)
     with pytest.raises(ValueError, match="invalid numeric setting"):
         ModelTrainingRuntimeConfig.from_env({
             "APP_MODEL_MAXIMUM_CALIBRATION_ECE": "1.5",
@@ -1934,6 +1941,18 @@ def test_model_training_runtime_config_loads_and_validates_schedule() -> None:
         validation_fraction=0.2,
     )
     assert alternate_split.minimum_labelled_examples == 150
+
+
+def test_snapshot_multiplier_increases_pre_split_coverage_without_changing_fit_cap() -> None:
+    baseline = ModelTrainingRuntimeConfig()
+    expanded = replace(baseline, historical_snapshot_multiplier=3)
+
+    baseline_budget = baseline.maximum_feature_snapshots_per_instrument(30)
+    expanded_budget = expanded.maximum_feature_snapshots_per_instrument(30)
+
+    assert expanded_budget == baseline_budget * 3
+    assert expanded.maximum_examples_per_horizon == baseline.maximum_examples_per_horizon
+    assert expanded.maximum_examples_per_horizon == 30000
 
 
 @pytest.mark.asyncio
