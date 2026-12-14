@@ -6799,9 +6799,12 @@ class ModelTrainingRuntimeConfig:
     retry_interval_seconds: float = 3600.0
     history_candle_limit: int = 60000
     maximum_instruments_per_run: int = 10
-    # Cap the accumulated labelled dataset per horizon before splitting. The
-    # fit-only cap is still applied after the chronological split.
+    # Target upper bound for final fit rows per horizon. This also determines
+    # the baseline pre-split feature-snapshot budget.
     maximum_examples_per_horizon: int = 30000
+    # Densify the uniformly spaced pre-split snapshot grid without raising the
+    # final fit-row cap. Calibration and test partitions retain natural prevalence.
+    historical_snapshot_multiplier: int = 1
     maximum_observations_per_instrument: int = 5000
     minimum_labelled_examples: int = 1000
     instrument_holdout_fraction: float = 0.20
