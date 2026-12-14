@@ -503,3 +503,11 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 - Merge commit: [336241086255affd419e75c39e6c281fcd7307f8](https://github.com/NOMORE-M/crypto-ai-trader/commit/336241086255affd419e75c39e6c281fcd7307f8)
 - Pull request: https://github.com/NOMORE-M/crypto-ai-trader/pull/79
 - Summary: Record PR #78's merge and successful post-merge Python 3.11/3.12 quality run, remove the pre-finalizer 115faf68 current-main reference, clarify that the owner must fast-forward to the latest origin/main, and confirm the repository has only permanent main after automatic feature-branch deletion. Documentation only; no source, local configuration, database, training, paper or live-trading changes.
+
+
+## PR #80 — feat(learning): increase natural calibration sample coverage
+
+- Merged (UTC): pending
+- Merge commit: pending
+- Pull request: pending
+- Summary: Add a bounded pre-split historical snapshot multiplier, defaulting to 1, so calibration/audit/held-out partitions can receive denser natural-prevalence observations without raising the separate 30,000-row fit cap; include the setting in the training fingerprint and `/api/training` diagnostics; add runtime-config and budget regression tests; document the 15m calibration support experiment. No class balancing, threshold relaxation, model routing, risk, paper execution or live-trading changes.
