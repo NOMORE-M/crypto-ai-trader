@@ -9043,10 +9043,11 @@ class LocalApplicationOrchestrator:
         """
         self._ensure_open()
         config = self.model_training_config
+        learning_module = self.learning_module
         if (
             config is None
             or not config.enabled
-            or self.learning_module is None
+            or learning_module is None
             or self.model_registry is None
         ):
             return None
@@ -9137,6 +9138,7 @@ class LocalApplicationOrchestrator:
                     for horizon in self.config.prediction_horizons
                 ],
                 "maximum_instruments_per_run": config.maximum_instruments_per_run,
+                "maximum_concurrent_instruments": config.maximum_concurrent_instruments,
                 "history_candle_limit": config.history_candle_limit,
                 "maximum_examples_per_horizon": config.maximum_examples_per_horizon,
                 "historical_snapshot_multiplier": config.historical_snapshot_multiplier,
@@ -9464,7 +9466,7 @@ class LocalApplicationOrchestrator:
                             )
                             if len(completed_candles) >= config.minimum_feature_history:
                                 analyses = await asyncio.to_thread(
-                                    self.learning_module.build_historical_analysis,
+                                    learning_module.build_historical_analysis,
                                     instrument,
                                     self.config.timeframe,
                                     completed_candles,
@@ -9480,14 +9482,14 @@ class LocalApplicationOrchestrator:
                                 local_history_ready = True
                                 for horizon in self.config.prediction_horizons:
                                     horizon_analyses = (
-                                        self.learning_module.sample_historical_analyses(
+                                        learning_module.sample_historical_analyses(
                                             analyses,
                                             horizon,
                                             maximum_examples_per_instrument,
                                         )
                                     )
                                     examples = await asyncio.to_thread(
-                                        self.learning_module.label_historical_examples,
+                                        learning_module.label_historical_examples,
                                         horizon_analyses,
                                         completed_candles,
                                         horizon,
