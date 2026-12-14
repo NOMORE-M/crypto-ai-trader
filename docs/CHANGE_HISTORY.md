@@ -497,3 +497,9 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 - Merge commit: [aa508a3350dbb2c358a5e5073424e0cf73f6576d](https://github.com/NOMORE-M/crypto-ai-trader/commit/aa508a3350dbb2c358a5e5073424e0cf73f6576d)
 - Pull request: https://github.com/NOMORE-M/crypto-ai-trader/pull/78
 - Summary: Record PR #77's merge commit and successful post-merge Python 3.11/3.12 quality run, advance the latest remote-main reference to 115faf68, state that only permanent main remains after automatic branch deletion, and instruct the owner to fast-forward to the latest origin/main rather than a pinned pre-finalizer SHA. Documentation only; no application, local configuration, SQLite, model or trading-policy changes.
+
+## PR #79 — docs: record PR #78 merge-history finalization
+- Merged (UTC): pending
+- Merge commit: pending
+- Pull request: https://github.com/NOMORE-M/crypto-ai-trader/pull/79
+- Summary: Record PR #78's merge and successful post-merge Python 3.11/3.12 quality run, remove the pre-finalizer 115faf68 current-main reference, clarify that the owner must fast-forward to the latest origin/main, and confirm the repository has only permanent main after automatic feature-branch deletion. Documentation only; no source, local configuration, database, training, paper or live-trading changes.
