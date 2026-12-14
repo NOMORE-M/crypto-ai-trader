@@ -680,7 +680,7 @@ def test_aggtrade_import_preserves_existing_live_bucket_and_quotes(
                 "binance",
                 "BTC/USDT",
                 "{}",
-                bucket_close_ms,
+                bucket_start_ms + 60_000,
                 f"BTCUSDT:{bucket_start_ms}",
                 json.dumps(live_payload, separators=(",", ":"), sort_keys=True),
             ),
@@ -720,16 +720,29 @@ def test_aggtrade_import_preserves_existing_live_bucket_and_quotes(
         connection = sqlite3.connect(data / "market_data.sqlite3")
         try:
             row = connection.execute(
-                "SELECT external_id, payload_json FROM market_observations "
-                "WHERE observed_at_ms = ?",
-                (bucket_close_ms,),
-            ).fetchall()
+                "SELECT observed_at_ms, external_id, payload_json "
+                "FROM market_observations WHERE external_id = ?",
+                (f"BTCUSDT:{bucket_start_ms}",),
+            ).fetchone()
+            bucket_row_count = connection.execute(
+                """
+                SELECT COUNT(*) FROM market_observations
+                WHERE source_id = 'binance-spot'
+                  AND dataset = 'spot_microstructure_5m'
+                  AND exchange_id = 'binance'
+                  AND symbol = 'BTC/USDT'
+                  AND observed_at_ms BETWEEN ? AND ?
+                """,
+                (bucket_start_ms, bucket_close_ms),
+            ).fetchone()[0]
         finally:
             connection.close()
 
-        assert len(row) == 1
-        assert row[0][0] == f"BTCUSDT:{bucket_start_ms}"
-        stored_live_payload = json.loads(row[0][1])
+        assert row is not None
+        assert row[0] == bucket_start_ms + 60_000
+        assert row[1] == f"BTCUSDT:{bucket_start_ms}"
+        assert bucket_row_count == 1
+        stored_live_payload = json.loads(row[2])
         assert stored_live_payload["best_bid"] == "99"
         assert stored_live_payload["best_ask"] == "101"
         assert stored_live_payload["quote_observed_at_ms"] == bucket_close_ms
