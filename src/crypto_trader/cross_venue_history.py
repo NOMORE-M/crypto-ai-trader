@@ -92,6 +92,19 @@ def _bybit_symbol(instrument: Instrument) -> str:
     return normalised_symbol
 
 
+def _is_bybit_candle_open_aligned(
+    open_time: datetime,
+    timeframe: str,
+    duration: timedelta,
+) -> bool:
+    if open_time.microsecond != 0:
+        return False
+    if timeframe == "1w":
+        return open_time.weekday() == 0 and open_time.hour == 0 and open_time.minute == 0
+    interval_seconds = int(duration.total_seconds())
+    return int(open_time.timestamp()) % interval_seconds == 0
+
+
 def _parse_bybit_row(
     row: object,
     instrument: Instrument,
@@ -109,6 +122,10 @@ def _parse_bybit_row(
         raise MarketDataNormalizationError(
             "Bybit returned an invalid Spot kline timestamp."
         ) from exc
+    if not _is_bybit_candle_open_aligned(open_time, timeframe, duration):
+        raise MarketDataNormalizationError(
+            "Bybit returned a Spot candle with an off-interval open time."
+        )
 
     open_price = _parse_decimal(row[1], "open")
     high_price = _parse_decimal(row[2], "high")
@@ -295,6 +312,13 @@ class BybitSpotHistoryAdapter:
                 if not isinstance(result, dict):
                     raise MarketDataNormalizationError(
                         "Bybit Spot kline response omitted its result object."
+                    )
+                if (
+                    str(result.get("category", "")).lower() != "spot"
+                    or str(result.get("symbol", "")).upper() != symbol
+                ):
+                    raise MarketDataNormalizationError(
+                        "Bybit Spot kline response identity does not match the request."
                     )
                 rows = result.get("list")
                 if not isinstance(rows, list):
