@@ -46,7 +46,7 @@ Five primary production modules remain authoritative:
 Current compatibility contracts on `main`:
 - Surge label version 4.
 - Feature schema version 3.
-- Market feature definition version 7 on `main` following PR #58.
+- Market feature definition version 7 on `main` following PR #58 (the current PR #75 branch proposes v8 to make observation-to-instrument matching stable across mutable exchange listing filters; not yet merged).
 - Calibration method version 3 after PR #65.
 - Outcome sampling method version 5.
 - Default market candle interval 5m; default forecast horizons begin at 15m and extend through 24h.
