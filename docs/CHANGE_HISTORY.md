@@ -481,7 +481,7 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 - Summary: Match persisted Spot microstructure observations to candles by stable exchange, market type, product type and symbol identity rather than full Instrument equality, which can change when listing status or exchange trading filters change; preserve the point-in-time observation timestamp cutoff; add a regression test using historical listing metadata; bump market-feature definition to version 8 and update artifact compatibility/version tests so old artifacts require retraining. No trading decision, risk, spread-imputation, promotion or execution policy changes.
 
 ## PR #76 — feat(market): import daily Binance Spot aggTrade archives into flow observations
-- Merged (UTC): pending
-- Merge commit: pending
+- Merged (UTC): 2026-12-14 00:22:07 UTC
+- Merge commit: [555fa56c158f28de3764ec2c054161d9a9300fa0](https://github.com/NOMORE-M/crypto-ai-trader/commit/555fa56c158f28de3764ec2c054161d9a9300fa0)
 - Pull request: https://github.com/NOMORE-M/crypto-ai-trader/pull/76
 - Summary: Add a bounded daily-only Binance Spot aggTrades archive importer using the official eight-column CSV; verify SHA-256/ZIP/CSV, normalize pre-/post-2025 timestamp units, validate monotonic aggregate/raw trade IDs and event times, aggregate maker-side aggressive buy/sell volumes plus underlying trade counts into 288 complete 5m observations per verified full day, including confirmed zero-trade buckets; write into the existing spot_microstructure_5m schema with distinct archive external IDs; dry-run by default, per-archive transactions, exact-idempotent skip/conflict refusal, broad stored-symbol selection and the same stopped-application/separate verified-four-store-backup interlocks; add mocked tests and operator guidance. Historical archive payloads do not include quotes or spread; no training retention, model gates, routing, risk or execution settings change.
