@@ -469,3 +469,58 @@ def test_venue_history_slice_rejects_duplicate_or_unsorted_candles() -> None:
             retrieved_at=ts("2026-01-02T00:00:00"),
             candles=(candle, candle),
         )
+
+
+
+@pytest.mark.asyncio
+async def test_bybit_rejects_response_for_different_symbol() -> None:
+    client = httpx.AsyncClient(
+        transport=httpx.MockTransport(
+            lambda request: httpx.Response(
+                200,
+                json={
+                    "retCode": 0,
+                    "retMsg": "OK",
+                    "result": {
+                        "category": "spot",
+                        "symbol": "OTHERUSDT",
+                        "list": [],
+                    },
+                },
+            )
+        ),
+        base_url="https://api.bybit.com",
+    )
+    adapter = BybitSpotHistoryAdapter(client, requests_per_second=1000)
+
+    with pytest.raises(MarketDataNormalizationError, match="identity does not match"):
+        await adapter.get_ohlcv(
+            make_instrument(),
+            "5m",
+            ts("2026-01-01T00:00:00"),
+            ts("2026-01-01T01:00:00"),
+        )
+    await adapter.close()
+    await client.aclose()
+
+
+@pytest.mark.asyncio
+async def test_bybit_rejects_off_interval_candle_timestamps() -> None:
+    opened = ts("2026-01-01T00:01:00")
+    client = httpx.AsyncClient(
+        transport=httpx.MockTransport(
+            lambda request: httpx.Response(200, json=bybit_response([row(opened)]))
+        ),
+        base_url="https://api.bybit.com",
+    )
+    adapter = BybitSpotHistoryAdapter(client, requests_per_second=1000)
+
+    with pytest.raises(MarketDataNormalizationError, match="off-interval"):
+        await adapter.get_ohlcv(
+            make_instrument(),
+            "5m",
+            ts("2026-01-01T00:00:00"),
+            ts("2026-01-01T01:00:00"),
+        )
+    await adapter.close()
+    await client.aclose()
