@@ -2100,8 +2100,18 @@ async def test_scheduled_training_builds_candidate_from_completed_stored_candles
     assert isinstance(horizon_calibration["surge"]["rejection_reasons"], list)
     assert result.feature_ablation_enabled is True
     assert result.feature_ablation_horizons_run == 1
-    assert len(result.feature_ablation_results) == 9
+    assert len(result.feature_ablation_results) == 14
     assert result.feature_ablation_results[0]["experiment"] == "baseline"
+    assert [
+        item["experiment"] for item in result.feature_ablation_results[6:12]
+    ] == [
+        "early_surge_research_head",
+        "early_surge_price_structure",
+        "early_surge_spot_flow",
+        "early_surge_spot_depth",
+        "early_surge_volatility",
+        "early_surge_all_market_features",
+    ]
     assert result.feature_ablation_results[0]["status"] == "completed"
     barrier_result = result.feature_ablation_results[-2]
     assert barrier_result["experiment"] == "directional_barrier_research_head"
