@@ -6825,7 +6825,9 @@ class ModelTrainingRuntimeConfig:
     interval_seconds: float = 86400.0
     retry_interval_seconds: float = 3600.0
     history_candle_limit: int = 60000
-    maximum_instruments_per_run: int = 10
+    # Zero means every instrument in the current discovered training universe.
+    # Positive values opt into a rotating per-run cap for constrained hosts.
+    maximum_instruments_per_run: int = 0
     # Target upper bound for final fit rows per horizon. This also determines
     # the baseline pre-split feature-snapshot budget.
     maximum_examples_per_horizon: int = 30000
@@ -6861,8 +6863,10 @@ class ModelTrainingRuntimeConfig:
                 raise ValueError(f"{name} must be finite and positive.")
         if self.history_candle_limit < self.minimum_feature_history:
             raise ValueError("Training candle history is shorter than feature warm-up.")
-        if self.maximum_instruments_per_run < 1:
-            raise ValueError("Training instrument batch size must be positive.")
+        if self.maximum_instruments_per_run < 0:
+            raise ValueError(
+                "Training instrument cap must be zero (all discovered) or positive."
+            )
         if self.maximum_observations_per_instrument < 1:
             raise ValueError("Training observation limit must be positive.")
         if self.maximum_examples_per_horizon < self.minimum_labelled_examples:
@@ -7047,7 +7051,7 @@ class ModelTrainingRuntimeConfig:
                     environ.get("APP_MODEL_TRAINING_HISTORY_CANDLE_LIMIT", "60000")
                 ),
                 maximum_instruments_per_run=int(
-                    environ.get("APP_MODEL_TRAINING_MAX_INSTRUMENTS", "10")
+                    environ.get("APP_MODEL_TRAINING_MAX_INSTRUMENTS", "0")
                 ),
                 maximum_examples_per_horizon=int(
                     environ.get("APP_MODEL_TRAINING_MAX_EXAMPLES", "30000")
@@ -9272,10 +9276,11 @@ class LocalApplicationOrchestrator:
                     self.config.timeframe,
                 )
             )
-            selected = self._select_instrument_batch(
+            selected = self._select_training_instruments(
                 instruments,
                 training_scope,
-            )[: config.maximum_instruments_per_run]
+                config.maximum_instruments_per_run,
+            )
             if selected:
                 self.store.set_rotation_cursor(
                     training_scope,
@@ -9866,11 +9871,12 @@ class LocalApplicationOrchestrator:
         )
         return tuple(selected)
 
-    def _select_instrument_batch(
+    def _rotated_instrument_universe(
         self,
         instruments: Sequence[Instrument],
         scope: str,
     ) -> tuple[Instrument, ...]:
+        """Return the full discovered instrument set in persisted rotation order."""
         ordered = tuple(sorted(instruments, key=_application_instrument_key))
         if not ordered:
             return ()
@@ -9886,7 +9892,27 @@ class LocalApplicationOrchestrator:
                 ),
                 0,
             )
-        rotated = ordered[start:] + ordered[:start]
+        return ordered[start:] + ordered[:start]
+
+    def _select_training_instruments(
+        self,
+        instruments: Sequence[Instrument],
+        scope: str,
+        maximum_instruments: int,
+    ) -> tuple[Instrument, ...]:
+        """Use every discovered training market unless an explicit cap is configured."""
+        rotated = self._rotated_instrument_universe(instruments, scope)
+        if maximum_instruments == 0:
+            return rotated
+        return rotated[:maximum_instruments]
+
+    def _select_instrument_batch(
+        self,
+        instruments: Sequence[Instrument],
+        scope: str,
+    ) -> tuple[Instrument, ...]:
+        """Select the bounded live-inference batch, separately from model training."""
+        rotated = self._rotated_instrument_universe(instruments, scope)
         return rotated[: self.config.maximum_instruments_per_cycle]
 
     def _validate_live_inputs(
