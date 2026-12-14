@@ -6,7 +6,7 @@ import io
 import json
 import sqlite3
 import zipfile
-from datetime import date
+from datetime import UTC, date, datetime
 from pathlib import Path
 
 import httpx
@@ -584,6 +584,26 @@ def test_aggtrade_archive_import_builds_complete_five_minute_flow_buckets(
         assert empty["buyer_quote_volume"] == "0"
         assert empty["seller_quote_volume"] == "0"
 
+        connection = sqlite3.connect(data / "market_data.sqlite3")
+        try:
+            metadata_row = connection.execute(
+                "SELECT instrument_json FROM market_observations WHERE external_id = ?",
+                (f"archive-aggTrades:BTCUSDT:{bucket_start_ms}",),
+            ).fetchone()
+            assert metadata_row is not None
+            instrument_metadata = json.loads(metadata_row[0])
+            instrument_metadata["is_active"] = False
+            connection.execute(
+                "UPDATE market_observations SET instrument_json = ? WHERE external_id = ?",
+                (
+                    json.dumps(instrument_metadata, separators=(",", ":"), sort_keys=True),
+                    f"archive-aggTrades:BTCUSDT:{bucket_start_ms}",
+                ),
+            )
+            connection.commit()
+        finally:
+            connection.close()
+
         repeated = import_spot_aggtrades(
             data,
             ["BTC/USDT"],
@@ -759,12 +779,34 @@ def test_aggtrade_import_bounds_extreme_date_range_before_day_allocation(
                 tmp_path,
                 ["BTC/USDT"],
                 date.min,
-                date.max,
+                date(2020, 1, 1),
                 max_archives=24,
                 client=client,
             )
     finally:
         client.close()
+
+
+def test_aggtrade_import_rejects_current_or_future_utc_day(
+    tmp_path: Path,
+) -> None:
+    current_utc_day = datetime.now(UTC).date()
+
+    with pytest.raises(BinancePublicDataError, match="completed UTC-day archives"):
+        import_spot_aggtrades(
+            tmp_path,
+            ["BTC/USDT"],
+            current_utc_day,
+            current_utc_day,
+        )
+
+    with pytest.raises(BinancePublicDataError, match="completed UTC-day archives"):
+        import_spot_aggtrades(
+            tmp_path,
+            ["BTC/USDT"],
+            current_utc_day,
+            date.max,
+        )
 
 
 def test_aggtrade_import_reports_missing_archive_without_complete_buckets(
