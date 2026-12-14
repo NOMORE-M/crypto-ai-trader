@@ -166,14 +166,14 @@ def test_calculator_aggregates_only_fresh_verified_spot_venues() -> None:
 
     features = calculator.calculate(primary(), as_of, histories)
 
-    assert features["configured_venue_count"] == Decimal("2")
-    assert features["fresh_venue_count"] == Decimal("2")
-    assert features["coverage_ratio"] == Decimal("1")
-    assert features["median_price_return_short"] is not None
-    assert features["median_price_return_long"] is not None
-    assert features["median_quote_volume_ratio"] is not None
-    assert features["price_dispersion_bps"] is not None
-    assert features["mean_source_age_seconds"] is not None
+    assert features["cross_venue.configured_venue_count"] == Decimal("2")
+    assert features["cross_venue.fresh_venue_count"] == Decimal("2")
+    assert features["cross_venue.coverage_ratio"] == Decimal("1")
+    assert features["cross_venue.median_price_return_short"] is not None
+    assert features["cross_venue.median_price_return_long"] is not None
+    assert features["cross_venue.median_quote_volume_ratio"] is not None
+    assert features["cross_venue.price_dispersion_bps"] is not None
+    assert features["cross_venue.mean_source_age_seconds"] is not None
 
 
 def test_calculator_does_not_use_candles_before_publication_lag() -> None:
@@ -201,11 +201,11 @@ def test_calculator_does_not_use_candles_before_publication_lag() -> None:
 
     eligible_latest = candles[-2]
     expected = eligible_latest.close / candles[-5].close - Decimal("1")
-    assert features["configured_venue_count"] == Decimal("1")
-    assert features["fresh_venue_count"] == Decimal("1")
-    assert features["median_price_return_short"] == expected
-    assert features["price_dispersion_bps"] is None
-    assert features["mean_source_age_seconds"] is not None
+    assert features["cross_venue.configured_venue_count"] == Decimal("1")
+    assert features["cross_venue.fresh_venue_count"] == Decimal("1")
+    assert features["cross_venue.median_price_return_short"] == expected
+    assert features["cross_venue.price_dispersion_bps"] is None
+    assert features["cross_venue.mean_source_age_seconds"] is not None
 
 
 def test_calculator_excludes_stale_sources_but_reports_coverage() -> None:
@@ -229,10 +229,10 @@ def test_calculator_excludes_stale_sources_but_reports_coverage() -> None:
         (history,),
     )
 
-    assert features["configured_venue_count"] == Decimal("1")
-    assert features["fresh_venue_count"] == Decimal("0")
-    assert features["coverage_ratio"] == Decimal("0")
-    assert features["median_price_return_short"] is None
+    assert features["cross_venue.configured_venue_count"] == Decimal("1")
+    assert features["cross_venue.fresh_venue_count"] == Decimal("0")
+    assert features["cross_venue.coverage_ratio"] == Decimal("0")
+    assert features["cross_venue.median_price_return_short"] is None
 
 
 def test_calculator_excludes_future_candles() -> None:
@@ -256,10 +256,10 @@ def test_calculator_excludes_future_candles() -> None:
 
     features = calculator.calculate(primary(), as_of, (history,))
 
-    assert features["fresh_venue_count"] == Decimal("1")
-    assert features["median_price_return_short"] is not None
+    assert features["cross_venue.fresh_venue_count"] == Decimal("1")
+    assert features["cross_venue.median_price_return_short"] is not None
     expected = candles[-2].close / candles[-5].close - Decimal("1")
-    assert features["median_price_return_short"] == expected
+    assert features["cross_venue.median_price_return_short"] == expected
 
 
 def test_calculator_does_not_stitch_return_across_a_missing_candle() -> None:
@@ -287,9 +287,9 @@ def test_calculator_does_not_stitch_return_across_a_missing_candle() -> None:
         (history,),
     )
 
-    assert features["fresh_venue_count"] == Decimal("1")
-    assert features["median_price_return_short"] is not None
-    assert features["median_price_return_long"] is None
+    assert features["cross_venue.fresh_venue_count"] == Decimal("1")
+    assert features["cross_venue.median_price_return_short"] is not None
+    assert features["cross_venue.median_price_return_long"] is None
 
 
 def test_calculator_excludes_unmapped_wrong_quote_and_derivative_sources() -> None:
@@ -330,8 +330,8 @@ def test_calculator_excludes_unmapped_wrong_quote_and_derivative_sources() -> No
         (valid, wrong_quote_history, linear_history),
     )
 
-    assert features["configured_venue_count"] == Decimal("1")
-    assert features["fresh_venue_count"] == Decimal("1")
+    assert features["cross_venue.configured_venue_count"] == Decimal("1")
+    assert features["cross_venue.fresh_venue_count"] == Decimal("1")
 
 
 def test_calculator_uses_alias_active_at_historical_feature_time() -> None:
@@ -367,8 +367,8 @@ def test_calculator_uses_alias_active_at_historical_feature_time() -> None:
         (old_history,),
     )
 
-    assert features["configured_venue_count"] == Decimal("0")
-    assert features["fresh_venue_count"] == Decimal("0")
+    assert features["cross_venue.configured_venue_count"] == Decimal("0")
+    assert features["cross_venue.fresh_venue_count"] == Decimal("0")
 
 
 def test_unresolved_primary_asset_returns_missing_external_features() -> None:
@@ -381,10 +381,10 @@ def test_unresolved_primary_asset_returns_missing_external_features() -> None:
         (),
     )
 
-    assert features["configured_venue_count"] == Decimal("0")
-    assert features["fresh_venue_count"] == Decimal("0")
-    assert features["coverage_ratio"] is None
-    assert features["median_price_return_short"] is None
+    assert features["cross_venue.configured_venue_count"] == Decimal("0")
+    assert features["cross_venue.fresh_venue_count"] == Decimal("0")
+    assert features["cross_venue.coverage_ratio"] is None
+    assert features["cross_venue.median_price_return_short"] is None
 
 
 def test_duplicate_source_venue_instruments_fail_closed() -> None:
@@ -428,3 +428,26 @@ def test_calculator_rejects_naive_as_of_timestamp() -> None:
 
     with pytest.raises(DomainValidationError, match="timezone-aware"):
         calculator.calculate(primary(), datetime(2026, 1, 1), ())
+
+
+
+def test_active_alias_without_a_history_slice_counts_as_missing_coverage() -> None:
+    bybit = instrument("bybit", "BTCUSDT", "BTC")
+    okx = instrument("okx", "BTC-USDT", "BTC")
+    registry = make_registry((primary(), bybit, okx))
+    bybit_history = history_slice(
+        bybit,
+        alias(bybit),
+        make_candles(bybit),
+    )
+    calculator = CrossVenuePointInTimeFeatureCalculator(registry)
+
+    features = calculator.calculate(
+        primary(),
+        ts("2026-01-01T01:40:00"),
+        (bybit_history,),
+    )
+
+    assert features["cross_venue.configured_venue_count"] == Decimal("2")
+    assert features["cross_venue.fresh_venue_count"] == Decimal("1")
+    assert features["cross_venue.coverage_ratio"] == Decimal("0.5")
