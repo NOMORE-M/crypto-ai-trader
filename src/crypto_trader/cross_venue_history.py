@@ -100,7 +100,12 @@ def _is_bybit_candle_open_aligned(
     if open_time.microsecond != 0:
         return False
     if timeframe == "1w":
-        return open_time.weekday() == 0 and open_time.hour == 0 and open_time.minute == 0
+        return (
+            open_time.weekday() == 0
+            and open_time.hour == 0
+            and open_time.minute == 0
+            and open_time.second == 0
+        )
     interval_seconds = int(duration.total_seconds())
     return int(open_time.timestamp()) % interval_seconds == 0
 
@@ -399,8 +404,9 @@ class BybitSpotHistoryAdapter:
                 page_timestamps.append(_to_milliseconds(candle.open_time, "candle open_time"))
                 if not start <= candle.open_time < end:
                     continue
-                # The end bound is also an as-of boundary. Never return an
-                # unfinished candle that could expose future price information.
+                # A candle must be fully inside the request window and closed
+                # by both the requested as-of bound and current wall-clock time.
+                # Partial boundary candles are omitted, never clipped.
                 if candle.close_time >= end or candle.close_time >= now:
                     continue
                 previous = candles_by_open.get(candle.open_time)
