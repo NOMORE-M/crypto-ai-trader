@@ -745,6 +745,28 @@ def test_aggtrade_import_requires_apply_preconditions_and_bounds_daily_archives(
         client.close()
 
 
+def test_aggtrade_import_bounds_extreme_date_range_before_day_allocation(
+    tmp_path: Path,
+) -> None:
+    client = httpx.Client(
+        transport=httpx.MockTransport(
+            lambda request: pytest.fail("No request should occur above the archive bound.")
+        )
+    )
+    try:
+        with pytest.raises(BinancePublicDataError, match="max_archives"):
+            import_spot_aggtrades(
+                tmp_path,
+                ["BTC/USDT"],
+                date.min,
+                date.max,
+                max_archives=24,
+                client=client,
+            )
+    finally:
+        client.close()
+
+
 def test_aggtrade_import_reports_missing_archive_without_complete_buckets(
     tmp_path: Path,
 ) -> None:
