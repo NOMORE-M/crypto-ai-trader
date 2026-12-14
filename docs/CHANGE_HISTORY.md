@@ -507,7 +507,7 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 
 ## PR #80 — feat(learning): increase natural calibration sample coverage
 
-- Merged (UTC): pending
-- Merge commit: pending
+- Merged (UTC): 2026-12-14 01:09:23 UTC
+- Merge commit: [6d61cd2165d695f6afe279e37d5a0b16c8ea5f11](https://github.com/NOMORE-M/crypto-ai-trader/commit/6d61cd2165d695f6afe279e37d5a0b16c8ea5f11)
 - Pull request: pending
 - Summary: Add a bounded pre-split historical snapshot multiplier, defaulting to 1, so calibration/audit/held-out partitions can receive denser natural-prevalence observations without raising the separate 30,000-row fit cap; include the setting in the training fingerprint and `/api/training` diagnostics; add runtime-config and budget regression tests; document the 15m calibration support experiment. No class balancing, threshold relaxation, model routing, risk, paper execution or live-trading changes.
