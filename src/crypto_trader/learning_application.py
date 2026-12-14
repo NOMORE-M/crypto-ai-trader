@@ -6840,6 +6840,12 @@ class ModelTrainingRuntimeConfig:
             raise ValueError("Training observation limit must be positive.")
         if self.maximum_examples_per_horizon < self.minimum_labelled_examples:
             raise ValueError("Maximum training examples cannot be below the minimum label count.")
+        if (
+            isinstance(self.historical_snapshot_multiplier, bool)
+            or not isinstance(self.historical_snapshot_multiplier, int)
+            or not 1 <= self.historical_snapshot_multiplier <= 4
+        ):
+            raise ValueError("Historical snapshot multiplier must be an integer between 1 and 4.")
         if self.minimum_feature_history < 21:
             raise ValueError("Training feature warm-up must be at least 21 candles.")
         if self.maximum_feature_lookback < self.minimum_feature_history:
@@ -6931,6 +6937,30 @@ class ModelTrainingRuntimeConfig:
                 "Terminal-direction comparison requires directional barrier walk-forward research."
             )
 
+    def maximum_feature_snapshots_per_instrument(self, instrument_count: int) -> int:
+        """Return the bounded pre-split snapshot budget for each instrument.
+
+        The multiplier increases the density of the common chronological sample
+        used by fit, calibration, audit and held-out partitions. It does not
+        change the separate post-split fit-row cap or balance any class.
+        """
+        if instrument_count < 1:
+            raise ValueError("At least one instrument is required for a snapshot budget.")
+        fit_instrument_fraction = (
+            1.0 - self.instrument_holdout_fraction
+            if self.instrument_holdout_fraction > 0
+            else 1.0
+        )
+        fit_dataset_fraction = fit_instrument_fraction * self.training_fraction
+        return max(
+            1,
+            math.ceil(
+                self.maximum_examples_per_horizon
+                * self.historical_snapshot_multiplier
+                / (instrument_count * fit_dataset_fraction)
+            ),
+        )
+
     @classmethod
     def from_env(cls, environ: Mapping[str, str]) -> ModelTrainingRuntimeConfig:
         """Build scheduled training controls from environment variables."""
@@ -6994,6 +7024,9 @@ class ModelTrainingRuntimeConfig:
                 ),
                 maximum_examples_per_horizon=int(
                     environ.get("APP_MODEL_TRAINING_MAX_EXAMPLES", "30000")
+                ),
+                historical_snapshot_multiplier=int(
+                    environ.get("APP_MODEL_TRAINING_SNAPSHOT_MULTIPLIER", "1")
                 ),
                 maximum_observations_per_instrument=int(
                     environ.get("APP_MODEL_TRAINING_MAX_OBSERVATIONS", "5000")
@@ -9068,6 +9101,7 @@ class LocalApplicationOrchestrator:
                 "maximum_instruments_per_run": config.maximum_instruments_per_run,
                 "history_candle_limit": config.history_candle_limit,
                 "maximum_examples_per_horizon": config.maximum_examples_per_horizon,
+                "historical_snapshot_multiplier": config.historical_snapshot_multiplier,
                 "paper_fee_rate": str(self.trading.config.fee_rate),
                 "paper_slippage_basis_points": str(
                     self.trading.config.slippage_basis_points
@@ -9275,26 +9309,15 @@ class LocalApplicationOrchestrator:
                 ),
                 started_at,
             )
-            training_instrument_fraction = (
-                1.0 - config.instrument_holdout_fraction
-                if config.instrument_holdout_fraction > 0
-                else 1.0
-            )
-            fit_dataset_fraction = (
-                training_instrument_fraction * config.training_fraction
-            )
-            maximum_examples_per_instrument = max(
-                1,
-                math.ceil(
-                    config.maximum_examples_per_horizon
-                    / (max(len(selected), 1) * fit_dataset_fraction)
-                ),
+            maximum_examples_per_instrument = (
+                config.maximum_feature_snapshots_per_instrument(max(len(selected), 1))
             )
             training_progress_payload = self.training_status() or {}
             training_progress_payload.update({
                 "instruments_processed": 0,
                 "current_instrument": None,
                 "maximum_examples_per_instrument": maximum_examples_per_instrument,
+                "historical_snapshot_multiplier": config.historical_snapshot_multiplier,
                 "progress_fraction": 0.0,
             })
             self.store.set_state_value(
@@ -9701,6 +9724,9 @@ class LocalApplicationOrchestrator:
             summary_payload["current_instrument"] = None
             summary_payload["maximum_examples_per_instrument"] = (
                 maximum_examples_per_instrument
+            )
+            summary_payload["historical_snapshot_multiplier"] = (
+                config.historical_snapshot_multiplier
             )
             summary_payload["progress_fraction"] = 1.0
             summary_payload["training_data_sampling"] = (
