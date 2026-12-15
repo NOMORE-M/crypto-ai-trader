@@ -298,18 +298,21 @@ def market_data_coverage(
 
                     if include_quote_continuity:
                         # Use the dataset index's lexical prefix range so this opt-in
-                        # audit only walks bookTicker snapshot observations, not all
+                        # audit only enumerates bookTicker snapshot datasets, not all
                         # flow/depth rows in a potentially very large observation DB.
                         quote_prefix = "spot_quote_snapshot_"
                         quote_upper = quote_prefix + "\uffff"
-                        quote_clauses = ["dataset >= ?", "dataset < ?"]
-                        quote_values: list[object] = [quote_prefix, quote_upper]
+                        quote_dataset_clauses = ["dataset >= ?", "dataset < ?"]
+                        quote_dataset_values: list[object] = [
+                            quote_prefix,
+                            quote_upper,
+                        ]
                         if timeframe is not None:
-                            quote_clauses.append("dataset = ?")
-                            quote_values.append(quote_prefix + timeframe)
+                            quote_dataset_clauses.append("dataset = ?")
+                            quote_dataset_values.append(quote_prefix + timeframe)
                         try:
                             json_probe = connection.execute(
-                                "SELECT json_type('{\\"bucket_start_ms\\":1}', '$.bucket_start_ms')"
+                                "SELECT json_type('{\"bucket_start_ms\":1}', '$.bucket_start_ms')"
                             ).fetchone()
                         except sqlite3.Error as exc:
                             raise SQLiteMaintenanceError(
@@ -320,133 +323,142 @@ def market_data_coverage(
                                 "SQLite JSON functions are unavailable for quote continuity reporting."
                             )
 
+                        quote_datasets = connection.execute(
+                            "SELECT DISTINCT dataset FROM market_observations WHERE "
+                            + " AND ".join(quote_dataset_clauses)
+                            + " ORDER BY dataset",
+                            quote_dataset_values,
+                        ).fetchall()
                         bucket_value = (
                             "CASE WHEN json_type(payload_json, '$.bucket_start_ms') "
                             "IN ('integer', 'real') THEN "
                             "CAST(json_extract(payload_json, '$.bucket_start_ms') AS INTEGER) "
                             "END"
                         )
-                        quote_rows = connection.execute(
-                            "SELECT source_id, dataset, schema_version, exchange_id, symbol, "
-                            "COUNT(*) AS stored_observations, "
-                            f"COUNT({bucket_value}) AS valid_bucket_rows, "
-                            f"COUNT(DISTINCT {bucket_value}) AS distinct_bucket_count, "
-                            f"SUM(CASE WHEN {bucket_value} IS NULL THEN 1 ELSE 0 END) "
-                            "AS invalid_bucket_rows, "
-                            f"MIN({bucket_value}) AS first_bucket_ms, "
-                            f"MAX({bucket_value}) AS last_bucket_ms, "
-                            f"SUM(CASE WHEN {bucket_value} IS NOT NULL AND "
-                            f"({bucket_value} % ?) != 0 THEN 1 ELSE 0 END) "
-                            "AS unaligned_bucket_rows, "
-                            "MIN(observed_at_ms) AS first_observed_ms, "
-                            "MAX(observed_at_ms) AS last_observed_ms "
-                            "FROM market_observations WHERE "
-                            + " AND ".join(quote_clauses)
-                            + " GROUP BY source_id, dataset, schema_version, exchange_id, symbol "
-                            "ORDER BY dataset, exchange_id, symbol",
-                            (*quote_values, 1),
-                        ).fetchall()
-                        for row in quote_rows:
-                            dataset = str(row["dataset"])
+                        for dataset_row in quote_datasets:
+                            dataset = str(dataset_row["dataset"])
                             interval_ms = _quote_snapshot_interval_ms(dataset)
-                            first_bucket = (
-                                int(row["first_bucket_ms"])
-                                if row["first_bucket_ms"] is not None else None
-                            )
-                            last_bucket = (
-                                int(row["last_bucket_ms"])
-                                if row["last_bucket_ms"] is not None else None
-                            )
-                            valid_rows = int(row["valid_bucket_rows"])
-                            distinct_buckets = int(row["distinct_bucket_count"])
-                            invalid_rows = int(row["invalid_bucket_rows"])
-                            unaligned_rows = int(row["unaligned_bucket_rows"])
-                            expected_buckets: int | None = None
-                            unobserved_intervals: int | None = None
-                            coverage_rate: float | None = None
-                            if (
-                                interval_ms is not None
-                                and first_bucket is not None
-                                and last_bucket is not None
-                                and unaligned_rows == 0
-                                and last_bucket >= first_bucket
-                                and (last_bucket - first_bucket) % interval_ms == 0
-                            ):
-                                expected_buckets = (
-                                    (last_bucket - first_bucket) // interval_ms
-                                ) + 1
-                                unobserved_intervals = max(
-                                    0,
-                                    expected_buckets - distinct_buckets,
+                            alignment_divisor = interval_ms or 0
+                            # One query per timeframe keeps the modulo check exact;
+                            # the duration is derived from this dataset's suffix.
+                            quote_rows = connection.execute(
+                                "SELECT source_id, dataset, schema_version, exchange_id, symbol, "
+                                "COUNT(*) AS stored_observations, "
+                                f"COUNT({bucket_value}) AS valid_bucket_rows, "
+                                f"COUNT(DISTINCT {bucket_value}) AS distinct_bucket_count, "
+                                f"SUM(CASE WHEN {bucket_value} IS NULL THEN 1 ELSE 0 END) "
+                                "AS invalid_bucket_rows, "
+                                f"MIN({bucket_value}) AS first_bucket_ms, "
+                                f"MAX({bucket_value}) AS last_bucket_ms, "
+                                f"SUM(CASE WHEN {bucket_value} IS NOT NULL AND "
+                                f"(? > 0) AND ({bucket_value} % ?) != 0 "
+                                "THEN 1 ELSE 0 END) AS unaligned_bucket_rows, "
+                                "MIN(observed_at_ms) AS first_observed_ms, "
+                                "MAX(observed_at_ms) AS last_observed_ms "
+                                "FROM market_observations WHERE dataset = ? "
+                                "GROUP BY source_id, dataset, schema_version, exchange_id, symbol "
+                                "ORDER BY exchange_id, symbol",
+                                (alignment_divisor, alignment_divisor, dataset),
+                            ).fetchall()
+                            for row in quote_rows:
+                                first_bucket = (
+                                    int(row["first_bucket_ms"])
+                                    if row["first_bucket_ms"] is not None else None
                                 )
-                                coverage_rate = round(
-                                    distinct_buckets / expected_buckets,
-                                    6,
+                                last_bucket = (
+                                    int(row["last_bucket_ms"])
+                                    if row["last_bucket_ms"] is not None else None
                                 )
-                            last_observed_ms = int(row["last_observed_ms"])
-                            try:
-                                first_bucket_time = (
-                                    datetime.fromtimestamp(first_bucket / 1000, tz=UTC)
-                                    if first_bucket is not None else None
-                                )
-                                last_bucket_time = (
-                                    datetime.fromtimestamp(last_bucket / 1000, tz=UTC)
-                                    if last_bucket is not None else None
-                                )
-                                first_observed_time = datetime.fromtimestamp(
-                                    int(row["first_observed_ms"]) / 1000,
-                                    tz=UTC,
-                                )
-                                last_observed_time = datetime.fromtimestamp(
-                                    last_observed_ms / 1000,
-                                    tz=UTC,
-                                )
-                            except (OverflowError, OSError, ValueError) as exc:
-                                raise SQLiteMaintenanceError(
-                                    "Market-data database contains an invalid quote-snapshot timestamp."
-                                ) from exc
-                            quote_snapshot_continuity.append(
-                                {
-                                    "source_id": str(row["source_id"]),
-                                    "dataset": dataset,
-                                    "timeframe": dataset[len(quote_prefix):],
-                                    "schema_version": int(row["schema_version"]),
-                                    "exchange_id": (
-                                        str(row["exchange_id"])
-                                        if row["exchange_id"] is not None else None
-                                    ),
-                                    "symbol": (
-                                        str(row["symbol"])
-                                        if row["symbol"] is not None else None
-                                    ),
-                                    "stored_observations": int(row["stored_observations"]),
-                                    "valid_bucket_rows": valid_rows,
-                                    "distinct_snapshot_buckets": distinct_buckets,
-                                    "duplicate_interval_rows": max(
+                                valid_rows = int(row["valid_bucket_rows"])
+                                distinct_buckets = int(row["distinct_bucket_count"])
+                                invalid_rows = int(row["invalid_bucket_rows"])
+                                unaligned_rows = int(row["unaligned_bucket_rows"])
+                                expected_buckets: int | None = None
+                                unobserved_intervals: int | None = None
+                                coverage_rate: float | None = None
+                                if (
+                                    interval_ms is not None
+                                    and first_bucket is not None
+                                    and last_bucket is not None
+                                    and unaligned_rows == 0
+                                    and last_bucket >= first_bucket
+                                    and (last_bucket - first_bucket) % interval_ms == 0
+                                ):
+                                    expected_buckets = (
+                                        (last_bucket - first_bucket) // interval_ms
+                                    ) + 1
+                                    unobserved_intervals = max(
                                         0,
-                                        valid_rows - distinct_buckets,
-                                    ),
-                                    "invalid_bucket_rows": invalid_rows,
-                                    "unaligned_bucket_rows": unaligned_rows,
-                                    "first_bucket_start_utc": (
-                                        first_bucket_time.isoformat()
-                                        if first_bucket_time is not None else None
-                                    ),
-                                    "last_bucket_start_utc": (
-                                        last_bucket_time.isoformat()
-                                        if last_bucket_time is not None else None
-                                    ),
-                                    "expected_buckets_between_first_and_last": expected_buckets,
-                                    "unobserved_snapshot_intervals": unobserved_intervals,
-                                    "interval_coverage_rate": coverage_rate,
-                                    "first_observed_time_utc": first_observed_time.isoformat(),
-                                    "last_observed_time_utc": last_observed_time.isoformat(),
-                                    "seconds_since_last_observation": round(
-                                        (generated_at_ms - last_observed_ms) / 1000,
-                                        3,
-                                    ),
-                                }
-                            )
+                                        expected_buckets - distinct_buckets,
+                                    )
+                                    coverage_rate = round(
+                                        distinct_buckets / expected_buckets,
+                                        6,
+                                    )
+                                last_observed_ms = int(row["last_observed_ms"])
+                                try:
+                                    first_bucket_time = (
+                                        datetime.fromtimestamp(first_bucket / 1000, tz=UTC)
+                                        if first_bucket is not None else None
+                                    )
+                                    last_bucket_time = (
+                                        datetime.fromtimestamp(last_bucket / 1000, tz=UTC)
+                                        if last_bucket is not None else None
+                                    )
+                                    first_observed_time = datetime.fromtimestamp(
+                                        int(row["first_observed_ms"]) / 1000,
+                                        tz=UTC,
+                                    )
+                                    last_observed_time = datetime.fromtimestamp(
+                                        last_observed_ms / 1000,
+                                        tz=UTC,
+                                    )
+                                except (OverflowError, OSError, ValueError) as exc:
+                                    raise SQLiteMaintenanceError(
+                                        "Market-data database contains an invalid quote-snapshot timestamp."
+                                    ) from exc
+                                quote_snapshot_continuity.append(
+                                    {
+                                        "source_id": str(row["source_id"]),
+                                        "dataset": dataset,
+                                        "timeframe": dataset[len(quote_prefix):],
+                                        "schema_version": int(row["schema_version"]),
+                                        "exchange_id": (
+                                            str(row["exchange_id"])
+                                            if row["exchange_id"] is not None else None
+                                        ),
+                                        "symbol": (
+                                            str(row["symbol"])
+                                            if row["symbol"] is not None else None
+                                        ),
+                                        "stored_observations": int(row["stored_observations"]),
+                                        "valid_bucket_rows": valid_rows,
+                                        "distinct_snapshot_buckets": distinct_buckets,
+                                        "duplicate_interval_rows": max(
+                                            0,
+                                            valid_rows - distinct_buckets,
+                                        ),
+                                        "invalid_bucket_rows": invalid_rows,
+                                        "unaligned_bucket_rows": unaligned_rows,
+                                        "first_bucket_start_utc": (
+                                            first_bucket_time.isoformat()
+                                            if first_bucket_time is not None else None
+                                        ),
+                                        "last_bucket_start_utc": (
+                                            last_bucket_time.isoformat()
+                                            if last_bucket_time is not None else None
+                                        ),
+                                        "expected_buckets_between_first_and_last": expected_buckets,
+                                        "unobserved_snapshot_intervals": unobserved_intervals,
+                                        "interval_coverage_rate": coverage_rate,
+                                        "first_observed_time_utc": first_observed_time.isoformat(),
+                                        "last_observed_time_utc": last_observed_time.isoformat(),
+                                        "seconds_since_last_observation": round(
+                                            (generated_at_ms - last_observed_ms) / 1000,
+                                            3,
+                                        ),
+                                    }
+                                )
 
             return {
                 "report_version": 1,
