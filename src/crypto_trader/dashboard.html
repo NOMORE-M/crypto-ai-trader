@@ -454,12 +454,12 @@ function renderCycles(cycles){
 function renderDecisions(decisions){
  if(decisions.__error||!Array.isArray(decisions)){byId("decisions").replaceChildren(errorBlock("Decision history is unavailable."));return;}
  byId("decisions").replaceChildren(table(
-  ["Assessed","Instrument","Horizon","Direction","Confidence","Model","Order"],
+  ["Assessed","Instrument","Horizon","Direction","Confidence","Model ID","Model version","Order"],
   decisions.slice(0,15).map(x=>[
    dateTime(x.assessed_at),x.symbol,x.horizon_name,
    {text:x.direction,tone:x.direction==="NO_TRADE"?"muted":"positive"},
    x.confidence===null?"—":percent(Number(x.confidence)*100),
-   x.model_version||"—",x.order_status||"—"
+   x.model_id||"—",x.model_version||"—",x.order_status||"—"
   ]),
   "No decisions recorded yet."
  ));
