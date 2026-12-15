@@ -379,12 +379,18 @@ def test_market_data_coverage_handles_absent_observation_table(
     data.mkdir()
     _create_market_data_store(data / "market_data.sqlite3")
 
-    report = market_data_coverage(data, include_observations=True)
+    report = market_data_coverage(data, include_quote_continuity=True)
 
     assert report["observations_included"] is True
     assert report["market_observation_groups"] == 0
     assert report["total_stored_observations"] == 0
     assert report["observations"] == []
+    assert report["quote_snapshot_continuity_included"] is True
+    assert report["quote_snapshot_series"] == 0
+    assert report["quote_snapshot_continuity"] == []
+    assert "does not list active instruments with zero quote observations" in (
+        report["quote_snapshot_universe_completeness"]
+    )
 
 
 def test_coverage_cli_observation_aggregation_is_opt_in() -> None:
