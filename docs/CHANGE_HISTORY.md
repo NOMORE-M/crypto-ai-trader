@@ -589,14 +589,14 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 - Pull request: https://github.com/NOMORE-M/crypto-ai-trader/pull/93
 - Summary: Make the continuous 72-hour paper soak an optional release/stability exercise rather than a prerequisite for Stage 6 engineering. Update the README, operational runbook, model roadmap and next-session handover to describe concurrent monitored paper operation and incremental software/data improvements. Prioritise a bounded deterministic rotating point-in-time quote/spread-capture design across the wider rotating fit and unseen-asset test universe, with exact timestamp/candle cutoffs, explicit missing-coverage semantics and resource limits. Keep routine reconciliation, risk controls, production promotion gates and paper-only/live-disabled boundaries unchanged.
 ## PR #95 — style: tidy Python source and test spacing
-- Merged (UTC): pending
-- Merge commit: pending
+- Merged (UTC): 2026-12-15 18:54:16 UTC
+- Merge commit: [808ebd4e09385763959d95d0276b68a8b5f6158c](https://github.com/NOMORE-M/crypto-ai-trader/commit/808ebd4e09385763959d95d0276b68a8b5f6158c)
 - Pull request: https://github.com/NOMORE-M/crypto-ai-trader/pull/95
 - Summary: Remove excess blank-line runs and whitespace-only blank lines from production Python modules and tests. Formatting-only cleanup; no trading, prediction, calibration, risk, storage, configuration or execution behaviour changes.
 
 
 ## PR #90 — docs: preserve owner-PC historical data audit handoff
-- Merged (UTC): pending
-- Merge commit: pending
+- Merged (UTC): 2026-12-15 21:56:29 UTC
+- Merge commit: [6e192701ca70b93a74235a4d5e3356753a6611c5](https://github.com/NOMORE-M/crypto-ai-trader/commit/6e192701ca70b93a74235a4d5e3356753a6611c5)
 - Pull request: https://github.com/NOMORE-M/crypto-ai-trader/pull/90
 - Summary: Preserve the 14–15 December owner-PC historical-data audit evidence, including import reports, per-timeframe candle coverage, inspected cadence discontinuities and explicit no-reimport/no-new-backup operating constraints. Documentation only; no application code, SQLite database, local configuration, model artifacts or trading policy changes.
