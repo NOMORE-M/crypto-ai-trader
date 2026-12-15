@@ -588,3 +588,8 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 - Merge commit: [14c4fc87f25d1fc23c1b3ae080866b7ebf1051e0](https://github.com/NOMORE-M/crypto-ai-trader/commit/14c4fc87f25d1fc23c1b3ae080866b7ebf1051e0)
 - Pull request: https://github.com/NOMORE-M/crypto-ai-trader/pull/93
 - Summary: Make the continuous 72-hour paper soak an optional release/stability exercise rather than a prerequisite for Stage 6 engineering. Update the README, operational runbook, model roadmap and next-session handover to describe concurrent monitored paper operation and incremental software/data improvements. Prioritise a bounded deterministic rotating point-in-time quote/spread-capture design across the wider rotating fit and unseen-asset test universe, with exact timestamp/candle cutoffs, explicit missing-coverage semantics and resource limits. Keep routine reconciliation, risk controls, production promotion gates and paper-only/live-disabled boundaries unchanged.
+## PR #95 — style: tidy Python source and test spacing
+- Merged (UTC): pending
+- Merge commit: pending
+- Pull request: https://github.com/NOMORE-M/crypto-ai-trader/pull/95
+- Summary: Remove excess blank-line runs and whitespace-only blank lines from production Python modules and tests. Formatting-only cleanup; no trading, prediction, calibration, risk, storage, configuration or execution behaviour changes.
