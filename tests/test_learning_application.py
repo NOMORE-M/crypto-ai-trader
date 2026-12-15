@@ -4735,6 +4735,95 @@ async def test_application_loads_only_an_active_calibrated_registry_model(tmp_pa
     registry.close()
 
 
+def test_paper_router_uses_eligible_candidate_without_promoting_it(tmp_path) -> None:
+    split = diverse_walk_forward_split()
+    candidate = LinearModelTrainer(
+        LinearModelTrainingConfig(
+            epochs=80,
+            minimum_training_samples=30,
+            minimum_calibration_samples=15,
+        )
+    ).train_candidate(
+        split,
+        model_id="paper-fallback-candidate",
+        model_version="1.0.0",
+    )
+    candidate_metrics = replace(
+        candidate.test_metrics,
+        strategy_signal_count=5,
+        selected_signals_with_spread=0,
+        selected_signal_spread_coverage=Decimal("0"),
+        estimated_net_strategy_mean_return=None,
+    )
+    candidate = replace(candidate, test_metrics=candidate_metrics)
+    registry = SQLiteModelRegistry(str(tmp_path / "paper-fallback.sqlite3"))
+    registry.register_candidate(candidate)
+    policy = ModelPromotionPolicy(
+        minimum_training_instruments=1,
+        minimum_test_instruments=1,
+        require_disjoint_test_instruments=False,
+        maximum_calibration_ece=Decimal("1"),
+        maximum_surge_brier_score=Decimal("1"),
+        minimum_prediction_interval_coverage=Decimal("0"),
+    )
+
+    production_router = RegistryPredictionModel(
+        registry,
+        (HORIZON_1M,),
+        candidate_fallback_policy=policy,
+    )
+    assert production_router.is_calibrated_for(HORIZON_1M) is False
+
+    paper_router = RegistryPredictionModel(
+        registry,
+        (HORIZON_1M,),
+        allow_candidate_fallback=True,
+        candidate_fallback_policy=policy,
+    )
+    assert paper_router.is_calibrated_for(HORIZON_1M) is True
+    forecast = paper_router.predict(split.test[0].features, HORIZON_1M)
+    assert forecast.model_id == "paper-fallback-candidate"
+    assert forecast.model_registry_status == "candidate"
+    assert next(
+        item for item in registry.model_versions(HORIZON_1M.name)
+        if item["model_id"] == "paper-fallback-candidate"
+    )["status"] == "candidate"
+
+    with pytest.raises(ModelPromotionRejectedError, match="spread_coverage_below_minimum"):
+        registry.promote_candidate(
+            "paper-fallback-candidate",
+            "1.0.0",
+            policy,
+        )
+
+    active_metrics = replace(
+        candidate_metrics,
+        selected_signals_with_spread=5,
+        selected_signal_spread_coverage=Decimal("1"),
+        estimated_net_strategy_mean_return=Decimal("0.01"),
+    )
+    active_artifact = replace(
+        candidate.artifact,
+        model_id="paper-fallback-active-preference",
+        model_version="2.0.0",
+    )
+    active_candidate = replace(
+        candidate,
+        model=LinearPredictionModel(active_artifact),
+        test_metrics=active_metrics,
+    )
+    registry.register_candidate(active_candidate)
+    registry.promote_candidate(
+        "paper-fallback-active-preference",
+        "2.0.0",
+        policy,
+    )
+    active_forecast = paper_router.predict(split.test[0].features, HORIZON_1M)
+    assert active_forecast.model_id == "paper-fallback-active-preference"
+    assert active_forecast.model_registry_status == "active"
+    registry.close()
+
+
 @pytest.mark.asyncio
 async def test_partial_registry_coverage_trades_ready_horizon_without_waiting_for_others() -> None:
     split = diverse_walk_forward_split()
