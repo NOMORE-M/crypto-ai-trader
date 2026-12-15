@@ -600,3 +600,10 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 - Merge commit: [6e192701ca70b93a74235a4d5e3356753a6611c5](https://github.com/NOMORE-M/crypto-ai-trader/commit/6e192701ca70b93a74235a4d5e3356753a6611c5)
 - Pull request: https://github.com/NOMORE-M/crypto-ai-trader/pull/90
 - Summary: Preserve the 14–15 December owner-PC historical-data audit evidence, including import reports, per-timeframe candle coverage, inspected cadence discontinuities and explicit no-reimport/no-new-backup operating constraints. Documentation only; no application code, SQLite database, local configuration, model artifacts or trading policy changes.
+
+
+## PR #96 — feat: expose per-horizon decision diagnostics
+- Merged (UTC): pending
+- Merge commit: pending
+- Pull request: https://github.com/NOMORE-M/crypto-ai-trader/pull/96
+- Summary: Add a read-only diagnostics endpoint reporting active/candidate/unavailable model coverage per configured horizon and complete NO_TRADE reason counts for the latest cycle. Include decision and model usage counts by horizon. No prediction thresholds, training/promotion gates, order sizing, risk controls, paper execution or live-trading behaviour change.

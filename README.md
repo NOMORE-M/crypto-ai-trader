@@ -231,6 +231,7 @@ All endpoints are read-only GET requests.
 | /api/health | Scheduler, model readiness, paper/live mode and protective-exit monitor |
 | /api/cycles | Recent cycle results and errors |
 | /api/decisions | Recent decisions and execution outcomes |
+| /api/decision-diagnostics | Active/candidate model availability by horizon and complete latest-cycle `NO_TRADE` reason counts |
 | /api/history-bootstrap | Discovered instruments, bootstrap dispositions and latest gap/inactivity diagnostics |
 | /api/training | Latest training summary, versions, per-horizon calibration fit/audit counts, purged rows, ECE, Brier/log-loss, selected temperature and explicit calibration rejection reasons |
 | /api/models | Model registry versions, surge/direction calibration, held-out skill and selected-signal gross/estimated after-fee-slippage diagnostics, including historical spread coverage |
