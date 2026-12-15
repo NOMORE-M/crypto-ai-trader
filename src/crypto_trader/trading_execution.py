@@ -289,7 +289,6 @@ class PaperExitPlan:
     horizon_exit_at: datetime | None = None
 
 
-
 @dataclass(frozen=True, slots=True)
 class PaperReconciliationReport:
     """Read-only consistency audit across paper orders, fills, positions and ledger."""
