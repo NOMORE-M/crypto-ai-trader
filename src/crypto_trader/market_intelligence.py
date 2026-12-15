@@ -3371,7 +3371,6 @@ class SpotMicrostructureFeatureProvider:
         return output
 
 
-
 class SpotDepthFeatureProvider:
     """Point-in-time top-level depth imbalance from sequence-valid Spot depth buckets."""
 
