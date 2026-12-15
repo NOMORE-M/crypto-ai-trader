@@ -13,7 +13,7 @@ A local-first cryptocurrency market-intelligence, upward-surge forecasting and p
 | Area | Current state |
 |---|---|
 | Application | Five primary production modules integrated on **main** |
-| Market data | Binance Spot public REST/WebSocket adapter; dynamic discovery; optional bounded aggTrade and best-bid/ask watchlist capture |
+| Market data | Binance Spot public REST/WebSocket adapter; dynamic discovery; optional ten-symbol aggTrade/depth watchlist and broad opt-in all-symbol bookTicker snapshots |
 | Market coverage | Configurable quote-asset universe; Binance Spot is the only shipped exchange adapter |
 | Historical data | Resumable 60,000-closed-5m-candle bootstrap target; UTC cadence and gap validation |
 | Gap handling | Exchange-verified no-trade intervals stored separately; no synthetic candles |
