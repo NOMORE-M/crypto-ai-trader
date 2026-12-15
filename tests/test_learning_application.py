@@ -1844,6 +1844,7 @@ def test_model_training_runtime_config_loads_and_validates_schedule() -> None:
             "APP_MODEL_TRAINING_MAX_INSTRUMENTS": "3",
             "APP_MODEL_TRAINING_MAX_EXAMPLES": "1000",
             "APP_MODEL_TRAINING_SNAPSHOT_MULTIPLIER": "3",
+            "APP_MODEL_TRAINING_MAX_OBSERVATIONS": "180000",
             "APP_MODEL_TRAINING_MIN_LABELLED": "1000",
             "APP_MODEL_MINIMUM_CALIBRATION_CLASS_SAMPLES": "7",
             "APP_MODEL_MAXIMUM_CALIBRATION_ECE": "0.12",
@@ -1865,6 +1866,7 @@ def test_model_training_runtime_config_loads_and_validates_schedule() -> None:
     }).maximum_instruments_per_run == 0
     assert config.maximum_examples_per_horizon == 1000
     assert config.historical_snapshot_multiplier == 3
+    assert config.maximum_observations_per_instrument == 180000
     assert config.maximum_feature_snapshots_per_instrument(3) == 1786
     assert config.instrument_holdout_fraction == 0.20
     assert config.promotion_policy.minimum_calibration_class_samples == 7
@@ -1903,6 +1905,8 @@ def test_model_training_runtime_config_loads_and_validates_schedule() -> None:
         ModelTrainingRuntimeConfig.from_env({"APP_MODEL_TRAINING_WORKERS": "9"})
     with pytest.raises(ValueError, match="between 1 and 8"):
         ModelTrainingRuntimeConfig(maximum_concurrent_instruments=9)
+    with pytest.raises(ValueError, match="between 1 and 200000"):
+        ModelTrainingRuntimeConfig(maximum_observations_per_instrument=200001)
     with pytest.raises(ValueError, match="true or false"):
         ModelTrainingRuntimeConfig.from_env({"APP_MODEL_TRAINING_ENABLED": "yes"})
     with pytest.raises(ValueError, match="true or false"):
