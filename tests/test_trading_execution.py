@@ -568,6 +568,45 @@ def test_paper_execution_config_rejects_invalid_fees_and_slippage() -> None:
 
 
 @pytest.mark.asyncio
+async def test_model_attribution_columns_migrate_existing_paper_ledger_additively(
+    tmp_path,
+) -> None:
+    path = str(tmp_path / "legacy-paper-ledger.sqlite3")
+    with sqlite3.connect(path) as connection:
+        connection.executescript(
+            """
+            CREATE TABLE paper_orders (
+                client_order_id TEXT PRIMARY KEY,
+                status TEXT NOT NULL,
+                created_at TEXT NOT NULL
+            );
+            CREATE TABLE paper_positions (
+                instrument_key TEXT PRIMARY KEY,
+                quantity TEXT NOT NULL
+            );
+            """
+        )
+
+    module, _ = make_module(make_instrument(), FakeClock(), database_path=path)
+    try:
+        order_columns = {
+            row["name"] for row in module.store._connection.execute(
+                "PRAGMA table_info(paper_orders)"
+            )
+        }
+        position_columns = {
+            row["name"] for row in module.store._connection.execute(
+                "PRAGMA table_info(paper_positions)"
+            )
+        }
+        expected = {"model_id", "model_version", "model_registry_status"}
+        assert expected.issubset(order_columns)
+        assert expected.issubset(position_columns)
+    finally:
+        await module.close()
+
+
+@pytest.mark.asyncio
 async def test_model_identity_persists_from_entry_order_to_open_and_closed_position(
     tmp_path,
 ) -> None:
