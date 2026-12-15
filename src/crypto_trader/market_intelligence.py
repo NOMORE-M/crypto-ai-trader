@@ -282,6 +282,8 @@ class MarketIntelligenceConfig:
     spot_microstructure_capture_batch_size: int = 250
     spot_depth_capture_enabled: bool = False
     spot_depth_snapshot_limit: int = 1000
+    spot_quote_snapshot_capture_enabled: bool = False
+    spot_quote_snapshot_max_instruments: int = 1000
 
     def __post_init__(self) -> None:
         if not self.rest_base_url.startswith(("https://", "http://")):
@@ -311,6 +313,15 @@ class MarketIntelligenceConfig:
             raise DomainValidationError("Spot microstructure capture flag must be boolean.")
         if not isinstance(self.spot_depth_capture_enabled, bool):
             raise DomainValidationError("Spot depth capture flag must be boolean.")
+        if not isinstance(self.spot_quote_snapshot_capture_enabled, bool):
+            raise DomainValidationError("Spot quote snapshot capture flag must be boolean.")
+        if (
+            isinstance(self.spot_quote_snapshot_max_instruments, bool)
+            or not 1 <= self.spot_quote_snapshot_max_instruments <= 5000
+        ):
+            raise DomainValidationError(
+                "Spot quote snapshot instrument limit must be between 1 and 5000."
+            )
         if self.spot_microstructure_capture_batch_size < 1:
             raise DomainValidationError("Spot microstructure capture batch size must be positive.")
         if not 5 <= self.spot_depth_snapshot_limit <= 1000:
@@ -358,6 +369,13 @@ class MarketIntelligenceConfig:
         ).strip().lower()
         if depth_enabled_text not in {"true", "false", "1", "0", "yes", "no"}:
             raise DomainValidationError("Spot depth capture flag must be true or false.")
+        quote_snapshot_enabled_text = environ.get(
+            "MARKET_DATA_SPOT_QUOTE_SNAPSHOT_CAPTURE_ENABLED", "false"
+        ).strip().lower()
+        if quote_snapshot_enabled_text not in {"true", "false", "1", "0", "yes", "no"}:
+            raise DomainValidationError(
+                "Spot quote snapshot capture flag must be true or false."
+            )
         try:
             return cls(
                 spot_microstructure_capture_enabled=(
@@ -372,6 +390,12 @@ class MarketIntelligenceConfig:
                 ),
                 spot_depth_snapshot_limit=int(
                     environ.get("MARKET_DATA_SPOT_DEPTH_SNAPSHOT_LIMIT", "1000")
+                ),
+                spot_quote_snapshot_capture_enabled=(
+                    quote_snapshot_enabled_text in {"true", "1", "yes"}
+                ),
+                spot_quote_snapshot_max_instruments=int(
+                    environ.get("MARKET_DATA_SPOT_QUOTE_SNAPSHOT_MAX_INSTRUMENTS", "1000")
                 ),
                 rest_base_url=environ.get(
                     "BINANCE_REST_BASE_URL", "https://api.binance.com"
@@ -1280,6 +1304,19 @@ class BinanceSpotAdapter:
             base_volume_24h=_decimal(payload.get("volume", "0"), "volume"),
             quote_volume_24h=_decimal(payload.get("quoteVolume", "0"), "quoteVolume"),
         )
+
+    async def get_all_spot_book_tickers(self) -> tuple[Mapping[str, Any], ...]:
+        """Fetch one public best-bid/ask snapshot for all Binance Spot symbols."""
+        payload = await self._request_json("/api/v3/ticker/bookTicker")
+        if not isinstance(payload, list):
+            raise MarketDataNormalizationError(
+                "Binance all-symbol book-ticker response must be a list."
+            )
+        if any(not isinstance(item, dict) for item in payload):
+            raise MarketDataNormalizationError(
+                "Binance all-symbol book-ticker response contains a malformed row."
+            )
+        return tuple(dict(item) for item in payload)
 
     async def get_order_book(
         self,
@@ -2871,8 +2908,8 @@ class SQLiteMarketDataStore(HistoricalMarketDataRepository):
         self, instrument: Instrument | None, datasets: tuple[str, ...] | None,
         start_time: datetime | None, end_time: datetime | None, limit: int,
     ) -> tuple[MarketObservation, ...]:
-        if not 1 <= limit <= 100_000:
-            raise DomainValidationError("Observation query limit must be between 1 and 100000.")
+        if not 1 <= limit <= 200_000:
+            raise DomainValidationError("Observation query limit must be between 1 and 200000.")
         clauses: list[str] = []
         values: list[object] = []
         if instrument is None:
@@ -3224,14 +3261,25 @@ class SpotMicrostructureFeatureProvider:
         latest = candles[-1]
         latest_start_ms = _to_milliseconds(latest.open_time, "latest candle open_time")
         latest_close_ms = _to_milliseconds(latest.close_time, "latest candle close_time")
-        dataset = "spot_microstructure_" + timeframe
+        flow_dataset = "spot_microstructure_" + timeframe
+        quote_dataset = "spot_quote_snapshot_" + timeframe
         buckets: dict[int, Mapping[str, object]] = {}
         quote_candidates: list[tuple[int, Mapping[str, object]]] = []
-        for observation in observations:
-            observed_instrument = observation.instrument
+        oldest_required_ms = latest_start_ms - (480 * duration_ms)
+        # The repository returns observations chronologically. Only the trailing
+        # 480-bar feature window can contribute to flow, while spread only uses a
+        # quote no older than two bars. Walking backwards avoids scanning tens of
+        # thousands of retained quote snapshots for every training feature row.
+        for observation in reversed(observations):
+            observation_ms = _to_milliseconds(
+                observation.observed_at,
+                "Spot feature observation timestamp",
+            )
+            if observation_ms < oldest_required_ms:
+                break
             if (
-                not _same_instrument_identity(observed_instrument, instrument)
-                or observation.dataset != dataset
+                not _same_instrument_identity(observation.instrument, instrument)
+                or observation.dataset not in {flow_dataset, quote_dataset}
                 or observation.schema_version != 1
                 or observation.observed_at > latest.close_time
             ):
@@ -3240,8 +3288,11 @@ class SpotMicrostructureFeatureProvider:
             bucket_start = self._integer(payload, "bucket_start_ms")
             if bucket_start is None or bucket_start > latest_start_ms:
                 continue
-            buckets[bucket_start] = payload
+            if observation.dataset == flow_dataset:
+                buckets[bucket_start] = payload
             quote_time = self._integer(payload, "quote_observed_at_ms")
+            if quote_time is None and observation.dataset == quote_dataset:
+                quote_time = observation_ms
             if quote_time is not None and quote_time <= latest_close_ms:
                 quote_candidates.append((quote_time, payload))
 
@@ -3352,8 +3403,9 @@ class SpotMicrostructureFeatureProvider:
                 ask_quantity = self._decimal(quote_payload, "ask_quantity")
                 if (
                     bid is not None and ask is not None
-                    and bid > _ZERO and ask > bid
-                    and bid_quantity is not None and ask_quantity is not None
+                    and bid > _ZERO and ask >= bid
+                    and bid_quantity is not None and bid_quantity >= _ZERO
+                    and ask_quantity is not None and ask_quantity >= _ZERO
                 ):
                     midpoint = (bid + ask) / Decimal("2")
                     output["spread_percent"] = ((ask - bid) / midpoint) * _HUNDRED
@@ -4091,6 +4143,136 @@ class MarketIntelligenceModule:
         for exchange_id in self.registry.exchange_ids:
             await self.registry.get(exchange_id).close()
         await self.repository.close()
+
+    async def capture_spot_quote_snapshots(
+        self,
+        timeframe: str,
+        quote_assets: Sequence[str],
+    ) -> dict[str, object]:
+        """Persist a broad, timestamped best-bid/ask snapshot for the selected Spot universe."""
+        if not self.config.spot_quote_snapshot_capture_enabled:
+            return {"status": "disabled"}
+
+        duration = _timeframe_duration(timeframe)
+        selected = await self.discover_instruments(
+            exchange_id="binance",
+            market_type="crypto",
+            quote_assets=quote_assets,
+            active_only=True,
+        )
+        if len(selected) > self.config.spot_quote_snapshot_max_instruments:
+            raise DomainValidationError(
+                "Discovered Spot quote universe exceeds "
+                "MARKET_DATA_SPOT_QUOTE_SNAPSHOT_MAX_INSTRUMENTS; narrow quote assets "
+                "or raise the explicit bound after reviewing storage capacity."
+            )
+        if not selected:
+            return {
+                "status": "empty_universe",
+                "selected_instruments": 0,
+                "observations_saved": 0,
+            }
+
+        adapter = self.select_adapter("binance", "crypto")
+        snapshot_method = getattr(adapter, "get_all_spot_book_tickers", None)
+        if not callable(snapshot_method):
+            raise UnsupportedInstrumentError(
+                "Selected Binance adapter does not support all-symbol Spot book tickers."
+            )
+        rows = await snapshot_method()
+        received_at = datetime.now(UTC)
+        received_ms = _to_milliseconds(received_at, "Spot quote snapshot receive time")
+        duration_ms = int(duration.total_seconds() * 1000)
+        bucket_start_ms = (received_ms // duration_ms) * duration_ms
+
+        selected_by_symbol = {
+            _binance_symbol(item).upper(): item
+            for item in selected
+        }
+        quotes_by_symbol: dict[str, Mapping[str, Any]] = {}
+        duplicate_symbols: set[str] = set()
+        for row in rows:
+            raw_symbol = row.get("symbol")
+            if not isinstance(raw_symbol, str) or not raw_symbol.strip():
+                continue
+            symbol = raw_symbol.strip().upper()
+            if symbol not in selected_by_symbol:
+                continue
+            if symbol in quotes_by_symbol:
+                duplicate_symbols.add(symbol)
+                quotes_by_symbol.pop(symbol, None)
+                continue
+            if symbol not in duplicate_symbols:
+                quotes_by_symbol[symbol] = row
+
+        observations: list[MarketObservation] = []
+        missing_count = 0
+        invalid_count = 0
+        for symbol, instrument in selected_by_symbol.items():
+            row = quotes_by_symbol.get(symbol)
+            if row is None or symbol in duplicate_symbols:
+                missing_count += 1
+                continue
+            try:
+                bid = Decimal(str(row.get("bidPrice")))
+                ask = Decimal(str(row.get("askPrice")))
+                bid_quantity = Decimal(str(row.get("bidQty")))
+                ask_quantity = Decimal(str(row.get("askQty")))
+            except (InvalidOperation, TypeError, ValueError):
+                invalid_count += 1
+                continue
+            if (
+                not all(value.is_finite() for value in (bid, ask, bid_quantity, ask_quantity))
+                or bid <= _ZERO
+                or ask < bid
+                or bid_quantity < _ZERO
+                or ask_quantity < _ZERO
+            ):
+                invalid_count += 1
+                continue
+
+            observations.append(
+                MarketObservation(
+                    source_id="binance-spot",
+                    dataset="spot_quote_snapshot_" + timeframe,
+                    observed_at=received_at,
+                    payload={
+                        "bucket_start_ms": bucket_start_ms,
+                        "timeframe": timeframe,
+                        "quote_observed_at_ms": received_ms,
+                        "best_bid": str(bid),
+                        "best_ask": str(ask),
+                        "bid_quantity": str(bid_quantity),
+                        "ask_quantity": str(ask_quantity),
+                    },
+                    instrument=instrument,
+                    schema_version=1,
+                    external_id=f"{symbol}:{timeframe}:{bucket_start_ms}:{received_ms}",
+                )
+            )
+
+        if observations:
+            await self.repository.save_observations(tuple(observations))
+        result = {
+            "status": "captured" if observations else "no_valid_quotes",
+            "observed_at": received_at.isoformat(),
+            "bucket_start_ms": bucket_start_ms,
+            "selected_instruments": len(selected_by_symbol),
+            "observations_saved": len(observations),
+            "missing_symbols": missing_count,
+            "invalid_quotes": invalid_count,
+            "duplicate_symbols": len(duplicate_symbols),
+        }
+        self.logger.info(
+            "Captured broad Spot quote snapshot: %d/%d symbols, %d missing, "
+            "%d invalid, %d duplicate.",
+            len(observations),
+            len(selected_by_symbol),
+            missing_count,
+            invalid_count,
+            len(duplicate_symbols),
+        )
+        return result
 
     async def capture_spot_microstructure(
         self,
