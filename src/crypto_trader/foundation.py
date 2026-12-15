@@ -611,9 +611,22 @@ class OrderRequest:
     created_at: datetime
     limit_price: Decimal | None = None
     reduce_only: bool = False
+    model_id: str | None = None
+    model_version: str | None = None
+    model_registry_status: str | None = None
 
     def __post_init__(self) -> None:
         _require_positive_decimal("quantity", self.quantity)
+        attribution = (self.model_id, self.model_version, self.model_registry_status)
+        if any(value is not None for value in attribution):
+            if not self.model_id or not self.model_id.strip():
+                raise DomainValidationError("Model-attributed orders require a model_id.")
+            if not self.model_version or not self.model_version.strip():
+                raise DomainValidationError("Model-attributed orders require a model_version.")
+            if self.model_registry_status not in {"active", "candidate"}:
+                raise DomainValidationError(
+                    "Model-attributed orders require active or candidate registry status."
+                )
         _require_non_empty("client_order_id", self.client_order_id)
         object.__setattr__(
             self,
