@@ -581,3 +581,10 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 - Merge commit: [6787749b30da322a9d93dae3cfd51e851d95754c](https://github.com/NOMORE-M/crypto-ai-trader/commit/6787749b30da322a9d93dae3cfd51e851d95754c)
 - Pull request: https://github.com/NOMORE-M/crypto-ai-trader/pull/92
 - Summary: Clarify that the default paper fee is 0.1% of executed notional per fill, including the fee treatment across partial fills and separate entry/exit legs; document the local environment override and add a regression assertion for the default rate. Refresh the README, local paper runbook and owner handover with the 16 December state, mark Stage 6 paper validation as in progress, and identify the recorded 72-hour soak, post-soak four-store integrity/backup, prospective spread capture and fresh model-evidence work as the remaining ordered milestones. Paper-only settings and all production promotion gates remain unchanged.
+
+
+## PR #93 — docs: continue paper validation during parallel development
+- Merged (UTC): pending
+- Merge commit: pending
+- Pull request: https://github.com/NOMORE-M/crypto-ai-trader/pull/93
+- Summary: Make the continuous 72-hour paper soak an optional release/stability exercise rather than a prerequisite for Stage 6 engineering. Update the README, operational runbook, model roadmap and next-session handover to describe concurrent monitored paper operation and incremental software/data improvements. Prioritise a bounded deterministic rotating point-in-time quote/spread-capture design across the wider rotating fit and unseen-asset test universe, with exact timestamp/candle cutoffs, explicit missing-coverage semantics and resource limits. Keep routine reconciliation, risk controls, production promotion gates and paper-only/live-disabled boundaries unchanged.
