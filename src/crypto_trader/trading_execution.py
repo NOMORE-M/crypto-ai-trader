@@ -1522,21 +1522,27 @@ class SQLitePaperTradingStore:
                 new_position_reserved = _ZERO
 
             opens_new_position = old_quantity == _ZERO and new_quantity != _ZERO
-            position_model_id = (
-                order.model_id if opens_new_position
-                else str(position["model_id"]) if position is not None and position["model_id"] is not None
-                else None
-            )
-            position_model_version = (
-                order.model_version if opens_new_position
-                else str(position["model_version"]) if position is not None and position["model_version"] is not None
-                else None
-            )
-            position_model_status = (
-                order.model_registry_status if opens_new_position
-                else str(position["model_registry_status"]) if position is not None and position["model_registry_status"] is not None
-                else None
-            )
+            if opens_new_position:
+                position_model_id = order.model_id
+                position_model_version = order.model_version
+                position_model_status = order.model_registry_status
+            elif position is not None:
+                position_model_id = (
+                    str(position["model_id"])
+                    if position["model_id"] is not None else None
+                )
+                position_model_version = (
+                    str(position["model_version"])
+                    if position["model_version"] is not None else None
+                )
+                position_model_status = (
+                    str(position["model_registry_status"])
+                    if position["model_registry_status"] is not None else None
+                )
+            else:
+                position_model_id = None
+                position_model_version = None
+                position_model_status = None
 
             connection.execute(
                 """
