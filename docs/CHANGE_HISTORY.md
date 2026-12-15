@@ -568,3 +568,9 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 - Merge commit: [71ccf088089aad4c1eaed2d157dcfb6d0c3aa13e](https://github.com/NOMORE-M/crypto-ai-trader/commit/71ccf088089aad4c1eaed2d157dcfb6d0c3aa13e)
 - Pull request: https://github.com/NOMORE-M/crypto-ai-trader/pull/88
 - Summary: Accept repeated rows in official Binance Spot kline archives only when the complete 12-field CSV row exactly matches the previously validated row at the same open timestamp. Continue rejecting conflicting duplicate timestamps and out-of-order new candles. Report skipped exact duplicate rows per archive and in the batch summary; add regression tests for the repeated-block case, conflicting duplicates and out-of-order timestamps. No SQLite writes, synthetic candles, quote/spread imputation, model policy, paper execution or live-trading changes.
+
+## PR #91 — feat: use eligible model candidates for paper trading
+- Merged (UTC): pending
+- Merge commit: pending
+- Pull request: https://github.com/NOMORE-M/crypto-ai-trader/pull/91
+- Summary: Preserve promoted active models as first choice per horizon and add an opt-in paper-runtime fallback to the newest candidate passing calibration, label/configuration fingerprint, timeframe, feature-schema, held-out sample/skill/interval and minimum signal checks. Candidate status is not mutated; missing selected-signal spread and after-cost expectancy continue to block production promotion. Tag candidate-backed forecasts and decision records for audit, and add regression coverage for fallback selection, unchanged promotion rejection and active-model priority. Paper-only routing; no live execution, risk limits, order sizing, position limits or protective exits changed.
