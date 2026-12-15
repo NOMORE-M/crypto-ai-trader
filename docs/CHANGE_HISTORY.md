@@ -577,7 +577,7 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 
 
 ## PR #92 — docs: clarify paper fees and refresh roadmap checkpoint
-- Merged (UTC): pending
-- Merge commit: pending
+- Merged (UTC): 2026-12-15 18:37:32 UTC
+- Merge commit: [6787749b30da322a9d93dae3cfd51e851d95754c](https://github.com/NOMORE-M/crypto-ai-trader/commit/6787749b30da322a9d93dae3cfd51e851d95754c)
 - Pull request: https://github.com/NOMORE-M/crypto-ai-trader/pull/92
 - Summary: Clarify that the default paper fee is 0.1% of executed notional per fill, including the fee treatment across partial fills and separate entry/exit legs; document the local environment override and add a regression assertion for the default rate. Refresh the README, local paper runbook and owner handover with the 16 December state, mark Stage 6 paper validation as in progress, and identify the recorded 72-hour soak, post-soak four-store integrity/backup, prospective spread capture and fresh model-evidence work as the remaining ordered milestones. Paper-only settings and all production promotion gates remain unchanged.
