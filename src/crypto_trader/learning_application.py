@@ -8425,6 +8425,9 @@ class LocalApplicationOrchestrator:
             open_positions.append(
                 {
                     "symbol": position.instrument.symbol,
+                    "model_id": position.model_id,
+                    "model_version": position.model_version,
+                    "model_registry_status": position.model_registry_status,
                     "side": "LONG" if position.quantity > _ZERO else "SHORT",
                     "quantity": str(quantity),
                     "quote_asset": position.instrument.quote_asset,
@@ -8466,6 +8469,9 @@ class LocalApplicationOrchestrator:
         closed_positions = [
             {
                 "symbol": item.instrument.symbol,
+                "model_id": item.model_id,
+                "model_version": item.model_version,
+                "model_registry_status": item.model_registry_status,
                 "side": item.side,
                 "quantity": str(item.quantity),
                 "average_entry_price": str(item.average_entry_price),
@@ -8821,6 +8827,7 @@ class LocalApplicationOrchestrator:
                         instrument,
                         ticker,
                         best.decision,
+                        model_registry_status=best.forecast.model_registry_status,
                     )
                     if order is None:
                         skipped += 1
@@ -10254,6 +10261,8 @@ class LocalApplicationOrchestrator:
         instrument: Instrument,
         ticker: MarketTicker,
         decision: TradeDecision,
+        *,
+        model_registry_status: str = "unregistered",
     ) -> OrderRequest | None:
         if self.config.order_notional <= _ZERO:
             return None
@@ -10292,6 +10301,9 @@ class LocalApplicationOrchestrator:
             quantity=quantity,
             client_order_id=client_order_id,
             created_at=_aware(self.clock.now_utc(), "order creation"),
+            model_id=decision.model_id,
+            model_version=decision.model_version,
+            model_registry_status=model_registry_status,
         )
 
     def _update_decision_order_link(
