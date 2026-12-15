@@ -1,6 +1,6 @@
 # Next-session handover — Crypto AI Trader
 
-**Last updated:** Monday, 14 December 2026 (Sydney)  
+**Last updated:** Wednesday, 16 December 2026 (Sydney)  
 **Purpose:** Continue improving the integrated paper-only release while the runtime is monitored at routine checkpoints. The 72-hour soak is optional release/stability evidence, not a prerequisite for engineering work. The current technical priority is representative point-in-time spread coverage, followed by fresh model evidence.
 
 ## Current checkpoint — 16 December 2026
