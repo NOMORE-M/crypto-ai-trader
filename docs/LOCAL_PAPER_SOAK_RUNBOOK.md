@@ -4,6 +4,27 @@
 
 **Safety boundary:** this procedure uses public market data and the local paper ledger only. Do not add Binance API credentials. Live trading is not implemented or enabled.
 
+## Paper fee assumption
+
+The default simulator fee is `PAPER_TRADING_FEE_RATE=0.001` (**0.1% of executed notional per fill**). The fee is calculated as `fill quantity × simulated execution price × fee rate`; partial-fill fees are accumulated from each fill. Entry and exit fills are each charged 0.1%, so a completed round trip with similar entry/exit notionals incurs approximately 0.2% in fees, separately from slippage and spread. This is the configured paper assumption, not a verified Binance account fee tier.
+
+Check the local override before starting:
+
+```bash
+grep -n '^PAPER_TRADING_FEE_RATE=' .env
+```
+
+The process environment takes precedence over `.env`, and `.env` takes precedence over the code default. Check both:
+
+```bash
+printf 'process environment: '
+printenv PAPER_TRADING_FEE_RATE || echo '(unset)'
+grep -n '^PAPER_TRADING_FEE_RATE=' .env || true
+```
+
+Set the effective value to `0.001` when the paper assumption should be 0.1%. An existing `.env` is not overwritten by copying `.env.example`; restart the app after changing the rate. If unset in both sources, the code default is also `0.001`.
+
+
 ## Updated paper execution and position limits
 
 The current default `PAPER_TRADING_MAX_OPEN_POSITIONS=5` caps distinct open paper positions. To allow up to 20, set `PAPER_TRADING_MAX_OPEN_POSITIONS=20` in the local `.env` and restart the application. This limit is independent of `APP_MAX_ORDERS_PER_CYCLE=5`, which caps submissions during one scheduler cycle; increase that setting separately only when more same-cycle submissions are operationally appropriate.
@@ -175,7 +196,7 @@ Check that:
 
 ## 7. Understand the expected cold-start behaviour
 
-A new installation has no current upward-only surge model. It is expected to report `model_ready=false` and record `NO_TRADE` while continuing market collection and paper-position maintenance. Once the first horizon's upward-surge model is calibrated and passes held-out promotion, that horizon can start LONG-only paper trading; other horizons remain NO_TRADE until individually ready. Promotion now also requires at least five held-out selected surge signals, 100% point-in-time spread coverage for those signals, and positive mean return after two-sided fees, slippage and spread. The candle-only historical backfill does not itself provide historical bid/ask spread, so candidates can remain unpromoted until a verified point-in-time spread provider supplies execution.spread_percent. Missing spread is unavailable evidence, not a zero-cost assumption. This is a safety feature, not a startup failure.
+A new installation with no compatible model remains in safe `NO_TRADE` mode while market collection and paper-position maintenance continue. In the merged PR #91 paper runtime, promoted active models remain first choice; when a horizon has no active model, an eligible calibrated candidate may be used for **experimental paper inference only** after passing the non-execution quality gates. Such a row remains `candidate`, and candidate-backed decisions are audit-tagged. This fallback does not promote the model or change production promotion requirements. Active-model production promotion still requires at least five held-out selected surge signals, 100% point-in-time spread coverage for those signals, and positive mean return after two-sided fees, slippage and spread. The candle-only historical backfill and historical aggTrades do not themselves provide historical bid/ask spread, so production candidates can remain unpromoted until a verified point-in-time spread provider supplies `execution.spread_percent`. Missing spread is unavailable evidence, not a zero-cost assumption. This is a safety feature, not a startup failure.
 
 The runtime progressively backfills the dynamically discovered active universe (including the configured quote set and registered exchanges). The sample `.env.example` now targets 60,000 **closed** five-minute candles per instrument (~208.3 days) and uses six bounded background workers that share the exchange adapter's request pacer. At the full 540-instrument target, that is up to 32.4 million stored candles and about 32,940 1,000-candle kline page requests (61 pages per instrument), before retries and aggregate-trade gap checks; the shared five-request-per-second limit gives a theoretical request-pacing floor of roughly 110 minutes. Actual completion may be longer, and some instruments may exhaust available history below the target. This is a new timeframe-scoped series; existing 1-minute candles and their bootstrap state remain untouched. It requests one extra interval so an in-progress final candle cannot make the closed-candle target short. Existing `.env` files are not overwritten: explicitly set both `APP_TIMEFRAME=5m` and `APP_PREDICTION_HORIZONS=15m,30m,1h,4h,8h,12h,18h,24h` before restarting. The old 1-minute models will not route against 5-minute features, and the timeframe change triggers a new training fingerprint.
 
@@ -200,7 +221,9 @@ The example scheduled-training batch is 30 instruments per run (`APP_MODEL_TRAIN
 
 The surge-label method is version **4** and the bounded outcome-sampling method is version **5**. Sampling versions 1–4 and surge-label versions 1–3 remain readable for audit, but are incompatible with current model promotion and routing. The v4 labeler uses the next completed candle open as the entry proxy and simulates the gross LONG protective-exit path; it records time-to-surge at candle resolution. Sampling v5 selects evenly spaced per-instrument feature snapshots, then spaces examples at the horizon rounded up to the next candle close before the chronological split. Direction calibration is recorded separately from surge calibration; do not enable directional mode unless the direction audit passes. Verify a fresh training result explicitly reports `surge_label_version: 4` and `outcome_sampling_method_version: 5`.
 
-The current market-feature definition is version **6**. It includes optional Binance Spot depth capture from `@depth@100ms` diff events and REST snapshots. Depth is feature-eligible only after the first buffered event bridges the snapshot update ID and subsequent `U/u` ranges remain contiguous. A gap or disconnect invalidates the affected timeframe bucket and forces a fresh snapshot before capture resumes. Enable it only with `MARKET_DATA_SPOT_DEPTH_CAPTURE_ENABLED=true` and an explicit small Spot watchlist; it is disabled by default. Verify that `spot_depth` observations have `bucket_complete=true` and `depth_sequence_complete=true`, and keep `APP_MODEL_TRAINING_MAX_OBSERVATIONS` aligned to the history being evaluated (60,000 records for one feed or 120,000 when both flow and depth are enabled across 60,000 bars). Version 5 and earlier models require retraining.
+The current market-feature definition is version **8**. Versions 1–7 are incompatible with current routing and require retraining. Version 8 also matches historical Spot flow observations by stable exchange/market/product/symbol identity, so changed listing filters or inactive listings do not erase otherwise valid point-in-time instrument matches.
+
+Optional Binance Spot depth features were added in version 6 and are captured from `@depth@100ms` diff events and REST snapshots. Depth is feature-eligible only after the first buffered event bridges the snapshot update ID and subsequent `U/u` ranges remain contiguous. A gap or disconnect invalidates the affected timeframe bucket and forces a fresh snapshot before capture resumes. Enable it only with `MARKET_DATA_SPOT_DEPTH_CAPTURE_ENABLED=true` and an explicit small Spot watchlist; it is disabled by default. Verify that `spot_depth` observations have `bucket_complete=true` and `depth_sequence_complete=true`, and keep `APP_MODEL_TRAINING_MAX_OBSERVATIONS` aligned to the history being evaluated (60,000 records for one feed or 120,000 when both flow and depth are enabled across 60,000 bars).
 
 For the next research milestone, the runtime also has an **opt-in grouped feature-ablation study**. It evaluates a baseline with no extra market-feature families, then price structure, Spot flow, Spot depth, volatility and all four groups together. Every trial reuses the same purged chronological fit/validation/test split and reports the 70% threshold, held-out Brier/skill, precision/recall, sample counts and selected-signal gross/estimated after-cost results. These trials are research-only: they are not written to the model registry, cannot be promoted and do not alter paper decisions.
 
@@ -262,30 +285,27 @@ The backup command refuses to overwrite an existing destination. Keep the four d
 
 For a diagnostic handover, provide the UTC time window, commit SHA, Python version, the dashboard endpoint outputs, the SQLite check results, the backup manifest and the candle-coverage query output. Redact machine usernames, tokens, passwords and any private information. Do not upload the database files unless specifically needed and reviewed.
 
-## 10. Current owner-PC validation checkpoint — 13 December 2026
+## 10. Current owner-PC validation checkpoint — 16 December 2026
 
-The owner synchronised the local checkout and supplied a complete API snapshot at approximately **10:54:21 UTC**:
+This section supersedes the older 13 December owner-PC snapshot below in prior handover material. Values below are owner-reported or provided in the current project conversation; GitHub cannot inspect the local HDD databases or runtime.
 
-- Git: `main` at `bc83759`, matching `origin/main`; three untracked backup files remain preserved: `.env.backup.20261212-035855`, `.env.backup.20261212-035902` and `src/crypto_trader/trading_execution.py.backup`.
-- Health: scheduler running; protective-exit monitor running at 5 seconds with 2,353 checks and 0 errors; `trading_mode=paper`, `live_trading_enabled=false`, `model_ready=false`.
-- Recent cycles: all 50 returned records were completed with 0 errors. The sample spans approximately 10:08:34–10:53:49 UTC; each processed 50 instruments and recorded 400 `NO_TRADE` decisions, 0 directional decisions and 0 order submissions.
-- Five-minute bootstrap: completed; 540 instruments accounted for, 404 target-met, 136 available-history-exhausted and 0 pending; target 60,000 candles per instrument.
-- Latest training: ID `c73f0f75b2b74857b6b99e65bd63edb1`, completed 05:44:43 UTC with `candidate_rejected`; 30 instruments considered/with history, 8 candidates registered, 0 promoted. Versions: surge label v4, feature schema v3, market feature definition v7, calibration method v2 and outcome sampling v5. Feature ablation and directional-barrier walk-forward were disabled.
-- Labelled/non-overlapping examples: 15m 51,783; 30m 51,121; 1h 49,657; 4h 24,229; 8h 15,749; 12h 9,630; 18h 6,818; 24h 5,290. No overlapping outcome windows were reported.
-- All eight latest candidates had zero selected signals with point-in-time spread, leaving estimated net strategy return unavailable. Several horizons also failed held-out Brier skill, signal-count, calibration or class-support gates. This is a valid rejection; do not lower the promotion gates.
-- Paper account: 10,000 USDT initial funding; approximately 9,487.06 cash, 9,980.40 equity, -19.60 total P/L (-0.196%), -12.20 realised P/L, -7.40 unrealised P/L and 4.99 fees. There were 10 open and 45 closed positions (13 positive, 32 negative realised outcomes). These accumulated simulated results are not evidence of profitability.
-- Reconciliation: `consistent=true`, issues empty; 831 orders, 100 fills, 65 positions, 200 ledger entries and 10 protective plans audited.
+- Git: the owner fast-forwarded `~/GitHubTraderBot` to `main` at `936f71d` after PR #91 merged. Existing untracked files remain preserved: `.env.backup.20261212-035855`, `.env.backup.20261212-035902`, `resume-jun2026-nov2026.py` and `src/crypto_trader/trading_execution.py.backup`.
+- Historical data: the owner reports a two-year 5-minute history import complete for 540 USDT instruments, with a read-only inventory exceeding 82 million candle rows. Do not reimport this history as part of routine code updates.
+- Last runtime snapshot shared before the PR #91 runtime restart: scheduler running, paper mode, live trading disabled; 50/50 instruments processed per cycle, 400 `NO_TRADE` decisions and zero cycle errors. No post-merge startup, health or reconciliation output has yet been supplied.
+- Latest reported training (15 December): `candidate_rejected`, eight horizon candidates registered and zero promoted. Surge/direction calibration passed for 30m, 4h, 8h, 12h and 24h; 15m lacked positive fit support, 1h failed direction ECE and 18h failed surge/direction calibration. 4h/8h/12h/24h had at least five held-out signals, but selected signals had no point-in-time spread coverage and after-cost expectancy was unavailable.
+- PR #91 added paper-only fallback to eligible calibrated candidates while preserving active-model priority and production promotion gates. It also records model ID/version/registry status on entry orders and open/closed positions. The additive schema migration runs when the updated application opens the paper ledger; older positions without original provenance remain “Not recorded”.
+- Paper fee: the code and sample configuration default to `PAPER_TRADING_FEE_RATE=0.001`, or 0.1% of executed notional per fill. The process environment and local `.env` can override the default; confirm the effective value before launch.
+- The 72-hour paper soak has not been reported as started with an independent UTC baseline or completed. The current roadmap position is Stage 6 — Paper validation, in progress. The next milestone is post-merge runtime verification, then the formal soak.
 
-This 50-cycle sample covers about 45 minutes and is only an initial clean operational sample. It is **not** a completed or independently timestamped 72-hour soak. Record a separate UTC start time before counting the formal soak. The actual active database directory is `/mnt/archive/crypto-ai-trader/data`; run integrity checks and backups against this path, not the repository's default `data/` directory. Do not move, delete, rebuild or substitute any database, and keep the three untracked backups.
+The previously reported live database directory is `/mnt/archive/crypto-ai-trader/data`. Do not move, delete, rebuild or substitute any of the four databases. No historical import should be run again without a separately reviewed data-coverage need.
 
 ## 11. Current limitations this runbook does not resolve
 
-- The latest owner-provided 5-minute bootstrap snapshot on 13 December 2026 reports 540 instruments accounted for (404 target-met, 136 available-history-exhausted, 0 pending). Review actual candle counts and quality dispositions rather than assuming every instrument met the 60,000-candle target. Ongoing monitoring is still required for newly discovered instruments, request failures, verified-inactivity classifications, candle coverage and database growth.
-- The baseline CPU model is not yet proven on the owner's full historical dataset. All-horizon readiness and held-out promotion must be demonstrated from real persisted data.
-- The candle-only historical training path does not reconstruct historical bid/ask spread. Until a point-in-time provider supplies execution.spread_percent, candidates with selected surge signals cannot pass the complete execution-cost evidence gate; NO_TRADE is expected.
-- External data ingestion is generic and extensible, but on-chain, derivatives funding, sentiment, news and additional venue adapters are not connected until their provider implementations are supplied.
-- A sustained 72-hour paper soak has not yet been reported as started with an explicit UTC baseline or completed. The 50 most recent successful cycles in the 13 December 10:54 UTC snapshot span only about 45 minutes.
-- Paper fills use the simulator's market-data and fee/slippage assumptions. They are not evidence of real exchange queue position, fill quality or venue execution.
+- No post-merge `/api/health`, `/api/reconciliation` or model-attribution migration verification has yet been provided for the PR #91 runtime. Confirm those before recording a soak start.
+- The latest owner-data training run produced candidates but promoted none. PR #91's candidate fallback is experimental paper inference, not production promotion or evidence of tradable profitability.
+- The historical OHLCV and aggTrade history does not provide historical best-bid/ask. Selected paper-candidate signals still lack point-in-time spread coverage, and production promotion must remain blocked until the full spread and positive after-cost evidence gates pass.
+- A continuous, separately timestamped 72-hour paper soak has not been reported as started or completed. The prior shorter cycle sample is only a pre-soak operational observation.
+- Paper fills use simulator fee/slippage assumptions. They do not establish actual exchange queue position, fill quality or venue execution. The documented 0.1% rate is the configured paper assumption, not a verified Binance account fee tier.
 - Binance Spot public market-data connectivity does not validate Binance Australia private account, product availability or order APIs. No live execution gateway is present.
 
 **Live trading remains locked.** No step in this runbook authorises private exchange access, real order placement or a live-mode release.

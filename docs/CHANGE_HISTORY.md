@@ -574,3 +574,10 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 - Merge commit: [bd78c9bbdb892c360d2dcfe4d32019c88b965468](https://github.com/NOMORE-M/crypto-ai-trader/commit/bd78c9bbdb892c360d2dcfe4d32019c88b965468)
 - Pull request: https://github.com/NOMORE-M/crypto-ai-trader/pull/91
 - Summary: Preserve promoted active models as first choice per horizon and add an opt-in paper-runtime fallback to the newest candidate passing calibration, label/configuration fingerprint, timeframe, feature-schema, held-out sample/skill/interval and minimum signal checks. Candidate status is not mutated; missing selected-signal spread and after-cost expectancy continue to block production promotion. Tag candidate-backed forecasts and decision records for audit. Carry model ID, version and registry source from each forecast to its paper entry order, persist attribution on the open position and reconstruct it on closed-position history; expose the fields in the dashboard. Add regression coverage for fallback selection, active-model priority and attribution through the paper position lifecycle. Paper-only routing; no live execution, risk limits, order sizing, position limits or protective exits changed.
+
+
+## PR #92 — docs: clarify paper fees and refresh roadmap checkpoint
+- Merged (UTC): pending
+- Merge commit: pending
+- Pull request: https://github.com/NOMORE-M/crypto-ai-trader/pull/92
+- Summary: Clarify that the default paper fee is 0.1% of executed notional per fill, including the fee treatment across partial fills and separate entry/exit legs; document the local environment override and add a regression assertion for the default rate. Refresh the README, local paper runbook and owner handover with the 16 December state, mark Stage 6 paper validation as in progress, and identify the recorded 72-hour soak, post-soak four-store integrity/backup, prospective spread capture and fresh model-evidence work as the remaining ordered milestones. Paper-only settings and all production promotion gates remain unchanged.
