@@ -6284,8 +6284,6 @@ class SQLiteModelRegistry:
             raise LearningApplicationError("Model registry is closed.")
 
 
-
-
 class LearningApplicationModule:
     """Facade for deterministic historical labels, temporal splits and evaluation."""
 
@@ -6984,7 +6982,7 @@ class ApplicationRuntimeConfig:
             exchange_id=environ.get("APP_EXCHANGE_ID") or None,
         )
 
- 
+
 def _runtime_prediction_config(config: ApplicationRuntimeConfig) -> PredictionConfig:
     """Allow a completed base candle to remain usable until the next cycle."""
     timeframe_seconds = _timeframe_duration(config.timeframe).total_seconds()
@@ -7367,8 +7365,6 @@ class ModelTrainingCycleSummary:
                 for name, diagnostics in self.calibration_diagnostics_by_horizon
             },
         }
-
-
 
 
 def _application_instrument_key(instrument: Instrument) -> str:
@@ -10395,8 +10391,6 @@ class LocalApplicationOrchestrator:
             raise LearningApplicationError("Application orchestrator is closed.")
 
 
-
-
 class RegistryPredictionModel:
     """Route horizons to active models, with an opt-in paper candidate fallback."""
 
@@ -11023,7 +11017,6 @@ class LocalDashboardServer:
             raise LearningApplicationError(
                 "Bundled dashboard HTML could not be read."
             ) from exc
-
 
 
 __all__ = [
