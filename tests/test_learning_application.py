@@ -5022,6 +5022,63 @@ def test_dashboard_response_does_not_hide_unrelated_io_errors() -> None:
         )
 
 
+def test_registry_prediction_router_reports_per_horizon_model_coverage() -> None:
+    from types import SimpleNamespace
+
+    fingerprint = "a" * 64
+
+    def compatible_model(horizon: PredictionHorizon, model_id: str):
+        return SimpleNamespace(
+            horizon=horizon,
+            calibrated=True,
+            timeframe="1m",
+            surge_label_version=4,
+            calibration_method_version=3,
+            outcome_sampling_method_version=5,
+            feature_schema_version=3,
+            market_feature_definition_version=8,
+            surge_label_configuration_fingerprint=fingerprint,
+            artifact=SimpleNamespace(
+                model_id=model_id,
+                model_version="1.0.0",
+            ),
+        )
+
+    active_model = compatible_model(HORIZON_1M, "active-one-minute")
+    candidate_model = compatible_model(HORIZON_90M, "candidate-ninety-minute")
+
+    class RegistryStub:
+        def get_active_model(self, horizon_name: str):
+            return active_model if horizon_name == HORIZON_1M.name else None
+
+        def get_latest_paper_candidate_model(self, horizon: PredictionHorizon, **kwargs):
+            return candidate_model if horizon == HORIZON_90M else None
+
+    router = RegistryPredictionModel(
+        RegistryStub(),  # type: ignore[arg-type]
+        (HORIZON_1M, HORIZON_90M),
+        surge_label_configuration_fingerprint=fingerprint,
+        timeframe="1m",
+        allow_candidate_fallback=True,
+    )
+
+    diagnostics = router.horizon_diagnostics()
+
+    assert diagnostics[HORIZON_1M.name] == {
+        "available": True,
+        "registry_status": "active",
+        "model_id": "active-one-minute",
+        "model_version": "1.0.0",
+    }
+    assert diagnostics[HORIZON_90M.name] == {
+        "available": True,
+        "registry_status": "candidate",
+        "model_id": "candidate-ninety-minute",
+        "model_version": "1.0.0",
+    }
+    assert router.calibrated is True
+
+
 @pytest.mark.asyncio
 async def test_local_dashboard_is_loopback_only_and_get_only() -> None:
     from urllib.error import HTTPError
@@ -5051,6 +5108,27 @@ async def test_local_dashboard_is_loopback_only_and_get_only() -> None:
         with urlopen(f"{base_url}/api/decisions", timeout=3) as response:
             decisions = json.loads(response.read())
         assert decisions[0]["direction"] == TradeDirection.NO_TRADE.value
+
+        with urlopen(f"{base_url}/api/decision-diagnostics", timeout=3) as response:
+            diagnostics = json.loads(response.read())
+        assert diagnostics["model_ready"] is False
+        assert diagnostics["configured_horizon_count"] == 1
+        assert diagnostics["available_horizon_count"] == 0
+        assert diagnostics["active_horizon_count"] == 0
+        assert diagnostics["candidate_horizon_count"] == 0
+        assert diagnostics["model_availability_by_horizon"]["1m"] == {
+            "available": False,
+            "registry_status": "unavailable",
+            "model_id": None,
+            "model_version": None,
+        }
+        latest_diagnostics = diagnostics["latest_cycle"]
+        assert latest_diagnostics["decision_count"] == 1
+        assert latest_diagnostics["no_trade_count"] == 1
+        assert latest_diagnostics["directional_count"] == 0
+        assert latest_diagnostics["horizons"]["1m"]["no_trade_reasons"] == {
+            "calibrated_upward_surge_model_unavailable": 1
+        }
 
         with urlopen(f"{base_url}/api/training", timeout=3) as response:
             training = json.loads(response.read())

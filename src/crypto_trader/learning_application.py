@@ -21,6 +21,7 @@ import re
 import sqlite3
 import threading
 from bisect import bisect_left, bisect_right
+from collections import Counter
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
@@ -7913,6 +7914,102 @@ class ApplicationRunStore:
             for row in rows
         )
 
+    def decision_diagnostics(self, cycle_id: str) -> dict[str, object]:
+        """Summarise every decision from one cycle without truncating to dashboard limits."""
+        if not cycle_id.strip():
+            raise ValueError("Decision diagnostics cycle ID cannot be empty.")
+        with self._lock:
+            self._ensure_open()
+            rows = self._connection.execute(
+                """
+                SELECT horizon_name, direction, reasons_json, model_id, model_version
+                FROM application_decisions
+                WHERE cycle_id = ?
+                ORDER BY horizon_name, assessed_at_ms
+                """,
+                (cycle_id,),
+            ).fetchall()
+
+        counts_by_horizon: dict[str, dict[str, int]] = {}
+        reasons_by_horizon: dict[str, Counter[str]] = {}
+        models_by_horizon: dict[str, dict[str, dict[str, object]]] = {}
+        total_no_trade = 0
+        total_directional = 0
+
+        for row in rows:
+            horizon_name = str(row["horizon_name"])
+            direction = str(row["direction"])
+            counts = counts_by_horizon.setdefault(
+                horizon_name,
+                {"decision_count": 0, "no_trade_count": 0, "directional_count": 0},
+            )
+            counts["decision_count"] += 1
+
+            try:
+                parsed_reasons = json.loads(str(row["reasons_json"]))
+            except json.JSONDecodeError:
+                parsed_reasons = ["invalid_reasons_json"]
+            reasons = (
+                tuple(item for item in parsed_reasons if isinstance(item, str))
+                if isinstance(parsed_reasons, list)
+                else ("invalid_reasons_json",)
+            )
+
+            if direction == TradeDirection.NO_TRADE.value:
+                counts["no_trade_count"] += 1
+                total_no_trade += 1
+                reason_counts = reasons_by_horizon.setdefault(horizon_name, Counter())
+                for reason in reasons:
+                    if reason != "paper_experimental_candidate_model":
+                        reason_counts[reason] += 1
+            else:
+                counts["directional_count"] += 1
+                total_directional += 1
+
+            model_id = row["model_id"]
+            if model_id is not None:
+                model_version = (
+                    str(row["model_version"]) if row["model_version"] is not None else None
+                )
+                model_key = f"{model_id}@{model_version or 'unknown'}"
+                model_usage = models_by_horizon.setdefault(horizon_name, {})
+                model_counts = model_usage.setdefault(
+                    model_key,
+                    {
+                        "model_id": str(model_id),
+                        "model_version": model_version,
+                        "decision_count": 0,
+                        "candidate_decision_count": 0,
+                    },
+                )
+                model_counts["decision_count"] = int(model_counts["decision_count"]) + 1
+                if "paper_experimental_candidate_model" in reasons:
+                    model_counts["candidate_decision_count"] = (
+                        int(model_counts["candidate_decision_count"]) + 1
+                    )
+
+        horizon_payload: dict[str, dict[str, object]] = {}
+        for horizon_name, counts in counts_by_horizon.items():
+            model_usage = models_by_horizon.get(horizon_name, {})
+            horizon_payload[horizon_name] = {
+                **counts,
+                "no_trade_reasons": dict(sorted(
+                    reasons_by_horizon.get(horizon_name, Counter()).items()
+                )),
+                "model_usage": [
+                    model_usage[key]
+                    for key in sorted(model_usage)
+                ],
+            }
+
+        return {
+            "cycle_id": cycle_id,
+            "decision_count": len(rows),
+            "no_trade_count": total_no_trade,
+            "directional_count": total_directional,
+            "horizons": horizon_payload,
+        }
+
     def close(self) -> None:
         with self._lock:
             if not self._closed:
@@ -8558,6 +8655,52 @@ class LocalApplicationOrchestrator:
         if self.model_registry is None:
             return ()
         return self.model_registry.model_versions()
+
+    def decision_diagnostics(self) -> dict[str, object]:
+        """Return per-horizon model coverage and complete latest-cycle decision reasons."""
+        router = self.prediction.model if self.prediction is not None else None
+        diagnostics_method = getattr(router, "horizon_diagnostics", None)
+        model_availability: dict[str, dict[str, object]]
+        if callable(diagnostics_method):
+            model_availability = diagnostics_method()
+        else:
+            registry_status = "unavailable" if router is None else "unregistered"
+            model_availability = {
+                horizon.name: {
+                    "available": self.model_ready,
+                    "registry_status": registry_status,
+                    "model_id": None,
+                    "model_version": None,
+                }
+                for horizon in self.config.prediction_horizons
+            }
+
+        available_count = sum(
+            bool(item.get("available"))
+            for item in model_availability.values()
+        )
+        active_count = sum(
+            item.get("registry_status") == "active"
+            for item in model_availability.values()
+        )
+        candidate_count = sum(
+            item.get("registry_status") == "candidate"
+            for item in model_availability.values()
+        )
+        latest_cycle = (
+            self.store.decision_diagnostics(self._last_cycle.cycle_id)
+            if self._last_cycle is not None
+            else None
+        )
+        return {
+            "model_ready": self.model_ready,
+            "configured_horizon_count": len(self.config.prediction_horizons),
+            "available_horizon_count": available_count,
+            "active_horizon_count": active_count,
+            "candidate_horizon_count": candidate_count,
+            "model_availability_by_horizon": model_availability,
+            "latest_cycle": latest_cycle,
+        }
 
     def health_snapshot(self) -> ApplicationHealthSnapshot:
         monitor_task = self._protective_exit_monitor_task
@@ -10465,6 +10608,20 @@ class RegistryPredictionModel:
                 return candidate, "candidate"
         return None, None
 
+    def horizon_diagnostics(self) -> dict[str, dict[str, object]]:
+        """Describe active/candidate inference availability independently per horizon."""
+        diagnostics: dict[str, dict[str, object]] = {}
+        for name, horizon in self.horizons.items():
+            model, registry_status = self._model_for_horizon(horizon)
+            artifact = getattr(model, "artifact", None)
+            diagnostics[name] = {
+                "available": model is not None,
+                "registry_status": registry_status or "unavailable",
+                "model_id": getattr(artifact, "model_id", None),
+                "model_version": getattr(artifact, "model_version", None),
+            }
+        return diagnostics
+
     @property
     def calibrated(self) -> bool:
         """True when at least one configured horizon has a safe inference model."""
@@ -10876,6 +11033,9 @@ class LocalDashboardServer:
                     return
                 if path == "/api/decisions":
                     self._send_json(200, application.recent_decisions())
+                    return
+                if path == "/api/decision-diagnostics":
+                    self._send_json(200, application.decision_diagnostics())
                     return
                 if path == "/api/training":
                     self._send_json(
