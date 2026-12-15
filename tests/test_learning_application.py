@@ -16,6 +16,7 @@ from crypto_trader.ai_prediction_decision import (
     PredictionFeatures,
     PredictionHorizon,
     RiskLimits,
+    TradeDecision,
 )
 from crypto_trader.foundation import (
     AppSettings,
@@ -4733,6 +4734,49 @@ async def test_application_loads_only_an_active_calibrated_registry_model(tmp_pa
     await trading.close()
     application.close()
     registry.close()
+
+
+@pytest.mark.asyncio
+async def test_application_order_builder_copies_model_registry_identity() -> None:
+    application, trading, selected = make_application_runtime(with_model=False)
+    decision = TradeDecision(
+        instrument=selected,
+        horizon=HORIZON_1M,
+        direction=TradeDirection.LONG,
+        confidence=Decimal("0.8"),
+        expected_return=Decimal("0.06"),
+        probability_up=Decimal("0.8"),
+        probability_down=Decimal("0.1"),
+        surge_probability=Decimal("0.8"),
+        is_surge=True,
+        estimated_round_trip_cost=Decimal("0.01"),
+        assessed_at=BASE,
+        model_id="paper-candidate-8h",
+        model_version="20261215T144648077819Z",
+        reasons=("upward_surge_probability_threshold_met",),
+    )
+    ticker = MarketTicker(
+        instrument=selected,
+        observed_at=BASE,
+        last_price=Decimal("100"),
+        bid_price=Decimal("99"),
+        ask_price=Decimal("101"),
+    )
+
+    order = application._build_market_order(
+        "model-identity-cycle",
+        selected,
+        ticker,
+        decision,
+        model_registry_status="candidate",
+    )
+
+    assert order is not None
+    assert order.model_id == "paper-candidate-8h"
+    assert order.model_version == "20261215T144648077819Z"
+    assert order.model_registry_status == "candidate"
+    await trading.close()
+    application.close()
 
 
 def test_paper_router_uses_eligible_candidate_without_promoting_it(tmp_path) -> None:
