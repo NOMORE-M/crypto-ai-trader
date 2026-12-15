@@ -5487,6 +5487,124 @@ def _strategy_execution_evidence_rejection_reasons(
     return tuple(reasons)
 
 
+def _paper_candidate_fallback_rejection_reasons(
+    model: RegisteredPredictionModel,
+    metrics: Mapping[str, object],
+    policy: ModelPromotionPolicy,
+    *,
+    horizon: PredictionHorizon,
+    timeframe: str,
+    surge_label_configuration_fingerprint: str,
+) -> tuple[str, ...]:
+    """Require every non-execution promotion check before paper-only fallback.
+
+    The fallback deliberately omits only the point-in-time spread-coverage and
+    after-cost-return checks. Those measurements are collected prospectively by
+    paper execution; their absence never makes a candidate production-ready.
+    """
+    reasons: list[str] = []
+    if model.horizon != horizon:
+        reasons.append("candidate_horizon_mismatch")
+    if getattr(model, "timeframe", "1m") != timeframe:
+        reasons.append("candidate_timeframe_mismatch")
+    if not model.calibrated:
+        reasons.append("candidate_surge_probabilities_are_not_calibrated")
+    if getattr(model, "surge_label_version", 0) != 4:
+        reasons.append("candidate_does_not_use_upward_only_surge_labels")
+    if getattr(model, "calibration_method_version", 1) != _CALIBRATION_METHOD_VERSION:
+        reasons.append("candidate_calibration_method_is_outdated")
+    if getattr(model, "outcome_sampling_method_version", 1) != _OUTCOME_SAMPLING_METHOD_VERSION:
+        reasons.append("candidate_outcome_sampling_method_is_outdated")
+    if getattr(model, "feature_schema_version", 1) != _FEATURE_SCHEMA_VERSION:
+        reasons.append("candidate_feature_schema_is_outdated")
+    if getattr(model, "market_feature_definition_version", 1) != _MARKET_FEATURE_DEFINITION_VERSION:
+        reasons.append("candidate_market_feature_definition_is_outdated")
+    if (
+        getattr(model, "surge_label_configuration_fingerprint", "")
+        != surge_label_configuration_fingerprint
+    ):
+        reasons.append("candidate_surge_label_configuration_mismatch")
+
+    training_instruments = tuple(
+        item for item in getattr(model, "training_instruments", ())
+        if isinstance(item, str) and item
+    )
+    tested_raw = metrics.get("tested_instruments", ())
+    tested_instruments = tuple(
+        item for item in tested_raw
+        if isinstance(item, str) and item
+    ) if isinstance(tested_raw, (tuple, list)) else ()
+    if len(set(training_instruments)) < policy.minimum_training_instruments:
+        reasons.append("training_instrument_count_below_minimum")
+    if len(set(tested_instruments)) < policy.minimum_test_instruments:
+        reasons.append("held_out_test_instrument_count_below_minimum")
+    if (
+        policy.require_disjoint_test_instruments
+        and set(training_instruments).intersection(tested_instruments)
+    ):
+        reasons.append("held_out_test_instruments_overlap_training")
+
+    calibration_ece = getattr(model, "calibration_expected_calibration_error", None)
+    try:
+        ece_value = Decimal(str(calibration_ece)) if calibration_ece is not None else None
+    except (ArithmeticError, TypeError, ValueError):
+        ece_value = None
+    if ece_value is None or not ece_value.is_finite() or ece_value > policy.maximum_calibration_ece:
+        reasons.append("candidate_calibration_ece_above_limit")
+    if (
+        int(getattr(model, "calibration_surge_positive_count", 0))
+        < policy.minimum_calibration_class_samples
+        or int(getattr(model, "calibration_surge_negative_count", 0))
+        < policy.minimum_calibration_class_samples
+    ):
+        reasons.append("candidate_calibration_class_count_below_minimum")
+
+    def decimal_metric(name: str) -> Decimal | None:
+        raw = metrics.get(name)
+        if raw is None or isinstance(raw, bool):
+            return None
+        try:
+            value = Decimal(str(raw))
+        except (ArithmeticError, TypeError, ValueError):
+            return None
+        return value if value.is_finite() else None
+
+    def integer_metric(name: str) -> int | None:
+        raw = metrics.get(name)
+        if raw is None or isinstance(raw, bool):
+            return None
+        try:
+            value = Decimal(str(raw))
+        except (ArithmeticError, TypeError, ValueError):
+            return None
+        if not value.is_finite():
+            return None
+        integral_value = value.to_integral_value()
+        if value != integral_value:
+            return None
+        return int(integral_value)
+
+    sample_count = integer_metric("sample_count") or 0
+    signal_count = integer_metric("strategy_signal_count") or 0
+    if sample_count < policy.minimum_test_samples:
+        reasons.append("held_out_test_sample_count_below_minimum")
+    surge_brier = decimal_metric("surge_brier_score")
+    if surge_brier is None or surge_brier > policy.maximum_surge_brier_score:
+        reasons.append("held_out_surge_brier_score_above_limit")
+    skill_score = decimal_metric("surge_brier_skill_score")
+    if skill_score is None or skill_score < policy.minimum_surge_brier_skill_score:
+        reasons.append("held_out_surge_brier_skill_below_minimum")
+    interval_coverage = decimal_metric("prediction_interval_coverage")
+    if (
+        interval_coverage is None
+        or interval_coverage < policy.minimum_prediction_interval_coverage
+    ):
+        reasons.append("held_out_interval_coverage_below_minimum")
+    if signal_count < policy.minimum_strategy_signal_count:
+        reasons.append("held_out_strategy_signal_count_below_minimum")
+    return tuple(reasons)
+
+
 class SQLiteModelRegistry:
     """Persistent JSON model registry with explicit candidate/active states."""
 
@@ -5974,6 +6092,63 @@ class SQLiteModelRegistry:
                 "Active model artefact horizon does not match its registry record."
             )
         return model
+
+    def get_latest_paper_candidate_model(
+        self,
+        horizon: PredictionHorizon,
+        *,
+        timeframe: str,
+        surge_label_configuration_fingerprint: str,
+        policy: ModelPromotionPolicy | None = None,
+    ) -> RegisteredPredictionModel | None:
+        """Return the newest candidate that passes all non-execution quality gates.
+
+        Candidate registry state is not mutated. Spread coverage and after-cost
+        expectancy remain explicit production-promotion requirements.
+        """
+        selected_policy = policy or ModelPromotionPolicy()
+        with self._lock:
+            self._ensure_open()
+            rows = self._connection.execute(
+                """
+                SELECT artifact_json, model_family, horizon_name, metrics_json
+                FROM model_versions
+                WHERE horizon_name = ? AND status = 'candidate'
+                ORDER BY created_at DESC, rowid DESC
+                """,
+                (horizon.name,),
+            ).fetchall()
+        for row in rows:
+            adapter = self._model_artifact_adapters.get(str(row["model_family"]))
+            if adapter is None or str(row["horizon_name"]) != horizon.name:
+                continue
+            try:
+                model = adapter.load_model(str(row["artifact_json"]))
+                metrics = json.loads(str(row["metrics_json"]))
+                if not isinstance(metrics, dict):
+                    continue
+                if not _paper_candidate_fallback_rejection_reasons(
+                    model,
+                    metrics,
+                    selected_policy,
+                    horizon=horizon,
+                    timeframe=timeframe,
+                    surge_label_configuration_fingerprint=(
+                        surge_label_configuration_fingerprint
+                    ),
+                ):
+                    return model
+            except (
+                LearningApplicationError,
+                KeyError,
+                TypeError,
+                ValueError,
+                json.JSONDecodeError,
+            ):
+                # A malformed or obsolete newest candidate must not prevent an
+                # earlier compatible candidate from serving paper-only inference.
+                continue
+        return None
 
     def model_versions(self, horizon_name: str | None = None) -> tuple[dict[str, str], ...]:
         with self._lock:
@@ -8267,6 +8442,9 @@ class LocalApplicationOrchestrator:
             open_positions.append(
                 {
                     "symbol": position.instrument.symbol,
+                    "model_id": position.model_id,
+                    "model_version": position.model_version,
+                    "model_registry_status": position.model_registry_status,
                     "side": "LONG" if position.quantity > _ZERO else "SHORT",
                     "quantity": str(quantity),
                     "quote_asset": position.instrument.quote_asset,
@@ -8308,6 +8486,9 @@ class LocalApplicationOrchestrator:
         closed_positions = [
             {
                 "symbol": item.instrument.symbol,
+                "model_id": item.model_id,
+                "model_version": item.model_version,
+                "model_registry_status": item.model_registry_status,
                 "side": item.side,
                 "quantity": str(item.quantity),
                 "average_entry_price": str(item.average_entry_price),
@@ -8663,6 +8844,7 @@ class LocalApplicationOrchestrator:
                         instrument,
                         ticker,
                         best.decision,
+                        model_registry_status=best.forecast.model_registry_status,
                     )
                     if order is None:
                         skipped += 1
@@ -9740,7 +9922,7 @@ class LocalApplicationOrchestrator:
                                 None,
                             )
 
-                router = RegistryPredictionModel(
+                active_router = RegistryPredictionModel(
                     self.model_registry,
                     self.config.prediction_horizons,
                     surge_label_configuration_fingerprint=(
@@ -9749,12 +9931,25 @@ class LocalApplicationOrchestrator:
                     timeframe=self.config.timeframe,
                 )
                 active_horizon_count = sum(
-                    router.is_calibrated_for(horizon)
+                    active_router.is_calibrated_for(horizon)
                     for horizon in self.config.prediction_horizons
                 )
-                if self.prediction is None and active_horizon_count:
+                paper_router = RegistryPredictionModel(
+                    self.model_registry,
+                    self.config.prediction_horizons,
+                    surge_label_configuration_fingerprint=(
+                        learning_module.outcome_labeler.configuration_fingerprint
+                    ),
+                    timeframe=self.config.timeframe,
+                    allow_candidate_fallback=True,
+                )
+                paper_ready_horizon_count = sum(
+                    paper_router.is_calibrated_for(horizon)
+                    for horizon in self.config.prediction_horizons
+                )
+                if self.prediction is None and paper_ready_horizon_count:
                     self.prediction = AIPredictionDecisionModule(
-                        model=router,
+                        model=paper_router,
                         config=_runtime_prediction_config(self.config),
                         decision_policy=DecisionPolicy(signal_mode="surge_only"),
                         clock=self.clock,
@@ -10062,7 +10257,11 @@ class LocalApplicationOrchestrator:
             horizon_name=decision.horizon.name,
             direction=decision.direction,
             assessed_at=decision.assessed_at,
-            reasons=decision.reasons,
+            reasons=(
+                (*decision.reasons, "paper_experimental_candidate_model")
+                if assessment.forecast.model_registry_status == "candidate"
+                else decision.reasons
+            ),
             confidence=decision.confidence,
             expected_return=decision.expected_return,
             probability_up=decision.probability_up,
@@ -10079,6 +10278,8 @@ class LocalApplicationOrchestrator:
         instrument: Instrument,
         ticker: MarketTicker,
         decision: TradeDecision,
+        *,
+        model_registry_status: str = "unregistered",
     ) -> OrderRequest | None:
         if self.config.order_notional <= _ZERO:
             return None
@@ -10117,6 +10318,9 @@ class LocalApplicationOrchestrator:
             quantity=quantity,
             client_order_id=client_order_id,
             created_at=_aware(self.clock.now_utc(), "order creation"),
+            model_id=decision.model_id,
+            model_version=decision.model_version,
+            model_registry_status=model_registry_status,
         )
 
     def _update_decision_order_link(
@@ -10194,7 +10398,7 @@ class LocalApplicationOrchestrator:
 
 
 class RegistryPredictionModel:
-    """Route each horizon only to a calibrated current upward-surge model."""
+    """Route horizons to active models, with an opt-in paper candidate fallback."""
 
     def __init__(
         self,
@@ -10204,6 +10408,8 @@ class RegistryPredictionModel:
             _DEFAULT_SURGE_LABEL_CONFIGURATION_FINGERPRINT
         ),
         timeframe: str = "1m",
+        allow_candidate_fallback: bool = False,
+        candidate_fallback_policy: ModelPromotionPolicy | None = None,
     ) -> None:
         if not horizons:
             raise ValueError("Registry prediction router requires at least one horizon.")
@@ -10211,27 +10417,26 @@ class RegistryPredictionModel:
             r"[a-f0-9]{64}", surge_label_configuration_fingerprint
         ):
             raise ValueError("Registry router surge label configuration fingerprint is invalid.")
+        if not isinstance(allow_candidate_fallback, bool):
+            raise ValueError("Candidate fallback setting must be boolean.")
         self.registry = registry
         self.horizons = {horizon.name: horizon for horizon in horizons}
         self.surge_label_configuration_fingerprint = (
             surge_label_configuration_fingerprint
         )
         self.timeframe = timeframe.strip()
+        self.allow_candidate_fallback = allow_candidate_fallback
+        self.candidate_fallback_policy = candidate_fallback_policy or ModelPromotionPolicy()
         _timeframe_duration(self.timeframe)
 
-    @property
-    def calibrated(self) -> bool:
-        """True when at least one configured horizon can trade upward surges."""
-        return any(self.is_calibrated_for(name) for name in self.horizons)
-
-    def is_calibrated_for(self, horizon: PredictionHorizon | str) -> bool:
-        """Check one horizon without depending on readiness of other horizons."""
-        name = horizon.name if isinstance(horizon, PredictionHorizon) else horizon
-        if name not in self.horizons:
-            return False
-        model = self.registry.get_active_model(name)
-        return (
+    def _compatible_model(
+        self,
+        model: RegisteredPredictionModel | None,
+        horizon: PredictionHorizon,
+    ) -> bool:
+        return bool(
             model is not None
+            and model.horizon == horizon
             and model.calibrated
             and getattr(model, "timeframe", "1m") == self.timeframe
             and getattr(model, "surge_label_version", 0) == 4
@@ -10246,6 +10451,40 @@ class RegistryPredictionModel:
             == self.surge_label_configuration_fingerprint
         )
 
+    def _model_for_horizon(
+        self,
+        horizon: PredictionHorizon,
+    ) -> tuple[RegisteredPredictionModel | None, str | None]:
+        active = self.registry.get_active_model(horizon.name)
+        if self._compatible_model(active, horizon):
+            return active, "active"
+        if self.allow_candidate_fallback:
+            candidate = self.registry.get_latest_paper_candidate_model(
+                horizon,
+                timeframe=self.timeframe,
+                surge_label_configuration_fingerprint=(
+                    self.surge_label_configuration_fingerprint
+                ),
+                policy=self.candidate_fallback_policy,
+            )
+            if self._compatible_model(candidate, horizon):
+                return candidate, "candidate"
+        return None, None
+
+    @property
+    def calibrated(self) -> bool:
+        """True when at least one configured horizon has a safe inference model."""
+        return any(self.is_calibrated_for(name) for name in self.horizons)
+
+    def is_calibrated_for(self, horizon: PredictionHorizon | str) -> bool:
+        """Check active or explicitly enabled paper-candidate coverage per horizon."""
+        name = horizon.name if isinstance(horizon, PredictionHorizon) else horizon
+        configured = self.horizons.get(name)
+        if configured is None:
+            return False
+        model, _ = self._model_for_horizon(configured)
+        return model is not None
+
     def predict(
         self,
         features: PredictionFeatures,
@@ -10257,26 +10496,13 @@ class RegistryPredictionModel:
             )
         if horizon.name not in self.horizons or self.horizons[horizon.name] != horizon:
             raise ModelTrainingError("Requested horizon is not configured in the registry router.")
-        model = self.registry.get_active_model(horizon.name)
-        if (
-            model is None
-            or not model.calibrated
-            or getattr(model, "timeframe", "1m") != self.timeframe
-            or getattr(model, "surge_label_version", 0) != 4
-            or getattr(model, "calibration_method_version", 1)
-            != _CALIBRATION_METHOD_VERSION
-            or getattr(model, "outcome_sampling_method_version", 1)
-            != _OUTCOME_SAMPLING_METHOD_VERSION
-            or getattr(model, "feature_schema_version", 1) != _FEATURE_SCHEMA_VERSION
-            or getattr(model, "market_feature_definition_version", 1)
-            != _MARKET_FEATURE_DEFINITION_VERSION
-            or getattr(model, "surge_label_configuration_fingerprint", "")
-            != self.surge_label_configuration_fingerprint
-        ):
+        model, registry_status = self._model_for_horizon(horizon)
+        if model is None or registry_status is None:
             raise ModelTrainingError(
                 f"No calibrated upward-surge model is registered for horizon {horizon.name}."
             )
-        return model.predict(features, horizon)
+        forecast = model.predict(features, horizon)
+        return replace(forecast, model_registry_status=registry_status)
 
 
 class _ExecutionMarketDataSource:
@@ -10428,6 +10654,9 @@ class LocalApplicationRuntime:
                 learning_module.outcome_labeler.configuration_fingerprint
             ),
             timeframe=runtime_config.timeframe,
+            # This runtime is backed exclusively by the local paper executor.
+            # Production registry promotion remains governed by its full cost gate.
+            allow_candidate_fallback=True,
         )
         prediction: AIPredictionDecisionModule | None = AIPredictionDecisionModule(
             model=model_router,

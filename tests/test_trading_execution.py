@@ -145,6 +145,9 @@ def make_order(
     order_type: OrderType = OrderType.MARKET,
     limit_price: str | None = None,
     reduce_only: bool = False,
+    model_id: str | None = None,
+    model_version: str | None = None,
+    model_registry_status: str | None = None,
 ) -> OrderRequest:
     return OrderRequest(
         instrument=instrument,
@@ -155,6 +158,9 @@ def make_order(
         created_at=clock.now_utc(),
         limit_price=Decimal(limit_price) if limit_price is not None else None,
         reduce_only=reduce_only,
+        model_id=model_id,
+        model_version=model_version,
+        model_registry_status=model_registry_status,
     )
 
 
@@ -559,6 +565,110 @@ def test_paper_execution_config_rejects_invalid_fees_and_slippage() -> None:
         PaperExecutionConfig(fee_rate=Decimal("0.1"))
     with pytest.raises(ValueError, match="slippage"):
         PaperExecutionConfig(slippage_basis_points=Decimal("10000"))
+
+
+@pytest.mark.asyncio
+async def test_model_attribution_columns_migrate_existing_paper_ledger_additively(
+    tmp_path,
+) -> None:
+    path = str(tmp_path / "legacy-paper-ledger.sqlite3")
+    with sqlite3.connect(path) as connection:
+        connection.executescript(
+            """
+            CREATE TABLE paper_orders (
+                client_order_id TEXT PRIMARY KEY,
+                status TEXT NOT NULL,
+                created_at TEXT NOT NULL
+            );
+            CREATE TABLE paper_positions (
+                instrument_key TEXT PRIMARY KEY,
+                quantity TEXT NOT NULL
+            );
+            """
+        )
+
+    module, _ = make_module(make_instrument(), FakeClock(), database_path=path)
+    try:
+        order_columns = {
+            row["name"] for row in module.store._connection.execute(
+                "PRAGMA table_info(paper_orders)"
+            )
+        }
+        position_columns = {
+            row["name"] for row in module.store._connection.execute(
+                "PRAGMA table_info(paper_positions)"
+            )
+        }
+        expected = {"model_id", "model_version", "model_registry_status"}
+        assert expected.issubset(order_columns)
+        assert expected.issubset(position_columns)
+    finally:
+        await module.close()
+
+
+@pytest.mark.asyncio
+async def test_model_identity_persists_from_entry_order_to_open_and_closed_position(
+    tmp_path,
+) -> None:
+    instrument = make_instrument()
+    clock = FakeClock()
+    path = str(tmp_path / "paper-model-attribution.sqlite3")
+    module, _ = make_module(instrument, clock, database_path=path)
+    opening = make_order(
+        instrument,
+        clock,
+        "model-attributed-entry",
+        model_id="surge-model-8h",
+        model_version="20261215T144648077819Z",
+        model_registry_status="candidate",
+    )
+
+    opened = await module.submit_order(opening)
+    assert opened.status is OrderStatus.FILLED
+    details = await module.get_order_details("model-attributed-entry")
+    assert details is not None
+    assert details.request.model_id == "surge-model-8h"
+    assert details.request.model_version == "20261215T144648077819Z"
+    assert details.request.model_registry_status == "candidate"
+    assert details.fills[0].model_id == "surge-model-8h"
+    assert details.fills[0].model_registry_status == "candidate"
+
+    position = await module.get_position(instrument)
+    assert position.model_id == "surge-model-8h"
+    assert position.model_version == "20261215T144648077819Z"
+    assert position.model_registry_status == "candidate"
+    open_snapshot = module.get_dashboard_snapshot()
+    assert open_snapshot.open_positions[0].model_id == "surge-model-8h"
+
+    # The store is restarted between entry and exit to exercise SQLite persistence.
+    await module.close()
+    module, _ = make_module(instrument, clock, database_path=path)
+    persisted = await module.get_position(instrument)
+    assert persisted.model_id == "surge-model-8h"
+    assert persisted.model_version == "20261215T144648077819Z"
+    assert persisted.model_registry_status == "candidate"
+
+    closed = await module.close_position(instrument, "model-attributed-exit")
+    assert closed.status is OrderStatus.FILLED
+    close_snapshot = module.get_dashboard_snapshot()
+    assert close_snapshot.open_positions == ()
+    assert close_snapshot.closed_positions[0].model_id == "surge-model-8h"
+    assert close_snapshot.closed_positions[0].model_version == "20261215T144648077819Z"
+    assert close_snapshot.closed_positions[0].model_registry_status == "candidate"
+    assert await module.get_order_details("model-attributed-exit") is not None
+    await module.close()
+
+
+def test_order_request_rejects_incomplete_model_attribution() -> None:
+    instrument = make_instrument()
+    clock = FakeClock()
+    with pytest.raises(ValueError, match="model_version"):
+        make_order(
+            instrument,
+            clock,
+            "incomplete-model-attribution",
+            model_id="some-model",
+        )
 
 
 @pytest.mark.asyncio

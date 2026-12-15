@@ -16,6 +16,7 @@ from crypto_trader.ai_prediction_decision import (
     PredictionFeatures,
     PredictionHorizon,
     RiskLimits,
+    TradeDecision,
 )
 from crypto_trader.foundation import (
     AppSettings,
@@ -4732,6 +4733,147 @@ async def test_application_loads_only_an_active_calibrated_registry_model(tmp_pa
     assert mismatched_router.is_calibrated_for(HORIZON_1M) is False
     await trading.close()
     application.close()
+    registry.close()
+
+
+@pytest.mark.asyncio
+async def test_application_order_builder_copies_model_registry_identity() -> None:
+    application, trading, selected = make_application_runtime(with_model=False)
+    decision = TradeDecision(
+        instrument=selected,
+        horizon=HORIZON_1M,
+        direction=TradeDirection.LONG,
+        confidence=Decimal("0.8"),
+        expected_return=Decimal("0.06"),
+        probability_up=Decimal("0.8"),
+        probability_down=Decimal("0.1"),
+        surge_probability=Decimal("0.8"),
+        is_surge=True,
+        estimated_round_trip_cost=Decimal("0.01"),
+        assessed_at=BASE,
+        model_id="paper-candidate-8h",
+        model_version="20261215T144648077819Z",
+        reasons=("upward_surge_probability_threshold_met",),
+    )
+    ticker = MarketTicker(
+        instrument=selected,
+        observed_at=BASE,
+        last_price=Decimal("100"),
+        bid_price=Decimal("99"),
+        ask_price=Decimal("101"),
+    )
+
+    order = application._build_market_order(
+        "model-identity-cycle",
+        selected,
+        ticker,
+        decision,
+        model_registry_status="candidate",
+    )
+
+    assert order is not None
+    assert order.model_id == "paper-candidate-8h"
+    assert order.model_version == "20261215T144648077819Z"
+    assert order.model_registry_status == "candidate"
+
+    result = await trading.submit_order(order)
+    assert result.status is OrderStatus.FILLED
+    portfolio = application.paper_portfolio_status()
+    assert isinstance(portfolio["open_positions"], list)
+    open_position = portfolio["open_positions"][0]
+    assert open_position["model_id"] == "paper-candidate-8h"
+    assert open_position["model_version"] == "20261215T144648077819Z"
+    assert open_position["model_registry_status"] == "candidate"
+    await trading.close()
+    application.close()
+
+
+def test_paper_router_uses_eligible_candidate_without_promoting_it(tmp_path) -> None:
+    split = diverse_walk_forward_split()
+    candidate = LinearModelTrainer(
+        LinearModelTrainingConfig(
+            epochs=80,
+            minimum_training_samples=30,
+            minimum_calibration_samples=15,
+        )
+    ).train_candidate(
+        split,
+        model_id="paper-fallback-candidate",
+        model_version="1.0.0",
+    )
+    candidate_metrics = replace(
+        candidate.test_metrics,
+        strategy_signal_count=5,
+        selected_signals_with_spread=0,
+        selected_signal_spread_coverage=Decimal("0"),
+        estimated_net_strategy_mean_return=None,
+    )
+    candidate = replace(candidate, test_metrics=candidate_metrics)
+    registry = SQLiteModelRegistry(str(tmp_path / "paper-fallback.sqlite3"))
+    registry.register_candidate(candidate)
+    policy = ModelPromotionPolicy(
+        minimum_training_instruments=1,
+        minimum_test_instruments=1,
+        require_disjoint_test_instruments=False,
+        maximum_calibration_ece=Decimal("1"),
+        maximum_surge_brier_score=Decimal("1"),
+        minimum_prediction_interval_coverage=Decimal("0"),
+    )
+
+    production_router = RegistryPredictionModel(
+        registry,
+        (HORIZON_1M,),
+        candidate_fallback_policy=policy,
+    )
+    assert production_router.is_calibrated_for(HORIZON_1M) is False
+
+    paper_router = RegistryPredictionModel(
+        registry,
+        (HORIZON_1M,),
+        allow_candidate_fallback=True,
+        candidate_fallback_policy=policy,
+    )
+    assert paper_router.is_calibrated_for(HORIZON_1M) is True
+    forecast = paper_router.predict(split.test[0].features, HORIZON_1M)
+    assert forecast.model_id == "paper-fallback-candidate"
+    assert forecast.model_registry_status == "candidate"
+    assert next(
+        item for item in registry.model_versions(HORIZON_1M.name)
+        if item["model_id"] == "paper-fallback-candidate"
+    )["status"] == "candidate"
+
+    with pytest.raises(ModelPromotionRejectedError, match="spread_coverage_below_minimum"):
+        registry.promote_candidate(
+            "paper-fallback-candidate",
+            "1.0.0",
+            policy,
+        )
+
+    active_metrics = replace(
+        candidate_metrics,
+        selected_signals_with_spread=5,
+        selected_signal_spread_coverage=Decimal("1"),
+        estimated_net_strategy_mean_return=Decimal("0.01"),
+    )
+    active_artifact = replace(
+        candidate.artifact,
+        model_id="paper-fallback-active-preference",
+        model_version="2.0.0",
+    )
+    active_candidate = replace(
+        candidate,
+        model=LinearPredictionModel(active_artifact),
+        test_metrics=active_metrics,
+    )
+    registry.register_candidate(active_candidate)
+    registry.promote_candidate(
+        "paper-fallback-active-preference",
+        "2.0.0",
+        policy,
+    )
+    active_forecast = paper_router.predict(split.test[0].features, HORIZON_1M)
+    assert active_forecast.model_id == "paper-fallback-active-preference"
+    assert active_forecast.model_registry_status == "active"
     registry.close()
 
 
