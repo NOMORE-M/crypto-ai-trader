@@ -306,7 +306,6 @@ def test_market_data_coverage_rejects_missing_database_or_table(tmp_path: Path) 
         market_data_coverage(data)
 
 
-
 def test_binance_archive_import_cli_defaults_to_dry_run() -> None:
     parser = _build_parser()
     arguments = parser.parse_args(
