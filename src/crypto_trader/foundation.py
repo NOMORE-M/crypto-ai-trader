@@ -623,7 +623,7 @@ class OrderRequest:
                 raise DomainValidationError("Model-attributed orders require a model_id.")
             if not self.model_version or not self.model_version.strip():
                 raise DomainValidationError("Model-attributed orders require a model_version.")
-            if self.model_registry_status not in {"active", "candidate"}:
+            if self.model_registry_status not in {"active", "candidate", "unregistered"}:
                 raise DomainValidationError(
                     "Model-attributed orders require active or candidate registry status."
                 )
