@@ -46,7 +46,6 @@ CREATE TABLE market_candles (
 """
 
 
-
 OBSERVATION_TABLE_SQL = """
 CREATE TABLE market_observations (
     observation_id TEXT PRIMARY KEY,
