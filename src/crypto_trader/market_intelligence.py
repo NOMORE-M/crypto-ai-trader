@@ -2420,6 +2420,14 @@ class SQLiteMarketDataStore(HistoricalMarketDataRepository):
                 ON market_observations (source_id, dataset, exchange_id, symbol, observed_at_ms);
             CREATE INDEX IF NOT EXISTS idx_observations_dataset_time
                 ON market_observations (dataset, observed_at_ms);
+            -- Instrument-scoped training queries do not constrain source_id or dataset.
+            -- These indexes prevent one full observation-table scan per instrument once
+            -- broad quote snapshots increase the table by tens of millions of rows.
+            CREATE INDEX IF NOT EXISTS idx_observations_instrument_time
+                ON market_observations (exchange_id, symbol, observed_at_ms);
+            CREATE INDEX IF NOT EXISTS idx_observations_global_time
+                ON market_observations (observed_at_ms)
+                WHERE instrument_json IS NULL;
 
             CREATE TABLE IF NOT EXISTS market_inactive_intervals (
                 exchange_id TEXT NOT NULL,
