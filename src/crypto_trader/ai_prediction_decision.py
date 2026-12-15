@@ -207,6 +207,7 @@ class ModelForecast:
     model_version: str
     calibrated: bool
     direction_calibrated: bool = False
+    model_registry_status: str = "unregistered"
 
     def __post_init__(self) -> None:
         generated_at = _aware_utc(self.generated_at, "generated_at")
@@ -223,6 +224,8 @@ class ModelForecast:
             self.direction_calibrated, bool
         ):
             raise ValueError("Forecast calibration flags must be boolean.")
+        if self.model_registry_status not in {"unregistered", "active", "candidate"}:
+            raise ValueError("Forecast model registry status is unsupported.")
 
         _finite_decimal(self.expected_return, "expected_return")
         _finite_decimal(self.lower_return_bound, "lower_return_bound")
