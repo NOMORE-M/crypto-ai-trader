@@ -386,6 +386,9 @@ Do not enable any short trading merely because a model reports a high probabilit
 
 At every stage, keep the five-primary-module architecture. Feature collection/definitions belong in MARKET INTELLIGENCE; inference and proposal logic in AI PREDICTION & DECISION-MAKING; training, calibration and promotion in LEARNING & APPLICATION. Do not create separate production scripts per feature expert.
 
+**Current roadmap position (16 December 2026): Stage 6 — Paper validation, in progress.** The integrated application and paper execution path are on `main`, and PR #91 added a paper-only fallback to compatible calibrated candidates plus model-ID/version/source attribution for positions. The latest owner-data training run registered eight candidates but promoted none; candidate fallback is experimental paper inference and does not satisfy the Stage 6 promoted-strategy acceptance gate. The formal continuous 72-hour soak has not yet been reported as started or completed. The immediate next operational acceptance item is therefore the recorded 72-hour soak, followed by exhaustive SQLite integrity and a verified four-store backup. Only after that should the project proceed to prospective point-in-time spread capture and the next fresh model-evidence cycle.
+
+
 ## 10. What this audit cannot yet conclude
 
 The source code shows which features are implemented, how examples are sampled, how labels are constructed and which promotion checks run. PR #36's v4 multi-hour feature, payoff-label and fit-sampling changes are merged into main. The optional fixed-split grouped ablation runner is now implemented as a research-only facility, but code alone cannot tell us which feature actually preceded a surge on the owner's local market history.
