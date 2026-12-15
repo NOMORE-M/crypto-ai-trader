@@ -615,7 +615,7 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 - Summary: Add an opt-in Binance Spot all-symbol bookTicker REST snapshot for the configured active quote-asset universe. Persist instrument-scoped, locally timestamped observations; reject missing, duplicate, malformed or crossed quotes; reuse the current point-in-time spread feature with the existing candle-time and freshness cutoffs; schedule one bounded snapshot per base-candle interval; cap the selected universe at 1,000 by default (configurable 1–5,000); raise live observation reads to 2,000 and bound training queries/configuration at 200,000. Add regression coverage, operator documentation and explicit HDD row-growth guidance. Forward-only data collection; no historical quote backfill, feature-schema change, prediction threshold, model promotion, risk, paper execution or live-trading behaviour change. Capture remains disabled by default.
 
 ## PR #98 — perf(storage): index instrument-scoped observation reads
-- Merged (UTC): pending
-- Merge commit: pending
-- Pull request: pending
+- Merged (UTC): 2026-12-15 22:15:14 UTC
+- Merge commit: [1ad56fde35cfedce192f0112945980599a3dea5c](https://github.com/NOMORE-M/crypto-ai-trader/commit/1ad56fde35cfedce192f0112945980599a3dea5c)
+- Pull request: https://github.com/NOMORE-M/crypto-ai-trader/pull/98
 - Summary: Add a composite exchange/symbol/observation-time index and a partial global-observation-time index to the SQLite market observation store. These let the existing per-instrument observation query use indexed lookup paths instead of scanning the entire table as broad quote snapshots accumulate; add a query-plan regression test for instrument and global reads. Indexes are additive and do not change candle/observation rows, model features, training labels, promotion, risk, paper execution or live-trading behavior. The first startup on an older database builds the indexes and consumes extra disk/one-time initialization work proportional to current observation rows.
