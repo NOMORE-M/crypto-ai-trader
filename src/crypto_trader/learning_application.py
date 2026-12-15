@@ -5569,12 +5569,23 @@ def _paper_candidate_fallback_rejection_reasons(
             return None
         return value if value.is_finite() else None
 
-    try:
-        sample_count = int(metrics.get("sample_count", 0))
-        signal_count = int(metrics.get("strategy_signal_count", 0))
-    except (TypeError, ValueError, OverflowError):
-        sample_count = 0
-        signal_count = 0
+    def integer_metric(name: str) -> int | None:
+        raw = metrics.get(name)
+        if raw is None or isinstance(raw, bool):
+            return None
+        try:
+            value = Decimal(str(raw))
+        except (ArithmeticError, TypeError, ValueError):
+            return None
+        if not value.is_finite():
+            return None
+        integral_value = value.to_integral_value()
+        if value != integral_value:
+            return None
+        return int(integral_value)
+
+    sample_count = integer_metric("sample_count") or 0
+    signal_count = integer_metric("strategy_signal_count") or 0
     if sample_count < policy.minimum_test_samples:
         reasons.append("held_out_test_sample_count_below_minimum")
     surge_brier = decimal_metric("surge_brier_score")
@@ -6127,7 +6138,13 @@ class SQLiteModelRegistry:
                     ),
                 ):
                     return model
-            except (LearningApplicationError, KeyError, TypeError, ValueError, json.JSONDecodeError):
+            except (
+                LearningApplicationError,
+                KeyError,
+                TypeError,
+                ValueError,
+                json.JSONDecodeError,
+            ):
                 # A malformed or obsolete newest candidate must not prevent an
                 # earlier compatible candidate from serving paper-only inference.
                 continue
