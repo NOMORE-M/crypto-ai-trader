@@ -528,7 +528,6 @@ def test_labeler_omits_outcome_windows_that_cross_a_gap() -> None:
     assert examples == ()
 
 
-
 @pytest.mark.parametrize(
     ("timeframe", "opened", "closed"),
     (
@@ -1543,7 +1542,6 @@ async def test_history_bootstrap_runs_once_and_persists_completion_per_instrumen
     application.close()
 
 
-
 @pytest.mark.asyncio
 async def test_history_bootstrap_expands_window_for_verified_inactive_periods() -> None:
     application, trading, selected = make_application_runtime(with_model=False)
@@ -1789,7 +1787,6 @@ async def test_application_model_decision_submits_paper_order_and_attaches_stop(
     ) < Decimal("1e-20")
     await trading.close()
     application.close()
-
 
 
 @pytest.mark.asyncio
@@ -4407,8 +4404,6 @@ def test_registry_rejects_candidate_without_unseen_instrument_test(tmp_path) -> 
     registry.close()
 
 
-
-
 def test_forecast_evaluator_uses_point_in_time_provider_spread_feature() -> None:
     selected = candle(0)
     base_features = PredictionFeatures.from_analysis(analysis_for(selected))
@@ -5189,8 +5184,6 @@ async def test_local_runtime_closes_services_when_dashboard_port_is_in_use() -> 
             await runtime.close()
 
 
-
-
 def test_local_runtime_factory_rejects_database_path_collisions() -> None:
     with pytest.raises(ValueError, match="must be separate"):
         LocalApplicationRuntime._validate_database_paths(
@@ -5376,7 +5369,7 @@ def test_registry_accepts_an_injected_non_linear_model_family() -> None:
             minimum_calibration_samples=15,
         )
     ).train_candidate(split, model_id="adapter-seed", model_version="1")
-    
+
     class WrappedModel:
         def __init__(self, inner):
             self.inner = inner
@@ -5471,7 +5464,6 @@ def test_registry_accepts_an_injected_non_linear_model_family() -> None:
     assert registry.get_active_model(HORIZON_1M.name) is not None
     assert registry.model_versions()[0]["model_family"] == "ensemble"
     registry.close()
-
 
 
 def test_surge_label_requires_target_before_six_percent_stop() -> None:

@@ -803,8 +803,6 @@ async def test_partial_protective_exit_resumes_until_position_is_closed() -> Non
     await module.close()
 
 
-
-
 def test_paper_execution_config_loads_explicit_environment_values() -> None:
     config = PaperExecutionConfig.from_env(
         {
@@ -926,8 +924,6 @@ async def test_short_collateral_reconciles_against_account_and_ledger() -> None:
     assert report.consistent
     assert report.issues == tuple()
     await module.close()
-
-
 
 
 def test_paper_execution_config_loads_and_validates_environment() -> None:
