@@ -450,7 +450,7 @@ For execution, do not wait for the next 5m close to protect an open paper positi
 
 ## 14. Early-entry target and first held-out diagnostics
 
-The disposable branch `feat/early-entry-outcome-research` adds an early-surge outcome as a derived property of the existing `OutcomeLabel`. A successful surge is early when `time_to_surge_seconds <= horizon_seconds / 3`. The existing `time_to_surge_seconds` is deliberately a conservative candle-resolution upper bound, not an invented intrabar timestamp. For a 15-minute horizon on 5-minute candles, a target reached in the first completed future candle counts as early; reaching it in the second or third does not.
+The merged early-entry research implementation adds an early-surge outcome as a derived property of the existing `OutcomeLabel`. A successful surge is early when `time_to_surge_seconds <= horizon_seconds / 3`. The existing `time_to_surge_seconds` is deliberately a conservative candle-resolution upper bound, not an invented intrabar timestamp. For a 15-minute horizon on 5-minute candles, a target reached in the first completed future candle counts as early; reaching it in the second or third does not.
 
 The held-out evaluator now reports:
 
@@ -488,14 +488,14 @@ The next evidence gate remains a fresh owner-PC run on the actual 5-minute datas
 
 The present three-class direction head is trained from the terminal close return. A negative terminal return does not establish that a tradable downside move occurred before a rebound; likewise, an eventual positive close does not show whether a downside barrier was hit first. Its LONG-strategy expected-return head must not be reused as SHORT-strategy expectancy.
 
-The disposable branch `feat/directional-barrier-research` adds a research-only first-passage label with four states: `UPPER_FIRST`, `LOWER_FIRST`, `NEITHER` and `AMBIGUOUS`. It uses next-candle-open entry, configurable +5% / -6% default barriers, timestamps a subsequent candle gap at that candle open relative to entry, and explicitly marks one-candle touches of both barriers as ambiguous. The batch labeler is chronological, validates data gaps and omits only incomplete trailing horizons.
+The merged first-passage research implementation adds a research-only label with four states: `UPPER_FIRST`, `LOWER_FIRST`, `NEITHER` and `AMBIGUOUS`. It uses next-candle-open entry, configurable +5% / -6% default barriers, timestamps a subsequent candle gap at that candle open relative to entry, and explicitly marks one-candle touches of both barriers as ambiguous. The batch labeler is chronological, validates data gaps and omits only incomplete trailing horizons.
 
 This is label infrastructure only. It does not change production direction outputs, surge-label v4, model routing, SHORT decisions or execution. It is not a model-performance result. The next step is a research-only calibrated model and held-out comparison against terminal-return direction, with separate treatment for neutral/no-barrier and ambiguous paths. Use downside probability as a Spot LONG-risk warning until an independently costed and supported short strategy exists.
 
 
 ## 17. Four-class first-passage research classifier
 
-The disposable branch `feat/directional-barrier-model-research` builds a four-output regularised softmax classifier over the first-passage outcomes added in PR #49. It runs only inside the existing opt-in feature-ablation study and returns metrics only.
+The merged research implementation builds a four-output regularised softmax classifier over the first-passage outcomes added in PR #49. It runs only inside the existing opt-in feature-ablation study and returns metrics only.
 
 The experiment:
 - Attaches the barrier outcome to each historical example only when the feature-ablation flag is enabled; ordinary model training does not compute or carry the extra label.
@@ -514,7 +514,7 @@ The opt-in workflow now runs six general-surge feature comparisons, six early-su
 
 ## 18. Expanding-window and unseen-instrument validation
 
-The disposable branch feat/directional-barrier-walkforward-research adds a research-only evaluator that crosses three expanding chronological test windows with three deterministic, balanced instrument groups. Every instrument group is held out in every future test window, so each market is evaluated on later observations while excluded from that fold's training and validation sets. The result is nine fits per selected horizon.
+The merged research evaluator crosses three expanding chronological test windows with three deterministic, balanced instrument groups. Every instrument group is held out in every future test window, so each market is evaluated on later observations while excluded from that fold's training and validation sets. The result is nine fits per selected horizon.
 
 Each fold:
 - Uses only non-held-out instruments for fit and validation, and only its held-out group for test.
@@ -532,7 +532,7 @@ This is evidence infrastructure, not a production strategy. It does not register
 
 ## 19. Matched first-passage vs terminal-direction baseline
 
-The disposable branch feat/barrier-vs-terminal-direction-research adds a paired baseline inside each calibrated first-passage walk-forward fold. It trains the existing regularised terminal-direction model on the same capped training rows and scores its calibrated P(down) against the exact same held-out LOWER_FIRST labels used by the four-class barrier head.
+The merged research evaluator adds a paired terminal-direction baseline inside each calibrated first-passage walk-forward fold. It trains the existing regularised terminal-direction model on the same capped training rows and scores its calibrated P(down) against the exact same held-out LOWER_FIRST labels used by the four-class barrier head.
 
 The comparison is evaluated only when the barrier fold is calibrated and the existing terminal-direction artifact independently passes its own direction calibration checks. A failed direction audit is reported as uncalibrated_terminal_direction_baseline and is excluded from the paired aggregate; it is not silently filled with a raw/uncalibrated probability.
 
@@ -544,7 +544,7 @@ The matched comparison is gated by APP_MODEL_DIRECTIONAL_BARRIER_COMPARE_TERMINA
 
 ## 20. Paired comparator consistency across time and asset groups
 
-The active branch feat/barrier-comparator-stability-research adds a descriptive stability layer to the matched `P(LOWER_FIRST)` vs terminal `P(down)` comparison. For the successfully calibrated paired folds it reports mean, median, minimum and maximum of the AP and Brier deltas, plus counts of folds where the barrier model is better, terminal direction is better, or they tie. It also provides marginal summaries by expanding time window and by held-out instrument group.
+The merged research implementation adds a descriptive stability layer to the matched `P(LOWER_FIRST)` vs terminal `P(down)` comparison. For the successfully calibrated paired folds it reports mean, median, minimum and maximum of the AP and Brier deltas, plus counts of folds where the barrier model is better, terminal direction is better, or they tie. It also provides marginal summaries by expanding time window and by held-out instrument group.
 
 Interpretation remains descriptive. The nine crossed folds are not independent draws: expanding training windows share historical rows, and the same asset groups recur in later time windows. The report therefore does not compute a naive standard error, bootstrap confidence interval or p-value from the nine cells. Use the per-window/per-group consistency to spot unstable effects; do not convert it into an inferential claim. A future inferential design must explicitly account for repeated instruments, overlapping training histories and time/regime blocks.
 
@@ -590,7 +590,7 @@ For each metric the report includes available band values and sample support, al
 The same diagnostic is included in the overall pooled report and each marginal time-window/held-out-asset report. These are descriptive shape checks over the existing crossed folds, not independent samples, statistical tests, confidence intervals or proof that a score threshold improves trading. A monotonic pattern should be examined alongside class calibration, per-band support, spread coverage, time-window consistency and the LONG protective-path results.
 
 
-## 25. Spot flow sell-absorption candidate (market-feature definition v7)
+## 25. Spot flow sell-absorption candidate (introduced in v7; retained in v8)
 
 PR #58 adds a point-in-time `spot_flow.microstructure_sell_absorption_score_{3,5,15,60}_bars` to the existing `SpotMicrostructureFeatureProvider`. It uses data already captured by the Binance Spot `aggTrade` stream; it does not require a new feed or live-trading path.
 
@@ -600,7 +600,7 @@ The score is intentionally conservative about missing evidence. All flow buckets
 
 This is only a *candidate absorption proxy*. It cannot identify the passive counterparty, distinguish absorption from hidden liquidity replenishment, prove accumulation or guarantee an upward move. The same sell pressure can occur during a downtrend. Use the existing `spot_flow` feature-family ablation to compare the prior flow inputs with and without incremental value from this feature on identical purged splits. Require repeatable improvement in early-surge prediction and net LONG protective-path outcomes after costs, across future windows and unseen instruments. Spot flow is forward-only; older historical candles cannot reconstruct these observations.
 
-## 24. Calibration method v3 and per-horizon failure diagnostics
+## 26. Calibration method v3 and per-horizon failure diagnostics
 
 PR #65 updates the production calibration-method contract to version 3. Binary surge and multiclass direction temperature scaling now search 81 logarithmically spaced temperatures from 0.1 to 10, rather than the earlier coarse nine-value grid. Binary temperature is selected by Brier score; multiclass temperature is selected by log loss.
 
@@ -623,9 +623,9 @@ After a fresh owner-PC training run using method v3, inspect all horizons separa
 Further alternatives such as Platt scaling, beta calibration and isotonic regression should remain offline candidates. Compare them on identical time-purged data with an untouched later reliability audit, adequate per-class support and natural class prevalence. Do not choose the method by audit ECE alone or by the best result across many unreported experiments.
 
 
-## 25. Calibration support: bounded snapshot-density experiment
+## 27. Calibration support: bounded snapshot-density experiment
 
-The latest owner-provided calibration-v3 run has one remaining calibration failure: the 15m upward-surge head had 987 earlier-fit rows before overlap purging, 966 afterward, and only two positive labels. Its later audit contained five positives. The selected temperature did not hit a search boundary and the audit ECE was low; the explicit failure is insufficient positive support in the fit partition.
+The 13 December calibration-v3 run had one remaining calibration failure: the 15m upward-surge head had 987 earlier-fit rows before overlap purging, 966 afterward, and only two positive labels. Its later audit contained five positives. The selected temperature did not hit a search boundary and the audit ECE was low; the explicit failure was insufficient positive support in the fit partition. The more recent 15 December owner-data run still reported inadequate 15m fit support, alongside additional 1h/18h calibration failures documented in the current checkpoint above.
 
 The training cycle derives a per-instrument feature-snapshot budget from the desired fit-row cap, instrument holdout and chronological training fraction. That budget is used before splitting, both when building feature snapshots and when selecting horizon-spaced outcomes. Consequently, it limits the density of the common dataset available to calibration-fit, calibration-audit and held-out partitions too. A separate sampler applies the configured fit-row ceiling after the split, so the pre-split grid can be made denser without raising that final fit ceiling.
 
