@@ -1273,7 +1273,6 @@ async def test_market_module_backfill_persists_pages_and_supports_recent_window(
         await market.close()
 
 
-
 @pytest.mark.asyncio
 async def test_market_backfill_resumes_after_a_valid_persisted_prefix(
     monkeypatch: pytest.MonkeyPatch,
@@ -1617,9 +1616,6 @@ async def test_websocket_stream_emits_ticker_and_reports_clean_close(
         await anext(stream)
     await stream.aclose()
     await adapter.close()
-
-
-
 
 
 @pytest.mark.asyncio
@@ -2708,7 +2704,6 @@ async def test_market_discovery_can_include_multiple_or_all_quote_assets() -> No
     assert {item.quote_asset for item in all_quotes} == {"USDT", "USDC", "FDUSD"}
     await market.close()
     await client.aclose()
-
 
 
 @pytest.mark.asyncio
