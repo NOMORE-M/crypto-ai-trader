@@ -119,28 +119,28 @@ This removes the specific early-sampling bug and increases fit coverage substant
 
 **Remaining work:** compare several fit caps and sampling cadences using identical temporal partitions, and consider event-aware fit weighting only with a calibration method that can correct for any sampling-induced prior shift. Never balance calibration or test data or report metrics from an artificially balanced test set as live probabilities.
 
-### Finding C — longest horizons are sample-constrained by the current history window
+### Finding C — long-horizon examples are bounded by history, purging and the unseen-asset split
 
-The owner-provided runtime configuration at the last project checkpoint used approximately 30,000 one-minute candles and a training batch of 30 instruments. That is a historical 1m checkpoint, not the current 5m dataset. The 5m branch targets 60,000 bars (about 208.3 days) and retains a 30-instrument example training batch. The source configuration's default batch is 10; the following 5m coverage calculation uses the owner-reported batch of 30 and the configured 1,000 minimum labelled-example threshold.
+The current training target is 60,000 closed 5-minute candles, about 208.3 days. Scheduled training defaults to every currently discovered eligible instrument in the configured exchange/market/quote-asset scope (`APP_MODEL_TRAINING_MAX_INSTRUMENTS=0`). A positive value is an explicit rotating per-run resource cap; it is not the production default. Historical feature preparation uses a bounded worker pool (four workers by default), and each horizon has a 30,000-row post-split fit ceiling.
 
-Sixty thousand 5-minute candles cover about 208.3 days. With non-overlapping forward outcome windows, the rough theoretical upper bound per instrument is:
+Before gaps, label validity, instrument eligibility, the 20% unseen-instrument holdout and the final chronological partitions, the rough upper bound on non-overlapping samples per continuously trading instrument is:
 
-| Horizon | Approximate independent windows per instrument | Approximate total across 30 instruments |
-|---|---:|---:|
-| 15m | 20,000 | 600,000 |
-| 30m | 10,000 | 300,000 |
-| 1h | 5,000 | 150,000 |
-| 4h | 1,250 | 37,500 |
-| 8h | 625 | 18,750 |
-| 12h | 416 | 12,480 |
-| 18h | 277 | 8,310 |
-| 24h | 208 | 6,240 |
+| Horizon | Approximate non-overlapping windows per instrument |
+|---|---:|
+| 15m | 20,000 |
+| 30m | 10,000 |
+| 1h | 5,000 |
+| 4h | 1,250 |
+| 8h | 625 |
+| 12h | 416 |
+| 18h | 277 |
+| 24h | 208 |
 
-These are upper-bound arithmetic estimates, not actual sample counts. Incomplete trailing horizons, unresolved gaps, verified inactivity, label events, asset eligibility and any further sampling reduce the real number.
+These are arithmetic ceilings, not achieved labelled counts. Incomplete trailing outcomes, unresolved gaps, verified inactivity, label class prevalence, per-horizon outcome spacing, instrument holdout, temporal test fractions and any further sampling all reduce the real count. The 30,000-row fit cap applies after chronological purging and does not increase the number of positive labels available for calibration.
 
-With 60,000 5m candles and 30 instruments, the rough upper bound is about 6,240 non-overlapping 24h samples before instrument holdout and temporal test partitioning. That can make the 24h gate arithmetically reachable, but gaps, the actual instrument eligibility, event balance and held-out test counts can still block promotion. Do not treat the upper bound as an achieved count or lower the evidence gates to force readiness.
+The owner reports a 540-instrument USDT Spot universe and more than 82 million stored 5m candles, but that inventory is not proof that all 540 instruments have 60,000 valid, continuous candles or were all eligible in the most recent model run. The exact per-horizon fit/audit/test counts must come from the fresh local `/api/training` report. The oldest 24h horizon is particularly sensitive to listing age, gaps, class support and the 20% held-out asset group.
 
-**Required change:** expand the training history window and, where resource budgets allow, the number of instruments used across training runs. A 60–90 day window is a reasonable next experiment for increasing long-horizon coverage; more regimes and longer history may still be required. Before changing the local environment, inspect its actual values and measure the HDD's retained per-horizon counts.
+**Remaining work:** keep the full discovered universe as the default where local resources allow, measure actual per-instrument continuous history and per-horizon natural-prevalence class counts, and use the snapshot multiplier only to densify the pre-split time sample. More instruments and longer history can improve support, but they cannot justify synthetic labels, calibration balancing or relaxed promotion thresholds.
 
 ### Finding D — the surge label and expected-return output are now aligned to the paper exit path
 
