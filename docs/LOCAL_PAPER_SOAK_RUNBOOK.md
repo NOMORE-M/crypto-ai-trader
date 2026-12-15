@@ -192,7 +192,7 @@ Check that:
 - Market-data candles are being stored for the selected instruments.
 - Training progress is visible through `instruments_processed`, `current_instrument`, `progress_fraction` and per-horizon label counts in `/api/training`.
 - Model versions show their real registry states; do not treat a candidate as an active model.
-- Paper-ledger reconciliation reports `consistent: true` and an empty `issues` list. Stop the soak and investigate if it becomes inconsistent or unavailable.
+- Paper-ledger reconciliation should report `consistent: true` and an empty `issues` list. Stop the runtime and investigate if it becomes inconsistent or unavailable, regardless of whether an extended soak is underway.
 
 ## 7. Understand the expected cold-start behaviour
 
@@ -233,9 +233,9 @@ The default configured horizons are 15 minutes, 30 minutes, 1 hour, 4 hours, 8 h
 
 Paper account amounts are simulated values only. The sample configuration starts with 10,000 USDT of paper cash and proposes 50 USDT paper orders when all decision and risk gates approve. These values do not represent real funds or expected results.
 
-## 8. Run and record a sustained paper soak
+## 8. Optional extended operational stability observation
 
-For the first formal soak, aim for a continuous 72-hour observation window, provided the local machine and network can support it. This is an operational stability target, not a promise that a model will be promoted or that the system will generate trades.
+A continuous 72-hour observation window is an optional release/stability exercise, not a prerequisite for continued engineering or incremental paper validation. Development, testing and controlled improvements may proceed while the paper runtime continues operating. Use this procedure when prolonged stability evidence is useful for a release or operational review; do not wait for it before addressing model, data-quality or cost-evidence gaps.
 
 At the start and at regular intervals, record:
 
@@ -295,7 +295,7 @@ This section supersedes the older 13 December owner-PC snapshot below in prior h
 - Latest reported training (15 December): `candidate_rejected`, eight horizon candidates registered and zero promoted. Surge/direction calibration passed for 30m, 4h, 8h, 12h and 24h; 15m lacked positive fit support, 1h failed direction ECE and 18h failed surge/direction calibration. 4h/8h/12h/24h had at least five held-out signals, but selected signals had no point-in-time spread coverage and after-cost expectancy was unavailable.
 - PR #91 added paper-only fallback to eligible calibrated candidates while preserving active-model priority and production promotion gates. It also records model ID/version/registry status on entry orders and open/closed positions. The additive schema migration runs when the updated application opens the paper ledger; older positions without original provenance remain “Not recorded”.
 - Paper fee: the code and sample configuration default to `PAPER_TRADING_FEE_RATE=0.001`, or 0.1% of executed notional per fill. The process environment and local `.env` can override the default; confirm the effective value before launch.
-- The 72-hour paper soak has not been reported as started with an independent UTC baseline or completed. The current roadmap position is Stage 6 — Paper validation, in progress. The next milestone is post-merge runtime verification, then the formal soak.
+- A 72-hour paper soak has not been reported as started or completed. It is optional and does not block Stage 6 engineering work; the immediate priority is verified post-merge runtime health followed by improved point-in-time spread coverage.
 
 The previously reported live database directory is `/mnt/archive/crypto-ai-trader/data`. Do not move, delete, rebuild or substitute any of the four databases. No historical import should be run again without a separately reviewed data-coverage need.
 
@@ -304,7 +304,7 @@ The previously reported live database directory is `/mnt/archive/crypto-ai-trade
 - No post-merge `/api/health`, `/api/reconciliation` or model-attribution migration verification has yet been provided for the PR #91 runtime. Confirm those before recording a soak start.
 - The latest owner-data training run produced candidates but promoted none. PR #91's candidate fallback is experimental paper inference, not production promotion or evidence of tradable profitability.
 - The historical OHLCV and aggTrade history does not provide historical best-bid/ask. Selected paper-candidate signals still lack point-in-time spread coverage, and production promotion must remain blocked until the full spread and positive after-cost evidence gates pass.
-- A continuous, separately timestamped 72-hour paper soak has not been reported as started or completed. The prior shorter cycle sample is only a pre-soak operational observation.
+- A continuous, separately timestamped 72-hour paper soak has not been reported as started or completed. This is an optional stability exercise, not a blocker for parallel software/data improvements; continue routine runtime and reconciliation monitoring.
 - Paper fills use simulator fee/slippage assumptions. They do not establish actual exchange queue position, fill quality or venue execution. The documented 0.1% rate is the configured paper assumption, not a verified Binance account fee tier.
 - Binance Spot public market-data connectivity does not validate Binance Australia private account, product availability or order APIs. No live execution gateway is present.
 
