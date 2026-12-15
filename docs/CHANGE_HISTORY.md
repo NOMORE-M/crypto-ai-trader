@@ -629,5 +629,5 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 ## PR #100 — feat(maintenance): audit quote snapshot interval coverage
 - Merged (UTC): pending
 - Merge commit: pending
-- Pull request: pending
+- Pull request: https://github.com/NOMORE-M/crypto-ai-trader/pull/100
 - Summary: Extend the read-only SQLite coverage CLI with opt-in `--include-quote-continuity`. Group broad Spot bookTicker observations by symbol/timeframe and report row counts, valid/distinct bucket starts, duplicate interval rows, invalid/misaligned bucket rows, expected intervals between first/last observed buckets, unobserved intervals, observed interval coverage rate and age of the latest observation. The flag implies existing observation aggregation and is bounded to quote snapshot datasets; it never writes to the database. Notes explicitly distinguish unobserved snapshots from missing trades or exchange outages and exclude leading/trailing periods. Add regression coverage with duplicates, invalid rows and an interior 5m gap; document SQLite JSON-function and read-only behavior. No market data, model, risk or execution behavior changes.
