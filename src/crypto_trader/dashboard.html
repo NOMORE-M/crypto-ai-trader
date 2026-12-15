@@ -416,9 +416,10 @@ function renderPortfolio(portfolio){
   metric("Fees paid",money(portfolio.fees_paid,asset),"Total recorded paper execution fees")
  );
  byId("open-positions-table").replaceChildren(table(
-  ["Instrument","Side","Qty","Avg entry","Mark","Gross P/L","Return","Stop","Target","Mark age"],
+  ["Instrument","Model ID","Model version","Model source","Side","Qty","Avg entry","Mark","Gross P/L","Return","Stop","Target","Mark age"],
   open.map(x=>[
-   x.symbol,x.side,number(x.quantity,6),number(x.average_entry_price,6),number(x.mark_price,6),
+   x.symbol,x.model_id||"Not recorded",x.model_version||"—",x.model_registry_status||"—",
+   x.side,number(x.quantity,6),number(x.average_entry_price,6),number(x.mark_price,6),
    {text:money(x.unrealised_pnl_gross,x.quote_asset||asset),tone:signedTone(x.unrealised_pnl_gross)},
    {text:percent(x.unrealised_return_percent),tone:signedTone(x.unrealised_return_percent)},
    number(x.stop_loss_price,6),number(x.take_profit_price,6),age(x.mark_age_seconds)
@@ -426,9 +427,10 @@ function renderPortfolio(portfolio){
   "No open paper positions."
  ));
  byId("closed-positions-table").replaceChildren(table(
-  ["Instrument","Side","Qty","Opened","Closed","Avg entry","Avg exit","Net P/L","Return","Fees"],
+  ["Instrument","Model ID","Model version","Model source","Side","Qty","Opened","Closed","Avg entry","Avg exit","Net P/L","Return","Fees"],
   closed.map(x=>[
-   x.symbol,x.side,number(x.quantity,6),dateTime(x.opened_at),dateTime(x.closed_at),
+   x.symbol,x.model_id||"Not recorded",x.model_version||"—",x.model_registry_status||"—",
+   x.side,number(x.quantity,6),dateTime(x.opened_at),dateTime(x.closed_at),
    number(x.average_entry_price,6),number(x.average_exit_price,6),
    {text:money(x.realised_pnl,asset),tone:signedTone(x.realised_pnl)},
    {text:percent(x.return_percent),tone:signedTone(x.return_percent)},money(x.fees_paid,asset)
