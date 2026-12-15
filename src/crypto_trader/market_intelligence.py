@@ -264,8 +264,8 @@ class MarketIntelligenceConfig:
     """Local, resource-aware market-data settings.
 
     Values are configurable through the environment. The asset universe is
-    always discovered from the exchange; no coin list or asset-count limit is
-    embedded in this configuration.
+    discovered from the exchange rather than an embedded allowlist. The broad
+    quote-snapshot capture has a separate explicit resource ceiling.
     """
 
     rest_base_url: str = "https://api.binance.com"
