@@ -4,6 +4,19 @@
 
 **Safety boundary:** this procedure uses public market data and the local paper ledger only. Do not add Binance API credentials. Live trading is not implemented or enabled.
 
+## Paper fee assumption
+
+The default simulator fee is `PAPER_TRADING_FEE_RATE=0.001` (**0.1% of executed notional per fill**). The fee is calculated as `fill quantity × simulated execution price × fee rate`; partial-fill fees are accumulated from each fill. Entry and exit fills are each charged 0.1%, so a completed round trip with similar entry/exit notionals incurs approximately 0.2% in fees, separately from slippage and spread. This is the configured paper assumption, not a verified Binance account fee tier.
+
+Check the local override before starting:
+
+```bash
+grep -n '^PAPER_TRADING_FEE_RATE=' .env
+```
+
+Set the local value to `PAPER_TRADING_FEE_RATE=0.001` when the effective paper assumption should be 0.1%. An existing `.env` is not overwritten by copying `.env.example`; restart the app after changing the rate. If unset in both `.env` and the process environment, the code default is also `0.001`.
+
+
 ## Updated paper execution and position limits
 
 The current default `PAPER_TRADING_MAX_OPEN_POSITIONS=5` caps distinct open paper positions. To allow up to 20, set `PAPER_TRADING_MAX_OPEN_POSITIONS=20` in the local `.env` and restart the application. This limit is independent of `APP_MAX_ORDERS_PER_CYCLE=5`, which caps submissions during one scheduler cycle; increase that setting separately only when more same-cycle submissions are operationally appropriate.
