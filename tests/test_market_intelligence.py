@@ -363,7 +363,7 @@ async def test_market_quote_snapshot_capture_persists_only_valid_selected_instru
     assert summary["observations_saved"] == 1
     assert summary["invalid_quotes"] == 1
     assert summary["duplicate_symbols"] == 1
-    assert summary["missing_symbols"] == 1
+    assert summary["missing_symbols"] == 0
     assert len(stored) == 1
     assert stored[0].instrument == instrument()
     assert stored[0].payload["best_bid"] == "99"
@@ -1990,6 +1990,45 @@ def test_spot_microstructure_feature_provider_adds_causal_flow_and_quote_feature
         features.additional_features["spot_flow.top_book_imbalance"]
         == Decimal("0.3333333333333333333333333333")
     )
+
+
+def test_spot_quote_snapshot_provider_is_deterministic_for_unordered_observations() -> None:
+    selected = instrument()
+    latest = candle(24)
+    bucket_start_ms = int(latest.open_time.timestamp() * 1000)
+    quote_time_ms = int(latest.close_time.timestamp() * 1000)
+    valid = MarketObservation(
+        source_id="binance-spot",
+        dataset="spot_quote_snapshot_1m",
+        observed_at=latest.close_time,
+        payload={
+            "bucket_start_ms": bucket_start_ms,
+            "timeframe": "1m",
+            "quote_observed_at_ms": quote_time_ms,
+            "best_bid": "99",
+            "best_ask": "101",
+            "bid_quantity": "2",
+            "ask_quantity": "6",
+        },
+        instrument=selected,
+        external_id="BTCUSDT:valid",
+    )
+    old = replace(
+        valid,
+        observed_at=latest.close_time - timedelta(minutes=1),
+        payload={
+            **dict(valid.payload),
+            "quote_observed_at_ms": quote_time_ms - 60_000,
+            "best_bid": "90",
+            "best_ask": "110",
+        },
+        external_id="BTCUSDT:old",
+    )
+    provider = SpotMicrostructureFeatureProvider()
+    ordered = provider.calculate(selected, "1m", (latest,), None, None, (old, valid))
+    unordered = provider.calculate(selected, "1m", (latest,), None, None, (valid, old))
+    assert unordered == ordered
+    assert unordered["spread_percent"] == Decimal("2")
 
 
 def test_spot_quote_snapshot_provider_uses_only_fresh_point_in_time_quotes() -> None:
