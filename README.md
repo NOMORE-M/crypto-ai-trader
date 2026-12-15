@@ -66,7 +66,7 @@ Current compatibility versions:
 |---|---:|
 | Surge label | 4 |
 | Feature schema | 3 |
-| Market feature definition | 7 |
+| Market feature definition | 8 |
 | Calibration method | 3 |
 | Outcome sampling method | 5 |
 
@@ -187,13 +187,15 @@ fee = filled_quantity × simulated_execution_price × 0.001
 
 Partial-fill fees are summed across the actual fills. Both the entry fill and the exit fill incur their own 0.1% fee; for equal entry/exit notionals that is approximately 0.2% round-trip fees, before the separately configured slippage and any observed spread. This is a simulator assumption, not a claim about the user's Binance fee tier or actual exchange commissions.
 
-The local `.env` overrides the code default. Check the effective setting before starting the app:
+The process environment takes precedence over the local `.env`, and `.env` takes precedence over the code default. Check both before starting the app:
 
 ```bash
-grep -n '^PAPER_TRADING_FEE_RATE=' .env
+printf 'process environment: '
+printenv PAPER_TRADING_FEE_RATE || echo '(unset)'
+grep -n '^PAPER_TRADING_FEE_RATE=' .env || true
 ```
 
-Set it to `PAPER_TRADING_FEE_RATE=0.001` and restart the application if it is set to another rate. If it is absent from both `.env` and the process environment, the code default is `0.001`. Changing this value changes training cost assumptions and the runtime training fingerprint; scheduled training will be due again after the configuration change.
+Set the effective value to `0.001` and restart the application if either source specifies another rate. If it is absent from both, the code default is `0.001`. Changing this value changes training cost assumptions and the runtime training fingerprint; scheduled training will be due again after the configuration change.
 
 
 Market collection is read-only. Binance Spot public-data connectivity does not verify private account APIs, Binance Australia product availability or order placement. No live execution gateway is present.
