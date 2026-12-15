@@ -611,5 +611,5 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 ## PR #97 — feat(market): add broad point-in-time Spot quote snapshots
 - Merged (UTC): pending
 - Merge commit: pending
-- Pull request: pending
+- Pull request: https://github.com/NOMORE-M/crypto-ai-trader/pull/97
 - Summary: Add an opt-in Binance Spot all-symbol bookTicker REST snapshot for the configured active quote-asset universe. Persist instrument-scoped, locally timestamped observations; reject missing, duplicate, malformed or crossed quotes; reuse the current point-in-time spread feature with the existing candle-time and freshness cutoffs; schedule one bounded snapshot per base-candle interval; cap the selected universe at 1,000 by default (configurable 1–5,000); raise live observation reads to 2,000 and bound training queries/configuration at 200,000. Add regression coverage, operator documentation and explicit HDD row-growth guidance. Forward-only data collection; no historical quote backfill, feature-schema change, prediction threshold, model promotion, risk, paper execution or live-trading behaviour change. Capture remains disabled by default.
