@@ -625,7 +625,7 @@ class OrderRequest:
                 raise DomainValidationError("Model-attributed orders require a model_version.")
             if self.model_registry_status not in {"active", "candidate", "unregistered"}:
                 raise DomainValidationError(
-                    "Model-attributed orders require active or candidate registry status."
+                    "Model-attributed orders require active, candidate or unregistered source."
                 )
         _require_non_empty("client_order_id", self.client_order_id)
         object.__setattr__(
