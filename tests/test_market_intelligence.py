@@ -2898,6 +2898,68 @@ def test_market_context_classifies_high_volatility() -> None:
     context = MarketContextEngine().classify(features)
     assert context.volatility_regime is VolatilityRegime.HIGH
 
+def test_market_observation_store_indexes_instrument_time_and_global_reads() -> None:
+    store = SQLiteMarketDataStore(":memory:")
+    try:
+        indexes = {
+            str(row["name"])
+            for row in store._connection.execute(
+                "PRAGMA index_list(market_observations)"
+            ).fetchall()
+        }
+        assert "idx_observations_instrument_time" in indexes
+        assert "idx_observations_global_time" in indexes
+
+        instrument_plan = tuple(
+            str(row["detail"])
+            for row in store._connection.execute(
+                """
+                EXPLAIN QUERY PLAN
+                SELECT * FROM market_observations
+                WHERE (
+                    instrument_json IS NULL
+                    OR (exchange_id = ? AND symbol = ?)
+                )
+                AND observed_at_ms >= ?
+                AND observed_at_ms <= ?
+                ORDER BY observed_at_ms DESC
+                LIMIT ?
+                """,
+                ("binance", "BTC/USDT", 0, 2**63 - 1, 180000),
+            ).fetchall()
+        )
+        assert any("MULTI-INDEX OR" in item for item in instrument_plan)
+        assert any("idx_observations_instrument_time" in item for item in instrument_plan)
+        assert any("idx_observations_global_time" in item for item in instrument_plan)
+        assert not any(
+            item.startswith("SCAN market_observations")
+            for item in instrument_plan
+        )
+
+        global_plan = tuple(
+            str(row["detail"])
+            for row in store._connection.execute(
+                """
+                EXPLAIN QUERY PLAN
+                SELECT * FROM market_observations
+                WHERE instrument_json IS NULL
+                AND observed_at_ms >= ?
+                AND observed_at_ms <= ?
+                ORDER BY observed_at_ms DESC
+                LIMIT ?
+                """,
+                (0, 2**63 - 1, 180000),
+            ).fetchall()
+        )
+        assert any("idx_observations_global_time" in item for item in global_plan)
+        assert not any(
+            item.startswith("SCAN market_observations")
+            for item in global_plan
+        )
+    finally:
+        store.close()
+
+
 @pytest.mark.asyncio
 async def test_market_observation_store_round_trips_global_and_instrument_data() -> None:
     store = SQLiteMarketDataStore(":memory:")
