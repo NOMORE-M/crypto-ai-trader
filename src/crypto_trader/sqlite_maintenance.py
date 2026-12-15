@@ -505,6 +505,14 @@ def market_data_coverage(
                     else "Quote snapshot continuity was not requested; pass "
                     "--include-quote-continuity for a read-only per-symbol bucket audit."
                 ),
+                "quote_snapshot_universe_completeness": (
+                    "Not assessed. This report includes only exchange/symbol/timeframe "
+                    "series with at least one stored quote row; it does not list active "
+                    "instruments with zero quote observations or establish completeness "
+                    "of the runtime's configured quote-asset universe."
+                    if include_quote_continuity
+                    else "Not assessed; quote continuity was not requested."
+                ),
             }
         finally:
             connection.close()
