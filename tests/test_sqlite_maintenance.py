@@ -1,5 +1,6 @@
 """Tests for the offline SQLite maintenance and backup utility."""
 
+import json
 import sqlite3
 from pathlib import Path
 
@@ -265,6 +266,112 @@ def test_market_data_coverage_can_include_observation_datasets_read_only(
         readonly.close()
 
 
+def test_market_data_coverage_reports_quote_snapshot_interval_continuity_read_only(
+    tmp_path: Path,
+) -> None:
+    data = tmp_path / "data"
+    data.mkdir()
+    database = data / "market_data.sqlite3"
+    _create_market_data_store(database)
+    bucket_ms = (1_700_000_000_000 // 300_000) * 300_000
+    connection = sqlite3.connect(database)
+    try:
+        connection.execute(
+            """
+            CREATE TABLE market_observations (
+                observation_id TEXT PRIMARY KEY,
+                source_id TEXT NOT NULL,
+                dataset TEXT NOT NULL,
+                schema_version INTEGER NOT NULL,
+                exchange_id TEXT,
+                symbol TEXT,
+                instrument_json TEXT,
+                observed_at_ms INTEGER NOT NULL,
+                external_id TEXT,
+                payload_json TEXT NOT NULL
+            )
+            """
+        )
+        observations = (
+            ("quote-1", bucket_ms, bucket_ms + 297_000),
+            ("quote-2", bucket_ms + 300_000, bucket_ms + 597_000),
+            ("quote-2-duplicate", bucket_ms + 300_000, bucket_ms + 598_000),
+            ("quote-4", bucket_ms + 900_000, bucket_ms + 1_197_000),
+        )
+        rows = [
+            (
+                identifier,
+                "binance-spot",
+                "spot_quote_snapshot_5m",
+                1,
+                "binance",
+                "BTC/USDT",
+                None,
+                observed_at_ms,
+                f"BTCUSDT:5m:{selected_bucket}:{observed_at_ms}",
+                json.dumps({
+                    "bucket_start_ms": selected_bucket,
+                    "timeframe": "5m",
+                    "quote_observed_at_ms": observed_at_ms,
+                    "best_bid": "99",
+                    "best_ask": "101",
+                    "bid_quantity": "2",
+                    "ask_quantity": "3",
+                }),
+            )
+            for identifier, selected_bucket, observed_at_ms in observations
+        ]
+        rows.append((
+            "quote-invalid",
+            "binance-spot",
+            "spot_quote_snapshot_5m",
+            1,
+            "binance",
+            "BTC/USDT",
+            None,
+            bucket_ms + 1_497_000,
+            f"BTCUSDT:5m:invalid:{bucket_ms + 1_497_000}",
+            json.dumps({"timeframe": "5m", "best_bid": "99"}),
+        ))
+        connection.executemany(
+            "INSERT INTO market_observations VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            rows,
+        )
+        connection.commit()
+    finally:
+        connection.close()
+
+    report = market_data_coverage(data, include_quote_continuity=True)
+
+    assert report["observations_included"] is True
+    assert report["quote_snapshot_continuity_included"] is True
+    assert report["quote_snapshot_series"] == 1
+    continuity = report["quote_snapshot_continuity"]
+    assert isinstance(continuity, list)
+    btc = continuity[0]
+    assert btc["symbol"] == "BTC/USDT"
+    assert btc["timeframe"] == "5m"
+    assert btc["stored_observations"] == 5
+    assert btc["valid_bucket_rows"] == 4
+    assert btc["distinct_snapshot_buckets"] == 3
+    assert btc["duplicate_interval_rows"] == 1
+    assert btc["invalid_bucket_rows"] == 1
+    assert btc["unaligned_bucket_rows"] == 0
+    assert btc["expected_buckets_between_first_and_last"] == 4
+    assert btc["unobserved_snapshot_intervals"] == 1
+    assert btc["interval_coverage_rate"] == 0.75
+    assert isinstance(btc["seconds_since_last_observation"], float)
+    assert "does not prove missing trades" in report["quote_snapshot_continuity_note"]
+
+    readonly = sqlite3.connect(f"file:{database.resolve().as_posix()}?mode=ro", uri=True)
+    try:
+        assert readonly.execute(
+            "SELECT COUNT(*) FROM market_observations"
+        ).fetchone()[0] == 5
+    finally:
+        readonly.close()
+
+
 def test_market_data_coverage_handles_absent_observation_table(
     tmp_path: Path,
 ) -> None:
@@ -286,9 +393,15 @@ def test_coverage_cli_observation_aggregation_is_opt_in() -> None:
     enabled = parser.parse_args(
         ["coverage", "--data-dir", "data", "--include-observations"]
     )
+    quote_enabled = parser.parse_args(
+        ["coverage", "--data-dir", "data", "--include-quote-continuity"]
+    )
 
     assert default.include_observations is False
+    assert default.include_quote_continuity is False
     assert enabled.include_observations is True
+    assert enabled.include_quote_continuity is False
+    assert quote_enabled.include_quote_continuity is True
 
 
 def test_market_data_coverage_rejects_missing_database_or_table(tmp_path: Path) -> None:
