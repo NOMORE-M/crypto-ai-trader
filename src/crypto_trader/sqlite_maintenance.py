@@ -636,6 +636,15 @@ def _build_parser() -> argparse.ArgumentParser:
             "This performs an additional read-only aggregation query."
         ),
     )
+    coverage.add_argument(
+        "--include-quote-continuity",
+        action="store_true",
+        help=(
+            "Also report distinct bookTicker snapshot buckets, duplicate rows and "
+            "unobserved intervals between first/last snapshots. Implies "
+            "--include-observations and performs a read-only aggregation over quote rows."
+        ),
+    )
 
     archive_import = commands.add_parser(
         "import-binance-spot-klines",
@@ -823,6 +832,7 @@ def main(argv: list[str] | None = None) -> int:
                 arguments.data_dir,
                 timeframe=arguments.timeframe,
                 include_observations=arguments.include_observations,
+                include_quote_continuity=arguments.include_quote_continuity,
             )
             print(json.dumps(report, indent=2, sort_keys=True))
         elif arguments.command == "import-binance-spot-aggtrades":
