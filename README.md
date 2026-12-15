@@ -1,6 +1,6 @@
 # Crypto AI Trader
 
-**Current project snapshot: 14 December 2026 (UTC).** This README describes the current implementation and the latest confirmed owner-PC state. The dated record of merged work is maintained separately in [docs/CHANGE_HISTORY.md](docs/CHANGE_HISTORY.md).
+**Current project snapshot: 16 December 2026 (UTC).** This README describes the current implementation and the latest confirmed owner-PC state. The dated record of merged work is maintained separately in [docs/CHANGE_HISTORY.md](docs/CHANGE_HISTORY.md).
 
 ## Purpose
 
@@ -19,26 +19,22 @@ A local-first cryptocurrency market-intelligence, upward-surge forecasting and p
 | Gap handling | Exchange-verified no-trade intervals stored separately; no synthetic candles |
 | Forecasting | Eight independently evaluated upward-surge horizons |
 | Decisions | LONG-only paper entries; otherwise NO_TRADE |
-| Risk and execution | Independent risk gate, persistent paper ledger, fees/slippage, protective exits and reconciliation |
-| Learning | Future-only labels, purged chronological evaluation, calibration, held-out promotion gates including complete spread evidence and positive after-cost expectancy, and opt-in research-only feature ablations |
+| Risk and execution | Independent risk gate, persistent paper ledger, 0.1% fee per executed fill, separate slippage, protective exits and reconciliation |
+| Learning | Future-only labels, purged chronological evaluation, calibration, strict held-out promotion gates and opt-in research; paper-only candidate fallback is available without changing production promotion gates |
 | Dashboard | Local, read-only, loopback-only HTTP dashboard; expected browser disconnects do not produce noisy server tracebacks |
 | Live trading | Not implemented; remains locked |
 
-### Latest confirmed owner-PC checkpoint
+### Latest owner-PC and merged-code checkpoint — 16 December 2026
 
-The latest owner-provided runtime snapshot is from **12 December 2026, approximately 01:28 UTC**:
+- The owner reports that the two-year 5-minute historical import has completed for **540 USDT instruments**, with a read-only candle inventory exceeding **82 million rows**. These are owner-reported local-database results; GitHub cannot inspect or independently verify the HDD databases.
+- The most recently shared runtime diagnostics before the model-fallback merge showed the scheduler running, paper mode enabled, live trading disabled, 50/50 market symbols processed per cycle, 400 `NO_TRADE` decisions and zero cycle errors. No post-merge runtime/API snapshot has yet been supplied.
+- The 15 December training run completed as `candidate_rejected`: eight horizon candidates were registered and none were promoted. The latest diagnostics showed calibration passing for 30m, 4h, 8h, 12h and 24h; 15m lacked sufficient positive fit support, 1h failed its direction ECE gate, and 18h failed surge and direction calibration. The 4h/8h/12h/24h candidates had at least five held-out selected signals, but selected signals had no point-in-time spread coverage, so after-cost expectancy was unavailable and production promotion remained blocked.
+- PR #91 is merged into `main`. The paper runtime now prioritises promoted active models, then may use a compatible calibrated candidate for experimental paper inference. Candidate registry state remains `candidate`; this does **not** relax production promotion or establish profitability.
+- PR #91 also carries model ID, model version and registry status from forecasts to entry orders, open positions and closed-position history. The migration is additive; older positions without stored provenance display as not recorded.
+- The owner fast-forwarded the local checkout to `main` at `936f71d` on 16 December. A startup/API confirmation for the merged runtime and its additive database migration has not yet been reported.
+- A continuous 72-hour soak with a separately recorded UTC start has **not** been reported as started or completed. Do not count the earlier short cycle sample as a formal soak.
 
-This owner checkpoint predates PR #36's 60,000-candle target and this branch's 5-minute timeframe switch. It confirms an earlier 30,000-candle 1-minute bootstrap only; the new 60,000-candle 5-minute series has not yet been bootstrapped on the owner's PC.
-
-- Historical bootstrap: **completed** for 540 discovered instruments.
-- 526 instruments met the 30,000-candle target; 14 exhausted available history before reaching it; 0 remained pending.
-- Scheduler and protective-exit monitor were running. The monitor reported zero errors.
-- Trading mode was paper; live trading was disabled.
-- The last reported cycle processed 50 instruments, recorded 400 NO_TRADE decisions, submitted no orders and reported zero cycle errors.
-- Model readiness was false. The visible training summary was the earlier run completed at 00:41 UTC, with outcome-sampling version 2, six candidates registered and none promoted. That run predates the version-3 deployment and is **not** evidence of a successful version-3 training run.
-- The version-3 training result and the continuous 72-hour paper soak remain to be verified.
-
-Bootstrap completion does not mean every instrument has 30,000 candles. Review the 14 short-history instruments' actual 1-minute candle counts before relying on them for a particular training horizon. Those rows are preserved but do not satisfy the new 5-minute coverage target. Newly discovered instruments and later data failures remain subject to monitoring.
+The active local data path remains owner-configured (previously reported as `/mnt/archive/crypto-ai-trader/data`). Do not move, delete, rebuild, reimport or substitute the four SQLite stores during a routine code update. Keep the existing untracked backups and helper files.
 
 ## Architecture
 
@@ -181,6 +177,25 @@ Review the local .env and retain these settings:
 
 The open-position cap is enforced by the independent risk manager for new instruments. Existing instrument exposure, order notional, per-instrument exposure, total portfolio exposure, daily loss and drawdown checks remain independently enforced. Reduce-only exits remain governed by their position/quantity checks.
 
+## Paper execution fee assumption
+
+The default paper fee is `PAPER_TRADING_FEE_RATE=0.001`, which is **0.1% of executed notional value per fill**. For each fill the simulator calculates:
+
+```
+fee = filled_quantity × simulated_execution_price × 0.001
+```
+
+Partial-fill fees are summed across the actual fills. Both the entry fill and the exit fill incur their own 0.1% fee; for equal entry/exit notionals that is approximately 0.2% round-trip fees, before the separately configured slippage and any observed spread. This is a simulator assumption, not a claim about the user's Binance fee tier or actual exchange commissions.
+
+The local `.env` overrides the code default. Check the effective setting before starting the app:
+
+```bash
+grep -n '^PAPER_TRADING_FEE_RATE=' .env
+```
+
+Set it to `PAPER_TRADING_FEE_RATE=0.001` and restart the application if it is set to another rate. If it is absent from both `.env` and the process environment, the code default is `0.001`. Changing this value changes training cost assumptions and the runtime training fingerprint; scheduled training will be due again after the configuration change.
+
+
 Market collection is read-only. Binance Spot public-data connectivity does not verify private account APIs, Binance Australia product availability or order placement. No live execution gateway is present.
 
 ## Install and run
@@ -232,14 +247,20 @@ pytest --cov=crypto_trader --cov-report=term-missing
 
 GitHub Actions runs Ruff, strict mypy and pytest on Python 3.11 and 3.12 for pull requests and pushes to main. See the [quality workflow](.github/workflows/quality.yml).
 
-## Next acceptance gates
+## Roadmap position and next acceptance gates
 
-1. On the owner's local data, confirm a fresh training run reports `surge_label_version: 4` and `outcome_sampling_method_version: 5`, and monitor `instruments_processed`, `current_instrument`, and per-horizon labelled/non-overlapping sample counts while it runs.
-2. Enable the optional grouped feature-ablation study for one eligible horizon and compare the baseline with price-structure, Spot-flow, Spot-depth, volatility and combined features on the identical held-out split. The same opt-in run now compares the early-surge target across baseline, each of those four feature families and all supported families together. Every early-surge experiment uses the same purged chronological partitions, natural class prevalence, training-only feature fitting, purged earlier calibration fit, later untouched calibration audit and untouched test; missing feature families are reported as skipped. These remain metrics-only research outputs: they are never registered, promoted or routed. When directional-barrier labels are available the study also evaluates a four-class first-passage head with per-class validation calibration and held-out confusion/Brier/log-loss metrics. A further disabled-by-default walk-forward switch can run the barrier head over three expanding future windows crossed with three disjoint unseen-asset groups (nine folds), with a 4,000-row per-fold training cap; this is a separate, heavier research run and reports fold-level abstentions plus aggregate metrics.
-3. Review held-out Brier skill, calibration, precision/recall at the 70% threshold and after-cost selected-signal diagnostics. Keep direction decisions disabled where the independent direction audit fails.
-4. Confirm `/api/reconciliation` remains consistent and cycle/protective-monitor errors are understood.
-5. Verify safe restart, transient network recovery and the four-store backup/restore procedure.
-6. Complete and record the continuous 72-hour paper soak.
+The project is at **Stage 6 — Paper validation (in progress)** in the roadmap. The five-module application, dashboard, paper ledger and model lifecycle are integrated on `main`; PR #91 adds an experimental candidate fallback confined to paper inference and position-level model provenance. Stage 6 is **not complete**: no model was promoted in the latest owner-data training report, and a formal 72-hour soak has not been reported as started or completed. Candidate fallback does not count as production promotion.
+
+The immediate operational milestone is a recorded, uninterrupted **72-hour paper soak** on the merged `main` code, with paper/live safety settings verified. After the soak, stop cleanly, run the exhaustive four-store SQLite integrity check, and create/verify a coordinated backup. Only then proceed with a bounded plan for prospective point-in-time bid/ask spread capture and fresh real-data model evaluation. Historical OHLCV and aggTrade imports do not reconstruct historical bid/ask spread.
+
+1. Restart the merged `main` runtime and verify `TRADING_MODE=paper`, `LIVE_TRADING_ENABLED=false`, scheduler/protective-exit health, `/api/reconciliation` consistency and the additive model-attribution migration. Confirm open and closed position records expose model ID, version and registry source where recorded.
+2. Confirm the local effective `PAPER_TRADING_FEE_RATE=0.001` (0.1% per executed fill of notional) and leave slippage as a separate cost assumption. The local `.env` takes precedence over the repository default.
+3. Record a separate UTC start time and exact `main` commit, then collect regular health, cycle, protective-monitor, training/model, bootstrap and portfolio/reconciliation checkpoints throughout the continuous 72-hour paper soak.
+4. After 72 hours, stop cleanly; run `python -m crypto_trader.sqlite_maintenance check --data-dir /mnt/archive/crypto-ai-trader/data`; create a coordinated four-store backup on a separate destination and verify its manifest/checksums.
+5. Design a bounded, forward-only point-in-time bid/ask capture plan. Cover the rotating fit and held-out instruments comparably, monitor disk/RAM/request-weight usage, and do not infer missing spread as zero. Keep a watchlist small until coverage and resource impact are measured.
+6. Run fresh real-data training with current compatibility versions (surge label v4, feature schema v3, market feature definition v8, calibration method v3 and outcome sampling v5). Review each horizon's calibration, class support, Brier skill, selected-signal count, spread coverage and after-cost return. Keep failed horizons at `NO_TRADE`; do not loosen promotion gates.
+7. Run the bounded grouped feature ablation only after operational/storage acceptance and retain only repeatable held-out improvements across future periods and unseen instruments. Research outputs remain metrics-only.
+8. Treat any candidate-backed paper position as experimental and retain its model provenance. Production activation still requires the complete existing calibration, sample, spread-coverage and positive-after-cost gates. Never enable live trading as part of this roadmap.
 
 To run the fixed-split ablation, temporarily set `APP_MODEL_FEATURE_ABLATION_ENABLED=true` in the local `.env`; the default remains `false`, and `APP_MODEL_FEATURE_ABLATION_MAX_HORIZONS=1` bounds the first run. To additionally run the heavier repeated barrier validation, also set `APP_MODEL_DIRECTIONAL_BARRIER_WALK_FORWARD_ENABLED=true`; it requires feature ablation, uses the configured 3 time folds × 3 asset groups by default, caps each fold's training set at 4,000 rows and adds nine fits per selected horizon. To compare with the existing terminal-direction baseline, additionally set `APP_MODEL_DIRECTIONAL_BARRIER_COMPARE_TERMINAL_DIRECTION=true`; this requires walk-forward above and adds another nine terminal-direction candidate fits per selected horizon. The paired report scores calibrated terminal `P(down)` and barrier `P(LOWER_FIRST)` against the exact same held-out observations using AP, Brier, Brier skill and log loss. Each calibrated barrier fold also stratifies the held-out observations into fixed `P(LOWER_FIRST)` bands and reports observed downside-first prevalence, simulated LONG protective-path returns/exit reasons, adverse excursion, and after-cost return only where spread is actually available. The nine-fold report also pools those bands across calibrated test folds with support-weighted means, exact positive counts, contributing-fold counts and explicit spread coverage; individual fold bands remain available for regime/asset inspection. It also reports the same pooled bands separately for each expanding time window and held-out asset group, with fixed high-versus-low band contrasts for observed LOWER_FIRST prevalence and LONG gross/after-cost returns; missing extreme bands remain unavailable rather than guessed. These are descriptive subgroup diagnostics, not confidence intervals or trading rules. The report also counts ordered and consecutive-band agreements for observed LOWER_FIRST prevalence (expected non-decreasing) and LONG gross/after-cost returns (expected non-increasing); unsupported metrics remain marked as insufficient rather than interpolated. It also reports descriptive per-fold consistency: mean/median/range and better/worse/tie counts, grouped by time window and held-out asset group. Because folds share expanding training history and reuse asset groups across time, this is not an independent-sample confidence interval or significance test. The fixed-split study now performs 13 fits per selected horizon (six general-surge feature comparisons, six early-surge feature comparisons and one first-passage head). With the optional nine barrier walk-forward folds and nine matched terminal-direction baselines, the full opt-in workload can reach 31 fits per selected horizon. Keep the two walk-forward settings `false` for normal operation and restore all three research switches to `false` after recording the payload. A candidate rejection is an evaluation result, not a runtime failure. Do not lower existing promotion gates or interpret simulated orders, ablation metrics or paper P&L as evidence of future profitability.
 
