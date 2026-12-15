@@ -623,5 +623,5 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 ## PR #99 — docs: refresh current feature and model analysis
 - Merged (UTC): pending
 - Merge commit: pending
-- Pull request: pending
+- Pull request: https://github.com/NOMORE-M/crypto-ai-trader/pull/99
 - Summary: Refresh the deep feature/model analysis to the 16 December implementation: surge label v4, feature schema v3, market-feature definition v8, calibration method v3 and outcome sampling v5; default 15m–24h horizons; persisted point-in-time flow/depth/quote availability; the merged early-surge and first-passage research heads; actual positive-expectancy/spread promotion gates; and the 15 December eight-horizon candidate-rejection evidence. Correct obsolete claims about 30-symbol training defaults, missing sequence-validated depth, unimplemented downside-barrier research and absent economic gates. Update long-horizon sample arithmetic for the all-discovered-instrument training default and document the safe quote/index activation and controlled challenger/ablation roadmap. Documentation only; no production code, local .env, SQLite data, model artifacts, paper execution or live-trading behaviour changes.
