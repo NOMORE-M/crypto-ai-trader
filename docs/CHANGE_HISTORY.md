@@ -593,3 +593,10 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 - Merge commit: pending
 - Pull request: https://github.com/NOMORE-M/crypto-ai-trader/pull/95
 - Summary: Remove excess blank-line runs and whitespace-only blank lines from production Python modules and tests. Formatting-only cleanup; no trading, prediction, calibration, risk, storage, configuration or execution behaviour changes.
+
+
+## PR #90 — docs: preserve owner-PC historical data audit handoff
+- Merged (UTC): pending
+- Merge commit: pending
+- Pull request: https://github.com/NOMORE-M/crypto-ai-trader/pull/90
+- Summary: Preserve the 14–15 December owner-PC historical-data audit evidence, including import reports, per-timeframe candle coverage, inspected cadence discontinuities and explicit no-reimport/no-new-backup operating constraints. Documentation only; no application code, SQLite database, local configuration, model artifacts or trading policy changes.
