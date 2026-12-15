@@ -33,6 +33,7 @@ A local-first cryptocurrency market-intelligence, upward-surge forecasting and p
 - PR #91 also carries model ID, model version and registry status from forecasts to entry orders, open positions and closed-position history. The migration is additive; older positions without stored provenance display as not recorded.
 - The owner fast-forwarded the local checkout to `main` at `936f71d` on 16 December. A startup/API confirmation for the merged runtime and its additive database migration has not yet been reported.
 - A formal 72-hour soak has not been reported. It is now an **optional release/stability exercise**, not a prerequisite for development or incremental paper validation; engineering improvements and monitored paper operation proceed in parallel.
+- PR #90, #96 and #97 are merged. PR #97 adds disabled-by-default broad Spot best-bid/ask snapshots; the latest `main` commit is `0345f5c`. GitHub Actions could not provision runners for PR #97 (`runner_id=0`, zero steps), so automated Ruff, mypy and pytest results remain unverified.
 
 The active local data path remains owner-configured (previously reported as `/mnt/archive/crypto-ai-trader/data`). Do not move, delete, rebuild, reimport or substitute the four SQLite stores during a routine code update. Keep the existing untracked backups and helper files.
 
