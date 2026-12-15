@@ -833,6 +833,10 @@ def test_paper_execution_config_loads_explicit_environment_values() -> None:
 
 def test_paper_execution_config_defaults_and_validates_open_position_limit() -> None:
     assert PaperExecutionConfig().maximum_open_positions == 5
+    default_env_config = PaperExecutionConfig.from_env(
+        {"PAPER_TRADING_DATABASE_PATH": ":memory:"}
+    )
+    assert default_env_config.fee_rate == Decimal("0.001")
     with pytest.raises(ValueError, match="maximum_open_positions"):
         PaperExecutionConfig(maximum_open_positions=0)
     with pytest.raises(ValueError, match="maximum_open_positions"):
