@@ -205,6 +205,177 @@ async def test_binance_ticker_normalises_decimal_fields() -> None:
 
 
 @pytest.mark.asyncio
+async def test_binance_fetches_all_spot_book_tickers_without_symbol_filter() -> None:
+    calls = 0
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal calls
+        calls += 1
+        assert request.url.path == "/api/v3/ticker/bookTicker"
+        assert request.url.query == b""
+        return httpx.Response(
+            200,
+            json=[
+                {
+                    "symbol": "BTCUSDT",
+                    "bidPrice": "99",
+                    "bidQty": "2",
+                    "askPrice": "101",
+                    "askQty": "3",
+                }
+            ],
+        )
+
+    client = httpx.AsyncClient(
+        base_url="https://api.binance.com",
+        transport=httpx.MockTransport(handler),
+    )
+    adapter = BinanceSpotAdapter(client=client)
+    tickers = await adapter.get_all_spot_book_tickers()
+    assert calls == 1
+    assert len(tickers) == 1
+    assert tickers[0]["symbol"] == "BTCUSDT"
+    assert tickers[0]["bidPrice"] == "99"
+    await adapter.close()
+    await client.aclose()
+
+
+@pytest.mark.asyncio
+async def test_market_quote_snapshot_capture_persists_only_valid_selected_instruments() -> None:
+    exchange_info = {
+        "symbols": [
+            {
+                "symbol": "BTCUSDT",
+                "baseAsset": "BTC",
+                "quoteAsset": "USDT",
+                "status": "TRADING",
+                "isSpotTradingAllowed": True,
+                "filters": [],
+            },
+            {
+                "symbol": "ETHUSDT",
+                "baseAsset": "ETH",
+                "quoteAsset": "USDT",
+                "status": "TRADING",
+                "isSpotTradingAllowed": True,
+                "filters": [],
+            },
+            {
+                "symbol": "SOLUSDT",
+                "baseAsset": "SOL",
+                "quoteAsset": "USDT",
+                "status": "TRADING",
+                "isSpotTradingAllowed": True,
+                "filters": [],
+            },
+        ]
+    }
+    calls: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(request.url.path)
+        if request.url.path == "/api/v3/exchangeInfo":
+            return httpx.Response(200, json=exchange_info)
+        if request.url.path == "/api/v3/ticker/bookTicker":
+            assert request.url.query == b""
+            return httpx.Response(
+                200,
+                json=[
+                    {
+                        "symbol": "BTCUSDT",
+                        "bidPrice": "99",
+                        "bidQty": "2",
+                        "askPrice": "101",
+                        "askQty": "3",
+                    },
+                    {
+                        "symbol": "ETHUSDT",
+                        "bidPrice": "102",
+                        "bidQty": "4",
+                        "askPrice": "101",
+                        "askQty": "5",
+                    },
+                    {
+                        "symbol": "BNBUSDT",
+                        "bidPrice": "599",
+                        "bidQty": "2",
+                        "askPrice": "601",
+                        "askQty": "3",
+                    },
+                    {
+                        "symbol": "SOLUSDT",
+                        "bidPrice": "99",
+                        "bidQty": "2",
+                        "askPrice": "101",
+                        "askQty": "3",
+                    },
+                    {
+                        "symbol": "SOLUSDT",
+                        "bidPrice": "98",
+                        "bidQty": "2",
+                        "askPrice": "102",
+                        "askQty": "3",
+                    },
+                ],
+            )
+        pytest.fail(f"Unexpected Binance endpoint: {request.url.path}")
+
+    config = MarketIntelligenceConfig(
+        spot_quote_snapshot_capture_enabled=True,
+    )
+    client = httpx.AsyncClient(
+        base_url="https://api.binance.com",
+        transport=httpx.MockTransport(handler),
+    )
+    adapter = BinanceSpotAdapter(config=config, client=client)
+    repository = SQLiteMarketDataStore(":memory:")
+    market = MarketIntelligenceModule(
+        config=config,
+        adapters=(adapter,),
+        repository=repository,
+    )
+
+    summary = await market.capture_spot_quote_snapshots("1m", ("USDT",))
+    stored = await repository.get_observations(
+        instrument=instrument(),
+        datasets=("spot_quote_snapshot_1m",),
+        limit=10,
+    )
+    eth = Instrument(
+        exchange_id="binance",
+        symbol="ETH/USDT",
+        base_asset="ETH",
+        quote_asset="USDT",
+        market_type="crypto",
+        product_type="spot",
+        supports_long=True,
+        supports_short=False,
+    )
+    invalid = await repository.get_observations(
+        instrument=eth,
+        datasets=("spot_quote_snapshot_1m",),
+        limit=10,
+    )
+
+    assert calls == ["/api/v3/exchangeInfo", "/api/v3/ticker/bookTicker"]
+    assert summary["status"] == "captured"
+    assert summary["selected_instruments"] == 3
+    assert summary["observations_saved"] == 1
+    assert summary["invalid_quotes"] == 1
+    assert summary["duplicate_symbols"] == 1
+    assert summary["missing_symbols"] == 0
+    assert len(stored) == 1
+    assert stored[0].instrument == instrument()
+    assert stored[0].payload["best_bid"] == "99"
+    assert stored[0].payload["best_ask"] == "101"
+    assert stored[0].observed_at.isoformat() == summary["observed_at"]
+    assert invalid == ()
+
+    await market.close()
+    await client.aclose()
+
+
+@pytest.mark.asyncio
 async def test_binance_aggregate_trade_check_distinguishes_empty_and_nonempty_windows() -> None:
     calls = 0
     start = datetime(2025, 1, 1, tzinfo=UTC)
@@ -1821,6 +1992,111 @@ def test_spot_microstructure_feature_provider_adds_causal_flow_and_quote_feature
     )
 
 
+def test_spot_quote_snapshot_provider_is_deterministic_for_unordered_observations() -> None:
+    selected = instrument()
+    latest = candle(24)
+    bucket_start_ms = int(latest.open_time.timestamp() * 1000)
+    quote_time_ms = int(latest.close_time.timestamp() * 1000)
+    valid = MarketObservation(
+        source_id="binance-spot",
+        dataset="spot_quote_snapshot_1m",
+        observed_at=latest.close_time,
+        payload={
+            "bucket_start_ms": bucket_start_ms,
+            "timeframe": "1m",
+            "quote_observed_at_ms": quote_time_ms,
+            "best_bid": "99",
+            "best_ask": "101",
+            "bid_quantity": "2",
+            "ask_quantity": "6",
+        },
+        instrument=selected,
+        external_id="BTCUSDT:valid",
+    )
+    old = replace(
+        valid,
+        observed_at=latest.close_time - timedelta(minutes=1),
+        payload={
+            **dict(valid.payload),
+            "quote_observed_at_ms": quote_time_ms - 60_000,
+            "best_bid": "90",
+            "best_ask": "110",
+        },
+        external_id="BTCUSDT:old",
+    )
+    provider = SpotMicrostructureFeatureProvider()
+    ordered = provider.calculate(selected, "1m", (latest,), None, None, (old, valid))
+    unordered = provider.calculate(selected, "1m", (latest,), None, None, (valid, old))
+    assert unordered == ordered
+    assert unordered["spread_percent"] == Decimal("2")
+
+
+def test_spot_quote_snapshot_provider_uses_only_fresh_point_in_time_quotes() -> None:
+    selected = instrument()
+    latest = candle(24)
+    bucket_start_ms = int(latest.open_time.timestamp() * 1000)
+    quote_time_ms = int(latest.close_time.timestamp() * 1000)
+    snapshot = MarketObservation(
+        source_id="binance-spot",
+        dataset="spot_quote_snapshot_1m",
+        observed_at=latest.close_time,
+        payload={
+            "bucket_start_ms": bucket_start_ms,
+            "timeframe": "1m",
+            "quote_observed_at_ms": quote_time_ms,
+            "best_bid": "99",
+            "best_ask": "101",
+            "bid_quantity": "2",
+            "ask_quantity": "6",
+        },
+        instrument=selected,
+        external_id="BTCUSDT:1m:" + str(bucket_start_ms),
+    )
+    future = replace(
+        snapshot,
+        observed_at=latest.close_time + timedelta(seconds=1),
+        payload={
+            **dict(snapshot.payload),
+            "best_bid": "50",
+            "best_ask": "150",
+            "quote_observed_at_ms": quote_time_ms + 1000,
+        },
+        external_id="BTCUSDT:future",
+    )
+    provider = SpotMicrostructureFeatureProvider()
+    features = provider.calculate(
+        selected,
+        "1m",
+        (latest,),
+        None,
+        None,
+        (snapshot, future),
+    )
+    assert features["spread_percent"] == Decimal("2")
+    assert features["top_book_imbalance"] == Decimal("-0.5")
+    assert features["quote_age_bars"] == Decimal("0")
+
+    stale = replace(
+        snapshot,
+        observed_at=latest.close_time - timedelta(minutes=3),
+        payload={
+            **dict(snapshot.payload),
+            "quote_observed_at_ms": quote_time_ms - 180_000,
+        },
+        external_id="BTCUSDT:stale",
+    )
+    stale_features = provider.calculate(
+        selected,
+        "1m",
+        (latest,),
+        None,
+        None,
+        (stale,),
+    )
+    assert stale_features["spread_percent"] is None
+    assert stale_features["top_book_imbalance"] is None
+
+
 def _spot_flow_observations(
     candles: Sequence[Candle],
     *,
@@ -2205,6 +2481,19 @@ def test_spot_depth_feature_provider_requires_sequence_complete_point_in_time_bu
 
 
 def test_spot_depth_capture_requires_explicit_watchlist_and_bounded_snapshot() -> None:
+    assert MarketIntelligenceConfig().spot_quote_snapshot_capture_enabled is False
+    quote_config = MarketIntelligenceConfig.from_env({
+        "MARKET_DATA_SPOT_QUOTE_SNAPSHOT_CAPTURE_ENABLED": "true",
+        "MARKET_DATA_SPOT_QUOTE_SNAPSHOT_MAX_INSTRUMENTS": "750",
+    })
+    assert quote_config.spot_quote_snapshot_capture_enabled is True
+    assert quote_config.spot_quote_snapshot_max_instruments == 750
+    with pytest.raises(DomainValidationError, match="between 1 and 5000"):
+        MarketIntelligenceConfig(spot_quote_snapshot_max_instruments=0)
+    with pytest.raises(DomainValidationError, match="true or false"):
+        MarketIntelligenceConfig.from_env({
+            "MARKET_DATA_SPOT_QUOTE_SNAPSHOT_CAPTURE_ENABLED": "enabled",
+        })
     with pytest.raises(DomainValidationError, match="explicit symbol watchlist"):
         MarketIntelligenceConfig.from_env({
             "MARKET_DATA_SPOT_DEPTH_CAPTURE_ENABLED": "true",

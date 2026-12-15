@@ -7045,8 +7045,8 @@ class ModelTrainingRuntimeConfig:
             )
         if not 1 <= self.maximum_concurrent_instruments <= 8:
             raise ValueError("Training workers must be between 1 and 8.")
-        if self.maximum_observations_per_instrument < 1:
-            raise ValueError("Training observation limit must be positive.")
+        if not 1 <= self.maximum_observations_per_instrument <= 200_000:
+            raise ValueError("Training observation limit must be between 1 and 200000.")
         if self.maximum_examples_per_horizon < self.minimum_labelled_examples:
             raise ValueError("Maximum training examples cannot be below the minimum label count.")
         if (
@@ -8097,6 +8097,7 @@ class LocalApplicationOrchestrator:
         self._history_bootstrap_task: asyncio.Task[int] | None = None
         self._training_task: asyncio.Task[None] | None = None
         self._spot_microstructure_capture_task: asyncio.Task[None] | None = None
+        self._spot_quote_snapshot_capture_task: asyncio.Task[None] | None = None
         self._last_cycle = self.store.latest_cycle()
 
     @property
@@ -9119,6 +9120,53 @@ class LocalApplicationOrchestrator:
                 except TimeoutError:
                     continue
 
+    async def _run_spot_quote_snapshot_capture(self) -> None:
+        """Capture the configured Spot universe once per base-candle interval."""
+        timeframe_ms = int(
+            _timeframe_duration(self.config.timeframe).total_seconds() * 1000
+        )
+        quote_assets = (
+            self.config.market_quote_assets
+            if self.config.market_quote_assets is not None
+            else (self.config.quote_asset,)
+        )
+        while not self._stop_event.is_set():
+            try:
+                result = await self.market.capture_spot_quote_snapshots(
+                    self.config.timeframe,
+                    quote_assets,
+                )
+                if result.get("status") != "captured":
+                    self.logger.warning(
+                        "Broad Spot quote snapshot did not capture quotes: %s",
+                        result.get("status"),
+                    )
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:
+                self.logger.exception(
+                    "Broad Spot quote snapshot failed; no missing spread will be "
+                    "imputed (%s).",
+                    type(exc).__name__,
+                )
+
+            if self._stop_event.is_set():
+                break
+            now_ms = int(datetime.now(UTC).timestamp() * 1000)
+            next_boundary_ms = ((now_ms // timeframe_ms) + 1) * timeframe_ms
+            lead_ms = min(1000, max(100, timeframe_ms // 100))
+            target_ms = next_boundary_ms - lead_ms
+            if target_ms <= now_ms:
+                target_ms += timeframe_ms
+            wait_seconds = max(0.0, (target_ms - now_ms) / 1000)
+            try:
+                await asyncio.wait_for(
+                    self._stop_event.wait(),
+                    timeout=wait_seconds,
+                )
+            except TimeoutError:
+                continue
+
     async def _run_protective_exit_monitor(self) -> None:
         """Poll only open protective plans independently of the normal cycle."""
         interval = self.config.protective_exit_check_interval_seconds
@@ -9168,6 +9216,11 @@ class LocalApplicationOrchestrator:
                 self._run_spot_microstructure_capture(),
                 name="spot-microstructure-capture",
             )
+        if getattr(market_config, "spot_quote_snapshot_capture_enabled", False):
+            self._spot_quote_snapshot_capture_task = asyncio.create_task(
+                self._run_spot_quote_snapshot_capture(),
+                name="spot-quote-snapshot-capture",
+            )
         monitor_task = asyncio.create_task(
             self._run_protective_exit_monitor(),
             name="paper-protective-exit-monitor",
@@ -9194,6 +9247,13 @@ class LocalApplicationOrchestrator:
                 except asyncio.CancelledError:
                     pass
                 self._spot_microstructure_capture_task = None
+            quote_capture_task = self._spot_quote_snapshot_capture_task
+            if quote_capture_task is not None:
+                try:
+                    await quote_capture_task
+                except asyncio.CancelledError:
+                    pass
+                self._spot_quote_snapshot_capture_task = None
             if monitor_task is not None:
                 try:
                     await monitor_task
