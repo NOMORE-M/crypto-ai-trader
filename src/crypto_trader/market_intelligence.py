@@ -317,6 +317,7 @@ class MarketIntelligenceConfig:
             raise DomainValidationError("Spot quote snapshot capture flag must be boolean.")
         if (
             isinstance(self.spot_quote_snapshot_max_instruments, bool)
+            or not isinstance(self.spot_quote_snapshot_max_instruments, int)
             or not 1 <= self.spot_quote_snapshot_max_instruments <= 5000
         ):
             raise DomainValidationError(
@@ -3266,11 +3267,21 @@ class SpotMicrostructureFeatureProvider:
         buckets: dict[int, Mapping[str, object]] = {}
         quote_candidates: list[tuple[int, Mapping[str, object]]] = []
         oldest_required_ms = latest_start_ms - (480 * duration_ms)
-        # The repository returns observations chronologically. Only the trailing
-        # 480-bar feature window can contribute to flow, while spread only uses a
-        # quote no older than two bars. Walking backwards avoids scanning tens of
-        # thousands of retained quote snapshots for every training feature row.
-        for observation in reversed(observations):
+        # Repository and training callers already supply chronological observations.
+        # Keep the provider deterministic for other callers too, without sorting the
+        # normal path or scanning beyond the bounded 480-bar feature window.
+        ordered_observations = observations
+        if any(
+            observations[index].observed_at > observations[index + 1].observed_at
+            for index in range(len(observations) - 1)
+        ):
+            ordered_observations = tuple(
+                sorted(observations, key=lambda item: item.observed_at)
+            )
+        # Only the trailing 480-bar feature window can contribute to flow, while
+        # spread only uses a quote no older than two bars. Walking backwards avoids
+        # scanning tens of thousands of retained quote snapshots for every feature row.
+        for observation in reversed(ordered_observations):
             observation_ms = _to_milliseconds(
                 observation.observed_at,
                 "Spot feature observation timestamp",
@@ -4209,8 +4220,10 @@ class MarketIntelligenceModule:
         missing_count = 0
         invalid_count = 0
         for symbol, instrument in selected_by_symbol.items():
+            if symbol in duplicate_symbols:
+                continue
             row = quotes_by_symbol.get(symbol)
-            if row is None or symbol in duplicate_symbols:
+            if row is None:
                 missing_count += 1
                 continue
             try:
