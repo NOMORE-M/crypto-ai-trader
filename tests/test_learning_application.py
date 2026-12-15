@@ -4775,6 +4775,15 @@ async def test_application_order_builder_copies_model_registry_identity() -> Non
     assert order.model_id == "paper-candidate-8h"
     assert order.model_version == "20261215T144648077819Z"
     assert order.model_registry_status == "candidate"
+
+    result = await trading.submit_order(order)
+    assert result.status is OrderStatus.FILLED
+    portfolio = application.paper_portfolio_status()
+    assert isinstance(portfolio["open_positions"], list)
+    open_position = portfolio["open_positions"][0]
+    assert open_position["model_id"] == "paper-candidate-8h"
+    assert open_position["model_version"] == "20261215T144648077819Z"
+    assert open_position["model_registry_status"] == "candidate"
     await trading.close()
     application.close()
 
