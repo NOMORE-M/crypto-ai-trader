@@ -603,7 +603,7 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 
 
 ## PR #96 — feat: expose per-horizon decision diagnostics
-- Merged (UTC): pending
-- Merge commit: pending
+- Merged (UTC): 2026-12-15 21:58:11 UTC
+- Merge commit: [3b410046863d4ab0f75b8b5d085a61236a86e513](https://github.com/NOMORE-M/crypto-ai-trader/commit/3b410046863d4ab0f75b8b5d085a61236a86e513)
 - Pull request: https://github.com/NOMORE-M/crypto-ai-trader/pull/96
 - Summary: Add a read-only diagnostics endpoint reporting active/candidate/unavailable model coverage per configured horizon and complete NO_TRADE reason counts for the latest cycle. Include decision and model usage counts by horizon. No prediction thresholds, training/promotion gates, order sizing, risk controls, paper execution or live-trading behaviour change.
