@@ -228,6 +228,9 @@ class PaperFill:
     fee_currency: str
     realised_pnl: Decimal
     filled_at: datetime
+    model_id: str | None = None
+    model_version: str | None = None
+    model_registry_status: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -242,6 +245,9 @@ class PaperPosition:
     mark_observed_at: datetime | None
     realised_pnl: Decimal
     updated_at: datetime
+    model_id: str | None = None
+    model_version: str | None = None
+    model_registry_status: str | None = None
 
     @property
     def is_open(self) -> bool:
@@ -328,6 +334,9 @@ class PaperClosedPosition:
     fees_paid: Decimal
     opened_at: datetime
     closed_at: datetime
+    model_id: str | None = None
+    model_version: str | None = None
+    model_registry_status: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -418,6 +427,9 @@ def _same_order_payload(left: OrderRequest, right: OrderRequest) -> bool:
         and left.quantity == right.quantity
         and left.limit_price == right.limit_price
         and left.reduce_only is right.reduce_only
+        and left.model_id == right.model_id
+        and left.model_version == right.model_version
+        and left.model_registry_status == right.model_registry_status
     )
 
 
@@ -571,7 +583,10 @@ class SQLitePaperTradingStore:
                 fee_currency TEXT,
                 rejection_reasons TEXT NOT NULL,
                 created_at TEXT NOT NULL,
-                updated_at TEXT NOT NULL
+                updated_at TEXT NOT NULL,
+                model_id TEXT,
+                model_version TEXT,
+                model_registry_status TEXT
             );
 
             CREATE INDEX IF NOT EXISTS idx_paper_orders_status
@@ -598,7 +613,10 @@ class SQLitePaperTradingStore:
                 mark_price TEXT NOT NULL,
                 mark_observed_at TEXT,
                 realised_pnl TEXT NOT NULL,
-                updated_at TEXT NOT NULL
+                updated_at TEXT NOT NULL,
+                model_id TEXT,
+                model_version TEXT,
+                model_registry_status TEXT
             );
 
             CREATE TABLE IF NOT EXISTS paper_fills (
@@ -668,6 +686,24 @@ class SQLitePaperTradingStore:
             """
         )
         self._ensure_exit_plan_trailing_columns()
+        self._ensure_model_attribution_columns()
+
+    def _ensure_model_attribution_columns(self) -> None:
+        """Add nullable model provenance columns without disturbing existing ledger rows."""
+        for table in ("paper_orders", "paper_positions"):
+            columns = {
+                str(row["name"])
+                for row in self._connection.execute(f"PRAGMA table_info({table})")
+            }
+            for name in ("model_id", "model_version", "model_registry_status"):
+                if name not in columns:
+                    self._connection.execute(
+                        f"ALTER TABLE {table} ADD COLUMN {name} TEXT"
+                    )
+        self._connection.execute(
+            "CREATE INDEX IF NOT EXISTS idx_paper_orders_model "
+            "ON paper_orders (model_id, model_version)"
+        )
 
     def _ensure_exit_plan_trailing_columns(self) -> None:
         """Add trailing state without dropping existing paper protective plans."""
@@ -698,6 +734,14 @@ class SQLitePaperTradingStore:
             created_at=_parse_timestamp(str(row["created_at"])) or datetime.now(UTC),
             limit_price=Decimal(row["limit_price"]) if row["limit_price"] else None,
             reduce_only=bool(row["reduce_only"]),
+            model_id=str(row["model_id"]) if row["model_id"] is not None else None,
+            model_version=(
+                str(row["model_version"]) if row["model_version"] is not None else None
+            ),
+            model_registry_status=(
+                str(row["model_registry_status"])
+                if row["model_registry_status"] is not None else None
+            ),
         )
 
     @staticmethod
@@ -745,10 +789,10 @@ class SQLitePaperTradingStore:
                     price_increment, quantity_increment, side, order_type, quantity,
                     limit_price, reduce_only, status, filled_quantity,
                     average_fill_price, fee_amount, fee_currency, rejection_reasons,
-                    created_at, updated_at
+                    created_at, updated_at, model_id, model_version, model_registry_status
                 ) VALUES (
                     ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
-                    ?, '0', NULL, '0', NULL, '[]', ?, ?
+                    ?, '0', NULL, '0', NULL, '[]', ?, ?, ?, ?, ?
                 )
                 """,
                 (
@@ -763,6 +807,9 @@ class SQLitePaperTradingStore:
                     OrderStatus.PENDING.value,
                     _timestamp(now),
                     _timestamp(now),
+                    order.model_id,
+                    order.model_version,
+                    order.model_registry_status,
                 ),
             )
             return True
@@ -804,6 +851,17 @@ class SQLitePaperTradingStore:
                         fee_currency=str(fill["fee_currency"]),
                         realised_pnl=Decimal(fill["realised_pnl"]),
                         filled_at=_parse_timestamp(str(fill["filled_at"])) or datetime.now(UTC),
+                        model_id=(
+                            str(row["model_id"]) if row["model_id"] is not None else None
+                        ),
+                        model_version=(
+                            str(row["model_version"])
+                            if row["model_version"] is not None else None
+                        ),
+                        model_registry_status=(
+                            str(row["model_registry_status"])
+                            if row["model_registry_status"] is not None else None
+                        ),
                     )
                     for fill in fills
                 ),
@@ -900,6 +958,14 @@ class SQLitePaperTradingStore:
             mark_observed_at=_parse_timestamp(row["mark_observed_at"]),
             realised_pnl=Decimal(row["realised_pnl"]),
             updated_at=_parse_timestamp(str(row["updated_at"])) or datetime.now(UTC),
+            model_id=str(row["model_id"]) if row["model_id"] is not None else None,
+            model_version=(
+                str(row["model_version"]) if row["model_version"] is not None else None
+            ),
+            model_registry_status=(
+                str(row["model_registry_status"])
+                if row["model_registry_status"] is not None else None
+            ),
         )
 
     def list_positions(self, quote_asset: str) -> tuple[PaperPosition, ...]:
@@ -970,6 +1036,14 @@ class SQLitePaperTradingStore:
                 fee_currency=str(row["fill_fee_currency"]),
                 realised_pnl=Decimal(row["fill_realised_pnl"]),
                 filled_at=_parse_timestamp(str(row["fill_filled_at"])) or datetime.now(UTC),
+                model_id=str(row["model_id"]) if row["model_id"] is not None else None,
+                model_version=(
+                    str(row["model_version"]) if row["model_version"] is not None else None
+                ),
+                model_registry_status=(
+                    str(row["model_registry_status"])
+                    if row["model_registry_status"] is not None else None
+                ),
             )
             for row in rows
         )
@@ -1000,6 +1074,9 @@ class SQLitePaperTradingStore:
                     "entry_fees": fee_remaining,
                     "opened_at": fill.filled_at,
                     "side": "LONG" if signed_fill_quantity > _ZERO else "SHORT",
+                    "model_id": fill.model_id,
+                    "model_version": fill.model_version,
+                    "model_registry_status": fill.model_registry_status,
                     "realised": _ZERO,
                     "closed_quantity": _ZERO,
                     "entry_notional_closed": _ZERO,
@@ -1089,6 +1166,18 @@ class SQLitePaperTradingStore:
                         fees_paid=Decimal(str(state["fees_closed"])),
                         opened_at=opened_at,
                         closed_at=closed_at,
+                        model_id=(
+                            str(state["model_id"])
+                            if state.get("model_id") is not None else None
+                        ),
+                        model_version=(
+                            str(state["model_version"])
+                            if state.get("model_version") is not None else None
+                        ),
+                        model_registry_status=(
+                            str(state["model_registry_status"])
+                            if state.get("model_registry_status") is not None else None
+                        ),
                     )
                 )
                 if fill_left > _ZERO:
@@ -1432,6 +1521,23 @@ class SQLitePaperTradingStore:
                 new_average = _ZERO
                 new_position_reserved = _ZERO
 
+            opens_new_position = old_quantity == _ZERO and new_quantity != _ZERO
+            position_model_id = (
+                order.model_id if opens_new_position
+                else str(position["model_id"]) if position is not None and position["model_id"] is not None
+                else None
+            )
+            position_model_version = (
+                order.model_version if opens_new_position
+                else str(position["model_version"]) if position is not None and position["model_version"] is not None
+                else None
+            )
+            position_model_status = (
+                order.model_registry_status if opens_new_position
+                else str(position["model_registry_status"]) if position is not None and position["model_registry_status"] is not None
+                else None
+            )
+
             connection.execute(
                 """
                 INSERT INTO paper_positions (
@@ -1439,8 +1545,9 @@ class SQLitePaperTradingStore:
                     base_asset, quote_asset, supports_long, supports_short, is_active,
                     min_quantity, min_notional, price_increment, quantity_increment,
                     quantity, average_entry_price, reserved_margin, mark_price,
-                    mark_observed_at, realised_pnl, updated_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    mark_observed_at, realised_pnl, updated_at,
+                    model_id, model_version, model_registry_status
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(instrument_key) DO UPDATE SET
                     quantity = excluded.quantity,
                     average_entry_price = excluded.average_entry_price,
@@ -1448,7 +1555,10 @@ class SQLitePaperTradingStore:
                     mark_price = excluded.mark_price,
                     mark_observed_at = excluded.mark_observed_at,
                     realised_pnl = excluded.realised_pnl,
-                    updated_at = excluded.updated_at
+                    updated_at = excluded.updated_at,
+                    model_id = excluded.model_id,
+                    model_version = excluded.model_version,
+                    model_registry_status = excluded.model_registry_status
                 """,
                 (
                     key,
@@ -1460,6 +1570,9 @@ class SQLitePaperTradingStore:
                     _timestamp(now),
                     str(position_realised + realised_pnl),
                     _timestamp(now),
+                    position_model_id,
+                    position_model_version,
+                    position_model_status,
                 ),
             )
             connection.execute(
