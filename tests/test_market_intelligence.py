@@ -260,6 +260,14 @@ async def test_market_quote_snapshot_capture_persists_only_valid_selected_instru
                 "isSpotTradingAllowed": True,
                 "filters": [],
             },
+            {
+                "symbol": "SOLUSDT",
+                "baseAsset": "SOL",
+                "quoteAsset": "USDT",
+                "status": "TRADING",
+                "isSpotTradingAllowed": True,
+                "filters": [],
+            },
         ]
     }
     calls: list[str] = []
@@ -292,6 +300,20 @@ async def test_market_quote_snapshot_capture_persists_only_valid_selected_instru
                         "bidPrice": "599",
                         "bidQty": "2",
                         "askPrice": "601",
+                        "askQty": "3",
+                    },
+                    {
+                        "symbol": "SOLUSDT",
+                        "bidPrice": "99",
+                        "bidQty": "2",
+                        "askPrice": "101",
+                        "askQty": "3",
+                    },
+                    {
+                        "symbol": "SOLUSDT",
+                        "bidPrice": "98",
+                        "bidQty": "2",
+                        "askPrice": "102",
                         "askQty": "3",
                     },
                 ],
@@ -337,9 +359,11 @@ async def test_market_quote_snapshot_capture_persists_only_valid_selected_instru
 
     assert calls == ["/api/v3/exchangeInfo", "/api/v3/ticker/bookTicker"]
     assert summary["status"] == "captured"
-    assert summary["selected_instruments"] == 2
+    assert summary["selected_instruments"] == 3
     assert summary["observations_saved"] == 1
     assert summary["invalid_quotes"] == 1
+    assert summary["duplicate_symbols"] == 1
+    assert summary["missing_symbols"] == 1
     assert len(stored) == 1
     assert stored[0].instrument == instrument()
     assert stored[0].payload["best_bid"] == "99"
