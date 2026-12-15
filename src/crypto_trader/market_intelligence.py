@@ -4752,7 +4752,7 @@ class MarketIntelligenceModule:
             tuple(observations) if observations is not None
             else await self.repository.get_observations(
                 instrument=instrument, start_time=candles[0].open_time,
-                end_time=candles[-1].close_time, limit=1000,
+                end_time=candles[-1].close_time, limit=2000,
             )
         )
         features = self.feature_engine.calculate(
