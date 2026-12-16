@@ -652,3 +652,10 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 - Merge commit: [c6d09f5203b3a75a98a49e5d38aab931f20707e0](https://github.com/NOMORE-M/crypto-ai-trader/commit/c6d09f5203b3a75a98a49e5d38aab931f20707e0)
 - Pull request: [#103](https://github.com/NOMORE-M/crypto-ai-trader/pull/103)
 - Summary: Extend the opt-in read-only quote-continuity report to compare stored bookTicker observations with the latest locally recorded active Binance crypto Spot ticker inventory, report ticker age, expected/observed/missing instruments and a per-timeframe coverage ratio, and list symbols with no aligned quote bucket. Older databases without market_tickers use an explicitly labelled historical-candle fallback. Only instruments with at least one numeric timeframe-aligned bucket count as observed; the report explicitly does not claim bid/ask payload validity, exact rotating training-batch membership, feature-cutoff freshness or selected-signal spread coverage. Add regression tests for active/inactive latest ticker state, invalid-only quote rows, missing symbols and read-only operation; update operator guidance. No database writes, quote-capture enablement, model, risk, promotion or execution changes.
+
+
+## PR #104 — docs: finalize PR 103 quote-readiness handover
+- Merged (UTC): 2026-12-16 04:44:54 UTC
+- Merge commit: [ea5288a1b9246e447a5a431156c4322bd366db52](https://github.com/NOMORE-M/crypto-ai-trader/commit/ea5288a1b9246e447a5a431156c4322bd366db52)
+- Pull request: [#104](https://github.com/NOMORE-M/crypto-ai-trader/pull/104)
+- Summary: Record PR #103's merge and update README/handover to replace the obsolete quote-capture design task with owner-PC verification and activation steps. Clarify that local inventory coverage is not exact training-batch membership or selected-signal spread evidence. Record the runner-provisioning failure without claiming quality tests passed. Documentation only; no runtime, model, database, capture, risk, promotion or execution behaviour changes.
