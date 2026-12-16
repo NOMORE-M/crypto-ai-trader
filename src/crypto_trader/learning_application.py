@@ -18,6 +18,7 @@ import logging
 import math
 import os
 import re
+import shutil
 import sqlite3
 import threading
 from bisect import bisect_left, bisect_right
@@ -187,7 +188,11 @@ class LearningApplicationError(RuntimeError):
 
 
 class InvalidTrainingDataError(LearningApplicationError):
-    """Raised when historical observations cannot safely be labelled."""
+    """Raised when observations cannot safely support a training or live forecast."""
+
+
+class InsufficientLiveCandleHistoryError(InvalidTrainingDataError):
+    """Raised when a live market has too few closed candles for baseline features."""
 
 
 class IncompleteOutcomeWindowError(LearningApplicationError):
@@ -8100,6 +8105,18 @@ class LocalApplicationOrchestrator:
         self._last_discovered_instruments: tuple[Instrument, ...] = ()
         self._spot_microstructure_capture_task: asyncio.Task[None] | None = None
         self._spot_quote_snapshot_capture_task: asyncio.Task[None] | None = None
+        quote_capture_enabled = bool(getattr(
+            getattr(self.market, "config", None),
+            "spot_quote_snapshot_capture_enabled",
+            False,
+        ))
+        self._spot_quote_snapshot_capture_status: dict[str, object] = {
+            "status": "waiting_for_first_capture" if quote_capture_enabled else "disabled",
+            "last_attempt_at": None,
+            "last_success_at": None,
+            "last_error_type": None,
+            "last_result": None,
+        }
         self._last_cycle = self.store.latest_cycle()
 
     @property
@@ -8889,9 +8906,6 @@ class LocalApplicationOrchestrator:
                         limit=self.config.candle_history_limit,
                         persist=True,
                     )
-                    # Candle retrieval can involve slow local or remote I/O. Fetch the
-                    # ticker afterward so the freshness check measures a recent snapshot.
-                    ticker = await self.market.get_ticker(instrument, persist=False)
                     # Exchanges may return the currently-forming candle. Its scheduled
                     # close_time is in the future, so it must not anchor live features.
                     analysis_as_of = _aware(
@@ -8901,6 +8915,17 @@ class LocalApplicationOrchestrator:
                     completed_candles = tuple(
                         candle for candle in candles if candle.close_time <= analysis_as_of
                     )
+                    # Insufficient closed history is an expected eligibility outcome.
+                    # Skip the ticker request as well as prediction work for this market.
+                    if len(completed_candles) < self.config.minimum_history_candles:
+                        raise InsufficientLiveCandleHistoryError(
+                            "Insufficient candles for baseline features "
+                            f"({len(completed_candles)} available; "
+                            f"{self.config.minimum_history_candles} required)."
+                        )
+                    # Candle retrieval can involve slow local or remote I/O. Fetch the
+                    # ticker afterward so the freshness check measures a recent snapshot.
+                    ticker = await self.market.get_ticker(instrument, persist=False)
                     self._validate_live_inputs(instrument, ticker, completed_candles)
                     analysis = await self.market.analyse(
                         instrument,
@@ -8908,6 +8933,22 @@ class LocalApplicationOrchestrator:
                         completed_candles,
                         ticker=ticker,
                     )
+                except InsufficientLiveCandleHistoryError:
+                    # A newly listed or sparsely traded market may not yet have the
+                    # minimum history. Record an explicit NO_TRADE without degrading
+                    # an otherwise healthy cycle or counting this as a runtime error.
+                    for horizon in self.config.prediction_horizons:
+                        record = self._no_trade_record(
+                            cycle_id,
+                            instrument,
+                            horizon.name,
+                            "insufficient_candle_history",
+                            started_at,
+                        )
+                        self.store.record_decision(record)
+                        decisions += 1
+                        no_trade += 1
+                    continue
                 except Exception as exc:
                     errors += 1
                     self._record_issue(
@@ -9193,6 +9234,89 @@ class LocalApplicationOrchestrator:
             self._last_cycle = summary
             return summary
 
+    def quote_capture_status(self) -> dict[str, object]:
+        """Return in-process quote capture state and filesystem sizes without DB queries."""
+        market_config = getattr(self.market, "config", None)
+        enabled = bool(getattr(
+            market_config,
+            "spot_quote_snapshot_capture_enabled",
+            False,
+        ))
+        capture_task = self._spot_quote_snapshot_capture_task
+        runtime_status = dict(self._spot_quote_snapshot_capture_status)
+        if not enabled:
+            runtime_status["status"] = "disabled"
+
+        database_bytes = wal_bytes = shm_bytes = 0
+        disk_free_bytes: int | None = None
+        disk_total_bytes: int | None = None
+        database_name: str | None = None
+        storage_available = False
+        database_value = getattr(market_config, "sqlite_database_path", None)
+        if isinstance(database_value, str) and database_value and database_value != ":memory:":
+            database_path = Path(database_value).expanduser()
+            database_name = database_path.name
+            try:
+                if database_path.is_file():
+                    database_bytes = database_path.stat().st_size
+                wal_path = Path(str(database_path) + "-wal")
+                shm_path = Path(str(database_path) + "-shm")
+                if wal_path.is_file():
+                    wal_bytes = wal_path.stat().st_size
+                if shm_path.is_file():
+                    shm_bytes = shm_path.stat().st_size
+                usage_path = database_path if database_path.exists() else database_path.parent
+                usage = shutil.disk_usage(usage_path)
+                disk_free_bytes = usage.free
+                disk_total_bytes = usage.total
+                storage_available = True
+            except OSError:
+                storage_available = False
+
+        last_success_at = runtime_status.get("last_success_at")
+        last_success_age_seconds: float | None = None
+        if isinstance(last_success_at, str):
+            try:
+                success_time = datetime.fromisoformat(last_success_at)
+                if success_time.tzinfo is not None:
+                    last_success_age_seconds = max(
+                        0.0,
+                        (datetime.now(UTC) - success_time.astimezone(UTC)).total_seconds(),
+                    )
+            except ValueError:
+                last_success_age_seconds = None
+
+        quote_assets = (
+            self.config.market_quote_assets
+            if self.config.market_quote_assets is not None
+            else (self.config.quote_asset,)
+        )
+        return {
+            "enabled": enabled,
+            "task_running": capture_task is not None and not capture_task.done(),
+            "status": runtime_status.get("status", "unknown"),
+            "timeframe": self.config.timeframe,
+            "quote_assets": list(quote_assets),
+            "maximum_instruments": getattr(
+                market_config, "spot_quote_snapshot_max_instruments", None
+            ),
+            "last_attempt_at": runtime_status.get("last_attempt_at"),
+            "last_success_at": last_success_at,
+            "last_success_age_seconds": last_success_age_seconds,
+            "last_error_type": runtime_status.get("last_error_type"),
+            "last_result": runtime_status.get("last_result"),
+            "storage": {
+                "available": storage_available,
+                "database_name": database_name,
+                "database_bytes": database_bytes,
+                "wal_bytes": wal_bytes,
+                "shm_bytes": shm_bytes,
+                "sqlite_bytes": database_bytes + wal_bytes,
+                "disk_free_bytes": disk_free_bytes,
+                "disk_total_bytes": disk_total_bytes,
+            },
+        }
+
     async def _run_spot_microstructure_capture(self) -> None:
         """Keep the configured public Spot observation watchlist connected."""
         while not self._stop_event.is_set():
@@ -9226,19 +9350,56 @@ class LocalApplicationOrchestrator:
             else (self.config.quote_asset,)
         )
         while not self._stop_event.is_set():
+            attempt_at = datetime.now(UTC).isoformat()
+            previous_status = self._spot_quote_snapshot_capture_status
+            self._spot_quote_snapshot_capture_status = {
+                **previous_status,
+                "status": "capturing",
+                "last_attempt_at": attempt_at,
+                "last_error_type": None,
+            }
             try:
                 result = await self.market.capture_spot_quote_snapshots(
                     self.config.timeframe,
                     quote_assets,
                 )
-                if result.get("status") != "captured":
+                result_status = str(result.get("status", "unknown"))
+                result_fields = {
+                    key: result.get(key)
+                    for key in (
+                        "observed_at",
+                        "bucket_start_ms",
+                        "selected_instruments",
+                        "observations_saved",
+                        "missing_symbols",
+                        "invalid_quotes",
+                        "duplicate_symbols",
+                    )
+                }
+                self._spot_quote_snapshot_capture_status = {
+                    **self._spot_quote_snapshot_capture_status,
+                    "status": result_status,
+                    "last_success_at": (
+                        result.get("observed_at")
+                        if result_status == "captured"
+                        else self._spot_quote_snapshot_capture_status.get("last_success_at")
+                    ),
+                    "last_error_type": None,
+                    "last_result": result_fields,
+                }
+                if result_status != "captured":
                     self.logger.warning(
                         "Broad Spot quote snapshot did not capture quotes: %s",
-                        result.get("status"),
+                        result_status,
                     )
             except asyncio.CancelledError:
                 raise
             except Exception as exc:
+                self._spot_quote_snapshot_capture_status = {
+                    **self._spot_quote_snapshot_capture_status,
+                    "status": "error",
+                    "last_error_type": type(exc).__name__,
+                }
                 self.logger.exception(
                     "Broad Spot quote snapshot failed; no missing spread will be "
                     "imputed (%s).",
@@ -10552,7 +10713,11 @@ class LocalApplicationOrchestrator:
         if ticker_age > self.config.maximum_ticker_age_seconds:
             raise InvalidTrainingDataError("Ticker timestamp is stale.")
         if len(candles) < self.config.minimum_history_candles:
-            raise InvalidTrainingDataError("Insufficient candles for baseline features.")
+            raise InsufficientLiveCandleHistoryError(
+                "Insufficient candles for baseline features "
+                f"({len(candles)} available; "
+                f"{self.config.minimum_history_candles} required)."
+            )
         if not candles or any(item.instrument != instrument for item in candles):
             raise InvalidTrainingDataError(
                 "Candle instrument does not match the discovered market."
@@ -11309,6 +11474,15 @@ class LocalDashboardServer:
                 if path == "/api/history-bootstrap":
                     self._send_json(200, application.history_bootstrap_status())
                     return
+                if path == "/api/quote-capture":
+                    try:
+                        self._send_json(200, application.quote_capture_status())
+                    except Exception:
+                        self._send_json(
+                            503,
+                            {"status": "unavailable", "error": "quote_capture_status_unavailable"},
+                        )
+                    return
                 self._send_json(404, {"error": "not_found"})
 
             def do_POST(self) -> None:
@@ -11443,6 +11617,7 @@ __all__ = [
     "MODULE_NAME",
     "LearningApplicationError",
     "InvalidTrainingDataError",
+    "InsufficientLiveCandleHistoryError",
     "IncompleteOutcomeWindowError",
     "InvalidEvaluationDataError",
     "OutcomeLabel",

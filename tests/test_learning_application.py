@@ -5,6 +5,8 @@ import json
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
+from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -1654,6 +1656,30 @@ async def test_application_fetches_ticker_after_slow_candle_load() -> None:
     assert summary.error_count == 0
     assert summary.processed_instruments == 1
     assert application.market.ticker_persist_flags == [False]
+    await trading.close()
+    application.close()
+
+
+@pytest.mark.asyncio
+async def test_insufficient_closed_history_is_no_trade_not_cycle_error() -> None:
+    application, trading, selected = make_application_runtime(with_model=False)
+    application.market.candles_by_symbol[selected.symbol] = tuple(
+        candle(index, selected_instrument=selected)
+        for index in range(20)
+    )
+
+    summary = await application.run_cycle()
+
+    assert summary.status == "completed"
+    assert summary.error_count == 0
+    assert summary.processed_instruments == 1
+    assert summary.decisions_recorded == 1
+    assert summary.no_trade_decisions == 1
+    assert application.market.ticker_persist_flags == []
+    assert application.market.analysis_latest_candle_times == []
+    decision = application.recent_decisions()[0]
+    assert decision["direction"] == TradeDirection.NO_TRADE.value
+    assert "insufficient_candle_history" in str(decision["reasons_json"])
     await trading.close()
     application.close()
 
@@ -5084,12 +5110,35 @@ def test_registry_prediction_router_reports_per_horizon_model_coverage() -> None
 
 
 @pytest.mark.asyncio
-async def test_local_dashboard_is_loopback_only_and_get_only() -> None:
+async def test_local_dashboard_is_loopback_only_and_get_only(tmp_path) -> None:
     from urllib.error import HTTPError
     from urllib.request import Request, urlopen
 
     application, trading, _ = make_application_runtime(with_model=False)
     await application.run_cycle()
+    database_path = tmp_path / "market_data.sqlite3"
+    database_path.write_bytes(b"sqlite-test")
+    Path(str(database_path) + "-wal").write_bytes(b"wal-test")
+    Path(str(database_path) + "-shm").write_bytes(b"shm-test")
+    application.market.config = SimpleNamespace(
+        spot_quote_snapshot_capture_enabled=True,
+        spot_quote_snapshot_max_instruments=1000,
+        sqlite_database_path=str(database_path),
+    )
+    success_at = datetime.now(UTC).isoformat()
+    application._spot_quote_snapshot_capture_status = {
+        "status": "captured",
+        "last_attempt_at": success_at,
+        "last_success_at": success_at,
+        "last_error_type": None,
+        "last_result": {
+            "selected_instruments": 543,
+            "observations_saved": 543,
+            "missing_symbols": 0,
+            "invalid_quotes": 0,
+            "duplicate_symbols": 0,
+        },
+    }
     with pytest.raises(ValueError, match="loopback"):
         LocalDashboardServer(application, host="0.0.0.0", port=0)
 
@@ -5149,6 +5198,20 @@ async def test_local_dashboard_is_loopback_only_and_get_only() -> None:
             "calibrated_upward_surge_model_unavailable": 1
         }
 
+        with urlopen(f"{base_url}/api/quote-capture", timeout=3) as response:
+            quote_capture = json.loads(response.read())
+        assert quote_capture["enabled"] is True
+        assert quote_capture["status"] == "captured"
+        assert quote_capture["quote_assets"] == ["USDT"]
+        assert quote_capture["maximum_instruments"] == 1000
+        assert quote_capture["last_result"]["observations_saved"] == 543
+        assert quote_capture["storage"]["database_name"] == "market_data.sqlite3"
+        assert quote_capture["storage"]["database_bytes"] == len(b"sqlite-test")
+        assert quote_capture["storage"]["wal_bytes"] == len(b"wal-test")
+        assert quote_capture["storage"]["shm_bytes"] == len(b"shm-test")
+        assert quote_capture["storage"]["sqlite_bytes"] == len(b"sqlite-testwal-test")
+        assert quote_capture["storage"]["disk_free_bytes"] > 0
+
         with urlopen(f"{base_url}/api/training", timeout=3) as response:
             training = json.loads(response.read())
         assert training["status"] == "not_run"
@@ -5191,7 +5254,11 @@ async def test_local_dashboard_is_loopback_only_and_get_only() -> None:
         assert 'data-page="closed-positions"' in page
         assert 'data-page="activity"' in page
         assert 'data-page="learning"' in page
+        assert 'data-page="market-data"' in page
         assert 'data-page="integrity"' in page
+        assert "/api/quote-capture" in page
+        assert "SQLite storage and free space" in page
+        assert "Storage figures use file metadata" in page
         assert 'data-page-link="overview"' in page
         assert 'addEventListener("hashchange"' in page
         assert 'className="health-tile"+(tone?" "+tone:"")' in page

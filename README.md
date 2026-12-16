@@ -21,7 +21,7 @@ A local-first cryptocurrency market-intelligence, upward-surge forecasting and p
 | Decisions | LONG-only paper entries; otherwise NO_TRADE |
 | Risk and execution | Independent risk gate, persistent paper ledger, 0.1% fee per executed fill, separate slippage, protective exits and reconciliation |
 | Learning | Future-only labels, purged chronological evaluation, calibration, strict held-out promotion gates and opt-in research; paper-only candidate fallback is available without changing production promotion gates |
-| Dashboard | Local, read-only, loopback-only HTTP dashboard; expected browser disconnects do not produce noisy server tracebacks |
+| Dashboard | Local, read-only, loopback-only HTTP dashboard with quote-capture freshness, latest-batch coverage and SQLite/filesystem storage visibility |
 | Live trading | Not implemented; remains locked |
 
 ### Latest owner-PC and merged-code checkpoint — 16 December 2026
