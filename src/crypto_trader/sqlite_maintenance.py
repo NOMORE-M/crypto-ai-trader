@@ -403,7 +403,8 @@ def market_data_coverage(
                             ) from exc
                         if json_probe is None or str(json_probe[0]) != "integer":
                             raise SQLiteMaintenanceError(
-                                "SQLite JSON functions are unavailable for quote continuity reporting."
+                                "SQLite JSON functions are unavailable for quote continuity "
+                                "reporting."
                             )
 
                         observed_quote_datasets = connection.execute(
@@ -504,7 +505,8 @@ def market_data_coverage(
                                     )
                                 except (OverflowError, OSError, ValueError) as exc:
                                     raise SQLiteMaintenanceError(
-                                        "Market-data database contains an invalid quote-snapshot timestamp."
+                                        "Market-data database contains an invalid quote-snapshot "
+                                        "timestamp."
                                     ) from exc
                                 quote_snapshot_continuity.append(
                                     {
@@ -556,16 +558,16 @@ def market_data_coverage(
                     dataset = str(item["dataset"])
                     exchange_id = item["exchange_id"]
                     symbol = item["symbol"]
-                    valid_rows = item["valid_bucket_rows"]
-                    unaligned_rows = item["unaligned_bucket_rows"]
+                    coverage_valid_rows = item["valid_bucket_rows"]
+                    coverage_unaligned_rows = item["unaligned_bucket_rows"]
                     alignment_supported = item["bucket_alignment_supported"]
                     if (
                         isinstance(exchange_id, str)
                         and isinstance(symbol, str)
-                        and isinstance(valid_rows, int)
-                        and isinstance(unaligned_rows, int)
+                        and isinstance(coverage_valid_rows, int)
+                        and isinstance(coverage_unaligned_rows, int)
                         and alignment_supported is True
-                        and valid_rows > unaligned_rows
+                        and coverage_valid_rows > coverage_unaligned_rows
                     ):
                         observed_symbols_by_dataset.setdefault(dataset, set()).add(
                             (exchange_id, symbol)
