@@ -18,8 +18,8 @@ import logging
 import math
 import os
 import re
-import sqlite3
 import shutil
+import sqlite3
 import threading
 from bisect import bisect_left, bisect_right
 from collections import Counter
