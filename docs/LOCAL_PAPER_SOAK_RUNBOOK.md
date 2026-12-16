@@ -198,6 +198,18 @@ Check that:
 
 A new installation with no compatible model remains in safe `NO_TRADE` mode while market collection and paper-position maintenance continue. In the merged PR #91 paper runtime, promoted active models remain first choice; when a horizon has no active model, an eligible calibrated candidate may be used for **experimental paper inference only** after passing the non-execution quality gates. Such a row remains `candidate`, and candidate-backed decisions are audit-tagged. This fallback does not promote the model or change production promotion requirements. Active-model production promotion still requires at least five held-out selected surge signals, 100% point-in-time spread coverage for those signals, and positive mean return after two-sided fees, slippage and spread. The candle-only historical backfill and historical aggTrades do not themselves provide historical bid/ask spread, so production candidates can remain unpromoted until a verified point-in-time spread provider supplies `execution.spread_percent`. Missing spread is unavailable evidence, not a zero-cost assumption. This is a safety feature, not a startup failure.
 
+### Read-only quote data-readiness audit
+
+After the observation indexes are confirmed and the owner has explicitly enabled broad quote capture following disk/backup review, run the following read-only audit against the active market-data directory:
+
+```bash
+crypto-ai-trader-sqlite coverage \\
+  --data-dir /mnt/archive/crypto-ai-trader/data \\
+  --timeframe 5m --include-quote-continuity
+```
+
+The quote-universe section uses the latest locally recorded active Binance crypto Spot ticker rows when `market_tickers` exists and reports inventory age, expected instruments, instruments with at least one aligned bucket timestamp and symbols with no aligned bucket. An older database without that table falls back to its historical Spot candle inventory. This local universe is a proxy, not the exact rotating training batch; check ticker age and compare the symbols with the configured quote scope. A numeric aligned bucket timestamp does not validate bid/ask values or prove a quote was available by a selected feature cutoff. Confirm selected-signal spread coverage separately in `/api/training` and `/api/models`. No quote capture is enabled by this command, and it performs no SQLite writes.
+
 The runtime progressively backfills the dynamically discovered active universe (including the configured quote set and registered exchanges). The sample `.env.example` now targets 60,000 **closed** five-minute candles per instrument (~208.3 days) and uses six bounded background workers that share the exchange adapter's request pacer. At the full 540-instrument target, that is up to 32.4 million stored candles and about 32,940 1,000-candle kline page requests (61 pages per instrument), before retries and aggregate-trade gap checks; the shared five-request-per-second limit gives a theoretical request-pacing floor of roughly 110 minutes. Actual completion may be longer, and some instruments may exhaust available history below the target. This is a new timeframe-scoped series; existing 1-minute candles and their bootstrap state remain untouched. It requests one extra interval so an in-progress final candle cannot make the closed-candle target short. Existing `.env` files are not overwritten: explicitly set both `APP_TIMEFRAME=5m` and `APP_PREDICTION_HORIZONS=15m,30m,1h,4h,8h,12h,18h,24h` before restarting. The old 1-minute models will not route against 5-minute features, and the timeframe change triggers a new training fingerprint.
 
 Completion has two evidence-based dispositions:
