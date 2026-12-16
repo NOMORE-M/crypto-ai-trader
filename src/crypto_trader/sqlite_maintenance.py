@@ -555,11 +555,13 @@ def market_data_coverage(
                     dataset = str(item["dataset"])
                     exchange_id = item["exchange_id"]
                     symbol = item["symbol"]
-                    valid_rows = int(item["valid_bucket_rows"])
-                    unaligned_rows = int(item["unaligned_bucket_rows"])
+                    valid_rows = item["valid_bucket_rows"]
+                    unaligned_rows = item["unaligned_bucket_rows"]
                     if (
                         isinstance(exchange_id, str)
                         and isinstance(symbol, str)
+                        and isinstance(valid_rows, int)
+                        and isinstance(unaligned_rows, int)
                         and valid_rows > unaligned_rows
                     ):
                         observed_symbols_by_dataset.setdefault(dataset, set()).add(
