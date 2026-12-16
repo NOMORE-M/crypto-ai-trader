@@ -352,6 +352,9 @@ class PaperDashboardSnapshot:
     fees_paid: Decimal
     open_positions: tuple[PaperPosition, ...]
     closed_positions: tuple[PaperClosedPosition, ...]
+    closed_positions_total_count: int
+    closed_positions_offset: int
+    closed_positions_limit: int
     mark_updated_at: datetime | None
 
 
@@ -1223,8 +1226,23 @@ class SQLitePaperTradingStore:
         self,
         quote_asset: str,
         now: datetime,
+        *,
+        closed_positions_offset: int = 0,
+        closed_positions_limit: int = 50,
     ) -> PaperDashboardSnapshot:
-        """Build an account snapshot using persisted marks; performs no network I/O."""
+        """Build an account snapshot and one bounded page of closed positions."""
+        if (
+            isinstance(closed_positions_offset, bool)
+            or not isinstance(closed_positions_offset, int)
+            or closed_positions_offset < 0
+        ):
+            raise ValueError("Closed-position offset must be a non-negative integer.")
+        if (
+            isinstance(closed_positions_limit, bool)
+            or not isinstance(closed_positions_limit, int)
+            or not 1 <= closed_positions_limit <= 200
+        ):
+            raise ValueError("Closed-position page size must be between 1 and 200.")
         quote = quote_asset.strip().upper()
         positions = self.list_positions(quote)
         account = self.account_values(quote, now)
@@ -1262,7 +1280,12 @@ class SQLitePaperTradingStore:
             unrealised_pnl=unrealised_net,
             fees_paid=fees_paid,
             open_positions=positions,
-            closed_positions=closed[:50],
+            closed_positions=closed[
+                closed_positions_offset:closed_positions_offset + closed_positions_limit
+            ],
+            closed_positions_total_count=len(closed),
+            closed_positions_offset=closed_positions_offset,
+            closed_positions_limit=closed_positions_limit,
             mark_updated_at=latest_mark,
         )
 
@@ -3035,12 +3058,19 @@ class TradingExecutionModule(OrderExecutor):
         """Return a read-only consistency audit of the configured paper account."""
         return self.reconciliation_report()
 
-    def get_dashboard_snapshot(self) -> PaperDashboardSnapshot:
-        """Return persisted paper P&L and position history without a network request."""
+    def get_dashboard_snapshot(
+        self,
+        *,
+        closed_positions_offset: int = 0,
+        closed_positions_limit: int = 50,
+    ) -> PaperDashboardSnapshot:
+        """Return persisted paper P&L and one page of closed-position history."""
         self._ensure_open()
         return self.store.dashboard_snapshot(
             self.config.quote_asset,
             self.clock.now_utc(),
+            closed_positions_offset=closed_positions_offset,
+            closed_positions_limit=closed_positions_limit,
         )
 
     async def get_portfolio_snapshot(self) -> PaperPortfolioSnapshot:
