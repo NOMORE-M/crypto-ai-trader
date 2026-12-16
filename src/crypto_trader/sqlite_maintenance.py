@@ -594,13 +594,13 @@ def market_data_coverage(
                             "timeframe": selected_timeframe,
                             "universe_source": quote_universe_source,
                             "expected_instruments": len(expected),
-                            "instruments_with_valid_aligned_quote_observations": len(covered),
-                            "instruments_without_valid_aligned_quote_observations": len(missing),
+                            "instruments_with_aligned_bucket_observations": len(covered),
+                            "instruments_without_aligned_bucket_observations": len(missing),
                             "instrument_coverage_rate": (
                                 round(len(covered) / len(expected), 6)
                                 if expected else None
                             ),
-                            "symbols_without_quote_observations": [
+                            "symbols_without_aligned_quote_buckets": [
                                 {"exchange_id": exchange_id, "symbol": symbol}
                                 for exchange_id, symbol in missing
                             ],
