@@ -11163,7 +11163,7 @@ class LocalDashboardServer:
         self.host = host
 
         class RequestHandler(BaseHTTPRequestHandler):
-            """Read-only handlers bound to one orchestrator instance."""
+            """Local status and manual-training handlers bound to one orchestrator."""
 
             def do_GET(self) -> None:
                 path = urlsplit(self.path).path
