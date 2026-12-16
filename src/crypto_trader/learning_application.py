@@ -11275,7 +11275,10 @@ class LocalDashboardServer:
                     except ValueError:
                         self._send_json(
                             400,
-                            {"status": "invalid_request", "error": "invalid_closed_position_pagination"},
+                            {
+                                "status": "invalid_request",
+                                "error": "invalid_closed_position_pagination",
+                            },
                         )
                     except Exception:
                         self._send_json(
