@@ -406,7 +406,7 @@ function renderHealth(health){
  );
 }
 function renderDecisionDiagnostics(diagnostics,lastCycle){
- if(diagnostics.__error||!diagnostics||typeof diagnostics!=="object"){
+ if(!diagnostics||diagnostics.__error||typeof diagnostics!=="object"){
   setBadge("trade-diagnostics-badge","Unavailable","bad");
   byId("decision-diagnostics").replaceChildren(errorBlock("Decision diagnostics could not be read."));
   return;
