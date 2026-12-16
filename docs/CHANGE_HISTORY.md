@@ -662,5 +662,7 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 
 
 ## PR #105 — fix(runtime): treat insufficient candle history as no-trade
+- Merged (UTC): pending
+- Merge commit: pending
 - Pull request: [#105](https://github.com/NOMORE-M/crypto-ai-trader/pull/105)
 - Summary: Treat fewer-than-required completed candles as a normal market eligibility outcome rather than a cycle runtime error. Persist an explicit `insufficient_candle_history` NO_TRADE reason for each configured horizon, and skip the ticker request for those markets. Other invalid/stale ticker, candle identity, analysis and runtime errors continue to degrade the cycle. Preserve the configured minimum-history requirement and all model calibration, spread-coverage, after-cost, promotion, paper and live-execution safeguards. Add regression coverage for the expected eligibility path. No database schema/data changes or quote-capture configuration changes.
