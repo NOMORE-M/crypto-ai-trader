@@ -666,3 +666,10 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 - Merge commit: pending
 - Pull request: [#105](https://github.com/NOMORE-M/crypto-ai-trader/pull/105)
 - Summary: Treat fewer-than-required completed candles as a normal market eligibility outcome rather than a cycle runtime error. Persist an explicit `insufficient_candle_history` NO_TRADE reason for each configured horizon, and skip the ticker request for those markets. Other invalid/stale ticker, candle identity, analysis and runtime errors continue to degrade the cycle. Preserve the configured minimum-history requirement and all model calibration, spread-coverage, after-cost, promotion, paper and live-execution safeguards. Add regression coverage for the expected eligibility path. No database schema/data changes or quote-capture configuration changes.
+
+
+## PR #106 — feat(dashboard): add read-only quote capture and storage health
+- Merged (UTC): pending
+- Merge commit: pending
+- Pull request: [#106](https://github.com/NOMORE-M/crypto-ai-trader/pull/106)
+- Summary: Add a loopback-only read endpoint and Market Data dashboard page reporting the current process's broad Spot quote-capture state, latest in-memory batch counts, success timestamp/age, SQLite database/WAL/SHM file sizes and filesystem free space. Capture metadata is retained only in process memory and resets on restart; browser-side net file-size change is measured only while the dashboard tab remains open. The endpoint uses file metadata and filesystem statistics only, performs no database aggregation or writes, and does not change capture settings, retention, model features, training, promotion, paper execution or live-trading policy. Add endpoint and dashboard regression assertions.
