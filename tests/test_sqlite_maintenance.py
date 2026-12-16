@@ -371,6 +371,7 @@ def test_market_data_coverage_reports_quote_snapshot_interval_continuity_read_on
     assert five_minute["universe_source"] == "historical_spot_candle_inventory_fallback"
     assert five_minute["expected_instruments"] == 1
     assert five_minute["instruments_with_aligned_bucket_observations"] == 1
+    assert btc["bucket_alignment_supported"] is True
     assert five_minute["instrument_coverage_rate"] == 1.0
     assert hourly["expected_instruments"] == 1
     assert hourly["instruments_with_aligned_bucket_observations"] == 0
@@ -467,7 +468,7 @@ def test_quote_universe_coverage_uses_latest_active_tickers_and_valid_buckets(
             (
                 "eth-invalid", "binance-spot", "spot_quote_snapshot_5m", 1,
                 "binance", "ETH/USDT", None, bucket_ms + 299_000,
-                f"ETHUSDT:5m:invalid",
+                "ETHUSDT:5m:invalid",
                 json.dumps({"timeframe": "5m", "best_bid": "99"}),
             ),
         ]
