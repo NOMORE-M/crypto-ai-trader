@@ -8091,11 +8091,13 @@ class LocalApplicationOrchestrator:
         self.clock = clock or SystemClock()
         self.logger = logger or logging.getLogger("crypto_trader.application")
         self._running = False
+        self._event_loop: asyncio.AbstractEventLoop | None = None
         self._closed = False
         self._stop_event = asyncio.Event()
         self._history_bootstrap_stop_event = asyncio.Event()
         self._history_bootstrap_task: asyncio.Task[int] | None = None
         self._training_task: asyncio.Task[None] | None = None
+        self._last_discovered_instruments: tuple[Instrument, ...] = ()
         self._spot_microstructure_capture_task: asyncio.Task[None] | None = None
         self._spot_quote_snapshot_capture_task: asyncio.Task[None] | None = None
         self._last_cycle = self.store.latest_cycle()
@@ -8103,6 +8105,78 @@ class LocalApplicationOrchestrator:
     @property
     def is_running(self) -> bool:
         return self._running
+
+    @property
+    def training_task_running(self) -> bool:
+        """Whether a training coroutine is actually active in this process."""
+        task = self._training_task
+        return task is not None and not task.done()
+
+    def request_training_now(self) -> dict[str, object]:
+        """Queue a manual training run on the application's existing event loop."""
+        loop = self._event_loop
+        if not self._running or loop is None or loop.is_closed():
+            return {
+                "status": "unavailable",
+                "message": "The application scheduler is not running.",
+            }
+        try:
+            future = asyncio.run_coroutine_threadsafe(
+                self._queue_manual_training(),
+                loop,
+            )
+            return future.result(timeout=5.0)
+        except TimeoutError:
+            future.cancel()
+            return {
+                "status": "unavailable",
+                "message": "The application did not accept the training request in time.",
+            }
+        except Exception as exc:
+            self.logger.exception("Could not queue manual model training.")
+            return {
+                "status": "unavailable",
+                "message": f"Could not queue manual training ({type(exc).__name__}).",
+            }
+
+    async def _queue_manual_training(self) -> dict[str, object]:
+        """Queue one forced training attempt without waiting for the retry interval."""
+        if not self._running:
+            return {
+                "status": "unavailable",
+                "message": "The application scheduler is not running.",
+            }
+        config = self.model_training_config
+        if (
+            config is None
+            or not config.enabled
+            or self.learning_module is None
+            or self.model_registry is None
+        ):
+            return {
+                "status": "disabled",
+                "message": "Model training is not enabled or fully configured.",
+            }
+        if self.training_task_running:
+            return {
+                "status": "already_running",
+                "message": "A model training task is already active.",
+            }
+
+        cycle_id = f"manual-training-{uuid4().hex}"
+        self.logger.info(
+            "Manual model training requested; starting immediately and bypassing "
+            "the scheduled retry interval."
+        )
+        self._training_task = asyncio.create_task(
+            self._run_manual_training_background(cycle_id),
+            name="manual-model-training",
+        )
+        return {
+            "status": "started",
+            "message": "Manual model training has been queued.",
+            "cycle_id": cycle_id,
+        }
 
     @property
     def model_ready(self) -> bool:
@@ -8766,6 +8840,7 @@ class LocalApplicationOrchestrator:
                 quote_assets=self.config.market_quote_assets,
             )
             discovered = len(instruments)
+            self._last_discovered_instruments = tuple(instruments)
             if self._running:
                 self._schedule_history_bootstrap(
                     instruments,
@@ -9206,6 +9281,7 @@ class LocalApplicationOrchestrator:
         if self._running:
             raise LearningApplicationError("Application scheduler is already running.")
         self._running = True
+        self._event_loop = asyncio.get_running_loop()
         self._stop_event.clear()
         market_config = getattr(self.market, "config", None)
         if (
@@ -9283,40 +9359,92 @@ class LocalApplicationOrchestrator:
                     pass
                 self._training_task = None
             self._running = False
+            self._event_loop = None
+
+    async def _run_manual_training_background(self, cycle_id: str) -> None:
+        """Discover the current universe and run training with cooldown bypassed."""
+        try:
+            instruments = self._last_discovered_instruments
+            if not instruments:
+                instruments = await self.market.discover_instruments(
+                    exchange_id=self.config.exchange_id,
+                    market_type=self.config.market_type,
+                    quote_asset=(
+                        None if self.config.market_quote_assets is not None
+                        else self.config.quote_asset
+                    ),
+                    active_only=True,
+                    quote_assets=self.config.market_quote_assets,
+                )
+            if not instruments:
+                raise LearningApplicationError(
+                    "Manual model training found no eligible instruments."
+                )
+            self.logger.info(
+                "Manual model training started for %d discovered instruments.",
+                len(instruments),
+            )
+            await self._run_training_background(
+                instruments,
+                cycle_id,
+                force=True,
+            )
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            self._record_background_training_failure(cycle_id, exc)
 
     async def _run_training_background(
         self,
         instruments: Sequence[Instrument],
         cycle_id: str,
+        *,
+        force: bool = False,
     ) -> None:
         """Train in the background so each promoted horizon can trade independently."""
         try:
-            await self.run_training_cycle(instruments, cycle_id=cycle_id)
+            await self.run_training_cycle(
+                instruments,
+                cycle_id=cycle_id,
+                force=force,
+            )
         except asyncio.CancelledError:
             raise
         except Exception as exc:
-            self.logger.exception("Background model training failed.")
-            self._record_issue(cycle_id, "scheduled_model_training", exc)
-            try:
-                failed_at = _aware(self.clock.now_utc(), "training failure time")
-                failed_payload = self.training_status() or {}
-                previous_issues = failed_payload.get("issues", [])
-                issues = list(previous_issues) if isinstance(previous_issues, list) else []
-                issues.append(f"background_failure:{type(exc).__name__}")
-                failed_payload.update({
-                    "status": "failed",
-                    "completed_at": failed_at.isoformat(),
-                    "issues": issues,
-                    "error": str(exc)[:500],
-                    "current_instrument": None,
-                })
-                self.store.set_state_value(
-                    "model-training:last-summary",
-                    json.dumps(failed_payload, separators=(",", ":")),
-                    failed_at,
-                )
-            except Exception:
-                self.logger.exception("Could not persist failed model-training status.")
+            self._record_background_training_failure(cycle_id, exc)
+
+    def _record_background_training_failure(
+        self,
+        cycle_id: str,
+        exc: Exception,
+    ) -> None:
+        """Persist a failed background training attempt for dashboard visibility."""
+        self.logger.error(
+            "Background model training failed.",
+            exc_info=(type(exc), exc, exc.__traceback__),
+        )
+        self._record_issue(cycle_id, "scheduled_model_training", exc)
+        try:
+            failed_at = _aware(self.clock.now_utc(), "training failure time")
+            failed_payload = self.training_status() or {}
+            previous_issues = failed_payload.get("issues", [])
+            issues = list(previous_issues) if isinstance(previous_issues, list) else []
+            issues.append(f"background_failure:{type(exc).__name__}")
+            failed_payload.update({
+                "status": "failed",
+                "completed_at": failed_at.isoformat(),
+                "issues": issues,
+                "error": str(exc)[:500],
+                "current_instrument": None,
+                "current_instruments": [],
+            })
+            self.store.set_state_value(
+                "model-training:last-summary",
+                json.dumps(failed_payload, separators=(",", ":")),
+                failed_at,
+            )
+        except Exception:
+            self.logger.exception("Could not persist failed model-training status.")
 
     def request_stop(self) -> None:
         """Ask the scheduler to stop after the active cycle completes."""
@@ -11018,7 +11146,7 @@ def _send_dashboard_http_response(
 
 
 class LocalDashboardServer:
-    """Loopback-only, read-only HTTP dashboard for local monitoring."""
+    """Loopback-only dashboard with read-only status and a manual training action."""
 
     def __init__(
         self,
@@ -11098,10 +11226,14 @@ class LocalDashboardServer:
                     self._send_json(200, application.decision_diagnostics())
                     return
                 if path == "/api/training":
-                    self._send_json(
-                        200,
-                        application.training_status() or {"status": "not_run"},
+                    payload = application.training_status() or {"status": "not_run"}
+                    payload["runtime_task_running"] = application.training_task_running
+                    payload["scheduler_running"] = application.is_running
+                    payload["training_enabled"] = (
+                        application.model_training_config is not None
+                        and application.model_training_config.enabled
                     )
+                    self._send_json(200, payload)
                     return
                 if path == "/api/models":
                     self._send_json(200, application.model_versions())
@@ -11139,13 +11271,39 @@ class LocalDashboardServer:
                 self._send_json(404, {"error": "not_found"})
 
             def do_POST(self) -> None:
-                _send_dashboard_http_response(
-                    self,
-                    405,
-                    b"",
-                    "text/plain; charset=utf-8",
-                    extra_headers=(("Allow", "GET"),),
+                path = urlsplit(self.path).path
+                if path != "/api/training/run":
+                    _send_dashboard_http_response(
+                        self,
+                        405,
+                        b"",
+                        "text/plain; charset=utf-8",
+                        extra_headers=(("Allow", "GET, POST"),),
+                    )
+                    return
+
+                origin = self.headers.get("Origin")
+                if origin:
+                    origin_netloc = urlsplit(origin).netloc.casefold()
+                    request_host = self.headers.get("Host", "").casefold()
+                    if not origin_netloc or origin_netloc != request_host:
+                        self._send_json(
+                            403,
+                            {
+                                "status": "forbidden",
+                                "message": "Manual training requests must be same-origin.",
+                            },
+                        )
+                        return
+
+                result = application.request_training_now()
+                status_code = (
+                    202 if result.get("status") == "started"
+                    else 409 if result.get("status") in {"already_running", "disabled"}
+                    else 503 if result.get("status") == "unavailable"
+                    else 500
                 )
+                self._send_json(status_code, result)
 
             def _send_json(self, status: int, payload: object) -> None:
                 body = json.dumps(payload, separators=(",", ":")).encode("utf-8")
