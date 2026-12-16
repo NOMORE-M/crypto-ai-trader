@@ -521,8 +521,8 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 
 
 ## PR #84 — feat(research): add effective-dated cross-venue asset identity registry
-- Merged (UTC): 2026-12-16 13:30:01 UTC
-- Merge commit: [901a5b275f7720899005270a6c94adde9a503d1a](https://github.com/NOMORE-M/crypto-ai-trader/commit/901a5b275f7720899005270a6c94adde9a503d1a)
+- Merged (UTC): pending
+- Merge commit: pending
 - Pull request: https://github.com/NOMORE-M/crypto-ai-trader/pull/84
 - Summary: Add a research-only immutable registry mapping exact exchange/market/product instruments to stable canonical asset IDs over evidence-backed half-open time intervals. Reject ticker-only IDs, overlapping mappings, unknown assets, non-HTTPS evidence, naive timestamps and contract-based aliases without contract addresses. Preserve the Bybit TON-to-GRAM transition gap, distinguish OPG Spot from Linear, and support dated AERO contract migration metadata. Add registry tests and implementation notes. No venue downloads, data imports, SQLite changes, training integration, local configuration, model policy, paper execution or live-trading changes.
 
