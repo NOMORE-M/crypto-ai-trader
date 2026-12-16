@@ -5178,6 +5178,9 @@ async def test_local_dashboard_is_loopback_only_and_get_only() -> None:
         assert "/api/health" in page
         assert "/api/reconciliation" in page
         assert "/api/portfolio" in page
+        assert "/api/decision-diagnostics" in page
+        assert 'id="decision-diagnostics"' in page
+        assert "NO_TRADE reasons" in page
         assert "Open positions" in page
         assert "Closed positions" in page
         assert "Paper ledger integrity" in page
