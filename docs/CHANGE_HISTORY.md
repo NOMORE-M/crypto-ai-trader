@@ -660,7 +660,6 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 - Pull request: [#104](https://github.com/NOMORE-M/crypto-ai-trader/pull/104)
 - Summary: Record PR #103's merge and update README/handover to replace the obsolete quote-capture design task with owner-PC verification and activation steps. Clarify that local inventory coverage is not exact training-batch membership or selected-signal spread evidence. Record the runner-provisioning failure without claiming quality tests passed. Documentation only; no runtime, model, database, capture, risk, promotion or execution behaviour changes.
 
-
 ## PR #105 — fix(runtime): treat insufficient candle history as no-trade
 - Merged (UTC): pending
 - Merge commit: pending
@@ -673,3 +672,9 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 - Merge commit: pending
 - Pull request: [#106](https://github.com/NOMORE-M/crypto-ai-trader/pull/106)
 - Summary: Add a loopback-only read endpoint and Market Data dashboard page reporting the current process's broad Spot quote-capture state, latest in-memory batch counts, success timestamp/age, SQLite database/WAL/SHM file sizes and filesystem free space. Capture metadata is retained only in process memory and resets on restart; browser-side net file-size change is measured only while the dashboard tab remains open. The endpoint uses file metadata and filesystem statistics only, performs no database aggregation or writes, and does not change capture settings, retention, model features, training, promotion, paper execution or live-trading policy. Add endpoint and dashboard regression assertions.
+
+## PR #107 — feat(dashboard): explain no-trade decisions and paginate history
+- Merged (UTC): pending
+- Merge commit: pending
+- Pull request: [#107](https://github.com/NOMORE-M/crypto-ai-trader/pull/107)
+- Summary: Add a read-only dashboard panel backed by the existing per-horizon diagnostics endpoint, showing active/candidate/unavailable model coverage, latest-cycle NO_TRADE reason counts, directional decisions and order/skip totals so operators can distinguish model availability from lack of an eligible signal or an execution skip. Remove the implicit 50-row closed-position display cap with bounded offset/limit pagination, total-count metadata and a load-next control. Keep each history response bounded, preserve full-history realised P/L and fees, and add regression coverage for pagination and diagnostics display. No fill data or trading policy is changed; no calibration, promotion, spread/after-cost, risk or live-execution gate is relaxed.

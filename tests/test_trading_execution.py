@@ -241,6 +241,44 @@ async def test_dashboard_snapshot_reports_fee_aware_open_and_closed_position_pnl
 
 
 @pytest.mark.asyncio
+async def test_dashboard_snapshot_paginates_closed_position_history() -> None:
+    instrument = make_instrument()
+    clock = FakeClock()
+    module, source = make_module(instrument, clock)
+
+    for index in range(51):
+        opened = await module.submit_order(
+            make_order(instrument, clock, f"history-entry-{index}")
+        )
+        assert opened.status is OrderStatus.FILLED
+        clock.advance(timedelta(minutes=1))
+        source.set_quote(instrument, last="100", bid="99", ask="101")
+        closed = await module.close_position(instrument, f"history-exit-{index}")
+        assert closed.status is OrderStatus.FILLED
+        clock.advance(timedelta(minutes=1))
+        source.set_quote(instrument, last="100", bid="99", ask="101")
+
+    first_page = module.get_dashboard_snapshot()
+    assert len(first_page.closed_positions) == 50
+    assert first_page.closed_positions_total_count == 51
+    assert first_page.closed_positions_offset == 0
+    assert first_page.closed_positions_limit == 50
+
+    second_page = module.get_dashboard_snapshot(
+        closed_positions_offset=50,
+        closed_positions_limit=50,
+    )
+    assert len(second_page.closed_positions) == 1
+    assert second_page.closed_positions_total_count == 51
+    assert second_page.closed_positions[0].closed_at < first_page.closed_positions[-1].closed_at
+    assert second_page.realised_pnl == first_page.realised_pnl
+
+    with pytest.raises(ValueError, match="page size"):
+        module.get_dashboard_snapshot(closed_positions_limit=201)
+    await module.close()
+
+
+@pytest.mark.asyncio
 async def test_client_order_id_is_idempotent_and_payload_conflicts_reject() -> None:
     instrument = make_instrument()
     clock = FakeClock()

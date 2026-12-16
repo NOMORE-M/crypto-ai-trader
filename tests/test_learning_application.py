@@ -5157,6 +5157,21 @@ async def test_local_dashboard_is_loopback_only_and_get_only(tmp_path) -> None:
         assert portfolio["open_positions_count"] == 0
         assert portfolio["open_positions"] == []
         assert portfolio["closed_positions"] == []
+        assert portfolio["closed_positions_total_count"] == 0
+        assert portfolio["closed_positions_offset"] == 0
+        assert portfolio["closed_positions_limit"] == 50
+        assert portfolio["closed_positions_has_more"] is False
+
+        with urlopen(
+            f"{base_url}/api/portfolio?closed_offset=0&closed_limit=1", timeout=3
+        ) as response:
+            portfolio_page = json.loads(response.read())
+        assert portfolio_page["closed_positions_limit"] == 1
+        assert portfolio_page["closed_positions_offset"] == 0
+
+        with pytest.raises(HTTPError) as invalid_page:
+            urlopen(f"{base_url}/api/portfolio?closed_limit=201", timeout=3)
+        assert invalid_page.value.code == 400
 
         with urlopen(f"{base_url}/api/decisions", timeout=3) as response:
             decisions = json.loads(response.read())
@@ -5226,6 +5241,9 @@ async def test_local_dashboard_is_loopback_only_and_get_only(tmp_path) -> None:
         assert "/api/health" in page
         assert "/api/reconciliation" in page
         assert "/api/portfolio" in page
+        assert "/api/decision-diagnostics" in page
+        assert 'id="decision-diagnostics"' in page
+        assert "NO_TRADE reasons" in page
         assert "Open positions" in page
         assert "Closed positions" in page
         assert "Paper ledger integrity" in page
@@ -5253,6 +5271,8 @@ async def test_local_dashboard_is_loopback_only_and_get_only(tmp_path) -> None:
         assert page.count('id="closed-positions"') == 1
         assert page.count('id="open-positions-table"') == 1
         assert page.count('id="closed-positions-table"') == 1
+        assert 'id="load-more-closed"' in page
+        assert "/api/portfolio?closed_offset=" in page
         assert "PAPER MODE" in page
         assert "LIVE EXECUTION LOCKED" in page
         assert "Refresh now" in page

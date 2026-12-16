@@ -189,6 +189,10 @@ tbody tr:hover{background:#172840}
     <article class="health-tile"><div class="tile-label">Protective exits</div><div class="tile-value">Checking…</div><div class="tile-detail">Paper position monitor</div></article>
     <article class="health-tile"><div class="tile-label">Last cycle</div><div class="tile-value">Checking…</div><div class="tile-detail">Most recent completed scan</div></article>
    </div>
+   <section class="panel" style="margin-top:13px" aria-labelledby="decision-diagnostics-title">
+    <div class="panel-title"><h3 id="decision-diagnostics-title">Trade readiness &amp; NO_TRADE reasons</h3><span id="trade-diagnostics-badge" class="badge">Checking</span></div>
+    <div id="decision-diagnostics" class="empty" aria-live="polite">Waiting for the first decision cycle…</div>
+   </section>
    <div class="notice"><strong>Paper-only boundary</strong><span>This dashboard is read-only. The application reports paper account activity only; live order execution is not implemented and remains disabled.</span></div>
   </section>
 
@@ -218,6 +222,10 @@ tbody tr:hover{background:#172840}
    <section class="panel" style="margin-top:13px" aria-label="Closed position details">
     <div class="panel-title"><h3>Trade history</h3><span>All available fields</span></div>
     <div id="closed-positions-table" class="empty">Loading history…</div>
+    <div class="training-controls" style="margin-top:12px">
+     <button class="refresh-button" id="load-more-closed" type="button" hidden>Load next 50</button>
+     <span class="small-note" id="closed-history-status" aria-live="polite">Showing the most recent closed positions.</span>
+    </div>
    </section>
   </section>
 
@@ -281,6 +289,10 @@ tbody tr:hover{background:#172840}
 const byId=id=>document.getElementById(id);
 let refreshInProgress=false;
 let trainingRequestInProgress=false;
+let closedHistoryRows=[];
+let closedHistoryTotal=0;
+let closedHistoryInitialised=false;
+let closedHistoryLoadInProgress=false;
 let firstQuoteStorageSample=null;
 function number(value,digits){
  const n=Number(value);
@@ -417,6 +429,79 @@ function renderHealth(health){
    !last?"warn":Number(last.error_count)>0?"bad":"ok")
  );
 }
+function renderDecisionDiagnostics(diagnostics,lastCycle){
+ if(!diagnostics||diagnostics.__error||typeof diagnostics!=="object"){
+  setBadge("trade-diagnostics-badge","Unavailable","bad");
+  byId("decision-diagnostics").replaceChildren(errorBlock("Decision diagnostics could not be read."));
+  return;
+ }
+ const availability=diagnostics.model_availability_by_horizon||{};
+ const horizons=Object.entries(availability);
+ const ready=horizons.filter(([,item])=>item.available).length;
+ const latest=diagnostics.latest_cycle||null;
+ setBadge("trade-diagnostics-badge",ready+"/"+number(diagnostics.configured_horizon_count,0)+" horizons ready",ready>0?"ok":"warn");
+ const wrap=document.createElement("div");
+ const summary=document.createElement("div");summary.className="detail-grid";
+ summary.append(
+  detail("Available horizons",ready+" / "+number(diagnostics.configured_horizon_count,0)),
+  detail("Active models",number(diagnostics.active_horizon_count,0)),
+  detail("Paper candidates",number(diagnostics.candidate_horizon_count,0)),
+  detail("Latest NO_TRADE",number(latest?.no_trade_count,0)),
+  detail("Directional decisions",number(latest?.directional_count,0)),
+  detail("Orders filled",number(lastCycle?.orders_filled,0)),
+  detail("Execution skips",number(lastCycle?.execution_skips,0))
+ );
+ wrap.append(summary);
+ const modelRows=horizons.map(([name,item])=>[
+  name,
+  item.available?"Available":"Unavailable",
+  item.registry_status||"—",
+  item.model_id||"—",
+  item.model_version||"—"
+ ]);
+ wrap.append(table(
+  ["Horizon","Forecast","Registry state","Model ID","Version"],
+  modelRows,
+  "No configured forecast horizons."
+ ));
+ const reasonRows=[];
+ for(const [name,metrics] of Object.entries(latest?.horizons||{})){
+  const reasons=Object.entries(metrics.no_trade_reasons||{});
+  if(reasons.length){
+   reasons.forEach(([reason,count])=>reasonRows.push([name,reason.replaceAll("_"," "),number(count,0)]));
+  }else if(Number(metrics.no_trade_count)>0){
+   reasonRows.push([name,"No detailed reason recorded",number(metrics.no_trade_count,0)]);
+  }
+ }
+ const heading=document.createElement("p");heading.className="overline";heading.textContent="Latest cycle · NO_TRADE reasons";wrap.append(heading);
+ if(reasonRows.length){
+  wrap.append(table(["Horizon","Reason","Count"],reasonRows,"No NO_TRADE decisions in the latest cycle."));
+ }else{
+  const note=document.createElement("p");note.className="small-note";
+  note.textContent=latest?"No NO_TRADE reasons were recorded in the latest cycle.":"No completed decision cycle is available yet.";
+  wrap.append(note);
+ }
+ const cycleNote=document.createElement("p");cycleNote.className="small-note";
+ cycleNote.textContent=lastCycle?"Latest cycle: "+number(lastCycle.orders_submitted,0)+" submitted · "+number(lastCycle.orders_filled,0)+" filled · "+number(lastCycle.execution_skips,0)+" execution skips.":"No completed application cycle is available yet.";
+ wrap.append(cycleNote);
+ byId("decision-diagnostics").replaceChildren(wrap);
+}
+function mergeClosedHistory(rows,offset,total){
+ const incoming=Array.isArray(rows)?rows:[];
+ let merged=offset===0?[...incoming]:[...closedHistoryRows,...incoming];
+ if(offset===0&&closedHistoryInitialised)merged.push(...closedHistoryRows);
+ const seen=new Set();
+ merged=merged.filter(item=>{
+  const key=[item.symbol,item.side,item.opened_at,item.closed_at,item.average_entry_price,item.average_exit_price].join("|");
+  if(seen.has(key))return false;
+  seen.add(key);return true;
+ });
+ merged.sort((left,right)=>Date.parse(right.closed_at)-Date.parse(left.closed_at));
+ const reportedTotal=Number(total);
+ closedHistoryTotal=Number.isFinite(reportedTotal)&&reportedTotal>=0?reportedTotal:merged.length;
+ closedHistoryRows=merged.slice(0,closedHistoryTotal);
+ closedHistoryInitialised=true;
+}
 function renderPortfolio(portfolio){
  if(portfolio.__error||portfolio.status!=="available"){
   setBadge("portfolio-badge","Unavailable","bad");
@@ -427,6 +512,7 @@ function renderPortfolio(portfolio){
   byId("closed-summary").replaceChildren(metric("Closed positions","Unavailable","Position history could not be read","bad"));
   byId("open-positions-table").replaceChildren(errorBlock("Position data unavailable."));
   byId("closed-positions-table").replaceChildren(errorBlock("Position history unavailable."));
+  byId("load-more-closed").hidden=true;
   return;
  }
  const asset=portfolio.quote_asset||"";
@@ -441,15 +527,22 @@ function renderPortfolio(portfolio){
   metric("Fees paid",money(portfolio.fees_paid,asset),"Recorded paper execution fees")
  );
  byId("portfolio-note").textContent="Marks last updated: "+dateTime(portfolio.mark_updated_at)+". Total P/L includes all filled fees; open-position gross P/L does not estimate future exit fees.";
- const open=portfolio.open_positions||[],closed=portfolio.closed_positions||[];
+ const open=portfolio.open_positions||[];
+ const closedOffset=Number(portfolio.closed_positions_offset)||0;
+ mergeClosedHistory(
+  portfolio.closed_positions||[],
+  closedOffset,
+  portfolio.closed_positions_total_count
+ );
+ const closed=closedHistoryRows;
  byId("open-count").textContent=open.length+" open";
- byId("closed-count").textContent=closed.length+" closed";
+ byId("closed-count").textContent=number(closedHistoryTotal,0)+" closed";
  byId("open-summary").replaceChildren(
   metric("Open positions",number(open.length,0),"Currently held paper trades"),
   metric("Unrealised P/L",money(portfolio.unrealised_pnl,asset),"Current persisted marks",signedTone(portfolio.unrealised_pnl))
  );
  byId("closed-summary").replaceChildren(
-  metric("Closed positions",number(closed.length,0),"Completed paper trades"),
+  metric("Closed positions",number(closedHistoryTotal,0),number(closed.length,0)+" currently displayed"),
   metric("Realised P/L",money(portfolio.realised_pnl,asset),"Net of allocated entry and exit fees",signedTone(portfolio.realised_pnl)),
   metric("Fees paid",money(portfolio.fees_paid,asset),"Total recorded paper execution fees")
  );
@@ -475,6 +568,29 @@ function renderPortfolio(portfolio){
   ]),
   "No closed paper positions recorded."
  ));
+ const remaining=Math.max(0,closedHistoryTotal-closed.length);
+ const loadButton=byId("load-more-closed");
+ loadButton.hidden=remaining===0;
+ loadButton.disabled=closedHistoryLoadInProgress;
+ loadButton.textContent="Load next "+Math.min(50,remaining);
+ byId("closed-history-status").textContent="Showing "+number(closed.length,0)+" of "+number(closedHistoryTotal,0)+" closed positions.";
+}
+async function loadMoreClosedPositions(){
+ if(closedHistoryLoadInProgress||closedHistoryRows.length>=closedHistoryTotal)return;
+ closedHistoryLoadInProgress=true;
+ const button=byId("load-more-closed");button.disabled=true;
+ byId("closed-history-status").textContent="Loading more closed positions…";
+ try{
+  const offset=closedHistoryRows.length;
+  const payload=await getJson("/api/portfolio?closed_offset="+offset+"&closed_limit=50");
+  if(payload.__error||payload.status!=="available")throw new Error(payload.error||payload.message||"History request failed");
+  renderPortfolio(payload);
+ }catch(error){
+  byId("closed-history-status").textContent="Could not load more history: "+String(error);
+ }finally{
+  closedHistoryLoadInProgress=false;
+  button.disabled=false;
+ }
 }
 function renderCycles(cycles){
  if(cycles.__error||!Array.isArray(cycles)){byId("cycles").replaceChildren(errorBlock("Cycle history is unavailable."));return;}
@@ -702,14 +818,15 @@ async function refresh(){
  const button=byId("refresh-button");button.disabled=true;
  byId("refresh-meta").textContent="Refreshing…";
  try{
-  const [health,portfolio,cycles,decisions,history,training,models,reconciliation,quoteCapture]=await Promise.all([
+  const [health,portfolio,cycles,decisions,diagnostics,history,training,models,reconciliation,quoteCapture]=await Promise.all([
    getJson("/api/health"),getJson("/api/portfolio"),getJson("/api/cycles"),getJson("/api/decisions"),
-   getJson("/api/history-bootstrap"),getJson("/api/training"),getJson("/api/models"),getJson("/api/reconciliation"),
-   getJson("/api/quote-capture")
+   getJson("/api/decision-diagnostics"),getJson("/api/history-bootstrap"),getJson("/api/training"),
+   getJson("/api/models"),getJson("/api/reconciliation"),getJson("/api/quote-capture")
   ]);
   renderHealth(health);renderPortfolio(portfolio);renderCycles(cycles);renderDecisions(decisions);
-  renderHistory(history);renderTraining(training);renderModels(models);renderReconciliation(reconciliation);renderQuoteCapture(quoteCapture);
-  const failed=[health,portfolio,cycles,decisions,history,training,models,reconciliation,quoteCapture].filter(x=>x.__error).length;
+  renderDecisionDiagnostics(diagnostics,health.last_cycle);renderHistory(history);renderTraining(training);
+  renderModels(models);renderReconciliation(reconciliation);renderQuoteCapture(quoteCapture);
+  const failed=[health,portfolio,cycles,decisions,diagnostics,history,training,models,reconciliation,quoteCapture].filter(x=>x.__error).length;
   byId("refresh-meta").textContent=(failed?failed+" section(s) unavailable · ":"Updated ")+new Date().toLocaleTimeString();
  }finally{
   refreshInProgress=false;button.disabled=false;
@@ -754,6 +871,7 @@ window.addEventListener("hashchange",()=>showPage(decodeURIComponent(window.loca
 syncPageFromHash();
 byId("refresh-button").addEventListener("click",refresh);
 byId("training-run-button").addEventListener("click",runTrainingNow);
+byId("load-more-closed").addEventListener("click",loadMoreClosedPositions);
 refresh();
 setInterval(refresh,10000);
 </script>
