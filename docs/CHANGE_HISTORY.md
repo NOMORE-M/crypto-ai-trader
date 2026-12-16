@@ -641,7 +641,7 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 
 
 ## PR #102 — docs: record PR #101 merge and continuation state
-- Merged (UTC): pending
-- Merge commit: pending
-- Pull request: pending
+- Merged (UTC): 2026-12-16 04:32:35 UTC
+- Merge commit: [4f88a4933b16b5972e9c72c09800bf8610fc1f5f](https://github.com/NOMORE-M/crypto-ai-trader/commit/4f88a4933b16b5972e9c72c09800bf8610fc1f5f)
+- Pull request: [#102](https://github.com/NOMORE-M/crypto-ai-trader/pull/102)
 - Summary: Record PR #101's confirmed squash merge and the GitHub Actions runner-provisioning failure (jobs completed with no steps; no test result). Clarify the manual training POST endpoint in README and handover, update the current branch/merge state, and preserve the next work priority: owner-PC verification, representative point-in-time spread capture, then fresh per-horizon early-surge and first-passage evidence. No runtime, model, database, risk or execution behaviour changes.
