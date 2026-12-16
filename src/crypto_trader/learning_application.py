@@ -7987,10 +7987,19 @@ class ApplicationRunStore:
                         "candidate_decision_count": 0,
                     },
                 )
-                model_counts["decision_count"] = int(model_counts["decision_count"]) + 1
+                decision_count = model_counts["decision_count"]
+                candidate_decision_count = model_counts["candidate_decision_count"]
+                if not isinstance(decision_count, int) or isinstance(decision_count, bool):
+                    raise RuntimeError("Decision diagnostic count is not an integer.")
+                if (
+                    not isinstance(candidate_decision_count, int)
+                    or isinstance(candidate_decision_count, bool)
+                ):
+                    raise RuntimeError("Candidate diagnostic count is not an integer.")
+                model_counts["decision_count"] = decision_count + 1
                 if "paper_experimental_candidate_model" in reasons:
                     model_counts["candidate_decision_count"] = (
-                        int(model_counts["candidate_decision_count"]) + 1
+                        candidate_decision_count + 1
                     )
 
         horizon_payload: dict[str, dict[str, object]] = {}

@@ -2898,7 +2898,8 @@ def test_market_context_classifies_high_volatility() -> None:
     context = MarketContextEngine().classify(features)
     assert context.volatility_regime is VolatilityRegime.HIGH
 
-def test_market_observation_store_indexes_instrument_time_and_global_reads() -> None:
+@pytest.mark.asyncio
+async def test_market_observation_store_indexes_instrument_time_and_global_reads() -> None:
     store = SQLiteMarketDataStore(":memory:")
     try:
         indexes = {
@@ -2957,7 +2958,7 @@ def test_market_observation_store_indexes_instrument_time_and_global_reads() -> 
             for item in global_plan
         )
     finally:
-        store.close()
+        await store.close()
 
 
 @pytest.mark.asyncio
