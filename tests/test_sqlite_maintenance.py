@@ -370,11 +370,11 @@ def test_market_data_coverage_reports_quote_snapshot_interval_continuity_read_on
     hourly = next(item for item in universe if item["timeframe"] == "1h")
     assert five_minute["universe_source"] == "historical_spot_candle_inventory_fallback"
     assert five_minute["expected_instruments"] == 1
-    assert five_minute["instruments_with_valid_aligned_quote_observations"] == 1
+    assert five_minute["instruments_with_aligned_bucket_observations"] == 1
     assert five_minute["instrument_coverage_rate"] == 1.0
     assert hourly["expected_instruments"] == 1
-    assert hourly["instruments_with_valid_aligned_quote_observations"] == 0
-    assert hourly["symbols_without_quote_observations"] == [
+    assert hourly["instruments_with_aligned_bucket_observations"] == 0
+    assert hourly["symbols_without_aligned_quote_buckets"] == [
         {"exchange_id": "binance", "symbol": "ETH/USDT"}
     ]
 
@@ -491,10 +491,10 @@ def test_quote_universe_coverage_uses_latest_active_tickers_and_valid_buckets(
     five_minute = universe[0]
     assert five_minute["universe_source"] == "latest_active_market_tickers"
     assert five_minute["expected_instruments"] == 2
-    assert five_minute["instruments_with_valid_aligned_quote_observations"] == 1
-    assert five_minute["instruments_without_valid_aligned_quote_observations"] == 1
+    assert five_minute["instruments_with_aligned_bucket_observations"] == 1
+    assert five_minute["instruments_without_aligned_bucket_observations"] == 1
     assert five_minute["instrument_coverage_rate"] == 0.5
-    assert five_minute["symbols_without_quote_observations"] == [
+    assert five_minute["symbols_without_aligned_quote_buckets"] == [
         {"exchange_id": "binance", "symbol": "ETH/USDT"}
     ]
     assert 0 <= five_minute["newest_universe_ticker_age_seconds"] <= 10
@@ -503,7 +503,7 @@ def test_quote_universe_coverage_uses_latest_active_tickers_and_valid_buckets(
     # The newest inactive DOGE ticker is excluded from the expected universe.
     assert all(
         item["symbol"] != "DOGE/USDT"
-        for item in five_minute["symbols_without_quote_observations"]
+        for item in five_minute["symbols_without_aligned_quote_buckets"]
     )
 
     readonly = sqlite3.connect(f"file:{database.resolve().as_posix()}?mode=ro", uri=True)
@@ -534,9 +534,9 @@ def test_market_data_coverage_handles_absent_observation_table(
     assert isinstance(universe, list)
     five_minute = next(item for item in universe if item["timeframe"] == "5m")
     assert five_minute["expected_instruments"] == 1
-    assert five_minute["instruments_with_valid_aligned_quote_observations"] == 0
+    assert five_minute["instruments_with_aligned_bucket_observations"] == 0
     assert five_minute["instrument_coverage_rate"] == 0.0
-    assert five_minute["symbols_without_quote_observations"] == [
+    assert five_minute["symbols_without_aligned_quote_buckets"] == [
         {"exchange_id": "binance", "symbol": "BTC/USDT"}
     ]
     assert "historical Binance crypto Spot candle series" in (
