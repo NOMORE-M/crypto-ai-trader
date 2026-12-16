@@ -219,6 +219,20 @@ Scheduled training defaults to a 24-hour interval, with a one-hour retry after i
 
 The example scheduled-training batch is 30 instruments per run (`APP_MODEL_TRAINING_MAX_INSTRUMENTS=30`). With the default 20% instrument holdout, this reserves six instruments for unseen-asset testing and leaves 24 for fitting and calibration. This is a broader test sample than a two-instrument holdout, but it is still a limited market sample. Building historical features and labels across 30 instruments and all configured horizons is CPU-intensive on a local PC. The trainer caps feature snapshots and labelled examples before accumulation, records progress after each instrument, and releases per-instrument intermediates before loading the next history. The training task runs in the background. While `/api/training` reports `status: running`, check `instruments_processed`, `current_instrument` and the per-horizon counts to verify that it is advancing; these fields now update during the run rather than remaining at their initial zero values. An uncaught background exception is reported as `status: failed`.
 
+
+
+### Start a training run immediately
+
+The normal scheduler observes the configured training interval and retry cooldown. After an interrupted run, the GET /api/training endpoint may still contain a saved status: running summary even though no training coroutine is alive. On the updated runtime, inspect runtime_task_running in that endpoint to distinguish an active task from a stale saved summary.
+
+To start a run without waiting for the retry cooldown, open the dashboard's **Learning** page and select **Run training now**, or run this from the same machine:
+
+```bash
+curl --show-error --silent -X POST http://127.0.0.1:8765/api/training/run | python -m json.tool
+```
+
+The application scheduler must already be running and APP_MODEL_TRAINING_ENABLED must be true. The endpoint queues work inside that existing application process; do not launch a second app or training process. It returns 202 when queued, 409 if training is already active or disabled, and 503 when the scheduler is unavailable. A manual run bypasses only the time-based training cooldown. It does not bypass historical-data validation, temporal splits, calibration, point-in-time spread coverage, after-cost expectancy or any model-promotion gate. Live trading remains disabled.
+
 The surge-label method is version **4** and the bounded outcome-sampling method is version **5**. Sampling versions 1–4 and surge-label versions 1–3 remain readable for audit, but are incompatible with current model promotion and routing. The v4 labeler uses the next completed candle open as the entry proxy and simulates the gross LONG protective-exit path; it records time-to-surge at candle resolution. Sampling v5 selects evenly spaced per-instrument feature snapshots, then spaces examples at the horizon rounded up to the next candle close before the chronological split. Direction calibration is recorded separately from surge calibration; do not enable directional mode unless the direction audit passes. Verify a fresh training result explicitly reports `surge_label_version: 4` and `outcome_sampling_method_version: 5`.
 
 The current market-feature definition is version **8**. Versions 1–7 are incompatible with current routing and require retraining. Version 8 also matches historical Spot flow observations by stable exchange/market/product/symbol identity, so changed listing filters or inactive listings do not erase otherwise valid point-in-time instrument matches.
