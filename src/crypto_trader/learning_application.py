@@ -187,7 +187,11 @@ class LearningApplicationError(RuntimeError):
 
 
 class InvalidTrainingDataError(LearningApplicationError):
-    """Raised when historical observations cannot safely be labelled."""
+    """Raised when observations cannot safely support a training or live forecast."""
+
+
+class InsufficientLiveCandleHistoryError(InvalidTrainingDataError):
+    """Raised when a live market has too few closed candles for baseline features."""
 
 
 class IncompleteOutcomeWindowError(LearningApplicationError):
@@ -8874,9 +8878,6 @@ class LocalApplicationOrchestrator:
                         limit=self.config.candle_history_limit,
                         persist=True,
                     )
-                    # Candle retrieval can involve slow local or remote I/O. Fetch the
-                    # ticker afterward so the freshness check measures a recent snapshot.
-                    ticker = await self.market.get_ticker(instrument, persist=False)
                     # Exchanges may return the currently-forming candle. Its scheduled
                     # close_time is in the future, so it must not anchor live features.
                     analysis_as_of = _aware(
@@ -8886,6 +8887,17 @@ class LocalApplicationOrchestrator:
                     completed_candles = tuple(
                         candle for candle in candles if candle.close_time <= analysis_as_of
                     )
+                    # Insufficient closed history is an expected eligibility outcome.
+                    # Skip the ticker request as well as prediction work for this market.
+                    if len(completed_candles) < self.config.minimum_history_candles:
+                        raise InsufficientLiveCandleHistoryError(
+                            "Insufficient candles for baseline features "
+                            f"({len(completed_candles)} available; "
+                            f"{self.config.minimum_history_candles} required)."
+                        )
+                    # Candle retrieval can involve slow local or remote I/O. Fetch the
+                    # ticker afterward so the freshness check measures a recent snapshot.
+                    ticker = await self.market.get_ticker(instrument, persist=False)
                     self._validate_live_inputs(instrument, ticker, completed_candles)
                     analysis = await self.market.analyse(
                         instrument,
@@ -8893,6 +8905,22 @@ class LocalApplicationOrchestrator:
                         completed_candles,
                         ticker=ticker,
                     )
+                except InsufficientLiveCandleHistoryError:
+                    # A newly listed or sparsely traded market may not yet have the
+                    # minimum history. Record an explicit NO_TRADE without degrading
+                    # an otherwise healthy cycle or counting this as a runtime error.
+                    for horizon in self.config.prediction_horizons:
+                        record = self._no_trade_record(
+                            cycle_id,
+                            instrument,
+                            horizon.name,
+                            "insufficient_candle_history",
+                            started_at,
+                        )
+                        self.store.record_decision(record)
+                        decisions += 1
+                        no_trade += 1
+                    continue
                 except Exception as exc:
                     errors += 1
                     self._record_issue(
@@ -10537,7 +10565,11 @@ class LocalApplicationOrchestrator:
         if ticker_age > self.config.maximum_ticker_age_seconds:
             raise InvalidTrainingDataError("Ticker timestamp is stale.")
         if len(candles) < self.config.minimum_history_candles:
-            raise InvalidTrainingDataError("Insufficient candles for baseline features.")
+            raise InsufficientLiveCandleHistoryError(
+                "Insufficient candles for baseline features "
+                f"({len(candles)} available; "
+                f"{self.config.minimum_history_candles} required)."
+            )
         if not candles or any(item.instrument != instrument for item in candles):
             raise InvalidTrainingDataError(
                 "Candle instrument does not match the discovered market."
@@ -11407,6 +11439,7 @@ __all__ = [
     "MODULE_NAME",
     "LearningApplicationError",
     "InvalidTrainingDataError",
+    "InsufficientLiveCandleHistoryError",
     "IncompleteOutcomeWindowError",
     "InvalidEvaluationDataError",
     "OutcomeLabel",
