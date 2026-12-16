@@ -5234,7 +5234,9 @@ async def test_manual_training_endpoint_bypasses_retry_and_rejects_duplicates() 
         started.set()
         await release.wait()
 
-    application._run_training_background = fake_run_training_background  # type: ignore[method-assign]
+    application._run_training_background = (  # type: ignore[method-assign]
+        fake_run_training_background
+    )
     server = LocalDashboardServer(application, port=0)
     base_url = server.start()
 
