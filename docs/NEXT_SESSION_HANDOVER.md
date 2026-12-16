@@ -345,7 +345,7 @@ If using one microstructure feed across a full 60,000-candle history, the observ
 
 PR #111 is merged to `main` as `962fbb9c3704e778f14855cc54b84fe5584bbd4a`. It rejects locked books (`best_bid == best_ask`) as well as crossed books from broad quote-snapshot persistence and point-in-time spread features. A locked market is unavailable, not a zero-percent spread. The market-feature definition is now v9; model artifacts at v1–v8 remain auditable but cannot route or promote until retrained under v9. No training has been run and no model has been promoted by this change.
 
-The latest confirmed local `main` was `0507163`; pull the merged update and run validation:
+The latest confirmed local `main` was `0507163`; pull the current `origin/main` (`44bb500` after merge documentation finalizers) and run validation:
 
 ```bash
 cd ~/GitHubTraderBot
