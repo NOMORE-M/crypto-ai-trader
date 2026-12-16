@@ -648,7 +648,7 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 
 
 ## PR #103 — feat(maintenance): report quote coverage against instrument universe
-- Merged (UTC): pending
-- Merge commit: pending
-- Pull request: pending
+- Merged (UTC): 2026-12-16 04:43:35 UTC
+- Merge commit: [c6d09f5203b3a75a98a49e5d38aab931f20707e0](https://github.com/NOMORE-M/crypto-ai-trader/commit/c6d09f5203b3a75a98a49e5d38aab931f20707e0)
+- Pull request: [#103](https://github.com/NOMORE-M/crypto-ai-trader/pull/103)
 - Summary: Extend the opt-in read-only quote-continuity report to compare stored bookTicker observations with the latest locally recorded active Binance crypto Spot ticker inventory, report ticker age, expected/observed/missing instruments and a per-timeframe coverage ratio, and list symbols with no aligned quote bucket. Older databases without market_tickers use an explicitly labelled historical-candle fallback. Only instruments with at least one numeric timeframe-aligned bucket count as observed; the report explicitly does not claim bid/ask payload validity, exact rotating training-batch membership, feature-cutoff freshness or selected-signal spread coverage. Add regression tests for active/inactive latest ticker state, invalid-only quote rows, missing symbols and read-only operation; update operator guidance. No database writes, quote-capture enablement, model, risk, promotion or execution changes.
