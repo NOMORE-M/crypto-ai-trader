@@ -216,6 +216,89 @@ def market_data_coverage(
             total_observations = 0
             observation_datasets: list[str] = []
             quote_snapshot_continuity: list[dict[str, object]] = []
+            quote_snapshot_universe_coverage: list[dict[str, object]] = []
+            quote_universe_source = "not_assessed"
+            quote_universe_by_timeframe: dict[str, set[tuple[str, str]]] = {}
+            quote_universe_ticker_times: list[int] = []
+            if include_quote_continuity:
+                ticker_table = connection.execute(
+                    "SELECT 1 FROM sqlite_schema WHERE type='table' "
+                    "AND name='market_tickers'"
+                ).fetchone()
+                if ticker_table is not None:
+                    ticker_columns = {
+                        str(row["name"])
+                        for row in connection.execute("PRAGMA table_info(market_tickers)")
+                    }
+                    ticker_required = {
+                        "exchange_id",
+                        "symbol",
+                        "market_type",
+                        "product_type",
+                        "is_active",
+                        "observed_at_ms",
+                        "quote_asset",
+                    }
+                    if ticker_required - ticker_columns:
+                        raise SQLiteMaintenanceError(
+                            "Market ticker schema is missing required instrument columns: "
+                            + ", ".join(sorted(ticker_required - ticker_columns))
+                        )
+                    latest_tickers = connection.execute(
+                        "SELECT ticker.exchange_id, ticker.symbol, ticker.observed_at_ms "
+                        "FROM market_tickers AS ticker "
+                        "JOIN ("
+                        "SELECT exchange_id, symbol, MAX(observed_at_ms) AS latest_ms "
+                        "FROM market_tickers WHERE exchange_id = 'binance' "
+                        "AND market_type = 'crypto' AND product_type = 'spot' "
+                        "GROUP BY exchange_id, symbol"
+                        ") AS latest "
+                        "ON ticker.exchange_id = latest.exchange_id "
+                        "AND ticker.symbol = latest.symbol "
+                        "AND ticker.observed_at_ms = latest.latest_ms "
+                        "WHERE ticker.exchange_id = 'binance' "
+                        "AND ticker.market_type = 'crypto' "
+                        "AND ticker.product_type = 'spot' AND ticker.is_active = 1 "
+                        "ORDER BY ticker.symbol"
+                    ).fetchall()
+                    quote_universe_source = "latest_active_market_tickers"
+                    ticker_universe = {
+                        (str(row["exchange_id"]), str(row["symbol"]))
+                        for row in latest_tickers
+                    }
+                    quote_universe_ticker_times = [
+                        int(row["observed_at_ms"]) for row in latest_tickers
+                    ]
+                    quote_timeframes = (
+                        [timeframe]
+                        if timeframe is not None
+                        else sorted({str(row["timeframe"]) for row in rows})
+                    )
+                    for selected_timeframe in quote_timeframes:
+                        quote_universe_by_timeframe[selected_timeframe] = set(
+                            ticker_universe
+                        )
+                else:
+                    quote_universe_source = "historical_spot_candle_inventory_fallback"
+                    for instrument in instruments:
+                        if (
+                            instrument["exchange_id"] != "binance"
+                            or instrument["market_type"] != "crypto"
+                            or instrument["product_type"] != "spot"
+                        ):
+                            continue
+                        selected_timeframe = str(instrument["timeframe"])
+                        if timeframe is not None and selected_timeframe != timeframe:
+                            continue
+                        quote_universe_by_timeframe.setdefault(
+                            selected_timeframe, set()
+                        ).add((
+                            str(instrument["exchange_id"]),
+                            str(instrument["symbol"]),
+                        ))
+                    if timeframe is not None and timeframe not in quote_universe_by_timeframe:
+                        quote_universe_by_timeframe[timeframe] = set()
+
             if include_observations:
                 observation_table = connection.execute(
                     "SELECT 1 FROM sqlite_schema WHERE type='table' "
@@ -323,20 +406,26 @@ def market_data_coverage(
                                 "SQLite JSON functions are unavailable for quote continuity reporting."
                             )
 
-                        quote_datasets = connection.execute(
+                        observed_quote_datasets = connection.execute(
                             "SELECT DISTINCT dataset FROM market_observations WHERE "
                             + " AND ".join(quote_dataset_clauses)
                             + " ORDER BY dataset",
                             quote_dataset_values,
                         ).fetchall()
+                        quote_dataset_names = {
+                            str(row["dataset"]) for row in observed_quote_datasets
+                        }
+                        quote_dataset_names.update(
+                            "spot_quote_snapshot_" + selected_timeframe
+                            for selected_timeframe in quote_universe_by_timeframe
+                        )
                         bucket_value = (
                             "CASE WHEN json_type(payload_json, '$.bucket_start_ms') "
                             "IN ('integer', 'real') THEN "
                             "CAST(json_extract(payload_json, '$.bucket_start_ms') AS INTEGER) "
                             "END"
                         )
-                        for dataset_row in quote_datasets:
-                            dataset = str(dataset_row["dataset"])
+                        for dataset in sorted(quote_dataset_names):
                             interval_ms = _quote_snapshot_interval_ms(dataset)
                             alignment_divisor = interval_ms or 0
                             # One query per timeframe keeps the modulo check exact;
@@ -422,6 +511,7 @@ def market_data_coverage(
                                         "source_id": str(row["source_id"]),
                                         "dataset": dataset,
                                         "timeframe": dataset[len(quote_prefix):],
+                                        "bucket_alignment_supported": interval_ms is not None,
                                         "schema_version": int(row["schema_version"]),
                                         "exchange_id": (
                                             str(row["exchange_id"])
@@ -460,8 +550,76 @@ def market_data_coverage(
                                     }
                                 )
 
+            if include_quote_continuity:
+                observed_symbols_by_dataset: dict[str, set[tuple[str, str]]] = {}
+                for item in quote_snapshot_continuity:
+                    dataset = str(item["dataset"])
+                    exchange_id = item["exchange_id"]
+                    symbol = item["symbol"]
+                    valid_rows = item["valid_bucket_rows"]
+                    unaligned_rows = item["unaligned_bucket_rows"]
+                    alignment_supported = item["bucket_alignment_supported"]
+                    if (
+                        isinstance(exchange_id, str)
+                        and isinstance(symbol, str)
+                        and isinstance(valid_rows, int)
+                        and isinstance(unaligned_rows, int)
+                        and alignment_supported is True
+                        and valid_rows > unaligned_rows
+                    ):
+                        observed_symbols_by_dataset.setdefault(dataset, set()).add(
+                            (exchange_id, symbol)
+                        )
+
+                quote_dataset_names = {
+                    str(item["dataset"]) for item in quote_snapshot_continuity
+                }
+                quote_dataset_names.update(
+                    "spot_quote_snapshot_" + selected_timeframe
+                    for selected_timeframe in quote_universe_by_timeframe
+                )
+                for dataset in sorted(quote_dataset_names):
+                    selected_timeframe = dataset.removeprefix("spot_quote_snapshot_")
+                    expected = quote_universe_by_timeframe.get(selected_timeframe, set())
+                    observed = observed_symbols_by_dataset.get(dataset, set())
+                    covered = expected & observed
+                    missing = sorted(expected - observed)
+                    inventory_ages: list[float] = []
+                    if (
+                        quote_universe_source == "latest_active_market_tickers"
+                        and quote_universe_ticker_times
+                    ):
+                        inventory_ages = [
+                            round((generated_at_ms - observed_at_ms) / 1000, 3)
+                            for observed_at_ms in quote_universe_ticker_times
+                        ]
+                    quote_snapshot_universe_coverage.append(
+                        {
+                            "dataset": dataset,
+                            "timeframe": selected_timeframe,
+                            "universe_source": quote_universe_source,
+                            "expected_instruments": len(expected),
+                            "instruments_with_aligned_bucket_observations": len(covered),
+                            "instruments_without_aligned_bucket_observations": len(missing),
+                            "instrument_coverage_rate": (
+                                round(len(covered) / len(expected), 6)
+                                if expected else None
+                            ),
+                            "symbols_without_aligned_quote_buckets": [
+                                {"exchange_id": exchange_id, "symbol": symbol}
+                                for exchange_id, symbol in missing
+                            ],
+                            "oldest_universe_ticker_age_seconds": (
+                                max(inventory_ages) if inventory_ages else None
+                            ),
+                            "newest_universe_ticker_age_seconds": (
+                                min(inventory_ages) if inventory_ages else None
+                            ),
+                        }
+                    )
+
             return {
-                "report_version": 1,
+                "report_version": 2 if include_quote_continuity else 1,
                 "database": str(database_path),
                 "generated_at_utc": generated_at.isoformat(),
                 "timeframe_filter": timeframe,
@@ -505,11 +663,27 @@ def market_data_coverage(
                     else "Quote snapshot continuity was not requested; pass "
                     "--include-quote-continuity for a read-only per-symbol bucket audit."
                 ),
+                "quote_snapshot_universe_coverage": (
+                    quote_snapshot_universe_coverage if include_quote_continuity else None
+                ),
+                "quote_snapshot_universe_coverage_note": (
+                    "Expected instruments come from the latest locally recorded active "
+                    "Binance crypto Spot ticker row per symbol when market_tickers exists; "
+                    "otherwise the report falls back to historical Binance crypto Spot "
+                    "candle series. Ticker age is reported, not interpreted as proof of "
+                    "current exchange status. This inventory is a universe-level proxy, "
+                    "not the exact rotating training batch. An aligned bucket timestamp "
+                    "does not validate bid/ask payload values, feature-cutoff freshness "
+                    "or an execution spread. Check the training/model diagnostics for "
+                    "selected-signal spread coverage and after-cost evidence."
+                    if include_quote_continuity
+                    else "Not assessed; quote continuity was not requested."
+                ),
                 "quote_snapshot_universe_completeness": (
-                    "Not assessed. This report includes only exchange/symbol/timeframe "
-                    "series with at least one stored quote row; it does not list active "
-                    "instruments with zero quote observations or establish completeness "
-                    "of the runtime's configured quote-asset universe."
+                    "Universe-level zero-observation coverage is reported separately "
+                    "against the local active-ticker inventory or labelled historical "
+                    "candle fallback. This does not establish point-in-time spread "
+                    "coverage for selected model signals."
                     if include_quote_continuity
                     else "Not assessed; quote continuity was not requested."
                 ),

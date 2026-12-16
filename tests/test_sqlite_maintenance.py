@@ -2,6 +2,7 @@
 
 import json
 import sqlite3
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
@@ -363,11 +364,153 @@ def test_market_data_coverage_reports_quote_snapshot_interval_continuity_read_on
     assert isinstance(btc["seconds_since_last_observation"], float)
     assert "does not prove missing trades" in report["quote_snapshot_continuity_note"]
 
+    universe = report["quote_snapshot_universe_coverage"]
+    assert isinstance(universe, list)
+    five_minute = next(item for item in universe if item["timeframe"] == "5m")
+    hourly = next(item for item in universe if item["timeframe"] == "1h")
+    assert five_minute["universe_source"] == "historical_spot_candle_inventory_fallback"
+    assert five_minute["expected_instruments"] == 1
+    assert five_minute["instruments_with_aligned_bucket_observations"] == 1
+    assert btc["bucket_alignment_supported"] is True
+    assert five_minute["instrument_coverage_rate"] == 1.0
+    assert hourly["expected_instruments"] == 1
+    assert hourly["instruments_with_aligned_bucket_observations"] == 0
+    assert hourly["symbols_without_aligned_quote_buckets"] == [
+        {"exchange_id": "binance", "symbol": "ETH/USDT"}
+    ]
+
     readonly = sqlite3.connect(f"file:{database.resolve().as_posix()}?mode=ro", uri=True)
     try:
         assert readonly.execute(
             "SELECT COUNT(*) FROM market_observations"
         ).fetchone()[0] == 5
+    finally:
+        readonly.close()
+
+
+def test_quote_universe_coverage_uses_latest_active_tickers_and_valid_buckets(
+    tmp_path: Path,
+) -> None:
+    data = tmp_path / "data"
+    data.mkdir()
+    database = data / "market_data.sqlite3"
+    _create_market_data_store(database)
+    now_ms = int(datetime.now(UTC).timestamp() * 1000)
+    bucket_ms = (now_ms // 300_000) * 300_000
+    connection = sqlite3.connect(database)
+    try:
+        connection.execute(
+            """
+            CREATE TABLE market_tickers (
+                exchange_id TEXT NOT NULL,
+                symbol TEXT NOT NULL,
+                base_asset TEXT NOT NULL,
+                quote_asset TEXT NOT NULL,
+                market_type TEXT NOT NULL,
+                product_type TEXT NOT NULL,
+                supports_long INTEGER NOT NULL,
+                supports_short INTEGER NOT NULL,
+                is_active INTEGER NOT NULL,
+                observed_at_ms INTEGER NOT NULL,
+                last_price TEXT NOT NULL,
+                bid_price TEXT,
+                ask_price TEXT,
+                base_volume_24h TEXT,
+                quote_volume_24h TEXT,
+                PRIMARY KEY (exchange_id, symbol, observed_at_ms)
+            )
+            """
+        )
+        ticker_rows = [
+            ("BTC/USDT", "BTC", "USDT", 1, now_ms - 1_000),
+            ("ETH/USDT", "ETH", "USDT", 1, now_ms - 5_000),
+            ("DOGE/USDT", "DOGE", "USDT", 1, now_ms - 10_000),
+            ("DOGE/USDT", "DOGE", "USDT", 0, now_ms - 2_000),
+        ]
+        connection.executemany(
+            "INSERT INTO market_tickers VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            [
+                (
+                    "binance", symbol, base, quote, "crypto", "spot",
+                    1, 0, active, observed_at_ms, "1", "0.99", "1.01", "100", "100",
+                )
+                for symbol, base, quote, active, observed_at_ms in ticker_rows
+            ],
+        )
+        connection.execute(
+            """
+            CREATE TABLE market_observations (
+                observation_id TEXT PRIMARY KEY,
+                source_id TEXT NOT NULL,
+                dataset TEXT NOT NULL,
+                schema_version INTEGER NOT NULL,
+                exchange_id TEXT,
+                symbol TEXT,
+                instrument_json TEXT,
+                observed_at_ms INTEGER NOT NULL,
+                external_id TEXT,
+                payload_json TEXT NOT NULL
+            )
+            """
+        )
+        observation_rows = [
+            (
+                "btc-quote", "binance-spot", "spot_quote_snapshot_5m", 1,
+                "binance", "BTC/USDT", None, bucket_ms + 299_000,
+                f"BTCUSDT:5m:{bucket_ms}",
+                json.dumps({
+                    "bucket_start_ms": bucket_ms,
+                    "timeframe": "5m",
+                    "best_bid": "99",
+                    "best_ask": "101",
+                }),
+            ),
+            (
+                "eth-invalid", "binance-spot", "spot_quote_snapshot_5m", 1,
+                "binance", "ETH/USDT", None, bucket_ms + 299_000,
+                "ETHUSDT:5m:invalid",
+                json.dumps({"timeframe": "5m", "best_bid": "99"}),
+            ),
+        ]
+        connection.executemany(
+            "INSERT INTO market_observations VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            observation_rows,
+        )
+        connection.commit()
+    finally:
+        connection.close()
+
+    report = market_data_coverage(
+        data,
+        timeframe="5m",
+        include_quote_continuity=True,
+    )
+
+    universe = report["quote_snapshot_universe_coverage"]
+    assert isinstance(universe, list)
+    assert len(universe) == 1
+    five_minute = universe[0]
+    assert five_minute["universe_source"] == "latest_active_market_tickers"
+    assert five_minute["expected_instruments"] == 2
+    assert five_minute["instruments_with_aligned_bucket_observations"] == 1
+    assert five_minute["instruments_without_aligned_bucket_observations"] == 1
+    assert five_minute["instrument_coverage_rate"] == 0.5
+    assert five_minute["symbols_without_aligned_quote_buckets"] == [
+        {"exchange_id": "binance", "symbol": "ETH/USDT"}
+    ]
+    assert 0 <= five_minute["newest_universe_ticker_age_seconds"] <= 10
+    assert 0 <= five_minute["oldest_universe_ticker_age_seconds"] <= 10
+
+    # The newest inactive DOGE ticker is excluded from the expected universe.
+    assert all(
+        item["symbol"] != "DOGE/USDT"
+        for item in five_minute["symbols_without_aligned_quote_buckets"]
+    )
+
+    readonly = sqlite3.connect(f"file:{database.resolve().as_posix()}?mode=ro", uri=True)
+    try:
+        assert readonly.execute("SELECT COUNT(*) FROM market_tickers").fetchone()[0] == 4
+        assert readonly.execute("SELECT COUNT(*) FROM market_observations").fetchone()[0] == 2
     finally:
         readonly.close()
 
@@ -388,8 +531,17 @@ def test_market_data_coverage_handles_absent_observation_table(
     assert report["quote_snapshot_continuity_included"] is True
     assert report["quote_snapshot_series"] == 0
     assert report["quote_snapshot_continuity"] == []
-    assert "does not list active instruments with zero quote observations" in (
-        report["quote_snapshot_universe_completeness"]
+    universe = report["quote_snapshot_universe_coverage"]
+    assert isinstance(universe, list)
+    five_minute = next(item for item in universe if item["timeframe"] == "5m")
+    assert five_minute["expected_instruments"] == 1
+    assert five_minute["instruments_with_aligned_bucket_observations"] == 0
+    assert five_minute["instrument_coverage_rate"] == 0.0
+    assert five_minute["symbols_without_aligned_quote_buckets"] == [
+        {"exchange_id": "binance", "symbol": "BTC/USDT"}
+    ]
+    assert "historical Binance crypto Spot candle series" in (
+        report["quote_snapshot_universe_coverage_note"]
     )
 
 

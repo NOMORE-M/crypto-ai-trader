@@ -645,3 +645,10 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 - Merge commit: [4f88a4933b16b5972e9c72c09800bf8610fc1f5f](https://github.com/NOMORE-M/crypto-ai-trader/commit/4f88a4933b16b5972e9c72c09800bf8610fc1f5f)
 - Pull request: [#102](https://github.com/NOMORE-M/crypto-ai-trader/pull/102)
 - Summary: Record PR #101's confirmed squash merge and the GitHub Actions runner-provisioning failure (jobs completed with no steps; no test result). Clarify the manual training POST endpoint in README and handover, update the current branch/merge state, and preserve the next work priority: owner-PC verification, representative point-in-time spread capture, then fresh per-horizon early-surge and first-passage evidence. No runtime, model, database, risk or execution behaviour changes.
+
+
+## PR #103 — feat(maintenance): report quote coverage against instrument universe
+- Merged (UTC): pending
+- Merge commit: pending
+- Pull request: pending
+- Summary: Extend the opt-in read-only quote-continuity report to compare stored bookTicker observations with the latest locally recorded active Binance crypto Spot ticker inventory, report ticker age, expected/observed/missing instruments and a per-timeframe coverage ratio, and list symbols with no aligned quote bucket. Older databases without market_tickers use an explicitly labelled historical-candle fallback. Only instruments with at least one numeric timeframe-aligned bucket count as observed; the report explicitly does not claim bid/ask payload validity, exact rotating training-batch membership, feature-cutoff freshness or selected-signal spread coverage. Add regression tests for active/inactive latest ticker state, invalid-only quote rows, missing symbols and read-only operation; update operator guidance. No database writes, quote-capture enablement, model, risk, promotion or execution changes.
