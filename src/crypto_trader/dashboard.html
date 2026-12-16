@@ -702,7 +702,7 @@ async function refresh(){
  const button=byId("refresh-button");button.disabled=true;
  byId("refresh-meta").textContent="Refreshing…";
  try{
-  const [health,portfolio,cycles,decisions,history,training,models,reconciliation]=await Promise.all([
+  const [health,portfolio,cycles,decisions,history,training,models,reconciliation,quoteCapture]=await Promise.all([
    getJson("/api/health"),getJson("/api/portfolio"),getJson("/api/cycles"),getJson("/api/decisions"),
    getJson("/api/history-bootstrap"),getJson("/api/training"),getJson("/api/models"),getJson("/api/reconciliation"),
    getJson("/api/quote-capture")
