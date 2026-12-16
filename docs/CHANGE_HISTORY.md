@@ -659,3 +659,8 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 - Merge commit: [ea5288a1b9246e447a5a431156c4322bd366db52](https://github.com/NOMORE-M/crypto-ai-trader/commit/ea5288a1b9246e447a5a431156c4322bd366db52)
 - Pull request: [#104](https://github.com/NOMORE-M/crypto-ai-trader/pull/104)
 - Summary: Record PR #103's merge and update README/handover to replace the obsolete quote-capture design task with owner-PC verification and activation steps. Clarify that local inventory coverage is not exact training-batch membership or selected-signal spread evidence. Record the runner-provisioning failure without claiming quality tests passed. Documentation only; no runtime, model, database, capture, risk, promotion or execution behaviour changes.
+
+
+## PR #106 — feat(dashboard): add read-only quote capture and storage health
+- Pull request: [#106](https://github.com/NOMORE-M/crypto-ai-trader/pull/106)
+- Summary: Add a loopback-only read endpoint and Market Data dashboard page reporting the current process's broad Spot quote-capture state, latest in-memory batch counts, success timestamp/age, SQLite database/WAL/SHM file sizes and filesystem free space. Capture metadata is retained only in process memory and resets on restart; browser-side net file-size change is measured only while the dashboard tab remains open. The endpoint uses file metadata and filesystem statistics only, performs no database aggregation or writes, and does not change capture settings, retention, model features, training, promotion, paper execution or live-trading policy. Add endpoint and dashboard regression assertions.
