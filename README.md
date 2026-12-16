@@ -240,7 +240,7 @@ Open the dashboard from the same machine at [http://127.0.0.1:8765](http://127.0
 
 ## Operator endpoints
 
-All endpoints are read-only GET requests.
+Status endpoints are read-only GET requests. The manual training endpoint is a loopback-only POST action; it queues work in the already-running application and does not enable live trading.
 
 | Endpoint | Purpose |
 |---|---|
@@ -249,7 +249,8 @@ All endpoints are read-only GET requests.
 | /api/decisions | Recent decisions and execution outcomes |
 | /api/decision-diagnostics | Active/candidate model availability by horizon and complete latest-cycle `NO_TRADE` reason counts |
 | /api/history-bootstrap | Discovered instruments, bootstrap dispositions and latest gap/inactivity diagnostics |
-| /api/training | Latest training summary, versions, per-horizon calibration fit/audit counts, purged rows, ECE, Brier/log-loss, selected temperature and explicit calibration rejection reasons |
+| /api/training | Latest training summary, versions, per-horizon calibration fit/audit counts, purged rows, ECE, Brier/log-loss, selected temperature, explicit calibration rejection reasons and actual in-process task state |
+| POST /api/training/run | Queue one immediate training attempt on the running scheduler; bypasses only retry cooldown and rejects duplicate/disabled requests |
 | /api/models | Model registry versions, surge/direction calibration, held-out skill and selected-signal gross/estimated after-fee-slippage diagnostics, including historical spread coverage |
 | /api/reconciliation | Paper-ledger consistency and audit results |
 | /api/portfolio | Paper equity, cash, P&L, fees and position history |
