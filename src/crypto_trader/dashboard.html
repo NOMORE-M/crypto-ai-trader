@@ -607,7 +607,7 @@ function formatBytes(value){
  return amount.toFixed(2)+" "+units[index];
 }
 function timeframeSeconds(value){
- const match=String(value||"").match(/^(\\d+)(s|m|h|d)$/);
+ const match=String(value||"").match(/^([0-9]+)(s|m|h|d)$/);
  if(!match)return 300;
  const amount=Number(match[1]);
  return amount*({s:1,m:60,h:3600,d:86400}[match[2]]||300);
@@ -630,7 +630,8 @@ function renderQuoteCapture(data){
  const freshnessTone=lastAge===null||lastAge===undefined?"warn":Number(lastAge)<=freshLimit?"ok":"warn";
  const complete=lastStatus==="captured"&&selected>0&&saved===selected&&
   Number(result.missing_symbols||0)===0&&Number(result.invalid_quotes||0)===0&&Number(result.duplicate_symbols||0)===0;
- const stateTone=!data.enabled?"warn":data.last_error_type?"bad":complete?"ok":data.task_running?"ok":"warn";
+ const failedAttempt=Boolean(data.last_error_type)||["error","no_valid_quotes","empty_universe"].includes(lastStatus);
+ const stateTone=!data.enabled?"warn":failedAttempt?"bad":complete?"ok":"warn";
  setBadge("quote-capture-badge",data.last_error_type?"Capture error":data.enabled?(complete?"All markets captured":lastStatus):"Capture disabled",stateTone);
  byId("quote-capture-scope").textContent=(data.quote_assets||[]).join(", ")+" · "+(data.timeframe||"")+" · limit "+number(data.maximum_instruments,0);
  const lastText=data.last_success_at?dateTime(data.last_success_at):"No successful snapshot yet";
@@ -640,7 +641,8 @@ function renderQuoteCapture(data){
   (data.last_error_type?"Last error: "+String(data.last_error_type):"No snapshot result in this process");
  byId("quote-capture-summary").replaceChildren(
   metric("Capture state",state,lastStatus+(data.last_error_type?" · "+data.last_error_type:""),stateTone),
-  metric("Latest batch",batchText,batchDetail,complete?"positive":selected?"":""),
+  metric("Last successful batch",batchText,batchDetail,complete?"positive":""),
+
   metric("Last successful capture",lastText,lastDetail,freshnessTone)
  );
  const storage=data.storage||{};
