@@ -11439,6 +11439,7 @@ __all__ = [
     "MODULE_NAME",
     "LearningApplicationError",
     "InvalidTrainingDataError",
+    "InsufficientLiveCandleHistoryError",
     "IncompleteOutcomeWindowError",
     "InvalidEvaluationDataError",
     "OutcomeLabel",
