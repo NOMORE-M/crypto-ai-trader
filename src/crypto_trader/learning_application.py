@@ -8120,11 +8120,16 @@ class LocalApplicationOrchestrator:
                 "status": "unavailable",
                 "message": "The application scheduler is not running.",
             }
+        coroutine = self._queue_manual_training()
         try:
-            future = asyncio.run_coroutine_threadsafe(
-                self._queue_manual_training(),
-                loop,
-            )
+            future = asyncio.run_coroutine_threadsafe(coroutine, loop)
+        except RuntimeError as exc:
+            coroutine.close()
+            return {
+                "status": "unavailable",
+                "message": f"Could not queue manual training ({type(exc).__name__}).",
+            }
+        try:
             return future.result(timeout=5.0)
         except TimeoutError:
             future.cancel()
@@ -11278,7 +11283,7 @@ class LocalDashboardServer:
                         405,
                         b"",
                         "text/plain; charset=utf-8",
-                        extra_headers=(("Allow", "GET, POST"),),
+                        extra_headers=(("Allow", "GET"),),
                     )
                     return
 
