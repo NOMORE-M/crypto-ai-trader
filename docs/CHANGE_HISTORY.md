@@ -663,5 +663,5 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 ## PR #107 — feat(dashboard): explain no-trade decisions and paginate history
 - Merged (UTC): pending
 - Merge commit: pending
-- Pull request: pending
+- Pull request: [#107](https://github.com/NOMORE-M/crypto-ai-trader/pull/107)
 - Summary: Add a read-only dashboard panel backed by the existing per-horizon diagnostics endpoint, showing active/candidate/unavailable model coverage, latest-cycle NO_TRADE reason counts, directional decisions and order/skip totals so operators can distinguish model availability from lack of an eligible signal or an execution skip. Remove the implicit 50-row closed-position display cap with bounded offset/limit pagination, total-count metadata and a load-next control. Keep each history response bounded, preserve full-history realised P/L and fees, and add regression coverage for pagination and diagnostics display. No fill data or trading policy is changed; no calibration, promotion, spread/after-cost, risk or live-execution gate is relaxed.
