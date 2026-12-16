@@ -511,6 +511,7 @@ def market_data_coverage(
                                         "source_id": str(row["source_id"]),
                                         "dataset": dataset,
                                         "timeframe": dataset[len(quote_prefix):],
+                                        "bucket_alignment_supported": interval_ms is not None,
                                         "schema_version": int(row["schema_version"]),
                                         "exchange_id": (
                                             str(row["exchange_id"])
@@ -557,11 +558,13 @@ def market_data_coverage(
                     symbol = item["symbol"]
                     valid_rows = item["valid_bucket_rows"]
                     unaligned_rows = item["unaligned_bucket_rows"]
+                    alignment_supported = item["bucket_alignment_supported"]
                     if (
                         isinstance(exchange_id, str)
                         and isinstance(symbol, str)
                         and isinstance(valid_rows, int)
                         and isinstance(unaligned_rows, int)
+                        and alignment_supported is True
                         and valid_rows > unaligned_rows
                     ):
                         observed_symbols_by_dataset.setdefault(dataset, set()).add(
