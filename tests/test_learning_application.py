@@ -1661,6 +1661,30 @@ async def test_application_fetches_ticker_after_slow_candle_load() -> None:
 
 
 @pytest.mark.asyncio
+async def test_insufficient_closed_history_is_no_trade_not_cycle_error() -> None:
+    application, trading, selected = make_application_runtime(with_model=False)
+    application.market.candles_by_symbol[selected.symbol] = tuple(
+        candle(index, selected_instrument=selected)
+        for index in range(20)
+    )
+
+    summary = await application.run_cycle()
+
+    assert summary.status == "completed"
+    assert summary.error_count == 0
+    assert summary.processed_instruments == 1
+    assert summary.decisions_recorded == 1
+    assert summary.no_trade_decisions == 1
+    assert application.market.ticker_persist_flags == []
+    assert application.market.analysis_latest_candle_times == []
+    decision = application.recent_decisions()[0]
+    assert decision["direction"] == TradeDirection.NO_TRADE.value
+    assert "insufficient_candle_history" in str(decision["reasons_json"])
+    await trading.close()
+    application.close()
+
+
+@pytest.mark.asyncio
 async def test_execution_market_data_source_does_not_persist_live_risk_ticker() -> None:
     application, trading, selected = make_application_runtime(with_model=False)
     source = _ExecutionMarketDataSource(application.market)  # type: ignore[arg-type]
