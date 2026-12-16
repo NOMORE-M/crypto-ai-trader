@@ -4201,6 +4201,13 @@ class MarketIntelligenceModule:
         rows = await snapshot_method()
         received_at = datetime.now(UTC)
         received_ms = _to_milliseconds(received_at, "Spot quote snapshot receive time")
+        # SQLite stores observation timestamps as integer milliseconds. Use the
+        # same canonical instant in the summary and in-memory observation so the
+        # operator-visible capture time cannot disagree with persisted evidence.
+        received_at = _utc_from_milliseconds(
+            received_ms,
+            "Spot quote snapshot receive time",
+        )
         duration_ms = int(duration.total_seconds() * 1000)
         bucket_start_ms = (received_ms // duration_ms) * duration_ms
 
@@ -4274,7 +4281,7 @@ class MarketIntelligenceModule:
 
         if observations:
             await self.repository.save_observations(tuple(observations))
-        result = {
+        result: dict[str, object] = {
             "status": "captured" if observations else "no_valid_quotes",
             "observed_at": received_at.isoformat(),
             "bucket_start_ms": bucket_start_ms,
