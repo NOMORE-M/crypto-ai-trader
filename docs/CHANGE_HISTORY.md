@@ -521,8 +521,8 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 
 
 ## PR #84 — feat(research): add effective-dated cross-venue asset identity registry
-- Merged (UTC): pending
-- Merge commit: pending
+- Merged (UTC): 2026-12-16 13:30:01 UTC
+- Merge commit: [901a5b275f7720899005270a6c94adde9a503d1a](https://github.com/NOMORE-M/crypto-ai-trader/commit/901a5b275f7720899005270a6c94adde9a503d1a)
 - Pull request: https://github.com/NOMORE-M/crypto-ai-trader/pull/84
 - Summary: Add a research-only immutable registry mapping exact exchange/market/product instruments to stable canonical asset IDs over evidence-backed half-open time intervals. Reject ticker-only IDs, overlapping mappings, unknown assets, non-HTTPS evidence, naive timestamps and contract-based aliases without contract addresses. Preserve the Bybit TON-to-GRAM transition gap, distinguish OPG Spot from Linear, and support dated AERO contract migration metadata. Add registry tests and implementation notes. No venue downloads, data imports, SQLite changes, training integration, local configuration, model policy, paper execution or live-trading changes.
 
@@ -659,6 +659,13 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 - Merge commit: [ea5288a1b9246e447a5a431156c4322bd366db52](https://github.com/NOMORE-M/crypto-ai-trader/commit/ea5288a1b9246e447a5a431156c4322bd366db52)
 - Pull request: [#104](https://github.com/NOMORE-M/crypto-ai-trader/pull/104)
 - Summary: Record PR #103's merge and update README/handover to replace the obsolete quote-capture design task with owner-PC verification and activation steps. Clarify that local inventory coverage is not exact training-batch membership or selected-signal spread evidence. Record the runner-provisioning failure without claiming quality tests passed. Documentation only; no runtime, model, database, capture, risk, promotion or execution behaviour changes.
+
+
+## PR #105 — fix(runtime): treat insufficient candle history as no-trade
+- Merged (UTC): pending
+- Merge commit: pending
+- Pull request: [#105](https://github.com/NOMORE-M/crypto-ai-trader/pull/105)
+- Summary: Treat fewer-than-required completed candles as a normal market eligibility outcome rather than a cycle runtime error. Persist an explicit `insufficient_candle_history` NO_TRADE reason for each configured horizon, and skip the ticker request for those markets. Other invalid/stale ticker, candle identity, analysis and runtime errors continue to degrade the cycle. Preserve the configured minimum-history requirement and all model calibration, spread-coverage, after-cost, promotion, paper and live-execution safeguards. Add regression coverage for the expected eligibility path. No database schema/data changes or quote-capture configuration changes.
 
 
 ## PR #106 — feat(dashboard): add read-only quote capture and storage health
