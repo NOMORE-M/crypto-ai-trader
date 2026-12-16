@@ -667,9 +667,9 @@ def market_data_coverage(
                     "otherwise the report falls back to historical Binance crypto Spot "
                     "candle series. Ticker age is reported, not interpreted as proof of "
                     "current exchange status. This inventory is a universe-level proxy, "
-                    "not the exact rotating training batch. A stored quote observation "
-                    "does not prove freshness at a model feature cutoff or a valid "
-                    "execution spread. Check the training/model diagnostics for "
+                    "not the exact rotating training batch. An aligned bucket timestamp "
+                    "does not validate bid/ask payload values, feature-cutoff freshness "
+                    "or an execution spread. Check the training/model diagnostics for "
                     "selected-signal spread coverage and after-cost evidence."
                     if include_quote_continuity
                     else "Not assessed; quote continuity was not requested."
