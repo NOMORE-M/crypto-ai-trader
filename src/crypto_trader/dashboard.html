@@ -412,8 +412,9 @@ function mergeClosedHistory(rows,offset,total){
   seen.add(key);return true;
  });
  merged.sort((left,right)=>Date.parse(right.closed_at)-Date.parse(left.closed_at));
- closedHistoryRows=merged.slice(0,Math.max(total,merged.length));
- closedHistoryTotal=Number.isFinite(Number(total))?Number(total):closedHistoryRows.length;
+ const reportedTotal=Number(total);
+ closedHistoryTotal=Number.isFinite(reportedTotal)&&reportedTotal>=0?reportedTotal:merged.length;
+ closedHistoryRows=merged.slice(0,closedHistoryTotal);
  closedHistoryInitialised=true;
 }
 function renderPortfolio(portfolio){
