@@ -217,6 +217,10 @@ tbody tr:hover{background:#172840}
    <section class="panel" style="margin-top:13px" aria-label="Closed position details">
     <div class="panel-title"><h3>Trade history</h3><span>All available fields</span></div>
     <div id="closed-positions-table" class="empty">Loading history…</div>
+    <div class="training-controls" style="margin-top:12px">
+     <button class="refresh-button" id="load-more-closed" type="button" hidden>Load next 50</button>
+     <span class="small-note" id="closed-history-status" aria-live="polite">Showing the most recent closed positions.</span>
+    </div>
    </section>
   </section>
 
@@ -258,6 +262,10 @@ tbody tr:hover{background:#172840}
 const byId=id=>document.getElementById(id);
 let refreshInProgress=false;
 let trainingRequestInProgress=false;
+let closedHistoryRows=[];
+let closedHistoryTotal=0;
+let closedHistoryInitialised=false;
+let closedHistoryLoadInProgress=false;
 function number(value,digits){
  const n=Number(value);
  return value===null||value===undefined||value===""||!Number.isFinite(n)?"—":
@@ -393,6 +401,21 @@ function renderHealth(health){
    !last?"warn":Number(last.error_count)>0?"bad":"ok")
  );
 }
+function mergeClosedHistory(rows,offset,total){
+ const incoming=Array.isArray(rows)?rows:[];
+ let merged=offset===0?[...incoming]:[...closedHistoryRows,...incoming];
+ if(offset===0&&closedHistoryInitialised)merged.push(...closedHistoryRows);
+ const seen=new Set();
+ merged=merged.filter(item=>{
+  const key=[item.symbol,item.side,item.opened_at,item.closed_at,item.average_entry_price,item.average_exit_price].join("|");
+  if(seen.has(key))return false;
+  seen.add(key);return true;
+ });
+ merged.sort((left,right)=>Date.parse(right.closed_at)-Date.parse(left.closed_at));
+ closedHistoryRows=merged.slice(0,Math.max(total,merged.length));
+ closedHistoryTotal=Number.isFinite(Number(total))?Number(total):closedHistoryRows.length;
+ closedHistoryInitialised=true;
+}
 function renderPortfolio(portfolio){
  if(portfolio.__error||portfolio.status!=="available"){
   setBadge("portfolio-badge","Unavailable","bad");
@@ -403,6 +426,7 @@ function renderPortfolio(portfolio){
   byId("closed-summary").replaceChildren(metric("Closed positions","Unavailable","Position history could not be read","bad"));
   byId("open-positions-table").replaceChildren(errorBlock("Position data unavailable."));
   byId("closed-positions-table").replaceChildren(errorBlock("Position history unavailable."));
+  byId("load-more-closed").hidden=true;
   return;
  }
  const asset=portfolio.quote_asset||"";
@@ -417,15 +441,22 @@ function renderPortfolio(portfolio){
   metric("Fees paid",money(portfolio.fees_paid,asset),"Recorded paper execution fees")
  );
  byId("portfolio-note").textContent="Marks last updated: "+dateTime(portfolio.mark_updated_at)+". Total P/L includes all filled fees; open-position gross P/L does not estimate future exit fees.";
- const open=portfolio.open_positions||[],closed=portfolio.closed_positions||[];
+ const open=portfolio.open_positions||[];
+ const closedOffset=Number(portfolio.closed_positions_offset)||0;
+ mergeClosedHistory(
+  portfolio.closed_positions||[],
+  closedOffset,
+  portfolio.closed_positions_total_count
+ );
+ const closed=closedHistoryRows;
  byId("open-count").textContent=open.length+" open";
- byId("closed-count").textContent=closed.length+" closed";
+ byId("closed-count").textContent=number(closedHistoryTotal,0)+" closed";
  byId("open-summary").replaceChildren(
   metric("Open positions",number(open.length,0),"Currently held paper trades"),
   metric("Unrealised P/L",money(portfolio.unrealised_pnl,asset),"Current persisted marks",signedTone(portfolio.unrealised_pnl))
  );
  byId("closed-summary").replaceChildren(
-  metric("Closed positions",number(closed.length,0),"Completed paper trades"),
+  metric("Closed positions",number(closedHistoryTotal,0),number(closed.length,0)+" currently displayed"),
   metric("Realised P/L",money(portfolio.realised_pnl,asset),"Net of allocated entry and exit fees",signedTone(portfolio.realised_pnl)),
   metric("Fees paid",money(portfolio.fees_paid,asset),"Total recorded paper execution fees")
  );
@@ -451,6 +482,29 @@ function renderPortfolio(portfolio){
   ]),
   "No closed paper positions recorded."
  ));
+ const remaining=Math.max(0,closedHistoryTotal-closed.length);
+ const loadButton=byId("load-more-closed");
+ loadButton.hidden=remaining===0;
+ loadButton.disabled=closedHistoryLoadInProgress;
+ loadButton.textContent="Load next "+Math.min(50,remaining);
+ byId("closed-history-status").textContent="Showing "+number(closed.length,0)+" of "+number(closedHistoryTotal,0)+" closed positions.";
+}
+async function loadMoreClosedPositions(){
+ if(closedHistoryLoadInProgress||closedHistoryRows.length>=closedHistoryTotal)return;
+ closedHistoryLoadInProgress=true;
+ const button=byId("load-more-closed");button.disabled=true;
+ byId("closed-history-status").textContent="Loading more closed positions…";
+ try{
+  const offset=closedHistoryRows.length;
+  const payload=await getJson("/api/portfolio?closed_offset="+offset+"&closed_limit=50");
+  if(payload.__error||payload.status!=="available")throw new Error(payload.error||payload.message||"History request failed");
+  renderPortfolio(payload);
+ }catch(error){
+  byId("closed-history-status").textContent="Could not load more history: "+String(error);
+ }finally{
+  closedHistoryLoadInProgress=false;
+  button.disabled=false;
+ }
 }
 function renderCycles(cycles){
  if(cycles.__error||!Array.isArray(cycles)){byId("cycles").replaceChildren(errorBlock("Cycle history is unavailable."));return;}
@@ -664,6 +718,7 @@ window.addEventListener("hashchange",()=>showPage(decodeURIComponent(window.loca
 syncPageFromHash();
 byId("refresh-button").addEventListener("click",refresh);
 byId("training-run-button").addEventListener("click",runTrainingNow);
+byId("load-more-closed").addEventListener("click",loadMoreClosedPositions);
 refresh();
 setInterval(refresh,10000);
 </script>
