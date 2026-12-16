@@ -631,3 +631,10 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 - Merge commit: [27b9295c54cb1cf2abafea89afafc0dcd7835308](https://github.com/NOMORE-M/crypto-ai-trader/commit/27b9295c54cb1cf2abafea89afafc0dcd7835308)
 - Pull request: https://github.com/NOMORE-M/crypto-ai-trader/pull/100
 - Summary: Extend the read-only SQLite coverage CLI with opt-in `--include-quote-continuity`. Group broad Spot bookTicker observations by symbol/timeframe and report row counts, valid/distinct bucket starts, duplicate interval rows, invalid/misaligned bucket rows, expected intervals between first/last observed buckets, unobserved intervals, observed interval coverage rate and age of the latest observation. The flag implies existing observation aggregation and is bounded to quote snapshot datasets; it never writes to the database. Notes explicitly distinguish unobserved snapshots from missing trades or exchange outages, exclude leading/trailing periods, and state that symbols with zero quote rows are not inventoried or used to claim configured-universe completeness. Add regression coverage with duplicates, invalid rows and an interior 5m gap; document SQLite JSON-function and read-only behavior. No market data, model, risk or execution behavior changes.
+
+
+## PR #101 — feat(learning): add immediate manual training trigger
+- Merged (UTC): pending
+- Merge commit: pending
+- Pull request: [#101](https://github.com/NOMORE-M/crypto-ai-trader/pull/101)
+- Summary: Add a loopback-only manual training action to the local dashboard and HTTP API. The action schedules work inside the existing application, bypasses only the retry/schedule cooldown, rejects duplicate starts, and reports the actual in-process task state separately from the persisted training summary. Existing data-quality, calibration, spread-coverage, after-cost and model-promotion safeguards remain unchanged. Add operator instructions and regression coverage; do not create a second application process or enable live execution.

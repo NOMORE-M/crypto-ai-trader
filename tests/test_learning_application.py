@@ -5137,6 +5137,14 @@ async def test_local_dashboard_is_loopback_only_and_get_only() -> None:
         with urlopen(f"{base_url}/api/training", timeout=3) as response:
             training = json.loads(response.read())
         assert training["status"] == "not_run"
+        assert training["runtime_task_running"] is False
+        assert training["scheduler_running"] is False
+        assert training["training_enabled"] is False
+
+        stopped_request = Request(f"{base_url}/api/training/run", method="POST")
+        with pytest.raises(HTTPError) as stopped_error:
+            urlopen(stopped_request, timeout=3)
+        assert stopped_error.value.code == 503
 
         with urlopen(f"{base_url}/api/models", timeout=3) as response:
             models = json.loads(response.read())
@@ -5183,6 +5191,8 @@ async def test_local_dashboard_is_loopback_only_and_get_only() -> None:
         assert "Refresh now" in page
         assert "Portfolio overview" in page
         assert "Learning pipeline" in page
+        assert 'id="training-run-button"' in page
+        assert "/api/training/run" in page
         assert "Auto-refresh every 10 seconds" in page
         assert "no external assets or analytics" in page
         assert '/api/history-bootstrap' in page
@@ -5192,6 +5202,92 @@ async def test_local_dashboard_is_loopback_only_and_get_only() -> None:
             urlopen(request, timeout=3)
         assert error.value.code == 405
     finally:
+        server.close()
+        await trading.close()
+        application.close()
+
+
+@pytest.mark.asyncio
+async def test_manual_training_endpoint_bypasses_retry_and_rejects_duplicates() -> None:
+    from urllib.error import HTTPError
+    from urllib.request import Request, urlopen
+
+    application, trading, selected = make_application_runtime(with_model=False)
+    application.model_training_config = ModelTrainingRuntimeConfig()
+    application.learning_module = object()  # type: ignore[assignment]
+    application.model_registry = object()  # type: ignore[assignment]
+    application._running = True
+    application._event_loop = asyncio.get_running_loop()
+    application._last_discovered_instruments = (selected,)
+
+    started = asyncio.Event()
+    release = asyncio.Event()
+    forced_calls: list[tuple[tuple[Instrument, ...], str, bool]] = []
+
+    async def fake_run_training_background(
+        instruments: tuple[Instrument, ...],
+        cycle_id: str,
+        *,
+        force: bool = False,
+    ) -> None:
+        forced_calls.append((instruments, cycle_id, force))
+        started.set()
+        await release.wait()
+
+    application._run_training_background = (  # type: ignore[method-assign]
+        fake_run_training_background
+    )
+    server = LocalDashboardServer(application, port=0)
+    base_url = server.start()
+
+    def post_training(origin: str | None = None) -> tuple[int, dict[str, object]]:
+        headers = {"Origin": origin} if origin else {}
+        request = Request(
+            f"{base_url}/api/training/run",
+            data=b"",
+            headers=headers,
+            method="POST",
+        )
+        try:
+            with urlopen(request, timeout=3) as response:
+                return response.status, json.loads(response.read())
+        except HTTPError as error:
+            return error.code, json.loads(error.read())
+
+    def read_training() -> dict[str, object]:
+        with urlopen(f"{base_url}/api/training", timeout=3) as response:
+            return json.loads(response.read())
+
+    try:
+        status, forbidden = await asyncio.to_thread(
+            post_training,
+            "https://untrusted.example",
+        )
+        assert status == 403
+        assert forbidden["status"] == "forbidden"
+
+        status, payload = await asyncio.to_thread(post_training)
+        assert status == 202
+        assert payload["status"] == "started"
+        await asyncio.wait_for(started.wait(), timeout=2)
+
+        status, duplicate = await asyncio.to_thread(post_training)
+        assert status == 409
+        assert duplicate["status"] == "already_running"
+
+        runtime_status = await asyncio.to_thread(read_training)
+        assert runtime_status["runtime_task_running"] is True
+        assert runtime_status["scheduler_running"] is True
+        assert len(forced_calls) == 1
+        assert forced_calls[0][0] == (selected,)
+        assert forced_calls[0][2] is True
+    finally:
+        release.set()
+        task = application._training_task
+        if task is not None:
+            await task
+        application._running = False
+        application._event_loop = None
         server.close()
         await trading.close()
         application.close()

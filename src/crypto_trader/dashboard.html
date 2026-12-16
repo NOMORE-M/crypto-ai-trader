@@ -35,6 +35,9 @@ h1{font-size:22px;line-height:1.2;margin:0;font-weight:750;letter-spacing:-.025e
 .refresh-button{border:1px solid rgba(255,255,255,.22);background:#eaf0fb;color:#101d32;border-radius:9px;padding:9px 13px;font-size:12px;font-weight:700;cursor:pointer}
 .refresh-button:hover{background:#fff}
 .refresh-button:disabled{opacity:.6;cursor:wait}
+.training-controls{display:flex;align-items:center;gap:9px;flex-wrap:wrap}
+.training-run-button{padding:7px 10px;font-size:11px}
+.training-run-button:disabled{opacity:.6;cursor:wait}
 .shell{max-width:1360px;margin:auto;padding:0 22px 40px}
 .nav{position:sticky;top:0;z-index:30;display:flex;gap:6px;overflow-x:auto;padding:12px 0 13px;border-bottom:1px solid var(--line);margin-bottom:23px;background:rgba(9,19,33,.94);backdrop-filter:blur(14px);scrollbar-width:thin;scrollbar-color:#40536e transparent}
 .nav a{text-decoration:none;color:var(--muted);font-size:12px;font-weight:650;padding:7px 11px;border-radius:8px;white-space:nowrap;flex:0 0 auto}
@@ -152,7 +155,7 @@ tbody tr:hover{background:#172840}
    <div>
     <p class="eyebrow">Local market intelligence</p>
     <h1>Crypto AI Trader</h1>
-    <p class="subtitle">Paper-trading command centre · read-only dashboard</p>
+    <p class="subtitle">Paper-trading command centre · read-only status with manual training control</p>
    </div>
   </div>
   <div class="header-actions">
@@ -229,7 +232,17 @@ tbody tr:hover{background:#172840}
    <div class="section-heading"><div><span class="overline">Data and model lifecycle</span><h2 id="learning-title">Learning pipeline</h2><p>Historical coverage, scheduled training and registered model versions.</p></div></div>
    <div class="panel-grid">
     <section class="panel" aria-labelledby="history-title"><div class="panel-title"><h3 id="history-title">Historical bootstrap</h3><span id="history-badge" class="badge">Loading</span></div><div id="history" class="empty">Loading bootstrap state…</div></section>
-    <section class="panel" aria-labelledby="training-title"><div class="panel-title"><h3 id="training-title">Scheduled training</h3><span id="training-badge" class="badge">Loading</span></div><div id="training" class="empty">Loading training summary…</div></section>
+    <section class="panel" aria-labelledby="training-title">
+      <div class="panel-title">
+       <h3 id="training-title">Manual and scheduled training</h3>
+       <div class="training-controls">
+        <button class="refresh-button training-run-button" id="training-run-button" type="button">Run training now</button>
+        <span id="training-badge" class="badge">Loading</span>
+       </div>
+      </div>
+      <p id="training-action-status" class="small-note" aria-live="polite">Manual runs bypass the retry cooldown but keep all validation and promotion safeguards.</p>
+      <div id="training" class="empty">Loading training summary…</div>
+     </section>
    </div>
    <section class="panel" style="margin-top:13px" aria-labelledby="models-title"><div class="panel-title"><h3 id="models-title">Model registry</h3><span id="models-count">—</span></div><div id="models" class="empty">Loading registered models…</div></section>
   </section>
@@ -244,6 +257,7 @@ tbody tr:hover{background:#172840}
 <script>
 const byId=id=>document.getElementById(id);
 let refreshInProgress=false;
+let trainingRequestInProgress=false;
 function number(value,digits){
  const n=Number(value);
  return value===null||value===undefined||value===""||!Number.isFinite(n)?"—":
@@ -494,11 +508,22 @@ function renderHistory(history){
  if(history.last_error)wrap.append(list(["Last error: "+history.last_error],"warn"));
  byId("history").replaceChildren(wrap);
 }
+function updateTrainingControl(training){
+ const button=byId("training-run-button");
+ if(!button)return;
+ const active=training.runtime_task_running===true;
+ button.disabled=trainingRequestInProgress||active||training.scheduler_running===false||training.training_enabled===false;
+ button.textContent=active?"Training running…":trainingRequestInProgress?"Starting…":"Run training now";
+}
 function renderTraining(training){
+ updateTrainingControl(training||{});
  if(training.__error){setBadge("training-badge","Unavailable","bad");byId("training").replaceChildren(errorBlock("Training summary unavailable."));return;}
  if(training.status==="not_run"){setBadge("training-badge","Not run","");byId("training").replaceChildren(errorBlock("No training attempt recorded."));return;}
- const raw=String(training.status||"unknown"),label=raw.replaceAll("_"," ");
- const tone=raw.includes("rejected")?"warn":raw==="completed"||raw==="partial_promotion"?"ok":"";
+ const raw=String(training.status||"unknown");
+ const active=training.runtime_task_running===true;
+ const interrupted=raw==="running"&&!active;
+ const label=active?"training active":interrupted?"interrupted snapshot":raw.replaceAll("_"," ");
+ const tone=active||interrupted?"warn":raw.includes("rejected")?"warn":raw==="completed"||raw==="partial_promotion"?"ok":"";
  setBadge("training-badge",label,tone);
  const wrap=document.createElement("div");
  const metrics=document.createElement("div");metrics.className="detail-grid";
@@ -509,6 +534,8 @@ function renderTraining(training){
  );wrap.append(metrics);
  const meta=document.createElement("p");meta.className="small-note";
  meta.textContent="Completed: "+dateTime(training.completed_at)+" · Training started: "+dateTime(training.started_at);
+ if(interrupted)meta.textContent+=" · Saved status only; no training task is active.";
+ if(active)meta.textContent+=" · A live training task is active in this application process.";
  wrap.append(meta);
  const horizons=training.labelled_examples_by_horizon||{};
  const horizonKeys=Object.keys(horizons);
@@ -598,6 +625,24 @@ async function refresh(){
   refreshInProgress=false;button.disabled=false;
  }
 }
+async function runTrainingNow(){
+ const button=byId("training-run-button");
+ if(!button||button.disabled||trainingRequestInProgress)return;
+ trainingRequestInProgress=true;
+ updateTrainingControl({runtime_task_running:false,scheduler_running:true,training_enabled:true});
+ byId("training-action-status").textContent="Submitting manual training request…";
+ try{
+  const response=await fetch("/api/training/run",{method:"POST"});
+  const payload=await response.json().catch(()=>({}));
+  if(!response.ok)throw new Error(payload.message||"HTTP "+response.status);
+  byId("training-action-status").textContent=payload.message||"Manual training request accepted.";
+ }catch(error){
+  byId("training-action-status").textContent="Could not start training: "+String(error);
+ }finally{
+  trainingRequestInProgress=false;
+  await refresh();
+ }
+}
 function showPage(requestedPage,scrollToTop){
  const views=Array.from(document.querySelectorAll(".page-view"));
  const activeView=views.find(view=>view.dataset.page===requestedPage)||views[0];
@@ -618,6 +663,7 @@ function syncPageFromHash(){
 window.addEventListener("hashchange",()=>showPage(decodeURIComponent(window.location.hash.slice(1))||"overview",true));
 syncPageFromHash();
 byId("refresh-button").addEventListener("click",refresh);
+byId("training-run-button").addEventListener("click",runTrainingNow);
 refresh();
 setInterval(refresh,10000);
 </script>
