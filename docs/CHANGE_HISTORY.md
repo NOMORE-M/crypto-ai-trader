@@ -659,3 +659,9 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 - Merge commit: [ea5288a1b9246e447a5a431156c4322bd366db52](https://github.com/NOMORE-M/crypto-ai-trader/commit/ea5288a1b9246e447a5a431156c4322bd366db52)
 - Pull request: [#104](https://github.com/NOMORE-M/crypto-ai-trader/pull/104)
 - Summary: Record PR #103's merge and update README/handover to replace the obsolete quote-capture design task with owner-PC verification and activation steps. Clarify that local inventory coverage is not exact training-batch membership or selected-signal spread evidence. Record the runner-provisioning failure without claiming quality tests passed. Documentation only; no runtime, model, database, capture, risk, promotion or execution behaviour changes.
+
+## PR #107 — feat(dashboard): paginate closed paper position history
+- Merged (UTC): pending
+- Merge commit: pending
+- Pull request: pending
+- Summary: Remove the implicit 50-row closed-position display cap by adding bounded offset/limit pagination to the read-only paper portfolio snapshot and local API. Report the complete closed-position count while returning at most 50 rows per dashboard request; add a dashboard load-next control and retain the complete realised-P&L calculation across all fills. Add regression coverage for histories exceeding 50 completed position cycles, subsequent pages, API validation and dashboard controls. No fill data is deleted or rewritten; no trading, prediction, risk, promotion, configuration or live-execution behaviour changes.
