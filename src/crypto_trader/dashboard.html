@@ -188,6 +188,10 @@ tbody tr:hover{background:#172840}
     <article class="health-tile"><div class="tile-label">Protective exits</div><div class="tile-value">Checking…</div><div class="tile-detail">Paper position monitor</div></article>
     <article class="health-tile"><div class="tile-label">Last cycle</div><div class="tile-value">Checking…</div><div class="tile-detail">Most recent completed scan</div></article>
    </div>
+   <section class="panel" style="margin-top:13px" aria-labelledby="decision-diagnostics-title">
+    <div class="panel-title"><h3 id="decision-diagnostics-title">Trade readiness &amp; NO_TRADE reasons</h3><span id="trade-diagnostics-badge" class="badge">Checking</span></div>
+    <div id="decision-diagnostics" class="empty" aria-live="polite">Waiting for the first decision cycle…</div>
+   </section>
    <div class="notice"><strong>Paper-only boundary</strong><span>This dashboard is read-only. The application reports paper account activity only; live order execution is not implemented and remains disabled.</span></div>
   </section>
 
@@ -400,6 +404,63 @@ function renderHealth(health){
   tile("Last cycle",last?String(last.status||"Completed"):"Not yet run",last?dateTime(last.completed_at):"Waiting for first completed cycle",
    !last?"warn":Number(last.error_count)>0?"bad":"ok")
  );
+}
+function renderDecisionDiagnostics(diagnostics,lastCycle){
+ if(diagnostics.__error||!diagnostics||typeof diagnostics!=="object"){
+  setBadge("trade-diagnostics-badge","Unavailable","bad");
+  byId("decision-diagnostics").replaceChildren(errorBlock("Decision diagnostics could not be read."));
+  return;
+ }
+ const availability=diagnostics.model_availability_by_horizon||{};
+ const horizons=Object.entries(availability);
+ const ready=horizons.filter(([,item])=>item.available).length;
+ const latest=diagnostics.latest_cycle||null;
+ setBadge("trade-diagnostics-badge",ready+"/"+number(diagnostics.configured_horizon_count,0)+" horizons ready",ready>0?"ok":"warn");
+ const wrap=document.createElement("div");
+ const summary=document.createElement("div");summary.className="detail-grid";
+ summary.append(
+  detail("Available horizons",ready+" / "+number(diagnostics.configured_horizon_count,0)),
+  detail("Active models",number(diagnostics.active_horizon_count,0)),
+  detail("Paper candidates",number(diagnostics.candidate_horizon_count,0)),
+  detail("Latest NO_TRADE",number(latest?.no_trade_count,0)),
+  detail("Directional decisions",number(latest?.directional_count,0)),
+  detail("Orders filled",number(lastCycle?.orders_filled,0)),
+  detail("Execution skips",number(lastCycle?.execution_skips,0))
+ );
+ wrap.append(summary);
+ const modelRows=horizons.map(([name,item])=>[
+  name,
+  item.available?"Available":"Unavailable",
+  item.registry_status||"—",
+  item.model_id||"—",
+  item.model_version||"—"
+ ]);
+ wrap.append(table(
+  ["Horizon","Forecast","Registry state","Model ID","Version"],
+  modelRows,
+  "No configured forecast horizons."
+ ));
+ const reasonRows=[];
+ for(const [name,metrics] of Object.entries(latest?.horizons||{})){
+  const reasons=Object.entries(metrics.no_trade_reasons||{});
+  if(reasons.length){
+   reasons.forEach(([reason,count])=>reasonRows.push([name,reason.replaceAll("_"," "),number(count,0)]));
+  }else if(Number(metrics.no_trade_count)>0){
+   reasonRows.push([name,"No detailed reason recorded",number(metrics.no_trade_count,0)]);
+  }
+ }
+ const heading=document.createElement("p");heading.className="overline";heading.textContent="Latest cycle · NO_TRADE reasons";wrap.append(heading);
+ if(reasonRows.length){
+  wrap.append(table(["Horizon","Reason","Count"],reasonRows,"No NO_TRADE decisions in the latest cycle."));
+ }else{
+  const note=document.createElement("p");note.className="small-note";
+  note.textContent=latest?"No NO_TRADE reasons were recorded in the latest cycle.":"No completed decision cycle is available yet.";
+  wrap.append(note);
+ }
+ const cycleNote=document.createElement("p");cycleNote.className="small-note";
+ cycleNote.textContent=lastCycle?"Latest cycle: "+number(lastCycle.orders_submitted,0)+" submitted · "+number(lastCycle.orders_filled,0)+" filled · "+number(lastCycle.execution_skips,0)+" execution skips.":"No completed application cycle is available yet.";
+ wrap.append(cycleNote);
+ byId("decision-diagnostics").replaceChildren(wrap);
 }
 function mergeClosedHistory(rows,offset,total){
  const incoming=Array.isArray(rows)?rows:[];
@@ -668,13 +729,15 @@ async function refresh(){
  const button=byId("refresh-button");button.disabled=true;
  byId("refresh-meta").textContent="Refreshing…";
  try{
-  const [health,portfolio,cycles,decisions,history,training,models,reconciliation]=await Promise.all([
+  const [health,portfolio,cycles,decisions,diagnostics,history,training,models,reconciliation]=await Promise.all([
    getJson("/api/health"),getJson("/api/portfolio"),getJson("/api/cycles"),getJson("/api/decisions"),
-   getJson("/api/history-bootstrap"),getJson("/api/training"),getJson("/api/models"),getJson("/api/reconciliation")
+   getJson("/api/decision-diagnostics"),getJson("/api/history-bootstrap"),getJson("/api/training"),
+   getJson("/api/models"),getJson("/api/reconciliation")
   ]);
   renderHealth(health);renderPortfolio(portfolio);renderCycles(cycles);renderDecisions(decisions);
-  renderHistory(history);renderTraining(training);renderModels(models);renderReconciliation(reconciliation);
-  const failed=[health,portfolio,cycles,decisions,history,training,models,reconciliation].filter(x=>x.__error).length;
+  renderDecisionDiagnostics(diagnostics,health.last_cycle);renderHistory(history);renderTraining(training);
+  renderModels(models);renderReconciliation(reconciliation);
+  const failed=[health,portfolio,cycles,decisions,diagnostics,history,training,models,reconciliation].filter(x=>x.__error).length;
   byId("refresh-meta").textContent=(failed?failed+" section(s) unavailable · ":"Updated ")+new Date().toLocaleTimeString();
  }finally{
   refreshInProgress=false;button.disabled=false;
