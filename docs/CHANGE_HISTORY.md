@@ -634,7 +634,14 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 
 
 ## PR #101 — feat(learning): add immediate manual training trigger
-- Merged (UTC): pending
-- Merge commit: pending
+- Merged (UTC): 2026-12-16 04:31:38 UTC
+- Merge commit: [0af742d84fd4981a0185a93ee1fae6562f0a2744](https://github.com/NOMORE-M/crypto-ai-trader/commit/0af742d84fd4981a0185a93ee1fae6562f0a2744)
 - Pull request: [#101](https://github.com/NOMORE-M/crypto-ai-trader/pull/101)
 - Summary: Add a loopback-only manual training action to the local dashboard and HTTP API. The action schedules work inside the existing application, bypasses only the retry/schedule cooldown, rejects duplicate starts, and reports the actual in-process task state separately from the persisted training summary. Existing data-quality, calibration, spread-coverage, after-cost and model-promotion safeguards remain unchanged. Add operator instructions and regression coverage; do not create a second application process or enable live execution.
+
+
+## PR #102 — docs: record PR #101 merge and continuation state
+- Merged (UTC): pending
+- Merge commit: pending
+- Pull request: pending
+- Summary: Record PR #101's confirmed squash merge and the GitHub Actions runner-provisioning failure (jobs completed with no steps; no test result). Clarify the manual training POST endpoint in README and handover, update the current branch/merge state, and preserve the next work priority: owner-PC verification, representative point-in-time spread capture, then fresh per-horizon early-surge and first-passage evidence. No runtime, model, database, risk or execution behaviour changes.
