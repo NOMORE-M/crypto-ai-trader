@@ -5137,6 +5137,14 @@ async def test_local_dashboard_is_loopback_only_and_get_only() -> None:
         with urlopen(f"{base_url}/api/training", timeout=3) as response:
             training = json.loads(response.read())
         assert training["status"] == "not_run"
+        assert training["runtime_task_running"] is False
+        assert training["scheduler_running"] is False
+        assert training["training_enabled"] is False
+
+        stopped_request = Request(f"{base_url}/api/training/run", method="POST")
+        with pytest.raises(HTTPError) as stopped_error:
+            urlopen(stopped_request, timeout=3)
+        assert stopped_error.value.code == 503
 
         with urlopen(f"{base_url}/api/models", timeout=3) as response:
             models = json.loads(response.read())
@@ -5230,8 +5238,14 @@ async def test_manual_training_endpoint_bypasses_retry_and_rejects_duplicates() 
     server = LocalDashboardServer(application, port=0)
     base_url = server.start()
 
-    def post_training() -> tuple[int, dict[str, object]]:
-        request = Request(f"{base_url}/api/training/run", method="POST")
+    def post_training(origin: str | None = None) -> tuple[int, dict[str, object]]:
+        headers = {"Origin": origin} if origin else {}
+        request = Request(
+            f"{base_url}/api/training/run",
+            data=b"",
+            headers=headers,
+            method="POST",
+        )
         try:
             with urlopen(request, timeout=3) as response:
                 return response.status, json.loads(response.read())
@@ -5243,6 +5257,13 @@ async def test_manual_training_endpoint_bypasses_retry_and_rejects_duplicates() 
             return json.loads(response.read())
 
     try:
+        status, forbidden = await asyncio.to_thread(
+            post_training,
+            "https://untrusted.example",
+        )
+        assert status == 403
+        assert forbidden["status"] == "forbidden"
+
         status, payload = await asyncio.to_thread(post_training)
         assert status == 202
         assert payload["status"] == "started"
