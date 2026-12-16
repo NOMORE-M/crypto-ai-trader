@@ -268,6 +268,14 @@ async def test_market_quote_snapshot_capture_persists_only_valid_selected_instru
                 "isSpotTradingAllowed": True,
                 "filters": [],
             },
+            {
+                "symbol": "BNBUSDT",
+                "baseAsset": "BNB",
+                "quoteAsset": "USDT",
+                "status": "TRADING",
+                "isSpotTradingAllowed": True,
+                "filters": [],
+            },
         ]
     }
     calls: list[str] = []
@@ -297,9 +305,9 @@ async def test_market_quote_snapshot_capture_persists_only_valid_selected_instru
                     },
                     {
                         "symbol": "BNBUSDT",
-                        "bidPrice": "599",
+                        "bidPrice": "600",
                         "bidQty": "2",
-                        "askPrice": "601",
+                        "askPrice": "600",
                         "askQty": "3",
                     },
                     {
@@ -356,12 +364,27 @@ async def test_market_quote_snapshot_capture_persists_only_valid_selected_instru
         datasets=("spot_quote_snapshot_1m",),
         limit=10,
     )
+    bnb = Instrument(
+        exchange_id="binance",
+        symbol="BNB/USDT",
+        base_asset="BNB",
+        quote_asset="USDT",
+        market_type="crypto",
+        product_type="spot",
+        supports_long=True,
+        supports_short=False,
+    )
+    locked = await repository.get_observations(
+        instrument=bnb,
+        datasets=("spot_quote_snapshot_1m",),
+        limit=10,
+    )
 
     assert calls == ["/api/v3/exchangeInfo", "/api/v3/ticker/bookTicker"]
     assert summary["status"] == "captured"
-    assert summary["selected_instruments"] == 3
+    assert summary["selected_instruments"] == 4
     assert summary["observations_saved"] == 1
-    assert summary["invalid_quotes"] == 1
+    assert summary["invalid_quotes"] == 2
     assert summary["duplicate_symbols"] == 1
     assert summary["missing_symbols"] == 0
     assert len(stored) == 1
@@ -370,6 +393,7 @@ async def test_market_quote_snapshot_capture_persists_only_valid_selected_instru
     assert stored[0].payload["best_ask"] == "101"
     assert stored[0].observed_at.isoformat() == summary["observed_at"]
     assert invalid == ()
+    assert locked == ()
 
     await market.close()
     await client.aclose()
@@ -2075,6 +2099,27 @@ def test_spot_quote_snapshot_provider_uses_only_fresh_point_in_time_quotes() -> 
     assert features["spread_percent"] == Decimal("2")
     assert features["top_book_imbalance"] == Decimal("-0.5")
     assert features["quote_age_bars"] == Decimal("0")
+
+    locked = replace(
+        snapshot,
+        payload={
+            **dict(snapshot.payload),
+            "best_bid": "101",
+            "best_ask": "101",
+        },
+        external_id="BTCUSDT:locked",
+    )
+    locked_features = provider.calculate(
+        selected,
+        "1m",
+        (latest,),
+        None,
+        None,
+        (locked,),
+    )
+    assert locked_features["spread_percent"] is None
+    assert locked_features["top_book_imbalance"] is None
+    assert locked_features["quote_age_bars"] is None
 
     stale = replace(
         snapshot,

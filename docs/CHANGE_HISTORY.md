@@ -697,3 +697,9 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 - Merge commit: [365fee317db45ed30b61510789cfb475158ec330](https://github.com/NOMORE-M/crypto-ai-trader/commit/365fee317db45ed30b61510789cfb475158ec330)
 - Pull request: [#110](https://github.com/NOMORE-M/crypto-ai-trader/pull/110)
 - Summary: Establish the project workflow that all tracked source, test, documentation and repository-configuration changes are made remotely on GitHub through disposable task branches and pull requests. Keep the owner's VMware checkout on `main`; local actions are limited to fetching/fast-forwarding `origin/main` and running requested tests. The owner is not asked to edit tracked files, check out task branches, commit, push or cherry-pick locally. When tests fail, the owner supplies the complete output and fixes are prepared on GitHub in a new PR. Local `.env`, credentials, SQLite stores, model artifacts and personal untracked files remain owner-controlled and untouched.
+
+## PR #111 — fix(market): reject locked Spot quotes from spread evidence
+- Merged (UTC): pending
+- Merge commit: pending
+- Pull request: pending
+- Summary: Align broad all-symbol bookTicker snapshots and persisted quote-feature extraction with the existing WebSocket validator and the documented top-of-book requirement that best bid must be strictly below best ask. Locked (`bid == ask`) and crossed (`bid > ask`) rows are now unavailable, never valid zero-spread evidence. Add regressions for broad snapshot persistence and feature-provider handling of locked quotes. Bump market-feature definition from v8 to v9 so prior artifacts remain auditable but are ineligible for routing/promotion until retrained. No model weights, prediction thresholds, promotion gates, risk, fees, paper execution, live-trading or owner-local data/configuration changes.

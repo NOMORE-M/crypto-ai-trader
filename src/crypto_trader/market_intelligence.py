@@ -1755,7 +1755,7 @@ class BinanceSpotAdapter:
                                 or ask_quantity < _ZERO
                             ):
                                 raise MarketDataNormalizationError(
-                                    "Binance book-ticker quote is crossed or invalid."
+                                    "Binance book-ticker quote is locked, crossed or invalid."
                                 )
                             try:
                                 update_id = int(str(payload.get("u")))
@@ -3422,7 +3422,7 @@ class SpotMicrostructureFeatureProvider:
                 ask_quantity = self._decimal(quote_payload, "ask_quantity")
                 if (
                     bid is not None and ask is not None
-                    and bid > _ZERO and ask >= bid
+                    and bid > _ZERO and ask > bid
                     and bid_quantity is not None and bid_quantity >= _ZERO
                     and ask_quantity is not None and ask_quantity >= _ZERO
                 ):
@@ -4252,7 +4252,7 @@ class MarketIntelligenceModule:
             if (
                 not all(value.is_finite() for value in (bid, ask, bid_quantity, ask_quantity))
                 or bid <= _ZERO
-                or ask < bid
+                or ask <= bid
                 or bid_quantity < _ZERO
                 or ask_quantity < _ZERO
             ):
