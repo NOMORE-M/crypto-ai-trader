@@ -29,7 +29,7 @@ from decimal import Decimal, InvalidOperation
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Protocol
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urlsplit
 from uuid import uuid4
 
 from .ai_prediction_decision import (
@@ -8598,9 +8598,17 @@ class LocalApplicationOrchestrator:
             return {"status": "unknown", "error": "stored_training_state_invalid"}
         return payload if isinstance(payload, dict) else None
 
-    def paper_portfolio_status(self) -> dict[str, object]:
-        """Return read-only paper account P&L and open/closed position history."""
-        snapshot = self.trading.get_dashboard_snapshot()
+    def paper_portfolio_status(
+        self,
+        *,
+        closed_offset: int = 0,
+        closed_limit: int = 50,
+    ) -> dict[str, object]:
+        """Return read-only account P&L and a bounded page of closed positions."""
+        snapshot = self.trading.get_dashboard_snapshot(
+            closed_positions_offset=closed_offset,
+            closed_positions_limit=closed_limit,
+        )
         now = _aware(self.clock.now_utc(), "dashboard portfolio time")
         open_positions: list[dict[str, str | None]] = []
         for position in snapshot.open_positions:
@@ -8692,6 +8700,13 @@ class LocalApplicationOrchestrator:
             "open_positions_count": len(open_positions),
             "open_positions": open_positions,
             "closed_positions": closed_positions,
+            "closed_positions_total_count": snapshot.closed_positions_total_count,
+            "closed_positions_offset": snapshot.closed_positions_offset,
+            "closed_positions_limit": snapshot.closed_positions_limit,
+            "closed_positions_has_more": (
+                snapshot.closed_positions_offset + len(closed_positions)
+                < snapshot.closed_positions_total_count
+            ),
             "mark_updated_at": (
                 snapshot.mark_updated_at.isoformat()
                 if snapshot.mark_updated_at is not None else None
@@ -11244,8 +11259,24 @@ class LocalDashboardServer:
                     self._send_json(200, application.model_versions())
                     return
                 if path == "/api/portfolio":
+                    query = parse_qs(urlsplit(self.path).query, keep_blank_values=True)
                     try:
-                        self._send_json(200, application.paper_portfolio_status())
+                        offset_values = query.get("closed_offset", ["0"])
+                        limit_values = query.get("closed_limit", ["50"])
+                        if len(offset_values) != 1 or len(limit_values) != 1:
+                            raise ValueError("Pagination parameters must appear once.")
+                        offset_text, limit_text = offset_values[0], limit_values[0]
+                        if not offset_text.isdecimal() or not limit_text.isdecimal():
+                            raise ValueError("Pagination parameters must be non-negative integers.")
+                        payload = application.paper_portfolio_status(
+                            closed_offset=int(offset_text),
+                            closed_limit=int(limit_text),
+                        )
+                    except ValueError:
+                        self._send_json(
+                            400,
+                            {"status": "invalid_request", "error": "invalid_closed_position_pagination"},
+                        )
                     except Exception:
                         self._send_json(
                             503,
@@ -11254,6 +11285,8 @@ class LocalDashboardServer:
                                 "error": "paper_portfolio_unavailable",
                             },
                         )
+                    else:
+                        self._send_json(200, payload)
                     return
                 if path == "/api/reconciliation":
                     try:
