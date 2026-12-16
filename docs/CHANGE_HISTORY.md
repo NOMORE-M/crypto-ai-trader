@@ -681,7 +681,7 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 
 
 ## PR #108 — docs: refresh December 17 owner handover and local validation policy
-- Merged (UTC): pending
-- Merge commit: pending
-- Pull request: pending
+- Merged (UTC): 2026-12-16 14:48:56 UTC
+- Merge commit: [b2b6791e224d5eccba15a543decb5c9e9345f4dd](https://github.com/NOMORE-M/crypto-ai-trader/commit/b2b6791e224d5eccba15a543decb5c9e9345f4dd)
+- Pull request: [#108](https://github.com/NOMORE-M/crypto-ai-trader/pull/108)
 - Summary: Refresh README and next-session handover to the live 17 December main state after PRs #105–#107; record their confirmed merge timestamps and commits; distinguish empty GitHub Actions runner-provisioning failures from Python test results; make local VMware Ruff/mypy/pytest output the required code-validation evidence; confirm disposable PR branch auto-deletion; clarify that issue #94 is now an owner-PC quote/after-cost evidence task; and restate that early-surge prediction remains research-only while production continues to predict the general +5%-before-stop event. Documentation only; no Python behavior, local .env, SQLite data, model artifacts, risk, paper execution or live-trading policy changes.
