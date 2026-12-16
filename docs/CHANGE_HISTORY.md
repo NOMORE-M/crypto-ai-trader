@@ -661,20 +661,27 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 - Summary: Record PR #103's merge and update README/handover to replace the obsolete quote-capture design task with owner-PC verification and activation steps. Clarify that local inventory coverage is not exact training-batch membership or selected-signal spread evidence. Record the runner-provisioning failure without claiming quality tests passed. Documentation only; no runtime, model, database, capture, risk, promotion or execution behaviour changes.
 
 ## PR #105 — fix(runtime): treat insufficient candle history as no-trade
-- Merged (UTC): pending
-- Merge commit: pending
+- Merged (UTC): 2026-12-16 13:30:01 UTC
+- Merge commit: [901a5b275f7720899005270a6c94adde9a503d1a](https://github.com/NOMORE-M/crypto-ai-trader/commit/901a5b275f7720899005270a6c94adde9a503d1a)
 - Pull request: [#105](https://github.com/NOMORE-M/crypto-ai-trader/pull/105)
 - Summary: Treat fewer-than-required completed candles as a normal market eligibility outcome rather than a cycle runtime error. Persist an explicit `insufficient_candle_history` NO_TRADE reason for each configured horizon, and skip the ticker request for those markets. Other invalid/stale ticker, candle identity, analysis and runtime errors continue to degrade the cycle. Preserve the configured minimum-history requirement and all model calibration, spread-coverage, after-cost, promotion, paper and live-execution safeguards. Add regression coverage for the expected eligibility path. No database schema/data changes or quote-capture configuration changes.
 
 
 ## PR #106 — feat(dashboard): add read-only quote capture and storage health
-- Merged (UTC): pending
-- Merge commit: pending
+- Merged (UTC): 2026-12-16 13:49:58 UTC
+- Merge commit: [fe99cbbcd55d30537f7fa342bf8051622b0e7f82](https://github.com/NOMORE-M/crypto-ai-trader/commit/fe99cbbcd55d30537f7fa342bf8051622b0e7f82)
 - Pull request: [#106](https://github.com/NOMORE-M/crypto-ai-trader/pull/106)
 - Summary: Add a loopback-only read endpoint and Market Data dashboard page reporting the current process's broad Spot quote-capture state, latest in-memory batch counts, success timestamp/age, SQLite database/WAL/SHM file sizes and filesystem free space. Capture metadata is retained only in process memory and resets on restart; browser-side net file-size change is measured only while the dashboard tab remains open. The endpoint uses file metadata and filesystem statistics only, performs no database aggregation or writes, and does not change capture settings, retention, model features, training, promotion, paper execution or live-trading policy. Add endpoint and dashboard regression assertions.
 
 ## PR #107 — feat(dashboard): explain no-trade decisions and paginate history
-- Merged (UTC): pending
-- Merge commit: pending
+- Merged (UTC): 2026-12-16 14:13:41 UTC
+- Merge commit: [96bcd7d408398884e09201ef7e8fb7e09b79c77](https://github.com/NOMORE-M/crypto-ai-trader/commit/96bcd7d408398884e09201ef7e8fb7e09b79c77)
 - Pull request: [#107](https://github.com/NOMORE-M/crypto-ai-trader/pull/107)
 - Summary: Add a read-only dashboard panel backed by the existing per-horizon diagnostics endpoint, showing active/candidate/unavailable model coverage, latest-cycle NO_TRADE reason counts, directional decisions and order/skip totals so operators can distinguish model availability from lack of an eligible signal or an execution skip. Remove the implicit 50-row closed-position display cap with bounded offset/limit pagination, total-count metadata and a load-next control. Keep each history response bounded, preserve full-history realised P/L and fees, and add regression coverage for pagination and diagnostics display. No fill data or trading policy is changed; no calibration, promotion, spread/after-cost, risk or live-execution gate is relaxed.
+
+
+## PR #108 — docs: refresh December 17 owner handover and local validation policy
+- Merged (UTC): pending
+- Merge commit: pending
+- Pull request: pending
+- Summary: Refresh README and next-session handover to the live 17 December main state after PRs #105–#107; record their confirmed merge timestamps and commits; distinguish empty GitHub Actions runner-provisioning failures from Python test results; make local VMware Ruff/mypy/pytest output the required code-validation evidence; confirm disposable PR branch auto-deletion; clarify that issue #94 is now an owner-PC quote/after-cost evidence task; and restate that early-surge prediction remains research-only while production continues to predict the general +5%-before-stop event. Documentation only; no Python behavior, local .env, SQLite data, model artifacts, risk, paper execution or live-trading policy changes.
