@@ -1,6 +1,6 @@
 # Crypto AI Trader
 
-**Current project snapshot: 17 December 2026 (UTC).** This README describes the current implementation and the latest confirmed owner-PC state. The dated record of merged work is maintained separately in [docs/CHANGE_HISTORY.md](docs/CHANGE_HISTORY.md).
+**Current project snapshot: 18 December 2026 (Sydney).** This README describes the current implementation and the latest confirmed owner-PC state. The dated record of merged work is maintained separately in [docs/CHANGE_HISTORY.md](docs/CHANGE_HISTORY.md).
 
 ## Purpose
 
@@ -24,7 +24,7 @@ A local-first cryptocurrency market-intelligence, upward-surge forecasting and p
 | Dashboard | Local, read-only, loopback-only HTTP dashboard with quote-capture freshness, latest-batch coverage and SQLite/filesystem storage visibility |
 | Live trading | Not implemented; remains locked |
 
-### Latest owner-PC and merged-code checkpoint — 17 December 2026
+### Latest owner-PC and merged-code checkpoint — 18 December 2026 (Sydney)
 
 - **GitHub base for this update:** the latest code-bearing merge is PR #118, squash-merged at `a3adf1c1b4f79ac0aa668d6ca7effc6de7124572`; it makes broad Spot quote writes idempotent per instrument/timeframe/bucket and re-anchors read-only report ages at completion. PR #120 refreshed the handover; PR #121 finalized its merge-history record. This documentation update started from `main` at `1f14d7a`.
 - **Owner checkout:** the owner fast-forwarded VMware to `1f14d7a`. The same four personal untracked files remain and must be preserved: `.env.backup.20261212-035855`, `.env.backup.20261212-035902`, `resume-jun2026-nov2026.py` and `src/crypto_trader/trading_execution.py.backup`. Keep the checkout on `main`; do not clean, reset, reimport or move local data.
@@ -36,6 +36,15 @@ A local-first cryptocurrency market-intelligence, upward-surge forecasting and p
 - **Latest owner-data training run — 17 December:** started at 05:44:39 UTC and completed at 06:49:50 UTC; 542/542 instruments had history; the snapshot multiplier was 1; eight candidates were registered and zero promoted. The newest eight model records contained 63 selected strategy signals in total and **zero signals with point-in-time spread evidence**. Their after-cost strategy means were therefore unavailable. Seven of eight Brier skill scores were positive, while 18h was slightly negative; this alone is not promotion evidence. Early-surge precision for the few horizons with signals is based on small counts. The `/api/models` endpoint returns full registry history, not just the latest eight models.
 - **Next acceptance order:** continue forward 5m quote capture and compare read-only continuity totals at separate checkpoints; establish point-in-time spread coverage for held-out selected signals; then assess a fresh training run. Keep multiplier 1 until the quote evidence is representative. Only then run the controlled multiplier-2 experiment, keeping natural prevalence, chronological purging, untouched audit/test rows, the 30,000 fit cap and all calibration/economic gates. No candidate may be promoted without complete spread coverage and positive held-out after-cost evidence.
 - **Long-surge objective and safety:** production surge v4 predicts +5% before the initial -6% stop at any point in the horizon; it is not an early-entry target. The first-third-of-horizon classifier remains research-only. Keep `TRADING_MODE=paper`, `LIVE_TRADING_ENABLED=false`, `APP_DASHBOARD_HOST=127.0.0.1` and the 0.1% per-fill paper fee assumption. Live execution remains unimplemented.
+
+### Follow-up owner-PC quote-capture verification — 17 December 2026 UTC (18 December Sydney)
+
+- **Restart:** the owner launched the existing application with `crypto-ai-trader` at 13:49:25 UTC. The dashboard reported `http://127.0.0.1:8765`. Startup captures reported 542/542 symbols, zero missing, zero invalid and zero duplicate symbols.
+- **Capture API:** `/api/quote-capture` reported `enabled=true`, `task_running=true`, status `captured`, last success at 13:54:59.936 UTC, 542 observations saved, zero missing symbols, invalid quotes or duplicate symbols, and no capture error. The market-data SQLite file was about 28.13 GB, with about 59.4 GB filesystem space free at that check.
+- **Post-restart continuity comparison:** the previous checkpoint showed 378 stored quote rows, 318 distinct 5m buckets, 60 duplicate interval rows, 67 unobserved intervals and 82.5974% interval coverage. The later report showed 383 stored rows, 323 distinct buckets, the same 60 duplicate rows, 68 unobserved intervals and 82.6087% coverage; invalid and unaligned rows remained zero. The latest reported bucket began at 14:15 UTC. The unchanged duplicate count across five additional distinct buckets, together with clean capture results, is encouraging evidence that new captures are not adding duplicate interval rows. It is a bounded runtime check, not proof for every restart/concurrency scenario; historical duplicate rows were not modified.
+- **Database totals at the later report:** 82,610,188 stored candles and 207,662 total market observations. The total observation count includes datasets beyond broad quote snapshots and must not be interpreted as quote rows alone. The report's 540/540 inventory result is a universe-level proxy, not selected-signal point-in-time spread coverage.
+- **Why the audit was slow:** the existing `coverage` command has no recent-time-window argument. Its candle inventory groups the full selected timeframe, `--include-quote-continuity` also aggregates stored observations and performs quote-bucket JSON checks. On this archive it is a heavyweight read-only audit, not evidence that the collector is stalled. Do not rerun it for each 5m bucket; use the lightweight `/api/quote-capture` endpoint for routine process monitoring and reserve the full archive report for later milestone comparisons.
+- **Remaining gates:** post-restart `/api/health` and `/api/reconciliation` evidence has not yet been supplied. Point-in-time spread coverage for held-out selected model signals and positive held-out after-cost returns are still unproven. Keep snapshot multiplier 1 and do not promote candidates or infer profitability from this collector check.
 
 ## Architecture
 
