@@ -373,13 +373,28 @@ These actual layouts are consistent with the query scope and the local primary-k
 
 ### PR #115 merged — scoped ticker retrieval
 
-PR #115 ([merged 17 December 2026 at 05:12:44 UTC](https://github.com/NOMORE-M/crypto-ai-trader/pull/115)) is merged as `b41ddcdda543f9c012a20317ca4465d3bd38e069`. It updates the ticker lookup to constrain `exchange_id`, `market_type`, `product_type` and `symbol`; aligns the market-ticker primary-key and both market index DDL declarations with the scope-aware table/query design; updates schema-audit and query-plan expectations; and adds a regression test with the same symbol in two product types. It also asserts that the latest-ticker query can use `idx_tickers_latest` without a temporary ORDER BY B-tree on the fixture.
+PR #115 ([merged 17 December 2026 at 05:12:44 UTC](https://github.com/NOMORE-M/crypto-ai-trader/pull/115)) is merged as `b41ddcdda543f9c012a20317ca4465d3bd38e069`. It scopes latest-ticker retrieval by exchange, market type, product type and symbol, aligns DDL/audit definitions with the actual scope-aware schema, and adds product-scope regression/query-plan coverage.
 
-The owner's most recent VMware run was pulled from the old `main` commit `5afad93` before PR #115 was merged. Its Ruff, mypy and pytest successes therefore do not yet validate this change; its two schema-index mismatches and old latest-ticker plan are expected for that pre-merge code. GitHub Actions for PR #115 failed without executable job steps or retrievable logs, so no CI test pass is claimed. The change does not touch the owner's stores or perform an index migration.
+### Post-merge owner-PC verification — 17 December 2026
+
+The owner fast-forwarded `main` from `5afad93` to `ba45597` and reported:
+- Ruff: all checks passed.
+- Mypy: no issues in 12 source files.
+- Pytest: **502 passed, 2 failed, 1 optional Binance integration test skipped**, **83% total coverage**.
+- Read-only schema audit: **14/14 declared indexes matched**, all four stores and all required tables present.
+- Read-only latest-ticker plan now uses all four equality predicates:
+  `SEARCH market_tickers USING INDEX idx_tickers_latest (exchange_id=? AND market_type=? AND product_type=? AND symbol=?)`. No temporary ORDER BY B-tree is reported.
+- Candle-range plan continues to use `idx_candles_range` across exchange, market, product, symbol, timeframe and time bounds.
+
+The two test failures are isolated to migration/test-fixture logic, not the live database:
+1. `test_sqlite_store_migrates_legacy_candle_schema_without_scope_columns` failed because `_create_schema` tried to create the new scope-aware `idx_candles_range` before `_ensure_candle_scope_columns` had added the missing legacy columns. The exception was `sqlite3.OperationalError: no such column: market_type` on a temporary pytest database.
+2. `test_market_query_plan_audit_is_read_only_and_reports_primary_keys` assumed the fixture's planner must choose the literal secondary-index name `idx_tickers_latest`. SQLite is free to use an equivalent primary-key index when it can satisfy the same predicates/order. The actual owner-database plan does choose `idx_tickers_latest` and is healthy.
+
+PR #116 (branch `fix/legacy-candle-index-migration`) moves scope-aware candle-index creation until after the additive legacy-column migration, extends the legacy migration test to check index columns, and changes the synthetic plan test to assert the four constrained identity predicates and absence of a temporary sort, without pinning SQLite to one equivalent index choice. It does not drop/rebuild indexes or touch owner databases.
 
 ### Next local verification
 
-Keep the checkout on `main` and fast-forward to the latest origin state. No remote feature branch checkout is needed:
+After PR #116 is merged, keep the checkout on `main` and run:
 
 ```bash
 cd ~/GitHubTraderBot
@@ -394,7 +409,7 @@ crypto-ai-trader-sqlite audit-schema --data-dir /mnt/archive/crypto-ai-trader/da
 crypto-ai-trader-sqlite audit-query-plans --data-dir /mnt/archive/crypto-ai-trader/data
 ```
 
-Verify rather than assume: `audit-schema` should report all 14 declared indexes matching, and the latest-ticker plan should constrain exchange, market type, product type and symbol using `idx_tickers_latest` without `USE TEMP B-TREE FOR ORDER BY`. The candle-range plan should continue to use `idx_candles_range` across its full scope and time range. Send the complete output for review. Both audit commands are read-only; no backup is needed for these reports. Do not run manual index repairs or rebuild any store.
+Expected evidence to verify: all tests pass (the optional public Binance test may still skip); the schema audit remains at 14/14; the actual latest-ticker plan retains all four equality predicates without a temporary sort; and the candle-range plan remains indexed. Both audit commands are read-only. Do not manually repair indexes or rebuild any store.
 
 Keep broad quote capture disabled pending the separate capacity/evidence review. Preserve all four SQLite files and their WAL/SHM companions. Live execution remains disabled and unimplemented; keep paper mode and loopback dashboard settings unchanged.
 
