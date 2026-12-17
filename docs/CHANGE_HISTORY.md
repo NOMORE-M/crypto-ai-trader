@@ -831,7 +831,15 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 
 
 ## PR #136 — docs: record exact-tip VMware validation and next spread gate
-- Status: pending merge metadata.
-- Pull request: (added when opened)
+- Merged (UTC): 2026-12-17 16:16:37 UTC
+- Merge commit: [11ee66d869b7d952cb3ed9ad14515899568d3923](https://github.com/NOMORE-M/crypto-ai-trader/commit/11ee66d869b7d952cb3ed9ad14515899568d3923)
+- Pull request: [#136](https://github.com/NOMORE-M/crypto-ai-trader/pull/136)
 - Summary: Record the owner's fast-forward pull to `d67ec38858b1ca38de4ae776d5fd9a043de3968e` and exact-tip Python 3.12.3 VMware results: Ruff passed, strict mypy passed on 13 source files, and pytest reported 510 passed / 1 optional Binance integration test skipped / 0 failed with 82% total coverage. Preserve the four explicitly observed untracked files and move the handover from code validation to current runtime/model diagnostics and per-selected-signal spread coverage.
 - Validation: documentation-only update grounded in the owner's pasted complete command output. No source code or tests changed. No additional VMware results are claimed.
+
+
+## PR #137 — docs: finalize PR 136 merge checkpoint
+- Status: pending merge metadata.
+- Pull request: (added when opened)
+- Summary: Record the confirmed PR #136 merge metadata and distinguish the documentation-only main tip from the exact source-code commit validated on VMware.
+- Validation: documentation-only consistency update; no Python tests, source code, or local owner data changed.
