@@ -341,29 +341,61 @@ If using one microstructure feed across a full 60,000-candle history, the observ
 8. **Use a 72-hour soak only when useful.** It may be run later for release/stability certification, but it is not required before continuing code, test or data-quality improvements. Perform database integrity checks and coordinated backups on their normal schedule and before any maintenance or import that requires the application to stop.
 9. **Preserve candidate auditability and the live boundary.** Candidate-backed paper positions must retain model ID/version/source. Candidate fallback is not production promotion. Live trading remains unimplemented and disabled; no step here authorises private exchange credentials or real orders.
 
-## 9. Next technical task — assess SQLite index differences without modifying stores
+## 9. SQLite query-plan findings and scoped ticker correction
 
-PR #112 is merged as `7fca89d6fe735e493bde2a893f0c78f878cd7aab` (17 December 2026, 01:14:48 UTC). It adds `crypto-ai-trader-sqlite audit-schema --data-dir PATH`, a metadata-only read-only audit of all four SQLite stores. It checks the 18 required application tables and 14 declared operational indexes, including key order, DESC flags, BINARY collation, uniqueness and the partial-index predicate. It does not create or repair indexes, run migrations, checkpoint WAL or change data. PR #113 merged at `9f2d9fc9c1a926eb76fcefff466442a4e332749e` (01:18:10 UTC) to correct Ruff's import ordering in the new tests.
+PR #112 is merged as `7fca89d6fe735e493bde2a893f0c78f878cd7aab` (17 December 2026, 01:14:48 UTC). It added the metadata-only, read-only `audit-schema` command. PR #113 merged as `9f2d9fc9c1a926eb76fcefff466442a4e332749e` (01:18:10 UTC) to correct Ruff import ordering. PR #114 merged as `4d06a3e694e42f1a47984cb8449e3aae81a8573f` (01:21:33 UTC) and added the read-only `audit-query-plans` command.
 
-The owner fast-forwarded local `main` to `dcb6944` and reported on Python 3.12.3:
-- Ruff found one `I001` import-order error in `tests/test_sqlite_maintenance.py`; PR #113 fixes this. A post-PR #113 Ruff rerun is still required.
-- Mypy passed with no issues in 12 source files.
-- Pytest: **500 passed, 1 optional Binance integration test skipped**, **83% coverage**.
-- The read-only schema audit found all 18 expected tables, and 12 of 14 expected indexes matched. No named index was missing.
+### Owner-PC verification — 17 December 2026
 
-The two mismatches are in `market_data.sqlite3`:
-- `idx_tickers_latest`: the tracked DDL expects `(exchange_id, symbol, observed_at_ms DESC)`; the local database reports extra `market_type, product_type` keys between `exchange_id` and `symbol`.
-- `idx_candles_range`: the tracked DDL expects `(exchange_id, symbol, timeframe, open_time_ms)`; the local database reports extra `market_type, product_type` keys before `symbol`.
+The owner fast-forwarded local `main` from `dcb6944` to `5afad93` and ran Ruff, mypy, pytest and the query-plan report on Python 3.12.3:
+- Ruff: all checks passed.
+- Mypy: no issues in 12 source files.
+- Pytest: **503 passed, 1 optional Binance public integration test skipped**, **83% total coverage**.
+- `audit-query-plans` completed read-only against `/mnt/archive/crypto-ai-trader/data/market_data.sqlite3`.
 
-These are schema-definition differences, not proof of corrupt data or missing indexes. The audit made no modifications. Do not drop, rebuild or replace either index based only on this report. The candle query filters both market and product scope; the ticker query does not. The actual usefulness of each index must be judged from SQLite's chosen query plan and the table's real primary-key layout.
+The candle-range plan is:
+`SEARCH market_candles USING INDEX idx_candles_range (exchange_id=? AND market_type=? AND product_type=? AND symbol=? AND timeframe=? AND open_time_ms>? AND open_time_ms<?)`.
+Its primary key is `(exchange_id, market_type, product_type, symbol, timeframe, open_time_ms)`. This is aligned with the actual query and index.
 
-PR #114 merged as `4d06a3e694e42f1a47984cb8449e3aae81a8573f` on 17 December 2026 at 01:21:33 UTC. It adds `crypto-ai-trader-sqlite audit-query-plans --data-dir PATH`, which runs only `EXPLAIN QUERY PLAN` for the current latest-ticker and bounded candle-range SELECT shapes through a read-only connection. After the owner has fast-forwarded local `main` to the current `origin/main`:
-1. Run `ruff check src tests`, `mypy src/crypto_trader`, and `pytest --cov=crypto_trader --cov-report=term-missing` again. The prior 500-pass result was on the PR #112 main state, before PR #113 and PR #114.
-2. Run `crypto-ai-trader-sqlite audit-query-plans --data-dir /mnt/archive/crypto-ai-trader/data`.
-3. Review both plan details and primary-key column lists. Use those results to decide whether the mismatched indexes are usable, redundant or in need of a separate source/migration change. Any index change must be a separate reviewed PR; do not perform it against the owner's four stores as an ad-hoc local operation.
+The latest-ticker plan is:
+`SEARCH market_tickers USING INDEX idx_tickers_latest (exchange_id=?)` followed by `USE TEMP B-TREE FOR ORDER BY`.
+Its primary key is `(exchange_id, market_type, product_type, symbol, observed_at_ms)`.
 
-Keep broad quote capture disabled until index readiness and disk/capture monitoring have been reviewed. Keep all four databases and WAL/SHM files in place; no backup is needed for these read-only reports. Live execution remains unimplemented and disabled; keep paper mode and loopback dashboard settings unchanged.
+### Diagnosis
 
-## 9. New-chat continuation prompt
+The ticker lookup in `SQLiteMarketDataStore._get_latest_ticker_sync` filtered only by `exchange_id` and `symbol`. It omitted the instrument's `market_type` and `product_type`, even though the local ticker table's primary key separates those scopes. This can return the latest ticker for another product sharing the same symbol, as well as causing SQLite to use only the first index key and build a temporary sort.
+
+The previous schema audit reported two index mismatches because the tracked DDL and audit expectations had omitted the scope columns:
+- Actual `idx_tickers_latest`: `(exchange_id, market_type, product_type, symbol, observed_at_ms DESC)`.
+- Actual `idx_candles_range`: `(exchange_id, market_type, product_type, symbol, timeframe, open_time_ms)`.
+
+These actual layouts are consistent with the query scope and the local primary-key definitions. The prior differences were not evidence of missing/corrupt indexes. No repair, migration, backup, WAL checkpoint or database write was performed.
+
+### Follow-up PR #115 — scoped ticker retrieval
+
+PR #115 (branch `fix/scoped-market-ticker-query-index`) updates the ticker lookup to constrain `exchange_id`, `market_type`, `product_type` and `symbol`; aligns the market-ticker primary-key and both market index DDL declarations with the scoped table/query design; updates the schema audit expectations and query-plan test; and adds a regression test with the same symbol in two product types. The change is code/tests/docs only. It does not touch the owner's stores or add an automatic index migration. The owner must verify it locally after the PR is available on `main`.
+
+### Next local verification
+
+After PR #115 is merged, keep the checkout on `main` and run:
+
+```bash
+cd ~/GitHubTraderBot
+git fetch origin
+git pull --ff-only origin main
+
+ruff check src tests
+mypy src/crypto_trader
+pytest --cov=crypto_trader --cov-report=term-missing
+
+crypto-ai-trader-sqlite audit-schema --data-dir /mnt/archive/crypto-ai-trader/data
+crypto-ai-trader-sqlite audit-query-plans --data-dir /mnt/archive/crypto-ai-trader/data
+```
+
+Expected evidence to verify, not assume: `audit-schema` should recognise the scope-aware ticker/candle index definitions, and the latest-ticker plan should constrain all four identity columns and no longer report a temporary B-tree for ordering. Send the full output for review. Both audit commands are read-only; no backup is needed for these reports. Do not run manual index repairs or rebuild any store.
+
+Keep broad quote capture disabled pending the separate capacity/evidence review. Preserve all four SQLite files and their WAL/SHM companions. Live execution remains disabled and unimplemented; keep paper mode and loopback dashboard settings unchanged.
+
+## 10. New-chat continuation prompt
 
 Start the next chat by reading this handover file and current GitHub state. Do not repeat the full repository audit. All repository edits must be performed remotely on GitHub via disposable branches and PRs; never ask the owner to edit tracked files or check out task branches locally. Keep the local checkout on `main` for pull-and-test only. Continue from the first unfinished item in section 8, update README/handover/change history through GitHub, preserve owner-local data/configuration, and keep production routing and trading paper-only.
