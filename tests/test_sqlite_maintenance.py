@@ -979,7 +979,6 @@ def test_schema_audit_requires_existing_data_directory(tmp_path: Path) -> None:
     assert not missing.exists()
 
 
-
 def test_market_query_plan_audit_is_read_only_and_reports_primary_keys(
     tmp_path: Path,
 ) -> None:
