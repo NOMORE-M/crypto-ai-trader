@@ -1,9 +1,22 @@
 # Next-session handover — Crypto AI Trader
 
-**Last updated:** Thursday, 17 December 2026 (Sydney)  
+**Last updated:** Friday, 18 December 2026 (Sydney)  
 **Purpose:** Continue improving the integrated paper-only release while the runtime is monitored at routine checkpoints. The 72-hour soak is optional release/stability evidence, not a prerequisite for engineering work. The current technical priority is broad, representative point-in-time Spot quote coverage, followed by fresh model evidence.
 
-## Current checkpoint — 17 December 2026
+## Current checkpoint — 18 December 2026 (Sydney)
+
+
+### Follow-up owner-PC quote-capture verification — 17 December 2026 UTC
+
+The owner restarted the existing application with `crypto-ai-trader` at 13:49:25 UTC. Startup reported the dashboard at `127.0.0.1:8765` and clean broad Spot captures (542/542 symbols; zero missing, invalid or duplicate symbols). The subsequent `/api/quote-capture` response confirmed capture enabled and running, status `captured`, last success 13:54:59.936 UTC, 542 saved observations, no capture error and zero missing/invalid/duplicate symbols. The database file was about 28.13 GB and filesystem free space about 59.4 GB at that check.
+
+A later full read-only continuity report, whose newest 5m bucket began at 14:15 UTC, showed 383 stored rows, 323 distinct buckets, 60 duplicate interval rows, 68 unobserved intervals, 82.6087% interval coverage and zero invalid/unaligned rows. The prior comparison was 378 rows, 318 distinct buckets, 60 duplicates, 67 unobserved intervals and 82.5974% coverage. The duplicate count therefore did not increase across five additional distinct bucket starts. Combined with successful 542-symbol capture batches that reported zero duplicate symbols, this is encouraging but bounded runtime evidence for PR #118 idempotency, not a proof for every restart/concurrency edge case. No historical rows were deleted or rewritten.
+
+The report also showed 82,610,188 candles and 207,662 total market observations (all observation datasets, not quote rows alone). Its 540/540 instrument-universe result remains only an inventory proxy, not point-in-time spread coverage for selected model signals.
+
+**Avoid repeating the full coverage report for routine checks.** The current CLI has no recent-window flag: it aggregates the selected candle timeframe, then `--include-quote-continuity` adds observation aggregation and quote-bucket JSON checks. This is expensive on the 82.6-million-candle archive. Use `curl -fsS http://127.0.0.1:8765/api/quote-capture` for routine lightweight capture monitoring; reserve full archive scans for milestone comparisons.
+
+Post-restart `/api/health` and `/api/reconciliation` outputs are still outstanding. Selected-signal spread coverage and positive held-out after-cost evidence also remain unproven. Keep snapshot multiplier 1; do not promote or start a density experiment based solely on clean collector batches.
 
 This checkpoint supersedes older owner-PC/runtime snapshots and task ordering later in this document where they conflict.
 
