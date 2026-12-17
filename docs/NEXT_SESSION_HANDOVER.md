@@ -40,7 +40,7 @@ This checkpoint supersedes older owner-PC/runtime snapshots and task ordering la
 
 ### Latest owner-PC verification — 17 December 2026, about 13:01 UTC
 
-This is the newest owner-supplied runtime/data/model checkpoint and supersedes earlier statements in this file that the PR #118 process restart or fresh training evidence had not been checked.
+This is the newest owner-supplied runtime/data/model checkpoint. Runtime health, capture activity, reconciliation and a 17 December training payload are now checked; the dashboard does not expose the running process's source commit SHA, so the exact runtime code generation still needs to be confirmed rather than inferred.
 
 - **Repository and preservation:** local `main` is synchronized at `1f14d7a`. The same four personal untracked files remain; do not modify them. The active market-data archive is `/mnt/archive/crypto-ai-trader/data/market_data.sqlite3`.
 - **Important CLI path correction:** `crypto-ai-trader-sqlite coverage` defaults to `./data` and does not read the application's `.env` database path. Always pass `--data-dir /mnt/archive/crypto-ai-trader/data` for the owner archive. The earlier zero-candle report read `/home/b/GitHubTraderBot/data/market_data.sqlite3`; it was a path mismatch, not evidence of lost historical data.
