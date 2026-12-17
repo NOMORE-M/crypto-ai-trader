@@ -757,14 +757,33 @@ def _create_schema_audit_stores(directory: Path) -> None:
                 table_columns.setdefault(table, set()).update(
                     name for name, _ in columns
                 )
+            primary_keys = {
+                "market_tickers": ("exchange_id", "symbol", "observed_at_ms"),
+                "market_candles": (
+                    "exchange_id",
+                    "market_type",
+                    "product_type",
+                    "symbol",
+                    "timeframe",
+                    "open_time_ms",
+                ),
+            }
             if filename == "market_data.sqlite3":
                 table_columns["market_observations"].add("instrument_json")
+                table_columns["market_candles"].update(
+                    {"market_type", "product_type"}
+                )
             for table, columns in table_columns.items():
                 if not columns:
                     columns.add("audit_placeholder")
                 definitions = ", ".join(
                     f'"{column}" TEXT' for column in sorted(columns)
                 )
+                primary_key = primary_keys.get(table)
+                if primary_key is not None:
+                    definitions += ", PRIMARY KEY (" + ", ".join(
+                        f'"{column}"' for column in primary_key
+                    ) + ")"
                 connection.execute(
                     f'CREATE TABLE "{table}" ({definitions})'
                 )
@@ -979,6 +998,13 @@ def test_market_query_plan_audit_is_read_only_and_reports_primary_keys(
     assert set(plans) == {"latest_ticker", "candle_range"}
     assert plans["latest_ticker"]["table"] == "market_tickers"
     assert plans["candle_range"]["table"] == "market_candles"
+    assert plans["latest_ticker"]["primary_key_columns"] == [
+        "exchange_id", "symbol", "observed_at_ms"
+    ]
+    assert plans["candle_range"]["primary_key_columns"] == [
+        "exchange_id", "market_type", "product_type",
+        "symbol", "timeframe", "open_time_ms"
+    ]
     assert plans["latest_ticker"]["plan_details"]
     assert plans["candle_range"]["plan_details"]
     after = {
