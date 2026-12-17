@@ -869,8 +869,9 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 - Validation: documentation-only update; no source code, tests, local data or runtime settings changed.
 
 ## PR #141 — docs: record 18 December runtime and model acceptance evidence
-- Status: pending merge metadata.
-- Pull request: (added when opened)
+- Merged (UTC): 2026-12-17 20:32:50 UTC
+- Merge commit: [b89c0d809ad3070015b41db9535f09974b02aa2b](https://github.com/NOMORE-M/crypto-ai-trader/commit/b89c0d809ad3070015b41db9535f09974b02aa2b)
+- Pull request: [#141](https://github.com/NOMORE-M/crypto-ai-trader/pull/141)
 - Summary: Record the latest owner-supplied health, quote-capture, reconciliation and training payloads; add the per-horizon held-out spread/gross-return assessment; preserve the no-promotion/multiplier-1 decision; and reprioritise read-only held-out spread-coverage diagnostics. Documentation only; no source code, tests, runtime settings, owner data or trading policy changed.
 - Validation: documentation-only consistency update; Python tests not required.
 
