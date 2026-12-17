@@ -33,6 +33,7 @@ DATABASE_FILES = (
 )
 MANIFEST_NAME = "manifest.json"
 
+
 class SQLiteMaintenanceError(RuntimeError):
     """Raised when a local database set cannot be safely verified or backed up."""
 
