@@ -16,6 +16,38 @@
 
 
 
+### Latest owner runtime and model gate evidence — 18 December 2026 (Sydney)
+
+The owner supplied the current JSON from the existing loopback application. API event timestamps are UTC on 17 December; this checkpoint is dated 18 December in Sydney.
+
+- **Health:** scheduler/model ready; paper mode; live trading disabled. Protective-exit monitor interval 5 seconds, 1,311 checks and zero errors (last checked 20:28:04.470 UTC). The latest cycle completed at 20:27:38.055 UTC with 542 discovered, 50 selected/processed, 400 decisions (all NO_TRADE), no directional decisions, orders, fills, rejects, execution skips or errors.
+- **Quote capture:** enabled/running, captured; success at 20:24:59.676 UTC, age 198.128 seconds at query time; 542/542 observations saved, zero missing, invalid or duplicate symbols. Database 28,176,805,888 bytes; filesystem free 59,304,013,824 / 210,239,463,424 bytes (about 28.2%). Continue monitoring free space while forward capture runs.
+- **Reconciliation:** consistent with no issues at 20:28:17.838 UTC; 2,678 orders, 504 fills, 127 positions, 1,008 ledger entries and 36 protective plans audited.
+- **Training:** ID d35dbc10e1d342b4a6397f5e662b20c5; candidate_rejected; started 05:44:39.817 and completed 06:49:50.389 UTC on 17 December; 542/542 instruments with history; multiplier 1; eight candidates, zero promotions. The endpoint does not expose the training code SHA; do not infer it from the later local test commit.
+- **Eight newest models:** 63 selected strategy signals total (4h 2, 8h 9, 12h 12, 18h 19, 24h 21; 15m/30m/1h zero). **All eight have zero selected signals with spread**, so all after-cost mean/positive-rate fields are unavailable. Brier skill is positive on seven horizons and negative at 18h. The best Brier skill is 4h (+0.2083), but it has only two selected signals, below the five-signal minimum. Gross means are +4.639% (4h, n=2), +0.414% (8h, n=9), +1.384% (12h, n=12), -1.041% (18h, n=19) and -0.130% (24h, n=21). These are gross-only, low-support results, not net expectancy.
+- **Per-horizon test evidence:**
+
+| Horizon | Audit surge positives | Brier skill | Selected signals | Gross mean | With spread | Net mean |
+|---|---:|---:|---:|---:|---:|---:|
+| 15m | 4 | +0.0146 | 0 | — | 0 | unavailable |
+| 30m | 11 | +0.0706 | 0 | — | 0 | unavailable |
+| 1h | 23 | +0.1741 | 0 | — | 0 | unavailable |
+| 4h | 88 | +0.2083 | 2 | +4.639% | 0 | unavailable |
+| 8h | 121 | +0.1085 | 9 | +0.414% | 0 | unavailable |
+| 12h | 174 | +0.1116 | 12 | +1.384% | 0 | unavailable |
+| 18h | 247 | -0.0163 | 19 | -1.041% | 0 | unavailable |
+| 24h | 351 | +0.0687 | 21 | -0.130% | 0 | unavailable |
+
+- **Rare-event/entry caveats:** 15m calibration is rejected because there are only two positive fit examples and four positive audit examples. Do not interpret its ECE of 0.0031 as evidence of strong calibration. Early-surge precision is based on 2–8 selected signals (4h's 1.0 is n=2); the first-third-of-horizon candle-resolution target remains research-only. feature_ablation_enabled=false, so this run does not measure incremental value by feature family.
+- **Temporal interpretation:** this training run finished at 06:49:50 UTC, while the latest successful capture supplied here is at 20:24:59 UTC. Later snapshots cannot be backdated into prior feature cutoffs. The new batch proves the collector is functioning now; it does not resolve historical held-out signal coverage.
+- **Decision:** keep multiplier 1; no model promotions; no adjustment to spread, calibration, signal-count or positive-net-return gates; remain paper-only/live-disabled.
+
+### Diagnostic work to do next
+
+The evaluator currently counts spread only when a selected strategy signal's feature vector already contains a valid spread_percent; after-cost return is intentionally left unavailable unless every selected signal has spread. The point-in-time provider selects only same-instrument quote observations received no later than the candle feature cutoff, no more than two 5m bars old, with positive bid and best_bid < best_ask. Those conservative constraints should remain.
+
+Add read-only held-out diagnostics for (a) all test rows with a valid point-in-time spread, (b) selected strategy rows with a valid spread, and (c) their respective coverage rates. This will distinguish absent historical quote coverage from sparse signal-time overlap without changing model inputs or promotion rules.
+
 ### Follow-up owner-PC quote-capture verification — 17 December 2026 UTC
 
 The owner restarted the existing application with `crypto-ai-trader` at 13:49:25 UTC. Startup reported the dashboard at `127.0.0.1:8765` and clean broad Spot captures (542/542 symbols; zero missing, invalid or duplicate symbols). The subsequent `/api/quote-capture` response confirmed capture enabled and running, status `captured`, last success 13:54:59.936 UTC, 542 saved observations, no capture error and zero missing/invalid/duplicate symbols. The database file was about 28.13 GB and filesystem free space about 59.4 GB at that check.
@@ -390,18 +422,19 @@ Preserve the complete `feature_ablation_results` payload with training ID, code 
 
 If using one microstructure feed across a full 60,000-candle history, the observation cap may need to be 60,000 per instrument. If both flow and depth feeds are enabled, it may need to be 120,000. Do not increase the cap or enable capture blindly; review RAM, database growth, watchlist size and Binance request weight first.
 
-## 8. Next work, in order — after exact-tip VMware validation on 18 December
+## 8. Next work, in order — spread diagnostics before another training run
 
-The latest code-bearing commit verified by the owner is `d67ec38858b1ca38de4ae776d5fd9a043de3968e` (PR #133). Documentation-only PRs #134–#138 followed and do not change this source/test validation result. On that code commit, Python 3.12.3 VMware checks passed: Ruff clean, strict mypy clean across 13 source files, pytest 510 passed / 1 skipped / 0 failed, 82% coverage. The historical PR #118 quote-idempotency comparison and post-restart health/reconciliation evidence are already recorded; do not repeat expensive archive scans or old restart checks without a specific reason. The next unresolved gate is selected-signal spread evidence, not code quality or quote collector implementation.
+The owner has now completed the exact-tip VMware quality run and supplied all five requested runtime/model JSON payloads. The tested code-bearing commit remains d67ec38858b1ca38de4ae776d5fd9a043de3968e: Python 3.12.3, Ruff clean, strict mypy clean across 13 files, 510 passed / 1 optional read-only Binance skip, 82% coverage. Runtime health, quote capture and paper reconciliation are healthy, but the latest eight candidates still have zero selected-signal spread coverage and no after-cost return. Do not repeat the full archive scan or retrain at multiplier 2.
 
-1. **Capture the current runtime state without starting a duplicate.** Query the existing app's `/api/health`, `/api/quote-capture`, and `/api/reconciliation`. Report timestamp, scheduler/model readiness, capture last-success age/batch status, paper mode/live-disabled state and reconciliation status. If no app is running, follow the documented single-instance startup procedure; never launch a second copy.
-2. **Inspect the latest model evidence.** Fetch `/api/training` and the eight newest `/api/models` records only. Keep the training ID, code SHA, timeframe/horizon, selected signal counts, point-in-time spread counts/coverage, quote age, and gross/after-cost LONG protective-path metrics attached to each horizon. The last documented eight-model run had 63 selected signals and zero with spread; do not assume this changed just because capture is healthy.
-3. **Resolve the selected-signal spread gate.** For every selected held-out signal, verify that the quote observation belongs to the same stable instrument identity, was received no later than the feature timestamp, is within the two-base-candle age bound, and has `best_bid < best_ask`. The current feature provider enforces those conditions, but the old training payload had zero spread coverage. Do not infer it from quote-universe bucket coverage.
-4. **Run fresh owner-data training only after confirming capture/observation coverage.** Keep multiplier 1 first. Record candidate counts, promotion reasons, natural fit/calibration/test class counts, calibration ECE, Brier skill, selected signal support and after-cost LONG expectancy. Preserve every calibration, holdout, spread and positive-net-return promotion gate.
-5. **Run the multiplier-2 density comparison only when warranted.** Use identical code, target, split and instrument universe; compare the same untouched audit/test timestamps with multiplier 1 and 2. Keep the 30,000 fit-row ceiling, natural prevalence, chronological purging, 20% unseen-instrument holdout and all promotion rules fixed. The denser pre-split sample is a support experiment, not a guarantee of improved accuracy.
-6. **Test early-entry quality, not just eventual surge detection.** On identical untouched splits, report early-event prevalence, AP, Brier skill, log loss, calibration fit/audit support and ECE, fixed-threshold precision/recall/support, lead time, spread coverage and net LONG protective-path returns. The current early label is a first-third-of-horizon candle-resolution upper-bound proxy; it does not itself prove that entry is economically attractive. Keep this head research-only.
-7. **Only then test a model challenger.** Keep the regularised linear model as benchmark. A GAM or shallow boosted-tree challenger is justified only after representative data coverage and repeatable held-out entry-quality lift across future time windows and unseen instruments. Use identical feature snapshots, labels, splits, calibration and cost assumptions; compare incremental value rather than training fit. Keep all failed horizons at NO_TRADE and all research flags false outside controlled experiments.
-8. **Record new owner evidence remotely.** Update README, this handover and change history through a disposable GitHub branch/PR. Never ask the owner to edit tracked files locally. The 72-hour soak remains optional.
+1. **Completed — runtime checkpoint.** The 18 December owner payload shows scheduler/model ready, paper/live-disabled, protective-exit monitor 1,311 checks/zero errors, 542/542 current quote observations saved, and reconciliation consistent across 2,678 orders, 504 fills, 127 positions, 1,008 ledger entries and 36 protective plans. The latest cycle processed 50 instruments and recorded 400 NO_TRADE decisions, with no orders or errors.
+2. **Completed — model checkpoint.** Latest training ID d35dbc10e1d342b4a6397f5e662b20c5, multiplier 1, eight candidates registered, zero promoted. The eight models have 63 selected signals in aggregate and zero selected-signal spreads; net metrics are unavailable. The training API did not provide a source commit SHA. Preserve per-horizon counts and values from the latest runtime section above.
+3. **Next code task — improve spread-coverage observability.** Extend held-out evaluation diagnostics with the count/rate of all test rows carrying a valid point-in-time spread, separately from selected strategy signal spread count/rate. Add regression tests and keep these fields out of model inputs. This distinguishes globally missing historical quotes from selected-signal timestamp mismatch. If practical, also report reason counts for absent, post-cutoff, stale and invalid quote candidates without weakening eligibility.
+4. **Verify the observation join before changing capture.** Preserve stable exchange/market/product/symbol identity. A quote must have been received by the candle feature cutoff, be no more than two base-candle intervals old, and have positive bid/ask with best_bid < best_ask. Never backdate a later quote or infer coverage from a current 542/542 capture batch or quote-universe inventory.
+5. **Accumulate representative forward evidence, then rerun multiplier 1.** Use the same canonical training configuration and keep paper-only. Record test-row spread coverage, selected-signal coverage, per-horizon calibration/class support, Brier skill, at-threshold signal counts and after-cost LONG protective-path means. Do not rerun until the selected holdout period has sufficient point-in-time evidence.
+6. **Only then consider multiplier 2.** Compare the same target, code, split, instrument universe and untouched audit/test timestamps. Preserve natural prevalence, chronological purging, the 30,000 fit-row cap, 20% unseen-instrument holdout and every existing promotion gate.
+7. **Measure early-entry quality independently.** On identical untouched splits, report early-event prevalence, AP, Brier skill, log loss, calibration fit/audit support and ECE, fixed-threshold precision/recall/support, lead time, spread coverage and net LONG protective-path returns. The current first-third-of-horizon label is a candle-resolution upper-bound proxy; keep it research-only.
+8. **Compare model families only after data acceptance.** Keep regularised linear as benchmark; test a GAM or shallow boosted trees only on identical features/labels/splits/costs and future windows/unseen assets. Seek stable held-out entry-quality lift, not training-fit gains.
+9. **Record owner evidence remotely.** Update README, this handover and change history through a disposable GitHub branch/PR. Never ask the owner to edit tracked files locally. The 72-hour soak remains optional.
 
 ## 9. SQLite query-plan findings and scoped ticker correction
 
