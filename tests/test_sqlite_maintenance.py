@@ -8,10 +8,10 @@ from pathlib import Path
 import pytest
 
 from crypto_trader.sqlite_maintenance import (
-    DATABASE_FILES,
-    SQLiteMaintenanceError,
     _REQUIRED_INDEXES,
     _REQUIRED_TABLES,
+    DATABASE_FILES,
+    SQLiteMaintenanceError,
     _build_parser,
     audit_sqlite_schema,
     backup_stores,
