@@ -805,3 +805,12 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 - Merge commit: [fcceebbae470bf235f7da9e0d862c7562893beb2](https://github.com/NOMORE-M/crypto-ai-trader/commit/fcceebbae470bf235f7da9e0d862c7562893beb2)
 - Pull request: [#130](https://github.com/NOMORE-M/crypto-ai-trader/pull/130)
 - Summary: Record the owner's post-restart health and reconciliation output: scheduler/model ready, protective-exit monitor running with zero errors, paper mode/live disabled, latest cycle completed with 400 NO_TRADE decisions and no orders, and paper ledger reconciliation consistent across 2,226 orders, 434 fills, 115 positions, 868 ledger entries and 32 protective plans. Documentation only; no runtime code, tests, local data or trading policy changes.
+
+## PR #132 — feat(dashboard): add persistent controls for all non-secret settings
+- Status: open for owner review; local VMware validation is pending.
+- Branch: `feature/dashboard-settings-all-env`
+- Pull request: [#132](https://github.com/NOMORE-M/crypto-ai-trader/pull/132)
+- Initial implementation commit: [71d459d27b177da8ad4b46ed6203df7f3fa28b76](https://github.com/NOMORE-M/crypto-ai-trader/commit/71d459d27b177da8ad4b46ed6203df7f3fa28b76)
+- Summary: expose all 84 non-secret settings declared in `.env.example` through the loopback dashboard. Persist validated overrides in the Git-ignored `data/application_settings.json`, keep credentials and `DATABASE_URL` in `.env`, lock the paper-only mode flags, and identify every change that needs a restart. Add catalogue parity, persistence, reset, validation and safety regression tests.
+- Safety: the dashboard remains loopback-only; no live order-execution path is added or enabled.
+- Validation: source-level catalogue parity was checked against all 87 entries in `.env.example` (84 non-secret settings and three excluded secrets). The owner's VMware Ruff, mypy and pytest results are still pending.

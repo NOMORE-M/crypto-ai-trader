@@ -45,6 +45,7 @@ from .ai_prediction_decision import (
     PredictionModel,
     TradeDecision,
 )
+from .dashboard_settings import DashboardSettingsError, DashboardSettingsStore
 from .foundation import (
     AppSettings,
     Clock,
@@ -11097,14 +11098,26 @@ class LocalApplicationRuntime:
         model_artifact_adapters: Sequence[ModelArtifactAdapter] = (),
     ) -> LocalApplicationRuntime:
         """Create the local paper platform from process variables or a mapping."""
+        settings_store: DashboardSettingsStore | None
         if environ is None:
-            foundation = FoundationModule()
-            settings = foundation.settings
-            source: Mapping[str, str] = os.environ
+            # Load the operator's .env once, then layer validated local dashboard
+            # overrides on top. Secrets remain process/.env-only and are never
+            # copied into the settings store.
+            AppSettings.from_env()
+            settings_base_environment: Mapping[str, str] = dict(os.environ)
+            settings_store = DashboardSettingsStore()
+            source: Mapping[str, str] = settings_store.merge(settings_base_environment)
+            settings = AppSettings.from_env(source)
+            foundation = FoundationModule(settings=settings)
         else:
+            settings_base_environment = dict(environ)
+            source = environ
             settings = AppSettings.from_env(environ)
             foundation = FoundationModule(settings=settings)
-            source = environ
+            # Explicit mappings are used by tests and tooling; they must not
+            # read or mutate the owner's persistent local settings file.
+            settings_store = None
+        active_settings_environment = dict(source)
         context = foundation.create_context()
 
         market_config = MarketIntelligenceConfig.from_env(source)
@@ -11216,6 +11229,9 @@ class LocalApplicationRuntime:
             orchestrator,
             host=dashboard_host,
             port=dashboard_port,
+            settings_store=settings_store,
+            settings_base_environment=settings_base_environment,
+            active_settings_environment=active_settings_environment,
         )
         return cls(
             settings=settings,
@@ -11339,8 +11355,38 @@ def _send_dashboard_http_response(
     return True
 
 
+def _validate_dashboard_settings_environment(environ: Mapping[str, str]) -> None:
+    """Validate all dependent runtime configuration before saving dashboard changes."""
+    AppSettings.from_env(environ)
+    market_config = MarketIntelligenceConfig.from_env(environ)
+    paper_config = PaperExecutionConfig.from_env(environ)
+    application_source = dict(environ)
+    application_source.setdefault("APP_QUOTE_ASSET", paper_config.quote_asset)
+    runtime_config = ApplicationRuntimeConfig.from_env(application_source)
+    ModelTrainingRuntimeConfig.from_env(environ)
+
+    dashboard_host = environ.get("APP_DASHBOARD_HOST", "127.0.0.1")
+    dashboard_port = int(environ.get("APP_DASHBOARD_PORT", "8765"))
+    if dashboard_host not in {"127.0.0.1", "::1"}:
+        raise ValueError("APP_DASHBOARD_HOST must be a loopback address.")
+    if not 0 <= dashboard_port <= 65535:
+        raise ValueError("APP_DASHBOARD_PORT must be between 0 and 65535.")
+
+    LocalApplicationRuntime._validate_database_paths(
+        {
+            "market data": market_config.sqlite_database_path,
+            "paper trading": str(paper_config.database_path),
+            "application audit": runtime_config.database_path,
+            "model registry": environ.get(
+                "APP_MODEL_REGISTRY_DATABASE_PATH",
+                "data/model_registry.sqlite3",
+            ),
+        }
+    )
+
+
 class LocalDashboardServer:
-    """Loopback-only dashboard with read-only status and a manual training action."""
+    """Loopback-only dashboard with local configuration management."""
 
     def __init__(
         self,
@@ -11348,6 +11394,9 @@ class LocalDashboardServer:
         *,
         host: str = "127.0.0.1",
         port: int = 8765,
+        settings_store: DashboardSettingsStore | None = None,
+        settings_base_environment: Mapping[str, str] | None = None,
+        active_settings_environment: Mapping[str, str] | None = None,
     ) -> None:
         if host not in {"127.0.0.1", "::1"}:
             raise ValueError("The local dashboard may bind only to a loopback address.")
@@ -11355,6 +11404,9 @@ class LocalDashboardServer:
             raise ValueError("Dashboard port must be between zero and 65535.")
         self.application = application
         self.host = host
+        self.settings_store = settings_store
+        self.settings_base_environment = dict(settings_base_environment or {})
+        self.active_settings_environment = dict(active_settings_environment or {})
 
         class RequestHandler(BaseHTTPRequestHandler):
             """Local status and manual-training handlers bound to one orchestrator."""
@@ -11492,17 +11544,47 @@ class LocalDashboardServer:
                             {"status": "unavailable", "error": "quote_capture_status_unavailable"},
                         )
                     return
+                if path == "/api/settings":
+                    if self.server_settings_store is None:
+                        self._send_json(
+                            503,
+                            {
+                                "status": "unavailable",
+                                "message": "Settings are unavailable for this runtime.",
+                            },
+                        )
+                    else:
+                        try:
+                            payload = self.server_settings_store.describe(
+                                self.server_settings_base_environment,
+                                self.server_active_settings_environment,
+                            )
+                        except DashboardSettingsError:
+                            self._send_json(
+                                503,
+                                {
+                                    "status": "unavailable",
+                                    "message": "The local settings file could not be read.",
+                                },
+                            )
+                        else:
+                            self._send_json(200, payload)
+                    return
                 self._send_json(404, {"error": "not_found"})
+
+            server_settings_store: DashboardSettingsStore | None = None
+            server_settings_base_environment: Mapping[str, str] = {}
+            server_active_settings_environment: Mapping[str, str] = {}
 
             def do_POST(self) -> None:
                 path = urlsplit(self.path).path
-                if path != "/api/training/run":
+                if path not in {"/api/training/run", "/api/settings"}:
                     _send_dashboard_http_response(
                         self,
                         405,
                         b"",
                         "text/plain; charset=utf-8",
-                        extra_headers=(("Allow", "GET"),),
+                        extra_headers=(("Allow", "GET, POST"),),
                     )
                     return
 
@@ -11515,10 +11597,14 @@ class LocalDashboardServer:
                             403,
                             {
                                 "status": "forbidden",
-                                "message": "Manual training requests must be same-origin.",
+                                "message": "Dashboard actions must be same-origin.",
                             },
                         )
                         return
+
+                if path == "/api/settings":
+                    self._save_settings()
+                    return
 
                 result = application.request_training_now()
                 status_code = (
@@ -11529,6 +11615,91 @@ class LocalDashboardServer:
                 )
                 self._send_json(status_code, result)
 
+            def _save_settings(self) -> None:
+                store = self.server_settings_store
+                if store is None:
+                    self._send_json(
+                        503,
+                        {
+                            "status": "unavailable",
+                            "message": "Settings are unavailable for this runtime.",
+                        },
+                    )
+                    return
+                length_text = self.headers.get("Content-Length", "")
+                if not length_text.isdecimal():
+                    self._send_json(
+                        400,
+                        {
+                            "status": "invalid_request",
+                            "message": "A valid Content-Length is required.",
+                        },
+                    )
+                    return
+                content_length = int(length_text)
+                if content_length < 1 or content_length > 65536:
+                    self._send_json(
+                        413,
+                        {
+                            "status": "invalid_request",
+                            "message": "Settings request must be between 1 and 65536 bytes.",
+                        },
+                    )
+                    return
+                try:
+                    request_payload = json.loads(self.rfile.read(content_length).decode("utf-8"))
+                except (UnicodeError, json.JSONDecodeError):
+                    self._send_json(
+                        400,
+                        {
+                            "status": "invalid_request",
+                            "message": "Request body must be valid UTF-8 JSON.",
+                        },
+                    )
+                    return
+                if not isinstance(request_payload, dict) or set(request_payload) != {"values"}:
+                    self._send_json(
+                        400,
+                        {
+                            "status": "invalid_request",
+                            "message": "Expected a JSON object containing only a values object.",
+                        },
+                    )
+                    return
+                values = request_payload.get("values")
+                if not isinstance(values, dict):
+                    self._send_json(
+                        400,
+                        {"status": "invalid_request", "message": "values must be an object."},
+                    )
+                    return
+                try:
+                    store.save_changes(
+                        values,
+                        self.server_settings_base_environment,
+                        _validate_dashboard_settings_environment,
+                    )
+                    result = store.describe(
+                        self.server_settings_base_environment,
+                        self.server_active_settings_environment,
+                    )
+                except (ValueError, ArithmeticError) as exc:
+                    self._send_json(
+                        400,
+                        {"status": "invalid_settings", "message": str(exc)},
+                    )
+                    return
+                except OSError:
+                    self._send_json(
+                        500,
+                        {
+                            "status": "save_failed",
+                            "message": "The local settings file could not be saved.",
+                        },
+                    )
+                    return
+                self._send_json(200, result)
+
             def _send_json(self, status: int, payload: object) -> None:
                 body = json.dumps(payload, separators=(",", ":")).encode("utf-8")
                 self._send(status, body, "application/json; charset=utf-8")
@@ -11538,6 +11709,10 @@ class LocalDashboardServer:
 
             def log_message(self, format_string: str, *args: object) -> None:
                 return
+
+        RequestHandler.server_settings_store = settings_store
+        RequestHandler.server_settings_base_environment = self.settings_base_environment
+        RequestHandler.server_active_settings_environment = self.active_settings_environment
 
         # Defer binding until start() so runtime construction itself does not
         # reserve a port or fail after opening the application's SQLite stores.
