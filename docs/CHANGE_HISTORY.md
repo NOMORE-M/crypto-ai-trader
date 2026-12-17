@@ -766,7 +766,7 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 
 
 ## PR #124 — docs: finalize PR #123 merge history
-- Merged (UTC): pending
-- Merge commit: pending
-- Pull request: pending
+- Merged (UTC): 2026-12-17 13:08:24 UTC
+- Merge commit: [0d5844065396b994f03849b468ee40710e61f360](https://github.com/NOMORE-M/crypto-ai-trader/commit/0d5844065396b994f03849b468ee40710e61f360)
+- Pull request: [#124](https://github.com/NOMORE-M/crypto-ai-trader/pull/124)
 - Summary: Record GitHub's confirmed merge timestamp and full commit SHA for the PR #123 change-history finalizer. Documentation-only; no runtime behaviour, local data, configuration or trading policy changes.
