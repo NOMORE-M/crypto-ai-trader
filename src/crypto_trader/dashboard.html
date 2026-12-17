@@ -144,6 +144,30 @@ tbody tr:hover{background:#172840}
  .mode-pill,.lock-pill{font-size:10px}
  .table-card-grid{grid-template-columns:1fr}
 }
+.settings-groups{display:grid;gap:12px;margin-top:14px}
+.settings-group{background:var(--panel);border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.settings-group summary{cursor:pointer;padding:14px 16px;font-weight:750;font-size:13px;list-style:none;display:flex;justify-content:space-between;gap:12px}
+.settings-group summary::-webkit-details-marker{display:none}
+.settings-group summary:after{content:"＋";color:var(--muted)}
+.settings-group[open] summary:after{content:"−"}
+.settings-group-body{padding:0 15px 14px}
+.setting-row{display:grid;grid-template-columns:minmax(220px,1fr) minmax(220px,340px);gap:14px;align-items:center;padding:12px 0;border-top:1px solid var(--border-soft)}
+.setting-label{font-size:12px;font-weight:750}
+.setting-description{font-size:10px;color:var(--muted);margin-top:3px;line-height:1.45}
+.setting-runtime{font-size:10px;color:var(--amber);margin-top:4px}
+.setting-control{display:flex;gap:7px;align-items:center;min-width:0}
+.setting-control input,.setting-control select{width:100%;min-width:0;background:var(--surface-3);color:var(--ink);border:1px solid #40536e;border-radius:7px;padding:8px 9px;font:inherit;font-size:12px}
+.setting-control input:disabled,.setting-control select:disabled{opacity:.65;cursor:not-allowed}
+.setting-reset{flex:0 0 auto;background:transparent;color:var(--muted);border:1px solid var(--line);border-radius:7px;padding:7px 8px;font-size:10px;cursor:pointer}
+.setting-reset:hover{color:var(--ink);border-color:#6881a4}
+.settings-actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:14px}
+.settings-save{background:#dce8ff;color:#10213a;border:0;border-radius:8px;padding:9px 14px;font-weight:750;font-size:12px;cursor:pointer}
+.settings-save:disabled{opacity:.5;cursor:not-allowed}
+.settings-discard{background:transparent;color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:8px 12px;font-size:12px;cursor:pointer}
+.settings-status{font-size:11px;color:var(--muted);min-height:18px}
+.settings-status.error{color:var(--red)}
+.settings-status.success{color:var(--green)}
+@media(max-width:760px){.setting-row{grid-template-columns:1fr;gap:8px}.setting-control{max-width:none}}
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}*,*::before,*::after{transition:none!important}}
 </style>
 </head>
@@ -176,6 +200,7 @@ tbody tr:hover{background:#172840}
   <a href="#learning" data-page-link="learning">Learning</a>
   <a href="#market-data" data-page-link="market-data">Market Data</a>
   <a href="#integrity" data-page-link="integrity">Integrity</a>
+  <a href="#settings" data-page-link="settings">Settings</a>
  </nav>
  <main>
   <section class="section page-view" id="overview" data-page="overview" aria-labelledby="overview-title">
@@ -282,6 +307,20 @@ tbody tr:hover{background:#172840}
    <div class="section-heading"><div><span class="overline">Operational safeguards</span><h2 id="integrity-title">Paper ledger integrity</h2><p>Read-only reconciliation of orders, fills, positions and ledger entries.</p></div><span id="reconciliation-badge" class="badge">Checking</span></div>
    <div class="panel"><div id="reconciliation" class="empty">Reconciliation has not been checked.</div></div>
   </section>
+  <section class="section page-view" id="settings" data-page="settings" aria-labelledby="settings-title" hidden>
+   <div class="section-heading">
+    <div><span class="overline">Local configuration</span><h2 id="settings-title">Settings</h2><p>All non-secret settings from the environment template, grouped by function.</p></div>
+    <span id="settings-badge" class="badge">Loading</span>
+   </div>
+   <div class="notice"><strong>Local overrides</strong><span>Changes are stored in <code>data/application_settings.json</code>, not in .env. Every changed setting requires an application restart. The currently running process keeps its existing configuration until restarted. API credentials and DATABASE_URL remain in .env and are never shown here.</span></div>
+   <div id="settings-summary" class="panel" style="margin-top:13px">Loading local settings…</div>
+   <div id="settings-groups" class="settings-groups" aria-live="polite"></div>
+   <div class="settings-actions">
+    <button class="settings-save" id="settings-save-button" type="button" disabled>Save settings</button>
+    <button class="settings-discard" id="settings-discard-button" type="button">Discard unsaved edits</button>
+    <span id="settings-status" class="settings-status" role="status" aria-live="polite">Loading settings…</span>
+   </div>
+  </section>
  </main>
  <footer class="footer"><span>Crypto AI Trader · local-first · paper mode only</span><span>Auto-refresh every 10 seconds · no external assets or analytics</span></footer>
 </div>
@@ -294,6 +333,9 @@ let closedHistoryTotal=0;
 let closedHistoryInitialised=false;
 let closedHistoryLoadInProgress=false;
 let firstQuoteStorageSample=null;
+let dashboardSettings=null;
+let settingsChanges={};
+let settingsRequestInProgress=false;
 function number(value,digits){
  const n=Number(value);
  return value===null||value===undefined||value===""||!Number.isFinite(n)?"—":
@@ -832,6 +874,124 @@ async function refresh(){
   refreshInProgress=false;button.disabled=false;
  }
 }
+function settingInput(setting){
+ let input;
+ if(setting.kind==="boolean"){
+  input=document.createElement("select");
+  [["true","Enabled"],["false","Disabled"]].forEach(([value,label])=>{
+   const option=document.createElement("option");option.value=value;option.textContent=label;input.append(option);
+  });
+  input.value=setting.value;
+ }else if(setting.kind==="choice"){
+  input=document.createElement("select");
+  (setting.options||[]).forEach(value=>{
+   const option=document.createElement("option");option.value=value;option.textContent=value;input.append(option);
+  });
+  input.value=setting.value;
+ }else{
+  input=document.createElement("input");
+  input.type=["integer","number","decimal","optional_decimal"].includes(setting.kind)?"number":"text";
+  if(["integer","number","decimal","optional_decimal"].includes(setting.kind))input.step=setting.kind==="integer"?"1":"any";
+  input.value=setting.value;
+ }
+ input.dataset.settingKey=setting.key;
+ input.disabled=!setting.editable;
+ input.setAttribute("aria-label",setting.label);
+ return input;
+}
+function renderSettings(){
+ if(!dashboardSettings||dashboardSettings.__error){
+  setBadge("settings-badge","Unavailable","bad");
+  byId("settings-summary").textContent="Settings could not be loaded. "+(dashboardSettings&&dashboardSettings.message?dashboardSettings.message:"Check the local application log.");
+  byId("settings-groups").replaceChildren();
+  return;
+ }
+ setBadge("settings-badge",dashboardSettings.restart_required?"Restart required":"Loaded",dashboardSettings.restart_required?"warn":"ok");
+ const count=(dashboardSettings.groups||[]).reduce((sum,group)=>sum+(group.settings||[]).length,0);
+ const locked=(dashboardSettings.groups||[]).reduce((sum,group)=>sum+(group.settings||[]).filter(item=>!item.editable).length,0);
+ byId("settings-summary").textContent=count+" non-secret settings · "+locked+" safety-locked · "+number(dashboardSettings.override_count,0)+" local overrides · saved at "+dashboardSettings.settings_path+". Changes are validated as one configuration before anything is written.";
+ const groups=document.createDocumentFragment();
+ (dashboardSettings.groups||[]).forEach((group,index)=>{
+  const details=document.createElement("details");details.className="settings-group";details.open=index===0;
+  const summary=document.createElement("summary");summary.textContent=group.name+" · "+(group.settings||[]).length+" settings";details.append(summary);
+  const body=document.createElement("div");body.className="settings-group-body";
+  (group.settings||[]).forEach(setting=>{
+   const row=document.createElement("div");row.className="setting-row";
+   const copy=document.createElement("div");
+   const label=document.createElement("div");label.className="setting-label";label.textContent=setting.label+" · "+setting.key;
+   const description=document.createElement("div");description.className="setting-description";description.textContent=setting.description;
+   copy.append(label,description);
+   const input=settingInput(setting);
+   const control=document.createElement("div");control.className="setting-control";control.append(input);
+   if(setting.editable){
+    input.addEventListener("input",()=>{
+     settingsChanges[setting.key]=input.value;
+     updateSettingsControls();
+     const status=byId("settings-status");status.className="settings-status";status.textContent="Unsaved edits · validation runs when you save.";
+    });
+    if(setting.overridden){
+     const reset=document.createElement("button");reset.type="button";reset.className="setting-reset";reset.textContent="Use .env";
+     reset.title="Remove this local override and use the value from .env or the documented default.";
+     reset.addEventListener("click",()=>{
+      input.value=setting.base_value;
+      settingsChanges[setting.key]=null;
+      updateSettingsControls();
+      const status=byId("settings-status");status.className="settings-status";status.textContent="Reset queued · save to remove this local override.";
+     });
+     control.append(reset);
+    }
+   }
+   const runtime=document.createElement("div");runtime.className="setting-runtime";
+   if(!setting.editable)runtime.textContent="Locked · "+setting.locked_reason+" Current value: "+setting.value;
+   else if(setting.restart_required)runtime.textContent="Running value: "+setting.active_value+" · saved value takes effect after restart.";
+   else if(setting.overridden)runtime.textContent="Local override active · restart to apply future edits.";
+   else runtime.textContent="Using .env value or documented default.";
+   copy.append(runtime);
+   row.append(copy,control);body.append(row);
+  });
+  details.append(body);groups.append(details);
+ });
+ byId("settings-groups").replaceChildren(groups);
+ updateSettingsControls();
+}
+function updateSettingsControls(){
+ const pending=Object.keys(settingsChanges).length>0;
+ byId("settings-save-button").disabled=!pending||settingsRequestInProgress;
+ byId("settings-discard-button").disabled=!pending||settingsRequestInProgress;
+ byId("settings-save-button").textContent=settingsRequestInProgress?"Saving…":"Save settings"+(pending?" ("+Object.keys(settingsChanges).length+")":"");
+}
+async function loadSettings(){
+ if(settingsRequestInProgress)return;
+ const status=byId("settings-status");
+ status.className="settings-status";status.textContent="Loading settings…";
+ dashboardSettings=await getJson("/api/settings");
+ settingsChanges={};
+ renderSettings();
+ status.textContent=dashboardSettings.__error?"Settings unavailable · "+dashboardSettings.message:"Settings loaded. Save validated changes when ready.";
+}
+async function saveSettings(){
+ if(settingsRequestInProgress||!Object.keys(settingsChanges).length)return;
+ settingsRequestInProgress=true;updateSettingsControls();
+ const status=byId("settings-status");status.className="settings-status";status.textContent="Validating and saving local overrides…";
+ try{
+  const response=await fetch("/api/settings",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({values:settingsChanges})});
+  const payload=await response.json().catch(()=>({}));
+  if(!response.ok)throw new Error(payload.message||"HTTP "+response.status);
+  dashboardSettings=payload;settingsChanges={};
+  renderSettings();
+  status.className="settings-status success";
+  status.textContent=payload.restart_required?"Saved locally. Restart the application to apply the changed settings.":"Saved locally. No restart is currently required.";
+ }catch(error){
+  status.className="settings-status error";status.textContent="Settings were not saved: "+String(error);
+ }finally{
+  settingsRequestInProgress=false;updateSettingsControls();
+ }
+}
+function discardSettings(){
+ if(settingsRequestInProgress)return;
+ settingsChanges={};renderSettings();
+ const status=byId("settings-status");status.className="settings-status";status.textContent="Unsaved edits discarded.";
+}
 async function runTrainingNow(){
  const button=byId("training-run-button");
  if(!button||button.disabled||trainingRequestInProgress)return;
@@ -859,6 +1019,7 @@ function showPage(requestedPage,scrollToTop){
   if(link.dataset.pageLink===activeView.dataset.page)link.setAttribute("aria-current","page");
   else link.removeAttribute("aria-current");
  });
+ if(activeView.dataset.page==="settings"&&!dashboardSettings)loadSettings();
  const heading=activeView.querySelector("h2");
  document.title="Crypto AI Trader"+(heading?" — "+heading.textContent:"");
  if(scrollToTop)window.scrollTo(0,0);
@@ -872,6 +1033,8 @@ syncPageFromHash();
 byId("refresh-button").addEventListener("click",refresh);
 byId("training-run-button").addEventListener("click",runTrainingNow);
 byId("load-more-closed").addEventListener("click",loadMoreClosedPositions);
+byId("settings-save-button").addEventListener("click",saveSettings);
+byId("settings-discard-button").addEventListener("click",discardSettings);
 refresh();
 setInterval(refresh,10000);
 </script>

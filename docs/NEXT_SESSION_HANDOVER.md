@@ -5,6 +5,13 @@
 
 ## Current checkpoint — 18 December 2026 (Sydney)
 
+### Dashboard settings tab — implementation under review
+
+A new GitHub-only task branch, `feature/dashboard-settings-all-env`, is being prepared from main SHA `735bd27d32431bf57213cfa7bfe8e6d4ab31332e`. The requested scope is every non-secret variable in `.env.example`: 84 settings across general, paper trading, market data, application runtime, model training and dashboard configuration. `TRADING_MODE=paper` and `LIVE_TRADING_ENABLED=false` are read-only safety locks. `DATABASE_URL`, `BINANCE_API_KEY` and `BINANCE_API_SECRET` remain in `.env` and are never returned by the settings API.
+
+The dashboard writes validated overrides to Git-ignored `data/application_settings.json`, not to `.env`. Effective startup precedence is saved dashboard overrides, process environment, `.env`, then code defaults. Settings are validated as one combined configuration before an atomic local write. Every changed value is restart-required; the active runtime is not mutated. The Settings page remains behind the existing loopback-only dashboard. No local VMware files, credentials, SQLite stores or model artifacts are changed by the GitHub work. Tests still need to be run by the owner on VMware after the PR is reviewed/merged; GitHub Actions runner availability remains unreliable on the Free plan.
+
+
 
 ### Follow-up owner-PC quote-capture verification — 17 December 2026 UTC
 

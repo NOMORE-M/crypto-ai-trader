@@ -21,7 +21,7 @@ A local-first cryptocurrency market-intelligence, upward-surge forecasting and p
 | Decisions | LONG-only paper entries; otherwise NO_TRADE |
 | Risk and execution | Independent risk gate, persistent paper ledger, 0.1% fee per executed fill, separate slippage, protective exits and reconciliation |
 | Learning | Future-only labels, purged chronological evaluation, calibration, strict held-out promotion gates and opt-in research; paper-only candidate fallback is available without changing production promotion gates |
-| Dashboard | Local, read-only, loopback-only HTTP dashboard with quote-capture freshness, latest-batch coverage and SQLite/filesystem storage visibility |
+| Dashboard | Loopback-only dashboard with runtime health, market-data coverage, paper-ledger integrity, manual training and validated persistent controls for every non-secret environment setting |
 | Live trading | Not implemented; remains locked |
 
 ### Latest owner-PC and merged-code checkpoint — 18 December 2026 (Sydney)
@@ -222,7 +222,7 @@ fee = filled_quantity × simulated_execution_price × 0.001
 
 Partial-fill fees are summed across the actual fills. Both the entry fill and the exit fill incur their own 0.1% fee; for equal entry/exit notionals that is approximately 0.2% round-trip fees, before the separately configured slippage and any observed spread. This is a simulator assumption, not a claim about the user's Binance fee tier or actual exchange commissions.
 
-The process environment takes precedence over the local `.env`, and `.env` takes precedence over the code default. Check both before starting the app:
+Configuration precedence is: saved dashboard overrides, process environment, local `.env`, then code defaults. The Settings tab shows both the saved value and the value active in the running process. Use the per-setting **Use .env** action to remove a dashboard override; the process environment still takes precedence over `.env`:
 
 ```bash
 printf 'process environment: '
@@ -230,7 +230,7 @@ printenv PAPER_TRADING_FEE_RATE || echo '(unset)'
 grep -n '^PAPER_TRADING_FEE_RATE=' .env || true
 ```
 
-Set the effective value to `0.001` and restart the application if either source specifies another rate. If it is absent from both, the code default is `0.001`. Changing this value changes training cost assumptions and the runtime training fingerprint; scheduled training will be due again after the configuration change.
+Set the effective value to `0.001` and restart the application if the active value differs. If it is absent from all three configuration sources, the code default is `0.001`. Changing this value changes training cost assumptions and the runtime training fingerprint; scheduled training will be due again after the configuration change.
 
 
 Market collection is read-only. Binance Spot public-data connectivity does not verify private account APIs, Binance Australia product availability or order placement. No live execution gateway is present.
@@ -255,11 +255,11 @@ Start the application from the repository root:
 crypto-ai-trader
 ~~~
 
-Open the dashboard from the same machine at [http://127.0.0.1:8765](http://127.0.0.1:8765).
+Open the dashboard from the same machine at [http://127.0.0.1:8765](http://127.0.0.1:8765). The **Settings** tab exposes all 84 non-secret settings in `.env.example`, grouped by function. Changes are validated together and saved locally to `data/application_settings.json`; `.env` and credentials are not rewritten. Every saved change requires an application restart. `TRADING_MODE=paper` and `LIVE_TRADING_ENABLED=false` are visible but locked, and the dashboard remains loopback-only.
 
 ## Operator endpoints
 
-Status endpoints are read-only GET requests. The manual training endpoint is a loopback-only POST action; it queues work in the already-running application and does not enable live trading.
+Status endpoints are read-only GET requests. Manual training and settings updates are loopback-only POST actions. Settings updates write only validated non-secret overrides to the local settings file; they do not reconfigure the running process until it is restarted.
 
 | Endpoint | Purpose |
 |---|---|
@@ -270,6 +270,8 @@ Status endpoints are read-only GET requests. The manual training endpoint is a l
 | /api/history-bootstrap | Discovered instruments, bootstrap dispositions and latest gap/inactivity diagnostics |
 | /api/training | Latest training summary, versions, per-horizon calibration fit/audit counts, purged rows, ECE, Brier/log-loss, selected temperature, explicit calibration rejection reasons and actual in-process task state |
 | POST /api/training/run | Queue one immediate training attempt on the running scheduler; bypasses only retry cooldown and rejects duplicate/disabled requests |
+| /api/settings | Read-only view of non-secret settings, local overrides, and restart-required state |
+| POST /api/settings | Validate and save local non-secret setting overrides; rejects unknown/locked settings and invalid combined configurations |
 | /api/models | Model registry versions, surge/direction calibration, held-out skill and selected-signal gross/estimated after-fee-slippage diagnostics, including historical spread coverage |
 | /api/reconciliation | Paper-ledger consistency and audit results |
 | /api/portfolio | Paper equity, cash, P&L, fees and position history |

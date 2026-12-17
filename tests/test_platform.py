@@ -2,6 +2,7 @@
 
 import logging
 import sqlite3
+from pathlib import Path
 from datetime import UTC, datetime, timedelta, timezone
 from decimal import Decimal
 
@@ -13,6 +14,11 @@ from crypto_trader import (
     learning_application,
     market_intelligence,
     trading_execution,
+)
+from crypto_trader.dashboard_settings import (
+    DashboardSettingsError,
+    DashboardSettingsStore,
+    SETTING_DEFINITIONS,
 )
 from crypto_trader.foundation import (
     AppEnvironment,
@@ -370,3 +376,104 @@ def test_sqlite_backup_api_creates_verified_snapshot_and_never_overwrites(
             backup_sqlite_database(str(source), str(destination))
     finally:
         connection.close()
+
+
+def test_dashboard_settings_catalog_covers_every_non_secret_env_example_setting() -> None:
+    example = Path(__file__).resolve().parents[1] / ".env.example"
+    expected: set[str] = set()
+    for line in example.read_text(encoding="utf-8").splitlines():
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#") or "=" not in stripped:
+            continue
+        expected.add(stripped.split("=", 1)[0].strip())
+
+    expected -= {"DATABASE_URL", "BINANCE_API_KEY", "BINANCE_API_SECRET"}
+    actual = {setting.key for setting in SETTING_DEFINITIONS}
+
+    assert actual == expected
+    assert len(actual) == len(SETTING_DEFINITIONS)
+    assert {"TRADING_MODE", "LIVE_TRADING_ENABLED"} <= actual
+    assert not {"DATABASE_URL", "BINANCE_API_KEY", "BINANCE_API_SECRET"} & actual
+
+
+def test_dashboard_settings_store_saves_local_overrides_and_can_revert_to_env(
+    tmp_path: Path,
+) -> None:
+    store = DashboardSettingsStore(tmp_path / "application_settings.json")
+    base = {"APP_PAPER_ORDER_NOTIONAL": "50"}
+
+    def validate(candidate) -> None:
+        assert candidate["APP_PAPER_ORDER_NOTIONAL"] == "0"
+
+    overrides = store.save_changes(
+        {"APP_PAPER_ORDER_NOTIONAL": "0"},
+        base,
+        validate,
+    )
+    assert overrides == {"APP_PAPER_ORDER_NOTIONAL": "0"}
+    assert store.merge(base)["APP_PAPER_ORDER_NOTIONAL"] == "0"
+    descriptor = store.describe(base, base)
+    setting = next(
+        item
+        for group in descriptor["groups"]
+        for item in group["settings"]
+        if item["key"] == "APP_PAPER_ORDER_NOTIONAL"
+    )
+    assert setting["overridden"] is True
+    assert setting["restart_required"] is True
+
+    saved_text = (tmp_path / "application_settings.json").read_text(encoding="utf-8")
+    assert "APP_PAPER_ORDER_NOTIONAL" in saved_text
+    assert '"0"' in saved_text
+
+    reverted = store.save_changes(
+        {"APP_PAPER_ORDER_NOTIONAL": None},
+        base,
+        lambda candidate: None,
+    )
+    assert reverted == {}
+    assert store.merge(base)["APP_PAPER_ORDER_NOTIONAL"] == "50"
+
+
+def test_dashboard_settings_store_rejects_unknown_and_locked_values(
+    tmp_path: Path,
+) -> None:
+    store = DashboardSettingsStore(tmp_path / "application_settings.json")
+    with pytest.raises(DashboardSettingsError, match="unknown setting"):
+        store.save_changes({"NOT_A_REAL_SETTING": "1"}, {}, lambda candidate: None)
+    with pytest.raises(DashboardSettingsError, match="locked"):
+        store.save_changes({"TRADING_MODE": "live"}, {}, lambda candidate: None)
+    assert not (tmp_path / "application_settings.json").exists()
+
+
+def test_dashboard_settings_store_validates_before_persisting(
+    tmp_path: Path,
+) -> None:
+    store = DashboardSettingsStore(tmp_path / "application_settings.json")
+    path = tmp_path / "application_settings.json"
+    store.save_changes(
+        {"APP_PAPER_ORDER_NOTIONAL": "25"},
+        {},
+        lambda candidate: None,
+    )
+    before = path.read_text(encoding="utf-8")
+
+    def reject(candidate) -> None:
+        raise ValueError("invalid combined configuration")
+
+    with pytest.raises(ValueError, match="invalid combined configuration"):
+        store.save_changes(
+            {"APP_CYCLE_INTERVAL_SECONDS": "0"},
+            {},
+            reject,
+        )
+    assert path.read_text(encoding="utf-8") == before
+
+
+def test_dashboard_settings_validator_keeps_live_trading_locked() -> None:
+    learning_application._validate_dashboard_settings_environment({})
+    with pytest.raises(LiveTradingNotApprovedError):
+        learning_application._validate_dashboard_settings_environment(
+            {"LIVE_TRADING_ENABLED": "true"}
+        )
+
