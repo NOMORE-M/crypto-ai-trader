@@ -770,3 +770,17 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 - Merge commit: [0d5844065396b994f03849b468ee40710e61f360](https://github.com/NOMORE-M/crypto-ai-trader/commit/0d5844065396b994f03849b468ee40710e61f360)
 - Pull request: [#124](https://github.com/NOMORE-M/crypto-ai-trader/pull/124)
 - Summary: Record GitHub's confirmed merge timestamp and full commit SHA for the PR #123 change-history finalizer. Documentation-only; no runtime behaviour, local data, configuration or trading policy changes.
+
+
+## PR #125 — docs: finalize PR #124 merge metadata
+- Merged (UTC): 2026-12-17 13:08:56 UTC
+- Merge commit: [6d579b1127cd1e7a3b9fbf9c9eed40aa41a2b9c6](https://github.com/NOMORE-M/crypto-ai-trader/commit/6d579b1127cd1e7a3b9fbf9c9eed40aa41a2b9c6)
+- Pull request: [#125](https://github.com/NOMORE-M/crypto-ai-trader/pull/125)
+- Summary: Record GitHub's confirmed merge timestamp and full merge SHA for the PR #124 change-history finalizer. Documentation-only; no runtime behaviour, local data, configuration or trading policy changes.
+
+
+## PR #126 — docs: record post-restart quote capture verification
+- Merged (UTC): 2026-12-17 14:22:02 UTC
+- Merge commit: [e75cd641dd7ab27a9bb1eb25e4ce0a15dcd39ff6](https://github.com/NOMORE-M/crypto-ai-trader/commit/e75cd641dd7ab27a9bb1eb25e4ce0a15dcd39ff6)
+- Pull request: [#126](https://github.com/NOMORE-M/crypto-ai-trader/pull/126)
+- Summary: Record the owner-confirmed restart onto PR #118, clean broad quote-capture API evidence and post-restart continuity excerpt; document the expensive full-archive coverage audit and recommend the lightweight quote-capture endpoint for routine monitoring. A subsequent documentation clarification notes that the 60 duplicate rows in the pasted `tail -n 50` excerpt are per-series values, not the archive-wide sum across all 543 series. No runtime code, local configuration, SQLite data, model artifacts, tests or trading policy changed.
