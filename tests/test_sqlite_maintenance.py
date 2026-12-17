@@ -841,6 +841,38 @@ def test_schema_audit_reports_missing_or_mismatched_indexes(
     assert instrument_index["actual_columns"][0]["name"] == "symbol"
 
 
+def test_schema_audit_detects_wrong_partial_index_predicate(
+    tmp_path: Path,
+) -> None:
+    data = tmp_path / "data"
+    _create_schema_audit_stores(data)
+    connection = sqlite3.connect(data / "market_data.sqlite3")
+    try:
+        connection.execute("DROP INDEX idx_observations_global_time")
+        connection.execute(
+            "CREATE INDEX idx_observations_global_time "
+            "ON market_observations (observed_at_ms) "
+            "WHERE instrument_json IS NOT NULL"
+        )
+        connection.commit()
+    finally:
+        connection.close()
+
+    report = audit_sqlite_schema(data)
+    market_store = next(
+        item for item in report["stores"]
+        if item["database"] == "market_data.sqlite3"
+    )
+    global_index = next(
+        item for item in market_store["indexes"]
+        if item["name"] == "idx_observations_global_time"
+    )
+
+    assert report["status"] == "needs_attention"
+    assert global_index["status"] == "mismatch"
+    assert global_index["actual_where_clause"] == "instrument_json is not null"
+
+
 def test_schema_audit_detects_unexpected_unique_index(
     tmp_path: Path,
 ) -> None:
