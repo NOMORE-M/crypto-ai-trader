@@ -841,6 +841,68 @@ def test_schema_audit_reports_missing_or_mismatched_indexes(
     assert instrument_index["actual_columns"][0]["name"] == "symbol"
 
 
+def test_schema_audit_detects_unexpected_unique_index(
+    tmp_path: Path,
+) -> None:
+    data = tmp_path / "data"
+    _create_schema_audit_stores(data)
+    connection = sqlite3.connect(data / "market_data.sqlite3")
+    try:
+        connection.execute("DROP INDEX idx_tickers_latest")
+        connection.execute(
+            "CREATE UNIQUE INDEX idx_tickers_latest "
+            "ON market_tickers (exchange_id, symbol, observed_at_ms DESC)"
+        )
+        connection.commit()
+    finally:
+        connection.close()
+
+    report = audit_sqlite_schema(data)
+    market_store = next(
+        item for item in report["stores"]
+        if item["database"] == "market_data.sqlite3"
+    )
+    ticker_index = next(
+        item for item in market_store["indexes"]
+        if item["name"] == "idx_tickers_latest"
+    )
+
+    assert report["status"] == "needs_attention"
+    assert ticker_index["status"] == "mismatch"
+    assert ticker_index["actual_unique"] is True
+
+
+def test_schema_audit_detects_non_binary_index_collation(
+    tmp_path: Path,
+) -> None:
+    data = tmp_path / "data"
+    _create_schema_audit_stores(data)
+    connection = sqlite3.connect(data / "market_data.sqlite3")
+    try:
+        connection.execute("DROP INDEX idx_observations_dataset_time")
+        connection.execute(
+            "CREATE INDEX idx_observations_dataset_time "
+            "ON market_observations (dataset COLLATE NOCASE, observed_at_ms)"
+        )
+        connection.commit()
+    finally:
+        connection.close()
+
+    report = audit_sqlite_schema(data)
+    market_store = next(
+        item for item in report["stores"]
+        if item["database"] == "market_data.sqlite3"
+    )
+    dataset_index = next(
+        item for item in market_store["indexes"]
+        if item["name"] == "idx_observations_dataset_time"
+    )
+
+    assert report["status"] == "needs_attention"
+    assert dataset_index["status"] == "mismatch"
+    assert dataset_index["actual_columns"][0]["collation"] == "NOCASE"
+
+
 def test_schema_audit_cli_returns_nonzero_for_missing_tables(
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
