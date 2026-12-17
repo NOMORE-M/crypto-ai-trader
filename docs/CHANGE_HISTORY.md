@@ -807,10 +807,16 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 - Summary: Record the owner's post-restart health and reconciliation output: scheduler/model ready, protective-exit monitor running with zero errors, paper mode/live disabled, latest cycle completed with 400 NO_TRADE decisions and no orders, and paper ledger reconciliation consistent across 2,226 orders, 434 fills, 115 positions, 868 ledger entries and 32 protective plans. Documentation only; no runtime code, tests, local data or trading policy changes.
 
 ## PR #132 — feat(dashboard): add persistent controls for all non-secret settings
-- Status: open for owner review; local VMware validation is pending.
-- Branch: `feature/dashboard-settings-all-env`
+- Merged (UTC): 2026-12-17 15:27:19 UTC
+- Merge commit: [a4766e901f7da01fded690c2fd9d190f41c68bde](https://github.com/NOMORE-M/crypto-ai-trader/commit/a4766e901f7da01fded690c2fd9d190f41c68bde)
 - Pull request: [#132](https://github.com/NOMORE-M/crypto-ai-trader/pull/132)
-- Initial implementation commit: [71d459d27b177da8ad4b46ed6203df7f3fa28b76](https://github.com/NOMORE-M/crypto-ai-trader/commit/71d459d27b177da8ad4b46ed6203df7f3fa28b76)
 - Summary: expose all 84 non-secret settings declared in `.env.example` through the loopback dashboard. Persist validated overrides in the Git-ignored `data/application_settings.json`, keep credentials and `DATABASE_URL` in `.env`, lock the paper-only mode flags, and identify every change that needs a restart. Add catalogue parity, persistence, reset, validation and safety regression tests.
 - Safety: the dashboard remains loopback-only; no live order-execution path is added or enabled.
-- Validation: source-level catalogue parity was checked against all 87 entries in `.env.example` (84 non-secret settings and three excluded secrets). The owner's VMware Ruff, mypy and pytest results are still pending.
+- Validation: owner VMware reported 510 passed / 1 optional public Binance integration test skipped and mypy clean; Ruff found one I001 import-order issue, corrected in PR #133. The 510-pass result predates PR #133 and is not exact-tip validation for current main.
+
+## PR #133 — fix(tests): sort dashboard settings imports
+- Merged (UTC): 2026-12-17 15:30:09 UTC
+- Merge commit: [ac1afe80521479ba3c0057acdf7acfd43268bb84](https://github.com/NOMORE-M/crypto-ai-trader/commit/ac1afe80521479ba3c0057acdf7acfd43268bb84)
+- Pull request: [#133](https://github.com/NOMORE-M/crypto-ai-trader/pull/133)
+- Summary: sort the `dashboard_settings` imports in `tests/test_platform.py` to resolve Ruff I001 after the PR #132 owner VMware validation. No runtime behaviour or trading policy changed.
+- Validation: post-#133 Ruff, strict mypy and full pytest on the exact merged main commit remain pending owner VMware execution; hosted Actions are not used as the acceptance gate.
