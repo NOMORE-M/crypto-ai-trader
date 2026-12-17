@@ -380,17 +380,26 @@ def test_sqlite_backup_api_creates_verified_snapshot_and_never_overwrites(
 
 def test_dashboard_settings_catalog_covers_every_non_secret_env_example_setting() -> None:
     example = Path(__file__).resolve().parents[1] / ".env.example"
-    expected: set[str] = set()
+    expected_values: dict[str, str] = {}
     for line in example.read_text(encoding="utf-8").splitlines():
         stripped = line.strip()
         if not stripped or stripped.startswith("#") or "=" not in stripped:
             continue
-        expected.add(stripped.split("=", 1)[0].strip())
+        key, value = stripped.split("=", 1)
+        expected_values[key.strip()] = value.strip()
 
-    expected -= {"DATABASE_URL", "BINANCE_API_KEY", "BINANCE_API_SECRET"}
-    actual = {setting.key for setting in SETTING_DEFINITIONS}
+    expected_values = {
+        key: value
+        for key, value in expected_values.items()
+        if key not in {"DATABASE_URL", "BINANCE_API_KEY", "BINANCE_API_SECRET"}
+    }
+    definitions = {setting.key: setting for setting in SETTING_DEFINITIONS}
+    actual = set(definitions)
 
-    assert actual == expected
+    assert actual == set(expected_values)
+    assert {
+        key: definition.default for key, definition in definitions.items()
+    } == expected_values
     assert len(actual) == len(SETTING_DEFINITIONS)
     assert {"TRADING_MODE", "LIVE_TRADING_ENABLED"} <= actual
     assert not {"DATABASE_URL", "BINANCE_API_KEY", "BINANCE_API_SECRET"} & actual

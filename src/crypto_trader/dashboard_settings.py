@@ -86,7 +86,7 @@ SETTING_DEFINITIONS: tuple[SettingDefinition, ...] = (
     _s("MARKET_DATA_SPOT_QUOTE_SNAPSHOT_MAX_INSTRUMENTS", "Market data", "Maximum quote snapshot instruments", "Hard cap for the broad quote snapshot universe.", "integer", "1000"),
 
     _s("APP_QUOTE_ASSET", "Application runtime", "Application quote asset", "Primary quote asset for discovery, prediction and paper cycles.", "text", "USDT"),
-    _s("APP_EXCHANGE_ID", "Application runtime", "Application exchange override", "Optional exchange adapter override; blank uses the configured default.", "optional_text", ""),
+    _s("APP_EXCHANGE_ID", "Application runtime", "Application exchange override", "Optional exchange adapter override; blank uses the configured default.", "optional_text", "binance"),
     _s("APP_MARKET_QUOTE_ASSETS", "Application runtime", "Market quote asset filter", "Comma-separated quote assets, or * to collect every discovered quote asset.", "text", "USDT"),
     _s("APP_MARKET_TYPE", "Application runtime", "Market type", "Market category used during discovery (for example crypto).", "text", "crypto"),
     _s("APP_TIMEFRAME", "Application runtime", "Base candle timeframe", "Base candle interval used by feature generation and cycle processing.", "text", "5m"),
