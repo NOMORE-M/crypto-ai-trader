@@ -45,6 +45,7 @@ from .ai_prediction_decision import (
     PredictionModel,
     TradeDecision,
 )
+from .dashboard_settings import DashboardSettingsError, DashboardSettingsStore
 from .foundation import (
     AppSettings,
     Clock,
@@ -81,7 +82,6 @@ from .market_intelligence import (
     SpotMicrostructureFeatureProvider,
     _timeframe_duration,
 )
-from .dashboard_settings import DashboardSettingsError, DashboardSettingsStore
 from .trading_execution import PaperExecutionConfig, TradingExecutionModule
 
 MODULE_ID = "05"
@@ -11548,7 +11548,10 @@ class LocalDashboardServer:
                     if self.server_settings_store is None:
                         self._send_json(
                             503,
-                            {"status": "unavailable", "message": "Settings are unavailable for this runtime."},
+                            {
+                                "status": "unavailable",
+                                "message": "Settings are unavailable for this runtime.",
+                            },
                         )
                     else:
                         try:
@@ -11559,7 +11562,10 @@ class LocalDashboardServer:
                         except DashboardSettingsError:
                             self._send_json(
                                 503,
-                                {"status": "unavailable", "message": "The local settings file could not be read."},
+                                {
+                                    "status": "unavailable",
+                                    "message": "The local settings file could not be read.",
+                                },
                             )
                         else:
                             self._send_json(200, payload)
@@ -11614,28 +11620,58 @@ class LocalDashboardServer:
                 if store is None:
                     self._send_json(
                         503,
-                        {"status": "unavailable", "message": "Settings are unavailable for this runtime."},
+                        {
+                            "status": "unavailable",
+                            "message": "Settings are unavailable for this runtime.",
+                        },
                     )
                     return
                 length_text = self.headers.get("Content-Length", "")
                 if not length_text.isdecimal():
-                    self._send_json(400, {"status": "invalid_request", "message": "A valid Content-Length is required."})
+                    self._send_json(
+                        400,
+                        {
+                            "status": "invalid_request",
+                            "message": "A valid Content-Length is required.",
+                        },
+                    )
                     return
                 content_length = int(length_text)
                 if content_length < 1 or content_length > 65536:
-                    self._send_json(413, {"status": "invalid_request", "message": "Settings request must be between 1 and 65536 bytes."})
+                    self._send_json(
+                        413,
+                        {
+                            "status": "invalid_request",
+                            "message": "Settings request must be between 1 and 65536 bytes.",
+                        },
+                    )
                     return
                 try:
                     request_payload = json.loads(self.rfile.read(content_length).decode("utf-8"))
                 except (UnicodeError, json.JSONDecodeError):
-                    self._send_json(400, {"status": "invalid_request", "message": "Request body must be valid UTF-8 JSON."})
+                    self._send_json(
+                        400,
+                        {
+                            "status": "invalid_request",
+                            "message": "Request body must be valid UTF-8 JSON.",
+                        },
+                    )
                     return
                 if not isinstance(request_payload, dict) or set(request_payload) != {"values"}:
-                    self._send_json(400, {"status": "invalid_request", "message": "Expected a JSON object containing only a values object."})
+                    self._send_json(
+                        400,
+                        {
+                            "status": "invalid_request",
+                            "message": "Expected a JSON object containing only a values object.",
+                        },
+                    )
                     return
                 values = request_payload.get("values")
                 if not isinstance(values, dict):
-                    self._send_json(400, {"status": "invalid_request", "message": "values must be an object."})
+                    self._send_json(
+                        400,
+                        {"status": "invalid_request", "message": "values must be an object."},
+                    )
                     return
                 try:
                     store.save_changes(
@@ -11656,7 +11692,10 @@ class LocalDashboardServer:
                 except OSError:
                     self._send_json(
                         500,
-                        {"status": "save_failed", "message": "The local settings file could not be saved."},
+                        {
+                            "status": "save_failed",
+                            "message": "The local settings file could not be saved.",
+                        },
                     )
                     return
                 self._send_json(200, result)

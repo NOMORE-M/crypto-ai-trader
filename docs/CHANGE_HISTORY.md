@@ -810,7 +810,7 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 - Status: open for owner review; local VMware validation is pending.
 - Branch: `feature/dashboard-settings-all-env`
 - Pull request: [#132](https://github.com/NOMORE-M/crypto-ai-trader/pull/132)
-- Head commit: [71d459d27b177da8ad4b46ed6203df7f3fa28b76](https://github.com/NOMORE-M/crypto-ai-trader/commit/71d459d27b177da8ad4b46ed6203df7f3fa28b76)
+- Initial implementation commit: [71d459d27b177da8ad4b46ed6203df7f3fa28b76](https://github.com/NOMORE-M/crypto-ai-trader/commit/71d459d27b177da8ad4b46ed6203df7f3fa28b76)
 - Summary: expose all 84 non-secret settings declared in `.env.example` through the loopback dashboard. Persist validated overrides in the Git-ignored `data/application_settings.json`, keep credentials and `DATABASE_URL` in `.env`, lock the paper-only mode flags, and identify every change that needs a restart. Add catalogue parity, persistence, reset, validation and safety regression tests.
 - Safety: the dashboard remains loopback-only; no live order-execution path is added or enabled.
 - Validation: source-level catalogue parity was checked against all 87 entries in `.env.example` (84 non-secret settings and three excluded secrets). The owner's VMware Ruff, mypy and pytest results are still pending.
