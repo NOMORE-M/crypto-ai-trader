@@ -10,13 +10,13 @@ import pytest
 from crypto_trader.sqlite_maintenance import (
     DATABASE_FILES,
     SQLiteMaintenanceError,
+    _REQUIRED_INDEXES,
+    _REQUIRED_TABLES,
     _build_parser,
+    audit_sqlite_schema,
     backup_stores,
     main,
     market_data_coverage,
-    audit_sqlite_schema,
-    _REQUIRED_TABLES,
-    _REQUIRED_INDEXES,
     verify_stores,
 )
 
@@ -759,6 +759,8 @@ def _create_schema_audit_stores(directory: Path) -> None:
             if filename == "market_data.sqlite3":
                 table_columns["market_observations"].add("instrument_json")
             for table, columns in table_columns.items():
+                if not columns:
+                    columns.add("audit_placeholder")
                 definitions = ", ".join(
                     f'"{column}" TEXT' for column in sorted(columns)
                 )
