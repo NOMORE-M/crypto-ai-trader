@@ -421,7 +421,9 @@ def test_quote_universe_coverage_uses_latest_active_tickers_and_valid_buckets(
                 ask_price TEXT,
                 base_volume_24h TEXT,
                 quote_volume_24h TEXT,
-                PRIMARY KEY (exchange_id, symbol, observed_at_ms)
+                PRIMARY KEY (
+                    exchange_id, market_type, product_type, symbol, observed_at_ms
+                )
             )
             """
         )
@@ -758,7 +760,9 @@ def _create_schema_audit_stores(directory: Path) -> None:
                     name for name, _ in columns
                 )
             primary_keys = {
-                "market_tickers": ("exchange_id", "symbol", "observed_at_ms"),
+                "market_tickers": (
+                    "exchange_id", "market_type", "product_type", "symbol", "observed_at_ms"
+                ),
                 "market_candles": (
                     "exchange_id",
                     "market_type",
@@ -998,8 +1002,16 @@ def test_market_query_plan_audit_is_read_only_and_reports_primary_keys(
     assert plans["latest_ticker"]["table"] == "market_tickers"
     assert plans["candle_range"]["table"] == "market_candles"
     assert plans["latest_ticker"]["primary_key_columns"] == [
-        "exchange_id", "symbol", "observed_at_ms"
+        "exchange_id", "market_type", "product_type", "symbol", "observed_at_ms"
     ]
+    assert any(
+        "USING INDEX idx_tickers_latest" in detail
+        for detail in plans["latest_ticker"]["plan_details"]
+    )
+    assert not any(
+        "TEMP B-TREE" in detail
+        for detail in plans["latest_ticker"]["plan_details"]
+    )
     assert plans["candle_range"]["primary_key_columns"] == [
         "exchange_id", "market_type", "product_type",
         "symbol", "timeframe", "open_time_ms"
