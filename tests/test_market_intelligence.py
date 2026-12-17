@@ -766,6 +766,40 @@ async def test_sqlite_store_round_trips_ticker_and_candles() -> None:
 
 
 @pytest.mark.asyncio
+async def test_latest_ticker_lookup_is_scoped_by_market_and_product() -> None:
+    store = SQLiteMarketDataStore(":memory:")
+    spot = instrument()
+    future = replace(spot, product_type="future", supports_short=True)
+    observed_at = datetime(2025, 1, 1, tzinfo=UTC)
+
+    await store.save_ticker(
+        MarketTicker(
+            instrument=spot,
+            observed_at=observed_at,
+            last_price=Decimal("100"),
+        )
+    )
+    await store.save_ticker(
+        MarketTicker(
+            instrument=future,
+            observed_at=observed_at + timedelta(minutes=1),
+            last_price=Decimal("200"),
+        )
+    )
+
+    spot_latest = await store.get_latest_ticker(spot)
+    future_latest = await store.get_latest_ticker(future)
+
+    assert spot_latest is not None
+    assert spot_latest.instrument.product_type == "spot"
+    assert spot_latest.last_price == Decimal("100")
+    assert future_latest is not None
+    assert future_latest.instrument.product_type == "future"
+    assert future_latest.last_price == Decimal("200")
+    await store.close()
+
+
+@pytest.mark.asyncio
 async def test_sqlite_store_round_trips_verified_inactivity_intervals() -> None:
     store = SQLiteMarketDataStore(":memory:")
     selected = instrument()
