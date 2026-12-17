@@ -5,8 +5,8 @@ kept in a private local JSON file, separate from .env and ignored by Git.
 """
 from __future__ import annotations
 
-# The declarative settings catalogue intentionally keeps each setting on one line.
 # ruff: noqa: E501
+# The declarative settings catalogue intentionally keeps each setting on one line.
 
 import json
 import os
@@ -196,7 +196,7 @@ def _normalise_value(definition: SettingDefinition, value: Any) -> str:
         raise DashboardSettingsError(f"{definition.label} must use HTTP or HTTPS.")
     if definition.kind == "url_ws" and not text.startswith(("wss://", "ws://")):
         raise DashboardSettingsError(f"{definition.label} must use WS or WSS.")
-    if definition.kind in {"text", "path", "url_http", "url_ws", "choice"}:
+    if definition.kind in {"text", "optional_text", "path", "url_http", "url_ws", "choice"}:
         if "\x00" in text:
             raise DashboardSettingsError(f"{definition.label} contains an invalid character.")
         return text

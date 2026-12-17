@@ -477,3 +477,21 @@ def test_dashboard_settings_validator_keeps_live_trading_locked() -> None:
             {"LIVE_TRADING_ENABLED": "true"}
         )
 
+
+def test_dashboard_settings_store_accepts_optional_text_values_and_blank_reset(
+    tmp_path: Path,
+) -> None:
+    store = DashboardSettingsStore(tmp_path / "application_settings.json")
+    overrides = store.save_changes(
+        {"APP_EXCHANGE_ID": "binance"},
+        {},
+        lambda candidate: None,
+    )
+    assert overrides["APP_EXCHANGE_ID"] == "binance"
+
+    overrides = store.save_changes(
+        {"APP_EXCHANGE_ID": ""},
+        {},
+        lambda candidate: None,
+    )
+    assert overrides["APP_EXCHANGE_ID"] == ""
