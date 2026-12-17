@@ -5,7 +5,7 @@
 
 ## Current checkpoint — 18 December 2026 (Sydney)
 
-### Latest owner VMware validation — current main d67ec38
+### Latest owner VMware validation — code commit d67ec38
 
 - PR [#132](https://github.com/NOMORE-M/crypto-ai-trader/pull/132) merged 17 December 2026 at 15:27:19 UTC as `a4766e901f7da01fded690c2fd9d190f41c68bde`. It added the loopback-only dashboard Settings page for all 84 non-secret `.env.example` settings, persists validated overrides in ignored `data/application_settings.json`, excludes secrets from the API, and locks `TRADING_MODE=paper` / `LIVE_TRADING_ENABLED=false`.
 - PR [#133](https://github.com/NOMORE-M/crypto-ai-trader/pull/133) merged 17 December 2026 at 15:30:09 UTC as `ac1afe80521479ba3c0057acdf7acfd43268bb84`. It corrects the Ruff import ordering in `tests/test_platform.py`.
@@ -392,7 +392,7 @@ If using one microstructure feed across a full 60,000-candle history, the observ
 
 ## 8. Next work, in order — after exact-tip VMware validation on 18 December
 
-The owner has fast-forwarded VMware to `d67ec38858b1ca38de4ae776d5fd9a043de3968e` and confirmed Ruff, strict mypy and pytest all pass (510 passed, one optional integration skip, 82% coverage). The historical PR #118 quote-idempotency comparison and post-restart health/reconciliation evidence are already recorded; do not repeat expensive archive scans or old restart checks without a specific reason. The next unresolved gate is selected-signal spread evidence, not code quality or quote collector implementation.
+The latest GitHub main is `11ee66d869b7d952cb3ed9ad14515899568d3923` after documentation-only PR #136. The current code-bearing commit `d67ec38858b1ca38de4ae776d5fd9a043de3968e` was pulled and validated by the owner on VMware: Python 3.12.3, Ruff and strict mypy pass, pytest 510 passed / 1 skipped / 0 failed, 82% coverage. PR #136 did not change source or tests. The historical PR #118 quote-idempotency comparison and post-restart health/reconciliation evidence are already recorded; do not repeat expensive archive scans or old restart checks without a specific reason. The next unresolved gate is selected-signal spread evidence, not code quality or quote collector implementation.
 
 1. **Capture the current runtime state without starting a duplicate.** Query the existing app's `/api/health`, `/api/quote-capture`, and `/api/reconciliation`. Report timestamp, scheduler/model readiness, capture last-success age/batch status, paper mode/live-disabled state and reconciliation status. If no app is running, follow the documented single-instance startup procedure; never launch a second copy.
 2. **Inspect the latest model evidence.** Fetch `/api/training` and the eight newest `/api/models` records only. Keep the training ID, code SHA, timeframe/horizon, selected signal counts, point-in-time spread counts/coverage, quote age, and gross/after-cost LONG protective-path metrics attached to each horizon. The last documented eight-model run had 63 selected signals and zero with spread; do not assume this changed just because capture is healthy.
