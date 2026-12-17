@@ -728,3 +728,8 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 - Merge commit: [b41ddcdda543f9c012a20317ca4465d3bd38e069](https://github.com/NOMORE-M/crypto-ai-trader/commit/b41ddcdda543f9c012a20317ca4465d3bd38e069)
 - Pull request: [#115](https://github.com/NOMORE-M/crypto-ai-trader/pull/115)
 - Summary: Use exchange, market type, product type and symbol in latest-ticker retrieval so the returned row matches the requested instrument. Align the market ticker primary-key/index DDL and candle index DDL with the scope-aware persisted schema; update schema-audit/query-plan expectations and add a cross-product ticker regression test. Based on the owner's read-only query-plan output, which showed the ticker index used only for exchange_id and a temporary ORDER BY B-tree. No database migration, index repair, quote capture, model, paper/live or trading changes. Post-merge owner-PC validation is pending.
+
+## PR #116 — fix(sqlite): create scoped candle index after legacy migration (open)
+- Opened (UTC): 2026-12-17
+- Pull request: pending creation
+- Summary: Defer creation of the scope-aware `idx_candles_range` until after `_ensure_candle_scope_columns` adds missing legacy columns. Extend the legacy migration regression test to verify the resulting index column sequence. Relax the synthetic query-plan assertion to verify all four equality predicates and no temporary ORDER BY B-tree without requiring SQLite to select one particular equivalent index. No owner database, WAL/SHM, existing index contents, training data, quote capture or trading settings are modified.
