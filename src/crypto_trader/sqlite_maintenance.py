@@ -997,6 +997,30 @@ def market_data_coverage(
                         }
                     )
 
+            # The candle inventory query can take long enough for the live collector to
+            # write newer quote rows while this read-only report is running. Re-anchor
+            # all ages and the report timestamp after the reads to avoid reporting those
+            # newly committed observations as future-dated.
+            generated_at = datetime.now(UTC)
+            generated_at_ms = int(generated_at.timestamp() * 1000)
+            for item in quote_snapshot_continuity:
+                last_observed_at = datetime.fromisoformat(
+                    str(item["last_observed_time_utc"])
+                )
+                item["seconds_since_last_observation"] = round(
+                    (generated_at_ms - int(last_observed_at.timestamp() * 1000)) / 1000,
+                    3,
+                )
+            if quote_snapshot_universe_coverage and quote_universe_ticker_times:
+                inventory_ages = [
+                    round((generated_at_ms - observed_at_ms) / 1000, 3)
+                    for observed_at_ms in quote_universe_ticker_times
+                ]
+                for item in quote_snapshot_universe_coverage:
+                    if item["universe_source"] == "latest_active_market_tickers":
+                        item["oldest_universe_ticker_age_seconds"] = max(inventory_ages)
+                        item["newest_universe_ticker_age_seconds"] = min(inventory_ages)
+
             return {
                 "report_version": 2 if include_quote_continuity else 1,
                 "database": str(database_path),

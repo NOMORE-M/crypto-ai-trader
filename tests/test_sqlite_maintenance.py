@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pytest
 
+import crypto_trader.sqlite_maintenance as sqlite_maintenance_module
 from crypto_trader.sqlite_maintenance import (
     _REQUIRED_INDEXES,
     _REQUIRED_TABLES,
@@ -273,6 +274,7 @@ def test_market_data_coverage_can_include_observation_datasets_read_only(
 
 def test_market_data_coverage_reports_quote_snapshot_interval_continuity_read_only(
     tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     data = tmp_path / "data"
     data.mkdir()
@@ -346,6 +348,18 @@ def test_market_data_coverage_reports_quote_snapshot_interval_continuity_read_on
     finally:
         connection.close()
 
+    last_observed_ms = bucket_ms + 1_497_000
+    report_started_at = datetime.fromtimestamp((last_observed_ms + 1_000) / 1000, tz=UTC)
+    report_finished_at = datetime.fromtimestamp((last_observed_ms + 10_000) / 1000, tz=UTC)
+    report_times = iter((report_started_at, report_finished_at))
+
+    class SequencedDateTime(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            value = next(report_times)
+            return value if tz is None else value.astimezone(tz)
+
+    monkeypatch.setattr(sqlite_maintenance_module, "datetime", SequencedDateTime)
     report = market_data_coverage(data, include_quote_continuity=True)
 
     assert report["observations_included"] is True
@@ -365,7 +379,8 @@ def test_market_data_coverage_reports_quote_snapshot_interval_continuity_read_on
     assert btc["expected_buckets_between_first_and_last"] == 4
     assert btc["unobserved_snapshot_intervals"] == 1
     assert btc["interval_coverage_rate"] == 0.75
-    assert isinstance(btc["seconds_since_last_observation"], float)
+    assert btc["seconds_since_last_observation"] == 10.0
+    assert report["generated_at_utc"] == report_finished_at.isoformat()
     assert "does not prove missing trades" in report["quote_snapshot_continuity_note"]
 
     universe = report["quote_snapshot_universe_coverage"]

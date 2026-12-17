@@ -15,6 +15,7 @@ from pathlib import Path
 import httpx
 import pytest
 
+import crypto_trader.market_intelligence as market_intelligence_module
 from crypto_trader.foundation import (
     DomainValidationError,
     Instrument,
@@ -241,7 +242,9 @@ async def test_binance_fetches_all_spot_book_tickers_without_symbol_filter() -> 
 
 
 @pytest.mark.asyncio
-async def test_market_quote_snapshot_capture_persists_only_valid_selected_instruments() -> None:
+async def test_market_quote_snapshot_capture_is_idempotent_within_bucket(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     exchange_info = {
         "symbols": [
             {
@@ -279,19 +282,22 @@ async def test_market_quote_snapshot_capture_persists_only_valid_selected_instru
         ]
     }
     calls: list[str] = []
+    quote_snapshot_calls = 0
 
     def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal quote_snapshot_calls
         calls.append(request.url.path)
         if request.url.path == "/api/v3/exchangeInfo":
             return httpx.Response(200, json=exchange_info)
         if request.url.path == "/api/v3/ticker/bookTicker":
+            quote_snapshot_calls += 1
             assert request.url.query == b""
             return httpx.Response(
                 200,
                 json=[
                     {
                         "symbol": "BTCUSDT",
-                        "bidPrice": "99",
+                        "bidPrice": "99" if quote_snapshot_calls == 1 else "98",
                         "bidQty": "2",
                         "askPrice": "101",
                         "askQty": "3",
@@ -342,8 +348,22 @@ async def test_market_quote_snapshot_capture_persists_only_valid_selected_instru
         adapters=(adapter,),
         repository=repository,
     )
+    bucket_start_ms = int(datetime(2025, 1, 1, tzinfo=UTC).timestamp() * 1000)
+    receive_times = iter((bucket_start_ms + 10_000, bucket_start_ms + 40_000))
+    original_to_milliseconds = market_intelligence_module._to_milliseconds
 
+    def controlled_receive_time(value: datetime, field: str) -> int:
+        if field == "Spot quote snapshot receive time":
+            return next(receive_times)
+        return original_to_milliseconds(value, field)
+
+    monkeypatch.setattr(
+        market_intelligence_module, "_to_milliseconds", controlled_receive_time
+    )
+
+    first_summary = await market.capture_spot_quote_snapshots("1m", ("USDT",))
     summary = await market.capture_spot_quote_snapshots("1m", ("USDT",))
+    assert first_summary["bucket_start_ms"] == summary["bucket_start_ms"]
     stored = await repository.get_observations(
         instrument=instrument(),
         datasets=("spot_quote_snapshot_1m",),
@@ -380,7 +400,7 @@ async def test_market_quote_snapshot_capture_persists_only_valid_selected_instru
         limit=10,
     )
 
-    assert calls == ["/api/v3/exchangeInfo", "/api/v3/ticker/bookTicker"]
+    assert calls.count("/api/v3/ticker/bookTicker") == 2
     assert summary["status"] == "captured"
     assert summary["selected_instruments"] == 4
     assert summary["observations_saved"] == 1
@@ -389,8 +409,9 @@ async def test_market_quote_snapshot_capture_persists_only_valid_selected_instru
     assert summary["missing_symbols"] == 0
     assert len(stored) == 1
     assert stored[0].instrument == instrument()
-    assert stored[0].payload["best_bid"] == "99"
+    assert stored[0].payload["best_bid"] == "98"
     assert stored[0].payload["best_ask"] == "101"
+    assert stored[0].external_id == "BTCUSDT:1m:" + str(summary["bucket_start_ms"])
     assert stored[0].observed_at.isoformat() == summary["observed_at"]
     assert invalid == ()
     assert locked == ()
