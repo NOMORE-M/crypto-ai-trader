@@ -745,7 +745,7 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 - Summary: Uses a stable instrument/timeframe/bucket identity so repeated broad Spot quote captures replace the earlier observation within the same bucket. Re-anchors coverage-report timestamps and quote/ticker age fields after the read-only database queries complete, preventing observations written during a long audit from appearing future-dated. Adds regression tests for same-bucket replacement and report completion-time age calculation. Existing owner database rows are not deleted or rewritten.
 
 ## PR #120 — docs: refresh quote evidence and long-surge handover
-- Merged (UTC): PENDING
-- Merge commit: PENDING
+- Merged (UTC): 2026-12-17 12:15:14 UTC
+- Merge commit: [0c39bbb1de3058a46067bfc665b645ce36cfc6b2](https://github.com/NOMORE-M/crypto-ai-trader/commit/0c39bbb1de3058a46067bfc665b645ce36cfc6b2)
 - Pull request: [#120](https://github.com/NOMORE-M/crypto-ai-trader/pull/120)
 - Summary: Bring the README and research handover forward to PR #118/#119 and the 17 December owner VMware/quote-continuity evidence; replace stale next-session steps with the restart, idempotency, selected-signal spread and controlled early-surge/snapshot-density sequence. No runtime code, local configuration, SQLite data or trading policy changes.
