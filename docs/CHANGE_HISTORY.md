@@ -820,3 +820,11 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 - Pull request: [#133](https://github.com/NOMORE-M/crypto-ai-trader/pull/133)
 - Summary: sort the `dashboard_settings` imports in `tests/test_platform.py` to resolve Ruff I001 after the PR #132 owner VMware validation. No runtime behaviour or trading policy changed.
 - Validation: post-#133 Ruff, strict mypy and full pytest on the exact merged main commit remain pending owner VMware execution; hosted Actions are not used as the acceptance gate.
+
+
+## PR #134 — docs: correct quote validity and refresh long-surge handover
+- Merged (UTC): 2026-12-17 16:09:02 UTC
+- Merge commit: [9f147d16ee3bdf73318138d3a655eeb539ee53e2](https://github.com/NOMORE-M/crypto-ai-trader/commit/9f147d16ee3bdf73318138d3a655eeb539ee53e2)
+- Pull request: [#134](https://github.com/NOMORE-M/crypto-ai-trader/pull/134)
+- Summary: Correct README documentation to match market-feature v9's strict positive-spread rule (locked quotes are unavailable), refresh the repository/VMware validation checkpoint after PRs #132/#133, and replace superseded continuation steps with the exact next owner-PC acceptance and long-surge research sequence. Documentation only; no source code, tests, local settings, databases, model artifacts or trading behaviour changed.
+- Validation: reviewed the merged source semantics, current repository/branch/PR state, PR #132/#133 merge metadata and owner-reported VMware results. No Python tests were run or required for this documentation-only change; post-#133 VMware quality checks remain pending.
