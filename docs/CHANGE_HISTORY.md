@@ -759,7 +759,14 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 
 
 ## PR #123 — docs: finalize PR #122 owner-evidence history
+- Merged (UTC): 2026-12-17 13:07:38 UTC
+- Merge commit: [19b6d53a58c64a4dc98cdce4b0f1487a5b514bab](https://github.com/NOMORE-M/crypto-ai-trader/commit/19b6d53a58c64a4dc98cdce4b0f1487a5b514bab)
+- Pull request: [#123](https://github.com/NOMORE-M/crypto-ai-trader/pull/123)
+- Summary: Replace the pending PR #122 history metadata with GitHub's confirmed merge timestamp and full merge SHA. Documentation-only; no runtime behaviour, local data, configuration or trading policy changes.
+
+
+## PR #124 — docs: finalize PR #123 merge history
 - Merged (UTC): pending
 - Merge commit: pending
 - Pull request: pending
-- Summary: Replace the pending PR #122 history metadata with GitHub's confirmed merge timestamp and full merge SHA. Documentation-only; no runtime behaviour, local data, configuration or trading policy changes.
+- Summary: Record GitHub's confirmed merge timestamp and full commit SHA for the PR #123 change-history finalizer. Documentation-only; no runtime behaviour, local data, configuration or trading policy changes.
