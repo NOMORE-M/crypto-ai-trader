@@ -930,8 +930,8 @@ function renderSettings(){
      const status=byId("settings-status");status.className="settings-status";status.textContent="Unsaved edits · validation runs when you save.";
     });
     if(setting.overridden){
-     const reset=document.createElement("button");reset.type="button";reset.className="setting-reset";reset.textContent="Use .env";
-     reset.title="Remove this local override and use the value from .env or the documented default.";
+     const reset=document.createElement("button");reset.type="button";reset.className="setting-reset";reset.textContent="Reset override";
+     reset.title="Remove this local override and fall back to the process environment, .env or code default.";
      reset.addEventListener("click",()=>{
       input.value=setting.base_value;
       settingsChanges[setting.key]=null;
@@ -944,8 +944,8 @@ function renderSettings(){
    const runtime=document.createElement("div");runtime.className="setting-runtime";
    if(!setting.editable)runtime.textContent="Locked · "+setting.locked_reason+" Current value: "+setting.value;
    else if(setting.restart_required)runtime.textContent="Running value: "+setting.active_value+" · saved value takes effect after restart.";
-   else if(setting.overridden)runtime.textContent="Local override active · restart to apply future edits.";
-   else runtime.textContent="Using .env value or documented default.";
+   else if(setting.overridden)runtime.textContent="Local override active in this process · any new value takes effect after restart.";
+   else runtime.textContent="Using process environment, .env value or documented default.";
    copy.append(runtime);
    row.append(copy,control);body.append(row);
   });

@@ -11387,9 +11387,6 @@ def _validate_dashboard_settings_environment(environ: Mapping[str, str]) -> None
 
 class LocalDashboardServer:
     """Loopback-only dashboard with local configuration management."""
-    this_settings_store: DashboardSettingsStore | None = None
-    this_settings_base_environment: Mapping[str, str] = {}
-    this_active_settings_environment: Mapping[str, str] = {}
 
     def __init__(
         self,
@@ -11410,13 +11407,6 @@ class LocalDashboardServer:
         self.settings_store = settings_store
         self.settings_base_environment = dict(settings_base_environment or {})
         self.active_settings_environment = dict(active_settings_environment or {})
-
-        # The nested request handler cannot close over the LocalDashboardServer
-        # instance before construction finishes, so the accessors below use a
-        # small holder populated once the handler class has been defined.
-        LocalDashboardServer.this_settings_store = settings_store
-        LocalDashboardServer.this_settings_base_environment = self.settings_base_environment
-        LocalDashboardServer.this_active_settings_environment = self.active_settings_environment
 
         class RequestHandler(BaseHTTPRequestHandler):
             """Local status and manual-training handlers bound to one orchestrator."""
