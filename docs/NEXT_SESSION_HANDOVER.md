@@ -357,7 +357,7 @@ The two mismatches are in `market_data.sqlite3`:
 
 These are schema-definition differences, not proof of corrupt data or missing indexes. The audit made no modifications. Do not drop, rebuild or replace either index based only on this report. The candle query filters both market and product scope; the ticker query does not. The actual usefulness of each index must be judged from SQLite's chosen query plan and the table's real primary-key layout.
 
-PR #114 proposes `crypto-ai-trader-sqlite audit-query-plans --data-dir PATH`, which runs only `EXPLAIN QUERY PLAN` for the current latest-ticker and bounded candle-range SELECT shapes through a read-only connection. After PR #114 is merged and the owner has synced `main`:
+PR #114 merged as `4d06a3e694e42f1a47984cb8449e3aae81a8573f` on 17 December 2026 at 01:21:33 UTC. It adds `crypto-ai-trader-sqlite audit-query-plans --data-dir PATH`, which runs only `EXPLAIN QUERY PLAN` for the current latest-ticker and bounded candle-range SELECT shapes through a read-only connection. After the owner has fast-forwarded local `main` to the current `origin/main`:
 1. Run `ruff check src tests`, `mypy src/crypto_trader`, and `pytest --cov=crypto_trader --cov-report=term-missing` again. The prior 500-pass result was on the PR #112 main state, before PR #113 and PR #114.
 2. Run `crypto-ai-trader-sqlite audit-query-plans --data-dir /mnt/archive/crypto-ai-trader/data`.
 3. Review both plan details and primary-key column lists. Use those results to decide whether the mismatched indexes are usable, redundant or in need of a separate source/migration change. Any index change must be a separate reviewed PR; do not perform it against the owner's four stores as an ad-hoc local operation.
