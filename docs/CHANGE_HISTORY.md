@@ -791,3 +791,10 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 - Merge commit: [8b0e958b0a0921e06e2ee671b8b8d8cc8727b6eb](https://github.com/NOMORE-M/crypto-ai-trader/commit/8b0e958b0a0921e06e2ee671b8b8d8cc8727b6eb)
 - Pull request: [#127](https://github.com/NOMORE-M/crypto-ai-trader/pull/127)
 - Summary: Clarify that the filtered per-series continuity excerpt is not the archive-wide duplicate total; record exact saved-report paths and correct prior checkpoint wording. Documentation only; no runtime behaviour, local data, configuration or trading policy changes.
+
+
+## PR #128 — docs: record archive-wide quote idempotency comparison
+- Merged (UTC): 2026-12-17 14:27:43 UTC
+- Merge commit: [4c82d7783c44a9e540f19fb17409a4f60ef13120](https://github.com/NOMORE-M/crypto-ai-trader/commit/4c82d7783c44a9e540f19fb17409a4f60ef13120)
+- Pull request: [#128](https://github.com/NOMORE-M/crypto-ai-trader/pull/128)
+- Summary: Record the saved-report comparison across all 543 quote series: archive-wide duplicate interval rows stayed at 32,532 while quote observations increased by 2,710, with no per-series duplicate increases/decreases and no new or missing series. Clarify that this is bounded post-restart evidence for PR #118, not an exhaustive concurrency/restart proof. Documentation only; no runtime code, tests, local data, configuration or trading policy changes.
