@@ -735,3 +735,10 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 - Merge commit: [fd103647f4f66fd55fdc7679d9b2ddf1d53a8001](https://github.com/NOMORE-M/crypto-ai-trader/commit/fd103647f4f66fd55fdc7679d9b2ddf1d53a8001)
 - Pull request: [#116](https://github.com/NOMORE-M/crypto-ai-trader/pull/116)
 - Summary: Defer creation of the scope-aware `idx_candles_range` until after `_ensure_candle_scope_columns` adds missing legacy columns. Extend the legacy migration regression test to verify the resulting index column sequence. Relax the synthetic query-plan assertion to verify all four equality predicates and no temporary ORDER BY B-tree without requiring SQLite to select one particular equivalent index. No owner database, WAL/SHM, existing index contents, training data, quote capture or trading settings are modified. Post-merge owner-PC verification is pending.
+
+
+## PR #118 — fix(market-data): make quote snapshots bucket-idempotent and correct audit ages
+- Merged (UTC): pending
+- Merge commit: pending
+- Pull request: [#118](https://github.com/NOMORE-M/crypto-ai-trader/pull/118)
+- Summary: Uses a stable instrument/timeframe/bucket identity so repeated broad Spot quote captures replace the earlier observation within the same bucket. Re-anchors coverage-report timestamps and quote/ticker age fields after the read-only database queries complete, preventing observations written during a long audit from appearing future-dated. Adds regression tests for same-bucket replacement and report completion-time age calculation. Existing owner database rows are not deleted or rewritten.

@@ -23,6 +23,13 @@ This checkpoint supersedes older owner-PC/runtime snapshots and task ordering la
 - **Paper safety:** `TRADING_MODE=paper`, `LIVE_TRADING_ENABLED=false`, `APP_DASHBOARD_HOST=127.0.0.1`; default fee `PAPER_TRADING_FEE_RATE=0.001`. Candidate fallback is experimental paper inference, not production promotion. Live execution is unimplemented and stays disabled.
 - The 72-hour soak remains optional release/stability evidence, not a development gate.
 
+### Owner quote-capture evidence — 17 December 2026
+- The owner reports 55.49 GiB free on the archive filesystem and a 26.132 GiB market-data database. The paper ledger already has its model attribution columns on orders/positions and the model index. Local config reports TRADING_MODE=paper, LIVE_TRADING_ENABLED=false, and broad Spot quote capture enabled; the running process reports the quote-capture task active.
+- A live capture status response reported 542/542 selected instruments saved, with zero missing, invalid or duplicate symbols in that batch.
+- The subsequent read-only 5m coverage report counted 82,553,110 candles, 156,172 observations and 543 quote series. Against the latest local active-ticker inventory, 540/540 instruments had at least one aligned quote bucket. For 542 series, it reported 238 distinct buckets over 291 expected (81.79%), 50 duplicate-bucket rows and 53 unobserved intervals per series, with no invalid or unaligned bucket rows. One additional PNUT/USDT series was stale and ended on 16 December. This is continuity evidence only, not selected-signal spread coverage.
+- The report showed seconds_since_last_observation=-896.764 for the 542 newer series because generated_at_utc was captured before the read-only coverage queries. Final rows were newer than that start timestamp. PR #118 re-anchors report ages at completion; rerun the audit after merge to distinguish scan-duration effects from any genuine clock mismatch.
+- PR #118 also makes future broad quote writes idempotent by instrument/timeframe/bucket. It does not remove or rewrite the historical duplicate observations already in the owner's database. The existing .env setting and running collector were not changed remotely.
+
 ## 1. Current GitHub state
 
 - Permanent integration branch: `main`.

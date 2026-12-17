@@ -4188,7 +4188,7 @@ class MarketIntelligenceModule:
         timeframe: str,
         quote_assets: Sequence[str],
     ) -> dict[str, object]:
-        """Persist a broad, timestamped best-bid/ask snapshot for the selected Spot universe."""
+        """Persist at most one idempotent best-bid/ask snapshot per instrument and bucket."""
         if not self.config.spot_quote_snapshot_capture_enabled:
             return {"status": "disabled"}
 
@@ -4295,7 +4295,7 @@ class MarketIntelligenceModule:
                     },
                     instrument=instrument,
                     schema_version=1,
-                    external_id=f"{symbol}:{timeframe}:{bucket_start_ms}:{received_ms}",
+                    external_id=f"{symbol}:{timeframe}:{bucket_start_ms}",
                 )
             )
 
