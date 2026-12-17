@@ -1004,14 +1004,11 @@ def test_market_query_plan_audit_is_read_only_and_reports_primary_keys(
     assert plans["latest_ticker"]["primary_key_columns"] == [
         "exchange_id", "market_type", "product_type", "symbol", "observed_at_ms"
     ]
-    assert any(
-        "USING INDEX idx_tickers_latest" in detail
-        for detail in plans["latest_ticker"]["plan_details"]
-    )
-    assert not any(
-        "TEMP B-TREE" in detail
-        for detail in plans["latest_ticker"]["plan_details"]
-    )
+    latest_ticker_plan = " ".join(plans["latest_ticker"]["plan_details"])
+    assert "SEARCH market_tickers" in latest_ticker_plan
+    for predicate in ("exchange_id=?", "market_type=?", "product_type=?", "symbol=?"):
+        assert predicate in latest_ticker_plan
+    assert "TEMP B-TREE" not in latest_ticker_plan
     assert plans["candle_range"]["primary_key_columns"] == [
         "exchange_id", "market_type", "product_type",
         "symbol", "timeframe", "open_time_ms"
