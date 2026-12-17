@@ -784,3 +784,10 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 - Merge commit: [e75cd641dd7ab27a9bb1eb25e4ce0a15dcd39ff6](https://github.com/NOMORE-M/crypto-ai-trader/commit/e75cd641dd7ab27a9bb1eb25e4ce0a15dcd39ff6)
 - Pull request: [#126](https://github.com/NOMORE-M/crypto-ai-trader/pull/126)
 - Summary: Record the owner-confirmed restart onto PR #118, clean broad quote-capture API evidence and post-restart continuity excerpt; document the expensive full-archive coverage audit and recommend the lightweight quote-capture endpoint for routine monitoring. A subsequent documentation clarification notes that the 60 duplicate rows in the pasted `tail -n 50` excerpt are per-series values, not the archive-wide sum across all 543 series. No runtime code, local configuration, SQLite data, model artifacts, tests or trading policy changed.
+
+
+## PR #127 — docs: clarify per-series quote coverage evidence
+- Merged (UTC): 2026-12-17 14:24:04 UTC
+- Merge commit: [8b0e958b0a0921e06e2ee671b8b8d8cc8727b6eb](https://github.com/NOMORE-M/crypto-ai-trader/commit/8b0e958b0a0921e06e2ee671b8b8d8cc8727b6eb)
+- Pull request: [#127](https://github.com/NOMORE-M/crypto-ai-trader/pull/127)
+- Summary: Clarify that the filtered per-series continuity excerpt is not the archive-wide duplicate total; record exact saved-report paths and correct prior checkpoint wording. Documentation only; no runtime behaviour, local data, configuration or trading policy changes.
