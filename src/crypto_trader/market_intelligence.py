@@ -2412,10 +2412,6 @@ class SQLiteMarketDataStore(HistoricalMarketDataRepository):
                     exchange_id, market_type, product_type, symbol, timeframe, open_time_ms
                 )
             );
-            CREATE INDEX IF NOT EXISTS idx_candles_range
-                ON market_candles (
-                    exchange_id, market_type, product_type, symbol, timeframe, open_time_ms
-                );
             CREATE TABLE IF NOT EXISTS market_observations (
                 observation_id TEXT PRIMARY KEY, source_id TEXT NOT NULL,
                 dataset TEXT NOT NULL, schema_version INTEGER NOT NULL,
@@ -2457,7 +2453,17 @@ class SQLiteMarketDataStore(HistoricalMarketDataRepository):
                 );
             """
         )
+        # Existing databases may have a legacy candle table without the scope
+        # columns. Add those columns before creating the scope-aware index.
         self._ensure_candle_scope_columns()
+        self._connection.execute(
+            """
+            CREATE INDEX IF NOT EXISTS idx_candles_range
+            ON market_candles (
+                exchange_id, market_type, product_type, symbol, timeframe, open_time_ms
+            )
+            """
+        )
 
     def _ensure_candle_scope_columns(self) -> None:
         """Add scope and taker-quote columns to databases from earlier schemas.

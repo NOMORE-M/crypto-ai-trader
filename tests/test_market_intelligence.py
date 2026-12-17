@@ -988,6 +988,20 @@ async def test_sqlite_store_migrates_legacy_candle_schema_without_scope_columns(
         assert {"market_type", "product_type", "taker_buy_quote_volume"}.issubset(
             columns
         )
+        candle_index_columns = tuple(
+            str(row["name"])
+            for row in store._connection.execute(
+                "PRAGMA index_info('idx_candles_range')"
+            )
+        )
+        assert candle_index_columns == (
+            "exchange_id",
+            "market_type",
+            "product_type",
+            "symbol",
+            "timeframe",
+            "open_time_ms",
+        )
         selected_candle = candle(1)
         await store.save_candles((selected_candle,))
         assert await store.get_candles(instrument(), "1m") == (selected_candle,)
