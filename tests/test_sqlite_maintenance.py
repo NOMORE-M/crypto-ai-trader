@@ -10,7 +10,10 @@ import pytest
 from crypto_trader.sqlite_maintenance import (
     DATABASE_FILES,
     SQLiteMaintenanceError,
+    _REQUIRED_INDEXES,
+    _REQUIRED_TABLES,
     _build_parser,
+    audit_sqlite_schema,
     backup_stores,
     main,
     market_data_coverage,
@@ -739,3 +742,218 @@ def test_aggtrade_archive_cli_fails_closed_without_stopped_app_confirmation(
     assert "--confirm-application-stopped is required with --apply" in (
         capsys.readouterr().err
     )
+
+
+def _create_schema_audit_stores(directory: Path) -> None:
+    directory.mkdir(parents=True)
+    for filename in DATABASE_FILES:
+        connection = sqlite3.connect(directory / filename)
+        try:
+            table_columns: dict[str, set[str]] = {
+                table: set() for table in _REQUIRED_TABLES[filename]
+            }
+            for _, table, columns, _ in _REQUIRED_INDEXES[filename]:
+                table_columns.setdefault(table, set()).update(
+                    name for name, _ in columns
+                )
+            if filename == "market_data.sqlite3":
+                table_columns["market_observations"].add("instrument_json")
+            for table, columns in table_columns.items():
+                if not columns:
+                    columns.add("audit_placeholder")
+                definitions = ", ".join(
+                    f'"{column}" TEXT' for column in sorted(columns)
+                )
+                connection.execute(
+                    f'CREATE TABLE "{table}" ({definitions})'
+                )
+            for name, table, columns, partial in _REQUIRED_INDEXES[filename]:
+                ordered_columns = ", ".join(
+                    f'"{column}"' + (" DESC" if descending else "")
+                    for column, descending in columns
+                )
+                where_clause = (
+                    " WHERE instrument_json IS NULL"
+                    if partial else ""
+                )
+                connection.execute(
+                    f'CREATE INDEX "{name}" ON "{table}" '
+                    f'({ordered_columns}){where_clause}'
+                )
+            connection.commit()
+        finally:
+            connection.close()
+
+
+def test_schema_audit_checks_four_stores_read_only(tmp_path: Path) -> None:
+    data = tmp_path / "data"
+    _create_schema_audit_stores(data)
+    before = {
+        path.name: (path.stat().st_size, path.stat().st_mtime_ns, path.read_bytes())
+        for path in data.glob("*.sqlite3")
+    }
+
+    report = audit_sqlite_schema(data)
+
+    assert report["report_version"] == 1
+    assert report["status"] == "ok"
+    assert report["read_only"] is True
+    assert report["stores_checked"] == 4
+    assert report["required_tables_missing"] == 0
+    assert report["indexes_checked"] == 14
+    assert report["indexes_missing_or_mismatched"] == 0
+    after = {
+        path.name: (path.stat().st_size, path.stat().st_mtime_ns, path.read_bytes())
+        for path in data.glob("*.sqlite3")
+    }
+    assert after == before
+
+
+def test_schema_audit_reports_missing_or_mismatched_indexes(
+    tmp_path: Path,
+) -> None:
+    data = tmp_path / "data"
+    _create_schema_audit_stores(data)
+    connection = sqlite3.connect(data / "market_data.sqlite3")
+    try:
+        connection.execute("DROP INDEX idx_observations_instrument_time")
+        connection.execute(
+            "CREATE INDEX idx_observations_instrument_time "
+            "ON market_observations (symbol, exchange_id, observed_at_ms)"
+        )
+        connection.commit()
+    finally:
+        connection.close()
+
+    report = audit_sqlite_schema(data)
+    market_store = next(
+        item for item in report["stores"]
+        if item["database"] == "market_data.sqlite3"
+    )
+    instrument_index = next(
+        item for item in market_store["indexes"]
+        if item["name"] == "idx_observations_instrument_time"
+    )
+
+    assert report["status"] == "needs_attention"
+    assert report["indexes_missing_or_mismatched"] == 1
+    assert instrument_index["status"] == "mismatch"
+    assert instrument_index["actual_columns"][0]["name"] == "symbol"
+
+
+def test_schema_audit_detects_wrong_partial_index_predicate(
+    tmp_path: Path,
+) -> None:
+    data = tmp_path / "data"
+    _create_schema_audit_stores(data)
+    connection = sqlite3.connect(data / "market_data.sqlite3")
+    try:
+        connection.execute("DROP INDEX idx_observations_global_time")
+        connection.execute(
+            "CREATE INDEX idx_observations_global_time "
+            "ON market_observations (observed_at_ms) "
+            "WHERE instrument_json IS NOT NULL"
+        )
+        connection.commit()
+    finally:
+        connection.close()
+
+    report = audit_sqlite_schema(data)
+    market_store = next(
+        item for item in report["stores"]
+        if item["database"] == "market_data.sqlite3"
+    )
+    global_index = next(
+        item for item in market_store["indexes"]
+        if item["name"] == "idx_observations_global_time"
+    )
+
+    assert report["status"] == "needs_attention"
+    assert global_index["status"] == "mismatch"
+    assert global_index["actual_where_clause"] == "instrument_json is not null"
+
+
+def test_schema_audit_detects_unexpected_unique_index(
+    tmp_path: Path,
+) -> None:
+    data = tmp_path / "data"
+    _create_schema_audit_stores(data)
+    connection = sqlite3.connect(data / "market_data.sqlite3")
+    try:
+        connection.execute("DROP INDEX idx_tickers_latest")
+        connection.execute(
+            "CREATE UNIQUE INDEX idx_tickers_latest "
+            "ON market_tickers (exchange_id, symbol, observed_at_ms DESC)"
+        )
+        connection.commit()
+    finally:
+        connection.close()
+
+    report = audit_sqlite_schema(data)
+    market_store = next(
+        item for item in report["stores"]
+        if item["database"] == "market_data.sqlite3"
+    )
+    ticker_index = next(
+        item for item in market_store["indexes"]
+        if item["name"] == "idx_tickers_latest"
+    )
+
+    assert report["status"] == "needs_attention"
+    assert ticker_index["status"] == "mismatch"
+    assert ticker_index["actual_unique"] is True
+
+
+def test_schema_audit_detects_non_binary_index_collation(
+    tmp_path: Path,
+) -> None:
+    data = tmp_path / "data"
+    _create_schema_audit_stores(data)
+    connection = sqlite3.connect(data / "market_data.sqlite3")
+    try:
+        connection.execute("DROP INDEX idx_observations_dataset_time")
+        connection.execute(
+            "CREATE INDEX idx_observations_dataset_time "
+            "ON market_observations (dataset COLLATE NOCASE, observed_at_ms)"
+        )
+        connection.commit()
+    finally:
+        connection.close()
+
+    report = audit_sqlite_schema(data)
+    market_store = next(
+        item for item in report["stores"]
+        if item["database"] == "market_data.sqlite3"
+    )
+    dataset_index = next(
+        item for item in market_store["indexes"]
+        if item["name"] == "idx_observations_dataset_time"
+    )
+
+    assert report["status"] == "needs_attention"
+    assert dataset_index["status"] == "mismatch"
+    assert dataset_index["actual_columns"][0]["collation"] == "NOCASE"
+
+
+def test_schema_audit_cli_returns_nonzero_for_missing_tables(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    data = tmp_path / "data"
+    _create_store_set(data)
+
+    result = main(["audit-schema", "--data-dir", str(data)])
+
+    assert result == 1
+    report = json.loads(capsys.readouterr().out)
+    assert report["status"] == "needs_attention"
+    assert report["required_tables_missing"] > 0
+
+
+def test_schema_audit_requires_existing_data_directory(tmp_path: Path) -> None:
+    missing = tmp_path / "does-not-exist"
+
+    with pytest.raises(SQLiteMaintenanceError, match="does not exist"):
+        audit_sqlite_schema(missing)
+
+    assert not missing.exists()
