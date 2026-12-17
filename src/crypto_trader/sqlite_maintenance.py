@@ -120,6 +120,9 @@ def audit_sqlite_schema(directory: Path) -> dict[str, object]:
 
     generated_at = datetime.now(UTC).isoformat()
     store_reports: list[dict[str, object]] = []
+    missing_table_count = 0
+    checked_index_count = 0
+    failed_index_count = 0
     for filename in DATABASE_FILES:
         database_path = root / filename
         if not database_path.is_file():
@@ -142,6 +145,7 @@ def audit_sqlite_schema(directory: Path) -> dict[str, object]:
                 }
                 required_tables = _REQUIRED_TABLES[filename]
                 missing_tables = sorted(set(required_tables) - actual_tables)
+                missing_table_count += len(missing_tables)
 
                 index_reports: list[dict[str, object]] = []
                 for index_name, expected_table, expected_columns, expected_partial in (
@@ -198,6 +202,9 @@ def audit_sqlite_schema(directory: Path) -> dict[str, object]:
                     else:
                         index_status = "ok"
 
+                    checked_index_count += 1
+                    if index_status != "ok":
+                        failed_index_count += 1
                     index_reports.append({
                         "name": index_name,
                         "table": expected_table,
@@ -231,16 +238,6 @@ def audit_sqlite_schema(directory: Path) -> dict[str, object]:
                 f"Could not read schema metadata from {filename}."
             ) from exc
 
-    missing_table_count = sum(
-        len(item["missing_tables"]) for item in store_reports
-    )
-    checked_index_count = sum(int(item["indexes_checked"]) for item in store_reports)
-    failed_index_count = sum(
-        1
-        for store in store_reports
-        for index in store["indexes"]
-        if index["status"] != "ok"
-    )
     return {
         "report_version": 1,
         "generated_at_utc": generated_at,
