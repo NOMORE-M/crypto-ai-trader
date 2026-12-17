@@ -738,7 +738,8 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 
 
 ## PR #118 — fix(market-data): make quote snapshots bucket-idempotent and correct audit ages
-- Merged (UTC): pending
-- Merge commit: pending
+- Opened (UTC): 2026-12-17 11:24:09 UTC
+- Merged (UTC): 2026-12-17 11:25:09 UTC
+- Merge commit: [a3adf1c1b4f79ac0aa668d6ca7effc6de7124572](https://github.com/NOMORE-M/crypto-ai-trader/commit/a3adf1c1b4f79ac0aa668d6ca7effc6de7124572)
 - Pull request: [#118](https://github.com/NOMORE-M/crypto-ai-trader/pull/118)
 - Summary: Uses a stable instrument/timeframe/bucket identity so repeated broad Spot quote captures replace the earlier observation within the same bucket. Re-anchors coverage-report timestamps and quote/ticker age fields after the read-only database queries complete, preventing observations written during a long audit from appearing future-dated. Adds regression tests for same-bucket replacement and report completion-time age calculation. Existing owner database rows are not deleted or rewritten.
