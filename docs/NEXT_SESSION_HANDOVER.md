@@ -390,11 +390,11 @@ The two test failures are isolated to migration/test-fixture logic, not the live
 1. `test_sqlite_store_migrates_legacy_candle_schema_without_scope_columns` failed because `_create_schema` tried to create the new scope-aware `idx_candles_range` before `_ensure_candle_scope_columns` had added the missing legacy columns. The exception was `sqlite3.OperationalError: no such column: market_type` on a temporary pytest database.
 2. `test_market_query_plan_audit_is_read_only_and_reports_primary_keys` assumed the fixture's planner must choose the literal secondary-index name `idx_tickers_latest`. SQLite is free to use an equivalent primary-key index when it can satisfy the same predicates/order. The actual owner-database plan does choose `idx_tickers_latest` and is healthy.
 
-PR #116 (branch `fix/legacy-candle-index-migration`) moves scope-aware candle-index creation until after the additive legacy-column migration, extends the legacy migration test to check index columns, and changes the synthetic plan test to assert the four constrained identity predicates and absence of a temporary sort, without pinning SQLite to one equivalent index choice. It does not drop/rebuild indexes or touch owner databases.
+PR #116 ([merged 17 December 2026 at 05:28 UTC](https://github.com/NOMORE-M/crypto-ai-trader/pull/116)) is merged as `fd103647f4f66fd55fdc7679d9b2ddf1d53a8001`. It moves scope-aware candle-index creation until after the additive legacy-column migration, extends the legacy migration test to check index columns, and changes the synthetic plan test to assert the four constrained identity predicates and absence of a temporary sort, without pinning SQLite to one equivalent index choice. It does not drop/rebuild indexes or touch owner databases. A local SQLite reproduction confirmed that the legacy columns can be added before creating the six-column index, and that the query-plan assertion works against an indexed scope lookup. This is a focused SQLite reproduction, not a substitute for the full project test suite.
 
 ### Next local verification
 
-After PR #116 is merged, keep the checkout on `main` and run:
+The owner should now fast-forward `main` to the PR #116 merge and run:
 
 ```bash
 cd ~/GitHubTraderBot
