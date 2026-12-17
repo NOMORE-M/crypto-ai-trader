@@ -222,7 +222,7 @@ fee = filled_quantity × simulated_execution_price × 0.001
 
 Partial-fill fees are summed across the actual fills. Both the entry fill and the exit fill incur their own 0.1% fee; for equal entry/exit notionals that is approximately 0.2% round-trip fees, before the separately configured slippage and any observed spread. This is a simulator assumption, not a claim about the user's Binance fee tier or actual exchange commissions.
 
-Configuration precedence is: saved dashboard overrides, process environment, local `.env`, then code defaults. The Settings tab shows both the saved value and the value active in the running process. Use the per-setting **Use .env** action to remove a dashboard override; the process environment still takes precedence over `.env`:
+Configuration precedence is: saved dashboard overrides, process environment, local `.env`, then code defaults. The Settings tab shows both the saved value and the value active in the running process. Use the per-setting **Reset override** action to remove a dashboard override; the process environment still takes precedence over `.env`:
 
 ```bash
 printf 'process environment: '

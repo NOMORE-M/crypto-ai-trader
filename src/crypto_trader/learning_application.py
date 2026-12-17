@@ -81,8 +81,8 @@ from .market_intelligence import (
     SpotMicrostructureFeatureProvider,
     _timeframe_duration,
 )
-from .trading_execution import PaperExecutionConfig, TradingExecutionModule
 from .dashboard_settings import DashboardSettingsError, DashboardSettingsStore
+from .trading_execution import PaperExecutionConfig, TradingExecutionModule
 
 MODULE_ID = "05"
 MODULE_NAME = "LEARNING & APPLICATION"
