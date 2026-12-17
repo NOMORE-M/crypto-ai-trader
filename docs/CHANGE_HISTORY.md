@@ -752,7 +752,14 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 
 
 ## PR #122 — docs: record 17 December owner runtime and model evidence
+- Merged (UTC): 2026-12-17 13:07:07 UTC
+- Merge commit: [5f755db8c747931b635b58bc1222c77bff22d0e0](https://github.com/NOMORE-M/crypto-ai-trader/commit/5f755db8c747931b635b58bc1222c77bff22d0e0)
+- Pull request: [#122](https://github.com/NOMORE-M/crypto-ai-trader/pull/122)
+- Summary: Record the verified owner archive path and corrected coverage invocation; add the 17 December quote-continuity, live paper-runtime, reconciliation and latest eight-candidate training evidence; clarify that selected-signal spread coverage remains zero and after-cost returns unavailable; update the next evidence gates without changing runtime code, local databases, configuration, model policy or trading behaviour.
+
+
+## PR #123 — docs: finalize PR #122 owner-evidence history
 - Merged (UTC): pending
 - Merge commit: pending
 - Pull request: pending
-- Summary: Record the verified owner archive path and corrected coverage invocation; add the 17 December quote-continuity, live paper-runtime, reconciliation and latest eight-candidate training evidence; clarify that selected-signal spread coverage remains zero and after-cost returns unavailable; update the next evidence gates without changing runtime code, local databases, configuration, model policy or trading behaviour.
+- Summary: Replace the pending PR #122 history metadata with GitHub's confirmed merge timestamp and full merge SHA. Documentation-only; no runtime behaviour, local data, configuration or trading policy changes.
