@@ -16,9 +16,9 @@ from crypto_trader import (
     trading_execution,
 )
 from crypto_trader.dashboard_settings import (
+    SETTING_DEFINITIONS,
     DashboardSettingsError,
     DashboardSettingsStore,
-    SETTING_DEFINITIONS,
 )
 from crypto_trader.foundation import (
     AppEnvironment,
