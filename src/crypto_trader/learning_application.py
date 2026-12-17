@@ -11683,7 +11683,7 @@ class LocalDashboardServer:
                         self.server_settings_base_environment,
                         self.server_active_settings_environment,
                     )
-                except (DashboardSettingsError, ValueError, ArithmeticError) as exc:
+                except (ValueError, ArithmeticError) as exc:
                     self._send_json(
                         400,
                         {"status": "invalid_settings", "message": str(exc)},
