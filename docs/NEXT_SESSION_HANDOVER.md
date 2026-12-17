@@ -341,19 +341,29 @@ If using one microstructure feed across a full 60,000-candle history, the observ
 8. **Use a 72-hour soak only when useful.** It may be run later for release/stability certification, but it is not required before continuing code, test or data-quality improvements. Perform database integrity checks and coordinated backups on their normal schedule and before any maintenance or import that requires the application to stop.
 9. **Preserve candidate auditability and the live boundary.** Candidate-backed paper positions must retain model ID/version/source. Candidate fallback is not production promotion. Live trading remains unimplemented and disabled; no step here authorises private exchange credentials or real orders.
 
-## 9. Next technical task — owner-side quote evidence and runtime audit
+## 9. Next technical task — assess SQLite index differences without modifying stores
 
-PR #111 is merged and the post-merge VMware quality run is green. The owner synced local `main` to `d32b71bc03ad2d4334ccbf77aac06f3e7e04e750` on 17 December using a fast-forward pull, without altering local data/configuration or untracked files. On Python 3.12.3: Ruff reported **All checks passed**, mypy reported **Success: no issues found in 12 source files**, and pytest reported **493 passed, 1 skipped in 30.12s**, with **82% total coverage**. The one skip is the optional public Binance integration test.
+PR #112 is merged as `7fca89d6fe735e493bde2a893f0c78f878cd7aab` (17 December 2026, 01:14:48 UTC). It adds `crypto-ai-trader-sqlite audit-schema --data-dir PATH`, a metadata-only read-only audit of all four SQLite stores. It checks the 18 required application tables and 14 declared operational indexes, including key order, DESC flags, BINARY collation, uniqueness and the partial-index predicate. It does not create or repair indexes, run migrations, checkpoint WAL or change data. PR #113 merged at `9f2d9fc9c1a926eb76fcefff466442a4e332749e` (01:18:10 UTC) to correct Ruff's import ordering in the new tests.
 
-The code change only protects spread-data validity. It does not show that quotes are being collected in the local stores or present at training feature cutoffs. The next evidence task is still issue #94:
+The owner fast-forwarded local `main` to `dcb6944` and reported on Python 3.12.3:
+- Ruff found one `I001` import-order error in `tests/test_sqlite_maintenance.py`; PR #113 fixes this. A post-PR #113 Ruff rerun is still required.
+- Mypy passed with no issues in 12 source files.
+- Pytest: **500 passed, 1 optional Binance integration test skipped**, **83% coverage**.
+- The read-only schema audit found all 18 expected tables, and 12 of 14 expected indexes matched. No named index was missing.
 
-1. Keep broad quote capture disabled until the owner has reviewed the existing observation-index initialization, current disk headroom and coordinated backup policy. Do not reimport or alter the four existing SQLite stores during this check.
-2. Use the read-only quote coverage command against the configured data directory: `crypto-ai-trader-sqlite coverage --timeframe 5m --include-quote-continuity`. Check the selected data path first; do not substitute a different store. This report is a universe/interval proxy, not proof of the exact rotating training batch or selected-signal freshness.
-3. Inspect the running dashboard's quote-capture status and storage/free-space diagnostics, if the application is already running. Do not restart or change its environment just to generate a report.
-4. Only after disk/backup/index readiness is confirmed should the owner decide whether to enable the existing forward-only broad snapshot collector. Monitor SQLite/WAL growth, request pacing, latest capture age and missing instruments.
-5. Once representative quotes have accumulated, run owner-data training under market-feature definition v9. Review per-horizon selected-signal spread coverage at the exact feature cutoffs and after-cost LONG protective-path expectancy. Do not weaken any calibration, Brier-skill, minimum-signal, complete-spread or positive-after-cost gate.
+The two mismatches are in `market_data.sqlite3`:
+- `idx_tickers_latest`: the tracked DDL expects `(exchange_id, symbol, observed_at_ms DESC)`; the local database reports extra `market_type, product_type` keys between `exchange_id` and `symbol`.
+- `idx_candles_range`: the tracked DDL expects `(exchange_id, symbol, timeframe, open_time_ms)`; the local database reports extra `market_type, product_type` keys before `symbol`.
 
-Keep `TRADING_MODE=paper`, `LIVE_TRADING_ENABLED=false`, and the dashboard bound to loopback. No credentials or live order execution are needed. A clean unit-test run is not model-accuracy evidence or proof of profitability.
+These are schema-definition differences, not proof of corrupt data or missing indexes. The audit made no modifications. Do not drop, rebuild or replace either index based only on this report. The candle query filters both market and product scope; the ticker query does not. The actual usefulness of each index must be judged from SQLite's chosen query plan and the table's real primary-key layout.
+
+PR #114 proposes `crypto-ai-trader-sqlite audit-query-plans --data-dir PATH`, which runs only `EXPLAIN QUERY PLAN` for the current latest-ticker and bounded candle-range SELECT shapes through a read-only connection. After PR #114 is merged and the owner has synced `main`:
+1. Run `ruff check src tests`, `mypy src/crypto_trader`, and `pytest --cov=crypto_trader --cov-report=term-missing` again. The prior 500-pass result was on the PR #112 main state, before PR #113 and PR #114.
+2. Run `crypto-ai-trader-sqlite audit-query-plans --data-dir /mnt/archive/crypto-ai-trader/data`.
+3. Review both plan details and primary-key column lists. Use those results to decide whether the mismatched indexes are usable, redundant or in need of a separate source/migration change. Any index change must be a separate reviewed PR; do not perform it against the owner's four stores as an ad-hoc local operation.
+
+Keep broad quote capture disabled until index readiness and disk/capture monitoring have been reviewed. Keep all four databases and WAL/SHM files in place; no backup is needed for these read-only reports. Live execution remains unimplemented and disabled; keep paper mode and loopback dashboard settings unchanged.
+
 ## 9. New-chat continuation prompt
 
 Start the next chat by reading this handover file and current GitHub state. Do not repeat the full repository audit. All repository edits must be performed remotely on GitHub via disposable branches and PRs; never ask the owner to edit tracked files or check out task branches locally. Keep the local checkout on `main` for pull-and-test only. Continue from the first unfinished item in section 8, update README/handover/change history through GitHub, preserve owner-local data/configuration, and keep production routing and trading paper-only.

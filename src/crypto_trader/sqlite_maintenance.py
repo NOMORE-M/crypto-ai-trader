@@ -293,6 +293,124 @@ def audit_sqlite_schema(directory: Path) -> dict[str, object]:
     }
 
 
+
+def audit_market_query_plans(directory: Path) -> dict[str, object]:
+    """Report SQLite plans for the application's latest-ticker and candle-range reads.
+
+    Uses EXPLAIN QUERY PLAN against a read-only connection. The SELECT statements
+    are compiled for planning only; no market rows are fetched or modified.
+    """
+    root = directory.expanduser().resolve()
+    if not root.is_dir():
+        raise SQLiteMaintenanceError(f"Database directory does not exist: {root}")
+
+    database_path = root / "market_data.sqlite3"
+    if not database_path.is_file():
+        raise SQLiteMaintenanceError(
+            f"Market-data database is missing: {database_path.name}"
+        )
+
+    queries: dict[str, tuple[str, tuple[object, ...], str]] = {
+        "latest_ticker": (
+            """
+            SELECT * FROM market_tickers
+            WHERE exchange_id = ? AND symbol = ?
+            ORDER BY observed_at_ms DESC LIMIT 1
+            """,
+            ("binance", "BTC/USDT"),
+            "SQLiteMarketDataStore._get_latest_ticker_sync",
+        ),
+        "candle_range": (
+            """
+            SELECT * FROM market_candles
+            WHERE exchange_id = ?
+              AND market_type = ?
+              AND product_type = ?
+              AND symbol = ?
+              AND timeframe = ?
+              AND open_time_ms >= ?
+              AND open_time_ms <= ?
+            ORDER BY open_time_ms ASC
+            LIMIT ?
+            """,
+            (
+                "binance",
+                "crypto",
+                "spot",
+                "BTC/USDT",
+                "5m",
+                0,
+                2**63 - 1,
+                100,
+            ),
+            "SQLiteMarketDataStore._get_candles_sync (bounded range)",
+        ),
+    }
+
+    uri = f"file:{quote(database_path.as_posix(), safe='/:')}?mode=ro"
+    try:
+        connection = sqlite3.connect(uri, uri=True, timeout=10.0)
+        connection.row_factory = sqlite3.Row
+        try:
+            connection.execute("PRAGMA query_only = ON")
+            report: dict[str, object] = {}
+            for key, (statement, parameters, source_method) in queries.items():
+                table_name = (
+                    "market_tickers" if key == "latest_ticker" else "market_candles"
+                )
+                table_exists = connection.execute(
+                    "SELECT 1 FROM sqlite_schema WHERE type='table' AND name=?",
+                    (table_name,),
+                ).fetchone()
+                if table_exists is None:
+                    raise SQLiteMaintenanceError(
+                        f"Market-data database has no {table_name} table."
+                    )
+
+                table_info = connection.execute(
+                    f'PRAGMA table_info("{table_name}")'
+                ).fetchall()
+                primary_key = [
+                    str(row["name"])
+                    for row in sorted(
+                        (row for row in table_info if int(row["pk"]) > 0),
+                        key=lambda item: int(item["pk"]),
+                    )
+                ]
+                plans = connection.execute(
+                    "EXPLAIN QUERY PLAN " + statement,
+                    parameters,
+                ).fetchall()
+                report[key] = {
+                    "source_method": source_method,
+                    "table": table_name,
+                    "primary_key_columns": primary_key,
+                    "plan_details": [str(row["detail"]) for row in plans],
+                }
+        finally:
+            connection.close()
+    except sqlite3.Error as exc:
+        raise SQLiteMaintenanceError(
+            "Could not generate read-only market query plans."
+        ) from exc
+
+    return {
+        "report_version": 1,
+        "generated_at_utc": datetime.now(UTC).isoformat(),
+        "data_directory": str(root),
+        "database": str(database_path),
+        "read_only": True,
+        "query_plans": report,
+        "scope_note": (
+            "EXPLAIN QUERY PLAN prepares the two current application SELECT shapes "
+            "without executing them or reading result rows. The report shows the "
+            "primary-key columns and SQLite's chosen plan details. It does not "
+            "benchmark latency, estimate row counts, inspect table contents, or "
+            "change schema/data/WAL state."
+        ),
+    }
+
+
 def _sha256(path: Path) -> str:
     digest = hashlib.sha256()
     with path.open("rb") as source:
@@ -1063,6 +1181,12 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     schema_audit.add_argument("--data-dir", type=Path, default=Path("data"))
 
+    query_plan_audit = commands.add_parser(
+        "audit-query-plans",
+        help="Explain current ticker and candle query plans without reading result rows.",
+    )
+    query_plan_audit.add_argument("--data-dir", type=Path, default=Path("data"))
+
     coverage = commands.add_parser(
         "coverage",
         help="Report per-symbol historical candle coverage without changing the database.",
@@ -1277,6 +1401,9 @@ def main(argv: list[str] | None = None) -> int:
             print(json.dumps(report, indent=2, sort_keys=True))
             if report["status"] != "ok":
                 return 1
+        elif arguments.command == "audit-query-plans":
+            report = audit_market_query_plans(arguments.data_dir)
+            print(json.dumps(report, indent=2, sort_keys=True))
         elif arguments.command == "coverage":
             report = market_data_coverage(
                 arguments.data_dir,

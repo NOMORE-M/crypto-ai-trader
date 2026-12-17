@@ -715,3 +715,9 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 - Merge commit: [9f2d9fc9c1a926eb76fcefff466442a4e332749e](https://github.com/NOMORE-M/crypto-ai-trader/commit/9f2d9fc9c1a926eb76fcefff466442a4e332749e)
 - Pull request: [#113](https://github.com/NOMORE-M/crypto-ai-trader/pull/113)
 - Summary: Reorder the private constants in the SQLite maintenance test import block to satisfy Ruff's import sorting rule. No application, database, schema, trading, paper execution or live-trading behaviour changes.
+
+## PR #114 — feat(maintenance): add read-only market query-plan audit
+- Merged (UTC): pending
+- Merge commit: pending
+- Pull request: [#114](https://github.com/NOMORE-M/crypto-ai-trader/pull/114)
+- Summary: Add `crypto-ai-trader-sqlite audit-query-plans --data-dir PATH` to run `EXPLAIN QUERY PLAN` for the current latest-ticker and bounded candle-range application queries. Report SQLite's selected plan details and table primary-key columns through a read-only connection; do not execute SELECT result reads, benchmark, scan market rows, change indexes, checkpoint WAL or modify database contents. Add tests proving the report is generated and database files remain unchanged. No trading, model, risk, fee, paper or live-execution behaviour changes.
