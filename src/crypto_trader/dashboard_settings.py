@@ -1,12 +1,11 @@
 """Local, persistent dashboard overrides for every non-secret .env.example setting.
 
-The dashboard never reads, displays, stores, or writes credentials. Overrides are
-kept in a private local JSON file, separate from .env and ignored by Git.
+The dashboard settings API never displays, persists, or edits credentials.
+Overrides are kept in a private local JSON file, separate from .env and ignored
+by Git.
 """
-from __future__ import annotations
-
 # ruff: noqa: E501
-# The declarative settings catalogue intentionally keeps each setting on one line.
+from __future__ import annotations
 
 import json
 import os
