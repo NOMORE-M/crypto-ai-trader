@@ -156,7 +156,7 @@ def audit_sqlite_schema(directory: Path) -> dict[str, object]:
                     _REQUIRED_INDEXES[filename]
                 ):
                     index_metadata = connection.execute(
-                        "SELECT tbl_name FROM sqlite_schema "
+                        "SELECT tbl_name, sql FROM sqlite_schema "
                         "WHERE type = 'index' AND name = ?",
                         (index_name,),
                     ).fetchone()
@@ -167,6 +167,15 @@ def audit_sqlite_schema(directory: Path) -> dict[str, object]:
                     actual_columns: list[dict[str, object]] | None = None
                     actual_partial: bool | None = None
                     actual_unique: bool | None = None
+                    actual_where_clause: str | None = None
+
+                    if index_metadata is not None and index_metadata["sql"] is not None:
+                        sql_text = str(index_metadata["sql"])
+                        where_position = sql_text.upper().find("WHERE")
+                        if where_position >= 0:
+                            actual_where_clause = " ".join(
+                                sql_text[where_position + len("WHERE"):].split()
+                            ).casefold()
 
                     if actual_table is not None:
                         quoted_table = '"' + actual_table.replace('"', '""') + '"'
@@ -194,6 +203,9 @@ def audit_sqlite_schema(directory: Path) -> dict[str, object]:
                                 if bool(row["key"]) and int(row["cid"]) >= 0
                             ]
 
+                    expected_where_clause = (
+                        "instrument_json is null" if expected_partial else None
+                    )
                     expected_column_report = [
                         {
                             "name": name,
@@ -209,6 +221,7 @@ def audit_sqlite_schema(directory: Path) -> dict[str, object]:
                         or actual_columns != expected_column_report
                         or actual_partial != expected_partial
                         or actual_unique is not False
+                        or actual_where_clause != expected_where_clause
                     ):
                         index_status = "mismatch"
                     else:
@@ -228,6 +241,8 @@ def audit_sqlite_schema(directory: Path) -> dict[str, object]:
                         "actual_partial": actual_partial,
                         "expected_unique": False,
                         "actual_unique": actual_unique,
+                        "expected_where_clause": expected_where_clause,
+                        "actual_where_clause": actual_where_clause,
                     })
 
                 store_status = (
@@ -269,7 +284,7 @@ def audit_sqlite_schema(directory: Path) -> dict[str, object]:
         "scope_note": (
             "Checks required application tables and the 14 explicitly declared "
             "operational indexes, including indexed column order, DESC flags, "
-            "collations, uniqueness and the partial-index flag. Reads schema metadata "
+            "collations, uniqueness and the partial-index predicate. Reads schema metadata "
             "only; it does not inspect "
             "all table columns, row contents, query plans, data quality, or WAL health. "
             "No schema changes or repairs are made."
