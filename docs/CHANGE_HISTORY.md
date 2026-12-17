@@ -749,3 +749,10 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 - Merge commit: [0c39bbb1de3058a46067bfc665b645ce36cfc6b2](https://github.com/NOMORE-M/crypto-ai-trader/commit/0c39bbb1de3058a46067bfc665b645ce36cfc6b2)
 - Pull request: [#120](https://github.com/NOMORE-M/crypto-ai-trader/pull/120)
 - Summary: Bring the README and research handover forward to PR #118/#119 and the 17 December owner VMware/quote-continuity evidence; replace stale next-session steps with the restart, idempotency, selected-signal spread and controlled early-surge/snapshot-density sequence. No runtime code, local configuration, SQLite data or trading policy changes.
+
+
+## PR #122 — docs: record 17 December owner runtime and model evidence
+- Merged (UTC): pending
+- Merge commit: pending
+- Pull request: pending
+- Summary: Record the verified owner archive path and corrected coverage invocation; add the 17 December quote-continuity, live paper-runtime, reconciliation and latest eight-candidate training evidence; clarify that selected-signal spread coverage remains zero and after-cost returns unavailable; update the next evidence gates without changing runtime code, local databases, configuration, model policy or trading behaviour.
