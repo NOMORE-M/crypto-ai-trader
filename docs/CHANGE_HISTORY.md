@@ -828,3 +828,10 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 - Pull request: [#134](https://github.com/NOMORE-M/crypto-ai-trader/pull/134)
 - Summary: Correct README documentation to match market-feature v9's strict positive-spread rule (locked quotes are unavailable), refresh the repository/VMware validation checkpoint after PRs #132/#133, and replace superseded continuation steps with the exact next owner-PC acceptance and long-surge research sequence. Documentation only; no source code, tests, local settings, databases, model artifacts or trading behaviour changed.
 - Validation: reviewed the merged source semantics, current repository/branch/PR state, PR #132/#133 merge metadata and owner-reported VMware results. No Python tests were run or required for this documentation-only change; post-#133 VMware quality checks remain pending.
+
+
+## PR #136 — docs: record exact-tip VMware validation and next spread gate
+- Status: pending merge metadata.
+- Pull request: (added when opened)
+- Summary: Record the owner's fast-forward pull to `d67ec38858b1ca38de4ae776d5fd9a043de3968e` and exact-tip Python 3.12.3 VMware results: Ruff passed, strict mypy passed on 13 source files, and pytest reported 510 passed / 1 optional Binance integration test skipped / 0 failed with 82% total coverage. Preserve the four explicitly observed untracked files and move the handover from code validation to current runtime/model diagnostics and per-selected-signal spread coverage.
+- Validation: documentation-only update grounded in the owner's pasted complete command output. No source code or tests changed. No additional VMware results are claimed.
