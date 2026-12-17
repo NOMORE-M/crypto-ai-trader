@@ -33,6 +33,239 @@ DATABASE_FILES = (
 )
 MANIFEST_NAME = "manifest.json"
 
+_REQUIRED_TABLES: dict[str, tuple[str, ...]] = {
+    "market_data.sqlite3": (
+        "market_tickers",
+        "market_candles",
+        "market_observations",
+        "market_inactive_intervals",
+    ),
+    "paper_trading.sqlite3": (
+        "paper_account",
+        "paper_account_baseline",
+        "paper_orders",
+        "paper_positions",
+        "paper_fills",
+        "paper_daily_pnl",
+        "paper_ledger",
+        "paper_state",
+        "paper_exit_plans",
+    ),
+    "application.sqlite3": (
+        "application_cycles",
+        "application_decisions",
+        "application_issues",
+        "application_state",
+    ),
+    "model_registry.sqlite3": ("model_versions",),
+}
+
+# (index name, owning table, ordered (column, descending) pairs, partial index)
+_REQUIRED_INDEXES: dict[
+    str, tuple[tuple[str, str, tuple[tuple[str, bool], ...], bool], ...]
+] = {
+    "market_data.sqlite3": (
+        ("idx_tickers_latest", "market_tickers",
+         (("exchange_id", False), ("symbol", False), ("observed_at_ms", True)), False),
+        ("idx_candles_range", "market_candles",
+         (("exchange_id", False), ("symbol", False), ("timeframe", False),
+          ("open_time_ms", False)), False),
+        ("idx_observations_scope_time", "market_observations",
+         (("source_id", False), ("dataset", False), ("exchange_id", False),
+          ("symbol", False), ("observed_at_ms", False)), False),
+        ("idx_observations_dataset_time", "market_observations",
+         (("dataset", False), ("observed_at_ms", False)), False),
+        ("idx_observations_instrument_time", "market_observations",
+         (("exchange_id", False), ("symbol", False), ("observed_at_ms", False)), False),
+        ("idx_observations_global_time", "market_observations",
+         (("observed_at_ms", False),), True),
+        ("idx_inactive_intervals_range", "market_inactive_intervals",
+         (("exchange_id", False), ("market_type", False), ("product_type", False),
+          ("symbol", False), ("timeframe", False), ("start_time_ms", False),
+          ("end_time_ms", False)), False),
+    ),
+    "paper_trading.sqlite3": (
+        ("idx_paper_orders_status", "paper_orders",
+         (("status", False), ("created_at", False)), False),
+        ("idx_paper_fills_order", "paper_fills",
+         (("client_order_id", False), ("fill_id", False)), False),
+        ("idx_paper_orders_model", "paper_orders",
+         (("model_id", False), ("model_version", False)), False),
+    ),
+    "application.sqlite3": (
+        ("idx_application_cycles_started", "application_cycles",
+         (("started_at_ms", True),), False),
+        ("idx_application_decisions_cycle", "application_decisions",
+         (("cycle_id", False), ("assessed_at_ms", False)), False),
+        ("idx_application_issues_cycle", "application_issues",
+         (("cycle_id", False), ("occurred_at_ms", False)), False),
+    ),
+    "model_registry.sqlite3": (
+        ("idx_model_versions_horizon_status", "model_versions",
+         (("horizon_name", False), ("status", False), ("created_at", True)), False),
+    ),
+}
+
+
+def audit_sqlite_schema(directory: Path) -> dict[str, object]:
+    """Audit required tables and application indexes using read-only connections.
+
+    The audit reads SQLite schema metadata only. It does not scan table rows,
+    create or repair indexes, run migrations, checkpoint WAL files, or modify
+    any of the four stores.
+    """
+    root = directory.expanduser().resolve()
+    if not root.is_dir():
+        raise SQLiteMaintenanceError(f"Database directory does not exist: {root}")
+
+    generated_at = datetime.now(UTC).isoformat()
+    store_reports: list[dict[str, object]] = []
+    for filename in DATABASE_FILES:
+        database_path = root / filename
+        if not database_path.is_file():
+            raise SQLiteMaintenanceError(
+                f"Required database is missing: {database_path}"
+            )
+
+        uri = f"file:{quote(database_path.as_posix(), safe='/:')}?mode=ro"
+        try:
+            connection = sqlite3.connect(uri, uri=True, timeout=10.0)
+            connection.row_factory = sqlite3.Row
+            try:
+                connection.execute("PRAGMA query_only = ON")
+                actual_tables = {
+                    str(row["name"])
+                    for row in connection.execute(
+                        "SELECT name FROM sqlite_schema "
+                        "WHERE type = 'table' AND name NOT LIKE 'sqlite_%'"
+                    ).fetchall()
+                }
+                required_tables = _REQUIRED_TABLES[filename]
+                missing_tables = sorted(set(required_tables) - actual_tables)
+
+                index_reports: list[dict[str, object]] = []
+                for index_name, expected_table, expected_columns, expected_partial in (
+                    _REQUIRED_INDEXES[filename]
+                ):
+                    index_metadata = connection.execute(
+                        "SELECT tbl_name FROM sqlite_schema "
+                        "WHERE type = 'index' AND name = ?",
+                        (index_name,),
+                    ).fetchone()
+                    actual_table = (
+                        str(index_metadata["tbl_name"])
+                        if index_metadata is not None else None
+                    )
+                    actual_columns: list[dict[str, object]] | None = None
+                    actual_partial: bool | None = None
+
+                    if actual_table is not None:
+                        quoted_table = '"' + actual_table.replace('"', '""') + '"'
+                        index_list = connection.execute(
+                            f"PRAGMA index_list({quoted_table})"
+                        ).fetchall()
+                        listed_index = next(
+                            (row for row in index_list if str(row["name"]) == index_name),
+                            None,
+                        )
+                        if listed_index is not None:
+                            actual_partial = bool(listed_index["partial"])
+                            quoted_index = '"' + index_name.replace('"', '""') + '"'
+                            index_info = connection.execute(
+                                f"PRAGMA index_xinfo({quoted_index})"
+                            ).fetchall()
+                            actual_columns = [
+                                {
+                                    "name": row["name"],
+                                    "descending": bool(row["desc"]),
+                                }
+                                for row in index_info
+                                if bool(row["key"]) and int(row["cid"]) >= 0
+                            ]
+
+                    expected_column_report = [
+                        {"name": name, "descending": descending}
+                        for name, descending in expected_columns
+                    ]
+                    if index_metadata is None:
+                        index_status = "missing"
+                    elif (
+                        actual_table != expected_table
+                        or actual_columns != expected_column_report
+                        or actual_partial != expected_partial
+                    ):
+                        index_status = "mismatch"
+                    else:
+                        index_status = "ok"
+
+                    index_reports.append({
+                        "name": index_name,
+                        "table": expected_table,
+                        "actual_table": actual_table,
+                        "status": index_status,
+                        "expected_columns": expected_column_report,
+                        "actual_columns": actual_columns,
+                        "expected_partial": expected_partial,
+                        "actual_partial": actual_partial,
+                    })
+
+                store_status = (
+                    "ok"
+                    if not missing_tables
+                    and all(item["status"] == "ok" for item in index_reports)
+                    else "needs_attention"
+                )
+                store_reports.append({
+                    "database": filename,
+                    "path": str(database_path),
+                    "status": store_status,
+                    "required_tables": len(required_tables),
+                    "missing_tables": missing_tables,
+                    "indexes_checked": len(index_reports),
+                    "indexes": index_reports,
+                })
+            finally:
+                connection.close()
+        except sqlite3.Error as exc:
+            raise SQLiteMaintenanceError(
+                f"Could not read schema metadata from {filename}."
+            ) from exc
+
+    missing_table_count = sum(
+        len(item["missing_tables"]) for item in store_reports
+    )
+    checked_index_count = sum(int(item["indexes_checked"]) for item in store_reports)
+    failed_index_count = sum(
+        1
+        for store in store_reports
+        for index in store["indexes"]
+        if index["status"] != "ok"
+    )
+    return {
+        "report_version": 1,
+        "generated_at_utc": generated_at,
+        "data_directory": str(root),
+        "read_only": True,
+        "status": (
+            "ok" if missing_table_count == 0 and failed_index_count == 0
+            else "needs_attention"
+        ),
+        "stores_checked": len(store_reports),
+        "required_tables_missing": missing_table_count,
+        "indexes_checked": checked_index_count,
+        "indexes_missing_or_mismatched": failed_index_count,
+        "stores": store_reports,
+        "scope_note": (
+            "Checks required application tables and the 14 explicitly declared "
+            "operational indexes, including indexed column order, DESC flags and "
+            "the partial-index flag. Reads schema metadata only; it does not inspect "
+            "all table columns, row contents, query plans, data quality, or WAL health. "
+            "No schema changes or repairs are made."
+        ),
+    }
+
+
+
 
 class SQLiteMaintenanceError(RuntimeError):
     """Raised when a local database set cannot be safely verified or backed up."""
@@ -802,6 +1035,12 @@ def _build_parser() -> argparse.ArgumentParser:
     check = commands.add_parser("check", help="Run SQLite quick_check and foreign_key_check.")
     check.add_argument("--data-dir", type=Path, default=Path("data"))
 
+    schema_audit = commands.add_parser(
+        "audit-schema",
+        help="Read required tables and application indexes without changing SQLite stores.",
+    )
+    schema_audit.add_argument("--data-dir", type=Path, default=Path("data"))
+
     coverage = commands.add_parser(
         "coverage",
         help="Report per-symbol historical candle coverage without changing the database.",
@@ -1011,6 +1250,11 @@ def main(argv: list[str] | None = None) -> int:
             print("SQLite integrity checks passed:")
             for name in verified:
                 print(f"  OK  {name}")
+        elif arguments.command == "audit-schema":
+            report = audit_sqlite_schema(arguments.data_dir)
+            print(json.dumps(report, indent=2, sort_keys=True))
+            if report["status"] != "ok":
+                return 1
         elif arguments.command == "coverage":
             report = market_data_coverage(
                 arguments.data_dir,
