@@ -371,13 +371,15 @@ The previous schema audit reported two index mismatches because the tracked DDL 
 
 These actual layouts are consistent with the query scope and the local primary-key definitions. The prior differences were not evidence of missing/corrupt indexes. No repair, migration, backup, WAL checkpoint or database write was performed.
 
-### Follow-up PR #115 — scoped ticker retrieval
+### PR #115 merged — scoped ticker retrieval
 
-PR #115 (branch `fix/scoped-market-ticker-query-index`) updates the ticker lookup to constrain `exchange_id`, `market_type`, `product_type` and `symbol`; aligns the market-ticker primary-key and both market index DDL declarations with the scoped table/query design; updates the schema audit expectations and query-plan test; and adds a regression test with the same symbol in two product types. The change is code/tests/docs only. It does not touch the owner's stores or add an automatic index migration. The owner must verify it locally after the PR is available on `main`.
+PR #115 ([merged 17 December 2026 at 05:12:44 UTC](https://github.com/NOMORE-M/crypto-ai-trader/pull/115)) is merged as `b41ddcdda543f9c012a20317ca4465d3bd38e069`. It updates the ticker lookup to constrain `exchange_id`, `market_type`, `product_type` and `symbol`; aligns the market-ticker primary-key and both market index DDL declarations with the scope-aware table/query design; updates schema-audit and query-plan expectations; and adds a regression test with the same symbol in two product types. It also asserts that the latest-ticker query can use `idx_tickers_latest` without a temporary ORDER BY B-tree on the fixture.
+
+The owner's most recent VMware run was pulled from the old `main` commit `5afad93` before PR #115 was merged. Its Ruff, mypy and pytest successes therefore do not yet validate this change; its two schema-index mismatches and old latest-ticker plan are expected for that pre-merge code. GitHub Actions for PR #115 failed without executable job steps or retrievable logs, so no CI test pass is claimed. The change does not touch the owner's stores or perform an index migration.
 
 ### Next local verification
 
-After PR #115 is merged, keep the checkout on `main` and run:
+Keep the checkout on `main` and fast-forward to the latest origin state. No remote feature branch checkout is needed:
 
 ```bash
 cd ~/GitHubTraderBot
@@ -392,7 +394,7 @@ crypto-ai-trader-sqlite audit-schema --data-dir /mnt/archive/crypto-ai-trader/da
 crypto-ai-trader-sqlite audit-query-plans --data-dir /mnt/archive/crypto-ai-trader/data
 ```
 
-Expected evidence to verify, not assume: `audit-schema` should recognise the scope-aware ticker/candle index definitions, and the latest-ticker plan should constrain all four identity columns and no longer report a temporary B-tree for ordering. Send the full output for review. Both audit commands are read-only; no backup is needed for these reports. Do not run manual index repairs or rebuild any store.
+Verify rather than assume: `audit-schema` should report all 14 declared indexes matching, and the latest-ticker plan should constrain exchange, market type, product type and symbol using `idx_tickers_latest` without `USE TEMP B-TREE FOR ORDER BY`. The candle-range plan should continue to use `idx_candles_range` across its full scope and time range. Send the complete output for review. Both audit commands are read-only; no backup is needed for these reports. Do not run manual index repairs or rebuild any store.
 
 Keep broad quote capture disabled pending the separate capacity/evidence review. Preserve all four SQLite files and their WAL/SHM companions. Live execution remains disabled and unimplemented; keep paper mode and loopback dashboard settings unchanged.
 
