@@ -71,10 +71,11 @@ _REQUIRED_INDEXES: dict[
 ] = {
     "market_data.sqlite3": (
         ("idx_tickers_latest", "market_tickers",
-         (("exchange_id", False), ("symbol", False), ("observed_at_ms", True)), False),
+         (("exchange_id", False), ("market_type", False), ("product_type", False),
+          ("symbol", False), ("observed_at_ms", True)), False),
         ("idx_candles_range", "market_candles",
-         (("exchange_id", False), ("symbol", False), ("timeframe", False),
-          ("open_time_ms", False)), False),
+         (("exchange_id", False), ("market_type", False), ("product_type", False),
+          ("symbol", False), ("timeframe", False), ("open_time_ms", False)), False),
         ("idx_observations_scope_time", "market_observations",
          (("source_id", False), ("dataset", False), ("exchange_id", False),
           ("symbol", False), ("observed_at_ms", False)), False),
@@ -314,10 +315,13 @@ def audit_market_query_plans(directory: Path) -> dict[str, object]:
         "latest_ticker": (
             """
             SELECT * FROM market_tickers
-            WHERE exchange_id = ? AND symbol = ?
+            WHERE exchange_id = ?
+              AND market_type = ?
+              AND product_type = ?
+              AND symbol = ?
             ORDER BY observed_at_ms DESC LIMIT 1
             """,
-            ("binance", "BTC/USDT"),
+            ("binance", "crypto", "spot", "BTC/USDT"),
             "SQLiteMarketDataStore._get_latest_ticker_sync",
         ),
         "candle_range": (
