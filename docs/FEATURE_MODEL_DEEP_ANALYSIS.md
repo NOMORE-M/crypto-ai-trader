@@ -5,6 +5,34 @@
 
 **Implementation status:** The production system is a paper-only, 5-minute Binance Spot platform with eight independent horizons (15m, 30m, 1h, 4h, 8h, 12h, 18h and 24h). Current compatibility versions are surge label v4, feature schema v3, market-feature definition v9, calibration method v3 and outcome sampling v5. The production learner is still one regularised linear model family; active models have priority, while compatible candidates may be used only for experimental paper inference. PR #97 added opt-in broad best-bid/ask snapshots; the collector remains disabled by default in code, but the owner reported the local setting enabled and the collector task running on 17 December. PR #98 added observation indexes, and PR #118 made same-bucket writes idempotent and corrected coverage-report age timing. The owner reported a 542/542 batch and 540/540 instruments with at least one aligned quote bucket in an inventory proxy. The updated running-process restart has not been explicitly confirmed, and these inventory figures do not prove selected-signal feature-cutoff spread coverage.
 
+
+### Latest owner-PC evidence — 17 December 2026, 13:01 UTC
+
+The owner supplied a fresh, read-only audit against the actual archive at `/mnt/archive/crypto-ai-trader/data/market_data.sqlite3`. A previous report that returned zero candles used the CLI default `./data`, not this archive; the explicit `--data-dir` argument is required for all future owner audits.
+
+**Archive/capture observations:** the 12:55:40 UTC report counted 82,600,962 5m candles, 200,074 market observations, 543 quote series and 167,542 distinct snapshot buckets. It found 32,532 duplicate rows, 35,783 unobserved intervals, no invalid bucket rows and no unaligned bucket rows; median per-series interval coverage was 82.4%. Freshest and stalest quote ages were 40 seconds and about 24.9 hours. The local active-ticker inventory proxy reported 540/540 instruments with at least one aligned bucket, but its ticker timestamps were about 5.35–5.40 days old. The live dashboard then reported broad capture enabled/running, most recent success at 13:00 UTC and no capture error. The application scheduler/model router were running, paper mode was active, live execution was disabled, protective-exit monitor errors were zero, and paper reconciliation was consistent (2,166 orders, 423 fills, 114 positions audited).
+
+These are promising collector/runtime signals, not yet model-signal execution evidence. PR #118 preserves old duplicate rows; the 32,532 count is a baseline to compare at a later checkpoint, not proof of either continued duplication or duplicate-free new writes. A later coverage report must compare observation rows, distinct buckets and duplicates after additional complete 5m intervals.
+
+**Latest completed training run:** started 05:44:39 UTC and completed 06:49:50 UTC on 17 December, before the 13:00 capture success. It processed 542/542 instruments with history, used snapshot multiplier 1, registered eight candidates and promoted zero. Per-horizon labelled counts were 49,430–53,037, and reported non-overlapping counts matched.
+
+The newest eight model-registry records correspond to those eight candidates. They contain 63 selected strategy signals overall, and zero signals with point-in-time spread. The first eight are:
+
+| Horizon | Surge ECE | Direction ECE | Brier skill | Selected signals | Early-surge precision |
+|---|---:|---:|---:|---:|---:|
+| 24h | 0.0673 | 0.1342 | 0.0687 | 21 | 0.381 |
+| 18h | 0.0663 | 0.1284 | -0.0163 | 19 | 0.263 |
+| 12h | 0.0341 | 0.1877 | 0.1116 | 12 | 0.417 |
+| 8h | 0.0293 | 0.1555 | 0.1085 | 9 | 0.333 |
+| 4h | 0.0221 | 0.0323 | 0.2083 | 2 | 1.000 |
+| 1h | 0.0134 | 0.1288 | 0.1741 | 0 | — |
+| 30m | 0.0089 | 0.1378 | 0.0706 | 0 | — |
+| 15m | 0.0031 | 0.0777 | 0.0146 | 0 | — |
+
+Seven of eight Brier skill values are positive, but that does not imply promotion eligibility or economic value. The 18h score is slightly negative. Four-hour early-surge precision of 1.0 is only two signals; the other nonzero early-precision values likewise have small supports. All eight report zero selected signals with spread, so their after-cost strategy means are unavailable. No candidate is promoted. `/api/models` returns the full registry history ordered newest-first; it is not one row per horizon. Older candidate/archived versions must not be pooled with this newest eight-model group.
+
+**Research conclusion:** forecasting metrics show some possible ranking skill, but usable entry quality remains unverified because point-in-time spread coverage is zero on every newest candidate's selected signals. The quote store's broad inventory coverage does not prove that the particular historical test timestamps used by strategy signals have contemporaneous valid quotes. Do not infer profitability from gross returns or older registry rows, and do not run the multiplier-2 density experiment until signal-level coverage is representative. Preserve current promotion gates and paper-only execution.
+
 ## 1. Executive conclusion
 
 The primary objective is not simply to predict that an asset will rise. It is to identify an opportunity while the price is still relatively low, estimate whether an upward excursion is likely to occur soon, and enter only when the expected LONG protective-path return can cover realistic costs and an independent risk gate approves. A late breakout detector can have good surge recall while still buying too late to capture the move.
@@ -22,9 +50,9 @@ The main constraints now are data representativeness and model evidence, not a s
 
 **Main recommendation:** preserve the linear model as the benchmark, get real point-in-time quote coverage into the training/held-out universe, then run the existing purged grouped ablations and first-passage studies on the owner's actual data. Only after that should a GAM or shallow boosted-tree challenger be compared on exactly the same splits, labels, calibration and cost assumptions. Do not deploy a more complex model merely because it fits the training set better.
 
-### Latest documented model-evidence checkpoint
+### Earlier 15 December model-evidence baseline (superseded by the 17 December checkpoint above)
 
-The following is from the owner's 15 December training diagnostics recorded in the repository handover/README. I have not opened or run the owner's HDD databases in this session.
+The following table is retained as a historical comparison from the 15 December training diagnostics. The 17 December run and current owner-PC evidence are recorded above.
 
 | Horizon | Surge calibration | Terminal-direction calibration | Other documented held-out issue |
 |---|---|---|---|
