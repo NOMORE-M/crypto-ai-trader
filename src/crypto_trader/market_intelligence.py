@@ -2382,10 +2382,14 @@ class SQLiteMarketDataStore(HistoricalMarketDataRepository):
                 ask_price TEXT,
                 base_volume_24h TEXT,
                 quote_volume_24h TEXT,
-                PRIMARY KEY (exchange_id, symbol, observed_at_ms)
+                PRIMARY KEY (
+                    exchange_id, market_type, product_type, symbol, observed_at_ms
+                )
             );
             CREATE INDEX IF NOT EXISTS idx_tickers_latest
-                ON market_tickers (exchange_id, symbol, observed_at_ms DESC);
+                ON market_tickers (
+                    exchange_id, market_type, product_type, symbol, observed_at_ms DESC
+                );
 
             CREATE TABLE IF NOT EXISTS market_candles (
                 exchange_id TEXT NOT NULL,
@@ -2409,7 +2413,9 @@ class SQLiteMarketDataStore(HistoricalMarketDataRepository):
                 )
             );
             CREATE INDEX IF NOT EXISTS idx_candles_range
-                ON market_candles (exchange_id, symbol, timeframe, open_time_ms);
+                ON market_candles (
+                    exchange_id, market_type, product_type, symbol, timeframe, open_time_ms
+                );
             CREATE TABLE IF NOT EXISTS market_observations (
                 observation_id TEXT PRIMARY KEY, source_id TEXT NOT NULL,
                 dataset TEXT NOT NULL, schema_version INTEGER NOT NULL,
@@ -2537,10 +2543,18 @@ class SQLiteMarketDataStore(HistoricalMarketDataRepository):
                 row = self._connection.execute(
                     """
                     SELECT * FROM market_tickers
-                    WHERE exchange_id = ? AND symbol = ?
+                    WHERE exchange_id = ?
+                      AND market_type = ?
+                      AND product_type = ?
+                      AND symbol = ?
                     ORDER BY observed_at_ms DESC LIMIT 1
                     """,
-                    (instrument.exchange_id, instrument.symbol),
+                    (
+                        instrument.exchange_id,
+                        instrument.market_type,
+                        instrument.product_type,
+                        instrument.symbol,
+                    ),
                 ).fetchone()
             except sqlite3.Error as exc:
                 raise MarketDataStoreError("Could not read latest market ticker.") from exc
