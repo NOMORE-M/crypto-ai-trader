@@ -166,6 +166,7 @@ def audit_sqlite_schema(directory: Path) -> dict[str, object]:
                     )
                     actual_columns: list[dict[str, object]] | None = None
                     actual_partial: bool | None = None
+                    actual_unique: bool | None = None
 
                     if actual_table is not None:
                         quoted_table = '"' + actual_table.replace('"', '""') + '"'
@@ -178,6 +179,7 @@ def audit_sqlite_schema(directory: Path) -> dict[str, object]:
                         )
                         if listed_index is not None:
                             actual_partial = bool(listed_index["partial"])
+                            actual_unique = bool(listed_index["unique"])
                             quoted_index = '"' + index_name.replace('"', '""') + '"'
                             index_info = connection.execute(
                                 f"PRAGMA index_xinfo({quoted_index})"
@@ -186,13 +188,18 @@ def audit_sqlite_schema(directory: Path) -> dict[str, object]:
                                 {
                                     "name": row["name"],
                                     "descending": bool(row["desc"]),
+                                    "collation": str(row["coll"]),
                                 }
                                 for row in index_info
                                 if bool(row["key"]) and int(row["cid"]) >= 0
                             ]
 
                     expected_column_report = [
-                        {"name": name, "descending": descending}
+                        {
+                            "name": name,
+                            "descending": descending,
+                            "collation": "BINARY",
+                        }
                         for name, descending in expected_columns
                     ]
                     if index_metadata is None:
@@ -201,6 +208,7 @@ def audit_sqlite_schema(directory: Path) -> dict[str, object]:
                         actual_table != expected_table
                         or actual_columns != expected_column_report
                         or actual_partial != expected_partial
+                        or actual_unique is not False
                     ):
                         index_status = "mismatch"
                     else:
@@ -218,6 +226,8 @@ def audit_sqlite_schema(directory: Path) -> dict[str, object]:
                         "actual_columns": actual_columns,
                         "expected_partial": expected_partial,
                         "actual_partial": actual_partial,
+                        "expected_unique": False,
+                        "actual_unique": actual_unique,
                     })
 
                 store_status = (
@@ -258,8 +268,9 @@ def audit_sqlite_schema(directory: Path) -> dict[str, object]:
         "stores": store_reports,
         "scope_note": (
             "Checks required application tables and the 14 explicitly declared "
-            "operational indexes, including indexed column order, DESC flags and "
-            "the partial-index flag. Reads schema metadata only; it does not inspect "
+            "operational indexes, including indexed column order, DESC flags, "
+            "collations, uniqueness and the partial-index flag. Reads schema metadata "
+            "only; it does not inspect "
             "all table columns, row contents, query plans, data quality, or WAL health. "
             "No schema changes or repairs are made."
         ),
