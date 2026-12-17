@@ -711,7 +711,7 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 - Summary: Add `crypto-ai-trader-sqlite audit-schema --data-dir PATH`, a metadata-only read-only audit of the four existing SQLite stores. Verify the 18 required application tables and 14 explicitly declared operational indexes, including owning table, ordered columns, descending flags, BINARY collation, non-unique status and the exact partial-index predicate. Report missing or mismatched schema elements as JSON and return a nonzero result without creating, repairing, migrating, checkpointing or otherwise modifying a store. Add regression tests for clean audits, misordered columns, missing tables, unexpected uniqueness, non-BINARY collation, an incorrect partial predicate, and unchanged database files. No trading, model, fees, risk, paper or live-execution behaviour changes.
 
 ## PR #113 — fix(tests): order SQLite audit test imports
-- Merged (UTC): 2026-12-17 01:18:xx UTC
+- Merged (UTC): 2026-12-17 01:18:10 UTC
 - Merge commit: [9f2d9fc9c1a926eb76fcefff466442a4e332749e](https://github.com/NOMORE-M/crypto-ai-trader/commit/9f2d9fc9c1a926eb76fcefff466442a4e332749e)
 - Pull request: [#113](https://github.com/NOMORE-M/crypto-ai-trader/pull/113)
 - Summary: Reorder the private constants in the SQLite maintenance test import block to satisfy Ruff's import sorting rule. No application, database, schema, trading, paper execution or live-trading behaviour changes.
