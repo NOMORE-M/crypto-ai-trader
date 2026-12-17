@@ -13,6 +13,7 @@ from crypto_trader.sqlite_maintenance import (
     DATABASE_FILES,
     SQLiteMaintenanceError,
     _build_parser,
+    audit_market_query_plans,
     audit_sqlite_schema,
     backup_stores,
     main,
@@ -957,3 +958,53 @@ def test_schema_audit_requires_existing_data_directory(tmp_path: Path) -> None:
         audit_sqlite_schema(missing)
 
     assert not missing.exists()
+
+
+
+def test_market_query_plan_audit_is_read_only_and_reports_primary_keys(
+    tmp_path: Path,
+) -> None:
+    data = tmp_path / "data"
+    _create_schema_audit_stores(data)
+    before = {
+        path.name: (path.stat().st_size, path.stat().st_mtime_ns, path.read_bytes())
+        for path in data.glob("*.sqlite3")
+    }
+
+    report = audit_market_query_plans(data)
+
+    assert report["report_version"] == 1
+    assert report["read_only"] is True
+    plans = report["query_plans"]
+    assert set(plans) == {"latest_ticker", "candle_range"}
+    assert plans["latest_ticker"]["table"] == "market_tickers"
+    assert plans["candle_range"]["table"] == "market_candles"
+    assert plans["latest_ticker"]["plan_details"]
+    assert plans["candle_range"]["plan_details"]
+    after = {
+        path.name: (path.stat().st_size, path.stat().st_mtime_ns, path.read_bytes())
+        for path in data.glob("*.sqlite3")
+    }
+    assert after == before
+
+
+def test_market_query_plan_audit_cli_emits_json(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    data = tmp_path / "data"
+    _create_schema_audit_stores(data)
+
+    result = main(["audit-query-plans", "--data-dir", str(data)])
+
+    assert result == 0
+    report = json.loads(capsys.readouterr().out)
+    assert report["read_only"] is True
+    assert set(report["query_plans"]) == {"latest_ticker", "candle_range"}
+
+
+def test_market_query_plan_audit_requires_existing_directory(
+    tmp_path: Path,
+) -> None:
+    with pytest.raises(SQLiteMaintenanceError, match="does not exist"):
+        audit_market_query_plans(tmp_path / "missing")
