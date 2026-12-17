@@ -37,7 +37,6 @@ class SQLiteMaintenanceError(RuntimeError):
     """Raised when a local database set cannot be safely verified or backed up."""
 
 
-
 _REQUIRED_TABLES: dict[str, tuple[str, ...]] = {
     "market_data.sqlite3": (
         "market_tickers",
@@ -265,8 +264,6 @@ def audit_sqlite_schema(directory: Path) -> dict[str, object]:
             "No schema changes or repairs are made."
         ),
     }
-
-
 
 
 def _sha256(path: Path) -> str:
