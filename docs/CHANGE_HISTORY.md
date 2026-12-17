@@ -839,7 +839,15 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 
 
 ## PR #137 — docs: finalize PR 136 merge checkpoint
+- Merged (UTC): 2026-12-17 16:17:32 UTC
+- Merge commit: [c59b29ed271dcd64b0b0eb3e69291c0b33db761c](https://github.com/NOMORE-M/crypto-ai-trader/commit/c59b29ed271dcd64b0b0eb3e69291c0b33db761c)
+- Pull request: [#137](https://github.com/NOMORE-M/crypto-ai-trader/pull/137)
+- Summary: Record the confirmed PR #136 merge metadata and distinguish the documentation-only main tip from the exact source-code commit validated on VMware.
+- Validation: documentation-only consistency update; no Python tests, source code, or local owner data changed.
+
+
+## PR #138 — docs: finalize PR 137 merge metadata
 - Status: pending merge metadata.
 - Pull request: (added when opened)
-- Summary: Record the confirmed PR #136 merge metadata and distinguish the documentation-only main tip from the exact source-code commit validated on VMware.
+- Summary: Record the confirmed PR #137 merge metadata and refresh the current main SHA in README and handover.
 - Validation: documentation-only consistency update; no Python tests, source code, or local owner data changed.
