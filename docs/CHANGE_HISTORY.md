@@ -801,7 +801,7 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 
 
 ## PR #130 — docs: record post-restart application health and paper reconciliation
-- Merged (UTC): pending confirmation after merge
-- Merge commit: pending confirmation after merge
+- Merged (UTC): 2026-12-17 14:31:39 UTC
+- Merge commit: [fcceebbae470bf235f7da9e0d862c7562893beb2](https://github.com/NOMORE-M/crypto-ai-trader/commit/fcceebbae470bf235f7da9e0d862c7562893beb2)
 - Pull request: [#130](https://github.com/NOMORE-M/crypto-ai-trader/pull/130)
 - Summary: Record the owner's post-restart health and reconciliation output: scheduler/model ready, protective-exit monitor running with zero errors, paper mode/live disabled, latest cycle completed with 400 NO_TRADE decisions and no orders, and paper ledger reconciliation consistent across 2,226 orders, 434 fills, 115 positions, 868 ledger entries and 32 protective plans. Documentation only; no runtime code, tests, local data or trading policy changes.
