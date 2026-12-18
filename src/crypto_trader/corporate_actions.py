@@ -159,7 +159,9 @@ class CorporateActionEvent:
                 self.price_adjustment_factor, "price_adjustment_factor"
             )
             object.__setattr__(self, "price_adjustment_factor", factor)
-        object.__setattr__(self, "source_url", _official_source_url(\n            self.source_url, exchange_id=self.exchange_id\n        ))
+        object.__setattr__(self, "source_url", _official_source_url(
+            self.source_url, exchange_id=self.exchange_id
+        ))
 
     @property
     def instrument_key(self) -> str:
@@ -419,7 +421,10 @@ class CorporateActionCatalogue:
                 effective_at=_parse_datetime(event.get("effective_at"), "effective_at"),
                 retrieved_at=_parse_datetime(event.get("retrieved_at"), "event.retrieved_at"),
                 verified_at=_parse_datetime(event.get("verified_at"), "event.verified_at"),
-                source_url=_official_source_url(\n                    event.get("source_url"), exchange_id=event.get("exchange_id")\n                ),
+                source_url=_official_source_url(
+                    event.get("source_url"),
+                    exchange_id=_required_text(event.get("exchange_id"), "exchange_id"),
+                ),
                 announced_at=(
                     _parse_datetime(announced, "announced_at")
                     if announced is not None else None
@@ -457,7 +462,11 @@ class CorporateActionCatalogue:
                     item.get("valid_until"), "coverage.valid_until"
                 ),
                 source_url=_official_source_url(
-                    item.get("source_url"), "coverage.source_url"
+                    item.get("source_url"),
+                    "coverage.source_url",
+                    exchange_id=_required_text(
+                        item.get("exchange_id"), "coverage.exchange_id"
+                    ),
                 ),
             ))
         return cls(
