@@ -206,7 +206,13 @@ class CorporateActionCoverage:
         object.__setattr__(self, "symbol", _required_text(
             self.symbol, "coverage.symbol"
         ).upper())
-        for name in ("coverage_start", "coverage_end", "retrieved_at", "verified_at", "valid_until"):
+        for name in (
+            "coverage_start",
+            "coverage_end",
+            "retrieved_at",
+            "verified_at",
+            "valid_until",
+        ):
             object.__setattr__(self, name, _aware_utc(getattr(self, name), name))
         if self.coverage_end <= self.coverage_start:
             raise CorporateActionCatalogueError("coverage_end must be later than coverage_start.")
@@ -368,7 +374,12 @@ class CorporateActionCatalogue:
             )
         object.__setattr__(
             self, "events", tuple(sorted(
-                self.events, key=lambda item: (item.instrument_key, item.effective_at, item.event_id)
+                self.events,
+                key=lambda item: (
+                    item.instrument_key,
+                    item.effective_at,
+                    item.event_id,
+                ),
             ))
         )
         object.__setattr__(
