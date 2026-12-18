@@ -2568,7 +2568,7 @@ async def test_training_retries_immediately_when_market_feature_definition_chang
         assert result.status == "insufficient_history"
         status = application.training_status()
         assert status is not None
-        assert status["market_feature_definition_version"] == 9
+        assert status["market_feature_definition_version"] == 10
         assert status["outcome_sampling_method_version"] == 5
         assert status["training_config_fingerprint"] != "0" * 64
     finally:
@@ -2737,6 +2737,7 @@ async def test_training_retries_when_promoted_models_are_missing_from_registry()
 
 @pytest.mark.asyncio
 async def test_partial_active_model_coverage_retries_on_short_interval() -> None:
+    test_labeler = _test_labeler()
     candidate = LinearModelTrainer(
         LinearModelTrainingConfig(
             epochs=80,
@@ -2747,6 +2748,7 @@ async def test_partial_active_model_coverage_retries_on_short_interval() -> None
         diverse_walk_forward_split(),
         model_id="partial-schedule-model",
         model_version="1.0.0",
+        surge_label_configuration_fingerprint=test_labeler.configuration_fingerprint,
     )
     registry = SQLiteModelRegistry(":memory:")
     registry.register_candidate(candidate)
@@ -2771,7 +2773,7 @@ async def test_partial_active_model_coverage_retries_on_short_interval() -> None
         ),
     )
     application.model_registry = registry
-    application.learning_module = _test_learning_module()
+    application.learning_module = _test_learning_module(outcome_labeler=test_labeler)
     application.model_training_config = ModelTrainingRuntimeConfig(instrument_holdout_fraction=0.0, 
         interval_seconds=86400,
         retry_interval_seconds=3600,
