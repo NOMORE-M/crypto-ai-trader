@@ -15,7 +15,7 @@
 
 ### Accuracy diagnostics continuation — PR #162 pending VMware validation
 
-The production held-out surge evaluator now has a proposed threshold-independent `surge_average_precision` metric in addition to fixed-threshold precision/recall, Brier skill and log loss. The calculation groups equal scores before accumulating precision-recall area; it returns unavailable when the test partition lacks either class. Candidate registry records, `/api/models` and feature-ablation output include the metric. It is not a promotion rule and does not change model weights or decisions.
+The production held-out surge evaluator now has a proposed threshold-independent `surge_average_precision` metric in addition to fixed-threshold precision/recall, Brier skill and log loss. One shared tie-safe helper is used by general-surge scoring, early-surge research and first-passage/terminal-direction comparisons; equal scores form one threshold group and negative-only score groups still count in later precision denominators. It returns unavailable when the test partition lacks either class. Candidate registry records, `/api/models` and feature-ablation output include the production metric. It is not a promotion rule and does not change model weights or decisions.
 
 The candidate-evaluation fingerprint is bumped from version 2 to 3 so training re-runs the candidate evaluation and stores the new field. This is an evaluation-only compatibility change: no feature, label, calibration, split, sampler, threshold, economic gate or paper/live setting changes. PR #162 is documentation/source/tests only until the exact head is validated in VMware. Run Ruff, strict mypy and full pytest on that exact commit before merge; no hosted Actions are required or claimed.
 
