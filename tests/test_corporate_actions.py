@@ -156,6 +156,38 @@ def test_missing_coverage_fails_closed_even_when_event_list_is_empty() -> None:
         )
 
 
+
+def test_conflicting_incomplete_coverage_overrides_a_complete_coverage_record() -> None:
+    selected = selected_instrument()
+    current = catalogue(
+        selected,
+        coverage=(
+            complete_coverage(selected),
+            complete_coverage(
+                selected,
+                complete=False,
+                start=BASE,
+                end=BASE + timedelta(days=10),
+            ),
+        ),
+    )
+
+    assessment = current.assess_window(
+        selected,
+        BASE + timedelta(hours=1),
+        BASE + timedelta(hours=2),
+        checked_at=BASE + timedelta(days=5),
+    )
+
+    assert assessment.eligible is False
+    assert assessment.reason == "coverage_incomplete"
+
+
+def test_split_event_requires_a_verified_price_basis_factor() -> None:
+    selected = selected_instrument()
+    with pytest.raises(CorporateActionCatalogueError, match="require a verified"):
+        action_event(selected, factor=None)
+
 def test_incomplete_source_coverage_fails_closed() -> None:
     selected = selected_instrument()
     current = catalogue(
