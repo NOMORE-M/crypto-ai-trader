@@ -909,3 +909,9 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 - Pull request: [#146](https://github.com/NOMORE-M/crypto-ai-trader/pull/146)
 - Summary: Record PR #145's VMware validation and merge SHA/timestamp; update README and handover with the merged provider-wiring fix and next owner-side runtime verification step. Documentation only; no application code, tests, local databases, credentials, owner settings or trading policy changes.
 - Validation: documentation consistency review against PR #145's merge metadata and owner-supplied test output; Python checks not required.
+
+## PR #147 — fix(market-data): reduce routine quote snapshot log noise
+- Status: pending owner VMware validation.
+- Pull request: [#147](https://github.com/NOMORE-M/crypto-ai-trader/pull/147)
+- Summary: Move fully successful broad Spot quote snapshot summaries from INFO to DEBUG, while retaining WARNING-level summaries when missing symbols, invalid quotes or duplicate symbols are detected. Capture cadence, request behaviour, idempotent persistence and stored observations are unchanged; this reduces routine console noise only.
+- Validation: owner VMware checks against the exact PR head are pending. Hosted GitHub Actions are not used as the acceptance gate.
