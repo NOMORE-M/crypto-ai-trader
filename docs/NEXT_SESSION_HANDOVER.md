@@ -680,6 +680,12 @@ Latest documented owner evidence remains eight candidates / zero promoted; 63 se
 ### Known source limitation
 The catalogue is a curated source at this stage, not an automated universe-wide Binance corporate-action feed. Account-level asset-history endpoints are not a complete public instrument event history. Official URLs and hostnames are validated, but source completeness and event interpretation require curation. Keep coverage absent/incomplete wherever that cannot be established.
 
+### VMware test-runner diagnosis — 19 December 2026
+- Owner's first detached-worktree validation used exact head `eb6418bc0bc689626254bf466a62b3f7a05d9054` on Python 3.12.3. Ruff passed and strict mypy passed on 14 source files.
+- Pytest collected 242 items but stopped during collection with three `ModuleNotFoundError: No module named 'crypto_trader.corporate_actions'` errors. No tests ran. The module exists in the tested PR tree; the repository uses a `src` package layout, while pytest had no configured `src` import path when invoked with the existing VMware environment.
+- Corrected `pyproject.toml` by setting `[tool.pytest.ini_options].pythonpath = ["src"]`. The config fix is commit `ffc30117fbe0d25c8f875addc680b29b5b6e2465`. README and handover now record the diagnosis. Full pytest must be rerun against the final current PR head; the earlier collection failure is not a test pass.
+- No merge, owner-data training, promotion or local owner-data changes have been made.
+
 ### Required next work / validation
 1. Review source/code/tests in the PR branch, then run the exact current PR head on VMware: Ruff, strict mypy and the full pytest suite with coverage. Hosted Actions are not used.
 2. Resolve every static/test failure; rerun the full suite on the final exact head. Do not merge a different SHA from the tested SHA.
