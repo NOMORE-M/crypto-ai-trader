@@ -11155,8 +11155,13 @@ class LocalApplicationRuntime:
         provider_namespaces = {
             provider.namespace.strip().lower() for provider in selected_feature_providers
         }
+        # This provider consumes both watchlist microstructure observations and
+        # broad all-symbol quote snapshots. Register it when either source is enabled.
         if (
-            market_config.spot_microstructure_capture_enabled
+            (
+                market_config.spot_microstructure_capture_enabled
+                or market_config.spot_quote_snapshot_capture_enabled
+            )
             and "spot_flow" not in provider_namespaces
         ):
             selected_feature_providers.append(SpotMicrostructureFeatureProvider())
