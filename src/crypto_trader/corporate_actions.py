@@ -214,7 +214,9 @@ class CorporateActionCoverage:
             )
         if self.valid_until <= self.verified_at:
             raise CorporateActionCatalogueError("coverage valid_until must follow verified_at.")
-        object.__setattr__(self, "source_url", _official_source_url(\n            self.source_url, exchange_id=self.exchange_id\n        ))
+        object.__setattr__(self, "source_url", _official_source_url(
+            self.source_url, exchange_id=self.exchange_id
+        ))
 
     @property
     def instrument_key(self) -> str:
