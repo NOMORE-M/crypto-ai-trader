@@ -2024,7 +2024,7 @@ class LinearModelArtifact:
     training_sample_count: int
     calibration_sample_count: int
     feature_schema_version: int = 1
-    surge_label_version: int = 4
+    surge_label_version: int = 5
     training_instruments: tuple[str, ...] = ()
     calibration_expected_calibration_error: float | None = None
     calibration_surge_positive_count: int = 0
@@ -2080,7 +2080,7 @@ class LinearModelArtifact:
             extra_names
         ):
             raise ValueError("Model artifact is missing required base missingness columns.")
-        if self.surge_label_version not in {1, 2, 3, 4}:
+        if self.surge_label_version not in {1, 2, 3, 4, 5}:
             raise ValueError("Model artifact surge_label_version is unsupported.")
         if self.calibration_method_version not in {1, 2, 3}:
             raise ValueError("Model artifact calibration_method_version is unsupported.")
@@ -5575,7 +5575,7 @@ def _paper_candidate_fallback_rejection_reasons(
         reasons.append("candidate_timeframe_mismatch")
     if not model.calibrated:
         reasons.append("candidate_surge_probabilities_are_not_calibrated")
-    if getattr(model, "surge_label_version", 0) != 4:
+    if getattr(model, "surge_label_version", 0) != 5:
         reasons.append("candidate_does_not_use_upward_only_surge_labels")
     if getattr(model, "calibration_method_version", 1) != _CALIBRATION_METHOD_VERSION:
         reasons.append("candidate_calibration_method_is_outdated")
@@ -7421,6 +7421,8 @@ class ModelTrainingCycleSummary:
     feature_ablation_horizons_run: int = 0
     feature_ablation_results: tuple[dict[str, object], ...] = ()
     calibration_diagnostics_by_horizon: tuple[tuple[str, dict[str, object]], ...] = ()
+    corporate_action_catalogue_provenance: dict[str, object] | None = None
+    corporate_action_exclusion_diagnostics: dict[str, object] | None = None
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "started_at", _aware(self.started_at, "training started_at"))
@@ -7451,7 +7453,7 @@ class ModelTrainingCycleSummary:
         return {
             "training_id": self.training_id,
             "status": self.status,
-            "surge_label_version": 4,
+            "surge_label_version": 5,
             "started_at": self.started_at.isoformat(),
             "completed_at": self.completed_at.isoformat(),
             "instruments_considered": self.instruments_considered,
@@ -7479,6 +7481,16 @@ class ModelTrainingCycleSummary:
                 name: dict(diagnostics)
                 for name, diagnostics in self.calibration_diagnostics_by_horizon
             },
+            "corporate_action_catalogue": (
+                dict(self.corporate_action_catalogue_provenance)
+                if self.corporate_action_catalogue_provenance is not None
+                else None
+            ),
+            "corporate_action_exclusions": (
+                dict(self.corporate_action_exclusion_diagnostics)
+                if self.corporate_action_exclusion_diagnostics is not None
+                else None
+            ),
         }
 
 
@@ -9880,7 +9892,7 @@ class LocalApplicationOrchestrator:
             surge_label_configuration_changed = (
                 previous is not None
                 and (
-                    previous.get("surge_label_version") != 4
+                    previous.get("surge_label_version") != 5
                     or previous.get("surge_label_configuration_fingerprint")
                     != surge_label_configuration_fingerprint
                 )
@@ -10082,6 +10094,7 @@ class LocalApplicationOrchestrator:
                         return None
 
             training_id = uuid4().hex
+            learning_module.corporate_action_diagnostics.reset()
             training_scope = "|".join(
                 (
                     "model-training",
@@ -10113,6 +10126,12 @@ class LocalApplicationOrchestrator:
                         "surge_label_version": 4,
                         "surge_label_configuration_fingerprint": (
                             surge_label_configuration_fingerprint
+                        ),
+                        "corporate_action_catalogue": (
+                            learning_module.corporate_action_catalogue.provenance_payload()
+                        ),
+                        "corporate_action_exclusions": (
+                            learning_module.corporate_action_diagnostics.to_payload()
                         ),
                         "feature_schema_version": _FEATURE_SCHEMA_VERSION,
                         "market_feature_definition_version": (
@@ -10611,6 +10630,12 @@ class LocalApplicationOrchestrator:
                 calibration_diagnostics_by_horizon=tuple(
                     (name, calibration_diagnostics_by_horizon[name])
                     for name in sorted(calibration_diagnostics_by_horizon)
+                ),
+                corporate_action_catalogue_provenance=(
+                    learning_module.corporate_action_catalogue.provenance_payload()
+                ),
+                corporate_action_exclusion_diagnostics=(
+                    learning_module.corporate_action_diagnostics.to_payload()
                 ),
             )
             summary_payload = summary.to_payload()
