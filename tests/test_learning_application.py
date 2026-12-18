@@ -5516,6 +5516,9 @@ async def test_local_runtime_factory_builds_safe_in_memory_paper_services() -> N
         assert runtime.settings.trading_mode.value == "paper"
         assert runtime.settings.live_trading_enabled is False
         assert runtime.orchestrator.health_snapshot().model_ready is False
+        assert runtime.market.corporate_action_catalogue is (
+            runtime.orchestrator.learning_module.corporate_action_catalogue
+        )
         assert runtime.dashboard_url.startswith("http://127.0.0.1:")
         assert runtime.registry.model_versions() == ()
         assert runtime.orchestrator.model_training_config is not None
