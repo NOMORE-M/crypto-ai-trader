@@ -163,6 +163,10 @@ class CorporateActionEvent:
                 self.price_adjustment_factor, "price_adjustment_factor"
             )
             object.__setattr__(self, "price_adjustment_factor", factor)
+        elif action_type in {"stock_split", "reverse_split"}:
+            raise CorporateActionCatalogueError(
+                "Stock split events require a verified price_adjustment_factor."
+            )
         object.__setattr__(self, "source_url", _official_source_url(
             self.source_url, exchange_id=self.exchange_id
         ))
@@ -673,13 +677,19 @@ class CorporateActionCatalogue:
                 if item.coverage_end >= window_start and item.coverage_start <= window_end
             )
             covering = tuple(item for item in matching if item.covers(window_start, window_end))
-            valid_complete = tuple(
-                item for item in covering
-                if item.complete
-                and item.retrieved_at <= check_time
-                and item.verified_at <= check_time
-                and check_time < item.valid_until
-            )
+            # A contradictory incomplete source assertion must not be
+            # shadowed by an older complete record that happens to cover the range.
+            if any(not item.complete for item in overlapping):
+                reason = "coverage_incomplete"
+                valid_complete = ()
+            else:
+                valid_complete = tuple(
+                    item for item in covering
+                    if item.complete
+                    and item.retrieved_at <= check_time
+                    and item.verified_at <= check_time
+                    and check_time < item.valid_until
+                )
             if valid_complete:
                 selected = max(valid_complete, key=lambda item: item.verified_at)
                 return CorporateActionWindowAssessment(
