@@ -50,7 +50,7 @@ Each event requires:
 | retrieved_at | UTC time the source notice was retrieved. |
 | verified_at | UTC time a human or trusted ingestion process verified the event data. |
 | source_url | HTTPS official source URL. Binance records must use a Binance-owned binance.com or binance.info host. |
-| price_adjustment_factor | Optional positive decimal provenance only. It is not used to adjust candles. If recorded, define it as the multiplier that would put pre-action prices onto the post-action price basis; for example, an 8-for-1 forward split would be 0.125, while a 1-for-10 reverse split would be 10. |
+| price_adjustment_factor | Required positive decimal for stock_split and reverse_split events; optional provenance for other action types. It is not used to adjust candles. Define it as the multiplier that puts pre-action prices onto the post-action price basis: an 8-for-1 forward split is 0.125, while a 1-for-10 reverse split is 10. |
 
 Each coverage record requires:
 
