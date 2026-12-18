@@ -6530,7 +6530,7 @@ def _split_catalogue(
     announced_at: datetime | None = None,
     retrieved_at: datetime = BASE + timedelta(days=3),
     verified_at: datetime = BASE + timedelta(days=3),
-    factor: Decimal = Decimal("0.1"),
+    factor: Decimal = Decimal("10"),
 ) -> CorporateActionCatalogue:
     coverage = CorporateActionCoverage(
         exchange_id=selected.exchange_id,
@@ -6592,7 +6592,18 @@ def test_outcome_labels_exclude_forward_and_reverse_split_windows(
     announcement_delay: timedelta,
 ) -> None:
     selected = instrument()
-    rows = tuple(candle(index, selected_instrument=selected) for index in range(40))
+    prices = [Decimal("100")] * 22 + [Decimal("100") * factor] * 18
+    rows = tuple(
+        candle(
+            index,
+            close=str(prices[index]),
+            high=str(prices[index] * Decimal("1.01")),
+            low=str(prices[index] * Decimal("0.99")),
+            selected_instrument=selected,
+        )
+        for index in range(40)
+    )
+    assert rows[22].close / rows[21].close == factor
     features = PredictionFeatures.from_analysis(analysis_for(rows[20]))
     effective_at = rows[22].open_time
     catalogue = _split_catalogue(
