@@ -10,10 +10,18 @@
 - PR [#132](https://github.com/NOMORE-M/crypto-ai-trader/pull/132) merged 17 December 2026 at 15:27:19 UTC as `a4766e901f7da01fded690c2fd9d190f41c68bde`. It added the loopback-only dashboard Settings page for all 84 non-secret `.env.example` settings, persists validated overrides in ignored `data/application_settings.json`, excludes secrets from the API, and locks `TRADING_MODE=paper` / `LIVE_TRADING_ENABLED=false`.
 - PR [#133](https://github.com/NOMORE-M/crypto-ai-trader/pull/133) merged 17 December 2026 at 15:30:09 UTC as `ac1afe80521479ba3c0057acdf7acfd43268bb84`. It corrects the Ruff import ordering in `tests/test_platform.py`.
 - PR [#134](https://github.com/NOMORE-M/crypto-ai-trader/pull/134) merged at 16:09:02 UTC as `9f147d16ee3bdf73318138d3a655eeb539ee53e2`; PR [#135](https://github.com/NOMORE-M/crypto-ai-trader/pull/135) recorded that merge at 16:09:36 UTC as `d67ec38858b1ca38de4ae776d5fd9a043de3968e`. PR #134/#135 were documentation-only.
-- PRs #136–#141 were documentation-only. PR [#141](https://github.com/NOMORE-M/crypto-ai-trader/pull/141) merged 17 December 2026 at 20:32:50 UTC as `b89c0d809ad3070015b41db9535f09974b02aa2b`; it records the latest owner runtime/model payloads and makes held-out spread observability the next code task. The latest VMware-validated code-bearing commit remains `d67ec38858b1ca38de4ae776d5fd9a043de3968e`.
+- PRs #136–#142 were documentation-only. PR [#141](https://github.com/NOMORE-M/crypto-ai-trader/pull/141) merged 17 December 2026 at 20:32:50 UTC as `b89c0d809ad3070015b41db9535f09974b02aa2b`; it records the latest owner runtime/model payloads. PR [#142](https://github.com/NOMORE-M/crypto-ai-trader/pull/142) merged at 20:33:37 UTC as `4653c23b39210fd62a794be254fc9cb39fb89d9e` and finalises PR #141's merge metadata. The latest VMware-validated code-bearing commit remains `d67ec38858b1ca38de4ae776d5fd9a043de3968e`.
 - **Exact-tip VMware validation — PASS:** owner fast-forwarded from `ac1afe8` to `d67ec38`; Python 3.12.3. Ruff: `All checks passed!`; strict mypy: `Success: no issues found in 13 source files`; pytest: **510 passed, 1 skipped, 0 failed in 30.80s**, 82% total coverage (511 collected). The one skip is optional read-only Binance public integration test `tests/test_market_intelligence.py:2849`, gated by `BINANCE_PUBLIC_INTEGRATION=1`. The tested full SHA is `d67ec38858b1ca38de4ae776d5fd9a043de3968e`.
 - **Owner workspace preservation:** before pulling, `git status --short` listed `.env.backup.20261212-035855`, `.env.backup.20261212-035902`, `resume-jun2026-nov2026.py` and `src/crypto_trader/trading_execution.py.backup` as untracked. The pull was a fast-forward only; preserve all four files and any newer local files. Do not clean/reset/reimport/move local data.
 - The app Settings page is local runtime configuration, not a GitHub settings editor. Saving settings writes only to the owner's ignored local file and requires restart.
+
+### PR #143 — held-out spread coverage, awaiting VMware validation
+
+PR [#143](https://github.com/NOMORE-M/crypto-ai-trader/pull/143) adds `test_rows_with_spread` and `test_row_spread_coverage` to the held-out evaluation metrics, serialises them for linear and external model candidates, includes them in the feature-ablation outputs, and exposes them from `/api/models`. They measure valid strictly positive spreads across all test rows, regardless of whether a row crosses the model's strategy threshold.
+
+The existing selected-signal spread metrics and promotion gate are unchanged. A zero spread is treated as unavailable, in line with market-feature definition v9; negative spreads remain invalid. The evaluator only sees the already-created feature vector, so this diagnostic does not read new market data, change feature inputs or alter quote cutoff/age/instrument matching.
+
+The PR includes a regression test where the only valid spread is on a non-selected held-out row. That row increases all-test-row coverage while the selected strategy signal correctly remains uncovered and after-cost expectancy remains unavailable. No VMware checks have been run on this PR head yet. The last validated code SHA remains `d67ec38858b1ca38de4ae776d5fd9a043de3968e`.
 
 
 
@@ -423,19 +431,46 @@ Preserve the complete `feature_ablation_results` payload with training ID, code 
 
 If using one microstructure feed across a full 60,000-candle history, the observation cap may need to be 60,000 per instrument. If both flow and depth feeds are enabled, it may need to be 120,000. Do not increase the cap or enable capture blindly; review RAM, database growth, watchlist size and Binance request weight first.
 
-## 8. Next work, in order — spread diagnostics before another training run
+## 8. Next work, in order — validate spread observability before new training
 
-The owner has now completed the exact-tip VMware quality run and supplied all five requested runtime/model JSON payloads. The tested code-bearing commit remains d67ec38858b1ca38de4ae776d5fd9a043de3968e: Python 3.12.3, Ruff clean, strict mypy clean across 13 files, 510 passed / 1 optional read-only Binance skip, 82% coverage. Runtime health, quote capture and paper reconciliation are healthy, but the latest eight candidates still have zero selected-signal spread coverage and no after-cost return. Do not repeat the full archive scan or retrain at multiplier 2.
+The exact-tip VMware quality run remains confirmed on code commit `d67ec38858b1ca38de4ae776d5fd9a043de3968e`: Python 3.12.3, Ruff clean, strict mypy clean across 13 files, 510 passed / 1 optional read-only Binance skip, 82% coverage. The 18 December runtime/model payloads are recorded above. The next code change is open as PR #143; do not retrain at multiplier 2 or promote any candidate.
 
-1. **Completed — runtime checkpoint.** The 18 December owner payload shows scheduler/model ready, paper/live-disabled, protective-exit monitor 1,311 checks/zero errors, 542/542 current quote observations saved, and reconciliation consistent across 2,678 orders, 504 fills, 127 positions, 1,008 ledger entries and 36 protective plans. The latest cycle processed 50 instruments and recorded 400 NO_TRADE decisions, with no orders or errors.
-2. **Completed — model checkpoint.** Latest training ID d35dbc10e1d342b4a6397f5e662b20c5, multiplier 1, eight candidates registered, zero promoted. The eight models have 63 selected signals in aggregate and zero selected-signal spreads; net metrics are unavailable. The training API did not provide a source commit SHA. Preserve per-horizon counts and values from the latest runtime section above.
-3. **Next code task — improve spread-coverage observability.** Extend held-out evaluation diagnostics with the count/rate of all test rows carrying a valid point-in-time spread, separately from selected strategy signal spread count/rate. Add regression tests and keep these fields out of model inputs. This distinguishes globally missing historical quotes from selected-signal timestamp mismatch. If practical, also report reason counts for absent, post-cutoff, stale and invalid quote candidates without weakening eligibility.
-4. **Verify the observation join before changing capture.** Preserve stable exchange/market/product/symbol identity. A quote must have been received by the candle feature cutoff, be no more than two base-candle intervals old, and have positive bid/ask with best_bid < best_ask. Never backdate a later quote or infer coverage from a current 542/542 capture batch or quote-universe inventory.
-5. **Accumulate representative forward evidence, then rerun multiplier 1.** Use the same canonical training configuration and keep paper-only. Record test-row spread coverage, selected-signal coverage, per-horizon calibration/class support, Brier skill, at-threshold signal counts and after-cost LONG protective-path means. Do not rerun until the selected holdout period has sufficient point-in-time evidence.
-6. **Only then consider multiplier 2.** Compare the same target, code, split, instrument universe and untouched audit/test timestamps. Preserve natural prevalence, chronological purging, the 30,000 fit-row cap, 20% unseen-instrument holdout and every existing promotion gate.
-7. **Measure early-entry quality independently.** On identical untouched splits, report early-event prevalence, AP, Brier skill, log loss, calibration fit/audit support and ECE, fixed-threshold precision/recall/support, lead time, spread coverage and net LONG protective-path returns. The current first-third-of-horizon label is a candle-resolution upper-bound proxy; keep it research-only.
-8. **Compare model families only after data acceptance.** Keep regularised linear as benchmark; test a GAM or shallow boosted trees only on identical features/labels/splits/costs and future windows/unseen assets. Seek stable held-out entry-quality lift, not training-fit gains.
-9. **Record owner evidence remotely.** Update README, this handover and change history through a disposable GitHub branch/PR. Never ask the owner to edit tracked files locally. The 72-hour soak remains optional.
+1. **Completed — runtime checkpoint.** The owner payload shows scheduler/model ready, paper/live-disabled, protective-exit monitor 1,311 checks/zero errors, 542/542 current quote observations saved, and reconciliation consistent across 2,678 orders, 504 fills, 127 positions, 1,008 ledger entries and 36 protective plans. The latest cycle processed 50 instruments and recorded 400 NO_TRADE decisions, with no orders or errors.
+2. **Completed — model checkpoint.** Latest training ID `d35dbc10e1d342b4a6397f5e662b20c5`, multiplier 1, eight candidates registered, zero promoted. The eight models have 63 selected signals in aggregate and zero selected-signal spreads; net metrics are unavailable. The training API did not provide a source commit SHA.
+3. **Implemented, pending validation — PR #143.** The PR adds `test_rows_with_spread` and `test_row_spread_coverage` to the evaluator, candidate metric persistence, feature-ablation output and `/api/models`. These count all held-out rows with a finite, strictly positive feature-vector spread, including non-selected rows. The selected-signal spread counts/coverage remain separately calculated and still control after-cost availability and promotion. A locked zero spread is unavailable; a negative spread still raises a validation error.
+4. **Owner verification — run the PR head in an isolated detached worktree.** This preserves the owner's `main` checkout, untracked backups, local `.env` and SQLite stores; it creates no local task branch and makes no source edits. In the existing VMware shell run:
+
+```bash
+set -euo pipefail
+ROOT="$HOME/GitHubTraderBot"
+WORKTREE_PARENT="$(mktemp -d /tmp/crypto-ai-trader-pr143.XXXXXX)"
+TEST_DIR="$WORKTREE_PARENT/checkout"
+cleanup() {
+    if [ -d "$TEST_DIR" ]; then
+        git -C "$ROOT" worktree remove --force "$TEST_DIR" >/dev/null 2>&1 || true
+    fi
+    rmdir "$WORKTREE_PARENT" 2>/dev/null || true
+}
+trap cleanup EXIT
+
+git -C "$ROOT" fetch origin pull/143/head
+git -C "$ROOT" worktree add --detach "$TEST_DIR" FETCH_HEAD
+
+(
+    cd "$TEST_DIR"
+    export PYTHONPATH="$TEST_DIR/src"
+    "$ROOT/.venv/bin/ruff" check src tests
+    "$ROOT/.venv/bin/mypy"
+    "$ROOT/.venv/bin/pytest" --cov=crypto_trader --cov-report=term-missing
+)
+```
+
+Report the PR head SHA and all three complete outputs. Do not remove/clean any files in the main checkout. If the run fails, keep the PR open and paste the full failing output; the correction will be made on a new GitHub commit.
+5. **After green VMware validation:** merge PR #143, then `git pull --ff-only origin main` in the owner's main checkout. Capture the post-merge tested code SHA and record the result. Do not run full archive coverage again for routine monitoring.
+6. **Diagnose the next owner-data run.** Wait until forward quote observations cover representative held-out feature timestamps. Run multiplier 1 and inspect all-test-row spread coverage alongside selected-signal spread coverage, per-horizon calibration/class support, Brier skill, signal counts and after-cost LONG protective-path means. The latest 542/542 quote batch cannot be backdated to the previous training feature cutoffs.
+7. **Only then consider multiplier 2.** Compare identical code, target, split, instrument universe and untouched audit/test timestamps. Preserve natural prevalence, chronological purging, the 30,000 fit-row ceiling, 20% unseen-instrument holdout and every promotion gate.
+8. **Measure early-entry quality independently.** Report early-event prevalence, AP, Brier skill, log loss, calibration fit/audit support and ECE, fixed-threshold precision/recall/support, lead time, spread coverage and net LONG protective-path returns. The first-third-of-horizon label remains a candle-resolution upper-bound proxy and research-only.
+9. **Compare model families only after data acceptance.** Keep regularised linear as benchmark; test a GAM or shallow boosted trees only on identical features/labels/splits/costs and future windows/unseen assets. Seek stable held-out entry-quality lift, not training-fit gains. The 72-hour soak remains optional.
 
 ## 9. SQLite query-plan findings and scoped ticker correction
 

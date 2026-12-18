@@ -1404,6 +1404,8 @@ class ForecastEvaluationMetrics:
     surge_probability_threshold: Decimal = Decimal("0.70")
     strategy_signal_count: int = 0
     strategy_gross_mean_return: Decimal | None = None
+    test_rows_with_spread: int = 0
+    test_row_spread_coverage: Decimal = _ZERO
     estimated_net_strategy_mean_return: Decimal | None = None
     estimated_net_strategy_positive_rate: Decimal | None = None
     selected_signals_with_spread: int = 0
@@ -1477,6 +1479,7 @@ class ForecastEvaluator:
         false_negative = 0
         strategy_gross_returns: list[Decimal] = []
         strategy_net_returns: list[Decimal] = []
+        test_rows_with_spread = 0
         selected_signals_with_spread = 0
         fixed_round_trip_cost = (
             self.round_trip_fee_rate * Decimal("2")
@@ -1548,29 +1551,37 @@ class ForecastEvaluator:
             ):
                 covered_intervals += 1
 
+            # Inspect spread on every held-out row, not only predictions that
+            # cross the strategy threshold. This diagnostic is deliberately
+            # separate from selected-signal execution-cost coverage.
+            spread_percent = features.spread_percent
+            if spread_percent is None:
+                spread_percent = features.additional_features.get(
+                    "execution.spread_percent"
+                )
+            if spread_percent is None:
+                spread_percent = features.additional_features.get(
+                    "spot_flow.spread_percent"
+                )
+            if spread_percent is not None:
+                _finite_decimal(spread_percent, "historical execution spread")
+                if spread_percent < _ZERO:
+                    raise InvalidEvaluationDataError(
+                        "Historical execution spread cannot be negative."
+                    )
+                # Market-feature v9 requires a strictly positive spread;
+                # a locked quote is unavailable, not a zero-cost execution.
+                if spread_percent > _ZERO:
+                    test_rows_with_spread += 1
+                else:
+                    spread_percent = None
+
             predicted_surge = forecast.surge_probability >= self.surge_probability_threshold
             if predicted_surge:
                 strategy_gross_returns.append(return_target)
                 if outcome.is_early_surge:
                     strategy_early_surge_count += 1
-                # Candle-only history does not necessarily contain executable
-                # spread observations. A point-in-time provider may supply the
-                # canonical execution.spread_percent feature.
-                spread_percent = features.spread_percent
-                if spread_percent is None:
-                    spread_percent = features.additional_features.get(
-                        "execution.spread_percent"
-                    )
-                if spread_percent is None:
-                    spread_percent = features.additional_features.get(
-                        "spot_flow.spread_percent"
-                    )
                 if spread_percent is not None:
-                    _finite_decimal(spread_percent, "historical execution spread")
-                    if spread_percent < _ZERO:
-                        raise InvalidEvaluationDataError(
-                            "Historical execution spread cannot be negative."
-                        )
                     # Spread is stored in percent (0.20 means 0.20%, not 20%).
                     spread_cost = spread_percent / Decimal("100")
                     selected_signals_with_spread += 1
@@ -1644,6 +1655,8 @@ class ForecastEvaluator:
             })),
             surge_probability_threshold=self.surge_probability_threshold,
             strategy_signal_count=len(strategy_gross_returns),
+            test_rows_with_spread=test_rows_with_spread,
+            test_row_spread_coverage=Decimal(test_rows_with_spread) / count,
             strategy_gross_mean_return=(
                 sum(strategy_gross_returns, start=_ZERO)
                 / Decimal(len(strategy_gross_returns))
@@ -5791,6 +5804,8 @@ class SQLiteModelRegistry:
                     str(metrics.estimated_net_strategy_positive_rate)
                     if metrics.estimated_net_strategy_positive_rate is not None else None
                 ),
+                "test_rows_with_spread": metrics.test_rows_with_spread,
+                "test_row_spread_coverage": str(metrics.test_row_spread_coverage),
                 "selected_signals_with_spread": metrics.selected_signals_with_spread,
                 "selected_signal_spread_coverage": str(
                     metrics.selected_signal_spread_coverage
@@ -5896,6 +5911,8 @@ class SQLiteModelRegistry:
                 str(test_metrics.estimated_net_strategy_positive_rate)
                 if test_metrics.estimated_net_strategy_positive_rate is not None else None
             ),
+            "test_rows_with_spread": test_metrics.test_rows_with_spread,
+            "test_row_spread_coverage": str(test_metrics.test_row_spread_coverage),
             "selected_signals_with_spread": test_metrics.selected_signals_with_spread,
             "selected_signal_spread_coverage": str(
                 test_metrics.selected_signal_spread_coverage
@@ -6240,6 +6257,12 @@ class SQLiteModelRegistry:
                 ),
                 "strategy_gross_mean_return": str(
                     json.loads(str(row["metrics_json"])).get("strategy_gross_mean_return") or ""
+                ),
+                "test_rows_with_spread": str(
+                    json.loads(str(row["metrics_json"])).get("test_rows_with_spread", "")
+                ),
+                "test_row_spread_coverage": str(
+                    json.loads(str(row["metrics_json"])).get("test_row_spread_coverage", "")
                 ),
                 "estimated_net_strategy_mean_return": str(
                     json.loads(str(row["metrics_json"])).get(
@@ -6642,6 +6665,8 @@ class LearningApplicationModule:
                     str(metrics.estimated_net_strategy_positive_rate)
                     if metrics.estimated_net_strategy_positive_rate is not None else None
                 ),
+                "test_rows_with_spread": metrics.test_rows_with_spread,
+                "test_row_spread_coverage": str(metrics.test_row_spread_coverage),
                 "selected_signals_with_spread": metrics.selected_signals_with_spread,
                 "selected_signal_spread_coverage": str(
                     metrics.selected_signal_spread_coverage

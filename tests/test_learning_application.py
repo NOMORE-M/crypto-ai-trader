@@ -2318,6 +2318,8 @@ async def test_scheduled_training_builds_candidate_from_completed_stored_candles
     assert "strategy_gross_mean_return" in versions[0]
     assert "estimated_net_strategy_mean_return" in versions[0]
     assert "selected_signals_with_spread" in versions[0]
+    assert "test_rows_with_spread" in versions[0]
+    assert "test_row_spread_coverage" in versions[0]
     await trading.close()
     application.close()
     registry.close()
@@ -4466,6 +4468,8 @@ def test_forecast_evaluator_uses_point_in_time_provider_spread_feature() -> None
         ForecastEvaluationExample(features, forecast, outcome),
     ))
 
+    assert metrics.test_rows_with_spread == 1
+    assert metrics.test_row_spread_coverage == Decimal("1")
     assert metrics.selected_signals_with_spread == 1
     assert metrics.selected_signal_spread_coverage == Decimal("1")
     assert metrics.estimated_net_strategy_mean_return == Decimal("0.035")
@@ -6198,6 +6202,58 @@ def test_forecast_evaluator_marks_missing_historical_spread_coverage() -> None:
     assert metrics.estimated_net_strategy_positive_rate is None
     assert metrics.selected_signals_with_spread == 0
     assert metrics.selected_signal_spread_coverage == Decimal("0")
+
+
+def test_forecast_evaluator_reports_all_test_row_spread_coverage_separately() -> None:
+    rows: list[ForecastEvaluationExample] = []
+    feature_cases: tuple[
+        tuple[Candle, dict[str, Decimal] | None, Decimal], ...
+    ] = (
+        (candle(0), {"execution.spread_percent": Decimal("0")}, Decimal("0.80")),
+        (
+            candle(1),
+            {"execution.spread_percent": Decimal("0.20")},
+            Decimal("0.20"),
+        ),
+        (candle(2), None, Decimal("0.10")),
+    )
+    for selected_candle, additional_features, surge_probability in feature_cases:
+        features = PredictionFeatures.from_analysis(analysis_for(selected_candle))
+        if additional_features is not None:
+            features = replace(features, additional_features=additional_features)
+        outcome = OutcomeLabel(
+            instrument=features.instrument,
+            timeframe=features.timeframe,
+            horizon=HORIZON_1M,
+            feature_as_of=features.as_of,
+            outcome_end_time=features.as_of + timedelta(minutes=1),
+            entry_price=Decimal("100"),
+            exit_price=Decimal("101"),
+            realised_return=Decimal("0.01"),
+            maximum_favourable_return=Decimal("0.02"),
+            maximum_adverse_return=Decimal("-0.01"),
+            direction=TradeDirection.LONG,
+            is_surge=False,
+            strategy_realised_return=Decimal("0.01"),
+        )
+        forecast = replace(
+            forecast_for(features),
+            surge_probability=surge_probability,
+        )
+        rows.append(ForecastEvaluationExample(features, forecast, outcome))
+
+    metrics = ForecastEvaluator().evaluate(tuple(rows))
+
+    # The only positive spread belongs to a non-selected test row.
+    # A zero spread represents a locked quote and is not valid evidence.
+    assert metrics.sample_count == 3
+    assert metrics.test_rows_with_spread == 1
+    assert metrics.test_row_spread_coverage == Decimal(1) / Decimal(3)
+    assert metrics.strategy_signal_count == 1
+    assert metrics.selected_signals_with_spread == 0
+    assert metrics.selected_signal_spread_coverage == Decimal("0")
+    assert metrics.estimated_net_strategy_mean_return is None
+
 
 def test_early_surge_research_head_fails_closed_without_training_class_variation() -> None:
     split = diverse_walk_forward_split()
