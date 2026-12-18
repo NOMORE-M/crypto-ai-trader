@@ -5418,6 +5418,51 @@ async def test_local_runtime_factory_builds_safe_in_memory_paper_services() -> N
     finally:
         await runtime.close()
 
+@pytest.mark.parametrize(
+    ("quote_snapshot_enabled", "microstructure_enabled", "expected_namespaces"),
+    [
+        (False, False, ()),
+        (True, False, ("spot_flow",)),
+        (False, True, ("spot_flow",)),
+        (True, True, ("spot_flow",)),
+    ],
+)
+@pytest.mark.asyncio
+async def test_local_runtime_registers_spot_provider_for_either_quote_source(
+    quote_snapshot_enabled: bool,
+    microstructure_enabled: bool,
+    expected_namespaces: tuple[str, ...],
+) -> None:
+    environ = {
+        "APP_ENV": "test",
+        "LOG_LEVEL": "WARNING",
+        "TRADING_MODE": "paper",
+        "LIVE_TRADING_ENABLED": "false",
+        "MARKET_DATA_DATABASE_PATH": ":memory:",
+        "PAPER_TRADING_DATABASE_PATH": ":memory:",
+        "APP_DATABASE_PATH": ":memory:",
+        "APP_MODEL_REGISTRY_DATABASE_PATH": ":memory:",
+        "PAPER_TRADING_QUOTE_ASSET": "USDT",
+        "APP_QUOTE_ASSET": "USDT",
+        "APP_DASHBOARD_HOST": "127.0.0.1",
+        "APP_DASHBOARD_PORT": "0",
+        "MARKET_DATA_SPOT_QUOTE_SNAPSHOT_CAPTURE_ENABLED": str(
+            quote_snapshot_enabled
+        ).lower(),
+        "MARKET_DATA_SPOT_MICROSTRUCTURE_CAPTURE_ENABLED": str(
+            microstructure_enabled
+        ).lower(),
+    }
+    if microstructure_enabled:
+        environ["MARKET_DATA_SPOT_MICROSTRUCTURE_CAPTURE_SYMBOLS"] = "BTC/USDT"
+
+    runtime = LocalApplicationRuntime.from_env(environ)
+    try:
+        assert runtime.market.feature_engine.provider_namespaces == expected_namespaces
+    finally:
+        await runtime.close()
+
+
 @pytest.mark.asyncio
 async def test_local_runtime_closes_services_when_dashboard_port_is_in_use() -> None:
     import socket
