@@ -45,6 +45,12 @@ from .ai_prediction_decision import (
     PredictionModel,
     TradeDecision,
 )
+from .corporate_actions import (
+    CorporateActionCatalogue,
+    CorporateActionDiagnostics,
+    CorporateActionWindowRejected,
+    instrument_identity,
+)
 from .dashboard_settings import DashboardSettingsError, DashboardSettingsStore
 from .foundation import (
     AppSettings,
@@ -82,13 +88,6 @@ from .market_intelligence import (
     SpotMicrostructureFeatureProvider,
     _timeframe_duration,
 )
-from .corporate_actions import (
-    CorporateActionCatalogue,
-    CorporateActionDiagnostics,
-    CorporateActionWindowRejected,
-    instrument_identity,
-)
-
 from .trading_execution import PaperExecutionConfig, TradingExecutionModule
 
 MODULE_ID = "05"
