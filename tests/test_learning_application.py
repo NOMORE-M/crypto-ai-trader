@@ -1036,6 +1036,24 @@ def test_forecast_evaluator_reports_surge_brier_skill_against_training_prior() -
     ))
     assert tied_result.surge_average_precision == Decimal("0.5")
 
+    reverse_ranked_result = ForecastEvaluator().evaluate((
+        replace(
+            positive_example,
+            forecast=replace(
+                positive_example.forecast,
+                surge_probability=Decimal("0.1"),
+            ),
+        ),
+        replace(
+            negative_example,
+            forecast=replace(
+                negative_example.forecast,
+                surge_probability=Decimal("0.9"),
+            ),
+        ),
+    ))
+    assert reverse_ranked_result.surge_average_precision == Decimal("0.5")
+
     single_class_result = ForecastEvaluator().evaluate((positive_example,))
     assert single_class_result.surge_average_precision is None
 
