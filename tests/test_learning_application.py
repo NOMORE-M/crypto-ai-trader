@@ -4335,7 +4335,7 @@ def test_surge_calibration_does_not_require_directional_class_diversity() -> Non
     )
 
     assert candidate.artifact.calibrated is True
-    assert candidate.artifact.surge_label_version == 4
+    assert candidate.artifact.surge_label_version == 5
     assert candidate.artifact.calibration_method_version == 3
     assert candidate.artifact.calibration_fit_sample_count == 15
     assert candidate.artifact.calibration_sample_count == 15
@@ -5152,7 +5152,7 @@ def test_registry_prediction_router_reports_per_horizon_model_coverage() -> None
             horizon=horizon,
             calibrated=True,
             timeframe="1m",
-            surge_label_version=4,
+            surge_label_version=5,
             calibration_method_version=3,
             outcome_sampling_method_version=5,
             feature_schema_version=3,
@@ -6573,6 +6573,7 @@ def test_outcome_labels_exclude_forward_and_reverse_split_windows(
         selected,
         effective_at,
         announced_at=features.as_of + announcement_delay,
+        factor=factor,
     )
     diagnostics = CorporateActionDiagnostics()
     labeler = HistoricalOutcomeLabeler(
