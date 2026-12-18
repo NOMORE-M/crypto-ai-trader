@@ -502,3 +502,12 @@ def test_missing_catalogue_file_loads_unconfigured_and_fails_closed(tmp_path) ->
     )
     assert assessment.eligible is False
     assert assessment.reason == "coverage_missing"
+
+
+def test_binance_event_source_rejects_lookalike_non_official_domains() -> None:
+    selected = selected_instrument()
+    with pytest.raises(CorporateActionCatalogueError, match="official Binance domain"):
+        replace(
+            complete_coverage(selected),
+            source_url="https://binance.com.attacker.example/corporate-action",
+        )
