@@ -17,6 +17,13 @@ import httpx
 import pytest
 
 import crypto_trader.market_intelligence as market_intelligence_module
+from crypto_trader.corporate_actions import (
+    CorporateActionCatalogue,
+    CorporateActionCoverage,
+    CorporateActionDiagnostics,
+    CorporateActionEvent,
+    CorporateActionWindowRejected,
+)
 from crypto_trader.foundation import (
     DomainValidationError,
     Instrument,
@@ -84,6 +91,106 @@ def candle(index: int, close: str | None = None) -> Candle:
         taker_buy_base_volume=Decimal("5"),
         taker_buy_quote_volume=price * Decimal("5"),
     )
+
+
+
+def _live_analysis_catalogue(
+    selected: Instrument,
+    effective_at: datetime,
+) -> CorporateActionCatalogue:
+    verified_at = datetime.now(UTC) - timedelta(minutes=1)
+    source = "https://www.binance.com/en/support/announcement/detail/test-live-action"
+    event = CorporateActionEvent(
+        event_id="live-analysis-split",
+        exchange_id=selected.exchange_id,
+        market_type=selected.market_type,
+        product_type=selected.product_type,
+        symbol=selected.symbol,
+        action_type="stock_split",
+        effective_at=effective_at,
+        announced_at=effective_at - timedelta(hours=1),
+        retrieved_at=verified_at,
+        verified_at=verified_at,
+        source_url=source,
+        price_adjustment_factor=Decimal("10"),
+    )
+    coverage = CorporateActionCoverage(
+        exchange_id=selected.exchange_id,
+        market_type=selected.market_type,
+        product_type=selected.product_type,
+        symbol=selected.symbol,
+        coverage_start=datetime(2024, 12, 1, tzinfo=UTC),
+        coverage_end=datetime(2025, 2, 1, tzinfo=UTC),
+        complete=True,
+        retrieved_at=verified_at,
+        verified_at=verified_at,
+        valid_until=datetime.now(UTC) + timedelta(days=1),
+        source_url=source,
+    )
+    return CorporateActionCatalogue(
+        version="market-live-test-v1",
+        generated_at=verified_at,
+        events=(event,),
+        coverage=(coverage,),
+    )
+
+
+@pytest.mark.asyncio
+async def test_live_market_analysis_fails_closed_without_corporate_action_coverage() -> None:
+    selected = instrument()
+    diagnostics = CorporateActionDiagnostics()
+    market = MarketIntelligenceModule(
+        adapters=(),
+        repository=SQLiteMarketDataStore(":memory:"),
+        corporate_action_catalogue=CorporateActionCatalogue.unconfigured(),
+        corporate_action_diagnostics=diagnostics,
+    )
+    try:
+        with pytest.raises(CorporateActionWindowRejected) as rejected:
+            await market.analyse(selected, "1m", tuple(candle(index) for index in range(25)))
+        assert rejected.value.assessment.reason == "coverage_missing"
+        assert diagnostics.to_payload()["totals_by_stage"] == {
+            "live_feature_lookback": 1
+        }
+    finally:
+        await market.close()
+
+
+@pytest.mark.asyncio
+async def test_live_market_analysis_rejects_split_straddling_and_accepts_post_action_window() -> None:
+    selected = instrument()
+    rows = tuple(candle(index) for index in range(25))
+    diagnostics = CorporateActionDiagnostics()
+    crossing_market = MarketIntelligenceModule(
+        adapters=(),
+        repository=SQLiteMarketDataStore(":memory:"),
+        corporate_action_catalogue=_live_analysis_catalogue(
+            selected, rows[10].open_time
+        ),
+        corporate_action_diagnostics=diagnostics,
+    )
+    try:
+        with pytest.raises(CorporateActionWindowRejected) as rejected:
+            await crossing_market.analyse(selected, "1m", rows)
+        assert rejected.value.assessment.reason == "corporate_action_boundary"
+    finally:
+        await crossing_market.close()
+
+    post_action_diagnostics = CorporateActionDiagnostics()
+    post_action_market = MarketIntelligenceModule(
+        adapters=(),
+        repository=SQLiteMarketDataStore(":memory:"),
+        corporate_action_catalogue=_live_analysis_catalogue(
+            selected, rows[0].open_time
+        ),
+        corporate_action_diagnostics=post_action_diagnostics,
+    )
+    try:
+        analysis = await post_action_market.analyse(selected, "1m", rows)
+        assert analysis.features.as_of == rows[-1].close_time
+        assert post_action_diagnostics.to_payload()["total_exclusions"] == 0
+    finally:
+        await post_action_market.close()
 
 
 def test_timeframe_duration_parses_common_intervals() -> None:
