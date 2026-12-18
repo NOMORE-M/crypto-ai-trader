@@ -666,6 +666,7 @@ Latest documented owner evidence remains eight candidates / zero promoted; 63 se
 ## Issue #149 — corporate-action safeguards (current continuation, not merged)
 
 **Current GitHub task branch:** `fix/corporate-action-window-guards-20261219`  
+**Draft PR:** https://github.com/NOMORE-M/crypto-ai-trader/pull/157  
 **Issue:** https://github.com/NOMORE-M/crypto-ai-trader/issues/149
 
 ### Implementation now on the branch
