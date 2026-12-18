@@ -5156,7 +5156,7 @@ def test_registry_prediction_router_reports_per_horizon_model_coverage() -> None
             calibration_method_version=3,
             outcome_sampling_method_version=5,
             feature_schema_version=3,
-            market_feature_definition_version=9,
+            market_feature_definition_version=10,
             surge_label_configuration_fingerprint=fingerprint,
             artifact=SimpleNamespace(
                 model_id=model_id,
@@ -5749,7 +5749,7 @@ def test_linear_model_trains_and_round_trips_expanded_feature_schema() -> None:
     ).train_candidate(expanded, model_id="extended-linear", model_version="2")
     artifact = candidate.artifact
     assert artifact.feature_schema_version == 3
-    assert artifact.market_feature_definition_version == 9
+    assert artifact.market_feature_definition_version == 10
     assert "derivatives.funding_rate" in artifact.feature_names
     assert "onchain.active_addresses" in artifact.feature_names
     assert "derivatives.funding_rate.is_missing" in artifact.feature_names
