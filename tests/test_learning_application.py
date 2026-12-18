@@ -708,6 +708,9 @@ def test_label_many_omits_only_incomplete_trailing_horizons() -> None:
     assert len(analyses) == 10
     assert len(labels) == 9
     assert labels[-1].features.as_of == rows[-2].close_time
+    assert app.corporate_action_diagnostics.to_payload()["totals_by_reason"] == {
+        "incomplete_forward_horizon": 1
+    }
 
 
 def test_historical_analysis_skips_only_feature_windows_crossing_gaps() -> None:
@@ -729,6 +732,9 @@ def test_historical_analysis_skips_only_feature_windows_crossing_gaps() -> None:
     assert analyses
     assert all(item.quality.is_valid for item in analyses)
     assert any(item.features.as_of == rows[-1].close_time for item in analyses)
+    assert app.corporate_action_diagnostics.to_payload()["totals_by_reason"][
+        "missing_candle_interval"
+    ] > 0
 
 
 def test_historical_analysis_uses_a_bounded_lookback() -> None:
@@ -5756,7 +5762,7 @@ def test_linear_model_trains_and_round_trips_expanded_feature_schema() -> None:
     assert set(_BASE_MISSINGNESS_FEATURE_NAMES).issubset(artifact.feature_names)
     restored = LinearModelArtifact.from_json(artifact.to_json())
     assert restored == artifact
-    assert restored.market_feature_definition_version == 9
+    assert restored.market_feature_definition_version == 10
     assert candidate.model.predict(expanded.test[0].features, HORIZON_1M).calibrated
 
 
@@ -6665,3 +6671,24 @@ def test_label_configuration_fingerprint_includes_catalogue_semantics() -> None:
     ).configuration_fingerprint
 
     assert first_fingerprint != changed_fingerprint
+
+
+def test_outcome_labeler_reports_missing_candle_intervals_separately() -> None:
+    selected = instrument()
+    rows = (
+        candle(0, selected_instrument=selected),
+        candle(1, selected_instrument=selected),
+        candle(3, selected_instrument=selected),
+    )
+    features = PredictionFeatures.from_analysis(analysis_for(rows[0]))
+    diagnostics = CorporateActionDiagnostics()
+    labeler = _test_labeler(corporate_action_diagnostics=diagnostics)
+
+    assert labeler.label_many(
+        (features,),
+        rows,
+        PredictionHorizon("2m", timedelta(minutes=2)),
+    ) == ()
+    assert diagnostics.to_payload()["totals_by_reason"] == {
+        "missing_candle_interval": 1
+    }
