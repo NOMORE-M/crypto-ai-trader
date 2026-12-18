@@ -1007,3 +1007,10 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 ### Catalogue validation refinement
 - Split and reverse-split event records now require a positive verified price-basis factor (stored as provenance only, never applied to candles).
 - Conflicting incomplete coverage assertions take precedence over an overlapping complete assertion. Freshness, missing-range and incomplete-coverage reasons now have deterministic precedence.
+
+### Detached-worktree pytest import-path correction — 19 December 2026
+- Owner's first validation of exact head `eb6418bc0bc689626254bf466a62b3f7a05d9054` ran on Python 3.12.3. Ruff passed; strict mypy reported no issues in 14 source files.
+- Pytest collected 242 items but stopped before executing tests because the active environment could not import `crypto_trader.corporate_actions` from the detached worktree. The module is present in the PR tree; pytest's configuration did not explicitly prepend the repository's `src` directory.
+- Corrective change: set `pythonpath = ["src"]` under `[tool.pytest.ini_options]` in `pyproject.toml` (commit `ffc30117fbe0d25c8f875addc680b29b5b6e2465`). This makes detached-worktree pytest resolve the source tree under test ahead of an older editable package installation.
+- Acceptance status: **full pytest remains pending** on the updated exact PR head. The collection error is not counted as a passing test run; do not merge or retrain owner data until Ruff, strict mypy and full pytest pass on the same final head.
+
