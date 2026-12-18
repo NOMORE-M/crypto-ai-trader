@@ -45,6 +45,12 @@ from .ai_prediction_decision import (
     PredictionModel,
     TradeDecision,
 )
+from .corporate_actions import (
+    CorporateActionCatalogue,
+    CorporateActionDiagnostics,
+    CorporateActionWindowRejected,
+    instrument_identity,
+)
 from .dashboard_settings import DashboardSettingsError, DashboardSettingsStore
 from .foundation import (
     AppSettings,
@@ -415,6 +421,8 @@ class HistoricalOutcomeLabeler:
         surge_stop_loss_fraction: Decimal | None = Decimal("0.06"),
         trailing_activation_fraction: Decimal | None = Decimal("0.05"),
         trailing_distance_fraction: Decimal | None = Decimal("0.02"),
+        corporate_action_catalogue: CorporateActionCatalogue | None = None,
+        corporate_action_diagnostics: CorporateActionDiagnostics | None = None,
     ) -> None:
         _finite_decimal(surge_excursion_threshold, "surge excursion threshold")
         _finite_decimal(directional_deadband, "directional deadband")
@@ -444,12 +452,25 @@ class HistoricalOutcomeLabeler:
         self.trailing_activation_fraction = trailing_activation_fraction
         self.trailing_distance_fraction = trailing_distance_fraction
         self.quality_validator = quality_validator or MarketDataQualityValidator()
+        # An absent catalogue is not evidence that an instrument had no
+        # corporate actions. Runtime loading returns an unconfigured catalogue
+        # with no coverage, which rejects all affected training windows.
+        self.corporate_action_catalogue = (
+            corporate_action_catalogue or CorporateActionCatalogue.unconfigured()
+        )
+        self.corporate_action_diagnostics = (
+            corporate_action_diagnostics or CorporateActionDiagnostics()
+        )
 
     @property
     def configuration_fingerprint(self) -> str:
         """Fingerprint every parameter that defines the historical surge event."""
         payload = {
-            "surge_label_version": 4,
+            "surge_label_version": 5,
+            "corporate_action_policy_version": 1,
+            "corporate_action_catalogue_fingerprint": (
+                self.corporate_action_catalogue.fingerprint
+            ),
             "surge_excursion_threshold": str(self.surge_excursion_threshold),
             "directional_deadband": str(self.directional_deadband),
             "surge_stop_loss_fraction": (
@@ -575,7 +596,10 @@ class HistoricalOutcomeLabeler:
                     upside_fraction,
                     downside_fraction,
                 )
-            except IncompleteOutcomeWindowError:
+            except IncompleteOutcomeWindowError as exc:
+                self._record_incomplete_outcome(features, horizon, exc)
+                continue
+            except CorporateActionWindowRejected:
                 continue
             output.append(outcome)
         return tuple(output)
@@ -688,12 +712,33 @@ class HistoricalOutcomeLabeler:
         for features in feature_snapshots:
             try:
                 outcome = self._label_validated(features, candles, candle_index, horizon)
-            except IncompleteOutcomeWindowError:
-                # The only silently omitted rows are snapshots near the end of the series
-                # for which the requested future horizon has not yet elapsed.
+            except IncompleteOutcomeWindowError as exc:
+                self._record_incomplete_outcome(features, horizon, exc)
+                continue
+            except CorporateActionWindowRejected:
                 continue
             output.append(LabelledTrainingExample(features=features, outcome=outcome))
         return tuple(output)
+
+    def _record_incomplete_outcome(
+        self,
+        features: PredictionFeatures,
+        horizon: PredictionHorizon,
+        error: IncompleteOutcomeWindowError,
+    ) -> None:
+        """Keep ordinary missing-candle gaps distinct from trailing horizons."""
+        detail = str(error).lower()
+        reason = (
+            "missing_candle_interval"
+            if "missing candle interval" in detail or "missing intervals" in detail
+            else "incomplete_forward_horizon"
+        )
+        self.corporate_action_diagnostics.record(
+            stage="outcome_window",
+            instrument_key=instrument_identity(features.instrument),
+            horizon=horizon.name,
+            reason=reason,
+        )
 
     def _validate_history(
         self,
@@ -852,6 +897,21 @@ class HistoricalOutcomeLabeler:
         future_candles = candles[anchor_index + 1 : exit_index + 1]
         if not future_candles:
             raise IncompleteOutcomeWindowError("No candles occur after the feature timestamp.")
+
+        outcome_end_time = future_candles[-1].close_time
+        assessment = self.corporate_action_catalogue.assess_window(
+            features.instrument,
+            features.as_of,
+            outcome_end_time,
+        )
+        if not assessment.eligible:
+            self.corporate_action_diagnostics.record(
+                stage="outcome_window",
+                instrument_key=instrument_identity(features.instrument),
+                horizon=horizon.name,
+                reason=assessment.reason or "corporate_action_rejected",
+            )
+            raise CorporateActionWindowRejected(assessment)
 
         outcome_quality = self.quality_validator.validate_candles(
             features.instrument,
@@ -1740,7 +1800,7 @@ _BASE_MISSINGNESS_FEATURE_NAMES: tuple[str, ...] = tuple(
     f"{name}.is_missing" for name in _BASE_MISSINGNESS_SOURCE_NAMES
 )
 _FEATURE_SCHEMA_VERSION = 3
-_MARKET_FEATURE_DEFINITION_VERSION = 9
+_MARKET_FEATURE_DEFINITION_VERSION = 10
 _CALIBRATION_METHOD_VERSION = 3
 _OUTCOME_SAMPLING_METHOD_VERSION = 5
 # Bump when candidate forecast/evaluation behavior changes and prior runs must be retried.
@@ -1987,7 +2047,7 @@ class LinearModelArtifact:
     training_sample_count: int
     calibration_sample_count: int
     feature_schema_version: int = 1
-    surge_label_version: int = 4
+    surge_label_version: int = 5
     training_instruments: tuple[str, ...] = ()
     calibration_expected_calibration_error: float | None = None
     calibration_surge_positive_count: int = 0
@@ -2043,13 +2103,13 @@ class LinearModelArtifact:
             extra_names
         ):
             raise ValueError("Model artifact is missing required base missingness columns.")
-        if self.surge_label_version not in {1, 2, 3, 4}:
+        if self.surge_label_version not in {1, 2, 3, 4, 5}:
             raise ValueError("Model artifact surge_label_version is unsupported.")
         if self.calibration_method_version not in {1, 2, 3}:
             raise ValueError("Model artifact calibration_method_version is unsupported.")
         if self.outcome_sampling_method_version not in {1, 2, 3, 4, 5}:
             raise ValueError("Model artifact outcome_sampling_method_version is unsupported.")
-        if self.market_feature_definition_version not in {1, 2, 3, 4, 5, 6, 7, 8, 9}:
+        if self.market_feature_definition_version not in {1, 2, 3, 4, 5, 6, 7, 8, 9, 10}:
             raise ValueError("Model artifact market_feature_definition_version is unsupported.")
         if self.surge_label_configuration_fingerprint and not re.fullmatch(
             r"[a-f0-9]{64}", self.surge_label_configuration_fingerprint
@@ -2256,6 +2316,7 @@ class LinearPredictionModel:
             and self.artifact.calibration_method_version == _CALIBRATION_METHOD_VERSION
             and self.artifact.outcome_sampling_method_version
             == _OUTCOME_SAMPLING_METHOD_VERSION
+            and self.artifact.surge_label_version == 5
             and self.artifact.feature_schema_version == _FEATURE_SCHEMA_VERSION
             and self.artifact.market_feature_definition_version
             == _MARKET_FEATURE_DEFINITION_VERSION
@@ -2955,7 +3016,7 @@ class LinearModelTrainer:
             training_sample_count=len(split.training),
             calibration_sample_count=len(audit_examples),
             feature_schema_version=_FEATURE_SCHEMA_VERSION,
-            surge_label_version=4,
+            surge_label_version=5,
             calibration_fit_sample_count=len(fit_examples),
             calibration_method_version=_CALIBRATION_METHOD_VERSION,
             outcome_sampling_method_version=_OUTCOME_SAMPLING_METHOD_VERSION,
@@ -5538,7 +5599,7 @@ def _paper_candidate_fallback_rejection_reasons(
         reasons.append("candidate_timeframe_mismatch")
     if not model.calibrated:
         reasons.append("candidate_surge_probabilities_are_not_calibrated")
-    if getattr(model, "surge_label_version", 0) != 4:
+    if getattr(model, "surge_label_version", 0) != 5:
         reasons.append("candidate_does_not_use_upward_only_surge_labels")
     if getattr(model, "calibration_method_version", 1) != _CALIBRATION_METHOD_VERSION:
         reasons.append("candidate_calibration_method_is_outdated")
@@ -5834,6 +5895,10 @@ class SQLiteModelRegistry:
                     str(metrics.strategy_early_surge_precision)
                     if metrics.strategy_early_surge_precision is not None else None
                 ),
+                "calibration_diagnostics": (
+                    candidate.calibration_diagnostics
+                    if candidate.calibration_diagnostics is not None else {}
+                ),
             },
             separators=(",", ":"),
             sort_keys=True,
@@ -6042,7 +6107,7 @@ class SQLiteModelRegistry:
                 < selected_policy.minimum_calibration_class_samples
             ):
                 rejection_reasons.append("candidate_calibration_class_count_below_minimum")
-            if getattr(model, "surge_label_version", 0) != 4:
+            if getattr(model, "surge_label_version", 0) != 5:
                 rejection_reasons.append("candidate_does_not_use_upward_only_surge_labels")
             if int(metrics["sample_count"]) < selected_policy.minimum_test_samples:
                 rejection_reasons.append("held_out_test_sample_count_below_minimum")
@@ -6304,6 +6369,50 @@ class SQLiteModelRegistry:
                 "strategy_early_surge_precision": str(
                     json.loads(str(row["metrics_json"])).get("strategy_early_surge_precision") or ""
                 ),
+                "corporate_action_catalogue_version": str(
+                    json.loads(str(row["metrics_json"]))
+                    .get("calibration_diagnostics", {})
+                    .get("corporate_action_catalogue", {})
+                    .get("version", "")
+                ),
+                "corporate_action_catalogue_fingerprint": str(
+                    json.loads(str(row["metrics_json"]))
+                    .get("calibration_diagnostics", {})
+                    .get("corporate_action_catalogue", {})
+                    .get("fingerprint", "")
+                ),
+                "corporate_action_event_count": str(
+                    json.loads(str(row["metrics_json"]))
+                    .get("calibration_diagnostics", {})
+                    .get("corporate_action_catalogue", {})
+                    .get("event_count", 0)
+                ),
+                "corporate_action_coverage_record_count": str(
+                    json.loads(str(row["metrics_json"]))
+                    .get("calibration_diagnostics", {})
+                    .get("corporate_action_catalogue", {})
+                    .get("coverage_record_count", 0)
+                ),
+                "corporate_action_exclusion_count": str(
+                    json.loads(str(row["metrics_json"]))
+                    .get("calibration_diagnostics", {})
+                    .get("corporate_action_exclusions", {})
+                    .get("total_exclusions", 0)
+                ),
+                "corporate_action_exclusion_reasons": json.dumps(
+                    json.loads(str(row["metrics_json"]))
+                    .get("calibration_diagnostics", {})
+                    .get("corporate_action_exclusions", {})
+                    .get("totals_by_reason", {}),
+                    sort_keys=True,
+                ),
+                "corporate_action_exclusions": json.dumps(
+                    json.loads(str(row["metrics_json"]))
+                    .get("calibration_diagnostics", {})
+                    .get("corporate_action_exclusions", {})
+                    .get("exclusions", []),
+                    sort_keys=True,
+                ),
                 "created_at": str(row["created_at"]),
                 "promoted_at": (
                     str(row["promoted_at"]) if row["promoted_at"] is not None else ""
@@ -6335,8 +6444,32 @@ class LearningApplicationModule:
         feature_engine: MarketFeatureEngine | None = None,
         context_engine: MarketContextEngine | None = None,
         quality_validator: MarketDataQualityValidator | None = None,
+        corporate_action_catalogue: CorporateActionCatalogue | None = None,
+        corporate_action_diagnostics: CorporateActionDiagnostics | None = None,
     ) -> None:
-        self.outcome_labeler = outcome_labeler or HistoricalOutcomeLabeler()
+        if outcome_labeler is None:
+            self.corporate_action_catalogue = (
+                corporate_action_catalogue or CorporateActionCatalogue.unconfigured()
+            )
+            self.corporate_action_diagnostics = (
+                corporate_action_diagnostics or CorporateActionDiagnostics()
+            )
+            self.outcome_labeler = HistoricalOutcomeLabeler(
+                corporate_action_catalogue=self.corporate_action_catalogue,
+                corporate_action_diagnostics=self.corporate_action_diagnostics,
+            )
+        else:
+            self.outcome_labeler = outcome_labeler
+            self.corporate_action_catalogue = outcome_labeler.corporate_action_catalogue
+            self.corporate_action_diagnostics = outcome_labeler.corporate_action_diagnostics
+            if (
+                corporate_action_catalogue is not None
+                and corporate_action_catalogue.fingerprint
+                != self.corporate_action_catalogue.fingerprint
+            ):
+                raise ValueError(
+                    "Learning module and outcome labeler must share one corporate-action catalogue."
+                )
         self.dataset_splitter = dataset_splitter or TemporalDatasetSplitter()
         self.forecast_evaluator = forecast_evaluator or ForecastEvaluator()
         self.model_trainer = model_trainer or LinearModelTrainer()
@@ -6412,6 +6545,19 @@ class LearningApplicationModule:
                 continue
             window_start = max(0, index - maximum_feature_lookback_candles)
             history = candles[window_start:index]
+            assessment = self.corporate_action_catalogue.assess_window(
+                instrument,
+                history[0].open_time,
+                history[-1].close_time,
+            )
+            if not assessment.eligible:
+                self.corporate_action_diagnostics.record(
+                    stage="feature_lookback",
+                    instrument_key=instrument_identity(instrument),
+                    horizon="feature_snapshot",
+                    reason=assessment.reason or "corporate_action_rejected",
+                )
+                continue
             quality = self.quality_validator.validate_candles(
                 instrument,
                 timeframe,
@@ -6420,6 +6566,16 @@ class LearningApplicationModule:
             # Technical indicators are candle-count based. Do not let a rolling
             # feature window silently span more wall-clock time than its lookback.
             if not quality.is_valid:
+                self.corporate_action_diagnostics.record(
+                    stage="feature_lookback",
+                    instrument_key=instrument_identity(instrument),
+                    horizon="feature_snapshot",
+                    reason=(
+                        "missing_candle_interval"
+                        if quality.missing_intervals
+                        else "invalid_candle_window"
+                    ),
+                )
                 continue
             # Restrict provider observations to the same bounded candle lookback.
             # The bisect avoids scanning a 60,000-row history for every sampled
@@ -6460,8 +6616,12 @@ class LearningApplicationModule:
         examples = self.outcome_labeler.label_many(features, candles, horizon)
         if not include_directional_barrier_outcomes or not examples:
             return examples
+        # Only rows with a validated terminal outcome proceed to the optional
+        # first-passage labeler. This avoids counting the same rejected window
+        # twice in exclusion diagnostics.
+        labelled_features = tuple(example.features for example in examples)
         barrier_outcomes = self.outcome_labeler.label_many_directional_barriers(
-            features,
+            labelled_features,
             candles,
             horizon,
         )
@@ -6550,7 +6710,7 @@ class LearningApplicationModule:
         included_feature_families: Sequence[str] | None = None,
     ) -> ModelTrainingCandidate:
         """Train from fit, calibrate on validation, and score the untouched test."""
-        return self.model_trainer.train_candidate(
+        candidate = self.model_trainer.train_candidate(
             split,
             model_id=model_id,
             model_version=model_version,
@@ -6560,6 +6720,14 @@ class LearningApplicationModule:
             market_feature_definition_version=_MARKET_FEATURE_DEFINITION_VERSION,
             included_feature_families=included_feature_families,
         )
+        candidate_diagnostics = dict(candidate.calibration_diagnostics or {})
+        candidate_diagnostics["corporate_action_catalogue"] = (
+            self.corporate_action_catalogue.provenance_payload()
+        )
+        candidate_diagnostics["corporate_action_exclusions"] = (
+            self.corporate_action_diagnostics.to_payload()
+        )
+        return replace(candidate, calibration_diagnostics=candidate_diagnostics)
 
     def run_feature_ablation_study(
         self,
@@ -7347,6 +7515,8 @@ class ModelTrainingCycleSummary:
     feature_ablation_horizons_run: int = 0
     feature_ablation_results: tuple[dict[str, object], ...] = ()
     calibration_diagnostics_by_horizon: tuple[tuple[str, dict[str, object]], ...] = ()
+    corporate_action_catalogue_provenance: dict[str, object] | None = None
+    corporate_action_exclusion_diagnostics: dict[str, object] | None = None
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "started_at", _aware(self.started_at, "training started_at"))
@@ -7377,7 +7547,7 @@ class ModelTrainingCycleSummary:
         return {
             "training_id": self.training_id,
             "status": self.status,
-            "surge_label_version": 4,
+            "surge_label_version": 5,
             "started_at": self.started_at.isoformat(),
             "completed_at": self.completed_at.isoformat(),
             "instruments_considered": self.instruments_considered,
@@ -7405,6 +7575,16 @@ class ModelTrainingCycleSummary:
                 name: dict(diagnostics)
                 for name, diagnostics in self.calibration_diagnostics_by_horizon
             },
+            "corporate_action_catalogue": (
+                dict(self.corporate_action_catalogue_provenance)
+                if self.corporate_action_catalogue_provenance is not None
+                else None
+            ),
+            "corporate_action_exclusions": (
+                dict(self.corporate_action_exclusion_diagnostics)
+                if self.corporate_action_exclusion_diagnostics is not None
+                else None
+            ),
         }
 
 
@@ -8272,7 +8452,7 @@ class LocalApplicationOrchestrator:
             or not model.calibrated
             or getattr(model, "surge_label_configuration_fingerprint", "")
             != expected_label_fingerprint
-            or getattr(model, "surge_label_version", 0) != 4
+            or getattr(model, "surge_label_version", 0) != 5
             or getattr(model, "calibration_method_version", 1)
             != _CALIBRATION_METHOD_VERSION
             or getattr(model, "outcome_sampling_method_version", 1)
@@ -8977,6 +9157,25 @@ class LocalApplicationOrchestrator:
                         completed_candles,
                         ticker=ticker,
                     )
+                except CorporateActionWindowRejected as exc:
+                    # A split-straddling or unverified live lookback is an expected
+                    # NO_TRADE gate, not a model prediction or an application fault.
+                    reason = (
+                        f"corporate_action_window_unavailable:"
+                        f"{exc.assessment.reason or 'unknown'}"
+                    )
+                    for horizon in self.config.prediction_horizons:
+                        record = self._no_trade_record(
+                            cycle_id,
+                            instrument,
+                            horizon.name,
+                            reason,
+                            started_at,
+                        )
+                        self.store.record_decision(record)
+                        decisions += 1
+                        no_trade += 1
+                    continue
                 except InsufficientLiveCandleHistoryError:
                     # A newly listed or sparsely traded market may not yet have the
                     # minimum history. Record an explicit NO_TRADE without degrading
@@ -9806,7 +10005,7 @@ class LocalApplicationOrchestrator:
             surge_label_configuration_changed = (
                 previous is not None
                 and (
-                    previous.get("surge_label_version") != 4
+                    previous.get("surge_label_version") != 5
                     or previous.get("surge_label_configuration_fingerprint")
                     != surge_label_configuration_fingerprint
                 )
@@ -10008,6 +10207,7 @@ class LocalApplicationOrchestrator:
                         return None
 
             training_id = uuid4().hex
+            learning_module.corporate_action_diagnostics.reset()
             training_scope = "|".join(
                 (
                     "model-training",
@@ -10036,9 +10236,15 @@ class LocalApplicationOrchestrator:
                     {
                         "training_id": training_id,
                         "status": "running",
-                        "surge_label_version": 4,
+                        "surge_label_version": 5,
                         "surge_label_configuration_fingerprint": (
                             surge_label_configuration_fingerprint
+                        ),
+                        "corporate_action_catalogue": (
+                            learning_module.corporate_action_catalogue.provenance_payload()
+                        ),
+                        "corporate_action_exclusions": (
+                            learning_module.corporate_action_diagnostics.to_payload()
                         ),
                         "feature_schema_version": _FEATURE_SCHEMA_VERSION,
                         "market_feature_definition_version": (
@@ -10269,6 +10475,12 @@ class LocalApplicationOrchestrator:
                                     "current_instruments": sorted(active_instruments),
                                     "instruments_with_history": instruments_with_history,
                                     "labelled_examples_by_horizon": dict(raw_labelled_counts),
+                                    "corporate_action_catalogue": (
+                                        learning_module.corporate_action_catalogue.provenance_payload()
+                                    ),
+                                    "corporate_action_exclusions": (
+                                        learning_module.corporate_action_diagnostics.to_payload()
+                                    ),
                                     "progress_fraction": (
                                         completed_instruments / len(selected)
                                         if selected
@@ -10537,6 +10749,12 @@ class LocalApplicationOrchestrator:
                 calibration_diagnostics_by_horizon=tuple(
                     (name, calibration_diagnostics_by_horizon[name])
                     for name in sorted(calibration_diagnostics_by_horizon)
+                ),
+                corporate_action_catalogue_provenance=(
+                    learning_module.corporate_action_catalogue.provenance_payload()
+                ),
+                corporate_action_exclusion_diagnostics=(
+                    learning_module.corporate_action_diagnostics.to_payload()
                 ),
             )
             summary_payload = summary.to_payload()
@@ -10993,7 +11211,7 @@ class RegistryPredictionModel:
             and model.horizon == horizon
             and model.calibrated
             and getattr(model, "timeframe", "1m") == self.timeframe
-            and getattr(model, "surge_label_version", 0) == 4
+            and getattr(model, "surge_label_version", 0) == 5
             and getattr(model, "calibration_method_version", 1)
             == _CALIBRATION_METHOD_VERSION
             and getattr(model, "outcome_sampling_method_version", 1)
@@ -11160,6 +11378,16 @@ class LocalApplicationRuntime:
         application_source.setdefault("APP_QUOTE_ASSET", paper_config.quote_asset)
         runtime_config = ApplicationRuntimeConfig.from_env(application_source)
         training_runtime_config = ModelTrainingRuntimeConfig.from_env(source)
+        corporate_action_catalogue_path = source.get(
+            "APP_CORPORATE_ACTION_CATALOGUE_PATH",
+            "data/corporate_action_catalogue.json",
+        ).strip()
+        if not corporate_action_catalogue_path:
+            raise ValueError("APP_CORPORATE_ACTION_CATALOGUE_PATH cannot be empty.")
+        corporate_action_catalogue = CorporateActionCatalogue.load(
+            corporate_action_catalogue_path
+        )
+        corporate_action_diagnostics = CorporateActionDiagnostics()
         selected_feature_providers = list(feature_providers)
         provider_namespaces = {
             provider.namespace.strip().lower() for provider in selected_feature_providers
@@ -11196,13 +11424,19 @@ class LocalApplicationRuntime:
         market = MarketIntelligenceModule(
             settings=settings, config=market_config, adapters=market_adapters,
             logger=context.logger, feature_providers=selected_feature_providers,
+            corporate_action_catalogue=corporate_action_catalogue,
+            corporate_action_diagnostics=CorporateActionDiagnostics(),
         )
         learning_module = LearningApplicationModule(
             outcome_labeler=HistoricalOutcomeLabeler(
                 surge_stop_loss_fraction=runtime_config.stop_loss_fraction,
                 trailing_activation_fraction=runtime_config.trailing_activation_fraction,
                 trailing_distance_fraction=runtime_config.trailing_distance_fraction,
+                corporate_action_catalogue=corporate_action_catalogue,
+                corporate_action_diagnostics=corporate_action_diagnostics,
             ),
+            corporate_action_catalogue=corporate_action_catalogue,
+            corporate_action_diagnostics=corporate_action_diagnostics,
             model_trainer=LinearModelTrainer(LinearModelTrainingConfig(
                 epochs=training_runtime_config.training_epochs,
                 minimum_training_samples=training_runtime_config.minimum_training_samples,

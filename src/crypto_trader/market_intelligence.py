@@ -32,6 +32,12 @@ from urllib.parse import quote
 import httpx
 import websockets
 
+from .corporate_actions import (
+    CorporateActionCatalogue,
+    CorporateActionDiagnostics,
+    CorporateActionWindowRejected,
+    instrument_identity,
+)
 from .foundation import (
     AppSettings,
     DomainValidationError,
@@ -4158,6 +4164,8 @@ class MarketIntelligenceModule:
         repository: HistoricalMarketDataRepository | None = None,
         logger: logging.Logger | None = None,
         feature_providers: Iterable[MarketFeatureProvider] = (),
+        corporate_action_catalogue: CorporateActionCatalogue | None = None,
+        corporate_action_diagnostics: CorporateActionDiagnostics | None = None,
     ) -> None:
         self.settings = settings or AppSettings.from_env({})
         self.config = config or MarketIntelligenceConfig()
@@ -4169,6 +4177,14 @@ class MarketIntelligenceModule:
         self.quality_validator = MarketDataQualityValidator()
         self.feature_engine = MarketFeatureEngine(feature_providers)
         self.context_engine = MarketContextEngine()
+        # Missing configuration is never evidence of an event-free history.
+        # Standalone callers receive the same fail-closed gate as the runtime.
+        self.corporate_action_catalogue = (
+            corporate_action_catalogue or CorporateActionCatalogue.unconfigured()
+        )
+        self.corporate_action_diagnostics = (
+            corporate_action_diagnostics or CorporateActionDiagnostics()
+        )
 
         if adapters is None:
             self.registry.register(
@@ -4802,6 +4818,19 @@ class MarketIntelligenceModule:
             raise InsufficientMarketDataError(
                 "Candle series failed data-quality validation; see the report before analysis."
             )
+        assessment = self.corporate_action_catalogue.assess_window(
+            instrument,
+            candles[0].open_time,
+            candles[-1].close_time,
+        )
+        if not assessment.eligible:
+            self.corporate_action_diagnostics.record(
+                stage="live_feature_lookback",
+                instrument_key=instrument_identity(instrument),
+                horizon="live_feature",
+                reason=assessment.reason or "corporate_action_rejected",
+            )
+            raise CorporateActionWindowRejected(assessment)
         selected_observations = (
             tuple(observations) if observations is not None
             else await self.repository.get_observations(

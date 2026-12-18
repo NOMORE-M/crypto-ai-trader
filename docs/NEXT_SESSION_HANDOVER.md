@@ -661,3 +661,44 @@ Latest documented owner evidence remains eight candidates / zero promoted; 63 se
 - PR #148 remains merged with the exact VMware result recorded in README and change history.
 - The live task-branch inventory has only `main`; all merged disposable branches were automatically deleted.
 - Next code work is issue #149; continue to defer owner-data retraining until corporate-action feature and outcome windows are guarded.
+
+
+## Issue #149 — corporate-action safeguards (current continuation, not merged)
+
+**Current GitHub task branch:** `fix/corporate-action-window-guards-20261219`  
+**Draft PR:** https://github.com/NOMORE-M/crypto-ai-trader/pull/157  
+**Issue:** https://github.com/NOMORE-M/crypto-ai-trader/issues/149
+
+### Implementation now on the branch
+- New `src/crypto_trader/corporate_actions.py`: versioned JSON catalogue, event and explicit coverage records, UTC validation, stable exchange/market/product/symbol key, Binance official-host validation, freshness expiry, deterministic `start < effective_at <= end` boundary semantics, semantic fingerprint and source provenance.
+- `learning_application.py`: one shared catalogue gates rolling feature lookbacks and the central outcome labeler, including the optional first-passage barrier path. Missing, incomplete, stale or out-of-range coverage fails closed. No price adjustment is applied.
+- Diagnostics count by stage, instrument, horizon and reason. They distinguish action boundaries, missing/incomplete/stale coverage, missing candle intervals and incomplete trailing outcomes. Invalid event/coverage records stop catalogue load with typed reasons instead of being silently dropped.
+- The training summary, in-progress status and registered candidate metrics/model-version report expose catalogue provenance and exclusion counts.
+- Compatibility is bumped to surge-label policy v5 and market feature-definition v10. Current inference rejects older policy artifacts; existing promotion, calibration, chronological purging, unseen-instrument, after-cost and paper-only rules are unchanged.
+- Operator setup: `APP_CORPORATE_ACTION_CATALOGUE_PATH=data/corporate_action_catalogue.json`. See `docs/CORPORATE_ACTION_CATALOGUE.md`. The committed template is deliberately empty with no coverage, which means all matching windows remain ineligible. The real catalogue must only assert complete coverage after an exhaustive, official source review. Do not invent completeness or infer actions from candle jumps.
+
+### Known source limitation
+The catalogue is a curated source at this stage, not an automated universe-wide Binance corporate-action feed. Account-level asset-history endpoints are not a complete public instrument event history. Official URLs and hostnames are validated, but source completeness and event interpretation require curation. Keep coverage absent/incomplete wherever that cannot be established.
+
+### VMware test-runner diagnosis — 19 December 2026
+- Owner's first detached-worktree validation used exact head `eb6418bc0bc689626254bf466a62b3f7a05d9054` on Python 3.12.3. Ruff passed and strict mypy passed on 14 source files.
+- Pytest collected 242 items but stopped during collection with three `ModuleNotFoundError: No module named 'crypto_trader.corporate_actions'` errors. No tests ran. The module exists in the tested PR tree; the repository uses a `src` package layout, while pytest had no configured `src` import path when invoked with the existing VMware environment.
+- Corrected `pyproject.toml` by setting `[tool.pytest.ini_options].pythonpath = ["src"]`. The config fix is commit `ffc30117fbe0d25c8f875addc680b29b5b6e2465`. README and handover now record the diagnosis. Full pytest must be rerun against the final current PR head; the earlier collection failure is not a test pass.
+- No merge, owner-data training, promotion or local owner-data changes have been made.
+
+### Second owner VMware run and test corrections — 19 December 2026
+- Exact tested head: `bb9273e799835e318f93f08781158a18f644ba42`; Python 3.12.3.
+- Ruff: **All checks passed!** Strict mypy: **Success: no issues found in 14 source files**.
+- Pytest collected and ran 550 tests: **546 passed, 3 failed, 1 skipped**, 82% total coverage, 44.75 seconds. The skip was the optional read-only Binance integration test at `tests/test_market_intelligence.py:3018`, requiring `BINANCE_PUBLIC_INTEGRATION=1`.
+- Failure 1: `test_training_retries_immediately_when_market_feature_definition_changes` still asserted market feature-definition version 9; current implementation correctly reports v10. Updated the expectation to 10.
+- Failure 2: `test_partial_active_model_coverage_retries_on_short_interval` trained its synthetic active candidate with the default legacy surge-label fingerprint, while the application now fingerprints the explicit corporate-action catalogue. The fixture now creates one `_test_labeler()`, passes its `configuration_fingerprint` to `train_candidate`, and injects that same labeler into the application module. No production compatibility gate was relaxed.
+- Failure 3: `test_dashboard_settings_catalog_covers_every_non_secret_env_example_setting` identified that `APP_CORPORATE_ACTION_CATALOGUE_PATH` was present in `.env.example` but absent from the dashboard settings registry. Added it as an editable local path setting with the matching default and fail-closed description.
+- Fixes are committed on the same task branch. New current head before this handover update: `eef198850156c60148b82c7e7fbb8a351733d859`. A complete Ruff, strict mypy and full pytest rerun is still required on the final head after documentation updates. None of the fixes has been VMware-validated yet. No merge, owner-data training, promotion or local owner data changes have occurred.
+
+### Required next work / validation
+1. Review source/code/tests in the PR branch, then run the exact current PR head on VMware: Ruff, strict mypy and the full pytest suite with coverage. Hosted Actions are not used.
+2. Resolve every static/test failure; rerun the full suite on the final exact head. Do not merge a different SHA from the tested SHA.
+3. Before any owner-data retraining, curate and validate the actual local catalogue coverage for the target Binance spot universe and historical interval. The checked-in empty template must not be treated as production coverage.
+4. After merge, verify exact merged SHA on VMware with the same suite. Only then schedule any controlled training comparison. Keep the current paper-only gate, threshold, calibration and promotion policies unchanged.
+
+No owner SQLite database, local untracked file, credential, historical candle or model artifact has been edited. No training run has been performed for this issue.

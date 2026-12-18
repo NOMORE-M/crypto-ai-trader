@@ -107,6 +107,7 @@ SETTING_DEFINITIONS: tuple[SettingDefinition, ...] = (
     _s("APP_TRAILING_DISTANCE_FRACTION", "Application runtime", "Trailing-stop distance fraction", "Distance below the best observed price after activation; configure together with activation.", "optional_decimal", "0.02"),
     _s("APP_DATABASE_PATH", "Application runtime", "Application audit database path", "SQLite database for application cycles, decisions and audit history. Changing it opens a separate store; no data is moved.", "path", "data/application.sqlite3"),
     _s("APP_MODEL_REGISTRY_DATABASE_PATH", "Application runtime", "Model registry database path", "SQLite database for trained model artifacts and registry records. Changing it opens a separate registry; no artifacts are moved.", "path", "data/model_registry.sqlite3"),
+    _s("APP_CORPORATE_ACTION_CATALOGUE_PATH", "Application runtime", "Corporate-action catalogue path", "Local point-in-time corporate-action event and completeness catalogue; missing or incomplete coverage fails closed.", "path", "data/corporate_action_catalogue.json"),
 
     _s("APP_MODEL_TRAINING_ENABLED", "Model training", "Scheduled training enabled", "Enable automatic baseline training from completed local candles.", "boolean", "true"),
     _s("APP_MODEL_TRAINING_INTERVAL_SECONDS", "Model training", "Training interval (seconds)", "Scheduled retraining interval.", "number", "86400"),

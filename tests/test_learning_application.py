@@ -8,6 +8,7 @@ from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any
 
 import pytest
 
@@ -20,6 +21,13 @@ from crypto_trader.ai_prediction_decision import (
     PredictionHorizon,
     RiskLimits,
     TradeDecision,
+)
+from crypto_trader.corporate_actions import (
+    CorporateActionCatalogue,
+    CorporateActionCoverage,
+    CorporateActionDiagnostics,
+    CorporateActionEvent,
+    CorporateActionWindowRejected,
 )
 from crypto_trader.foundation import (
     AppSettings,
@@ -95,6 +103,84 @@ def instrument() -> Instrument:
         supports_long=True,
         supports_short=False,
     )
+
+
+def _test_corporate_action_catalogue(
+    *selected: Instrument,
+) -> CorporateActionCatalogue:
+    """Explicit, fixture-only proof of complete empty event history."""
+    test_instruments = {instrument(), *selected}
+    test_instruments.add(Instrument(
+        exchange_id="other",
+        symbol="ETH/USDT",
+        base_asset="ETH",
+        quote_asset="USDT",
+    ))
+    for prefix, count in (
+        ("ALT", 100),
+        ("PAR", 20),
+        ("COIN", 30),
+        ("WFCOIN", 30),
+    ):
+        for index in range(count):
+            symbol = f"{prefix}{index:03d}/USDT" if prefix in {"ALT", "PAR"} else (
+                f"{prefix}{index}/USDT"
+            )
+            base = symbol.split("/", maxsplit=1)[0]
+            test_instruments.add(Instrument(
+                exchange_id="binance",
+                symbol=symbol,
+                base_asset=base,
+                quote_asset="USDT",
+            ))
+    coverage = tuple(
+        CorporateActionCoverage(
+            exchange_id=item.exchange_id,
+            market_type=item.market_type,
+            product_type=item.product_type,
+            symbol=item.symbol,
+            coverage_start=BASE - timedelta(days=365),
+            coverage_end=BASE + timedelta(days=3650),
+            complete=True,
+            retrieved_at=BASE,
+            verified_at=BASE,
+            valid_until=BASE + timedelta(days=3650),
+            source_url="https://www.binance.com/en/support/announcement",
+        )
+        for item in sorted(
+            test_instruments,
+            key=lambda value: (
+                value.exchange_id,
+                value.market_type,
+                value.product_type,
+                value.symbol,
+            ),
+        )
+    )
+    return CorporateActionCatalogue(
+        version="pytest-complete-empty-events-v1",
+        generated_at=BASE,
+        coverage=coverage,
+    )
+
+
+def _test_labeler(*args: Any, **kwargs: Any) -> HistoricalOutcomeLabeler:
+    options: dict[str, Any] = dict(kwargs)
+    options.setdefault("corporate_action_catalogue", _test_corporate_action_catalogue())
+    return HistoricalOutcomeLabeler(*args, **options)
+
+
+def _test_learning_module(*args: Any, **kwargs: Any) -> LearningApplicationModule:
+    options: dict[str, Any] = dict(kwargs)
+    outcome_labeler = options.get("outcome_labeler")
+    if isinstance(outcome_labeler, HistoricalOutcomeLabeler):
+        catalogue = outcome_labeler.corporate_action_catalogue
+    else:
+        catalogue = options.get("corporate_action_catalogue")
+        if not isinstance(catalogue, CorporateActionCatalogue):
+            catalogue = _test_corporate_action_catalogue()
+    options.setdefault("corporate_action_catalogue", catalogue)
+    return LearningApplicationModule(*args, **options)
 
 
 def candle(
@@ -248,7 +334,7 @@ def test_outcome_labeler_uses_only_future_candles_and_computes_excursions() -> N
         candle(3, "106", "107", "104"),
     )
     features = PredictionFeatures.from_analysis(analysis_for(rows[0]))
-    label = HistoricalOutcomeLabeler().label(features, rows, HORIZON_1M)
+    label = _test_labeler().label(features, rows, HORIZON_1M)
     assert label.entry_price == Decimal("100")
     assert label.exit_price == Decimal("102")
     assert label.realised_return == Decimal("0.02")
@@ -264,7 +350,7 @@ def test_large_forward_excursion_is_labelled_as_surge_without_a_hard_cap() -> No
         replace(candle(1, "250", "260", "98"), open=Decimal("100")),
     )
     features = PredictionFeatures.from_analysis(analysis_for(rows[0]))
-    label = HistoricalOutcomeLabeler(
+    label = _test_labeler(
         surge_excursion_threshold=Decimal("1.0"),
     ).label(features, rows, HORIZON_1M)
     assert label.realised_return == Decimal("1.5")
@@ -282,7 +368,7 @@ def test_large_downward_move_is_not_labelled_as_a_surge() -> None:
         candle(2, "80", "82", "75"),
     )
     features = PredictionFeatures.from_analysis(analysis_for(rows[0]))
-    label = HistoricalOutcomeLabeler(
+    label = _test_labeler(
         surge_excursion_threshold=Decimal("0.05"),
     ).label(features, rows, HORIZON_1M)
     assert label.realised_return < Decimal("0")
@@ -303,7 +389,7 @@ def test_early_surge_is_a_successful_target_hit_within_first_third_of_horizon() 
         candle(3, "104", "105", "102"),
     )
     features = PredictionFeatures.from_analysis(analysis_for(rows[0]))
-    label = HistoricalOutcomeLabeler().label(features, rows, horizon)
+    label = _test_labeler().label(features, rows, horizon)
 
     assert label.is_surge is True
     assert label.time_to_surge_seconds == Decimal("59.999")
@@ -322,7 +408,7 @@ def test_surge_reached_late_in_horizon_is_not_an_early_surge() -> None:
         ),
     )
     features = PredictionFeatures.from_analysis(analysis_for(rows[0]))
-    label = HistoricalOutcomeLabeler().label(features, rows, horizon)
+    label = _test_labeler().label(features, rows, horizon)
 
     assert label.is_surge is True
     assert label.time_to_surge_seconds == Decimal("179.999")
@@ -338,7 +424,7 @@ def test_surge_after_stop_is_neither_a_surge_nor_an_early_surge() -> None:
         candle(3, "106", "108", "104"),
     )
     features = PredictionFeatures.from_analysis(analysis_for(rows[0]))
-    label = HistoricalOutcomeLabeler().label(features, rows, horizon)
+    label = _test_labeler().label(features, rows, horizon)
 
     assert label.is_surge is False
     assert label.time_to_surge_seconds is None
@@ -347,7 +433,7 @@ def test_surge_after_stop_is_neither_a_surge_nor_an_early_surge() -> None:
 
 def test_directional_barrier_labeler_distinguishes_first_touch_and_ambiguity() -> None:
     horizon = PredictionHorizon("3m", timedelta(minutes=3))
-    labeler = HistoricalOutcomeLabeler()
+    labeler = _test_labeler()
 
     upper_rows = (
         candle(0, "100", "101", "99"),
@@ -415,7 +501,7 @@ def test_directional_barrier_labeler_times_a_later_open_gap_from_entry() -> None
     )
     features = PredictionFeatures.from_analysis(analysis_for(rows[0]))
 
-    outcome = HistoricalOutcomeLabeler().label_directional_barriers(
+    outcome = _test_labeler().label_directional_barriers(
         features,
         rows,
         horizon,
@@ -429,7 +515,7 @@ def test_directional_barrier_labeler_rejects_outcome_windows_crossing_gaps() -> 
     rows = (candle(0), candle(1), candle(3), candle(4))
     features = PredictionFeatures.from_analysis(analysis_for(rows[0]))
     with pytest.raises(IncompleteOutcomeWindowError, match="crosses"):
-        HistoricalOutcomeLabeler().label_directional_barriers(
+        _test_labeler().label_directional_barriers(
             features,
             rows,
             PredictionHorizon("3m", timedelta(minutes=3)),
@@ -446,7 +532,7 @@ def test_directional_barrier_batch_reuses_history_and_omits_incomplete_tail() ->
     )
     first_features = PredictionFeatures.from_analysis(analysis_for(rows[0]))
     tail_features = PredictionFeatures.from_analysis(analysis_for(rows[2]))
-    labeler = HistoricalOutcomeLabeler()
+    labeler = _test_labeler()
 
     batch = labeler.label_many_directional_barriers(
         (first_features, tail_features),
@@ -468,14 +554,14 @@ def test_directional_barrier_labeler_rejects_invalid_barrier_fractions() -> None
     rows = (candle(0), candle(1))
     features = PredictionFeatures.from_analysis(analysis_for(rows[0]))
     with pytest.raises(ValueError, match="Upside barrier fraction"):
-        HistoricalOutcomeLabeler().label_directional_barriers(
+        _test_labeler().label_directional_barriers(
             features,
             rows,
             HORIZON_1M,
             upside_fraction=Decimal("0"),
         )
     with pytest.raises(ValueError, match="Downside barrier fraction"):
-        HistoricalOutcomeLabeler().label_directional_barriers(
+        _test_labeler().label_directional_barriers(
             features,
             rows,
             HORIZON_1M,
@@ -489,7 +575,7 @@ def test_direction_deadband_labels_small_moves_as_no_trade() -> None:
         replace(candle(1, "100.05"), open=Decimal("100")),
     )
     features = PredictionFeatures.from_analysis(analysis_for(rows[0]))
-    label = HistoricalOutcomeLabeler(
+    label = _test_labeler(
         directional_deadband=Decimal("0.001"),
     ).label(features, rows, HORIZON_1M)
     assert label.direction is TradeDirection.NO_TRADE
@@ -500,14 +586,14 @@ def test_labeler_rejects_missing_anchor_timestamp() -> None:
     features = PredictionFeatures.from_analysis(analysis_for(rows[0]))
     mismatched = replace(features, as_of=features.as_of + timedelta(seconds=1))
     with pytest.raises(InvalidTrainingDataError, match="close time"):
-        HistoricalOutcomeLabeler().label(mismatched, rows, HORIZON_1M)
+        _test_labeler().label(mismatched, rows, HORIZON_1M)
 
 
 def test_labeler_accepts_history_gap_outside_the_outcome_window() -> None:
     rows = (candle(0), candle(1), candle(3))
     features = PredictionFeatures.from_analysis(analysis_for(rows[0]))
 
-    label = HistoricalOutcomeLabeler().label(features, rows, HORIZON_1M)
+    label = _test_labeler().label(features, rows, HORIZON_1M)
 
     assert label.exit_price == rows[1].close
 
@@ -517,13 +603,13 @@ def test_labeler_omits_outcome_windows_that_cross_a_gap() -> None:
     features = PredictionFeatures.from_analysis(analysis_for(rows[1]))
 
     with pytest.raises(IncompleteOutcomeWindowError, match="crosses"):
-        HistoricalOutcomeLabeler().label(
+        _test_labeler().label(
             features,
             rows,
             PredictionHorizon("2m", timedelta(minutes=2)),
         )
 
-    examples = HistoricalOutcomeLabeler().label_many(
+    examples = _test_labeler().label_many(
         (features,),
         rows,
         PredictionHorizon("2m", timedelta(minutes=2)),
@@ -565,7 +651,7 @@ def test_labeler_rejects_calendar_candle_millisecond_boundary_offset(
     )
 
     with pytest.raises(InvalidTrainingDataError, match="partial candles"):
-        HistoricalOutcomeLabeler()._validate_history(
+        _test_labeler()._validate_history(
             selected,
             timeframe,
             (malformed,),
@@ -583,14 +669,14 @@ def test_labeler_rejects_partial_candles_without_missing_intervals() -> None:
     features = PredictionFeatures.from_analysis(analysis_for(first))
 
     with pytest.raises(InvalidTrainingDataError, match="partial candles"):
-        HistoricalOutcomeLabeler().label(features, rows, HORIZON_1M)
+        _test_labeler().label(features, rows, HORIZON_1M)
 
 
 def test_labeler_rejects_unordered_history() -> None:
     rows = (candle(0), candle(2), candle(1))
     features = PredictionFeatures.from_analysis(analysis_for(rows[0]))
     with pytest.raises(InvalidTrainingDataError, match="invalid, duplicate, or unordered"):
-        HistoricalOutcomeLabeler().label(features, rows, HORIZON_1M)
+        _test_labeler().label(features, rows, HORIZON_1M)
 
 
 def test_labeler_rejects_instrument_mismatch() -> None:
@@ -605,28 +691,31 @@ def test_labeler_rejects_instrument_mismatch() -> None:
     features = PredictionFeatures.from_analysis(analysis_for(rows[0]))
     mismatched_rows = (rows[0], candle(1, selected_instrument=other))
     with pytest.raises(InvalidTrainingDataError, match="invalid, duplicate, or unordered"):
-        HistoricalOutcomeLabeler().label(features, mismatched_rows, HORIZON_1M)
+        _test_labeler().label(features, mismatched_rows, HORIZON_1M)
 
 
 def test_labeler_requires_full_forward_horizon() -> None:
     rows = (candle(0),)
     features = PredictionFeatures.from_analysis(analysis_for(rows[0]))
     with pytest.raises(IncompleteOutcomeWindowError):
-        HistoricalOutcomeLabeler().label(features, rows, HORIZON_1M)
+        _test_labeler().label(features, rows, HORIZON_1M)
 
 
 def test_label_many_omits_only_incomplete_trailing_horizons() -> None:
-    app = LearningApplicationModule()
+    app = _test_learning_module()
     rows = tuple(candle(index, str(100 + index)) for index in range(30))
     analyses = app.build_historical_analysis(instrument(), "1m", rows)
     labels = app.label_historical_examples(analyses, rows, HORIZON_1M)
     assert len(analyses) == 10
     assert len(labels) == 9
     assert labels[-1].features.as_of == rows[-2].close_time
+    assert app.corporate_action_diagnostics.to_payload()["totals_by_reason"] == {
+        "incomplete_forward_horizon": 1
+    }
 
 
 def test_historical_analysis_skips_only_feature_windows_crossing_gaps() -> None:
-    app = LearningApplicationModule()
+    app = _test_learning_module()
     rows = tuple(
         candle(index, str(100 + index))
         for index in range(60)
@@ -644,10 +733,13 @@ def test_historical_analysis_skips_only_feature_windows_crossing_gaps() -> None:
     assert analyses
     assert all(item.quality.is_valid for item in analyses)
     assert any(item.features.as_of == rows[-1].close_time for item in analyses)
+    assert app.corporate_action_diagnostics.to_payload()["totals_by_reason"][
+        "missing_candle_interval"
+    ] > 0
 
 
 def test_historical_analysis_uses_a_bounded_lookback() -> None:
-    app = LearningApplicationModule()
+    app = _test_learning_module()
     rows = tuple(candle(index, str(100 + index)) for index in range(150))
     analyses = app.build_historical_analysis(
         instrument(),
@@ -662,7 +754,7 @@ def test_historical_analysis_uses_a_bounded_lookback() -> None:
 
 
 def test_historical_analysis_caps_snapshots_and_preserves_time_span() -> None:
-    app = LearningApplicationModule()
+    app = _test_learning_module()
     rows = tuple(candle(index, str(100 + index)) for index in range(150))
 
     analyses = app.build_historical_analysis(
@@ -690,7 +782,7 @@ def test_historical_analysis_caps_snapshots_and_preserves_time_span() -> None:
 
 
 def test_horizon_sampling_is_non_overlapping_and_bounded() -> None:
-    app = LearningApplicationModule()
+    app = _test_learning_module()
     rows = tuple(candle(index, str(100 + index)) for index in range(150))
     analyses = app.build_historical_analysis(
         instrument(),
@@ -718,7 +810,7 @@ def test_horizon_sampling_is_non_overlapping_and_bounded() -> None:
 
 
 def test_historical_analysis_rejects_partial_candles_without_missing_intervals() -> None:
-    app = LearningApplicationModule()
+    app = _test_learning_module()
     complete_rows = tuple(candle(index) for index in range(25))
     partial_last = replace(
         complete_rows[-1],
@@ -731,7 +823,7 @@ def test_historical_analysis_rejects_partial_candles_without_missing_intervals()
 
 
 def test_historical_analysis_rejects_short_feature_lookback() -> None:
-    app = LearningApplicationModule()
+    app = _test_learning_module()
     with pytest.raises(ValueError, match="lookback cannot be shorter"):
         app.build_historical_analysis(
             instrument(),
@@ -2061,7 +2153,7 @@ async def test_scheduled_training_uses_bounded_parallel_instrument_workers(
     application.market.candles_by_symbol = rows
     application.market.repository = ApplicationFixtureRepository(rows)
     application.model_registry = SQLiteModelRegistry(":memory:")
-    application.learning_module = LearningApplicationModule()
+    application.learning_module = _test_learning_module()
     application.model_training_config = ModelTrainingRuntimeConfig(
         instrument_holdout_fraction=0.0,
         history_candle_limit=100,
@@ -2135,7 +2227,7 @@ async def test_scheduled_training_retries_insufficient_history_without_spamming(
     application, trading, selected = make_application_runtime(with_model=False)
     registry = SQLiteModelRegistry(":memory:")
     application.model_registry = registry
-    application.learning_module = LearningApplicationModule()
+    application.learning_module = _test_learning_module()
     application.model_training_config = ModelTrainingRuntimeConfig(instrument_holdout_fraction=0.0, 
         interval_seconds=86400,
         retry_interval_seconds=3600,
@@ -2180,7 +2272,7 @@ async def test_scheduled_training_builds_candidate_from_completed_stored_candles
     application, trading, selected = make_application_runtime(with_model=False)
     registry = SQLiteModelRegistry(":memory:")
     application.model_registry = registry
-    application.learning_module = LearningApplicationModule(
+    application.learning_module = _test_learning_module(
         model_trainer=LinearModelTrainer(
             LinearModelTrainingConfig(
                 epochs=30,
@@ -2264,6 +2356,14 @@ async def test_scheduled_training_builds_candidate_from_completed_stored_candles
     assert training_status["instruments_processed"] == 1
     assert training_status["maximum_examples_per_instrument"] == 429
     assert training_status["progress_fraction"] == 1.0
+    assert training_status["corporate_action_catalogue"]["version"] == (
+        "pytest-complete-empty-events-v1"
+    )
+    assert len(training_status["corporate_action_catalogue"]["fingerprint"]) == 64
+    assert training_status["corporate_action_exclusions"]["total_exclusions"] >= 1
+    assert training_status["corporate_action_exclusions"]["totals_by_reason"][
+        "incomplete_forward_horizon"
+    ] >= 1
     assert training_status["training_data_sampling"] == (
         "uniform_time_span_with_non_overlapping_horizon_outcomes"
     )
@@ -2320,6 +2420,14 @@ async def test_scheduled_training_builds_candidate_from_completed_stored_candles
     assert "estimated_net_strategy_mean_return" in versions[0]
     assert "selected_signals_with_spread" in versions[0]
     assert "test_rows_with_spread" in versions[0]
+    assert versions[0]["corporate_action_catalogue_version"] == (
+        "pytest-complete-empty-events-v1"
+    )
+    assert len(versions[0]["corporate_action_catalogue_fingerprint"]) == 64
+    assert int(versions[0]["corporate_action_exclusion_count"]) >= 1
+    assert json.loads(
+        versions[0]["corporate_action_exclusion_reasons"]
+    )["incomplete_forward_horizon"] >= 1
     assert "test_row_spread_coverage" in versions[0]
     await trading.close()
     application.close()
@@ -2335,7 +2443,7 @@ async def test_training_retries_immediately_when_horizon_configuration_changes()
         prediction_horizons=(HORIZON_1M, HORIZON_90M),
     )
     application.model_registry = registry
-    application.learning_module = LearningApplicationModule()
+    application.learning_module = _test_learning_module()
     application.model_training_config = ModelTrainingRuntimeConfig(instrument_holdout_fraction=0.0, 
         history_candle_limit=100,
         maximum_instruments_per_run=1,
@@ -2374,7 +2482,7 @@ async def test_training_retries_immediately_after_training_config_changes() -> N
     application, trading, _ = make_application_runtime(with_model=False)
     registry = SQLiteModelRegistry(":memory:")
     application.model_registry = registry
-    application.learning_module = LearningApplicationModule()
+    application.learning_module = _test_learning_module()
     application.model_training_config = ModelTrainingRuntimeConfig(
         instrument_holdout_fraction=0.20,
         interval_seconds=86400,
@@ -2421,9 +2529,9 @@ async def test_training_retries_immediately_after_training_config_changes() -> N
 async def test_training_retries_immediately_when_market_feature_definition_changes() -> None:
     application, trading, _ = make_application_runtime(with_model=False)
     registry = SQLiteModelRegistry(":memory:")
-    labeler = HistoricalOutcomeLabeler()
+    labeler = _test_labeler()
     application.model_registry = registry
-    application.learning_module = LearningApplicationModule(outcome_labeler=labeler)
+    application.learning_module = _test_learning_module(outcome_labeler=labeler)
     application.model_training_config = ModelTrainingRuntimeConfig(
         instrument_holdout_fraction=0.0,
         interval_seconds=86400,
@@ -2460,7 +2568,7 @@ async def test_training_retries_immediately_when_market_feature_definition_chang
         assert result.status == "insufficient_history"
         status = application.training_status()
         assert status is not None
-        assert status["market_feature_definition_version"] == 9
+        assert status["market_feature_definition_version"] == 10
         assert status["outcome_sampling_method_version"] == 5
         assert status["training_config_fingerprint"] != "0" * 64
     finally:
@@ -2473,11 +2581,11 @@ async def test_training_retries_immediately_when_market_feature_definition_chang
 async def test_training_retries_immediately_when_surge_stop_configuration_changes() -> None:
     application, trading, _ = make_application_runtime(with_model=False)
     registry = SQLiteModelRegistry(":memory:")
-    original_labeler = HistoricalOutcomeLabeler(
+    original_labeler = _test_labeler(
         surge_stop_loss_fraction=Decimal("0.06")
     )
     application.model_registry = registry
-    application.learning_module = LearningApplicationModule(
+    application.learning_module = _test_learning_module(
         outcome_labeler=original_labeler
     )
     application.model_training_config = ModelTrainingRuntimeConfig(
@@ -2508,7 +2616,7 @@ async def test_training_retries_immediately_when_surge_stop_configuration_change
         now,
     )
 
-    changed_labeler = HistoricalOutcomeLabeler(
+    changed_labeler = _test_labeler(
         surge_stop_loss_fraction=Decimal("0.03")
     )
     application.config = replace(
@@ -2537,7 +2645,7 @@ async def test_training_retries_immediately_for_legacy_surge_label_version() -> 
     application, trading, _ = make_application_runtime(with_model=False)
     registry = SQLiteModelRegistry(":memory:")
     application.model_registry = registry
-    application.learning_module = LearningApplicationModule()
+    application.learning_module = _test_learning_module()
     application.model_training_config = ModelTrainingRuntimeConfig(instrument_holdout_fraction=0.0, 
         interval_seconds=86400,
         retry_interval_seconds=3600,
@@ -2585,7 +2693,7 @@ async def test_training_retries_when_promoted_models_are_missing_from_registry()
     application, trading, _ = make_application_runtime(with_model=False)
     registry = SQLiteModelRegistry(":memory:")
     application.model_registry = registry
-    application.learning_module = LearningApplicationModule()
+    application.learning_module = _test_learning_module()
     application.model_training_config = ModelTrainingRuntimeConfig(
         instrument_holdout_fraction=0.0,
         interval_seconds=86400,
@@ -2629,6 +2737,7 @@ async def test_training_retries_when_promoted_models_are_missing_from_registry()
 
 @pytest.mark.asyncio
 async def test_partial_active_model_coverage_retries_on_short_interval() -> None:
+    test_labeler = _test_labeler()
     candidate = LinearModelTrainer(
         LinearModelTrainingConfig(
             epochs=80,
@@ -2639,6 +2748,7 @@ async def test_partial_active_model_coverage_retries_on_short_interval() -> None
         diverse_walk_forward_split(),
         model_id="partial-schedule-model",
         model_version="1.0.0",
+        surge_label_configuration_fingerprint=test_labeler.configuration_fingerprint,
     )
     registry = SQLiteModelRegistry(":memory:")
     registry.register_candidate(candidate)
@@ -2663,7 +2773,7 @@ async def test_partial_active_model_coverage_retries_on_short_interval() -> None
         ),
     )
     application.model_registry = registry
-    application.learning_module = LearningApplicationModule()
+    application.learning_module = _test_learning_module(outcome_labeler=test_labeler)
     application.model_training_config = ModelTrainingRuntimeConfig(instrument_holdout_fraction=0.0, 
         interval_seconds=86400,
         retry_interval_seconds=3600,
@@ -2707,7 +2817,7 @@ async def test_scheduled_training_records_insufficient_labels_after_warmup() -> 
     application, trading, selected = make_application_runtime(with_model=False)
     registry = SQLiteModelRegistry(":memory:")
     application.model_registry = registry
-    application.learning_module = LearningApplicationModule()
+    application.learning_module = _test_learning_module()
     application.model_training_config = ModelTrainingRuntimeConfig(instrument_holdout_fraction=0.0, 
         history_candle_limit=30,
         maximum_instruments_per_run=1,
@@ -2737,7 +2847,7 @@ async def test_application_cycle_invokes_persisted_training_scheduler() -> None:
     application, trading, _ = make_application_runtime(with_model=False)
     registry = SQLiteModelRegistry(":memory:")
     application.model_registry = registry
-    application.learning_module = LearningApplicationModule()
+    application.learning_module = _test_learning_module()
     application.model_training_config = ModelTrainingRuntimeConfig(instrument_holdout_fraction=0.0, 
         interval_seconds=86400,
         retry_interval_seconds=3600,
@@ -2765,7 +2875,7 @@ async def test_continuous_runtime_does_not_wait_for_background_training(monkeypa
     application, trading, _ = make_application_runtime(with_model=False)
     registry = SQLiteModelRegistry(":memory:")
     application.model_registry = registry
-    application.learning_module = LearningApplicationModule()
+    application.learning_module = _test_learning_module()
     application.model_training_config = ModelTrainingRuntimeConfig(instrument_holdout_fraction=0.0, 
         history_candle_limit=100,
         maximum_instruments_per_run=1,
@@ -3378,7 +3488,7 @@ def test_label_historical_examples_attach_barrier_outcomes_only_when_requested()
         replace(candle(1, "103", "106", "99"), open=Decimal("100")),
     )
     analyses = (analysis_for(rows[0]),)
-    learning = LearningApplicationModule()
+    learning = _test_learning_module()
 
     ordinary = learning.label_historical_examples(
         analyses,
@@ -3923,7 +4033,7 @@ def test_grouped_feature_ablation_uses_identical_temporal_partitions() -> None:
         validation=enrich(split.validation, 60),
         test=enrich(split.test, 90),
     )
-    learning = LearningApplicationModule(
+    learning = _test_learning_module(
         model_trainer=LinearModelTrainer(
             LinearModelTrainingConfig(
                 epochs=30,
@@ -4250,7 +4360,7 @@ def test_surge_calibration_does_not_require_directional_class_diversity() -> Non
     )
 
     assert candidate.artifact.calibrated is True
-    assert candidate.artifact.surge_label_version == 4
+    assert candidate.artifact.surge_label_version == 5
     assert candidate.artifact.calibration_method_version == 3
     assert candidate.artifact.calibration_fit_sample_count == 15
     assert candidate.artifact.calibration_sample_count == 15
@@ -4756,7 +4866,7 @@ async def test_application_loads_only_an_active_calibrated_registry_model(tmp_pa
     mismatched_router = RegistryPredictionModel(
         registry,
         (HORIZON_1M,),
-        surge_label_configuration_fingerprint=HistoricalOutcomeLabeler(
+        surge_label_configuration_fingerprint=_test_labeler(
             surge_stop_loss_fraction=Decimal("0.03")
         ).configuration_fingerprint,
     )
@@ -5067,11 +5177,11 @@ def test_registry_prediction_router_reports_per_horizon_model_coverage() -> None
             horizon=horizon,
             calibrated=True,
             timeframe="1m",
-            surge_label_version=4,
+            surge_label_version=5,
             calibration_method_version=3,
             outcome_sampling_method_version=5,
             feature_schema_version=3,
-            market_feature_definition_version=9,
+            market_feature_definition_version=10,
             surge_label_configuration_fingerprint=fingerprint,
             artifact=SimpleNamespace(
                 model_id=model_id,
@@ -5409,6 +5519,9 @@ async def test_local_runtime_factory_builds_safe_in_memory_paper_services() -> N
         assert runtime.settings.trading_mode.value == "paper"
         assert runtime.settings.live_trading_enabled is False
         assert runtime.orchestrator.health_snapshot().model_ready is False
+        assert runtime.market.corporate_action_catalogue is (
+            runtime.orchestrator.learning_module.corporate_action_catalogue
+        )
         assert runtime.dashboard_url.startswith("http://127.0.0.1:")
         assert runtime.registry.model_versions() == ()
         assert runtime.orchestrator.model_training_config is not None
@@ -5664,14 +5777,14 @@ def test_linear_model_trains_and_round_trips_expanded_feature_schema() -> None:
     ).train_candidate(expanded, model_id="extended-linear", model_version="2")
     artifact = candidate.artifact
     assert artifact.feature_schema_version == 3
-    assert artifact.market_feature_definition_version == 9
+    assert artifact.market_feature_definition_version == 10
     assert "derivatives.funding_rate" in artifact.feature_names
     assert "onchain.active_addresses" in artifact.feature_names
     assert "derivatives.funding_rate.is_missing" in artifact.feature_names
     assert set(_BASE_MISSINGNESS_FEATURE_NAMES).issubset(artifact.feature_names)
     restored = LinearModelArtifact.from_json(artifact.to_json())
     assert restored == artifact
-    assert restored.market_feature_definition_version == 9
+    assert restored.market_feature_definition_version == 10
     assert candidate.model.predict(expanded.test[0].features, HORIZON_1M).calibrated
 
 
@@ -5787,7 +5900,7 @@ def test_surge_label_requires_target_before_six_percent_stop() -> None:
         replace(candle(1, "106", "107", "93"), open=Decimal("100")),
     )
     collision_features = PredictionFeatures.from_analysis(analysis_for(collision_rows[0]))
-    collision = HistoricalOutcomeLabeler().label(collision_features, collision_rows, HORIZON_1M)
+    collision = _test_labeler().label(collision_features, collision_rows, HORIZON_1M)
     assert collision.maximum_favourable_return >= Decimal("0.05")
     assert collision.maximum_adverse_return <= Decimal("-0.06")
     assert collision.is_surge is False
@@ -5799,18 +5912,18 @@ def test_surge_label_requires_target_before_six_percent_stop() -> None:
         candle(2, "95", "100", "90"),
     )
     ordered_features = PredictionFeatures.from_analysis(analysis_for(ordered_rows[0]))
-    ordered = HistoricalOutcomeLabeler().label(ordered_features, ordered_rows, horizon)
+    ordered = _test_labeler().label(ordered_features, ordered_rows, horizon)
     assert ordered.is_surge is True
 
 
 def test_surge_label_configuration_fingerprint_tracks_stop_and_target_settings() -> None:
-    default_labeler = HistoricalOutcomeLabeler()
-    same_configuration = HistoricalOutcomeLabeler()
-    tighter_stop = HistoricalOutcomeLabeler(
+    default_labeler = _test_labeler()
+    same_configuration = _test_labeler()
+    tighter_stop = _test_labeler(
         surge_stop_loss_fraction=Decimal("0.03")
     )
-    no_stop = HistoricalOutcomeLabeler(surge_stop_loss_fraction=None)
-    different_target = HistoricalOutcomeLabeler(
+    no_stop = _test_labeler(surge_stop_loss_fraction=None)
+    different_target = _test_labeler(
         surge_excursion_threshold=Decimal("0.08")
     )
 
@@ -6126,7 +6239,7 @@ def test_strategy_return_uses_paper_trailing_exit_not_horizon_close() -> None:
         ),
     )
     features = PredictionFeatures.from_analysis(analysis_for(rows[0]))
-    label = HistoricalOutcomeLabeler().label(features, rows, horizon)
+    label = _test_labeler().label(features, rows, horizon)
 
     assert label.entry_price == Decimal("100")
     assert label.exit_price == Decimal("98")
@@ -6149,7 +6262,7 @@ def test_strategy_label_enters_at_next_candle_open_not_feature_close() -> None:
         ),
     )
     features = PredictionFeatures.from_analysis(analysis_for(rows[0]))
-    label = HistoricalOutcomeLabeler().label(features, rows, HORIZON_1M)
+    label = _test_labeler().label(features, rows, HORIZON_1M)
 
     assert label.entry_price == Decimal("101")
     assert label.realised_return == Decimal("102") / Decimal("101") - Decimal("1")
@@ -6165,7 +6278,7 @@ def test_strategy_label_records_stop_first_for_same_candle_collision() -> None:
         ),
     )
     features = PredictionFeatures.from_analysis(analysis_for(rows[0]))
-    label = HistoricalOutcomeLabeler().label(features, rows, HORIZON_1M)
+    label = _test_labeler().label(features, rows, HORIZON_1M)
 
     assert label.is_surge is False
     assert label.strategy_exit_reason == "stop-loss"
@@ -6410,3 +6523,205 @@ def test_return_regression_caps_step_for_highly_correlated_features() -> None:
         abs(prediction - label)
         for prediction, label in zip(predictions, labels, strict=True)
     ) < 0.001
+
+
+def _split_catalogue(
+    selected: Instrument,
+    effective_at: datetime,
+    *,
+    announced_at: datetime | None = None,
+    retrieved_at: datetime = BASE + timedelta(days=3),
+    verified_at: datetime = BASE + timedelta(days=3),
+    factor: Decimal = Decimal("10"),
+) -> CorporateActionCatalogue:
+    coverage = CorporateActionCoverage(
+        exchange_id=selected.exchange_id,
+        market_type=selected.market_type,
+        product_type=selected.product_type,
+        symbol=selected.symbol,
+        coverage_start=BASE - timedelta(days=365),
+        coverage_end=BASE + timedelta(days=3650),
+        complete=True,
+        retrieved_at=BASE,
+        verified_at=BASE,
+        valid_until=BASE + timedelta(days=3650),
+        source_url="https://www.binance.com/en/support/announcement",
+    )
+    event = CorporateActionEvent(
+        event_id="test-split-event",
+        exchange_id=selected.exchange_id,
+        market_type=selected.market_type,
+        product_type=selected.product_type,
+        symbol=selected.symbol,
+        action_type="stock_split",
+        effective_at=effective_at,
+        announced_at=announced_at,
+        retrieved_at=retrieved_at,
+        verified_at=verified_at,
+        source_url=(
+            "https://www.binance.com/en/support/announcement/detail/test-split-event"
+        ),
+        price_adjustment_factor=factor,
+    )
+    return CorporateActionCatalogue(
+        version="test-split-catalogue-v1",
+        generated_at=verified_at,
+        events=(event,),
+        coverage=(coverage,),
+    )
+
+
+def test_default_labeler_fails_closed_without_verified_corporate_action_coverage() -> None:
+    rows = (candle(0), candle(1))
+    features = PredictionFeatures.from_analysis(analysis_for(rows[0]))
+
+    with pytest.raises(CorporateActionWindowRejected) as rejected:
+        HistoricalOutcomeLabeler().label(features, rows, HORIZON_1M)
+
+    assert rejected.value.assessment.reason == "coverage_missing"
+
+
+@pytest.mark.parametrize(
+    ("factor", "announcement_delay"),
+    (
+        (Decimal("0.1"), timedelta(days=2)),
+        (Decimal("8"), timedelta(days=3)),
+    ),
+    ids=("reverse-split", "forward-split"),
+)
+def test_outcome_labels_exclude_forward_and_reverse_split_windows(
+    factor: Decimal,
+    announcement_delay: timedelta,
+) -> None:
+    selected = instrument()
+    prices = [Decimal("100")] * 22 + [Decimal("100") * factor] * 18
+    rows = tuple(
+        candle(
+            index,
+            close=str(prices[index]),
+            high=str(prices[index] * Decimal("1.01")),
+            low=str(prices[index] * Decimal("0.99")),
+            selected_instrument=selected,
+        )
+        for index in range(40)
+    )
+    assert rows[22].close / rows[21].close == factor
+    features = PredictionFeatures.from_analysis(analysis_for(rows[20]))
+    effective_at = rows[22].open_time
+    catalogue = _split_catalogue(
+        selected,
+        effective_at,
+        announced_at=features.as_of + announcement_delay,
+        factor=factor,
+    )
+    diagnostics = CorporateActionDiagnostics()
+    labeler = HistoricalOutcomeLabeler(
+        corporate_action_catalogue=catalogue,
+        corporate_action_diagnostics=diagnostics,
+    )
+
+    with pytest.raises(CorporateActionWindowRejected) as rejected:
+        labeler.label(features, rows, PredictionHorizon("2m", timedelta(minutes=2)))
+
+    assert rejected.value.assessment.reason == "corporate_action_boundary"
+    assert labeler.label_many(
+        (features,),
+        rows,
+        PredictionHorizon("2m", timedelta(minutes=2)),
+    ) == ()
+    assert labeler.label_many_directional_barriers(
+        (features,),
+        rows,
+        PredictionHorizon("2m", timedelta(minutes=2)),
+    ) == ()
+    diagnostics_payload = diagnostics.to_payload()
+    assert diagnostics_payload["totals_by_reason"] == {
+        "corporate_action_boundary": 3
+    }
+    assert diagnostics_payload["exclusions"][0]["stage"] == "outcome_window"
+
+
+def test_feature_lookbacks_exclude_split_straddling_windows_then_resume_post_split() -> None:
+    selected = instrument()
+    rows = tuple(candle(index, selected_instrument=selected) for index in range(75))
+    effective_at = rows[30].open_time
+    catalogue = _split_catalogue(
+        selected,
+        effective_at,
+        announced_at=BASE + timedelta(days=2),
+    )
+    learning = LearningApplicationModule(
+        corporate_action_catalogue=catalogue,
+        corporate_action_diagnostics=CorporateActionDiagnostics(),
+    )
+
+    analyses = learning.build_historical_analysis(
+        selected,
+        "1m",
+        rows,
+        minimum_history_candles=21,
+        maximum_feature_lookback_candles=21,
+    )
+    timestamps = {item.features.as_of for item in analyses}
+
+    # A lookback ending in the first post-action candle still includes pre-action
+    # prices, so it is ineligible. Once the 21-candle lookback begins at the
+    # effective boundary, the all-post-action window becomes eligible.
+    assert rows[30].close_time not in timestamps
+    assert rows[50].close_time in timestamps
+    payload = learning.corporate_action_diagnostics.to_payload()
+    assert payload["totals_by_stage"] == {"feature_lookback": 20}
+    assert payload["totals_by_reason"] == {"corporate_action_boundary": 20}
+
+
+def test_feature_generation_fails_closed_when_catalogue_has_no_coverage() -> None:
+    selected = instrument()
+    rows = tuple(candle(index, selected_instrument=selected) for index in range(30))
+    learning = LearningApplicationModule()
+
+    analyses = learning.build_historical_analysis(selected, "1m", rows)
+
+    assert analyses == ()
+    payload = learning.corporate_action_diagnostics.to_payload()
+    assert payload["totals_by_reason"] == {"coverage_missing": 10}
+    assert payload["totals_by_stage"] == {"feature_lookback": 10}
+
+
+def test_label_configuration_fingerprint_includes_catalogue_semantics() -> None:
+    selected = instrument()
+    first = _test_corporate_action_catalogue(selected)
+    changed = CorporateActionCatalogue(
+        version="pytest-complete-empty-events-v2",
+        generated_at=BASE,
+        coverage=first.coverage,
+    )
+
+    first_fingerprint = HistoricalOutcomeLabeler(
+        corporate_action_catalogue=first
+    ).configuration_fingerprint
+    changed_fingerprint = HistoricalOutcomeLabeler(
+        corporate_action_catalogue=changed
+    ).configuration_fingerprint
+
+    assert first_fingerprint != changed_fingerprint
+
+
+def test_outcome_labeler_reports_missing_candle_intervals_separately() -> None:
+    selected = instrument()
+    rows = (
+        candle(0, selected_instrument=selected),
+        candle(1, selected_instrument=selected),
+        candle(3, selected_instrument=selected),
+    )
+    features = PredictionFeatures.from_analysis(analysis_for(rows[0]))
+    diagnostics = CorporateActionDiagnostics()
+    labeler = _test_labeler(corporate_action_diagnostics=diagnostics)
+
+    assert labeler.label_many(
+        (features,),
+        rows,
+        PredictionHorizon("2m", timedelta(minutes=2)),
+    ) == ()
+    assert diagnostics.to_payload()["totals_by_reason"] == {
+        "missing_candle_interval": 1
+    }

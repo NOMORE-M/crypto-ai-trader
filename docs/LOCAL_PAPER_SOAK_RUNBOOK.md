@@ -344,3 +344,22 @@ While the scheduler is running, the paper runtime evaluates open protective plan
 This reduces (but does not eliminate) the delay between a price crossing a simulated stop and the paper engine observing it. The monitor still depends on public ticker polling, exchange request limits, network availability and simulated market fills; it is not a venue-hosted stop or a guarantee that the crossed level is the execution price.
 
 Model-opened paper positions also persist a horizon exit at the selected forecast's feature timestamp plus its prediction duration. At expiry, the runtime submits a reduce-only simulated market exit. Existing stop-loss, trailing-stop and take-profit triggers take precedence. Legacy/manual positions without a recorded forecast horizon are not assigned an inferred expiry.
+
+
+## Corporate-action catalogue readiness — required before historical model training
+
+Issue #149 adds a hard data-quality gate before historical feature generation, live feature generation and outcome labeling. Direct market-module use also defaults to an unconfigured catalogue and fails closed. The default file is `data/corporate_action_catalogue.json`; override it with `APP_CORPORATE_ACTION_CATALOGUE_PATH`.
+
+Read `docs/CORPORATE_ACTION_CATALOGUE.md` and inspect the tracked `docs/corporate_action_catalogue.example.json`. The example is deliberately empty. A missing file or empty coverage set results in fail-closed exclusion, not a clean/no-action assumption.
+
+Before a production owner-data training run:
+
+1. Curate the exact exchange, market type, product type and symbol identities in scope.
+2. Record every verified official action with its post-action effective market boundary in UTC, distinct announcement/retrieval/verification timestamps and source URL.
+3. Add explicit coverage records only where the relevant official source history is complete for the whole stated interval; keep incomplete or uncertain ranges marked incomplete or absent.
+4. Ensure source retrieval/verification times precede catalogue generated_at, valid_until is still in the future, and Binance source URLs use official Binance-owned domains.
+5. Review the resulting exclusion summary by instrument, horizon and reason. A high exclusion count or zero eligible examples is a data-quality outcome; do not relax the gate to manufacture a candidate.
+
+Do not infer actions from OHLC price jumps, apply guessed adjustment factors, rewrite candle rows, import data, modify SQLite stores, change model thresholds or use a missing catalogue as implicit approval. This implementation excludes affected windows; it does not adjust prices. Catalogue parsing does not mutate owner data.
+
+The current issue #149 branch has not passed VMware validation or merged. Do not start owner-data retraining until the exact final PR head passes Ruff, strict mypy and full pytest on VMware, the PR is merged, and the actual local catalogue has been curated and reviewed. Paper-only and live-trading-disabled settings remain mandatory.
