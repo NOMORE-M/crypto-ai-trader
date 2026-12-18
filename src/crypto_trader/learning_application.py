@@ -1444,6 +1444,57 @@ class ForecastEvaluationExample:
             )
 
 
+def _average_precision(
+    scores: Sequence[Decimal],
+    labels: Sequence[bool],
+) -> Decimal | None:
+    """Return tie-safe binary average precision, or None without both classes.
+
+    Equal scores are evaluated as one threshold group so input ordering cannot
+    influence ranking quality. A one-class test set has no useful ranking
+    discrimination evidence and is reported as unavailable.
+    """
+    if len(scores) != len(labels) or not scores:
+        raise ValueError("Average-precision scores and labels must have equal non-zero length.")
+    positive_count = sum(labels)
+    if positive_count == 0 or positive_count == len(labels):
+        return None
+
+    ranked = sorted(
+        zip(scores, labels, strict=True),
+        key=lambda item: item[0],
+        reverse=True,
+    )
+    cumulative_true = 0
+    cumulative_seen = 0
+    previous_score: Decimal | None = None
+    group_true = 0
+    group_size = 0
+    average_precision = _ZERO
+
+    for score, label in ranked:
+        if previous_score is not None and score != previous_score:
+            if group_true:
+                cumulative_true += group_true
+                cumulative_seen += group_size
+                average_precision += (
+                    Decimal(group_true) / Decimal(positive_count)
+                ) * (Decimal(cumulative_true) / Decimal(cumulative_seen))
+            group_true = 0
+            group_size = 0
+        previous_score = score
+        group_true += int(label)
+        group_size += 1
+
+    if group_true:
+        cumulative_true += group_true
+        cumulative_seen += group_size
+        average_precision += (
+            Decimal(group_true) / Decimal(positive_count)
+        ) * (Decimal(cumulative_true) / Decimal(cumulative_seen))
+    return average_precision
+
+
 @dataclass(frozen=True, slots=True)
 class ForecastEvaluationMetrics:
     """Aggregate probability, direction, return and interval metrics."""
@@ -1458,6 +1509,7 @@ class ForecastEvaluationMetrics:
     surge_recall: Decimal | None
     surge_brier_skill_score: Decimal | None
     surge_log_loss: Decimal
+    surge_average_precision: Decimal | None
     surge_positive_count: int
     surge_negative_count: int
     tested_instruments: tuple[str, ...] = ()
@@ -1657,6 +1709,10 @@ class ForecastEvaluator:
 
         count = Decimal(len(examples))
         surge_negative_count = len(examples) - surge_positive_count
+        surge_average_precision = _average_precision(
+            tuple(example.forecast.surge_probability for example in examples),
+            tuple(example.outcome.is_surge for example in examples),
+        )
         ordered_time_to_surge = sorted(time_to_surge_values)
         middle = len(ordered_time_to_surge) // 2
         median_time_to_surge = (
@@ -1707,6 +1763,7 @@ class ForecastEvaluator:
             ),
             surge_brier_skill_score=brier_skill_score,
             surge_log_loss=Decimal(str(surge_log_loss / len(examples))),
+            surge_average_precision=surge_average_precision,
             surge_positive_count=surge_positive_count,
             surge_negative_count=surge_negative_count,
             tested_instruments=tuple(sorted({
@@ -1804,7 +1861,7 @@ _MARKET_FEATURE_DEFINITION_VERSION = 10
 _CALIBRATION_METHOD_VERSION = 3
 _OUTCOME_SAMPLING_METHOD_VERSION = 5
 # Bump when candidate forecast/evaluation behavior changes and prior runs must be retried.
-_MODEL_CANDIDATE_EVALUATION_VERSION = 2
+_MODEL_CANDIDATE_EVALUATION_VERSION = 3
 
 _DIRECTION_ORDER: tuple[TradeDirection, ...] = (
     TradeDirection.LONG,
@@ -5847,6 +5904,10 @@ class SQLiteModelRegistry:
                     if metrics.surge_brier_skill_score is not None else None
                 ),
                 "surge_log_loss": str(metrics.surge_log_loss),
+                "surge_average_precision": (
+                    str(metrics.surge_average_precision)
+                    if metrics.surge_average_precision is not None else None
+                ),
                 "surge_positive_count": metrics.surge_positive_count,
                 "surge_negative_count": metrics.surge_negative_count,
                 "tested_instruments": list(metrics.tested_instruments),
@@ -5956,6 +6017,10 @@ class SQLiteModelRegistry:
                 if test_metrics.surge_brier_skill_score is not None else None
             ),
             "surge_log_loss": str(test_metrics.surge_log_loss),
+            "surge_average_precision": (
+                str(test_metrics.surge_average_precision)
+                if test_metrics.surge_average_precision is not None else None
+            ),
             "surge_positive_count": test_metrics.surge_positive_count,
             "surge_negative_count": test_metrics.surge_negative_count,
             "tested_instruments": list(test_metrics.tested_instruments),
@@ -6322,6 +6387,11 @@ class SQLiteModelRegistry:
                 ),
                 "surge_brier_skill_score": str(
                     json.loads(str(row["metrics_json"])).get("surge_brier_skill_score") or ""
+                ),
+                "surge_average_precision": (
+                    str(json.loads(str(row["metrics_json"])).get("surge_average_precision"))
+                    if json.loads(str(row["metrics_json"])).get("surge_average_precision")
+                    is not None else ""
                 ),
                 "surge_probability_threshold": str(
                     json.loads(str(row["metrics_json"])).get("surge_probability_threshold") or ""
@@ -6821,6 +6891,10 @@ class LearningApplicationModule:
                     if metrics.surge_brier_skill_score is not None else None
                 ),
                 "surge_log_loss": str(metrics.surge_log_loss),
+                "surge_average_precision": (
+                    str(metrics.surge_average_precision)
+                    if metrics.surge_average_precision is not None else None
+                ),
                 "surge_precision_at_threshold": (
                     str(metrics.surge_precision)
                     if metrics.surge_precision is not None else None
