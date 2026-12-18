@@ -347,7 +347,7 @@ class CorporateActionCatalogue:
         object.__setattr__(self, "generated_at", _aware_utc(
             self.generated_at, "catalogue.generated_at"
         ))
-        if self.schema_version != _SCHEMA_VERSION:
+        if type(self.schema_version) is not int or self.schema_version != _SCHEMA_VERSION:
             raise CorporateActionCatalogueError(
                 f"Unsupported corporate-action schema version: {self.schema_version}."
             )
@@ -406,7 +406,7 @@ class CorporateActionCatalogue:
             ) from exc
         payload = _mapping(payload_object, "catalogue")
         schema_version_value = payload.get("schema_version", _SCHEMA_VERSION)
-        if not isinstance(schema_version_value, int):
+        if type(schema_version_value) is not int:
             raise CorporateActionCatalogueError("schema_version must be an integer.")
         events: list[CorporateActionEvent] = []
         for index, raw_event in enumerate(_sequence(payload.get("events", []), "events")):
@@ -586,15 +586,6 @@ class CorporateActionCatalogue:
             raise ValueError("Corporate-action window end must be later than start.")
         check_time = _aware_utc(checked_at or datetime.now(UTC), "checked_at")
         key = instrument_identity(instrument)
-        if self.generated_at > check_time:
-            return CorporateActionWindowAssessment(
-                instrument_key=key,
-                start=window_start,
-                end=window_end,
-                eligible=False,
-                reason="catalogue_not_yet_generated",
-            )
-
         events = tuple(
             event for event in self.events
             if event.instrument_key == key
@@ -620,6 +611,14 @@ class CorporateActionCatalogue:
                 reason="corporate_action_boundary",
                 event_id=event.event_id,
                 source_url=event.source_url,
+            )
+        if self.generated_at > check_time:
+            return CorporateActionWindowAssessment(
+                instrument_key=key,
+                start=window_start,
+                end=window_end,
+                eligible=False,
+                reason="catalogue_not_yet_generated",
             )
 
         matching = tuple(item for item in self.coverage if item.instrument_key == key)
