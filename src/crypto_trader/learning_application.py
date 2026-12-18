@@ -9160,12 +9160,6 @@ class LocalApplicationOrchestrator:
                 except CorporateActionWindowRejected as exc:
                     # A split-straddling or unverified live lookback is an expected
                     # NO_TRADE gate, not a model prediction or an application fault.
-                    self._record_issue(
-                        cycle_id,
-                        "corporate_action_window",
-                        exc,
-                        _application_instrument_key(instrument),
-                    )
                     reason = (
                         f"corporate_action_window_unavailable:"
                         f"{exc.assessment.reason or 'unknown'}"
