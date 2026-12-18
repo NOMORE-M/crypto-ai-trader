@@ -896,3 +896,9 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 - Pull request: [#144](https://github.com/NOMORE-M/crypto-ai-trader/pull/144)
 - Summary: Update the current README and next-session handover with PR #143's verified code head, owner VMware results, merge commit and the next multiplier-1 evidence step; finalize PR #143's change-history entry. Documentation only; no application code, tests, local databases, credentials, owner settings or trading policy changes.
 - Validation: content and cross-document consistency review; no Python tests required.
+
+## PR #145 — fix(learning): register spread provider for broad quote snapshots
+- Status: pending merge metadata.
+- Pull request: [#145](https://github.com/NOMORE-M/crypto-ai-trader/pull/145)
+- Summary: Register `SpotMicrostructureFeatureProvider` when either watchlist microstructure capture or broad Spot quote-snapshot capture is enabled, allowing snapshot-only configurations to expose stored best-bid/ask observations as point-in-time spread features. Add runtime-factory regression coverage for all four capture-flag combinations. Preserve strict identity, timestamp, freshness and positive-spread rules, training splits, promotion gates and paper-only safety.
+- Validation: owner VMware validation pending. Draft PR; no hosted Actions used. No owner-local settings, credentials, SQLite stores or data were changed.
