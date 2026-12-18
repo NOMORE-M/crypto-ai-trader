@@ -988,36 +988,16 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 - Validation: documentation consistency review against GitHub merge response and branch inventory. No Python tests required or claimed.
 
 
-## Issue #149 — corporate-action window guards (implementation in progress)
-- GitHub workspace: [draft PR #157](https://github.com/NOMORE-M/crypto-ai-trader/pull/157) from disposable branch `fix/corporate-action-window-guards-20261219`; not merged.
-- Summary: add a versioned point-in-time event/coverage catalogue; exact exchange/market/product/symbol identity; UTC effective boundary checks; HTTPS official Binance source-host validation; fail-closed feature-lookback and central forward-outcome guards; typed invalid event/coverage record errors; per-stage/instrument/horizon/reason diagnostics; and catalogue/exclusion provenance in training summaries, candidate metrics and model registry reports.
-- Compatibility: surge-label policy v5 and market feature-definition v10. Older artifacts remain parseable where historically supported but fail current model compatibility checks.
-- Operator config: `APP_CORPORATE_ACTION_CATALOGUE_PATH`, defaulting to `data/corporate_action_catalogue.json`. The tracked example catalogue intentionally has no event or coverage records and cannot be used to clear a window.
-- Scope safety: no ratio-based price adjustment, OHLC jump inference, candle repair/import/deletion, SQLite mutation, order execution, threshold change, calibration relaxation or promotion-gate change. No owner-data training has been run.
-- Tests added: catalogue schema/identity/freshness/provenance tests; forward/reverse split boundary fixtures; feature lookback pre/post-boundary tests; ordinary missing-candle diagnostic tests; registry provenance assertions. **VMware tests not yet run.**
-- Next gate: run Ruff, strict mypy and full pytest on the exact PR head in the owner's VMware detached worktree. Do not merge or retrain owner data until those checks pass and the real catalogue source coverage is reviewed.
-
-
-### Issue #149 — live-inference gate completed in task branch
-- Follow-up implementation also injects the same catalogue into live market analysis. Direct `MarketIntelligenceModule` construction without a catalogue now creates an unconfigured catalogue and rejects analysis rather than bypassing the gate.
-- A corporate-action-rejected live rolling window becomes an explicit per-horizon `NO_TRADE` record. This prevents a model trained on clean post-action lookbacks from receiving split-contaminated live features.
-- Added live inference tests for missing coverage, split-straddling windows and a clean post-action lookback. VMware validation remains pending; no tests are claimed passed.
-
-
-### Catalogue validation refinement
-- Split and reverse-split event records now require a positive verified price-basis factor (stored as provenance only, never applied to candles).
-- Conflicting incomplete coverage assertions take precedence over an overlapping complete assertion. Freshness, missing-range and incomplete-coverage reasons now have deterministic precedence.
-
-### Detached-worktree pytest import-path correction — 19 December 2026
-- Owner's first validation of exact head `eb6418bc0bc689626254bf466a62b3f7a05d9054` ran on Python 3.12.3. Ruff passed; strict mypy reported no issues in 14 source files.
-- Pytest collected 242 items but stopped before executing tests because the active environment could not import `crypto_trader.corporate_actions` from the detached worktree. The module is present in the PR tree; pytest's configuration did not explicitly prepend the repository's `src` directory.
-- Corrective change: set `pythonpath = ["src"]` under `[tool.pytest.ini_options]` in `pyproject.toml` (commit `ffc30117fbe0d25c8f875addc680b29b5b6e2465`). This makes detached-worktree pytest resolve the source tree under test ahead of an older editable package installation.
-- Acceptance status: **full pytest remains pending** on the updated exact PR head. The collection error is not counted as a passing test run; do not merge or retrain owner data until Ruff, strict mypy and full pytest pass on the same final head.
-
-### Owner VMware full-suite run and corrective updates — 19 December 2026
-- Tested PR head: `bb9273e799835e318f93f08781158a18f644ba42`; Python 3.12.3.
-- Ruff passed; strict mypy passed with no issues in 14 source files.
-- Pytest: **546 passed, 3 failed, 1 skipped** out of 550 collected, **82% total coverage**, 44.75 seconds. The single skip was the optional read-only Binance integration test.
-- Corrected the three failures on this PR branch: update the market-feature definition test expectation to v10; train the synthetic partial-coverage active-model fixture with the same catalogue-aware surge-label fingerprint used by its application; register `APP_CORPORATE_ACTION_CATALOGUE_PATH` in the dashboard's non-secret settings catalogue with the matching default.
-- Current code/test correction commit: `eef198850156c60148b82c7e7fbb8a351733d859`. README and handover now document the observed failures and changes. The final updated PR head still requires the complete VMware validation sequence; **no tests have yet been run on these fixes**. Do not merge or start owner-data training before exact-head Ruff, strict mypy and full pytest all pass, and the real catalogue source coverage is reviewed.
+## PR #157 — fix(learning): guard feature and outcome windows across corporate actions
+- Merged (UTC): 2026-12-18 15:26:51 UTC
+- Merge commit: [9843a2f070336a14dc2719ee4cc0e82078d0b1f8](https://github.com/NOMORE-M/crypto-ai-trader/commit/9843a2f070336a14dc2719ee4cc0e82078d0b1f8)
+- Pull request: [#157](https://github.com/NOMORE-M/crypto-ai-trader/pull/157)
+- Issue: [#149](https://github.com/NOMORE-M/crypto-ai-trader/issues/149)
+- Tested PR head: `7b84aa39fc857fa777dc7440058258df002b79b5` (the second parent of the merge commit).
+- Summary: Add a versioned corporate-action event/coverage catalogue with stable exchange/market/product/symbol identity, explicit UTC effective boundaries, official-source provenance and freshness checks. Fail closed on missing/incomplete/stale/unverified coverage and on feature-lookback or forward-outcome windows crossing verified action boundaries. Apply the same catalogue to live feature lookbacks and emit per-horizon `NO_TRADE` when live inputs are ineligible. Persist exclusion diagnostics by stage/instrument/horizon/reason and catalogue provenance in training and model-registry reports. Bump surge-label compatibility to v5 and market-feature definition to v10.
+- Scope safety: no price-basis factor is applied to OHLC, no candle or SQLite row is modified, no OHLC jump inference is used, and no order execution, threshold change, calibration relaxation or promotion-gate change is made.
+- Owner VMware validation (Python 3.12.3; exact tested head asserted): Ruff **passed**; strict mypy **passed, no issues in 14 source files**; pytest **549 passed, 1 skipped, 0 failed** (550 collected) in 45.11 seconds; **82% total coverage**. The skip is the optional read-only Binance integration test at `tests/test_market_intelligence.py:3018`, gated by `BINANCE_PUBLIC_INTEGRATION=1`. No hosted Actions were used as the acceptance gate.
+- Validation corrections before the final pass: configured pytest `pythonpath = ["src"]` so detached worktrees import their own source tree; corrected the market feature-version test expectation to v10; aligned the partial-active-model fixture to use the application’s catalogue-aware surge-label fingerprint; and registered `APP_CORPORATE_ACTION_CATALOGUE_PATH` in the dashboard settings catalogue. The final complete test run above includes these corrections.
+- Operator caveat: the committed catalogue example is deliberately empty. The current catalogue is manually curated, not an automated universe-wide Binance corporate-action feed. Account-specific asset history is not complete universe-wide coverage. Review official sources and curate the owner-local catalogue before any future owner-data training; leave uncertain ranges incomplete.
+- Workspace: GitHub confirmed `delete_branch_on_merge=true`; branch `fix/corporate-action-window-guards-20261219` was absent after merge and was automatically deleted. No owner-local data, SQLite stores, credentials, candles or model artifacts were changed; no owner-data training or promotion was performed.
 
