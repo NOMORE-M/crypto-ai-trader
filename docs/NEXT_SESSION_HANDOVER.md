@@ -686,6 +686,15 @@ The catalogue is a curated source at this stage, not an automated universe-wide 
 - Corrected `pyproject.toml` by setting `[tool.pytest.ini_options].pythonpath = ["src"]`. The config fix is commit `ffc30117fbe0d25c8f875addc680b29b5b6e2465`. README and handover now record the diagnosis. Full pytest must be rerun against the final current PR head; the earlier collection failure is not a test pass.
 - No merge, owner-data training, promotion or local owner-data changes have been made.
 
+### Second owner VMware run and test corrections — 19 December 2026
+- Exact tested head: `bb9273e799835e318f93f08781158a18f644ba42`; Python 3.12.3.
+- Ruff: **All checks passed!** Strict mypy: **Success: no issues found in 14 source files**.
+- Pytest collected and ran 550 tests: **546 passed, 3 failed, 1 skipped**, 82% total coverage, 44.75 seconds. The skip was the optional read-only Binance integration test at `tests/test_market_intelligence.py:3018`, requiring `BINANCE_PUBLIC_INTEGRATION=1`.
+- Failure 1: `test_training_retries_immediately_when_market_feature_definition_changes` still asserted market feature-definition version 9; current implementation correctly reports v10. Updated the expectation to 10.
+- Failure 2: `test_partial_active_model_coverage_retries_on_short_interval` trained its synthetic active candidate with the default legacy surge-label fingerprint, while the application now fingerprints the explicit corporate-action catalogue. The fixture now creates one `_test_labeler()`, passes its `configuration_fingerprint` to `train_candidate`, and injects that same labeler into the application module. No production compatibility gate was relaxed.
+- Failure 3: `test_dashboard_settings_catalog_covers_every_non_secret_env_example_setting` identified that `APP_CORPORATE_ACTION_CATALOGUE_PATH` was present in `.env.example` but absent from the dashboard settings registry. Added it as an editable local path setting with the matching default and fail-closed description.
+- Fixes are committed on the same task branch. New current head before this handover update: `eef198850156c60148b82c7e7fbb8a351733d859`. A complete Ruff, strict mypy and full pytest rerun is still required on the final head after documentation updates. None of the fixes has been VMware-validated yet. No merge, owner-data training, promotion or local owner data changes have occurred.
+
 ### Required next work / validation
 1. Review source/code/tests in the PR branch, then run the exact current PR head on VMware: Ruff, strict mypy and the full pytest suite with coverage. Hosted Actions are not used.
 2. Resolve every static/test failure; rerun the full suite on the final exact head. Do not merge a different SHA from the tested SHA.
