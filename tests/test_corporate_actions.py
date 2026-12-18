@@ -498,7 +498,6 @@ def test_missing_catalogue_file_loads_unconfigured_and_fails_closed(tmp_path) ->
         selected,
         BASE + timedelta(hours=1),
         BASE + timedelta(hours=2),
-        checked_at=BASE + timedelta(days=5),
     )
     assert assessment.eligible is False
     assert assessment.reason == "coverage_missing"
