@@ -2316,6 +2316,7 @@ class LinearPredictionModel:
             and self.artifact.calibration_method_version == _CALIBRATION_METHOD_VERSION
             and self.artifact.outcome_sampling_method_version
             == _OUTCOME_SAMPLING_METHOD_VERSION
+            and self.artifact.surge_label_version == 5
             and self.artifact.feature_schema_version == _FEATURE_SCHEMA_VERSION
             and self.artifact.market_feature_definition_version
             == _MARKET_FEATURE_DEFINITION_VERSION
