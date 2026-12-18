@@ -986,3 +986,13 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 - Pull request: [#155](https://github.com/NOMORE-M/crypto-ai-trader/pull/155)
 - Summary: Finalize PR #154's merge metadata and confirm PR #148's merged/validated status and the corporate-action follow-up as the next code task. Documentation only; no application code, tests, local data, SQLite stores or runtime settings changed.
 - Validation: documentation consistency review against GitHub merge response and branch inventory. No Python tests required or claimed.
+
+
+## Issue #149 — corporate-action window guards (implementation in progress)
+- GitHub workspace: disposable branch `fix/corporate-action-window-guards-20261219`; not merged.
+- Summary: add a versioned point-in-time event/coverage catalogue; exact exchange/market/product/symbol identity; UTC effective boundary checks; HTTPS official Binance source-host validation; fail-closed feature-lookback and central forward-outcome guards; typed invalid event/coverage record errors; per-stage/instrument/horizon/reason diagnostics; and catalogue/exclusion provenance in training summaries, candidate metrics and model registry reports.
+- Compatibility: surge-label policy v5 and market feature-definition v10. Older artifacts remain parseable where historically supported but fail current model compatibility checks.
+- Operator config: `APP_CORPORATE_ACTION_CATALOGUE_PATH`, defaulting to `data/corporate_action_catalogue.json`. The tracked example catalogue intentionally has no event or coverage records and cannot be used to clear a window.
+- Scope safety: no ratio-based price adjustment, OHLC jump inference, candle repair/import/deletion, SQLite mutation, order execution, threshold change, calibration relaxation or promotion-gate change. No owner-data training has been run.
+- Tests added: catalogue schema/identity/freshness/provenance tests; forward/reverse split boundary fixtures; feature lookback pre/post-boundary tests; ordinary missing-candle diagnostic tests; registry provenance assertions. **VMware tests not yet run.**
+- Next gate: run Ruff, strict mypy and full pytest on the exact PR head in the owner's VMware detached worktree. Do not merge or retrain owner data until those checks pass and the real catalogue source coverage is reviewed.
