@@ -597,7 +597,10 @@ class HistoricalOutcomeLabeler:
                     upside_fraction,
                     downside_fraction,
                 )
-            except (IncompleteOutcomeWindowError, CorporateActionWindowRejected):
+            except IncompleteOutcomeWindowError as exc:
+                self._record_incomplete_outcome(features, horizon, exc)
+                continue
+            except CorporateActionWindowRejected:
                 continue
             output.append(outcome)
         return tuple(output)
@@ -710,12 +713,33 @@ class HistoricalOutcomeLabeler:
         for features in feature_snapshots:
             try:
                 outcome = self._label_validated(features, candles, candle_index, horizon)
-            except (IncompleteOutcomeWindowError, CorporateActionWindowRejected):
-                # Incomplete trailing horizons and corporate-action/source-coverage
-                # exclusions are omitted; their reasons are counted separately.
+            except IncompleteOutcomeWindowError as exc:
+                self._record_incomplete_outcome(features, horizon, exc)
+                continue
+            except CorporateActionWindowRejected:
                 continue
             output.append(LabelledTrainingExample(features=features, outcome=outcome))
         return tuple(output)
+
+    def _record_incomplete_outcome(
+        self,
+        features: PredictionFeatures,
+        horizon: PredictionHorizon,
+        error: IncompleteOutcomeWindowError,
+    ) -> None:
+        """Keep ordinary missing-candle gaps distinct from trailing horizons."""
+        detail = str(error).lower()
+        reason = (
+            "missing_candle_interval"
+            if "missing candle interval" in detail or "missing intervals" in detail
+            else "incomplete_forward_horizon"
+        )
+        self.corporate_action_diagnostics.record(
+            stage="outcome_window",
+            instrument_key=instrument_identity(features.instrument),
+            horizon=horizon.name,
+            reason=reason,
+        )
 
     def _validate_history(
         self,
@@ -1777,7 +1801,7 @@ _BASE_MISSINGNESS_FEATURE_NAMES: tuple[str, ...] = tuple(
     f"{name}.is_missing" for name in _BASE_MISSINGNESS_SOURCE_NAMES
 )
 _FEATURE_SCHEMA_VERSION = 3
-_MARKET_FEATURE_DEFINITION_VERSION = 9
+_MARKET_FEATURE_DEFINITION_VERSION = 10
 _CALIBRATION_METHOD_VERSION = 3
 _OUTCOME_SAMPLING_METHOD_VERSION = 5
 # Bump when candidate forecast/evaluation behavior changes and prior runs must be retried.
@@ -2086,7 +2110,7 @@ class LinearModelArtifact:
             raise ValueError("Model artifact calibration_method_version is unsupported.")
         if self.outcome_sampling_method_version not in {1, 2, 3, 4, 5}:
             raise ValueError("Model artifact outcome_sampling_method_version is unsupported.")
-        if self.market_feature_definition_version not in {1, 2, 3, 4, 5, 6, 7, 8, 9}:
+        if self.market_feature_definition_version not in {1, 2, 3, 4, 5, 6, 7, 8, 9, 10}:
             raise ValueError("Model artifact market_feature_definition_version is unsupported.")
         if self.surge_label_configuration_fingerprint and not re.fullmatch(
             r"[a-f0-9]{64}", self.surge_label_configuration_fingerprint
@@ -6498,6 +6522,16 @@ class LearningApplicationModule:
             # Technical indicators are candle-count based. Do not let a rolling
             # feature window silently span more wall-clock time than its lookback.
             if not quality.is_valid:
+                self.corporate_action_diagnostics.record(
+                    stage="feature_lookback",
+                    instrument_key=instrument_identity(instrument),
+                    horizon="feature_snapshot",
+                    reason=(
+                        "missing_candle_interval"
+                        if quality.missing_intervals
+                        else "invalid_candle_window"
+                    ),
+                )
                 continue
             # Restrict provider observations to the same bounded candle lookback.
             # The bisect avoids scanning a 60,000-row history for every sampled
@@ -6538,8 +6572,12 @@ class LearningApplicationModule:
         examples = self.outcome_labeler.label_many(features, candles, horizon)
         if not include_directional_barrier_outcomes or not examples:
             return examples
+        # Only rows with a validated terminal outcome proceed to the optional
+        # first-passage labeler. This avoids counting the same rejected window
+        # twice in exclusion diagnostics.
+        labelled_features = tuple(example.features for example in examples)
         barrier_outcomes = self.outcome_labeler.label_many_directional_barriers(
-            features,
+            labelled_features,
             candles,
             horizon,
         )
