@@ -885,8 +885,14 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 
 
 ## PR #143 — feat(learning): expose held-out spread coverage
-- Status: open; awaiting owner VMware validation before merge.
+- Merged (UTC): 2026-12-18 01:59:54 UTC
+- Merge commit: [eed7acd05761f2a07f6238df7fb5ea8409c20c1](https://github.com/NOMORE-M/crypto-ai-trader/commit/eed7acd05761f2a07f6238df7fb5ea8409c20c1)
 - Pull request: [#143](https://github.com/NOMORE-M/crypto-ai-trader/pull/143)
-- Summary: Count finite strictly positive point-in-time spread values across all held-out evaluation rows and expose the count/coverage in linear and external candidate metrics, feature-ablation results and /api/models. Keep selected-signal spread diagnostics and fail-closed after-cost promotion requirements separate and unchanged. Add regression coverage for a spread on a non-selected test row and treat zero spread as unavailable under market-feature definition v9.
-- Validation: pending owner VMware run of Ruff, mypy and pytest on the PR head. No GitHub Actions are used.
+- Summary: Add held-out diagnostic count/coverage for finite strictly positive point-in-time spreads across every evaluation row, separately from selected strategy signals. Serialize the all-row metrics in linear/external candidate registry records, feature-ablation results and `/api/models`. Preserve the market-feature v9 locked/crossed-quote semantics and the existing fail-closed after-cost requirement for complete selected-signal spread coverage. No model inputs, quote cutoff/age/identity rules, promotion thresholds, risk settings or trading mode changed.
+- Validation: owner VMware, Python 3.12.3, detached worktree with exact head SHA `d40d3f0e84022430d5ce94d23e016817744bfe1a` asserted before execution. Ruff passed; strict mypy passed on 13 source files; pytest **511 passed, 1 skipped, 0 failed in 32.74s**, 82% total coverage (512 collected). The skip was the optional read-only Binance public integration test gated by `BINANCE_PUBLIC_INTEGRATION=1`. No hosted Actions were used.
 
+## PR #144 — docs: record PR 143 VMware validation and next evidence gate
+- Status: pending merge metadata.
+- Pull request: [#144](https://github.com/NOMORE-M/crypto-ai-trader/pull/144)
+- Summary: Update the current README and next-session handover with PR #143's verified code head, owner VMware results, merge commit and the next multiplier-1 evidence step; finalize PR #143's change-history entry. Documentation only; no application code, tests, local databases, credentials, owner settings or trading policy changes.
+- Validation: content and cross-document consistency review; no Python tests required.
