@@ -348,7 +348,7 @@ Model-opened paper positions also persist a horizon exit at the selected forecas
 
 ## Corporate-action catalogue readiness — required before historical model training
 
-Issue #149 adds a hard data-quality gate before feature and outcome generation. The default file is `data/corporate_action_catalogue.json`; override it with `APP_CORPORATE_ACTION_CATALOGUE_PATH`.
+Issue #149 adds a hard data-quality gate before historical feature generation, live feature generation and outcome labeling. Direct market-module use also defaults to an unconfigured catalogue and fails closed. The default file is `data/corporate_action_catalogue.json`; override it with `APP_CORPORATE_ACTION_CATALOGUE_PATH`.
 
 Read `docs/CORPORATE_ACTION_CATALOGUE.md` and inspect the tracked `docs/corporate_action_catalogue.example.json`. The example is deliberately empty. A missing file or empty coverage set results in fail-closed exclusion, not a clean/no-action assumption.
 
