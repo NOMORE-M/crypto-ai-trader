@@ -898,7 +898,14 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 - Validation: content and cross-document consistency review; no Python tests required.
 
 ## PR #145 — fix(learning): register spread provider for broad quote snapshots
-- Status: pending merge metadata.
+- Merged (UTC): 2026-12-18 05:27:25 UTC
+- Merge commit: [82669880d46d89948ccad2508a96a93956679bf3](https://github.com/NOMORE-M/crypto-ai-trader/commit/82669880d46d89948ccad2508a96a93956679bf3)
 - Pull request: [#145](https://github.com/NOMORE-M/crypto-ai-trader/pull/145)
 - Summary: Register `SpotMicrostructureFeatureProvider` when either watchlist microstructure capture or broad Spot quote-snapshot capture is enabled, allowing snapshot-only configurations to expose stored best-bid/ask observations as point-in-time spread features. Add runtime-factory regression coverage for all four capture-flag combinations. Preserve strict identity, timestamp, freshness and positive-spread rules, training splits, promotion gates and paper-only safety.
-- Validation: owner VMware, Python 3.12.3, exact source-bearing PR head `7370ea25bea8f80be8b776871be21f6f9f476c8a`; `ruff check src tests` passed; strict mypy passed with no issues in 13 source files; pytest **515 passed, 1 skipped, 0 failed in 32.32s**, 82% total coverage (516 collected). The skip is optional read-only Binance integration test `tests/test_market_intelligence.py:2849`, gated by `BINANCE_PUBLIC_INTEGRATION=1`. README/handover/change-history follow-up commits on the PR branch are documentation-only. No hosted Actions used. No owner-local settings, credentials, SQLite stores or data were changed.
+- Validation: owner VMware, Python 3.12.3, exact source-bearing PR head `7370ea25bea8f80be8b776871be21f6f9f476c8a`; `ruff check src tests` passed; strict mypy passed with no issues in 13 source files; pytest **515 passed, 1 skipped, 0 failed in 32.32s**, 82% total coverage (516 collected). The skip is optional read-only Binance integration test `tests/test_market_intelligence.py:2849`, gated by `BINANCE_PUBLIC_INTEGRATION=1`. Later branch commits updated only README, handover and history. No hosted Actions used. No owner-local settings, credentials, SQLite stores or data were changed.
+
+## PR #146 — docs: finalize PR 145 merge and owner validation
+- Status: pending merge metadata.
+- Pull request: [#146](https://github.com/NOMORE-M/crypto-ai-trader/pull/146)
+- Summary: Record PR #145's VMware validation and merge SHA/timestamp; update README and handover with the merged provider-wiring fix and next owner-side runtime verification step. Documentation only; no application code, tests, local databases, credentials, owner settings or trading policy changes.
+- Validation: documentation consistency review against PR #145's merge metadata and owner-supplied test output; Python checks not required.
