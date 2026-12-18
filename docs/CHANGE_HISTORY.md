@@ -1002,3 +1002,8 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 - Follow-up implementation also injects the same catalogue into live market analysis. Direct `MarketIntelligenceModule` construction without a catalogue now creates an unconfigured catalogue and rejects analysis rather than bypassing the gate.
 - A corporate-action-rejected live rolling window becomes an explicit per-horizon `NO_TRADE` record. This prevents a model trained on clean post-action lookbacks from receiving split-contaminated live features.
 - Added live inference tests for missing coverage, split-straddling windows and a clean post-action lookback. VMware validation remains pending; no tests are claimed passed.
+
+
+### Catalogue validation refinement
+- Split and reverse-split event records now require a positive verified price-basis factor (stored as provenance only, never applied to candles).
+- Conflicting incomplete coverage assertions take precedence over an overlapping complete assertion. Freshness, missing-range and incomplete-coverage reasons now have deterministic precedence.
