@@ -4177,9 +4177,11 @@ class MarketIntelligenceModule:
         self.quality_validator = MarketDataQualityValidator()
         self.feature_engine = MarketFeatureEngine(feature_providers)
         self.context_engine = MarketContextEngine()
-        # The production runtime injects the same versioned catalogue used by
-        # historical training. Direct standalone market-module users may omit it.
-        self.corporate_action_catalogue = corporate_action_catalogue
+        # Missing configuration is never evidence of an event-free history.
+        # Standalone callers receive the same fail-closed gate as the runtime.
+        self.corporate_action_catalogue = (
+            corporate_action_catalogue or CorporateActionCatalogue.unconfigured()
+        )
         self.corporate_action_diagnostics = (
             corporate_action_diagnostics or CorporateActionDiagnostics()
         )
@@ -4816,20 +4818,19 @@ class MarketIntelligenceModule:
             raise InsufficientMarketDataError(
                 "Candle series failed data-quality validation; see the report before analysis."
             )
-        if self.corporate_action_catalogue is not None:
-            assessment = self.corporate_action_catalogue.assess_window(
-                instrument,
-                candles[0].open_time,
-                candles[-1].close_time,
+        assessment = self.corporate_action_catalogue.assess_window(
+            instrument,
+            candles[0].open_time,
+            candles[-1].close_time,
+        )
+        if not assessment.eligible:
+            self.corporate_action_diagnostics.record(
+                stage="live_feature_lookback",
+                instrument_key=instrument_identity(instrument),
+                horizon="live_feature",
+                reason=assessment.reason or "corporate_action_rejected",
             )
-            if not assessment.eligible:
-                self.corporate_action_diagnostics.record(
-                    stage="live_feature_lookback",
-                    instrument_key=instrument_identity(instrument),
-                    horizon="live_feature",
-                    reason=assessment.reason or "corporate_action_rejected",
-                )
-                raise CorporateActionWindowRejected(assessment)
+            raise CorporateActionWindowRejected(assessment)
         selected_observations = (
             tuple(observations) if observations is not None
             else await self.repository.get_observations(
