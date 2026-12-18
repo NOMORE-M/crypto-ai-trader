@@ -550,3 +550,26 @@ The existing four-store backups, WAL/SHM companions and local configuration rema
 ## 10. New-chat continuation prompt
 
 Start the next chat by reading this handover file and current GitHub state. Do not repeat the full repository audit. All repository edits must be performed remotely on GitHub via disposable branches and PRs; never ask the owner to edit tracked files or check out task branches locally. Keep the local checkout on `main` for pull-and-test only. Continue from the first unfinished item in section 8, update README/handover/change history through GitHub, preserve owner-local data/configuration, and keep production routing and trading paper-only.
+
+
+## 11. 19 December 2026 — return-regression instability investigation
+
+The paper application remains in `TRADING_MODE=paper` with `LIVE_TRADING_ENABLED=false`. It has 10 existing paper positions and the latest cycle produced 400 NO_TRADE decisions, zero submissions and zero fills. The active settings show a 100-position cap, so the current lack of entries is not explained by the max-position setting. All inspected horizon forecasts remained below the configured surge-only decision threshold; do not lower that threshold or bypass calibration to force new entries.
+
+### Owner-data candle scan
+
+A read-only scan of the latest 18h candidate's 413 training instruments inspected 22,713,176 five-minute candles:
+- Invalid OHLC rows: 0.
+- Large range/jump events: six in the full scan.
+- Inspected events:
+  - CYPHB/USDT: previous observed close 1.18; event candle at 2026-12-11 14:30 UTC opened 11.80 and closed 11.10. The previous stored candle was at 23:55 UTC the prior day; the next bar stayed near 11.1.
+  - SNDKB/USDT: previous observed close 747.36; event candle at 2026-11-20 14:30 UTC opened 88.00 and closed 86.96. The next bar stayed near 87.6.
+  - SNXXB/USDT: previous observed close 2.02; event candle at 2026-12-08 14:30 UTC opened 16.80 and closed 16.94. The next bar stayed near 16.6.
+  - RE/USDT: 2026-06-18 14:00 UTC candle ranged from 0.05 to 0.448 and closed 0.3897; the next bar traded around 0.39–0.42.
+These price discontinuities may reflect token migrations/redenominations or data gaps, but that is not confirmed. The gaps between preceding stored bars and the three persistent level shifts are about 14.5 hours. No automatic data deletion, candle rewrite or database repair is appropriate. The earlier scan also found IOTX/USDT and GTC/USDT as large movements; their neighbouring candles were not established in the latest pasted output.
+
+### Regression diagnosis and proposed correction
+
+`LinearModelTrainer._fit_regression` uses standardised feature vectors, mean-squared-error batch gradients and the same configured 0.04 learning-rate ceiling regardless of feature count. With 194 columns, exact/near duplicate missingness indicators can make the Hessian's largest eigenvalue much larger than the per-feature scale; a synthetic 194-identical-column reproduction diverges under 0.04. The proposed fix caps only the regression head's rate using a conservative trace bound that includes the L2 term. This is a numerical-stability correction, not a model-quality or promotion change.
+
+PR #148 is pending owner validation from exact head `<record after PR creation>`. Do not retrain from the current unstable main revision. After the new source-bearing head is validated and merged, retrain in paper/research mode and inspect every horizon's coefficient finiteness, maximum absolute return weight, held-out return MAE and interval radius before relying on new predictions. Existing registered artifacts and local SQLite stores are not modified by this code change; they will not be repaired retroactively. Keep all promotion, calibration, held-out spread and after-cost gates unchanged.
