@@ -6209,13 +6209,13 @@ def test_forecast_evaluator_reports_all_test_row_spread_coverage_separately() ->
     feature_cases: tuple[
         tuple[Candle, dict[str, Decimal] | None, Decimal], ...
     ] = (
-        (candle(0), None, Decimal("0.80")),
+        (candle(0), {"execution.spread_percent": Decimal("0")}, Decimal("0.80")),
         (
             candle(1),
             {"execution.spread_percent": Decimal("0.20")},
             Decimal("0.20"),
         ),
-        (candle(2), {"execution.spread_percent": Decimal("0")}, Decimal("0.10")),
+        (candle(2), None, Decimal("0.10")),
     )
     for selected_candle, additional_features, surge_probability in feature_cases:
         features = PredictionFeatures.from_analysis(analysis_for(selected_candle))
