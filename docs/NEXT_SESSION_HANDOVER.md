@@ -654,3 +654,10 @@ Latest documented owner evidence remains eight candidates / zero promoted; 63 se
 - PR #154 merged successfully as `91a76e4084638fdb228e37e7c0bad41c685d6415`.
 - Branch inventory after merge: `main`. GitHub's `delete_branch_on_merge=true` setting remains active.
 - PR #148 is merged and its task branch is deleted. Issue #149 is next: corporate-action lookback and outcome-window safeguards.
+
+
+### PR #155 merge finalization — 19 December 2026
+- PR #155 merged successfully as `e8542c631b4447f3aceab6046c2ce3dcf4cb964b`.
+- PR #148 remains merged with the exact VMware result recorded in README and change history.
+- The live task-branch inventory has only `main`; all merged disposable branches were automatically deleted.
+- Next code work is issue #149; continue to defer owner-data retraining until corporate-action feature and outcome windows are guarded.
