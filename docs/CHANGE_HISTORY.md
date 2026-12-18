@@ -863,10 +863,10 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 
 
 ## PR #140 — docs: finalize PR 139 merge metadata
-- Status: pending merge metadata.
-- Pull request: (added when opened)
-- Summary: Record the confirmed PR #139 merge timestamp and SHA.
-- Validation: documentation-only update; no source code, tests, local data or runtime settings changed.
+- Merged (UTC): 2026-12-17 16:19:34 UTC
+- Merge commit: [c700610d8a9da18bd6355b756c75f0b71828fc86](https://github.com/NOMORE-M/crypto-ai-trader/commit/c700610d8a9da18bd6355b756c75f0b71828fc86)
+- Pull request: [#140](https://github.com/NOMORE-M/crypto-ai-trader/pull/140)
+- Summary: Record the confirmed PR #139 merge timestamp and SHA. Documentation only; no source code, tests, local data or runtime settings changed.
 
 ## PR #141 — docs: record 18 December runtime and model acceptance evidence
 - Merged (UTC): 2026-12-17 20:32:50 UTC
@@ -874,4 +874,19 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 - Pull request: [#141](https://github.com/NOMORE-M/crypto-ai-trader/pull/141)
 - Summary: Record the latest owner-supplied health, quote-capture, reconciliation and training payloads; add the per-horizon held-out spread/gross-return assessment; preserve the no-promotion/multiplier-1 decision; and reprioritise read-only held-out spread-coverage diagnostics. Documentation only; no source code, tests, runtime settings, owner data or trading policy changed.
 - Validation: documentation-only consistency update; Python tests not required.
+
+
+
+## PR #142 — docs: finalize PR 141 merge metadata
+- Merged (UTC): 2026-12-17 20:33:37 UTC
+- Merge commit: [4653c23b39210fd62a794be254fc9cb39fb89d9e](https://github.com/NOMORE-M/crypto-ai-trader/commit/4653c23b39210fd62a794be254fc9cb39fb89d9e)
+- Pull request: [#142](https://github.com/NOMORE-M/crypto-ai-trader/pull/142)
+- Summary: Finalize PR #141's merge metadata in the change history and keep the documentation checkpoint aligned with the latest runtime/model evidence. Documentation only; no source code or tests changed.
+
+
+## PR #143 — feat(learning): expose held-out spread coverage
+- Status: open; awaiting owner VMware validation before merge.
+- Pull request: [#143](https://github.com/NOMORE-M/crypto-ai-trader/pull/143)
+- Summary: Count finite strictly positive point-in-time spread values across all held-out evaluation rows and expose the count/coverage in linear and external candidate metrics, feature-ablation results and /api/models. Keep selected-signal spread diagnostics and fail-closed after-cost promotion requirements separate and unchanged. Add regression coverage for a spread on a non-selected test row and treat zero spread as unavailable under market-feature definition v9.
+- Validation: pending owner VMware run of Ruff, mypy and pytest on the PR head. No GitHub Actions are used.
 
