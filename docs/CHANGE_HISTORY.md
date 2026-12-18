@@ -996,3 +996,9 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 - Scope safety: no ratio-based price adjustment, OHLC jump inference, candle repair/import/deletion, SQLite mutation, order execution, threshold change, calibration relaxation or promotion-gate change. No owner-data training has been run.
 - Tests added: catalogue schema/identity/freshness/provenance tests; forward/reverse split boundary fixtures; feature lookback pre/post-boundary tests; ordinary missing-candle diagnostic tests; registry provenance assertions. **VMware tests not yet run.**
 - Next gate: run Ruff, strict mypy and full pytest on the exact PR head in the owner's VMware detached worktree. Do not merge or retrain owner data until those checks pass and the real catalogue source coverage is reviewed.
+
+
+### Issue #149 — live-inference gate completed in task branch
+- Follow-up implementation also injects the same catalogue into live market analysis. Direct `MarketIntelligenceModule` construction without a catalogue now creates an unconfigured catalogue and rejects analysis rather than bypassing the gate.
+- A corporate-action-rejected live rolling window becomes an explicit per-horizon `NO_TRADE` record. This prevents a model trained on clean post-action lookbacks from receiving split-contaminated live features.
+- Added live inference tests for missing coverage, split-straddling windows and a clean post-action lookback. VMware validation remains pending; no tests are claimed passed.
