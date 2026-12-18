@@ -82,6 +82,13 @@ from .market_intelligence import (
     SpotMicrostructureFeatureProvider,
     _timeframe_duration,
 )
+from .corporate_actions import (
+    CorporateActionCatalogue,
+    CorporateActionDiagnostics,
+    CorporateActionWindowRejected,
+    instrument_identity,
+)
+
 from .trading_execution import PaperExecutionConfig, TradingExecutionModule
 
 MODULE_ID = "05"
@@ -415,6 +422,8 @@ class HistoricalOutcomeLabeler:
         surge_stop_loss_fraction: Decimal | None = Decimal("0.06"),
         trailing_activation_fraction: Decimal | None = Decimal("0.05"),
         trailing_distance_fraction: Decimal | None = Decimal("0.02"),
+        corporate_action_catalogue: CorporateActionCatalogue | None = None,
+        corporate_action_diagnostics: CorporateActionDiagnostics | None = None,
     ) -> None:
         _finite_decimal(surge_excursion_threshold, "surge excursion threshold")
         _finite_decimal(directional_deadband, "directional deadband")
@@ -444,12 +453,21 @@ class HistoricalOutcomeLabeler:
         self.trailing_activation_fraction = trailing_activation_fraction
         self.trailing_distance_fraction = trailing_distance_fraction
         self.quality_validator = quality_validator or MarketDataQualityValidator()
+        # An absent catalogue is not evidence that an instrument had no
+        # corporate actions. Runtime loading returns an unconfigured catalogue
+        # with no coverage, which rejects all affected training windows.
+        self.corporate_action_catalogue = (
+            corporate_action_catalogue or CorporateActionCatalogue.unconfigured()
+        )
+        self.corporate_action_diagnostics = (
+            corporate_action_diagnostics or CorporateActionDiagnostics()
+        )
 
     @property
     def configuration_fingerprint(self) -> str:
         """Fingerprint every parameter that defines the historical surge event."""
         payload = {
-            "surge_label_version": 4,
+            "surge_label_version": 5,\n            "corporate_action_policy_version": 1,\n            "corporate_action_catalogue_fingerprint": (\n                self.corporate_action_catalogue.fingerprint\n            ),
             "surge_excursion_threshold": str(self.surge_excursion_threshold),
             "directional_deadband": str(self.directional_deadband),
             "surge_stop_loss_fraction": (
@@ -575,7 +593,7 @@ class HistoricalOutcomeLabeler:
                     upside_fraction,
                     downside_fraction,
                 )
-            except IncompleteOutcomeWindowError:
+            except (IncompleteOutcomeWindowError, CorporateActionWindowRejected):
                 continue
             output.append(outcome)
         return tuple(output)
@@ -688,9 +706,9 @@ class HistoricalOutcomeLabeler:
         for features in feature_snapshots:
             try:
                 outcome = self._label_validated(features, candles, candle_index, horizon)
-            except IncompleteOutcomeWindowError:
-                # The only silently omitted rows are snapshots near the end of the series
-                # for which the requested future horizon has not yet elapsed.
+            except (IncompleteOutcomeWindowError, CorporateActionWindowRejected):
+                # Incomplete trailing horizons and corporate-action/source-coverage
+                # exclusions are omitted; their reasons are counted separately.
                 continue
             output.append(LabelledTrainingExample(features=features, outcome=outcome))
         return tuple(output)
@@ -852,6 +870,21 @@ class HistoricalOutcomeLabeler:
         future_candles = candles[anchor_index + 1 : exit_index + 1]
         if not future_candles:
             raise IncompleteOutcomeWindowError("No candles occur after the feature timestamp.")
+
+        outcome_end_time = future_candles[-1].close_time
+        assessment = self.corporate_action_catalogue.assess_window(
+            features.instrument,
+            features.as_of,
+            outcome_end_time,
+        )
+        if not assessment.eligible:
+            self.corporate_action_diagnostics.record(
+                stage="outcome_window",
+                instrument_key=instrument_identity(features.instrument),
+                horizon=horizon.name,
+                reason=assessment.reason or "corporate_action_rejected",
+            )
+            raise CorporateActionWindowRejected(assessment)
 
         outcome_quality = self.quality_validator.validate_candles(
             features.instrument,
@@ -2955,7 +2988,7 @@ class LinearModelTrainer:
             training_sample_count=len(split.training),
             calibration_sample_count=len(audit_examples),
             feature_schema_version=_FEATURE_SCHEMA_VERSION,
-            surge_label_version=4,
+            surge_label_version=5,
             calibration_fit_sample_count=len(fit_examples),
             calibration_method_version=_CALIBRATION_METHOD_VERSION,
             outcome_sampling_method_version=_OUTCOME_SAMPLING_METHOD_VERSION,
@@ -6335,8 +6368,32 @@ class LearningApplicationModule:
         feature_engine: MarketFeatureEngine | None = None,
         context_engine: MarketContextEngine | None = None,
         quality_validator: MarketDataQualityValidator | None = None,
+        corporate_action_catalogue: CorporateActionCatalogue | None = None,
+        corporate_action_diagnostics: CorporateActionDiagnostics | None = None,
     ) -> None:
-        self.outcome_labeler = outcome_labeler or HistoricalOutcomeLabeler()
+        if outcome_labeler is None:
+            self.corporate_action_catalogue = (
+                corporate_action_catalogue or CorporateActionCatalogue.unconfigured()
+            )
+            self.corporate_action_diagnostics = (
+                corporate_action_diagnostics or CorporateActionDiagnostics()
+            )
+            self.outcome_labeler = HistoricalOutcomeLabeler(
+                corporate_action_catalogue=self.corporate_action_catalogue,
+                corporate_action_diagnostics=self.corporate_action_diagnostics,
+            )
+        else:
+            self.outcome_labeler = outcome_labeler
+            self.corporate_action_catalogue = outcome_labeler.corporate_action_catalogue
+            self.corporate_action_diagnostics = outcome_labeler.corporate_action_diagnostics
+            if (
+                corporate_action_catalogue is not None
+                and corporate_action_catalogue.fingerprint
+                != self.corporate_action_catalogue.fingerprint
+            ):
+                raise ValueError(
+                    "Learning module and outcome labeler must share one corporate-action catalogue."
+                )
         self.dataset_splitter = dataset_splitter or TemporalDatasetSplitter()
         self.forecast_evaluator = forecast_evaluator or ForecastEvaluator()
         self.model_trainer = model_trainer or LinearModelTrainer()
@@ -6412,6 +6469,19 @@ class LearningApplicationModule:
                 continue
             window_start = max(0, index - maximum_feature_lookback_candles)
             history = candles[window_start:index]
+            assessment = self.corporate_action_catalogue.assess_window(
+                instrument,
+                history[0].open_time,
+                history[-1].close_time,
+            )
+            if not assessment.eligible:
+                self.corporate_action_diagnostics.record(
+                    stage="feature_lookback",
+                    instrument_key=instrument_identity(instrument),
+                    horizon="feature_snapshot",
+                    reason=assessment.reason or "corporate_action_rejected",
+                )
+                continue
             quality = self.quality_validator.validate_candles(
                 instrument,
                 timeframe,
@@ -11160,6 +11230,16 @@ class LocalApplicationRuntime:
         application_source.setdefault("APP_QUOTE_ASSET", paper_config.quote_asset)
         runtime_config = ApplicationRuntimeConfig.from_env(application_source)
         training_runtime_config = ModelTrainingRuntimeConfig.from_env(source)
+        corporate_action_catalogue_path = source.get(
+            "APP_CORPORATE_ACTION_CATALOGUE_PATH",
+            "data/corporate_action_catalogue.json",
+        ).strip()
+        if not corporate_action_catalogue_path:
+            raise ValueError("APP_CORPORATE_ACTION_CATALOGUE_PATH cannot be empty.")
+        corporate_action_catalogue = CorporateActionCatalogue.load(
+            corporate_action_catalogue_path
+        )
+        corporate_action_diagnostics = CorporateActionDiagnostics()
         selected_feature_providers = list(feature_providers)
         provider_namespaces = {
             provider.namespace.strip().lower() for provider in selected_feature_providers
@@ -11202,7 +11282,11 @@ class LocalApplicationRuntime:
                 surge_stop_loss_fraction=runtime_config.stop_loss_fraction,
                 trailing_activation_fraction=runtime_config.trailing_activation_fraction,
                 trailing_distance_fraction=runtime_config.trailing_distance_fraction,
+                corporate_action_catalogue=corporate_action_catalogue,
+                corporate_action_diagnostics=corporate_action_diagnostics,
             ),
+            corporate_action_catalogue=corporate_action_catalogue,
+            corporate_action_diagnostics=corporate_action_diagnostics,
             model_trainer=LinearModelTrainer(LinearModelTrainingConfig(
                 epochs=training_runtime_config.training_epochs,
                 minimum_training_samples=training_runtime_config.minimum_training_samples,
