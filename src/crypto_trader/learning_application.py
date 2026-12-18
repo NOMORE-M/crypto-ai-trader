@@ -3798,7 +3798,6 @@ class LinearModelTrainer:
             scores = tuple(
                 row[class_index] for row in test_probability_rows
             )
-            positive_count = sum(binary_labels)
             average_precision = _average_precision(
                 tuple(Decimal(str(score)) for score in scores),
                 tuple(bool(label) for label in binary_labels),
