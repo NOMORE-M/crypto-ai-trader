@@ -511,3 +511,31 @@ def test_binance_event_source_rejects_lookalike_non_official_domains() -> None:
             complete_coverage(selected),
             source_url="https://binance.com.attacker.example/corporate-action",
         )
+
+
+def test_invalid_event_records_have_a_distinct_catalogue_error_reason() -> None:
+    payload = {
+        "schema_version": 1,
+        "version": "invalid-event-test",
+        "generated_at": BASE.isoformat(),
+        "events": [{"event_id": "missing-required-fields"}],
+        "coverage": [],
+    }
+
+    with pytest.raises(CorporateActionCatalogueError) as rejected:
+        CorporateActionCatalogue.from_json(json.dumps(payload))
+
+    assert rejected.value.reason == "invalid_event_record"
+
+
+def test_boolean_is_not_accepted_as_an_integer_catalogue_schema_version() -> None:
+    payload = {
+        "schema_version": True,
+        "version": "invalid-schema-test",
+        "generated_at": BASE.isoformat(),
+        "events": [],
+        "coverage": [],
+    }
+
+    with pytest.raises(CorporateActionCatalogueError, match="schema_version must be an integer"):
+        CorporateActionCatalogue.from_json(json.dumps(payload))
