@@ -962,3 +962,11 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 - Owner VMware validation: Python 3.12.3; exact source/test head asserted before execution. Ruff: **All checks passed**; strict mypy: **Success, no issues in 13 source files**; pytest: **517 passed, 1 skipped, 0 failed** (518 collected), **82% total coverage**, 46.82 seconds. The optional skip is the read-only Binance public integration test at `tests/test_market_intelligence.py:2909`, gated by `BINANCE_PUBLIC_INTEGRATION=1`. No hosted Actions used.
 - Main-branch reconciliation: documentation merges made main three commits ahead of the tested task branch while VMware validation was running. The branch was integrated with current main as a merge parent. The tested `learning_application.py` and `test_learning_application.py` contents were carried forward unchanged; README, handover and change history were reconciled. The resulting PR head was merged successfully.
 - Workspace: GitHub confirmed `delete_branch_on_merge=true`; the disposable PR #148 branch was automatically deleted after merge.
+
+
+## PR #153 — docs: finalize PR 148 VMware validation and merge
+- Merged (UTC): 2026-12-18 (GitHub-confirmed merge; timestamp retained by GitHub PR metadata).
+- Merge commit: [333898a3415a139e9ea0f06846299e5651f59544](https://github.com/NOMORE-M/crypto-ai-trader/commit/333898a3415a139e9ea0f06846299e5651f59544)
+- Pull request: [#153](https://github.com/NOMORE-M/crypto-ai-trader/pull/153)
+- Summary: Record the exact VMware validation results and confirmed merge SHA for PR #148, update the next-session priority to corporate-action feature/outcome safeguards, and confirm automatic deletion of the task branch. Documentation only; no application code, tests, local owner data, SQLite stores, model artifacts or runtime settings changed.
+- Validation: documentation review against owner-supplied exact-head VMware output, PR #148 metadata and GitHub merge/branch state. No Python tests required or claimed.
