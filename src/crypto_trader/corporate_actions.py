@@ -395,6 +395,9 @@ class CorporateActionCatalogue:
             _sequence(payload.get("coverage", []), "coverage")
         ):
             item = _mapping(raw_coverage, f"coverage[{index}]")
+            complete_value = item.get("complete")
+            if not isinstance(complete_value, bool):
+                raise CorporateActionCatalogueError("coverage.complete must be boolean.")
             coverage_items.append(CorporateActionCoverage(
                 exchange_id=_required_text(item.get("exchange_id"), "coverage.exchange_id"),
                 market_type=_required_text(item.get("market_type"), "coverage.market_type"),
@@ -404,7 +407,7 @@ class CorporateActionCatalogue:
                     item.get("coverage_start"), "coverage_start"
                 ),
                 coverage_end=_parse_datetime(item.get("coverage_end"), "coverage_end"),
-                complete=item.get("complete") is True,
+                complete=complete_value,
                 retrieved_at=_parse_datetime(
                     item.get("retrieved_at"), "coverage.retrieved_at"
                 ),
