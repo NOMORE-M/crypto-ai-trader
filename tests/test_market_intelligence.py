@@ -157,7 +157,7 @@ async def test_live_market_analysis_fails_closed_without_corporate_action_covera
 
 
 @pytest.mark.asyncio
-async def test_live_market_analysis_rejects_split_straddling_and_accepts_post_action_window() -> None:
+async def test_live_analysis_rejects_straddling_and_accepts_post_action_window() -> None:
     selected = instrument()
     rows = tuple(candle(index) for index in range(25))
     diagnostics = CorporateActionDiagnostics()
