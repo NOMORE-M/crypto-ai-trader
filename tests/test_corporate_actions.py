@@ -74,7 +74,7 @@ def action_event(
     retrieved_at: datetime = BASE + timedelta(days=3),
     verified_at: datetime = BASE + timedelta(days=3),
     action_type: str = "stock_split",
-    factor: Decimal | None = Decimal("0.1"),
+    factor: Decimal | None = Decimal("10"),
 ) -> CorporateActionEvent:
     return CorporateActionEvent(
         event_id=event_id,
