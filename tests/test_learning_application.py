@@ -6495,3 +6495,172 @@ def test_return_regression_caps_step_for_highly_correlated_features() -> None:
         abs(prediction - label)
         for prediction, label in zip(predictions, labels, strict=True)
     ) < 0.001
+
+
+def _split_catalogue(
+    selected: Instrument,
+    effective_at: datetime,
+    *,
+    announced_at: datetime | None = None,
+    retrieved_at: datetime = BASE + timedelta(days=3),
+    verified_at: datetime = BASE + timedelta(days=3),
+    factor: Decimal = Decimal("0.1"),
+) -> CorporateActionCatalogue:
+    coverage = CorporateActionCoverage(
+        exchange_id=selected.exchange_id,
+        market_type=selected.market_type,
+        product_type=selected.product_type,
+        symbol=selected.symbol,
+        coverage_start=BASE - timedelta(days=365),
+        coverage_end=BASE + timedelta(days=3650),
+        complete=True,
+        retrieved_at=BASE,
+        verified_at=BASE,
+        valid_until=BASE + timedelta(days=3650),
+        source_url="https://www.binance.com/en/support/announcement",
+    )
+    event = CorporateActionEvent(
+        event_id="test-split-event",
+        exchange_id=selected.exchange_id,
+        market_type=selected.market_type,
+        product_type=selected.product_type,
+        symbol=selected.symbol,
+        action_type="stock_split",
+        effective_at=effective_at,
+        announced_at=announced_at,
+        retrieved_at=retrieved_at,
+        verified_at=verified_at,
+        source_url=(
+            "https://www.binance.com/en/support/announcement/detail/test-split-event"
+        ),
+        price_adjustment_factor=factor,
+    )
+    return CorporateActionCatalogue(
+        version="test-split-catalogue-v1",
+        generated_at=verified_at,
+        events=(event,),
+        coverage=(coverage,),
+    )
+
+
+def test_default_labeler_fails_closed_without_verified_corporate_action_coverage() -> None:
+    rows = (candle(0), candle(1))
+    features = PredictionFeatures.from_analysis(analysis_for(rows[0]))
+
+    with pytest.raises(CorporateActionWindowRejected) as rejected:
+        HistoricalOutcomeLabeler().label(features, rows, HORIZON_1M)
+
+    assert rejected.value.assessment.reason == "coverage_missing"
+
+
+@pytest.mark.parametrize(
+    ("factor", "announcement_delay"),
+    (
+        (Decimal("0.1"), timedelta(days=2)),
+        (Decimal("8"), timedelta(days=3)),
+    ),
+    ids=("reverse-split", "forward-split"),
+)
+def test_outcome_labels_exclude_forward_and_reverse_split_windows(
+    factor: Decimal,
+    announcement_delay: timedelta,
+) -> None:
+    selected = instrument()
+    rows = tuple(candle(index, selected_instrument=selected) for index in range(40))
+    features = PredictionFeatures.from_analysis(analysis_for(rows[20]))
+    effective_at = rows[22].open_time
+    catalogue = _split_catalogue(
+        selected,
+        effective_at,
+        announced_at=features.as_of + announcement_delay,
+    )
+    diagnostics = CorporateActionDiagnostics()
+    labeler = HistoricalOutcomeLabeler(
+        corporate_action_catalogue=catalogue,
+        corporate_action_diagnostics=diagnostics,
+    )
+
+    with pytest.raises(CorporateActionWindowRejected) as rejected:
+        labeler.label(features, rows, PredictionHorizon("2m", timedelta(minutes=2)))
+
+    assert rejected.value.assessment.reason == "corporate_action_boundary"
+    assert labeler.label_many(
+        (features,),
+        rows,
+        PredictionHorizon("2m", timedelta(minutes=2)),
+    ) == ()
+    assert labeler.label_many_directional_barriers(
+        (features,),
+        rows,
+        PredictionHorizon("2m", timedelta(minutes=2)),
+    ) == ()
+    diagnostics_payload = diagnostics.to_payload()
+    assert diagnostics_payload["totals_by_reason"] == {
+        "corporate_action_boundary": 3
+    }
+    assert diagnostics_payload["exclusions"][0]["stage"] == "outcome_window"
+
+
+def test_feature_lookbacks_exclude_split_straddling_windows_then_resume_post_split() -> None:
+    selected = instrument()
+    rows = tuple(candle(index, selected_instrument=selected) for index in range(75))
+    effective_at = rows[30].open_time
+    catalogue = _split_catalogue(
+        selected,
+        effective_at,
+        announced_at=BASE + timedelta(days=2),
+    )
+    learning = LearningApplicationModule(
+        corporate_action_catalogue=catalogue,
+        corporate_action_diagnostics=CorporateActionDiagnostics(),
+    )
+
+    analyses = learning.build_historical_analysis(
+        selected,
+        "1m",
+        rows,
+        minimum_history_candles=21,
+        maximum_feature_lookback_candles=21,
+    )
+    timestamps = {item.features.as_of for item in analyses}
+
+    # A lookback ending in the first post-action candle still includes pre-action
+    # prices, so it is ineligible. Once the 21-candle lookback begins at the
+    # effective boundary, the all-post-action window becomes eligible.
+    assert rows[30].close_time not in timestamps
+    assert rows[50].close_time in timestamps
+    payload = learning.corporate_action_diagnostics.to_payload()
+    assert payload["totals_by_stage"] == {"feature_lookback": 20}
+    assert payload["totals_by_reason"] == {"corporate_action_boundary": 20}
+
+
+def test_feature_generation_fails_closed_when_catalogue_has_no_coverage() -> None:
+    selected = instrument()
+    rows = tuple(candle(index, selected_instrument=selected) for index in range(30))
+    learning = LearningApplicationModule()
+
+    analyses = learning.build_historical_analysis(selected, "1m", rows)
+
+    assert analyses == ()
+    payload = learning.corporate_action_diagnostics.to_payload()
+    assert payload["totals_by_reason"] == {"coverage_missing": 10}
+    assert payload["totals_by_stage"] == {"feature_lookback": 10}
+
+
+def test_label_configuration_fingerprint_includes_catalogue_semantics() -> None:
+    selected = instrument()
+    first = _test_corporate_action_catalogue(selected)
+    changed = CorporateActionCatalogue(
+        version="pytest-complete-empty-events-v2",
+        generated_at=BASE,
+        coverage=first.coverage,
+    )
+
+    first_fingerprint = HistoricalOutcomeLabeler(
+        corporate_action_catalogue=first
+    ).configuration_fingerprint
+    changed_fingerprint = HistoricalOutcomeLabeler(
+        corporate_action_catalogue=changed
+    ).configuration_fingerprint
+
+    assert first_fingerprint != changed_fingerprint
