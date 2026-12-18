@@ -73,11 +73,26 @@ def _required_text(value: object, name: str) -> str:
     return value.strip()
 
 
-def _official_source_url(value: object, name: str = "source_url") -> str:
+def _official_source_url(
+    value: object,
+    name: str = "source_url",
+    *,
+    exchange_id: str | None = None,
+) -> str:
     url = _required_text(value, name)
     parsed = urlparse(url)
-    if parsed.scheme != "https" or not parsed.netloc:
+    hostname = (parsed.hostname or "").lower()
+    if parsed.scheme != "https" or not hostname:
         raise CorporateActionCatalogueError(f"{name} must be an absolute HTTPS URL.")
+    if exchange_id is not None and exchange_id.strip().lower() == "binance":
+        official_hosts = ("binance.com", "binance.info")
+        if not any(
+            hostname == domain or hostname.endswith(f".{domain}")
+            for domain in official_hosts
+        ):
+            raise CorporateActionCatalogueError(
+                f"{name} for Binance instruments must use an official Binance domain."
+            )
     return url
 
 
@@ -144,7 +159,7 @@ class CorporateActionEvent:
                 self.price_adjustment_factor, "price_adjustment_factor"
             )
             object.__setattr__(self, "price_adjustment_factor", factor)
-        object.__setattr__(self, "source_url", _official_source_url(self.source_url))
+        object.__setattr__(self, "source_url", _official_source_url(\n            self.source_url, exchange_id=self.exchange_id\n        ))
 
     @property
     def instrument_key(self) -> str:
@@ -197,7 +212,7 @@ class CorporateActionCoverage:
             )
         if self.valid_until <= self.verified_at:
             raise CorporateActionCatalogueError("coverage valid_until must follow verified_at.")
-        object.__setattr__(self, "source_url", _official_source_url(self.source_url))
+        object.__setattr__(self, "source_url", _official_source_url(\n            self.source_url, exchange_id=self.exchange_id\n        ))
 
     @property
     def instrument_key(self) -> str:
@@ -404,7 +419,7 @@ class CorporateActionCatalogue:
                 effective_at=_parse_datetime(event.get("effective_at"), "effective_at"),
                 retrieved_at=_parse_datetime(event.get("retrieved_at"), "event.retrieved_at"),
                 verified_at=_parse_datetime(event.get("verified_at"), "event.verified_at"),
-                source_url=_official_source_url(event.get("source_url")),
+                source_url=_official_source_url(\n                    event.get("source_url"), exchange_id=event.get("exchange_id")\n                ),
                 announced_at=(
                     _parse_datetime(announced, "announced_at")
                     if announced is not None else None
