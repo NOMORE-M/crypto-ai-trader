@@ -550,3 +550,41 @@ The existing four-store backups, WAL/SHM companions and local configuration rema
 ## 10. New-chat continuation prompt
 
 Start the next chat by reading this handover file and current GitHub state. Do not repeat the full repository audit. All repository edits must be performed remotely on GitHub via disposable branches and PRs; never ask the owner to edit tracked files or check out task branches locally. Keep the local checkout on `main` for pull-and-test only. Continue from the first unfinished item in section 8, update README/handover/change history through GitHub, preserve owner-local data/configuration, and keep production routing and trading paper-only.
+
+
+## 12. Continuation checkpoint — 19 December 2026 (Sydney)
+
+### Current repository state
+- Permanent integration branch: `main`, SHA `47811960a229376b28797cdd7c01917ceeb30a7c`.
+- Draft PR #148: `fix/stable-return-regression-20261219`, current branch head `f5155487bdc55fe5b01f227b76e8107ff0ee2ee9`, nine commits ahead and zero behind main. Source/test-bearing commit: `d7c9f92fea72195361a952e9499d3c467f90e1b5`.
+- New open issue #149: corporate-action boundary safeguards for feature and outcome windows.
+- GitHub repository setting `delete_branch_on_merge=true`. Task branches are disposable; do not preserve merged task branches.
+- Owner has requested all tracked modifications be made remotely through GitHub. Keep VMware checkout on main for pull-and-test; use detached temporary worktrees for validation. Do not ask owner to edit source or check out task branches locally.
+
+### Immediate next action — PR #148
+1. Ask owner to fast-forward/pull main only after preserving any current local changes; do not clean/reset or overwrite untracked files.
+2. Validate exact PR head in a detached VMware worktree. Fetch the PR head into FETCH_HEAD and assert it equals `f5155487bdc55fe5b01f227b76e8107ff0ee2ee9` before running tests.
+3. Run `ruff check src tests`, strict `mypy`, and `pytest --cov=crypto_trader --cov-report=term-missing` using the existing Python 3.12.3 VMware environment. Record exact outputs, test counts, coverage, Python version and SHA in the PR.
+4. If any check fails, keep the PR open and fix remotely on the same disposable GitHub task branch; repeat all checks on the new exact head. Do not merge on stale source/test results.
+5. Once all exact-head checks pass, merge without another permission prompt, as the owner has already authorised that standing workflow. Confirm GitHub merge SHA and branch deletion; update README, handover and change history through a new disposable docs branch/PR.
+
+### Corporate-action label integrity — issue #149
+The inspected source confirms two independent risks:
+- `HistoricalOutcomeLabeler._label_validated` derives terminal return, protective-path return, time-to-surge, favourable/adverse excursions and direction directly from raw OHLC ratios. A split boundary inside the forward window can corrupt all of these labels.
+- `LearningApplicationModule.build_historical_analysis` builds rolling feature windows up to 480 candles. A post-action feature timestamp may still use pre-action candles, corrupting returns, averages, volatility and range features even when its forward outcome is entirely post-action.
+
+Implement a point-in-time official corporate-action catalogue with stable exchange/market/product/symbol identity, action ratio/type, effective UTC market boundary, source URL, retrieval/verification time, version and explicit completeness coverage. Fail closed when source coverage is absent, stale or incomplete. Initially exclude cross-boundary feature and outcome windows rather than guessing adjustments. Add per-reason/instrument/horizon diagnostics and compatibility fingerprint/version changes. Do not infer split ratios from candle jumps, hardcode the three observed events, or rewrite SQLite candle rows. Test forward/reverse splits, exact boundary semantics, later-received events, missing/incomplete coverage, identity collisions, multiple actions, feature-lookback contamination and every outcome family.
+
+No fresh owner-data training run until issue #149 safeguards are merged and exact merged code passes VMware Ruff, strict mypy and full pytest. Keep existing temporal purging, unseen-instrument holdout, calibration, spread, after-cost and promotion gates unchanged.
+
+### Model accuracy / long-surge research priorities
+The objective is early LONG entry before a genuine upward surge, not merely detecting a move after it has started. Keep production linear as the benchmark and early-surge / first-passage heads research-only. On identical purged chronological splits and unseen-asset holdouts, compare feature families and any constrained nonlinear challenger. Evaluate held-out average precision, Brier skill, log loss, calibration fit/audit class support and ECE, precision/recall at fixed thresholds, signal support, time-to-surge, all-row and selected-signal point-in-time spread coverage, and net LONG protective-path expectancy after fees, slippage and spread. Require repeated future-window and unseen-asset consistency. Never use training fit as accuracy proof.
+
+Latest documented owner evidence remains eight candidates / zero promoted; 63 selected signals / zero selected spreads; after-cost expectancy unavailable. No threshold reduction, forced paper order, candidate promotion, multiplier increase or live routing is authorised as a workaround.
+
+### Owner environment and safety
+- Hosted GitHub Actions are not used as acceptance gate.
+- Owner VMware runs tests locally; GitHub remains the source of truth.
+- Preserve local .env, credentials, SQLite stores, backups, WAL/SHM files and untracked files.
+- Keep `TRADING_MODE=paper`, `LIVE_TRADING_ENABLED=false`, dashboard loopback-only. Live execution is not implemented.
+- Update README, `docs/NEXT_SESSION_HANDOVER.md` and `docs/CHANGE_HISTORY.md` on GitHub whenever implementation, test status, safety or operator steps change.
