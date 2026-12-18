@@ -4311,7 +4311,13 @@ class MarketIntelligenceModule:
             "invalid_quotes": invalid_count,
             "duplicate_symbols": len(duplicate_symbols),
         }
-        self.logger.info(
+        log_level = (
+            logging.WARNING
+            if missing_count or invalid_count or duplicate_symbols
+            else logging.DEBUG
+        )
+        self.logger.log(
+            log_level,
             "Captured broad Spot quote snapshot: %d/%d symbols, %d missing, "
             "%d invalid, %d duplicate.",
             len(observations),
