@@ -648,3 +648,9 @@ Latest documented owner evidence remains eight candidates / zero promoted; 63 se
 - PR #153 merged successfully as `333898a3415a139e9ea0f06846299e5651f59544`.
 - Branch inventory at the time of check: `main`. PR #153's task branch is expected to be removed by the repository's `delete_branch_on_merge=true` setting.
 - PR #148 is merged and validated. The next code task is issue #149; no new owner-data training should occur until its corporate-action feature/outcome guards are implemented and VMware validated.
+
+
+### PR #154 merge finalization — 19 December 2026
+- PR #154 merged successfully as `91a76e4084638fdb228e37e7c0bad41c685d6415`.
+- Branch inventory after merge: `main`. GitHub's `delete_branch_on_merge=true` setting remains active.
+- PR #148 is merged and its task branch is deleted. Issue #149 is next: corporate-action lookback and outcome-window safeguards.
