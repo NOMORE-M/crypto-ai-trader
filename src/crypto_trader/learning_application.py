@@ -9156,6 +9156,31 @@ class LocalApplicationOrchestrator:
                         completed_candles,
                         ticker=ticker,
                     )
+                except CorporateActionWindowRejected as exc:
+                    # A split-straddling or unverified live lookback is an expected
+                    # NO_TRADE gate, not a model prediction or an application fault.
+                    self._record_issue(
+                        cycle_id,
+                        "corporate_action_window",
+                        exc,
+                        _application_instrument_key(instrument),
+                    )
+                    reason = (
+                        f"corporate_action_window_unavailable:"
+                        f"{exc.assessment.reason or 'unknown'}"
+                    )
+                    for horizon in self.config.prediction_horizons:
+                        record = self._no_trade_record(
+                            cycle_id,
+                            instrument,
+                            horizon.name,
+                            reason,
+                            started_at,
+                        )
+                        self.store.record_decision(record)
+                        decisions += 1
+                        no_trade += 1
+                    continue
                 except InsufficientLiveCandleHistoryError:
                     # A newly listed or sparsely traded market may not yet have the
                     # minimum history. Record an explicit NO_TRADE without degrading
@@ -11404,6 +11429,8 @@ class LocalApplicationRuntime:
         market = MarketIntelligenceModule(
             settings=settings, config=market_config, adapters=market_adapters,
             logger=context.logger, feature_providers=selected_feature_providers,
+            corporate_action_catalogue=corporate_action_catalogue,
+            corporate_action_diagnostics=CorporateActionDiagnostics(),
         )
         learning_module = LearningApplicationModule(
             outcome_labeler=HistoricalOutcomeLabeler(
