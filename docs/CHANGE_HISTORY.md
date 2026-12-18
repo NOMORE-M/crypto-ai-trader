@@ -921,3 +921,17 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 - Pull request: [#147](https://github.com/NOMORE-M/crypto-ai-trader/pull/147)
 - Summary: Move fully successful broad Spot quote snapshot summaries from INFO to DEBUG, while retaining WARNING-level summaries when missing symbols, invalid quotes or duplicate symbols are detected. Capture cadence, request behaviour, idempotent persistence and stored observations are unchanged; this reduces routine console noise only.
 - Owner VMware validation — exact source-bearing PR head: `033b1b4bc015c9d8e8319e126dc3741bf906ee00`, Python 3.12.3. Ruff: **All checks passed!**; strict mypy: **Success: no issues found in 13 source files**; pytest: **516 passed, 1 skipped, 0 failed in 32.05s**, **82% total coverage** (517 collected). The skip is the optional read-only Binance public integration test, gated by `BINANCE_PUBLIC_INTEGRATION=1`. The later change-history update is documentation-only and was not part of that exact source-bearing test commit. No hosted GitHub Actions used.
+
+
+## PR #149 — fix(learning): guard feature and outcome windows across corporate actions
+- Opened: 2026-12-18 (GitHub issue #149)
+- Status: open; implementation not started.
+- Summary: Require point-in-time corporate-action event provenance and complete-coverage semantics; fail closed for outcome windows crossing confirmed action boundaries and feature lookbacks containing pre-action candles. Track stable instrument identity, effective UTC boundaries, official source provenance, compatibility fingerprints, diagnostics and forward/reverse split tests. Do not hardcode the currently observed CYPHB, SNDKB or SNXXB events, infer split ratios from OHLC jumps, rewrite candles or alter promotion/trading policy.
+- Sequencing: complete and validate PR #148 separately. Do not run a new owner-data training job until the feature and outcome guards are implemented, merged and validated on VMware.
+
+## PR #148 — exact-head validation checkpoint — 19 December 2026
+- Status: open draft; owner VMware validation pending.
+- Current branch head: `f5155487bdc55fe5b01f227b76e8107ff0ee2ee9`; nine commits ahead of main, zero behind at audit time.
+- Source/test-bearing commit: `d7c9f92fea72195361a952e9499d3c467f90e1b5`. The later commits in the PR update documentation.
+- Scope: cap only the linear return-regression batch-gradient learning rate using a conservative feature-dimension/L2 trace bound; retain configured learning rate as an upper bound. Direction/surge classifiers, labels, split policy, calibration, promotion gates, risk and paper/live routing remain unchanged.
+- Validation: not yet reported for the exact PR head. Do not mark passed or merge until owner VMware reports Ruff, strict mypy and full pytest against the exact head SHA. Hosted Actions are not the acceptance gate.
