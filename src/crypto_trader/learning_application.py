@@ -6262,7 +6262,7 @@ class SQLiteModelRegistry:
                     json.loads(str(row["metrics_json"])).get("test_rows_with_spread", "")
                 ),
                 "test_row_spread_coverage": str(
-                    json.loads(str(row["metrics_json"])).get("test_row_spread_coverage") or "0"
+                    json.loads(str(row["metrics_json"])).get("test_row_spread_coverage", "")
                 ),
                 "estimated_net_strategy_mean_return": str(
                     json.loads(str(row["metrics_json"])).get(
