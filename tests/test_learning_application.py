@@ -6203,6 +6203,7 @@ def test_forecast_evaluator_marks_missing_historical_spread_coverage() -> None:
     assert metrics.selected_signals_with_spread == 0
     assert metrics.selected_signal_spread_coverage == Decimal("0")
 
+
 def test_forecast_evaluator_reports_all_test_row_spread_coverage_separately() -> None:
     rows: list[ForecastEvaluationExample] = []
     feature_cases: tuple[
