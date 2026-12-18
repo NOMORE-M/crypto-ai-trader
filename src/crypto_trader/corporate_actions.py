@@ -506,6 +506,25 @@ class CorporateActionCatalogue:
             "fingerprint": self.fingerprint,
             "event_count": len(self.events),
             "coverage_record_count": len(self.coverage),
+            "events": [
+                {
+                    "event_id": event.event_id,
+                    "instrument": event.instrument_key,
+                    "action_type": event.action_type,
+                    "effective_at": event.effective_at.isoformat(),
+                    "announced_at": (
+                        event.announced_at.isoformat() if event.announced_at else None
+                    ),
+                    "retrieved_at": event.retrieved_at.isoformat(),
+                    "verified_at": event.verified_at.isoformat(),
+                    "source_url": event.source_url,
+                    "price_adjustment_factor": (
+                        str(event.price_adjustment_factor)
+                        if event.price_adjustment_factor is not None else None
+                    ),
+                }
+                for event in self.events
+            ],
             "coverage": [
                 {
                     "instrument": item.instrument_key,
