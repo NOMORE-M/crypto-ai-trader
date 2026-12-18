@@ -2355,6 +2355,11 @@ async def test_scheduled_training_builds_candidate_from_completed_stored_candles
     assert training_status["instruments_processed"] == 1
     assert training_status["maximum_examples_per_instrument"] == 429
     assert training_status["progress_fraction"] == 1.0
+    assert training_status["corporate_action_catalogue"]["version"] == (
+        "pytest-complete-empty-events-v1"
+    )
+    assert len(training_status["corporate_action_catalogue"]["fingerprint"]) == 64
+    assert training_status["corporate_action_exclusions"]["total_exclusions"] == 0
     assert training_status["training_data_sampling"] == (
         "uniform_time_span_with_non_overlapping_horizon_outcomes"
     )
@@ -2411,6 +2416,12 @@ async def test_scheduled_training_builds_candidate_from_completed_stored_candles
     assert "estimated_net_strategy_mean_return" in versions[0]
     assert "selected_signals_with_spread" in versions[0]
     assert "test_rows_with_spread" in versions[0]
+    assert versions[0]["corporate_action_catalogue_version"] == (
+        "pytest-complete-empty-events-v1"
+    )
+    assert len(versions[0]["corporate_action_catalogue_fingerprint"]) == 64
+    assert versions[0]["corporate_action_exclusion_count"] == "0"
+    assert json.loads(versions[0]["corporate_action_exclusion_reasons"]) == {}
     assert "test_row_spread_coverage" in versions[0]
     await trading.close()
     application.close()
