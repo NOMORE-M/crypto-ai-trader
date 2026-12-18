@@ -1474,9 +1474,9 @@ def _average_precision(
 
     for score, label in ranked:
         if previous_score is not None and score != previous_score:
+            cumulative_true += group_true
+            cumulative_seen += group_size
             if group_true:
-                cumulative_true += group_true
-                cumulative_seen += group_size
                 average_precision += (
                     Decimal(group_true) / Decimal(positive_count)
                 ) * (Decimal(cumulative_true) / Decimal(cumulative_seen))
