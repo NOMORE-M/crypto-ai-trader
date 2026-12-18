@@ -467,7 +467,11 @@ class HistoricalOutcomeLabeler:
     def configuration_fingerprint(self) -> str:
         """Fingerprint every parameter that defines the historical surge event."""
         payload = {
-            "surge_label_version": 5,\n            "corporate_action_policy_version": 1,\n            "corporate_action_catalogue_fingerprint": (\n                self.corporate_action_catalogue.fingerprint\n            ),
+            "surge_label_version": 5,
+            "corporate_action_policy_version": 1,
+            "corporate_action_catalogue_fingerprint": (
+                self.corporate_action_catalogue.fingerprint
+            ),
             "surge_excursion_threshold": str(self.surge_excursion_threshold),
             "directional_deadband": str(self.directional_deadband),
             "surge_stop_loss_fraction": (
