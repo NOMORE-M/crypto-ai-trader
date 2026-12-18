@@ -443,9 +443,13 @@ The exact-tip VMware quality run remains confirmed on code commit `d67ec38858b1c
 ```bash
 set -euo pipefail
 ROOT="$HOME/GitHubTraderBot"
-TEST_DIR="$(mktemp -d /tmp/crypto-ai-trader-pr143.XXXXXX)"
+WORKTREE_PARENT="$(mktemp -d /tmp/crypto-ai-trader-pr143.XXXXXX)"
+TEST_DIR="$WORKTREE_PARENT/checkout"
 cleanup() {
-    git -C "$ROOT" worktree remove --force "$TEST_DIR" >/dev/null 2>&1 || true
+    if [ -d "$TEST_DIR" ]; then
+        git -C "$ROOT" worktree remove --force "$TEST_DIR" >/dev/null 2>&1 || true
+    fi
+    rmdir "$WORKTREE_PARENT" 2>/dev/null || true
 }
 trap cleanup EXIT
 
