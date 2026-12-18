@@ -1020,7 +1020,7 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 
 
 ## PR #161 — docs: finalize PR 160 merge metadata
-- Merged (UTC): 2026-12-18 16:10:30 UTC
+- Merged (UTC): 2026-12-18 16:10:25 UTC
 - Merge commit: [02d0b9165b397b9a6a96634b1dff6a41225747f3](https://github.com/NOMORE-M/crypto-ai-trader/commit/02d0b9165b397b9a6a96634b1dff6a41225747f3)
 - Pull request: [#161](https://github.com/NOMORE-M/crypto-ai-trader/pull/161)
 - Summary: Record PR #160's confirmed merge timestamp and commit SHA in the change history. Documentation only; no application source, tests, README content, owner-local data, databases, credentials, model artifacts or trading policy changed.
