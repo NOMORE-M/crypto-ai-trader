@@ -588,8 +588,8 @@ The code review confirms HistoricalOutcomeLabeler currently calculates realised_
 ## 12. Continuation checkpoint — 19 December 2026 (Sydney)
 
 ### Current repository state
-- Permanent integration branch: `main`, SHA `1b836f0cfb18baa5aed281c9b95020c780fe8695` before PR #148 integration.
-- Draft PR #148: `fix/stable-return-regression-20261219`, current branch head `f5155487bdc55fe5b01f227b76e8107ff0ee2ee9`, nine task commits; the branch is three documentation commits behind the latest main and is being reconciled without changing source/test content. Source/test-bearing commit: `d7c9f92fea72195361a952e9499d3c467f90e1b5`.
+- Permanent integration branch: `main`, SHA `8bbca8e5d54fc22beea941f40497067a7420fcb1` after PR #148 merge.
+- PR #148 merged successfully as `8bbca8e5d54fc22beea941f40497067a7420fcb1` on 18 December 2026 at 13:51:30 UTC. The validated source/test head was `f5155487bdc55fe5b01f227b76e8107ff0ee2ee9`; the later reconciliation preserved the source/test files unchanged. Source/test-bearing commit: `d7c9f92fea72195361a952e9499d3c467f90e1b5`.
 - New open issue #149: corporate-action boundary safeguards for feature and outcome windows.
 - GitHub repository setting `delete_branch_on_merge=true`. Task branches are disposable; do not preserve merged task branches.
 - Owner has requested all tracked modifications be made remotely through GitHub. Keep VMware checkout on main for pull-and-test; use detached temporary worktrees for validation. Do not ask owner to edit source or check out task branches locally.
@@ -632,4 +632,13 @@ Latest documented owner evidence remains eight candidates / zero promoted; 63 se
 ### PR #151 merge finalization — 19 December 2026
 - PR #151 merged successfully as `aea82e1f17c0c25dc93258478b0ea91903fe3034`.
 - Branch inventory at the time of the check: `fix/stable-return-regression-20261219`, `main`. PR #151's docs branch is expected to be deleted automatically by the repository setting.
-- PR #148 exact-head validation passed; the source/test blobs are being reconciled into latest main. Issue #149 remains the next label-integrity code task after PR #148.
+- PR #148 merged as `8bbca8e5d54fc22beea941f40497067a7420fcb1`; its disposable branch was deleted. Issue #149 remains the next label-integrity code task.
+
+
+### PR #148 merge finalization — 19 December 2026
+- GitHub confirmed merge time: 2026-12-18 13:51:30 UTC.
+- Merge commit: `8bbca8e5d54fc22beea941f40497067a7420fcb1`.
+- Exact VMware validation: source/test state `f5155487bdc55fe5b01f227b76e8107ff0ee2ee9`; Python 3.12.3; Ruff passed; strict mypy passed on 13 source files; pytest 517 passed / 1 skipped / 0 failed, 82% coverage, 46.82 seconds. Skip: optional read-only Binance public integration test.
+- The docs-only reconciliation after tests kept both changed Python files byte-for-byte at the same Git blob content, so no code/test changes followed the reported run.
+- Branch inventory after merge: only `main`; GitHub automatically removed `fix/stable-return-regression-20261219`.
+- Next code task: implement issue #149 corporate-action feature-lookback and outcome-window guards. Do not start a new owner-data model training run until that safeguard has passed the same VMware acceptance workflow.
