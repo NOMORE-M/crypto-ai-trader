@@ -3388,41 +3388,10 @@ class LinearModelTrainer:
             if test_positive_count else None
         )
 
-        # Average precision with tied scores grouped together, so arbitrary row
-        # ordering cannot change the result for equal model probabilities.
-        ranked = sorted(
-            zip(test_probabilities, test_labels, strict=True),
-            key=lambda item: item[0],
-            reverse=True,
+        average_precision = _average_precision(
+            tuple(Decimal(str(value)) for value in test_probabilities),
+            tuple(bool(value) for value in test_labels),
         )
-        average_precision: float | None = None
-        if test_positive_count:
-            cumulative_true = 0
-            cumulative_seen = 0
-            previous_score: float | None = None
-            group_true = 0
-            group_size = 0
-            precision_recall_area = 0.0
-            for score, label in ranked:
-                if previous_score is not None and score != previous_score:
-                    if group_true:
-                        cumulative_true += group_true
-                        cumulative_seen += group_size
-                        precision_recall_area += (
-                            group_true / test_positive_count
-                        ) * (cumulative_true / cumulative_seen)
-                    group_true = 0
-                    group_size = 0
-                previous_score = score
-                group_true += label
-                group_size += 1
-            if group_true:
-                cumulative_true += group_true
-                cumulative_seen += group_size
-                precision_recall_area += (
-                    group_true / test_positive_count
-                ) * (cumulative_true / cumulative_seen)
-            average_precision = precision_recall_area
 
         fixed_round_trip_cost = (
             self.config.paper_fee_rate * Decimal("2")
@@ -3808,7 +3777,7 @@ class LinearModelTrainer:
             confusion[index][index] for index in range(class_count)
         ) / test_sample_count
         per_class_metrics: dict[str, dict[str, str | None]] = {}
-        per_class_average_precision: dict[str, float | None] = {}
+        per_class_average_precision: dict[str, Decimal | None] = {}
         per_class_recalls: list[float] = []
         for class_index, class_name in enumerate(_DIRECTIONAL_BARRIER_ORDER):
             true_positive = confusion[class_index][class_index]
@@ -3830,39 +3799,10 @@ class LinearModelTrainer:
                 row[class_index] for row in test_probability_rows
             )
             positive_count = sum(binary_labels)
-            average_precision: float | None = None
-            if positive_count:
-                ranked = sorted(
-                    zip(scores, binary_labels, strict=True),
-                    key=lambda item: item[0],
-                    reverse=True,
-                )
-                cumulative_true = 0
-                cumulative_seen = 0
-                previous_score: float | None = None
-                group_true = 0
-                group_size = 0
-                area = 0.0
-                for score, label in ranked:
-                    if previous_score is not None and score != previous_score:
-                        if group_true:
-                            cumulative_true += group_true
-                            cumulative_seen += group_size
-                            area += (
-                                group_true / positive_count
-                            ) * (cumulative_true / cumulative_seen)
-                        group_true = 0
-                        group_size = 0
-                    previous_score = score
-                    group_true += label
-                    group_size += 1
-                if group_true:
-                    cumulative_true += group_true
-                    cumulative_seen += group_size
-                    area += (
-                        group_true / positive_count
-                    ) * (cumulative_true / cumulative_seen)
-                average_precision = area
+            average_precision = _average_precision(
+                tuple(Decimal(str(score)) for score in scores),
+                tuple(bool(label) for label in binary_labels),
+            )
             per_class_average_precision[class_name] = average_precision
             class_brier = sum(
                 (row[class_index] - float(label == class_index)) ** 2
@@ -4546,44 +4486,6 @@ class LinearModelTrainer:
             test_labels.append(int(barrier.barrier_class == "LOWER_FIRST"))
             down_probabilities.append(float(forecast.probability_down))
 
-        def average_precision(
-            probabilities: Sequence[float],
-            labels: Sequence[int],
-        ) -> float | None:
-            positive_count = sum(labels)
-            if positive_count == 0 or positive_count == len(labels):
-                return None
-            ranked = sorted(
-                zip(probabilities, labels, strict=True),
-                key=lambda item: item[0],
-                reverse=True,
-            )
-            cumulative_true = 0
-            cumulative_seen = 0
-            previous_score: float | None = None
-            group_true = 0
-            group_size = 0
-            area = 0.0
-            for score, label in ranked:
-                if previous_score is not None and score != previous_score:
-                    if group_true:
-                        cumulative_true += group_true
-                        cumulative_seen += group_size
-                        area += (
-                            group_true / positive_count
-                        ) * (cumulative_true / cumulative_seen)
-                    group_true = 0
-                    group_size = 0
-                previous_score = score
-                group_true += label
-                group_size += 1
-            if group_true:
-                cumulative_true += group_true
-                cumulative_seen += group_size
-                area += (
-                    group_true / positive_count
-                ) * (cumulative_true / cumulative_seen)
-            return area
 
         sample_count = len(test_labels)
         positive_count = sum(test_labels)
@@ -4623,9 +4525,13 @@ class LinearModelTrainer:
                 strict=True,
             )
         ) / sample_count
-        baseline_average_precision = average_precision(
-            down_probabilities,
-            test_labels,
+        baseline_average_precision_value = _average_precision(
+            tuple(Decimal(str(value)) for value in down_probabilities),
+            tuple(bool(label) for label in test_labels),
+        )
+        baseline_average_precision = (
+            float(baseline_average_precision_value)
+            if baseline_average_precision_value is not None else None
         )
         baseline_mean_probability = sum(down_probabilities) / sample_count
 
