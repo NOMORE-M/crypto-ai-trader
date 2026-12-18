@@ -48,7 +48,7 @@ The tracked example catalogue is intentionally empty. **Before the next owner-da
 
 No live execution, order API, credentials, owner-local SQLite mutation, candle rewrite or existing model-artifact promotion is authorised by this handover.
 
-## Current checkpoint — 18 December 2026 (Sydney)
+## Historical checkpoint — 18 December 2026 (Sydney; superseded by the 19 December continuation above)
 
 ### Historical owner VMware checkpoint — PR #143 code commit d40d3f0 (superseded by PR #157)
 
