@@ -594,3 +594,9 @@ Latest documented owner evidence remains eight candidates / zero promoted; 63 se
 - PR #150 merged successfully as `b7337729924c67ca0cbf7ccd2ee622bfc306013d`.
 - GitHub branch inventory after merge: `fix/stable-return-regression-20261219`, `main`. The docs PR branch is no longer present; `delete_branch_on_merge=true` is active.
 - PR #148 remains the first unfinished code task. Its exact-head VMware results are still pending; no code merge or new owner-data training is claimed.
+
+
+### PR #151 merge finalization — 19 December 2026
+- PR #151 merged successfully as `aea82e1f17c0c25dc93258478b0ea91903fe3034`.
+- Branch inventory at the time of the check: `fix/stable-return-regression-20261219`, `main`. PR #151's docs branch is expected to be deleted automatically by the repository setting.
+- PR #148 remains open and unvalidated on the exact head; issue #149 remains the next label-integrity code task after PR #148.
