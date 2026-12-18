@@ -5871,6 +5871,10 @@ class SQLiteModelRegistry:
                     str(metrics.strategy_early_surge_precision)
                     if metrics.strategy_early_surge_precision is not None else None
                 ),
+                "calibration_diagnostics": (
+                    candidate.calibration_diagnostics
+                    if candidate.calibration_diagnostics is not None else {}
+                ),
             },
             separators=(",", ":"),
             sort_keys=True,
@@ -6624,7 +6628,7 @@ class LearningApplicationModule:
         included_feature_families: Sequence[str] | None = None,
     ) -> ModelTrainingCandidate:
         """Train from fit, calibrate on validation, and score the untouched test."""
-        return self.model_trainer.train_candidate(
+        candidate = self.model_trainer.train_candidate(
             split,
             model_id=model_id,
             model_version=model_version,
@@ -6634,6 +6638,14 @@ class LearningApplicationModule:
             market_feature_definition_version=_MARKET_FEATURE_DEFINITION_VERSION,
             included_feature_families=included_feature_families,
         )
+        candidate_diagnostics = dict(candidate.calibration_diagnostics or {})
+        candidate_diagnostics["corporate_action_catalogue"] = (
+            self.corporate_action_catalogue.provenance_payload()
+        )
+        candidate_diagnostics["corporate_action_exclusions"] = (
+            self.corporate_action_diagnostics.to_payload()
+        )
+        return replace(candidate, calibration_diagnostics=candidate_diagnostics)
 
     def run_feature_ablation_study(
         self,
