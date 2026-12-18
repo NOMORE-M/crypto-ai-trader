@@ -1014,3 +1014,10 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 - Corrective change: set `pythonpath = ["src"]` under `[tool.pytest.ini_options]` in `pyproject.toml` (commit `ffc30117fbe0d25c8f875addc680b29b5b6e2465`). This makes detached-worktree pytest resolve the source tree under test ahead of an older editable package installation.
 - Acceptance status: **full pytest remains pending** on the updated exact PR head. The collection error is not counted as a passing test run; do not merge or retrain owner data until Ruff, strict mypy and full pytest pass on the same final head.
 
+### Owner VMware full-suite run and corrective updates — 19 December 2026
+- Tested PR head: `bb9273e799835e318f93f08781158a18f644ba42`; Python 3.12.3.
+- Ruff passed; strict mypy passed with no issues in 14 source files.
+- Pytest: **546 passed, 3 failed, 1 skipped** out of 550 collected, **82% total coverage**, 44.75 seconds. The single skip was the optional read-only Binance integration test.
+- Corrected the three failures on this PR branch: update the market-feature definition test expectation to v10; train the synthetic partial-coverage active-model fixture with the same catalogue-aware surge-label fingerprint used by its application; register `APP_CORPORATE_ACTION_CATALOGUE_PATH` in the dashboard's non-secret settings catalogue with the matching default.
+- Current code/test correction commit: `eef198850156c60148b82c7e7fbb8a351733d859`. README and handover now document the observed failures and changes. The final updated PR head still requires the complete VMware validation sequence; **no tests have yet been run on these fixes**. Do not merge or start owner-data training before exact-head Ruff, strict mypy and full pytest all pass, and the real catalogue source coverage is reviewed.
+
