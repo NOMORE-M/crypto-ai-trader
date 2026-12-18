@@ -642,3 +642,9 @@ Latest documented owner evidence remains eight candidates / zero promoted; 63 se
 - The docs-only reconciliation after tests kept both changed Python files byte-for-byte at the same Git blob content, so no code/test changes followed the reported run.
 - Branch inventory after merge: only `main`; GitHub automatically removed `fix/stable-return-regression-20261219`.
 - Next code task: implement issue #149 corporate-action feature-lookback and outcome-window guards. Do not start a new owner-data model training run until that safeguard has passed the same VMware acceptance workflow.
+
+
+### PR #153 merge finalization — 19 December 2026
+- PR #153 merged successfully as `333898a3415a139e9ea0f06846299e5651f59544`.
+- Branch inventory at the time of check: `main`. PR #153's task branch is expected to be removed by the repository's `delete_branch_on_merge=true` setting.
+- PR #148 is merged and validated. The next code task is issue #149; no new owner-data training should occur until its corporate-action feature/outcome guards are implemented and VMware validated.
