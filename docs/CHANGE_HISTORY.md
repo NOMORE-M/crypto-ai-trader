@@ -1012,7 +1012,15 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 
 
 ## PR #160 — docs: record PR 159 merge and refresh main checkpoint
-- Status: pending merge metadata.
-- Pull request: to be added after creation.
+- Merged (UTC): 2026-12-18 16:09:40 UTC
+- Merge commit: [9ef14a7608227634a3c4ddf43eda23fed619438f](https://github.com/NOMORE-M/crypto-ai-trader/commit/9ef14a7608227634a3c4ddf43eda23fed619438f)
+- Pull request: [#160](https://github.com/NOMORE-M/crypto-ai-trader/pull/160)
 - Summary: Record PR #159's exact merge timestamp and SHA, update the README and next-session handover to identify PR #159 as the latest continuation update, and distinguish it from the latest source-bearing code integration PR #157. Documentation only; no runtime code, tests, owner-local data, databases, credentials, model artifacts or trading policy changed.
 - Validation: documentation consistency review against GitHub PR #159 merge metadata, current branch inventory, current main commit search and owner VMware records. No Python behaviour tests required or claimed.
+
+
+## PR #161 — docs: finalize PR 160 merge metadata
+- Status: pending merge metadata.
+- Pull request: to be added after creation.
+- Summary: Record PR #160's confirmed merge timestamp and commit SHA in the change history. Documentation only; no application source, tests, README content, owner-local data, databases, credentials, model artifacts or trading policy changed.
+- Validation: consistency review against GitHub PR #160 merge metadata. No Python tests required or claimed.
