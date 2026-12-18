@@ -943,3 +943,11 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 - Pull request: [#150](https://github.com/NOMORE-M/crypto-ai-trader/pull/150)
 - Summary: Refresh the README and next-session handover with the current PR #148 exact-head VMware validation requirement, long-surge accuracy acceptance criteria, the newly tracked corporate-action feature/outcome boundary issue #149, remote-only GitHub workflow, disposable task-branch policy and paper-only safety boundary. Documentation only; no application code, tests, owner-local data, SQLite stores, credentials, model artifacts or runtime settings changed.
 - Validation: documentation/link/content review against GitHub metadata and source inspection. No Python tests required or claimed.
+
+
+## PR #151 — docs: finalize PR 150 merge checkpoint
+- Merged (UTC): 2026-12-18 (GitHub-confirmed merge; timestamp retained by GitHub PR metadata).
+- Merge commit: [aea82e1f17c0c25dc93258478b0ea91903fe3034](https://github.com/NOMORE-M/crypto-ai-trader/commit/aea82e1f17c0c25dc93258478b0ea91903fe3034)
+- Pull request: [#151](https://github.com/NOMORE-M/crypto-ai-trader/pull/151)
+- Summary: Finalize PR #150's merge metadata and refresh the README/handover with the confirmed main checkpoint and post-merge disposable-branch inventory. Documentation only; no application code, tests, owner-local data or runtime settings changed.
+- Validation: documentation consistency review against GitHub's merge response and branch inventory. No Python tests required or claimed.
