@@ -5312,6 +5312,15 @@ class LinearModelTrainer:
         feature_count = len(vectors[0]) + 1
         weights = [0.0] * feature_count
         sample_count = len(vectors)
+        # The training vectors are standardised, so each non-constant feature
+        # contributes at most one unit to the mean squared design-matrix trace.
+        # Bounding the step by that trace keeps batch gradient descent stable
+        # even when many columns are identical or strongly correlated.
+        stability_denominator = feature_count * (
+            1.0 + (0.5 * self.config.l2_penalty)
+        )
+        maximum_stable_rate = 0.75 / stability_denominator
+        base_rate = min(self.config.learning_rate, maximum_stable_rate)
         for epoch in range(self.config.epochs):
             gradients = [0.0] * feature_count
             for vector, label in zip(vectors, labels, strict=True):
@@ -5319,7 +5328,7 @@ class LinearModelTrainer:
                 error = _dot(weights, vector) - label
                 for feature_index, value in enumerate(extended):
                     gradients[feature_index] += 2.0 * error * value
-            rate = self.config.learning_rate / math.sqrt(1.0 + epoch / 100.0)
+            rate = base_rate / math.sqrt(1.0 + epoch / 100.0)
             for feature_index in range(feature_count):
                 gradient = gradients[feature_index] / sample_count
                 if feature_index:

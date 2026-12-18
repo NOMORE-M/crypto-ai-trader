@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import math
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
@@ -6362,3 +6363,50 @@ def test_early_surge_research_head_requires_both_validation_audit_classes() -> N
     assert result["calibrated"] is False
     assert result["calibration_audit_early_surge_positive_count"] == 0
     assert result["calibration_audit_early_surge_negative_count"] == 15
+
+
+
+def test_return_regression_caps_step_for_highly_correlated_features() -> None:
+    sample_count = 240
+    raw_values = tuple(
+        math.sin(index * 0.071) + (0.35 * math.cos(index * 0.019))
+        for index in range(sample_count)
+    )
+    mean = sum(raw_values) / sample_count
+    scale = math.sqrt(
+        sum((value - mean) ** 2 for value in raw_values) / sample_count
+    )
+    standardised = tuple((value - mean) / scale for value in raw_values)
+
+    # Repeated missingness indicators and related features can produce
+    # near-identical columns after the training standardisation step.
+    vectors = tuple(
+        tuple(value for _ in range(194))
+        for value in standardised
+    )
+    labels = tuple(0.02 * value for value in standardised)
+    trainer = LinearModelTrainer(
+        LinearModelTrainingConfig(
+            epochs=350,
+            learning_rate=0.04,
+            l2_penalty=0.001,
+        )
+    )
+
+    weights = trainer._fit_regression(vectors, labels)
+
+    assert all(math.isfinite(weight) for weight in weights)
+    assert max(abs(weight) for weight in weights) < 0.001
+    assert sum(weights[1:]) == pytest.approx(0.02, abs=0.001)
+    predictions = tuple(
+        weights[0]
+        + sum(
+            weight * value
+            for weight, value in zip(weights[1:], vector, strict=True)
+        )
+        for vector in vectors
+    )
+    assert max(
+        abs(prediction - label)
+        for prediction, label in zip(predictions, labels, strict=True)
+    ) < 0.001

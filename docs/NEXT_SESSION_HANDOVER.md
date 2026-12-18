@@ -552,11 +552,44 @@ The existing four-store backups, WAL/SHM companions and local configuration rema
 Start the next chat by reading this handover file and current GitHub state. Do not repeat the full repository audit. All repository edits must be performed remotely on GitHub via disposable branches and PRs; never ask the owner to edit tracked files or check out task branches locally. Keep the local checkout on `main` for pull-and-test only. Continue from the first unfinished item in section 8, update README/handover/change history through GitHub, preserve owner-local data/configuration, and keep production routing and trading paper-only.
 
 
+## 11. 19 December 2026 — return-regression instability investigation
+
+The paper application remains in `TRADING_MODE=paper` with `LIVE_TRADING_ENABLED=false`. It has 10 existing paper positions and the latest cycle produced 400 NO_TRADE decisions, zero submissions and zero fills. The active settings show a 100-position cap, so the current lack of entries is not explained by the max-position setting. All inspected horizon forecasts remained below the configured surge-only decision threshold; do not lower that threshold or bypass calibration to force new entries.
+
+### Owner-data candle scan
+
+A read-only scan of the latest 18h candidate's 413 training instruments inspected 22,713,176 five-minute candles:
+- Invalid OHLC rows: 0.
+- Large range/jump events: six in the full scan.
+- Inspected events:
+  - CYPHB/USDT: previous observed close 1.18; event candle at 2026-12-11 14:30 UTC opened 11.80 and closed 11.10. The previous stored candle was at 23:55 UTC the prior day; the next bar stayed near 11.1.
+  - SNDKB/USDT: previous observed close 747.36; event candle at 2026-11-20 14:30 UTC opened 88.00 and closed 86.96. The next bar stayed near 87.6.
+  - SNXXB/USDT: previous observed close 2.02; event candle at 2026-12-08 14:30 UTC opened 16.80 and closed 16.94. The next bar stayed near 16.6.
+  - RE/USDT: 2026-06-18 14:00 UTC candle ranged from 0.05 to 0.448 and closed 0.3897; the next bar traded around 0.39–0.42.
+The three persistent level shifts are confirmed Binance bStocks corporate actions, not arbitrary bad candles:
+- CYPHB/USDT: Binance announced a 1-for-10 reverse split of Cypherpunk Technologies bStocks. The local 2026-12-11 14:30 UTC candle is exactly the scheduled 22:30 UTC+8 trading resumption and opens at 10 times the previous observed close. [Binance notice](https://www.binance.com/en/square/post/397064878383124).
+- SNDKB/USDT: Binance announced an 8-for-1 forward split of SanDisk bStocks, with post-split price expected near one-eighth of the prior price. The local 2026-11-20 candle trades around the corresponding adjusted level after the stored-candle gap. [Binance notice](https://www.binance.com/en/square/post/386968834922437).
+- SNXXB/USDT: Binance announced a 1-for-8 reverse split of Tradr 2X Long SNDK ETF bStocks. The local 2026-12-08 14:30 UTC candle is the scheduled 22:30 UTC+8 trading resumption and opens at roughly 8.3 times the previous observed close. [Binance notice](https://www.binance.com/en/square/post/394509488525308).
+
+The three are corporate-action price changes rather than evidence of faulty OHLC. However, model outcomes must be adjusted for the changed share/token ratio: the current labeler calculates realised and simulated strategy return directly as exit price divided by entry price minus one, without a corporate-action adjustment (see HistoricalOutcomeLabeler around the return calculation). Therefore, any forward training window that crosses one of these split boundaries can receive a false return, adverse/favourable excursion, directional or surge label. This is a separate data/labeling issue from the regression optimiser stability fix and must be addressed before using new training runs. RE/USDT remains a separate unusually wide candle (0.05 low / 0.448 high) with its following candle trading around 0.39–0.42. The earlier scan also found IOTX/USDT and GTC/USDT as large movements; their neighbouring candles were not established in the latest pasted output. Do not delete, rewrite or repair stored candles manually.
+
+### Regression diagnosis and proposed correction
+
+`LinearModelTrainer._fit_regression` uses standardised feature vectors, mean-squared-error batch gradients and the same configured 0.04 learning-rate ceiling regardless of feature count. With 194 columns, exact/near duplicate missingness indicators can make the Hessian's largest eigenvalue much larger than the per-feature scale; a synthetic 194-identical-column reproduction diverges under 0.04. The proposed fix caps only the regression head's rate using a conservative trace bound that includes the L2 term. This is a numerical-stability correction, not a model-quality or promotion change.
+
+PR #148 exact-head owner VMware validation has passed. Python 3.12.3; exact head `f5155487bdc55fe5b01f227b76e8107ff0ee2ee9` asserted; Ruff clean; strict mypy clean on 13 source files; pytest 517 passed / 1 optional Binance integration test skipped / 0 failed, 82% coverage, 46.82 seconds. The source/test files are being integrated without modification after later documentation merges advanced main. The source-and-test-bearing commit is `d7c9f92fea72195361a952e9499d3c467f90e1b5`; later PR commits only update documentation. Do not retrain from the current unstable main revision. Validating and merging this optimiser fix does not clear the separate split-label defect. Implement and validate split-aware outcome handling before any new training run. After that data/labeling safeguard is in place, inspect every horizon's coefficient finiteness, maximum absolute return weight, held-out return MAE and interval radius before relying on new predictions. Existing registered artifacts and local SQLite stores are not modified by this code change; they will not be repaired retroactively. Keep all promotion, calibration, held-out spread and after-cost gates unchanged.
+
+
+### Mandatory split-aware label check before fresh training
+
+The code review confirms HistoricalOutcomeLabeler currently calculates realised_return and strategy_realised_return as raw exit_price / entry_price - 1. The bStocks adjustments above are therefore not neutralised in historical outcomes. Before a new training run is used for candidate assessment, add a point-in-time corporate-action adjustment source or fail closed by excluding feature/outcome windows that cross a confirmed split boundary for affected instruments. Apply the same adjustment/exclusion consistently to realised return, strategy protective-path return, favourable/adverse excursion, surge and directional labels. Do not hardcode only the three dates into the live model, infer split ratios from candle prices, or alter the local database. Add deterministic tests for both forward and reverse splits, including horizons whose feature time is before and outcome end is after the action. Keep this task separate from PR #148 so the optimiser fix remains narrowly reviewable.
+
+
 ## 12. Continuation checkpoint — 19 December 2026 (Sydney)
 
 ### Current repository state
-- Permanent integration branch: `main`, SHA `47811960a229376b28797cdd7c01917ceeb30a7c`.
-- Draft PR #148: `fix/stable-return-regression-20261219`, current branch head `f5155487bdc55fe5b01f227b76e8107ff0ee2ee9`, nine commits ahead and zero behind main. Source/test-bearing commit: `d7c9f92fea72195361a952e9499d3c467f90e1b5`.
+- Permanent integration branch: `main`, SHA `1b836f0cfb18baa5aed281c9b95020c780fe8695` before PR #148 integration.
+- Draft PR #148: `fix/stable-return-regression-20261219`, current branch head `f5155487bdc55fe5b01f227b76e8107ff0ee2ee9`, nine task commits; the branch is three documentation commits behind the latest main and is being reconciled without changing source/test content. Source/test-bearing commit: `d7c9f92fea72195361a952e9499d3c467f90e1b5`.
 - New open issue #149: corporate-action boundary safeguards for feature and outcome windows.
 - GitHub repository setting `delete_branch_on_merge=true`. Task branches are disposable; do not preserve merged task branches.
 - Owner has requested all tracked modifications be made remotely through GitHub. Keep VMware checkout on main for pull-and-test; use detached temporary worktrees for validation. Do not ask owner to edit source or check out task branches locally.
@@ -599,4 +632,4 @@ Latest documented owner evidence remains eight candidates / zero promoted; 63 se
 ### PR #151 merge finalization — 19 December 2026
 - PR #151 merged successfully as `aea82e1f17c0c25dc93258478b0ea91903fe3034`.
 - Branch inventory at the time of the check: `fix/stable-return-regression-20261219`, `main`. PR #151's docs branch is expected to be deleted automatically by the repository setting.
-- PR #148 remains open and unvalidated on the exact head; issue #149 remains the next label-integrity code task after PR #148.
+- PR #148 exact-head validation passed; the source/test blobs are being reconciled into latest main. Issue #149 remains the next label-integrity code task after PR #148.

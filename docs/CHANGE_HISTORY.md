@@ -951,3 +951,10 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 - Pull request: [#151](https://github.com/NOMORE-M/crypto-ai-trader/pull/151)
 - Summary: Finalize PR #150's merge metadata and refresh the README/handover with the confirmed main checkpoint and post-merge disposable-branch inventory. Documentation only; no application code, tests, owner-local data or runtime settings changed.
 - Validation: documentation consistency review against GitHub's merge response and branch inventory. No Python tests required or claimed.
+
+
+## PR #148 — fix(learning): stabilise high-dimensional return regression
+- Status: owner VMware validation passed; merge in progress after reconciling later documentation commits on main.
+- Tested PR head: `f5155487bdc55fe5b01f227b76e8107ff0ee2ee9`; source/test-bearing commit: `d7c9f92fea72195361a952e9499d3c467f90e1b5`.
+- Summary: Cap only the linear return-regression batch-gradient learning rate using a conservative feature-dimension/L2 trace bound; the configured learning rate remains an upper bound. Add a deterministic 194-column duplicate-feature regression test. Direction/surge classifiers, labels, splits, calibration, promotion gates, risk limits and paper/live routing remain unchanged. This is numerical-stability work, not evidence of greater predictive accuracy.
+- Owner VMware validation: Python 3.12.3; exact tested head asserted before execution. Ruff: **All checks passed**; strict mypy: **Success, no issues in 13 source files**; pytest: **517 passed, 1 skipped, 0 failed** (518 collected), **82% total coverage**, 46.82 seconds. The skip is the optional read-only Binance public integration test at `tests/test_market_intelligence.py:2909`, gated by `BINANCE_PUBLIC_INTEGRATION=1`. No hosted Actions used.
