@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import os
 import sqlite3
 from collections.abc import Sequence
@@ -244,6 +245,7 @@ async def test_binance_fetches_all_spot_book_tickers_without_symbol_filter() -> 
 @pytest.mark.asyncio
 async def test_market_quote_snapshot_capture_is_idempotent_within_bucket(
     monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
     exchange_info = {
         "symbols": [
@@ -361,6 +363,8 @@ async def test_market_quote_snapshot_capture_is_idempotent_within_bucket(
         market_intelligence_module, "_to_milliseconds", controlled_receive_time
     )
 
+    caplog.set_level(logging.WARNING, logger="crypto_trader.market")
+
     first_summary = await market.capture_spot_quote_snapshots("1m", ("USDT",))
     summary = await market.capture_spot_quote_snapshots("1m", ("USDT",))
     assert first_summary["bucket_start_ms"] == summary["bucket_start_ms"]
@@ -415,9 +419,65 @@ async def test_market_quote_snapshot_capture_is_idempotent_within_bucket(
     assert stored[0].observed_at.isoformat() == summary["observed_at"]
     assert invalid == ()
     assert locked == ()
+    warning_messages = [
+        record.getMessage()
+        for record in caplog.records
+        if record.name == "crypto_trader.market"
+        and record.levelno == logging.WARNING
+    ]
+    assert len(warning_messages) == 2
+    assert all("2 invalid, 1 duplicate." in message for message in warning_messages)
 
     await market.close()
     await client.aclose()
+
+
+@pytest.mark.asyncio
+async def test_successful_spot_quote_snapshot_summary_is_debug_only(
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    config = MarketIntelligenceConfig(spot_quote_snapshot_capture_enabled=True)
+    logger_name = "test.successful_spot_quote_snapshot"
+    logger = logging.getLogger(logger_name)
+    repository = SQLiteMarketDataStore(":memory:")
+    market = MarketIntelligenceModule(
+        config=config,
+        adapters=(),
+        repository=repository,
+        logger=logger,
+    )
+
+    class Adapter:
+        async def get_all_spot_book_tickers(self) -> tuple[dict[str, str], ...]:
+            return (
+                {
+                    "symbol": "BTCUSDT",
+                    "bidPrice": "99",
+                    "bidQty": "2",
+                    "askPrice": "101",
+                    "askQty": "3",
+                },
+            )
+
+    async def discover_instruments(**_kwargs: object) -> tuple[Instrument, ...]:
+        return (instrument(),)
+
+    monkeypatch.setattr(market, "discover_instruments", discover_instruments)
+    monkeypatch.setattr(market, "select_adapter", lambda *_args: Adapter())
+    caplog.set_level(logging.DEBUG, logger=logger_name)
+
+    try:
+        summary = await market.capture_spot_quote_snapshots("1m", ("USDT",))
+        records = [record for record in caplog.records if record.name == logger_name]
+
+        assert summary["status"] == "captured"
+        assert summary["observations_saved"] == 1
+        assert len(records) == 1
+        assert records[0].levelno == logging.DEBUG
+        assert "1/1 symbols, 0 missing, 0 invalid, 0 duplicate" in records[0].getMessage()
+    finally:
+        await market.close()
 
 
 @pytest.mark.asyncio
