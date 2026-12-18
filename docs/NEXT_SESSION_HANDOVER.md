@@ -588,3 +588,9 @@ Latest documented owner evidence remains eight candidates / zero promoted; 63 se
 - Preserve local .env, credentials, SQLite stores, backups, WAL/SHM files and untracked files.
 - Keep `TRADING_MODE=paper`, `LIVE_TRADING_ENABLED=false`, dashboard loopback-only. Live execution is not implemented.
 - Update README, `docs/NEXT_SESSION_HANDOVER.md` and `docs/CHANGE_HISTORY.md` on GitHub whenever implementation, test status, safety or operator steps change.
+
+
+### PR #150 merge finalization — 19 December 2026
+- PR #150 merged successfully as `b7337729924c67ca0cbf7ccd2ee622bfc306013d`.
+- GitHub branch inventory after merge: `fix/stable-return-regression-20261219`, `main`. The docs PR branch is no longer present; `delete_branch_on_merge=true` is active.
+- PR #148 remains the first unfinished code task. Its exact-head VMware results are still pending; no code merge or new owner-data training is claimed.

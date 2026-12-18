@@ -935,3 +935,11 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 - Source/test-bearing commit: `d7c9f92fea72195361a952e9499d3c467f90e1b5`. The later commits in the PR update documentation.
 - Scope: cap only the linear return-regression batch-gradient learning rate using a conservative feature-dimension/L2 trace bound; retain configured learning rate as an upper bound. Direction/surge classifiers, labels, split policy, calibration, promotion gates, risk and paper/live routing remain unchanged.
 - Validation: not yet reported for the exact PR head. Do not mark passed or merge until owner VMware reports Ruff, strict mypy and full pytest against the exact head SHA. Hosted Actions are not the acceptance gate.
+
+
+## PR #150 — docs: continue model accuracy and corporate-action handover
+- Merged (UTC): 2026-12-18 (GitHub-confirmed merge; timestamp retained by GitHub PR metadata).
+- Merge commit: [b7337729924c67ca0cbf7ccd2ee622bfc306013d](https://github.com/NOMORE-M/crypto-ai-trader/commit/b7337729924c67ca0cbf7ccd2ee622bfc306013d)
+- Pull request: [#150](https://github.com/NOMORE-M/crypto-ai-trader/pull/150)
+- Summary: Refresh the README and next-session handover with the current PR #148 exact-head VMware validation requirement, long-surge accuracy acceptance criteria, the newly tracked corporate-action feature/outcome boundary issue #149, remote-only GitHub workflow, disposable task-branch policy and paper-only safety boundary. Documentation only; no application code, tests, owner-local data, SQLite stores, credentials, model artifacts or runtime settings changed.
+- Validation: documentation/link/content review against GitHub metadata and source inspection. No Python tests required or claimed.
