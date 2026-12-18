@@ -30,6 +30,10 @@ _ACTION_TYPE_PATTERN = re.compile(r"^[a-z][a-z0-9_-]{1,63}$")
 class CorporateActionCatalogueError(ValueError):
     """Raised when a corporate-action catalogue is malformed or unsupported."""
 
+    def __init__(self, message: str, *, reason: str = "invalid_catalogue") -> None:
+        super().__init__(message)
+        self.reason = reason
+
 
 def instrument_identity(instrument: Instrument) -> str:
     """Return the stable exchange/market/product/symbol identity for an instrument."""
@@ -402,7 +406,8 @@ class CorporateActionCatalogue:
             payload_object = json.loads(payload_json)
         except json.JSONDecodeError as exc:
             raise CorporateActionCatalogueError(
-                "Corporate-action catalogue is not valid JSON."
+                "Corporate-action catalogue is not valid JSON.",
+                reason="invalid_catalogue_json",
             ) from exc
         payload = _mapping(payload_object, "catalogue")
         schema_version_value = payload.get("schema_version", _SCHEMA_VERSION)
@@ -410,67 +415,94 @@ class CorporateActionCatalogue:
             raise CorporateActionCatalogueError("schema_version must be an integer.")
         events: list[CorporateActionEvent] = []
         for index, raw_event in enumerate(_sequence(payload.get("events", []), "events")):
-            event = _mapping(raw_event, f"events[{index}]")
-            announced = event.get("announced_at")
-            factor = event.get("price_adjustment_factor")
-            events.append(CorporateActionEvent(
-                event_id=_required_text(event.get("event_id"), "event_id"),
-                exchange_id=_required_text(event.get("exchange_id"), "exchange_id"),
-                market_type=_required_text(event.get("market_type"), "market_type"),
-                product_type=_required_text(event.get("product_type"), "product_type"),
-                symbol=_required_text(event.get("symbol"), "symbol"),
-                action_type=_required_text(event.get("action_type"), "action_type"),
-                effective_at=_parse_datetime(event.get("effective_at"), "effective_at"),
-                retrieved_at=_parse_datetime(event.get("retrieved_at"), "event.retrieved_at"),
-                verified_at=_parse_datetime(event.get("verified_at"), "event.verified_at"),
-                source_url=_official_source_url(
-                    event.get("source_url"),
+            try:
+                event = _mapping(raw_event, f"events[{index}]")
+                announced = event.get("announced_at")
+                factor = event.get("price_adjustment_factor")
+                events.append(CorporateActionEvent(
+                    event_id=_required_text(event.get("event_id"), "event_id"),
                     exchange_id=_required_text(event.get("exchange_id"), "exchange_id"),
-                ),
-                announced_at=(
-                    _parse_datetime(announced, "announced_at")
-                    if announced is not None else None
-                ),
-                price_adjustment_factor=(
-                    _parse_decimal(factor, "price_adjustment_factor")
-                    if factor is not None else None
-                ),
-            ))
+                    market_type=_required_text(event.get("market_type"), "market_type"),
+                    product_type=_required_text(event.get("product_type"), "product_type"),
+                    symbol=_required_text(event.get("symbol"), "symbol"),
+                    action_type=_required_text(event.get("action_type"), "action_type"),
+                    effective_at=_parse_datetime(event.get("effective_at"), "effective_at"),
+                    retrieved_at=_parse_datetime(
+                        event.get("retrieved_at"), "event.retrieved_at"
+                    ),
+                    verified_at=_parse_datetime(
+                        event.get("verified_at"), "event.verified_at"
+                    ),
+                    source_url=_official_source_url(
+                        event.get("source_url"),
+                        exchange_id=_required_text(event.get("exchange_id"), "exchange_id"),
+                    ),
+                    announced_at=(
+                        _parse_datetime(announced, "announced_at")
+                        if announced is not None else None
+                    ),
+                    price_adjustment_factor=(
+                        _parse_decimal(factor, "price_adjustment_factor")
+                        if factor is not None else None
+                    ),
+                ))
+            except CorporateActionCatalogueError as exc:
+                raise CorporateActionCatalogueError(
+                    f"Invalid event record at events[{index}]: {exc}",
+                    reason="invalid_event_record",
+                ) from exc
+
         coverage_items: list[CorporateActionCoverage] = []
         for index, raw_coverage in enumerate(
             _sequence(payload.get("coverage", []), "coverage")
         ):
-            item = _mapping(raw_coverage, f"coverage[{index}]")
-            complete_value = item.get("complete")
-            if not isinstance(complete_value, bool):
-                raise CorporateActionCatalogueError("coverage.complete must be boolean.")
-            coverage_items.append(CorporateActionCoverage(
-                exchange_id=_required_text(item.get("exchange_id"), "coverage.exchange_id"),
-                market_type=_required_text(item.get("market_type"), "coverage.market_type"),
-                product_type=_required_text(item.get("product_type"), "coverage.product_type"),
-                symbol=_required_text(item.get("symbol"), "coverage.symbol"),
-                coverage_start=_parse_datetime(
-                    item.get("coverage_start"), "coverage_start"
-                ),
-                coverage_end=_parse_datetime(item.get("coverage_end"), "coverage_end"),
-                complete=complete_value,
-                retrieved_at=_parse_datetime(
-                    item.get("retrieved_at"), "coverage.retrieved_at"
-                ),
-                verified_at=_parse_datetime(
-                    item.get("verified_at"), "coverage.verified_at"
-                ),
-                valid_until=_parse_datetime(
-                    item.get("valid_until"), "coverage.valid_until"
-                ),
-                source_url=_official_source_url(
-                    item.get("source_url"),
-                    "coverage.source_url",
+            try:
+                item = _mapping(raw_coverage, f"coverage[{index}]")
+                complete_value = item.get("complete")
+                if not isinstance(complete_value, bool):
+                    raise CorporateActionCatalogueError(
+                        "coverage.complete must be boolean."
+                    )
+                coverage_items.append(CorporateActionCoverage(
                     exchange_id=_required_text(
                         item.get("exchange_id"), "coverage.exchange_id"
                     ),
-                ),
-            ))
+                    market_type=_required_text(
+                        item.get("market_type"), "coverage.market_type"
+                    ),
+                    product_type=_required_text(
+                        item.get("product_type"), "coverage.product_type"
+                    ),
+                    symbol=_required_text(item.get("symbol"), "coverage.symbol"),
+                    coverage_start=_parse_datetime(
+                        item.get("coverage_start"), "coverage_start"
+                    ),
+                    coverage_end=_parse_datetime(
+                        item.get("coverage_end"), "coverage_end"
+                    ),
+                    complete=complete_value,
+                    retrieved_at=_parse_datetime(
+                        item.get("retrieved_at"), "coverage.retrieved_at"
+                    ),
+                    verified_at=_parse_datetime(
+                        item.get("verified_at"), "coverage.verified_at"
+                    ),
+                    valid_until=_parse_datetime(
+                        item.get("valid_until"), "coverage.valid_until"
+                    ),
+                    source_url=_official_source_url(
+                        item.get("source_url"),
+                        "coverage.source_url",
+                        exchange_id=_required_text(
+                            item.get("exchange_id"), "coverage.exchange_id"
+                        ),
+                    ),
+                ))
+            except CorporateActionCatalogueError as exc:
+                raise CorporateActionCatalogueError(
+                    f"Invalid coverage record at coverage[{index}]: {exc}",
+                    reason="invalid_coverage_record",
+                ) from exc
         return cls(
             version=_required_text(payload.get("version"), "catalogue.version"),
             generated_at=_parse_datetime(payload.get("generated_at"), "generated_at"),
