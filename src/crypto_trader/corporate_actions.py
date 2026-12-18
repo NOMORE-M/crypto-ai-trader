@@ -288,6 +288,30 @@ class CorporateActionDiagnostics:
         with self._lock:
             self._counts.clear()
 
+    def to_payload(self) -> dict[str, object]:
+        """Return JSON-safe counts grouped by stage, instrument, horizon and reason."""
+        exclusions = self.snapshot()
+        totals_by_reason: Counter[str] = Counter()
+        totals_by_stage: Counter[str] = Counter()
+        for item in exclusions:
+            totals_by_reason[item.reason] += item.count
+            totals_by_stage[item.stage] += item.count
+        return {
+            "total_exclusions": sum(item.count for item in exclusions),
+            "totals_by_stage": dict(sorted(totals_by_stage.items())),
+            "totals_by_reason": dict(sorted(totals_by_reason.items())),
+            "exclusions": [
+                {
+                    "stage": item.stage,
+                    "instrument": item.instrument_key,
+                    "horizon": item.horizon,
+                    "reason": item.reason,
+                    "count": item.count,
+                }
+                for item in exclusions
+            ],
+        }
+
 
 @dataclass(frozen=True, slots=True)
 class CorporateActionCatalogue:
@@ -431,11 +455,15 @@ class CorporateActionCatalogue:
 
     @property
     def fingerprint(self) -> str:
-        """Stable SHA-256 over the catalogue's complete source/provenance content."""
+        """Stable SHA-256 of semantic catalogue content used for model compatibility.
+
+        Polling and verifying an unchanged catalogue updates freshness provenance,
+        not the meaning of the labelled event history. The version is a content
+        revision and must change when coverage or event facts change.
+        """
         payload = {
             "schema_version": self.schema_version,
             "version": self.version,
-            "generated_at": self.generated_at.isoformat(),
             "events": [
                 {
                     "event_id": event.event_id,
@@ -445,8 +473,6 @@ class CorporateActionCatalogue:
                     "announced_at": (
                         event.announced_at.isoformat() if event.announced_at else None
                     ),
-                    "retrieved_at": event.retrieved_at.isoformat(),
-                    "verified_at": event.verified_at.isoformat(),
                     "source_url": event.source_url,
                     "price_adjustment_factor": (
                         str(event.price_adjustment_factor)
@@ -461,9 +487,6 @@ class CorporateActionCatalogue:
                     "coverage_start": item.coverage_start.isoformat(),
                     "coverage_end": item.coverage_end.isoformat(),
                     "complete": item.complete,
-                    "retrieved_at": item.retrieved_at.isoformat(),
-                    "verified_at": item.verified_at.isoformat(),
-                    "valid_until": item.valid_until.isoformat(),
                     "source_url": item.source_url,
                 }
                 for item in self.coverage
@@ -473,6 +496,30 @@ class CorporateActionCatalogue:
             payload, sort_keys=True, separators=(",", ":"), ensure_ascii=True
         ).encode("utf-8")
         return hashlib.sha256(encoded).hexdigest()
+
+    def provenance_payload(self) -> dict[str, object]:
+        """Return the exact source and verification provenance used for this run."""
+        return {
+            "schema_version": self.schema_version,
+            "version": self.version,
+            "generated_at": self.generated_at.isoformat(),
+            "fingerprint": self.fingerprint,
+            "event_count": len(self.events),
+            "coverage_record_count": len(self.coverage),
+            "coverage": [
+                {
+                    "instrument": item.instrument_key,
+                    "start": item.coverage_start.isoformat(),
+                    "end": item.coverage_end.isoformat(),
+                    "complete": item.complete,
+                    "retrieved_at": item.retrieved_at.isoformat(),
+                    "verified_at": item.verified_at.isoformat(),
+                    "valid_until": item.valid_until.isoformat(),
+                    "source_url": item.source_url,
+                }
+                for item in self.coverage
+            ],
+        }
 
     def assess_window(
         self,
@@ -494,6 +541,14 @@ class CorporateActionCatalogue:
             raise ValueError("Corporate-action window end must be later than start.")
         check_time = _aware_utc(checked_at or datetime.now(UTC), "checked_at")
         key = instrument_identity(instrument)
+        if self.generated_at > check_time:
+            return CorporateActionWindowAssessment(
+                instrument_key=key,
+                start=window_start,
+                end=window_end,
+                eligible=False,
+                reason="catalogue_not_yet_generated",
+            )
 
         events = tuple(
             event for event in self.events
