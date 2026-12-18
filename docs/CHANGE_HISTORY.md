@@ -915,3 +915,9 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 - Pull request: [#147](https://github.com/NOMORE-M/crypto-ai-trader/pull/147)
 - Summary: Move fully successful broad Spot quote snapshot summaries from INFO to DEBUG, while retaining WARNING-level summaries when missing symbols, invalid quotes or duplicate symbols are detected. Capture cadence, request behaviour, idempotent persistence and stored observations are unchanged; this reduces routine console noise only.
 - Validation: owner VMware checks against the exact PR head are pending. Hosted GitHub Actions are not used as the acceptance gate.
+
+## PR #147 — fix(market-data): reduce routine quote snapshot log noise
+- Status: pending merge metadata.
+- Pull request: [#147](https://github.com/NOMORE-M/crypto-ai-trader/pull/147)
+- Summary: Move fully successful broad Spot quote snapshot summaries from INFO to DEBUG, while retaining WARNING-level summaries when missing symbols, invalid quotes or duplicate symbols are detected. Capture cadence, request behaviour, idempotent persistence and stored observations are unchanged; this reduces routine console noise only.
+- Owner VMware validation — exact source-bearing PR head: `033b1b4bc015c9d8e8319e126dc3741bf906ee00`, Python 3.12.3. Ruff: **All checks passed!**; strict mypy: **Success: no issues found in 13 source files**; pytest: **516 passed, 1 skipped, 0 failed in 32.05s**, **82% total coverage** (517 collected). The skip is the optional read-only Binance public integration test, gated by `BINANCE_PUBLIC_INTEGRATION=1`. The later change-history update is documentation-only and was not part of that exact source-bearing test commit. No hosted GitHub Actions used.
