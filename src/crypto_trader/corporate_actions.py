@@ -676,45 +676,50 @@ class CorporateActionCatalogue:
                 item for item in matching
                 if item.coverage_end >= window_start and item.coverage_start <= window_end
             )
-            covering = tuple(item for item in matching if item.covers(window_start, window_end))
-            # A contradictory incomplete source assertion must not be
-            # shadowed by an older complete record that happens to cover the range.
-            if any(not item.complete for item in overlapping):
+            if not overlapping:
+                reason = "coverage_range_missing"
+            elif any(not item.complete for item in overlapping):
+                # An incomplete assertion cannot be shadowed by an older
+                # complete assertion for an overlapping part of the same window.
                 reason = "coverage_incomplete"
-                valid_complete = ()
             else:
+                covering = tuple(
+                    item for item in overlapping
+                    if item.covers(window_start, window_end)
+                )
                 valid_complete = tuple(
                     item for item in covering
-                    if item.complete
-                    and item.retrieved_at <= check_time
+                    if item.retrieved_at <= check_time
                     and item.verified_at <= check_time
                     and check_time < item.valid_until
                 )
-            if valid_complete:
-                selected = max(valid_complete, key=lambda item: item.verified_at)
-                return CorporateActionWindowAssessment(
-                    instrument_key=key,
-                    start=window_start,
-                    end=window_end,
-                    eligible=True,
-                    source_url=selected.source_url,
-                )
-            if not overlapping:
-                reason = "coverage_range_missing"
-            elif any(
-                item.complete and check_time >= item.valid_until for item in overlapping
-            ):
-                reason = "coverage_stale"
-            elif any(
-                item.complete and item.verified_at > check_time for item in overlapping
-            ):
-                reason = "coverage_not_yet_verified"
-            elif any(not item.complete for item in overlapping):
-                reason = "coverage_incomplete"
-            elif any(item.complete for item in overlapping):
-                reason = "coverage_range_incomplete"
-            else:
-                reason = "coverage_incomplete"
+                if valid_complete:
+                    selected = max(valid_complete, key=lambda item: item.verified_at)
+                    return CorporateActionWindowAssessment(
+                        instrument_key=key,
+                        start=window_start,
+                        end=window_end,
+                        eligible=True,
+                        source_url=selected.source_url,
+                    )
+                if any(
+                    item.complete and check_time >= item.valid_until
+                    for item in overlapping
+                ):
+                    reason = "coverage_stale"
+                elif any(
+                    item.complete
+                    and (
+                        item.retrieved_at > check_time
+                        or item.verified_at > check_time
+                    )
+                    for item in overlapping
+                ):
+                    reason = "coverage_not_yet_verified"
+                elif any(item.complete for item in overlapping):
+                    reason = "coverage_range_incomplete"
+                else:
+                    reason = "coverage_incomplete"
         return CorporateActionWindowAssessment(
             instrument_key=key,
             start=window_start,
