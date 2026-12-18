@@ -661,3 +661,28 @@ Latest documented owner evidence remains eight candidates / zero promoted; 63 se
 - PR #148 remains merged with the exact VMware result recorded in README and change history.
 - The live task-branch inventory has only `main`; all merged disposable branches were automatically deleted.
 - Next code work is issue #149; continue to defer owner-data retraining until corporate-action feature and outcome windows are guarded.
+
+
+## Issue #149 — corporate-action safeguards (current continuation, not merged)
+
+**Current GitHub task branch:** `fix/corporate-action-window-guards-20261219`  
+**Issue:** https://github.com/NOMORE-M/crypto-ai-trader/issues/149
+
+### Implementation now on the branch
+- New `src/crypto_trader/corporate_actions.py`: versioned JSON catalogue, event and explicit coverage records, UTC validation, stable exchange/market/product/symbol key, Binance official-host validation, freshness expiry, deterministic `start < effective_at <= end` boundary semantics, semantic fingerprint and source provenance.
+- `learning_application.py`: one shared catalogue gates rolling feature lookbacks and the central outcome labeler, including the optional first-passage barrier path. Missing, incomplete, stale or out-of-range coverage fails closed. No price adjustment is applied.
+- Diagnostics count by stage, instrument, horizon and reason. They distinguish action boundaries, missing/incomplete/stale coverage, missing candle intervals and incomplete trailing outcomes. Invalid event/coverage records stop catalogue load with typed reasons instead of being silently dropped.
+- The training summary, in-progress status and registered candidate metrics/model-version report expose catalogue provenance and exclusion counts.
+- Compatibility is bumped to surge-label policy v5 and market feature-definition v10. Current inference rejects older policy artifacts; existing promotion, calibration, chronological purging, unseen-instrument, after-cost and paper-only rules are unchanged.
+- Operator setup: `APP_CORPORATE_ACTION_CATALOGUE_PATH=data/corporate_action_catalogue.json`. See `docs/CORPORATE_ACTION_CATALOGUE.md`. The committed template is deliberately empty with no coverage, which means all matching windows remain ineligible. The real catalogue must only assert complete coverage after an exhaustive, official source review. Do not invent completeness or infer actions from candle jumps.
+
+### Known source limitation
+The catalogue is a curated source at this stage, not an automated universe-wide Binance corporate-action feed. Account-level asset-history endpoints are not a complete public instrument event history. Official URLs and hostnames are validated, but source completeness and event interpretation require curation. Keep coverage absent/incomplete wherever that cannot be established.
+
+### Required next work / validation
+1. Review source/code/tests in the PR branch, then run the exact current PR head on VMware: Ruff, strict mypy and the full pytest suite with coverage. Hosted Actions are not used.
+2. Resolve every static/test failure; rerun the full suite on the final exact head. Do not merge a different SHA from the tested SHA.
+3. Before any owner-data retraining, curate and validate the actual local catalogue coverage for the target Binance spot universe and historical interval. The checked-in empty template must not be treated as production coverage.
+4. After merge, verify exact merged SHA on VMware with the same suite. Only then schedule any controlled training comparison. Keep the current paper-only gate, threshold, calibration and promotion policies unchanged.
+
+No owner SQLite database, local untracked file, credential, historical candle or model artifact has been edited. No training run has been performed for this issue.
