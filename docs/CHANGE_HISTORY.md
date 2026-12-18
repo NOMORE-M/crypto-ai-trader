@@ -989,7 +989,7 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 
 
 ## Issue #149 — corporate-action window guards (implementation in progress)
-- GitHub workspace: disposable branch `fix/corporate-action-window-guards-20261219`; not merged.
+- GitHub workspace: [draft PR #157](https://github.com/NOMORE-M/crypto-ai-trader/pull/157) from disposable branch `fix/corporate-action-window-guards-20261219`; not merged.
 - Summary: add a versioned point-in-time event/coverage catalogue; exact exchange/market/product/symbol identity; UTC effective boundary checks; HTTPS official Binance source-host validation; fail-closed feature-lookback and central forward-outcome guards; typed invalid event/coverage record errors; per-stage/instrument/horizon/reason diagnostics; and catalogue/exclusion provenance in training summaries, candidate metrics and model registry reports.
 - Compatibility: surge-label policy v5 and market feature-definition v10. Older artifacts remain parseable where historically supported but fail current model compatibility checks.
 - Operator config: `APP_CORPORATE_ACTION_CATALOGUE_PATH`, defaulting to `data/corporate_action_catalogue.json`. The tracked example catalogue intentionally has no event or coverage records and cannot be used to clear a window.
