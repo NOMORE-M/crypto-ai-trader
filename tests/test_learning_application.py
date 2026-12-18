@@ -8,6 +8,7 @@ from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any
 
 import pytest
 
@@ -163,14 +164,14 @@ def _test_corporate_action_catalogue(
     )
 
 
-def _test_labeler(*args: object, **kwargs: object) -> HistoricalOutcomeLabeler:
-    options = dict(kwargs)
+def _test_labeler(*args: Any, **kwargs: Any) -> HistoricalOutcomeLabeler:
+    options: dict[str, Any] = dict(kwargs)
     options.setdefault("corporate_action_catalogue", _test_corporate_action_catalogue())
     return HistoricalOutcomeLabeler(*args, **options)
 
 
-def _test_learning_module(*args: object, **kwargs: object) -> LearningApplicationModule:
-    options = dict(kwargs)
+def _test_learning_module(*args: Any, **kwargs: Any) -> LearningApplicationModule:
+    options: dict[str, Any] = dict(kwargs)
     outcome_labeler = options.get("outcome_labeler")
     if isinstance(outcome_labeler, HistoricalOutcomeLabeler):
         catalogue = outcome_labeler.corporate_action_catalogue
