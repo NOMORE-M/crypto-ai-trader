@@ -6368,6 +6368,50 @@ class SQLiteModelRegistry:
                 "strategy_early_surge_precision": str(
                     json.loads(str(row["metrics_json"])).get("strategy_early_surge_precision") or ""
                 ),
+                "corporate_action_catalogue_version": str(
+                    json.loads(str(row["metrics_json"]))
+                    .get("calibration_diagnostics", {})
+                    .get("corporate_action_catalogue", {})
+                    .get("version", "")
+                ),
+                "corporate_action_catalogue_fingerprint": str(
+                    json.loads(str(row["metrics_json"]))
+                    .get("calibration_diagnostics", {})
+                    .get("corporate_action_catalogue", {})
+                    .get("fingerprint", "")
+                ),
+                "corporate_action_event_count": str(
+                    json.loads(str(row["metrics_json"]))
+                    .get("calibration_diagnostics", {})
+                    .get("corporate_action_catalogue", {})
+                    .get("event_count", 0)
+                ),
+                "corporate_action_coverage_record_count": str(
+                    json.loads(str(row["metrics_json"]))
+                    .get("calibration_diagnostics", {})
+                    .get("corporate_action_catalogue", {})
+                    .get("coverage_record_count", 0)
+                ),
+                "corporate_action_exclusion_count": str(
+                    json.loads(str(row["metrics_json"]))
+                    .get("calibration_diagnostics", {})
+                    .get("corporate_action_exclusions", {})
+                    .get("total_exclusions", 0)
+                ),
+                "corporate_action_exclusion_reasons": json.dumps(
+                    json.loads(str(row["metrics_json"]))
+                    .get("calibration_diagnostics", {})
+                    .get("corporate_action_exclusions", {})
+                    .get("totals_by_reason", {}),
+                    sort_keys=True,
+                ),
+                "corporate_action_exclusions": json.dumps(
+                    json.loads(str(row["metrics_json"]))
+                    .get("calibration_diagnostics", {})
+                    .get("corporate_action_exclusions", {})
+                    .get("exclusions", []),
+                    sort_keys=True,
+                ),
                 "created_at": str(row["created_at"]),
                 "promoted_at": (
                     str(row["promoted_at"]) if row["promoted_at"] is not None else ""
