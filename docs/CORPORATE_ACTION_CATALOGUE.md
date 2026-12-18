@@ -75,7 +75,7 @@ Feature lookbacks are checked from the first included candle's open_time through
 
 The effective market boundary is used even when its announcement or retrieval occurred later. A later notice cannot be backdated to convert a split-straddling historical window into an eligible one. Windows before the effective boundary can remain eligible when their source coverage is complete. Post-action features become eligible only after the entire rolling lookback is post-action.
 
-The same outcome guard is applied before terminal return, protective-path return, favourable/adverse excursions, surge labels and optional first-passage barrier labels are calculated. No label family receives an exemption.
+The same outcome guard is applied before terminal return, protective-path return, favourable/adverse excursions, surge labels and optional first-passage barrier labels are calculated. No label family receives an exemption. Live paper inference uses the same catalogue in MarketIntelligenceModule.analyse; an ineligible live lookback becomes an explicit NO_TRADE decision instead of a forecast.
 
 ## Current source limitation and operating policy
 
