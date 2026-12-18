@@ -1025,3 +1025,10 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 - Pull request: [#161](https://github.com/NOMORE-M/crypto-ai-trader/pull/161)
 - Summary: Record PR #160's confirmed merge timestamp and commit SHA in the change history. Documentation only; no application source, tests, README content, owner-local data, databases, credentials, model artifacts or trading policy changed.
 - Validation: consistency review against GitHub PR #160 merge metadata. No Python tests required or claimed.
+
+
+## PR #162 — feat(learning): add held-out surge average precision
+- Status: pending exact-head VMware validation and merge metadata.
+- Pull request: to be added after creation.
+- Summary: Add tie-safe threshold-independent `surge_average_precision` to production held-out forecast evaluation, candidate and external-model registry metrics, `/api/models` output and fixed-split feature ablation. Return unavailable for one-class held-out partitions. Increment only candidate-evaluation version 2 to 3 so evaluation records are regenerated. Do not change model weights, features, labels, calibration, splits, sampling, surge threshold, economic/promotion gates or paper/live execution.
+- Validation: regression tests cover perfect ranking, tied-score grouping and one-class test support. Exact-head VMware Ruff, strict mypy and full pytest results are pending; no hosted Actions are used as an acceptance gate.
