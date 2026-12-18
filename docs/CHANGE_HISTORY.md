@@ -1001,3 +1001,10 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 - Operator caveat: the committed catalogue example is deliberately empty. The current catalogue is manually curated, not an automated universe-wide Binance corporate-action feed. Account-specific asset history is not complete universe-wide coverage. Review official sources and curate the owner-local catalogue before any future owner-data training; leave uncertain ranges incomplete.
 - Workspace: GitHub confirmed `delete_branch_on_merge=true`; branch `fix/corporate-action-window-guards-20261219` was absent after merge and was automatically deleted. No owner-local data, SQLite stores, credentials, candles or model artifacts were changed; no owner-data training or promotion was performed.
 
+
+
+## PR #159 — docs: refresh current-main long-surge continuation and owner handover
+- Status: pending merge metadata.
+- Pull request: to be added after creation.
+- Summary: Reconcile README, deep feature/model analysis and next-session handover to current main after PR #157/#158. Correct current compatibility versions to surge-label policy v5 and market-feature definition v10; distinguish the pre-provider/pre-corporate-action owner-data runs from future post-fix evaluation; document the owner-local corporate-action catalogue prerequisite, exact VMware validation result, strict point-in-time quote eligibility, long-surge entry-quality research metrics, the remaining spread-evidence gate and GitHub-only disposable-branch workflow.
+- Validation: documentation/link/content review against current GitHub source, merged PR metadata, issue #94 and the recorded owner VMware test output. Documentation-only; no Python tests required or claimed. No source code, tests, owner-local data, SQLite stores, credentials, runtime settings or model artifacts changed.
