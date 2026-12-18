@@ -893,6 +893,6 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 
 ## PR #144 — docs: record PR 143 VMware validation and next evidence gate
 - Status: pending merge metadata.
-- Pull request: (added when opened)
+- Pull request: [#144](https://github.com/NOMORE-M/crypto-ai-trader/pull/144)
 - Summary: Update the current README and next-session handover with PR #143's verified code head, owner VMware results, merge commit and the next multiplier-1 evidence step; finalize PR #143's change-history entry. Documentation only; no application code, tests, local databases, credentials, owner settings or trading policy changes.
 - Validation: content and cross-document consistency review; no Python tests required.
