@@ -1004,7 +1004,15 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 
 
 ## PR #159 — docs: refresh current-main long-surge continuation and owner handover
-- Status: pending merge metadata.
-- Pull request: to be added after creation.
+- Merged (UTC): 2026-12-18 16:08:24 UTC
+- Merge commit: [9bcc9c628b040d51cb72bf710357f818ec2a98ca](https://github.com/NOMORE-M/crypto-ai-trader/commit/9bcc9c628b040d51cb72bf710357f818ec2a98ca)
+- Pull request: [#159](https://github.com/NOMORE-M/crypto-ai-trader/pull/159)
 - Summary: Reconcile README, deep feature/model analysis and next-session handover to current main after PR #157/#158. Correct current compatibility versions to surge-label policy v5 and market-feature definition v10; distinguish the pre-provider/pre-corporate-action owner-data runs from future post-fix evaluation; document the owner-local corporate-action catalogue prerequisite, exact VMware validation result, strict point-in-time quote eligibility, long-surge entry-quality research metrics, the remaining spread-evidence gate and GitHub-only disposable-branch workflow.
 - Validation: documentation/link/content review against current GitHub source, merged PR metadata, issue #94 and the recorded owner VMware test output. Documentation-only; no Python tests required or claimed. No source code, tests, owner-local data, SQLite stores, credentials, runtime settings or model artifacts changed.
+
+
+## PR #160 — docs: record PR 159 merge and refresh main checkpoint
+- Status: pending merge metadata.
+- Pull request: to be added after creation.
+- Summary: Record PR #159's exact merge timestamp and SHA, update the README and next-session handover to identify PR #159 as the latest continuation update, and distinguish it from the latest source-bearing code integration PR #157. Documentation only; no runtime code, tests, owner-local data, databases, credentials, model artifacts or trading policy changed.
+- Validation: documentation consistency review against GitHub PR #159 merge metadata, current branch inventory, current main commit search and owner VMware records. No Python behaviour tests required or claimed.
