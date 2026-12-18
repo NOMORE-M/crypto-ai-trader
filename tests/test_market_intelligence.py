@@ -142,7 +142,6 @@ async def test_live_market_analysis_fails_closed_without_corporate_action_covera
     market = MarketIntelligenceModule(
         adapters=(),
         repository=SQLiteMarketDataStore(":memory:"),
-        corporate_action_catalogue=CorporateActionCatalogue.unconfigured(),
         corporate_action_diagnostics=diagnostics,
     )
     try:
