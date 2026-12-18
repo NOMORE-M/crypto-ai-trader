@@ -21,19 +21,19 @@ from crypto_trader.ai_prediction_decision import (
     RiskLimits,
     TradeDecision,
 )
-from crypto_trader.foundation import (
-    AppSettings,
-    Instrument,
-    MarketTicker,
-    OrderStatus,
-    TradeDirection,
-)
 from crypto_trader.corporate_actions import (
     CorporateActionCatalogue,
     CorporateActionCoverage,
     CorporateActionDiagnostics,
     CorporateActionEvent,
     CorporateActionWindowRejected,
+)
+from crypto_trader.foundation import (
+    AppSettings,
+    Instrument,
+    MarketTicker,
+    OrderStatus,
+    TradeDirection,
 )
 from crypto_trader.learning_application import (
     _BASE_MISSINGNESS_FEATURE_NAMES,
