@@ -978,3 +978,11 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 - Pull request: [#154](https://github.com/NOMORE-M/crypto-ai-trader/pull/154)
 - Summary: Finalize PR #153's merge metadata and keep the README/handover aligned with the confirmed validation and main-branch state. Documentation only; no source code, tests, local data or runtime settings changed.
 - Validation: documentation consistency review against GitHub merge response and branch inventory. No Python tests required or claimed.
+
+
+## PR #155 — docs: finalize PR 154 merge checkpoint
+- Merged (UTC): 2026-12-18 (GitHub-confirmed merge; timestamp available in PR metadata).
+- Merge commit: [e8542c631b4447f3aceab6046c2ce3dcf4cb964b](https://github.com/NOMORE-M/crypto-ai-trader/commit/e8542c631b4447f3aceab6046c2ce3dcf4cb964b)
+- Pull request: [#155](https://github.com/NOMORE-M/crypto-ai-trader/pull/155)
+- Summary: Finalize PR #154's merge metadata and confirm PR #148's merged/validated status and the corporate-action follow-up as the next code task. Documentation only; no application code, tests, local data, SQLite stores or runtime settings changed.
+- Validation: documentation consistency review against GitHub merge response and branch inventory. No Python tests required or claimed.
