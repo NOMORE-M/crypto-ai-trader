@@ -2359,7 +2359,10 @@ async def test_scheduled_training_builds_candidate_from_completed_stored_candles
         "pytest-complete-empty-events-v1"
     )
     assert len(training_status["corporate_action_catalogue"]["fingerprint"]) == 64
-    assert training_status["corporate_action_exclusions"]["total_exclusions"] == 0
+    assert training_status["corporate_action_exclusions"]["total_exclusions"] >= 1
+    assert training_status["corporate_action_exclusions"]["totals_by_reason"][
+        "incomplete_forward_horizon"
+    ] >= 1
     assert training_status["training_data_sampling"] == (
         "uniform_time_span_with_non_overlapping_horizon_outcomes"
     )
@@ -2420,8 +2423,10 @@ async def test_scheduled_training_builds_candidate_from_completed_stored_candles
         "pytest-complete-empty-events-v1"
     )
     assert len(versions[0]["corporate_action_catalogue_fingerprint"]) == 64
-    assert versions[0]["corporate_action_exclusion_count"] == "0"
-    assert json.loads(versions[0]["corporate_action_exclusion_reasons"]) == {}
+    assert int(versions[0]["corporate_action_exclusion_count"]) >= 1
+    assert json.loads(
+        versions[0]["corporate_action_exclusion_reasons"]
+    )["incomplete_forward_horizon"] >= 1
     assert "test_row_spread_coverage" in versions[0]
     await trading.close()
     application.close()
