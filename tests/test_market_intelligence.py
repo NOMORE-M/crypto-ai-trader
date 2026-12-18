@@ -1051,6 +1051,9 @@ async def test_market_analysis_accepts_persisted_verified_inactive_candle_gaps()
     market = MarketIntelligenceModule(
         adapters=(BinanceSpotAdapter(),),
         repository=repository,
+        corporate_action_catalogue=_live_analysis_catalogue(
+            selected, candles[0].open_time
+        ),
     )
     inactive_interval = MarketInactivityInterval(
         instrument=selected,
