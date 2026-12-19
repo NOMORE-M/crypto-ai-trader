@@ -30,6 +30,20 @@ Runtime flags were `training_enabled=false`, `runtime_task_running=false`, `sche
 **Safety remains unchanged:** do not call `/api/training/run` or enable training. The owner-local corporate-action catalogue was previously confirmed absent/unconfigured, so the data gate remains open. Schema compatibility does not certify catalogue completeness, model quality or profitability. Keep paper mode and live-trading-disabled controls in force.
 
 
+### Post-PR #172 owner runtime verification — 20 December 2026 (Sydney)
+
+The owner fast-forwarded the VMware primary checkout to `f0fafaa4e505962b94354d71f1799fcddf234e46`; `git status --short` before and after showed the same four untracked owner files. The application was launched with the documented `crypto-ai-trader` command, and the following read-only loopback checks succeeded.
+
+- `/api/settings`: `APP_MODEL_TRAINING_ENABLED.value=false`, `active_value=false`, `restart_required=false`.
+- `/api/health`: paper mode; live trading disabled; scheduler running; `model_ready=false`. Latest completed cycle: 542 instruments discovered, 50 selected/processed, 400 decisions, all NO_TRADE; zero directional decisions, submitted/filled/rejected orders, execution skips or cycle errors.
+- `/api/decision-diagnostics.paper_candidate_fallback_diagnostics`: enabled; eight horizons; **223 records with status=candidate**, 223 evaluated, zero eligible, 223 rejected. Per-horizon candidate counts: 15m 25; 30m 35; 1h 35; 4h 27; 8h 21; 12h 24; 18h 25; 24h 31. This is distinct from the earlier `/api/models` response count of 296 total registry records, which includes registry history beyond current candidate-status rows.
+- Every one of the 223 candidate records failed all four current compatibility checks: `candidate_does_not_use_upward_only_surge_labels`, `candidate_market_feature_definition_is_outdated`, `candidate_surge_label_configuration_mismatch`, and `candidate_surge_probabilities_are_not_calibrated`. Every candidate also failed `held_out_strategy_signal_count_below_minimum`.
+- Additional overlapping rejection counts across the eight horizons: calibration method outdated 130; Brier skill below minimum 150; feature schema outdated 52; outcome sampling outdated 59; calibration class count below minimum 46; calibration ECE above limit 20. Other failures include timeframe mismatch (57), held-out test instrument count below minimum (8), training instrument count below minimum (8), surge Brier score above limit (4), and prediction interval coverage below minimum (1). Reason totals overlap: one candidate may contribute multiple rejection reasons.
+- Independent decision gate: all 400 latest decisions still have `corporate_action_window_unavailable:coverage_missing` (50 per horizon). This remains the direct cause of all-NO_TRADE decisions even if a compatible model were available.
+- `/api/quote-capture`: enabled/running, captured; 542/542 USDT observations saved, zero missing/invalid/duplicate; last success about 172.1 seconds old, `last_error_type=null`.
+
+**Assessment:** persisted candidate artefacts do not satisfy current v5 upward-only label semantics, market-feature v10, the current label fingerprint or calibration requirements; all also lack minimum held-out strategy signal support. Do not select them, relax fallback/promotion gates or treat registry candidate status as readiness. The corporate-action coverage gate is independently blocking all decisions. Keep training disabled until the owner-local catalogue is verifiably complete; do not run `/api/training/run`, modify registry/SQLite data, change thresholds, or bypass the coverage gate. Paper-only and live-disabled controls remain mandatory.
+
 ### Latest owner model readiness and quote evidence — 20 December 2026 (Sydney)
 
 After pulling documentation-only PR #171, the owner queried `/api/health`, `/api/quote-capture`, `/api/decision-diagnostics`, `/api/models`, `/api/settings`, and `df`.
