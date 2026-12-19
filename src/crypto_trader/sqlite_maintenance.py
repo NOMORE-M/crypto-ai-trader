@@ -531,7 +531,8 @@ def market_data_coverage(
             or training_history_candle_limit < training_minimum_feature_history
         ):
             raise SQLiteMaintenanceError(
-                "Training history candle limit must be an integer at least the minimum feature history."
+                "Training history candle limit must be an integer at least the minimum "
+                "feature history."
             )
         if (
             isinstance(training_maximum_feature_lookback, bool)
@@ -539,7 +540,8 @@ def market_data_coverage(
             or training_maximum_feature_lookback < training_minimum_feature_history
         ):
             raise SQLiteMaintenanceError(
-                "Training maximum feature lookback must be an integer at least the minimum feature history."
+                "Training maximum feature lookback must be an integer at least the "
+                "minimum feature history."
             )
         if not normalized_training_quote_asset:
             raise SQLiteMaintenanceError("Training quote asset cannot be empty.")
@@ -1472,7 +1474,10 @@ def _build_parser() -> argparse.ArgumentParser:
         "--training-minimum-feature-history",
         type=int,
         default=21,
-        help="Minimum warm-up candles used to count a market as having feature history (default: 21).",
+        help=(
+            "Minimum warm-up candles used to count a market as having feature "
+            "history (default: 21)."
+        ),
     )
     coverage.add_argument(
         "--training-maximum-feature-lookback",
@@ -1483,7 +1488,10 @@ def _build_parser() -> argparse.ArgumentParser:
     coverage.add_argument(
         "--training-maximum-horizon",
         default="24h",
-        help="Maximum configured forward outcome horizon, recorded as scope metadata (default: 24h).",
+        help=(
+            "Maximum configured forward outcome horizon, recorded as scope metadata "
+            "(default: 24h)."
+        ),
     )
 
     archive_import = commands.add_parser(
