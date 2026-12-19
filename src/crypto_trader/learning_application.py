@@ -1863,6 +1863,88 @@ _OUTCOME_SAMPLING_METHOD_VERSION = 5
 # Bump when candidate forecast/evaluation behavior changes and prior runs must be retried.
 _MODEL_CANDIDATE_EVALUATION_VERSION = 3
 
+
+def _training_summary_compatibility(
+    summary: Mapping[str, object],
+) -> dict[str, object]:
+    """Describe whether a persisted training summary uses the active evaluation schema.
+
+    This is a read-only schema diagnostic. It does not validate the owner-local
+    corporate-action coverage itself and must never trigger a training run.
+    """
+    expected_versions = {
+        "surge_label_version": 5,
+        "feature_schema_version": _FEATURE_SCHEMA_VERSION,
+        "market_feature_definition_version": _MARKET_FEATURE_DEFINITION_VERSION,
+        "calibration_method_version": _CALIBRATION_METHOD_VERSION,
+        "outcome_sampling_method_version": _OUTCOME_SAMPLING_METHOD_VERSION,
+        "model_candidate_evaluation_version": _MODEL_CANDIDATE_EVALUATION_VERSION,
+    }
+    stored_versions = {
+        field: summary.get(field)
+        for field in expected_versions
+    }
+    missing_version_fields = [
+        field for field in expected_versions if field not in summary
+    ]
+    version_mismatches = [
+        {
+            "field": field,
+            "expected": expected,
+            "actual": summary.get(field),
+        }
+        for field, expected in expected_versions.items()
+        if field in summary
+        and (type(summary.get(field)) is not int or summary.get(field) != expected)
+    ]
+    catalogue_provenance_available = isinstance(
+        summary.get("corporate_action_catalogue"), dict
+    )
+    exclusion_diagnostics_available = isinstance(
+        summary.get("corporate_action_exclusions"), dict
+    )
+
+    reasons = [
+        f"{field}_missing"
+        for field in missing_version_fields
+    ]
+    reasons.extend(
+        f"{item['field']}_mismatch"
+        for item in version_mismatches
+    )
+    if not catalogue_provenance_available:
+        reasons.append("corporate_action_provenance_missing")
+    if not exclusion_diagnostics_available:
+        reasons.append("corporate_action_exclusion_diagnostics_missing")
+
+    if version_mismatches:
+        status = "outdated"
+    elif missing_version_fields or not catalogue_provenance_available or not (
+        exclusion_diagnostics_available
+    ):
+        status = "unverified"
+    else:
+        status = "current"
+
+    return {
+        "status": status,
+        "compatible": status == "current",
+        "expected_versions": expected_versions,
+        "stored_versions": stored_versions,
+        "missing_version_fields": missing_version_fields,
+        "version_mismatches": version_mismatches,
+        "corporate_action_provenance_available": catalogue_provenance_available,
+        "corporate_action_exclusion_diagnostics_available": (
+            exclusion_diagnostics_available
+        ),
+        "reasons": reasons,
+        "note": (
+            "Schema compatibility does not certify complete corporate-action "
+            "coverage, model promotion, predictive accuracy, or profitability."
+        ),
+    }
+
+
 _DIRECTION_ORDER: tuple[TradeDirection, ...] = (
     TradeDirection.LONG,
     TradeDirection.SHORT,
@@ -11724,7 +11806,21 @@ class LocalDashboardServer:
                     self._send_json(200, application.decision_diagnostics())
                     return
                 if path == "/api/training":
-                    payload = application.training_status() or {"status": "not_run"}
+                    stored_summary = application.training_status()
+                    if stored_summary is None:
+                        payload: dict[str, object] = {
+                            "status": "not_run",
+                            "summary_compatibility": {
+                                "status": "not_available",
+                                "compatible": False,
+                                "reasons": ["no_persisted_training_summary"],
+                            },
+                        }
+                    else:
+                        payload = dict(stored_summary)
+                        payload["summary_compatibility"] = (
+                            _training_summary_compatibility(stored_summary)
+                        )
                     payload["runtime_task_running"] = application.training_task_running
                     payload["scheduler_running"] = application.is_running
                     payload["training_enabled"] = (
