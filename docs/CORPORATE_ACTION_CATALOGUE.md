@@ -128,6 +128,32 @@ This creates a promising **narrow, positive-event source** for a bStocks instrum
 
 Even complete ERC-8056 log coverage proves only the multiplier-event channel for the identified contract and block range. It does **not** establish corporate-action completeness for ordinary Binance Spot crypto assets, or for a bStock's non-multiplier treatment unless the issuer confirms the multiplier is the exhaustive mechanism.
 
+## Read-only archive-backed training-window inventory
+
+The SQLite maintenance CLI has an opt-in read-only report to identify the broad historical intervals that may need corporate-action source review. From the repository root, use the **effective market-data path**, not the project-local `data/` directory when the application is configured to use the archive:
+
+```bash
+python -m crypto_trader.sqlite_maintenance coverage \
+  --data-dir /mnt/archive/crypto-ai-trader/data \
+  --timeframe 5m \
+  --include-training-window-scope \
+  --training-history-candle-limit 60000 \
+  --training-quote-asset USDT \
+  --training-minimum-feature-history 21 \
+  --training-maximum-feature-lookback 480 \
+  --training-maximum-horizon 24h
+```
+
+The command opens `market_data.sqlite3` with SQLite `mode=ro` and `PRAGMA query_only=ON`. It does not write a report file, touch WAL/SHM state, change the catalogue, or invoke the training/model registry. The scope query uses the same rolling history calculation as scheduled training: `as_of - timeframe_duration * history_candle_limit`, then counts stored candles whose close time is no later than the report's initial UTC timestamp.
+
+For each archived Binance crypto Spot 5m candle series whose symbol ends in `/USDT`, the report includes the completed-candle count in that rolling history, first completed candle open, last completed candle close, and a conservative source-review envelope. A market is marked as a candidate envelope only if it has at least the configured minimum feature-history count and its overall stored span could contain that warm-up plus the configured maximum forward outcome horizon. This is a time-span filter, not a candle-continuity or data-quality validation.
+
+The envelope from first completed candle open through last completed candle close is a **superset** of possible feature-lookback and fully contained outcome windows for that archive history. It is not a list of exact sampled windows. It also is not the exact live-discovered/rotating training batch: archive rows can include markets that are no longer active, and a current discovered instrument with no archived candle rows will not appear. The training pipeline separately validates candle continuity, feature-window quality and outcome completeness, and may reject many candidate windows inside the envelope.
+
+The command defaults mirror current code defaults for `APP_MODEL_TRAINING_HISTORY_CANDLE_LIMIT=60000`, `APP_MODEL_TRAINING_MINIMUM_HISTORY=21`, `APP_MODEL_TRAINING_MAXIMUM_LOOKBACK=480`, the current USDT-only market scope and the longest 24h horizon. Pass the effective configured values explicitly if local runtime overrides differ; run one report per configured quote asset. The report does not read local `.env` or dashboard settings, and the operator must ensure the parameters match the intended training configuration.
+
+**This report only scopes source research.** It does not establish that an official source is exhaustive, mark coverage complete, create event records, or make any window eligible. Use the output to prepare a separate owner-local evidence manifest and review each exact identity/interval against authoritative sources. Keep all catalogue records absent or incomplete until that review supports them.
+
 ### Coverage assertion evidence standard
 
 A coverage record is a positive claim that the authoritative source set was reviewed exhaustively for the exact identity and interval. Before setting `complete=true`, retain an owner-local review manifest (separate from the catalogue until the schema supports richer evidence) containing at least:
