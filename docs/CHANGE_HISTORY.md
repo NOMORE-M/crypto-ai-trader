@@ -1046,3 +1046,15 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 - Summary: reconcile the README with merged PR #166 and the exact current main SHA; record the owner-supplied `/api/training` status without conflating the persisted `candidate_rejected` result with the live disabled-training flag; document the local training safety override and corporate-action catalogue prerequisite; expand the low-entry/early-surge evaluation framework to distinguish event ranking, timing, executable entry path, after-cost economics and robustness. No application source, tests, model artifacts, owner-local settings, databases, credentials or trading controls are changed.
 - Validation: GitHub content re-read on the task branch; README checkpoint and merge SHA, handover runtime interpretation, and deep-analysis addendum verified. Documentation-only; no Python behavior tests are required or claimed. VMware remains authoritative for the full code/test suite after the owner pulls the merged main.
 - Workflow: one disposable branch, one PR to main; `delete_branch_on_merge=true`. Merge only after reviewing the exact diff and ensuring no stale base conflict. 
+
+
+## Owner VMware validation checkpoint — 20 December 2026 (Sydney)
+- Checkout: the immediately preceding owner terminal transcript confirmed `4a246e01327e1a2b3c6372fc763224142f3f1264` as local `HEAD`; the subsequent supplied test output followed with no intervening pull shown. The test-log excerpt itself does not repeat the SHA assertion, so this attribution retains that evidence qualification.
+- Environment: Python 3.12.3, Linux VMware virtual machine.
+- Ruff: `ruff check src tests` — **All checks passed!**
+- Strict typing: `mypy` — **Success: no issues found in 14 source files**.
+- Full suite: `pytest --cov=crypto_trader --cov-report=term-missing` — **555 collected; 554 passed, 1 skipped, 0 failed in 46.96s**.
+- Coverage: **82% total** (11,062 statements; 1,955 missed).
+- Skip: `tests/test_market_intelligence.py:3018`, the optional read-only Binance integration test requiring `BINANCE_PUBLIC_INTEGRATION=1`.
+- Acceptance: owner VMware is authoritative. GitHub-hosted Actions are not the project's acceptance gate. No training run or model promotion is evidenced by this check output; training remains disabled pending a verified owner-local corporate-action catalogue.
+- Scope: verification only. No source, tests, runtime settings, owner-local files, SQLite stores, market data, or model artifacts were changed by the test run.
