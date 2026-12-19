@@ -841,4 +841,3 @@ Forward quote capture remains operational: 542/542 USDT Spot instruments were sa
 PR [#172](https://github.com/NOMORE-M/crypto-ai-trader/pull/172), merged as `aa861222465e0eccc10ee4712193533398e21e45`, provides the read-only candidate-rejection reasons. Its addition did not change candidate eligibility, promotion thresholds, spread/after-cost requirements, candidate registry status or trading behavior.
 
 Keep training disabled until the owner-local catalogue can be verified complete for the intended universe and interval. Preserve paper-only mode, live-disabled controls, and existing calibration, support, point-in-time spread and positive after-cost promotion gates.
-Keep training disabled until the owner-local catalogue can be verified complete for the intended universe and interval. Preserve paper-only mode, live-disabled controls, and existing calibration, support, point-in-time spread and positive after-cost promotion gates.
