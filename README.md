@@ -200,7 +200,7 @@ For a read-only inventory of stored historical candles across every symbol and t
 
 For a read-only explanation of the current latest-ticker and bounded candle-range SQLite access paths, run `crypto-ai-trader-sqlite audit-query-plans --data-dir /path/to/data`. It uses `EXPLAIN QUERY PLAN` against a read-only connection and reports the selected plan details plus each table's primary-key columns; it does not execute the SELECTs, fetch market rows, benchmark, or modify the database.
 
-For broader historical Binance Spot 5-minute candles, use the bounded public-archive importer. The simplest broad-universe invocation uses the union of symbols recorded in the local Binance Spot ticker and candle tables, including inactive historical symbols. You can also supply any number of extra symbols in a UTF-8 file (one `BASE/QUOTE` per line); neither method is limited to the ten-symbol live microstructure watchlist. The first invocation is a **dry run** and downloads/checksums archives without writing:
+For broader historical Binance Spot 5-minute candles, use the bounded public-archive importer. By default, `--all-stored-spot-symbols` selects the union of symbols recorded in the local Binance Spot ticker and candle tables whose quote asset is **USDT**, including inactive historical symbols. Use `--stored-quote-asset USDC` to select another quote asset, or `--stored-quote-asset '*'` to explicitly include all stored Spot quote assets. This filter applies only to the database-derived `--all-stored-spot-symbols` set; explicit `--symbol` and `--symbols-file` entries remain exactly as supplied and should be reviewed separately. You can supply any number of extra symbols in a UTF-8 file (one `BASE/QUOTE` per line); neither method is limited to the ten-symbol live microstructure watchlist. The first invocation is a **dry run** and downloads/checksums archives without writing:
 
 ```bash
 crypto-ai-trader-sqlite import-binance-spot-klines \
@@ -232,7 +232,7 @@ crypto-ai-trader-sqlite import-binance-spot-klines \
 
 The CLI verifies the backup manifest and checksums again before writing. Writes commit one archive at a time, not as one global batch; if a later archive fails, earlier completed archives remain committed and may be safely retried. Keep the runtime stopped throughout an applying run.
 
-Historical Binance Spot aggregate trades can also be imported into the existing flow-observation schema. This command is separate from candle import and does not create quotes or spread:
+Historical Binance Spot aggregate trades can also be imported into the existing flow-observation schema. It uses the same `--all-stored-spot-symbols` / `--stored-quote-asset` selection (USDT by default) and explicit-symbol behaviour as the candle importer. This command is separate from candle import and does not create quotes or spread:
 
 ```bash
 crypto-ai-trader-sqlite import-binance-spot-aggtrades \

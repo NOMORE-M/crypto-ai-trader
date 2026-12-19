@@ -660,7 +660,39 @@ def test_binance_archive_import_cli_accepts_all_persisted_spot_symbols() -> None
     )
 
     assert arguments.all_stored_spot_symbols is True
+    assert arguments.stored_quote_asset == "USDT"
     assert arguments.apply is False
+
+
+def test_archive_import_cli_quote_asset_defaults_and_overrides_are_explicit() -> None:
+    parser = _build_parser()
+    common = [
+        "--all-stored-spot-symbols",
+        "--start-date",
+        "2024-12-01",
+        "--end-date",
+        "2024-12-02",
+    ]
+
+    kline_default = parser.parse_args(["import-binance-spot-klines", *common])
+    kline_usdc = parser.parse_args([
+        "import-binance-spot-klines", *common, "--stored-quote-asset", "USDC"
+    ])
+    kline_all = parser.parse_args([
+        "import-binance-spot-klines", *common, "--stored-quote-asset", "*"
+    ])
+    aggtrade_default = parser.parse_args([
+        "import-binance-spot-aggtrades", *common
+    ])
+    aggtrade_usdc = parser.parse_args([
+        "import-binance-spot-aggtrades", *common, "--stored-quote-asset", "USDC"
+    ])
+
+    assert kline_default.stored_quote_asset == "USDT"
+    assert kline_usdc.stored_quote_asset == "USDC"
+    assert kline_all.stored_quote_asset == "*"
+    assert aggtrade_default.stored_quote_asset == "USDT"
+    assert aggtrade_usdc.stored_quote_asset == "USDC"
 
 
 def test_binance_archive_apply_requires_stopped_application_acknowledgement(
@@ -728,6 +760,7 @@ def test_aggtrade_archive_cli_defaults_to_dry_run_and_broad_symbols() -> None:
 
     assert arguments.command == "import-binance-spot-aggtrades"
     assert arguments.all_stored_spot_symbols is True
+    assert arguments.stored_quote_asset == "USDT"
     assert arguments.apply is False
     assert arguments.backup_dir is None
     assert arguments.max_archives == 24

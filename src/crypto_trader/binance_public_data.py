@@ -105,8 +105,23 @@ def _normalise_symbol(symbol: str) -> tuple[str, Instrument]:
     return f"{base_asset}{quote_asset}", instrument
 
 
-def stored_spot_symbols(data_directory: Path) -> tuple[str, ...]:
-    """Return the union of symbols ever stored in the local Binance Spot tables."""
+def stored_spot_symbols(
+    data_directory: Path,
+    *,
+    quote_asset: str | None = "USDT",
+) -> tuple[str, ...]:
+    """Return stored Binance Spot symbols for one quote asset (USDT by default).
+
+    Pass quote_asset=None only when an explicitly all-quote inventory is required.
+    """
+    selected_quote = None
+    if quote_asset is not None:
+        if not isinstance(quote_asset, str):
+            raise BinancePublicDataError("quote_asset must be an alphanumeric code or None.")
+        selected_quote = quote_asset.strip().upper()
+        if not selected_quote or not selected_quote.isalnum():
+            raise BinancePublicDataError("quote_asset must be an alphanumeric code or None.")
+
     database_path = data_directory.expanduser().resolve() / "market_data.sqlite3"
     if not database_path.is_file():
         raise BinancePublicDataError(
@@ -150,11 +165,16 @@ def stored_spot_symbols(data_directory: Path) -> tuple[str, ...]:
                 ).fetchall()
                 for row in rows:
                     _, instrument = _normalise_symbol(str(row["symbol"]))
+                    if selected_quote is not None and instrument.quote_asset != selected_quote:
+                        continue
                     symbols.add(instrument.symbol)
             if not symbols:
-                raise BinancePublicDataError(
-                    "No Binance Spot symbols were found in the local ticker/candle tables."
-                )
+                message = "No Binance Spot symbols were found in the local ticker/candle tables"
+                if selected_quote is not None:
+                    message += f" for quote asset {selected_quote!r}."
+                else:
+                    message += "."
+                raise BinancePublicDataError(message)
             return tuple(sorted(symbols))
         finally:
             connection.close()
