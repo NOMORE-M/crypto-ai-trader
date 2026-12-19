@@ -93,6 +93,7 @@ echo "===== read-only archive-backed training-window inventory ====="
 ```
 
 The application can remain running. The command uses SQLite `mode=ro` and `PRAGMA query_only=ON`; it does not write a report file, create backups, modify SQLite/WAL/SHM, change settings, alter the catalogue or invoke training. Return the complete summary and market list for review. Do not convert any report row into a `complete=true` coverage assertion: authoritative source review and exact identity/interval evidence are still required.
+
 ### Post-PR #172 owner runtime verification — 20 December 2026 (Sydney)
 
 The owner fast-forwarded the VMware primary checkout to `f0fafaa4e505962b94354d71f1799fcddf234e46`; `git status --short` before and after showed the same four untracked owner files. The application was launched with the documented `crypto-ai-trader` command, and the following read-only loopback checks succeeded.
