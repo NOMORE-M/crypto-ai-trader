@@ -494,7 +494,11 @@ def market_data_coverage(
     training_scope_start_ms: int | None = None
     training_scope_timeframe_ms: int | None = None
     training_scope_horizon_ms: int | None = None
-    normalized_training_quote_asset = training_quote_asset.strip().upper()
+    normalized_training_quote_asset = (
+        training_quote_asset.strip().upper()
+        if isinstance(training_quote_asset, str)
+        else ""
+    )
     if include_training_window_scope:
         if timeframe is None:
             raise SQLiteMaintenanceError(
@@ -513,20 +517,20 @@ def market_data_coverage(
                 "Training maximum horizon must be a fixed interval such as 24h."
             )
         if (
-            isinstance(training_history_candle_limit, bool)
-            or not isinstance(training_history_candle_limit, int)
-            or training_history_candle_limit < training_minimum_feature_history
-        ):
-            raise SQLiteMaintenanceError(
-                "Training history candle limit must be an integer at least the minimum feature history."
-            )
-        if (
             isinstance(training_minimum_feature_history, bool)
             or not isinstance(training_minimum_feature_history, int)
             or training_minimum_feature_history < 21
         ):
             raise SQLiteMaintenanceError(
                 "Training minimum feature history must be an integer of at least 21 candles."
+            )
+        if (
+            isinstance(training_history_candle_limit, bool)
+            or not isinstance(training_history_candle_limit, int)
+            or training_history_candle_limit < training_minimum_feature_history
+        ):
+            raise SQLiteMaintenanceError(
+                "Training history candle limit must be an integer at least the minimum feature history."
             )
         if (
             isinstance(training_maximum_feature_lookback, bool)
@@ -687,6 +691,8 @@ def market_data_coverage(
                             and first_window_ms is not None
                             and last_window_ms is not None
                         )
+                        review_start: str | None = None
+                        review_end: str | None = None
                         if has_feature_history:
                             review_start = datetime.fromtimestamp(
                                 int(first_window_ms) / 1000,
@@ -696,10 +702,18 @@ def market_data_coverage(
                                 int(last_window_ms) / 1000,
                                 tz=UTC,
                             ).isoformat()
-                            scope_status = "candidate_review_envelope"
+                            required_span_ms = (
+                                training_minimum_feature_history
+                                * training_scope_timeframe_ms
+                                + training_scope_horizon_ms
+                            )
+                            available_span_ms = int(last_window_ms) - int(first_window_ms)
+                            scope_status = (
+                                "candidate_review_envelope"
+                                if available_span_ms >= required_span_ms
+                                else "maximum_horizon_span_not_available"
+                            )
                         else:
-                            review_start = None
-                            review_end = None
                             scope_status = "insufficient_completed_candles"
                         training_scope_markets.append(
                             {
@@ -1181,6 +1195,9 @@ def market_data_coverage(
                     "candidate_market_count": len(training_scope_markets),
                     "markets_with_candidate_review_envelopes": (
                         statuses.get("candidate_review_envelope", 0)
+                    ),
+                    "markets_with_feature_history_but_short_maximum_horizon_span": (
+                        statuses.get("maximum_horizon_span_not_available", 0)
                     ),
                     "markets_with_insufficient_history": (
                         statuses.get("insufficient_completed_candles", 0)
