@@ -436,12 +436,8 @@ def _verify_file(path: Path) -> None:
         raise SQLiteMaintenanceError(f"Integrity check failed for {path.name}.") from exc
 
 
-def _quote_snapshot_interval_ms(dataset: str) -> int | None:
-    """Return a fixed quote-snapshot bucket duration, or None for calendar intervals."""
-    prefix = "spot_quote_snapshot_"
-    if not dataset.startswith(prefix):
-        return None
-    timeframe = dataset[len(prefix):]
+def _fixed_interval_ms(timeframe: str) -> int | None:
+    """Return a fixed interval duration, or None for malformed/calendar intervals."""
     if len(timeframe) < 2 or not timeframe[:-1].isdigit():
         return None
     amount = int(timeframe[:-1])
@@ -455,6 +451,14 @@ def _quote_snapshot_interval_ms(dataset: str) -> int | None:
         "w": 604_800_000,
     }.get(timeframe[-1])
     return amount * unit_ms if unit_ms is not None else None
+
+
+def _quote_snapshot_interval_ms(dataset: str) -> int | None:
+    """Return a fixed quote-snapshot bucket duration, or None for calendar intervals."""
+    prefix = "spot_quote_snapshot_"
+    if not dataset.startswith(prefix):
+        return None
+    return _fixed_interval_ms(dataset[len(prefix):])
 
 
 def market_data_coverage(
@@ -493,6 +497,7 @@ def market_data_coverage(
     generated_at = datetime.now(UTC)
     generated_at_ms = int(generated_at.timestamp() * 1000)
     training_scope_start_ms: int | None = None
+    training_scope_end_ms: int | None = None
     training_scope_timeframe_ms: int | None = None
     training_scope_horizon_ms: int | None = None
     normalized_training_quote_asset = (
@@ -505,10 +510,8 @@ def market_data_coverage(
             raise SQLiteMaintenanceError(
                 "--include-training-window-scope requires an exact --timeframe filter."
             )
-        training_scope_timeframe_ms = _quote_snapshot_interval_ms(timeframe)
-        training_scope_horizon_ms = _quote_snapshot_interval_ms(
-            training_maximum_horizon
-        )
+        training_scope_timeframe_ms = _fixed_interval_ms(timeframe)
+        training_scope_horizon_ms = _fixed_interval_ms(training_maximum_horizon)
         if training_scope_timeframe_ms is None:
             raise SQLiteMaintenanceError(
                 "Training window scope requires a fixed candle timeframe such as 5m."
@@ -545,8 +548,9 @@ def market_data_coverage(
             )
         if not normalized_training_quote_asset:
             raise SQLiteMaintenanceError("Training quote asset cannot be empty.")
+        training_scope_end_ms = generated_at_ms
         training_scope_start_ms = (
-            generated_at_ms
+            training_scope_end_ms
             - training_scope_timeframe_ms * training_history_candle_limit
         )
     try:
@@ -588,6 +592,7 @@ def market_data_coverage(
             select_training_parameters: tuple[object, ...] = ()
             if include_training_window_scope:
                 assert training_scope_start_ms is not None
+                assert training_scope_end_ms is not None
                 select_training_window = (
                     ", SUM(CASE WHEN open_time_ms >= ? AND close_time_ms <= ? "
                     "THEN 1 ELSE 0 END) AS training_window_candle_count "
@@ -598,11 +603,11 @@ def market_data_coverage(
                 )
                 select_training_parameters = (
                     training_scope_start_ms,
-                    generated_at_ms,
+                    training_scope_end_ms,
                     training_scope_start_ms,
-                    generated_at_ms,
+                    training_scope_end_ms,
                     training_scope_start_ms,
-                    generated_at_ms,
+                    training_scope_end_ms,
                 )
             rows = connection.execute(
                 "SELECT exchange_id, market_type, product_type, symbol, timeframe, "
@@ -1176,6 +1181,7 @@ def market_data_coverage(
             training_window_scope: dict[str, object] | None = None
             if include_training_window_scope:
                 assert training_scope_start_ms is not None
+                assert training_scope_end_ms is not None
                 assert training_scope_timeframe_ms is not None
                 assert training_scope_horizon_ms is not None
                 history_start = datetime.fromtimestamp(
@@ -1192,7 +1198,10 @@ def market_data_coverage(
                     "quote_asset_filter": normalized_training_quote_asset,
                     "history_candle_limit": training_history_candle_limit,
                     "requested_history_start_utc": history_start.isoformat(),
-                    "requested_history_end_utc": generated_at.isoformat(),
+                    "requested_history_end_utc": datetime.fromtimestamp(
+                        training_scope_end_ms / 1000,
+                        tz=UTC,
+                    ).isoformat(),
                     "minimum_feature_history_candles": training_minimum_feature_history,
                     "maximum_feature_lookback_candles": training_maximum_feature_lookback,
                     "maximum_outcome_horizon": training_maximum_horizon,
