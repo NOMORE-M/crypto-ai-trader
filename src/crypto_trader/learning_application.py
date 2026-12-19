@@ -1444,6 +1444,57 @@ class ForecastEvaluationExample:
             )
 
 
+def _average_precision(
+    scores: Sequence[Decimal],
+    labels: Sequence[bool],
+) -> Decimal | None:
+    """Return tie-safe binary average precision, or None without both classes.
+
+    Equal scores are evaluated as one threshold group so input ordering cannot
+    influence ranking quality. A one-class test set has no useful ranking
+    discrimination evidence and is reported as unavailable.
+    """
+    if len(scores) != len(labels) or not scores:
+        raise ValueError("Average-precision scores and labels must have equal non-zero length.")
+    positive_count = sum(labels)
+    if positive_count == 0 or positive_count == len(labels):
+        return None
+
+    ranked = sorted(
+        zip(scores, labels, strict=True),
+        key=lambda item: item[0],
+        reverse=True,
+    )
+    cumulative_true = 0
+    cumulative_seen = 0
+    previous_score: Decimal | None = None
+    group_true = 0
+    group_size = 0
+    average_precision = _ZERO
+
+    for score, label in ranked:
+        if previous_score is not None and score != previous_score:
+            cumulative_true += group_true
+            cumulative_seen += group_size
+            if group_true:
+                average_precision += (
+                    Decimal(group_true) / Decimal(positive_count)
+                ) * (Decimal(cumulative_true) / Decimal(cumulative_seen))
+            group_true = 0
+            group_size = 0
+        previous_score = score
+        group_true += int(label)
+        group_size += 1
+
+    if group_true:
+        cumulative_true += group_true
+        cumulative_seen += group_size
+        average_precision += (
+            Decimal(group_true) / Decimal(positive_count)
+        ) * (Decimal(cumulative_true) / Decimal(cumulative_seen))
+    return average_precision
+
+
 @dataclass(frozen=True, slots=True)
 class ForecastEvaluationMetrics:
     """Aggregate probability, direction, return and interval metrics."""
@@ -1458,6 +1509,7 @@ class ForecastEvaluationMetrics:
     surge_recall: Decimal | None
     surge_brier_skill_score: Decimal | None
     surge_log_loss: Decimal
+    surge_average_precision: Decimal | None
     surge_positive_count: int
     surge_negative_count: int
     tested_instruments: tuple[str, ...] = ()
@@ -1657,6 +1709,10 @@ class ForecastEvaluator:
 
         count = Decimal(len(examples))
         surge_negative_count = len(examples) - surge_positive_count
+        surge_average_precision = _average_precision(
+            tuple(example.forecast.surge_probability for example in examples),
+            tuple(example.outcome.is_surge for example in examples),
+        )
         ordered_time_to_surge = sorted(time_to_surge_values)
         middle = len(ordered_time_to_surge) // 2
         median_time_to_surge = (
@@ -1707,6 +1763,7 @@ class ForecastEvaluator:
             ),
             surge_brier_skill_score=brier_skill_score,
             surge_log_loss=Decimal(str(surge_log_loss / len(examples))),
+            surge_average_precision=surge_average_precision,
             surge_positive_count=surge_positive_count,
             surge_negative_count=surge_negative_count,
             tested_instruments=tuple(sorted({
@@ -1804,7 +1861,7 @@ _MARKET_FEATURE_DEFINITION_VERSION = 10
 _CALIBRATION_METHOD_VERSION = 3
 _OUTCOME_SAMPLING_METHOD_VERSION = 5
 # Bump when candidate forecast/evaluation behavior changes and prior runs must be retried.
-_MODEL_CANDIDATE_EVALUATION_VERSION = 2
+_MODEL_CANDIDATE_EVALUATION_VERSION = 3
 
 _DIRECTION_ORDER: tuple[TradeDirection, ...] = (
     TradeDirection.LONG,
@@ -3331,41 +3388,10 @@ class LinearModelTrainer:
             if test_positive_count else None
         )
 
-        # Average precision with tied scores grouped together, so arbitrary row
-        # ordering cannot change the result for equal model probabilities.
-        ranked = sorted(
-            zip(test_probabilities, test_labels, strict=True),
-            key=lambda item: item[0],
-            reverse=True,
+        average_precision = _average_precision(
+            tuple(Decimal(str(value)) for value in test_probabilities),
+            tuple(bool(value) for value in test_labels),
         )
-        average_precision: float | None = None
-        if test_positive_count:
-            cumulative_true = 0
-            cumulative_seen = 0
-            previous_score: float | None = None
-            group_true = 0
-            group_size = 0
-            precision_recall_area = 0.0
-            for score, label in ranked:
-                if previous_score is not None and score != previous_score:
-                    if group_true:
-                        cumulative_true += group_true
-                        cumulative_seen += group_size
-                        precision_recall_area += (
-                            group_true / test_positive_count
-                        ) * (cumulative_true / cumulative_seen)
-                    group_true = 0
-                    group_size = 0
-                previous_score = score
-                group_true += label
-                group_size += 1
-            if group_true:
-                cumulative_true += group_true
-                cumulative_seen += group_size
-                precision_recall_area += (
-                    group_true / test_positive_count
-                ) * (cumulative_true / cumulative_seen)
-            average_precision = precision_recall_area
 
         fixed_round_trip_cost = (
             self.config.paper_fee_rate * Decimal("2")
@@ -3751,7 +3777,7 @@ class LinearModelTrainer:
             confusion[index][index] for index in range(class_count)
         ) / test_sample_count
         per_class_metrics: dict[str, dict[str, str | None]] = {}
-        per_class_average_precision: dict[str, float | None] = {}
+        per_class_average_precision: dict[str, Decimal | None] = {}
         per_class_recalls: list[float] = []
         for class_index, class_name in enumerate(_DIRECTIONAL_BARRIER_ORDER):
             true_positive = confusion[class_index][class_index]
@@ -3772,40 +3798,10 @@ class LinearModelTrainer:
             scores = tuple(
                 row[class_index] for row in test_probability_rows
             )
-            positive_count = sum(binary_labels)
-            average_precision: float | None = None
-            if positive_count:
-                ranked = sorted(
-                    zip(scores, binary_labels, strict=True),
-                    key=lambda item: item[0],
-                    reverse=True,
-                )
-                cumulative_true = 0
-                cumulative_seen = 0
-                previous_score: float | None = None
-                group_true = 0
-                group_size = 0
-                area = 0.0
-                for score, label in ranked:
-                    if previous_score is not None and score != previous_score:
-                        if group_true:
-                            cumulative_true += group_true
-                            cumulative_seen += group_size
-                            area += (
-                                group_true / positive_count
-                            ) * (cumulative_true / cumulative_seen)
-                        group_true = 0
-                        group_size = 0
-                    previous_score = score
-                    group_true += label
-                    group_size += 1
-                if group_true:
-                    cumulative_true += group_true
-                    cumulative_seen += group_size
-                    area += (
-                        group_true / positive_count
-                    ) * (cumulative_true / cumulative_seen)
-                average_precision = area
+            average_precision = _average_precision(
+                tuple(Decimal(str(score)) for score in scores),
+                tuple(bool(label) for label in binary_labels),
+            )
             per_class_average_precision[class_name] = average_precision
             class_brier = sum(
                 (row[class_index] - float(label == class_index)) ** 2
@@ -4489,44 +4485,6 @@ class LinearModelTrainer:
             test_labels.append(int(barrier.barrier_class == "LOWER_FIRST"))
             down_probabilities.append(float(forecast.probability_down))
 
-        def average_precision(
-            probabilities: Sequence[float],
-            labels: Sequence[int],
-        ) -> float | None:
-            positive_count = sum(labels)
-            if positive_count == 0 or positive_count == len(labels):
-                return None
-            ranked = sorted(
-                zip(probabilities, labels, strict=True),
-                key=lambda item: item[0],
-                reverse=True,
-            )
-            cumulative_true = 0
-            cumulative_seen = 0
-            previous_score: float | None = None
-            group_true = 0
-            group_size = 0
-            area = 0.0
-            for score, label in ranked:
-                if previous_score is not None and score != previous_score:
-                    if group_true:
-                        cumulative_true += group_true
-                        cumulative_seen += group_size
-                        area += (
-                            group_true / positive_count
-                        ) * (cumulative_true / cumulative_seen)
-                    group_true = 0
-                    group_size = 0
-                previous_score = score
-                group_true += label
-                group_size += 1
-            if group_true:
-                cumulative_true += group_true
-                cumulative_seen += group_size
-                area += (
-                    group_true / positive_count
-                ) * (cumulative_true / cumulative_seen)
-            return area
 
         sample_count = len(test_labels)
         positive_count = sum(test_labels)
@@ -4566,9 +4524,13 @@ class LinearModelTrainer:
                 strict=True,
             )
         ) / sample_count
-        baseline_average_precision = average_precision(
-            down_probabilities,
-            test_labels,
+        baseline_average_precision_value = _average_precision(
+            tuple(Decimal(str(value)) for value in down_probabilities),
+            tuple(bool(label) for label in test_labels),
+        )
+        baseline_average_precision = (
+            float(baseline_average_precision_value)
+            if baseline_average_precision_value is not None else None
         )
         baseline_mean_probability = sum(down_probabilities) / sample_count
 
@@ -5847,6 +5809,10 @@ class SQLiteModelRegistry:
                     if metrics.surge_brier_skill_score is not None else None
                 ),
                 "surge_log_loss": str(metrics.surge_log_loss),
+                "surge_average_precision": (
+                    str(metrics.surge_average_precision)
+                    if metrics.surge_average_precision is not None else None
+                ),
                 "surge_positive_count": metrics.surge_positive_count,
                 "surge_negative_count": metrics.surge_negative_count,
                 "tested_instruments": list(metrics.tested_instruments),
@@ -5956,6 +5922,10 @@ class SQLiteModelRegistry:
                 if test_metrics.surge_brier_skill_score is not None else None
             ),
             "surge_log_loss": str(test_metrics.surge_log_loss),
+            "surge_average_precision": (
+                str(test_metrics.surge_average_precision)
+                if test_metrics.surge_average_precision is not None else None
+            ),
             "surge_positive_count": test_metrics.surge_positive_count,
             "surge_negative_count": test_metrics.surge_negative_count,
             "tested_instruments": list(test_metrics.tested_instruments),
@@ -6322,6 +6292,11 @@ class SQLiteModelRegistry:
                 ),
                 "surge_brier_skill_score": str(
                     json.loads(str(row["metrics_json"])).get("surge_brier_skill_score") or ""
+                ),
+                "surge_average_precision": (
+                    str(json.loads(str(row["metrics_json"])).get("surge_average_precision"))
+                    if json.loads(str(row["metrics_json"])).get("surge_average_precision")
+                    is not None else ""
                 ),
                 "surge_probability_threshold": str(
                     json.loads(str(row["metrics_json"])).get("surge_probability_threshold") or ""
@@ -6821,6 +6796,10 @@ class LearningApplicationModule:
                     if metrics.surge_brier_skill_score is not None else None
                 ),
                 "surge_log_loss": str(metrics.surge_log_loss),
+                "surge_average_precision": (
+                    str(metrics.surge_average_precision)
+                    if metrics.surge_average_precision is not None else None
+                ),
                 "surge_precision_at_threshold": (
                     str(metrics.surge_precision)
                     if metrics.surge_precision is not None else None
