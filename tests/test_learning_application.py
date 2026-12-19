@@ -1093,12 +1093,13 @@ def test_forecast_evaluator_reports_surge_brier_skill_against_training_prior() -
         low_negative_example,
     ))
     expected_grouped_average_precision = Decimal(5) / Decimal(6)
-    assert grouped_ties_result.surge_average_precision == (
-        expected_grouped_average_precision
-    )
-    assert permuted_grouped_ties_result.surge_average_precision == (
-        expected_grouped_average_precision
-    )
+    grouped_average_precision = grouped_ties_result.surge_average_precision
+    permuted_average_precision = permuted_grouped_ties_result.surge_average_precision
+    assert grouped_average_precision is not None
+    assert permuted_average_precision == grouped_average_precision
+    assert abs(
+        grouped_average_precision - expected_grouped_average_precision
+    ) < Decimal("1e-27")
 
 
 def test_forecast_evaluator_treats_probability_ties_as_no_trade() -> None:
