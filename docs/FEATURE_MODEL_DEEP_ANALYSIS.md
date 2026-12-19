@@ -1,10 +1,65 @@
 # Deep Feature and Model Analysis — Upward Surge First
 
-**Research cut-off:** 19 December 2026 (Sydney)  
+**Research cut-off:** 20 December 2026 (Sydney)  
 **Scope:** Current `main` source, merged research implementations, documented owner-PC training evidence, and next evidence-led work for early LONG surges with secondary downside-risk detection.
 
 **Implementation status (current `main`):** The production system is a paper-only, 5-minute Binance Spot platform with eight independent horizons (15m, 30m, 1h, 4h, 8h, 12h, 18h and 24h). Current compatibility versions are surge-label policy v5, feature schema v3, market-feature definition v10, calibration method v3 and outcome sampling v5. The production learner remains the regularised linear model family; early-surge and first-passage heads are research-only. PR #157 adds a versioned, fail-closed corporate-action event/coverage catalogue across feature lookbacks, forward outcome labels and live inference. PR #145 registers the existing Spot microstructure feature provider when either broad quote snapshots or the optional microstructure stream is enabled. The latest documentation reconciliation is PR #159 (merged 18 December 2026 at 16:08:24 UTC); its changes do not alter model code or validation status. The exact PR #157 source-bearing head `7b84aa39fc857fa777dc7440058258df002b79b5` passed owner VMware validation on Python 3.12.3 (Ruff passed; strict mypy passed on 14 source files; pytest 549 passed, 1 optional skip, 0 failed; 82% coverage). PR #158 recorded that result. The latest owner-data training evidence remains pre-provider-fix/pre-PR-157 and cannot be used to assess the current code. The checked-in corporate-action example is empty and authorises no coverage; curate and review the owner-local catalogue before retraining. Collector continuity and a 47-hour forward quote archive do not prove held-out selected-signal spread coverage or profitability.
 
+
+## Current continuation addendum — 20 December 2026 (Sydney)
+
+This addendum records the latest GitHub and owner-runtime evidence after PR #166. It does not supersede the detailed 19 December research analysis below except where an explicit status statement has changed. No post-PR #157 owner-data retraining or promoted model has been supplied; therefore this is an implementation/experimental-design update, not a new empirical claim about predictive accuracy.
+
+### Runtime state: candidate rejection is not a runtime failure
+
+The owner’s `/api/training` response is:
+
+```json
+{
+  "status": "candidate_rejected",
+  "runtime_task_running": false,
+  "scheduler_running": true,
+  "training_enabled": false
+}
+```
+
+The application maps the persisted last training summary into `status`, then independently adds the current task, scheduler and enabled flags. Consequently, this response means that the last completed training attempt ended without promotion, no training task is currently running, the scheduler remains alive, and model training is disabled. It does not identify a newly failing training process. Training is intentionally disabled through the local dashboard override while the corporate-action catalogue is absent/unverified; current-main fingerprint changes may otherwise trigger a resource-intensive full-universe run. Do not start a manual run or switch the setting on until that catalogue gate is genuinely resolved.
+
+The owner confirmed VMware checkout HEAD `18e51544f2abad36d83c69209e1b000a521b80ed`, which is PR #166's merge commit, then started the local dashboard application. This transcript does not include current-merge-SHA Ruff/mypy/full-pytest output. PR #166's report gives full pytest (554 passed, one optional read-only Binance integration skip) and strict mypy on `f5895f672a376b8eb27e87121090aa4bf49c5bd2`, followed by Ruff passing on `e0dadd871a03e426e0eccdbbf8417f2177a6b91c`; the only later source change was a no-behaviour error-message formatting simplification. Treat these as strong adjacent-head evidence, not as a test run on the merge SHA itself.
+
+### PR #166 archive selection correction
+
+The historical Binance Spot archive importer now scopes the database-derived `--all-stored-spot-symbols` universe to USDT by default. An explicit `--stored-quote-asset USDC` selects USDC, and `--stored-quote-asset '*'` opts into every stored Spot quote asset. Explicit symbols and symbols files remain unfiltered. This is an import-scope integrity improvement; it does not alter live universe discovery, model features, quote capture, training labels or promotion policy.
+
+### Re-state the actual objective: early entry, not merely eventual surge classification
+
+The target is to enter while the price is still attractive and before the principal upward expansion, then exit into strength. The current production event remains `+5% before an initial -6% stop` at any point within a horizon. That target asks whether a favourable path eventually occurred; it does not require the model to identify the beginning of that path. A model may rank eventual surge events well while still entering after most of the move has already happened.
+
+The first-third-of-horizon research label adds an early-arrival condition, but it remains a completed-candle upper bound. At a 5-minute base timeframe, it is especially coarse at 15m and 30m horizons and cannot reveal the true intrabar sequence. It should therefore be treated as a timing diagnostic, not as proof of a fill at a local low. The next research should keep the following questions separate:
+
+- **Can the model recognise a surge-prone state?** Evaluate untouched held-out AP (including support and positive/negative counts), fixed-threshold precision/recall, Brier skill against a prior computed from training rows only, log loss, and calibration ECE. AP is useful for imbalanced event ranking but a small number of positives makes it unstable; report counts and repeat over future windows.
+- **Does the signal arrive early enough to matter?** Report first-third event support/precision, median and distribution of time-to-surge, bars from entry to target, and the share of the eventual favourable move already spent at next-candle entry. Keep all timing calculations strictly in the outcome partition; do not use future extrema as features or select the entry retrospectively.
+- **Could the paper entry actually be executed economically?** Use the next eligible candle open for the entry path, point-in-time positive spread at the actual selected row, configured paper fee and slippage assumptions, and the same stop/trailing/horizon exit logic used by the paper ledger. Ambiguous same-candle stop/target ordering remains conservatively stop-first. Require complete selected-signal spread evidence before publishing after-cost expectancy.
+- **Does the edge generalise?** Repeat across chronological future windows and held-out instruments. Preserve natural prevalence, purge overlapping outcome windows, prevent feature/label look-ahead, and record the number of feature/model/threshold trials. Do not repeatedly tune against the same held-out test set.
+
+"Low" must be defined from information available at the signal cutoff, not from knowledge of the eventual low. Candidate causal inputs include completed rolling-range position, distance to prior resistance, compression/expansion state, multi-window realised volatility, candle structure, taker-flow response/absorption, contemporaneous spread and verified depth/liquidity. The current feature families already cover several of these. Add a family only when a same-split ablation demonstrates incremental value over the regularised linear baseline and the improvement survives calibration, costs and unseen-asset/future-window checks.
+
+### Model improvement order: solve observability before complexity
+
+The evidence order remains:
+
+1. Keep the owner-local corporate-action catalogue fail-closed and verify coverage provenance before training. No model metric is interpretable if feature or forward-outcome windows are built on uncertain corporate-action history.
+2. Keep training disabled until the source catalogue and runtime are safe. Then allow one multiplier-1 current-main evaluation; do not use a manual run to bypass the scheduler or the retry interval.
+3. Measure both `test_row_spread_coverage` and `selected_signal_spread_coverage`. Broad capture counts, 543-instrument inventory coverage or a fresh batch do not prove a valid quote exists at a historical model signal timestamp. A post-cutoff quote must never be backdated; stale, locked, crossed and malformed quotes remain unavailable.
+4. If there are zero all-row spreads, diagnose the point-in-time join first using metadata-only reason codes (no observation, future/post-cutoff, stale, malformed, locked, crossed). If all-row coverage is present but selected-signal coverage is poor, inspect the timestamp distribution and sampling design before changing snapshot density.
+5. Only after representative signal-time quote coverage exists, compare grouped feature-family ablations on identical purged splits and unseen-instrument holdouts. Keep the regularised linear model as the benchmark; do not assume boosted trees or a more complex architecture will improve rare-surge accuracy or net returns.
+6. Keep every existing calibration, Brier-skill, minimum-support, complete-spread and positive-after-cost gate unchanged. A production horizon still needs at least five selected held-out signals, valid spreads for all of them, passing calibration/Brier requirements and strictly positive mean after-cost LONG protective-path return, with repeatability across time and assets.
+
+A successful collector is a necessary observability condition, not predictive evidence. Better AP alone is not enough; better gross return alone is not enough; a candidate being registered is not promotion. A useful model must identify an early state and deliver an executable, robust after-cost path.
+
+### Latest repository state
+
+PR [#166](https://github.com/NOMORE-M/crypto-ai-trader/pull/166) is merged as `18e51544f2abad36d83c69209e1b000a521b80ed`; it is the only branch's current `main` head. There are no open PRs; task branches are automatically deleted on merge. Issue [#94](https://github.com/NOMORE-M/crypto-ai-trader/issues/94) remains open for owner-local quote and long-surge economic acceptance. Hosted Actions are not the validation gate; the exact local VMware run remains authoritative. No source model or promotion-gate change is justified by the evidence available at this checkpoint.
 
 ## Current-main continuation analysis — 19 December 2026 (Sydney)
 
