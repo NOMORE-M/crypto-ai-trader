@@ -24,6 +24,8 @@ The shared calculation sorts held-out probabilities from high to low and compute
 
 The change increments only `MODEL_CANDIDATE_EVALUATION_VERSION` from 2 to 3. Because this value is part of the training configuration fingerprint, the change makes a fresh scheduled candidate-generation/evaluation cycle due after the owner has verified the corporate-action catalogue and runtime prerequisites. It does not alter the fitting algorithm or model inputs. Feature schema v3, surge-label policy v5, market-feature definition v10, calibration v3, outcome sampling v5, label generation, split construction, threshold and promotion criteria are unchanged. Average precision is a descriptive diagnostic, not an additional promotion gate. A high value on a tiny test set is still not reliable; interpret it with positive/negative counts, future-window and unseen-asset support, Brier skill, log loss, calibration, selected-signal coverage and after-cost LONG results.
 
+**Exact-head validation and merge record:** source head `faa89931522eb573aace17f4cda2e3757df76ca8` passed owner VMware validation on Python 3.12.3: Ruff passed, strict mypy reported no issues in 14 source files, and pytest reported **549 passed, 1 skipped, 0 failed** with 82% total coverage. The single skip was the optional read-only Binance integration test. PR #162 was squash-merged as `cfd5857ec7c3430a3500754056e416164c259c6c`; the disposable branch was auto-deleted. This validates the code change, not the owner-local corporate-action catalogue, post-merge training data, spread coverage or profitability.
+
 ### Point-in-time quote join: what the current code guarantees
 
 The source audit of SpotMicrostructureFeatureProvider and MarketFeatureEngine confirms the following constraints:
