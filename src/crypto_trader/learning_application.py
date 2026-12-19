@@ -1905,9 +1905,13 @@ def _training_summary_compatibility(
     )
 
     reasons = [
+        f"{field}_missing"
+        for field in missing_version_fields
+    ]
+    reasons.extend(
         f"{item['field']}_mismatch"
         for item in version_mismatches
-    ]
+    )
     if not catalogue_provenance_available:
         reasons.append("corporate_action_provenance_missing")
     if not exclusion_diagnostics_available:
