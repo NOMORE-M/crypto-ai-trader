@@ -158,7 +158,7 @@ The review also found official dividend-reinvestment notices affecting at least 
 - `AVGOB`, `QQQB`, `METAB` and `STXB`, announced 18 September ([Binance notice](https://www.binance.com/en/support/announcement/detail/7df43402f0094e79b293bd7fbb574474)).
 - `SKHYB`, `GSB` and `ZMB`, announced 27 November ([Binance notice](https://www.binance.com/en/support/announcement/detail/b3fb3864ae1743ce8a2c4eb3417e09f4)).
 - `GOOGLB`, `BMNRB`, `HPEB` and `TSMB`, announced 4 December ([Binance notice](https://www.binance.com/en/support/announcement/detail/a565007f5e9d42c28c4fd79608282b5a)).
-- A further 11 December notice covers multiple ETF and equity bStocks, including `METAB`, `EWYB`, `EWZB`, `EWZSB`, `EWTB`, `EWJB`, `IWMB`, `SOXXB`, `IGVB`, `ARTYB`, `CRMB` and `SPYB` ([Binance notice](https://www.binance.com/en/support/announcement/detail/6aa342d0fc094247b161cb8624824485)). The exact notice URL should be rechecked against Binance before any catalogue citation is created.
+- A further 11 December notice covers 12 ETF and equity bStocks: `METAB`, `EWYB`, `EWZB`, `EWZSB`, `EWTB`, `EWJB`, `IWMB`, `SOXXB`, `IGVB`, `ARTYB`, `CRMB` and `SPYB` ([Binance notice](https://www.binance.com/en/support/announcement/detail/6aa342d0fc094247b161cb8624824485)).
 
 These are positive notices and record-date evidence, not no-event coverage. Binance's FAQ says the multiplier update happens shortly after the record date; it does not define the precise update instant. A dividend record date, snapshot block or eligibility time must therefore **not** be copied into `effective_at`. Locate the matching token contract and retrieve its actual multiplier update event; if no verifiable log or exhaustive issuer processing evidence is available, retain the action as unresolved and leave relevant coverage absent/incomplete.
 
@@ -207,7 +207,7 @@ The catalogue's current `source_url`, `retrieved_at` and `verified_at` fields pr
 
 ### Decision from this audit
 
-No supported public Binance source found in this audit provides an exhaustive universe-wide historical no-event ledger for the 542-instrument crypto Spot training universe. The bStocks/ERC-8056 path is a specific source for mapped compliant token contracts, not a general solution. Continue to record confirmed events where evidence is strong; leave every unverified instrument/interval absent or `complete=false`. The current catalogue gate must remain closed until the exact intended training universe and interval have evidence sufficient to support each coverage assertion.
+No supported public Binance source found in this audit provides an exhaustive universe-wide historical no-event ledger. The earlier 542-instrument figure is the runtime-discovered universe from the preceding health snapshot; the later archive-backed census counts 543 historical 5m USDT Spot symbol rows. Neither figure changes the source-completeness requirement. The bStocks/ERC-8056 path is a specific source for mapped compliant token contracts, not a general solution. Continue to record confirmed events where evidence is strong; leave every unverified instrument/interval absent or `complete=false`. The current catalogue gate must remain closed until the exact intended training universe and interval have evidence sufficient to support each coverage assertion.
 
 ## Diagnostics and model compatibility
 
