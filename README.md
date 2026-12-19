@@ -123,6 +123,24 @@ The five primary production modules are:
 
 Supporting SQLite integrity/backup maintenance is in src/crypto_trader/sqlite_maintenance.py. Tests, documentation and workflows do not add production trading modules.
 
+## Read-only corporate-action source-review inventory
+
+The maintenance CLI can produce a read-only, archive-backed candidate interval inventory for corporate-action research. It is not a catalogue builder and does not assert source completeness. Use the configured archive path:
+
+```bash
+python -m crypto_trader.sqlite_maintenance coverage \
+  --data-dir /mnt/archive/crypto-ai-trader/data \
+  --timeframe 5m \
+  --include-training-window-scope \
+  --training-history-candle-limit 60000 \
+  --training-quote-asset USDT \
+  --training-minimum-feature-history 21 \
+  --training-maximum-feature-lookback 480 \
+  --training-maximum-horizon 24h
+```
+
+The command opens the market-data database read-only and reports per-symbol completed-candle counts and a conservative first-open to last-close source-review envelope inside the rolling training history. It is an archive-backed superset, not the exact live-discovered training batch or exact sampled windows. It does not validate candle continuity, create catalogue rows, or turn `complete=true` on. Adjust the explicit parameters to match effective local runtime overrides. See [docs/CORPORATE_ACTION_CATALOGUE.md](docs/CORPORATE_ACTION_CATALOGUE.md) before curating any owner-local coverage assertion.
+
 ## Data integrity and model compatibility
 
 The current example uses **5-minute candles**. The 60,000-closed-candle bootstrap target therefore represents about **208.3 days** per instrument; the 1,000-candle live window represents about 3.47 days. At the full 540-instrument target this is up to 32.4 million stored candles, so check local disk capacity and verified backups before starting. The earlier owner checkpoint is a 1-minute series and does not count toward the 5-minute target. Candle rows and bootstrap completion markers are timeframe-scoped: switching to 5m creates a separate series and does not delete, convert or overwrite the existing 1m data. Check free disk space and back up before allowing the new series to accumulate. It distinguishes:
