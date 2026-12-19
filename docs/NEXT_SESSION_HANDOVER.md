@@ -1,62 +1,88 @@
 # Next-session handover — Crypto AI Trader
 
-**Last updated:** Saturday, 19 December 2026 (Sydney)  
+**Last updated:** Sunday, 20 December 2026 (Sydney)  
 **Purpose:** Continue the integrated paper-only release through GitHub-only tracked changes, with owner VMware used for exact-head validation. The 72-hour soak is optional release/stability evidence, not a prerequisite for engineering work. Current priority is to complete the PR #157 owner-local corporate-action data gate, then measure fresh point-in-time quote coverage and long-surge entry economics; do not start another model run on an empty or unverified catalogue.
 
-## Current continuation checkpoint — 19 December 2026 (Sydney)
+## Current continuation checkpoint — 20 December 2026 (Sydney)
 
-### GitHub state and workflow
+### GitHub state and disposable workspace
 
-- The private repository is NOMORE-M/crypto-ai-trader; `main` is the only permanent branch. PRs #162 (source), #163 (validation documentation) and #164 (average-precision test hardening) are merged; their disposable branches were auto-deleted. PR #164 merged as `4dcd2f5093f40055c71e01aa6fe9da8178832cf9` from exact tested head `e5b0d99fcedebc783cf51719994c1e196b818e37`. No open PR is recorded. Issue [#94](https://github.com/NOMORE-M/crypto-ai-trader/issues/94) remains open for quote/spread acceptance and owner-data economic validation.
-- The latest code/test integration is PR [#164](https://github.com/NOMORE-M/crypto-ai-trader/pull/164), merged as `4dcd2f5093f40055c71e01aa6fe9da8178832cf9` from exact tested source head `e5b0d99fcedebc783cf51719994c1e196b818e37`. VMware on Python 3.12.3 passed Ruff and strict mypy (14 source files) and reported **549 passed, 1 skipped, 0 failed**, 82% coverage. The one skip is the optional read-only Binance public integration test. PR #162's production implementation and PR #163's validation-history update remain merged. No production logic, model version or trading policy changed in PR #164.
-- **Exact VMware acceptance for PR #157:** Python 3.12.3; Ruff passed; strict mypy passed with no issues in 14 source files; pytest **549 passed, 1 skipped, 0 failed** in 45.11 seconds; 82% total coverage. The only skip is the optional read-only Binance public integration test at tests/test_market_intelligence.py:3018, gated by BINANCE_PUBLIC_INTEGRATION=1. No hosted Actions were used.
-- GitHub is the only place to create or edit tracked files. Every task uses one disposable branch and PR to main; VMware remains on main and is used only to pull/fast-forward, run tests and report output. Never ask the owner to edit tracked source locally, commit, push or check out a task branch. Once the exact proposed code head has passed the required VMware checks, merge without a separate permission prompt. Keep README, this handover and change history updated with each relevant PR.
-- Before syncing VMware, inspect git status --short. Preserve .env, credentials, data/ SQLite stores, WAL/SHM, model artifacts, backups and all personal untracked files. Never use git clean, git reset --hard, destructive re-imports or directory replacement.
+- Repository: private `NOMORE-M/crypto-ai-trader`. Current `main` merge commit: `18e51544f2abad36d83c69209e1b000a521b80ed`, from PR [#166](https://github.com/NOMORE-M/crypto-ai-trader/pull/166). The only branch is `main`; no PR is open; `delete_branch_on_merge=true`. The last PR branch was automatically deleted.
+- PR #166 scopes broad stored Binance Spot archive imports to USDT by default and adds explicit quote-asset override for both klines and aggregate trades. Explicit symbol and symbols-file inputs are unchanged.
+- PR #166's full owner test/mypy report was run at `f5895f672a376b8eb27e87121090aa4bf49c5bd2`: 57 focused tests passed; strict mypy had no issues in 14 source files; pytest reported 554 passed and one optional read-only Binance integration skip. Final source head `e0dadd871a03e426e0eccdbbf8417f2177a6b91c` passed `ruff check .`. The sole post-test source change was a no-behaviour error-message formatting simplification. PR #166 merged as `18e51544f2abad36d83c69209e1b000a521b80ed`. The owner confirmed the merge SHA in VMware and started the app; no full test transcript for the merge SHA has been supplied yet.
+- All tracked changes must be made on GitHub on disposable PR branches. VMware stays on `main` and is used only to pull/fast-forward, run checks and report output. Once exact source/test changes pass the required VMware checks, merge without a separate permission prompt. Keep README, this handover, deep analysis and change history aligned with each relevant merge.
+- Before pulling, inspect `git status --short`. Preserve every untracked file, `.env`, `data/`, SQLite databases and WAL/SHM files, backups and model artifacts. Never use `git clean`, `git reset --hard`, destructive re-imports, or local edits/commits to tracked source.
 
-### Average-precision regression hardening — PR #164 merged and VMware-validated
+### Owner runtime and scheduled-training safety — 20 December
 
-The production held-out surge evaluator has a threshold-independent `surge_average_precision` metric in addition to fixed-threshold precision/recall, Brier skill and log loss. One shared tie-safe helper is used by general-surge scoring, early-surge research and first-passage/terminal-direction comparisons; equal scores form one threshold group and negative-only score groups still count in later precision denominators. It returns unavailable when the test partition lacks either class. Candidate registry records, `/api/models` and feature-ablation output include the production metric. It is diagnostic only and does not change model weights or decisions.
+The owner supplied this `GET /api/training` snapshot:
 
-PR #162 increments the candidate-evaluation fingerprint version from 2 to 3. A fresh scheduled candidate-generation/evaluation cycle becomes due only after the owner verifies the corporate-action catalogue and runtime prerequisites. Exact source head `faa89931522eb573aace17f4cda2e3757df76ca8` passed VMware validation on Python 3.12.3: Ruff and strict mypy passed; pytest reported **549 passed, 1 skipped, 0 failed** with 82% coverage. It merged as `cfd5857ec7c3430a3500754056e416164c259c6c`.
+```json
+{
+  "status": "candidate_rejected",
+  "runtime_task_running": false,
+  "scheduler_running": true,
+  "training_enabled": false
+}
+```
 
-PR #164 adds a stronger regression for a mixed-score tie group: swapping the positive and negative examples within the tied threshold must not change AP, with expected grouped AP (5/6). It also explicitly tests that an all-negative held-out partition returns unavailable, complementing the all-positive case. The first VMware run on head `0fb450c1ca22dcc28e58b83f098cc6b04a7adbdf` passed Ruff and strict mypy but exposed an overly exact Decimal test expectation: the computed AP and direct 5/6 division differed by one final context-rounded digit. The assertion now checks exact equality between input permutations and uses an absolute tolerance of `1e-27` against 5/6. The corrected exact head `e5b0d99fcedebc783cf51719994c1e196b818e37` passed VMware validation on Python 3.12.3: Ruff passed, strict mypy reported no issues in 14 source files, and pytest reported **549 passed, 1 skipped, 0 failed** with 82% coverage. The only skip is the optional read-only Binance integration test. PR #164 merged as `4dcd2f5093f40055c71e01aa6fe9da8178832cf9`; its disposable branch was auto-deleted. This is test-only hardening; production code, training fingerprints, model artifacts and trading policy are unchanged.
+Interpret the fields independently:
 
-### What PR #157 changes and why training is gated
+- `status=candidate_rejected` is the last persisted training-cycle status. Candidate rejection means no candidate passed promotion; it is not the same as a Python exception or an application crash.
+- `runtime_task_running=false` means no training task is active in the queried process.
+- `scheduler_running=true` means the application scheduler is running.
+- `training_enabled=false` means scheduled/manual model training is disabled in the active runtime configuration.
 
-PR #157 adds the current compatibility policy: surge-label policy v5, feature schema v3, market-feature definition v10, calibration v3 and outcome sampling v5. It adds a versioned corporate-action event/coverage catalogue with stable exchange/market/product/symbol identity, UTC effective boundaries, source provenance and freshness semantics. The same catalogue gates historical feature lookbacks, central forward outcomes (including terminal/protective-path returns, excursions, surge and first-passage outcomes), and live feature windows. Missing, incomplete, stale, unverified or boundary-crossing coverage fails closed; ineligible live windows produce per-horizon NO_TRADE. No OHLC factor is applied, and no candle or SQLite row is rewritten.
+Issue #94 records the reason for the disabled state: after review of current-main scheduling behavior, the owner saved `APP_MODEL_TRAINING_ENABLED=false` via `POST /api/settings`. The desired override is stored in the ignored local `data/application_settings.json`; saving it did not change `.env` or SQLite. The setting is restart-required. The safeguard prevents an immediate, potentially expensive full-universe retraining when current-main label/configuration fingerprints differ from the prior summary.
 
-The tracked example catalogue is intentionally empty. **Before the next owner-data training run**, read [docs/CORPORATE_ACTION_CATALOGUE.md](CORPORATE_ACTION_CATALOGUE.md) and review official exchange sources exhaustively for every intended Binance Spot instrument and the exact historical interval. Curate the owner-local data/corporate_action_catalogue.json; mark coverage complete only where it is actually verified. Binance account-level asset history is not an exhaustive universe-wide event source. Do not infer action dates/ratios from price jumps or partial searches. Leave uncertain periods incomplete and expect the fail-closed system to exclude them. Do not upload private owner data or credentials to GitHub.
+**Do not call `/api/training/run`, set the flag true, or restart into an enabled training configuration while the corporate-action catalogue is unconfigured.** Keep the local override at false until the data gate below is resolved. Re-check `/api/training` after each controlled app start; do not assume the saved desired value is active until the endpoint confirms `training_enabled=false`.
 
-### Current model-evidence status — distinguish old evidence from new code
+### PR #166 — archive-universe scope and test boundary
 
-- The last recorded 17 December model group contained eight candidates, zero promotions, 63 selected signals and zero selected signals with valid spread.
-- The 18 December training ID 06323c56f9b24544a5c88fd587df7628 reported zero all-test-row and selected-signal spreads, but it ran before PR #145 registered the existing Spot provider in snapshot-only mode and before PR #157 corporate-action guards. It is not a post-fix or post-#157 result.
-- No owner-data training, model promotion or fresh after-cost LONG expectancy is recorded after PR #157. No new model accuracy conclusion can be drawn from the old runs. The 4h candidate's strongest Brier skill was supported by two selected signals; 8h/12h had only nine/twelve and the documented 18h gross mean/Brier skill were negative. Gross-only small samples do not demonstrate profitability.
-- The 18 December read-only quote inventory recorded 286,794 broad spot_quote_snapshot_5m rows across 543 instruments, over approximately 47 hours. The feature provider scans up to 480 bars (40h at 5m) and accepts only quotes at/before the candle cutoff, at most two bars old, with positive bid/ask and best_bid < best_ask. The historical sampler could place selected rows about 51h apart. This makes timestamp overlap the question to measure, not a reason to widen quote age or back-date snapshots.
-- The evaluator reports test_rows_with_spread and test_row_spread_coverage separately from selected_signals_with_spread and selected_signal_spread_coverage. The all-row diagnostic exists. Reason-coded counts for every absent/post-cutoff/stale/invalid/locked/crossed candidate are not yet exposed. Consider that as a follow-up code PR only if the fresh multiplier-1 run still has zero all-row coverage; keep all such diagnostics out of model inputs.
+The `--all-stored-spot-symbols` option now takes only stored Binance Spot instruments whose quote asset matches `--stored-quote-asset`, which defaults to USDT. `--stored-quote-asset USDC` selects USDC; `--stored-quote-asset '*'` explicitly opts into all stored Spot quote assets. This filter is only for the database-derived stored-symbol set. Explicit `--symbol` and `--symbols-file` values are not silently filtered. Both historical kline and aggregate-trade import CLIs share these semantics. No archive was imported and no owner SQLite store was modified by PR #166.
 
-### Exact next owner VMware sequence
+The reported VMware validation was 57 focused tests passed, strict mypy clean on 14 source files and full pytest 554 passed / 1 skipped on commit `f5895f672a376b8eb27e87121090aa4bf49c5bd2`. After that run, the final code head `e0dadd871a03e426e0eccdbbf8417f2177a6b91c` passed `ruff check .`; its only later code change simplified the no-symbol error message. The final GitHub merge SHA is `18e51544f2abad36d83c69209e1b000a521b80ed`. The owner’s supplied transcript confirms the exact merge SHA check and app launch, not a new full-suite run. The current documentation refresh does not alter application or test code.
 
-1. Check local git status --short; preserve every existing untracked file and local data store.
-2. Fast-forward local main only, then verify the exact main SHA. Do not check out a PR branch.
-3. Activate the existing Python 3.12 environment and run:
+### Corporate-action catalogue remains a hard data gate
+
+PR #157 added versioned event/coverage checks to historical feature windows, all central forward outcomes and live inference. Missing, incomplete, stale, unverified or boundary-crossing coverage fails closed. The checked-in example `docs/corporate_action_catalogue.example.json` is intentionally empty and has no coverage; copying it does not authorise training.
+
+Read [CORPORATE_ACTION_CATALOGUE.md](CORPORATE_ACTION_CATALOGUE.md). The owner-local `data/corporate_action_catalogue.json` must describe the intended Binance Spot instrument universe and exact historical period, with source provenance and valid freshness. A complete/no-event assertion is a strong factual claim. The documented public Spot metadata and identified announcements do not establish a supported exhaustive public no-event history for every instrument. Unsupported CMS routes, account-specific history, partial searches and OHLC-jump heuristics are not adequate substitutes. If the official evidence cannot establish completeness, leave coverage incomplete and accept data exclusions. Do not upload private data or account history to GitHub.
+
+### Long-surge goal and current evidence boundary
+
+The business target is to identify a low, timely and executable LONG entry before a sustained upward surge, then capture the move without sacrificing the entry edge to spread, fees, slippage or downside. Production surge v5 still represents the broad outcome `+5% before the initial -6% stop at any point in the horizon`; it does not prove the event happens early. The first-third-of-horizon early-surge classifier and first-passage downside head remain research-only.
+
+The prior owner-data runs with zero spread coverage pre-date the snapshot-only provider wiring fix and/or corporate-action guards. They cannot establish current-main accuracy or profitability. No post-PR #157 owner-data training, promotion, or after-cost LONG expectancy is recorded. Keep the regularised linear model as the benchmark. Keep all feature-ablation/early-surge/first-passage research switches off in normal operation; never choose a winner by repeatedly inspecting the same held-out test set.
+
+For each horizon, separate:
+1. **Event ranking and calibration:** held-out tie-safe average precision, fixed-threshold precision/recall, Brier skill against a training-only prevalence prior, log loss, calibration ECE and fit/audit/test class support.
+2. **Entry timing and path:** first-third hit support/precision, time-to-surge upper bound, entry-to-target bars, adverse excursion before favourable excursion, next-candle-open entry and conservative stop-first handling of ambiguous same-candle barriers.
+3. **Executable economics:** valid positive point-in-time spread at every selected held-out signal, configured two-sided fee/slippage assumptions, after-cost LONG protective-path mean and support, then repeatability across later windows and unseen instruments.
+
+A future local minimum is an outcome statistic, never an entry feature or a hindsight selection oracle. A valid "low entry" feature must use only information known at the decision cutoff: position in a completed rolling range, distance to prior resistance, range compression, realised volatility, taker-flow acceleration/absorption, current valid spread and verified order-book context. Test feature families by fixed-split ablation against the linear baseline; do not add indicators merely because they sound relevant.
+
+### Exact next sequence
+
+1. Keep VMware on `main`. Check `git status --short`, preserve local files/data and confirm the expected GitHub merge SHA before pulling any subsequent docs update.
+2. Run on the exact pulled main commit using the existing Python 3.12 environment:
    ```bash
    python --version
    ruff check src tests
    mypy
    pytest --cov=crypto_trader --cov-report=term-missing
    ```
-   Record the commit SHA, Python version and full output. Hosted GitHub Actions are not used as the acceptance gate.
-4. Before training, curate and locally validate the corporate-action catalogue as described above. If complete official-source coverage cannot be established, leave the affected intervals incomplete and do not retrain them.
-5. Restart the app on current main only after the source/catalogue review and verify /api/health, /api/quote-capture, /api/reconciliation, and /api/settings. Keep TRADING_MODE=paper, LIVE_TRADING_ENABLED=false, and loopback dashboard binding.
-6. Allow one scheduled multiplier-1 training run. Check /api/training first; queue a manual run only when no task is running and training is idle. Do not increase multiplier or history limits.
-7. Inspect the eight newest /api/models records and the training catalogue fingerprint/exclusion diagnostics. Compare all-row spread coverage with selected-signal coverage, plus per-horizon support, calibration, Brier skill, log loss, early-surge timing and after-cost LONG protective-path metrics.
-8. If all-row spreads remain zero, inspect the point-in-time join and sampler timestamps; only then open a new disposable code PR for reason-coded quote diagnostics or a justified sampling change. If all-row coverage is good but selected-signal coverage is weak, keep the model unpromoted. A horizon can pass only with at least five held-out selected signals, complete spread coverage and positive mean after-cost LONG protective-path return, alongside all existing calibration/Brier gates.
-9. Keep all early-surge, feature-ablation and first-passage research flags off in normal operation; enable them only for a bounded same-split experiment and turn them off afterward. Do not route research heads into production.
+   Record the exact SHA, interpreter version, full output, coverage and optional integration skip. Hosted Actions are not the acceptance gate.
+3. Keep `APP_MODEL_TRAINING_ENABLED=false`. Inspect `/api/health`, `/api/settings`, `/api/training`, `/api/quote-capture` and `/api/reconciliation` read-only. Confirm paper mode, live trading disabled, loopback dashboard, quote capture freshness and disk headroom. Do not run the expensive full archive scan for routine checks.
+4. Curate and verify the owner-local corporate-action catalogue from exhaustive, supportable sources. If complete coverage cannot be established, do not train those intervals.
+5. Only after the catalogue and runtime gates pass, enable one scheduled multiplier-1 training run. Check `/api/training` first; never queue a manual duplicate while `runtime_task_running=true`.
+6. Inspect the eight newest `/api/models` records. Compare all-row spread coverage with selected-signal spread coverage; inspect per-horizon support, AP, calibration, Brier skill, log loss, first-third timing, catalogue fingerprints/exclusion reasons and net LONG protective-path results.
+7. If all-row spreads remain zero, open a narrowly scoped read-only reason-code diagnostic for absent/post-cutoff/stale/invalid/locked/crossed observations. Keep it outside model inputs and preserve strict cutoff/age/positive-price/bid<ask rules. If all-row coverage exists but selected-signal coverage is weak, inspect timestamp overlap before changing sampling. Do not weaken promotion requirements.
+8. Consider feature ablations or a GAM/shallow-tree challenger only on the same purged chronological partitions, unseen-instrument holdouts, calibration procedure and costs, with repeated future-window lift. Keep multiplier 1 until representative quote coverage is demonstrated.
 
-No live execution, order API, credentials, owner-local SQLite mutation, candle rewrite or existing model-artifact promotion is authorised by this handover.
+Paper-only remains mandatory: `TRADING_MODE=paper`, `LIVE_TRADING_ENABLED=false`, loopback dashboard, no exchange credentials and no live order execution.
 
-## Historical checkpoint — 18 December 2026 (Sydney; superseded by the 19 December continuation above)
+## Historical checkpoint — 18 December 2026 (Sydney; superseded by the 20 December continuation above)
 
 ### Historical owner VMware checkpoint — PR #143 code commit d40d3f0 (superseded by PR #157)
 
