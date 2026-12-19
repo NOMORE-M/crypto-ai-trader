@@ -128,6 +128,44 @@ This creates a promising **narrow, positive-event source** for a bStocks instrum
 
 Even complete ERC-8056 log coverage proves only the multiplier-event channel for the identified contract and block range. It does **not** establish corporate-action completeness for ordinary Binance Spot crypto assets, or for a bStock's non-multiplier treatment unless the issuer confirms the multiplier is the exhaustive mechanism.
 
+### Owner archive census and bStocks event leads — 20 December 2026
+
+The owner ran the opt-in inventory against `/mnt/archive/crypto-ai-trader/data` with the 60,000-candle, 5m, USDT, 21-candle warm-up, 480-lookback and 24h-horizon parameters. The report returned **543 distinct Binance crypto Spot USDT markets**. All 543 received the broad `candidate_review_envelope` classification; none were counted as insufficient-history or too-short-for-maximum-horizon. The report's requested interval was 2026-05-25 14:17:48.355 UTC through 2026-12-19 22:17:48.355 UTC.
+
+This classification only tests candle counts and overall time span. It does not test continuity, every individual feature/outcome window, current live-universe membership, instrument identity history or corporate-action coverage. It is not a training eligibility result and does not change the catalogue gate.
+
+The inventory also contains a material bStocks subset. A cross-check of its exact symbols against Binance's published bStocks FAQ list and separate official listing notices positively identified **at least 122 distinct bStocks tickers** in the 543-market archive inventory. This is a reviewed lower bound, not a complete provider registry: Binance's Q4 2026 blog says 100 bStock tokens were available but its visible example/list section contains fewer names, while listing announcements add names over time. The FAQ says US bStocks typically add a `B` suffix and HK names can use the company name plus `B`; a trailing `B` alone is not a classifier. Ordinary symbols such as `ARB`, `BB`, `BNB`, `CKB`, `DGB`, `SHIB`, `TRB` and `YB` also end in B. Use the exact Binance product/type mapping, never a suffix heuristic.
+
+A useful current **positive-identification** endpoint is documented in Binance's [Agentic Wallet skill](https://www.binance.com/en-PH/skills/detail/binance-web3/binance-agentic-wallet): `GET https://www.binance.com/bapi/defi/v1/public/wallet-direct/buw/wallet/market/token/rwa/stock/detail/list/ai?type=3` selects bStocks (`type=3`), as distinct from Ondo (`type=1`) and xStocks-style (`type=2`). Binance's companion tokenized-securities skill documents the same token-list response fields (`symbol`, `ticker`, `type`, `chainId`, `contractAddress` and `multiplier`) for the shared endpoint; the Agentic Wallet guide is the source that explicitly identifies `type=3` as bStocks. The owner-local read must validate the actual `type=3` response shape before consuming it. Use only returned records with `type == 3`, and match their exact token symbol against the archive Spot symbol. Treat this as a current public crosswalk, not a historical address/contract-migration ledger or proof that every past bStocks contract is represented. Preserve chain ID and address; do not infer them from ticker text.
+
+#### Confirmed split announcements overlapping the archive interval
+
+The following Binance notices identify bStocks instruments and positive corporate-action events inside the archive's requested history window. These are event-review leads; the listed Spot trading resumption times are useful official post-processing boundaries, but they must still be reconciled to the mapped contract, actual multiplier log, pair identity and any other processing channel before writing a catalogue event.
+
+| bStock | Announced action | Binance Spot timeline (UTC) | Official notice |
+|---|---|---|---|
+| `SNDKB/USDT` | 8-for-1 forward split | Suspended 2026-11-20 00:30; 01:00 snapshot; resumed at split-adjusted price 14:30 | [SNDK split notice](https://www.binance.com/en/support/announcement/detail/ec32e6657ae341b3b57f1b154c330c6d) |
+| `SNXXB/USDT` | 1-for-8 reverse split | Suspended 2026-12-08 00:00; 01:00 snapshot; resumed at split-adjusted price 14:30 | [SNXX split notice](https://www.binance.com/en/support/announcement/detail/132fa53e22364ae894398952b56e779e) |
+| `CYPHB/USDT` | 1-for-10 reverse split | Suspended 2026-12-11 00:00; 01:00 snapshot; resumed at split-adjusted price 14:30 | [CYPH split notice](https://www.binance.com/en/support/announcement/detail/c1772bbe1c894676848286c854ce89f8) |
+
+The source notices state that bStocks balances are adjusted through the multiplier, with processing potentially occurring more than once before final amounts are confirmed. Do not treat the snapshot (eligibility) time as the effective multiplier boundary. For a mapped ERC-8056 implementation, retrieve the actual `UIMultiplierUpdated` log and use `effectiveAtTimestamp`; keep `setAtTimestamp` as scheduling provenance. Where the issuer or Binance documents a separate adjustment channel, review that channel as well.
+
+#### Dividend-reinvestment notice leads
+
+The review also found official dividend-reinvestment notices affecting at least **29 distinct bStocks symbols** in the requested interval. Examples include:
+- `AMATB` and `MSFTB`, announced 17 August 2026, with 20 August record-date snapshots ([Binance notice](https://www.binance.com/en/support/announcement/detail/122b4caa33224565a302cb1d1de544a7)).
+- `QCOMB`, `PYPLB` and `GOOGLB`, announced 31 August, with 3–4 September snapshots ([Binance notice](https://www.binance.com/en/support/announcement/detail/1bf42a37f8dd4642a73e6cef78440eec)).
+- `AVGOB`, `QQQB`, `METAB` and `STXB`, announced 18 September ([Binance notice](https://www.binance.com/en/support/announcement/detail/7df43402f0094e79b293bd7fbb574474)).
+- `SKHYB`, `GSB` and `ZMB`, announced 27 November ([Binance notice](https://www.binance.com/en/support/announcement/detail/b3fb3864ae1743ce8a2c4eb3417e09f4)).
+- `GOOGLB`, `BMNRB`, `HPEB` and `TSMB`, announced 4 December ([Binance notice](https://www.binance.com/en/support/announcement/detail/a565007f5e9d42c28c4fd79608282b5a)).
+- A further 11 December notice covers 12 ETF and equity bStocks: `METAB`, `EWYB`, `EWZB`, `EWZSB`, `EWTB`, `EWJB`, `IWMB`, `SOXXB`, `IGVB`, `ARTYB`, `CRMB` and `SPYB` ([Binance notice](https://www.binance.com/en/support/announcement/detail/6aa342d0fc094247b161cb8624824485)).
+
+These are positive notices and record-date evidence, not no-event coverage. Binance's FAQ says the multiplier update happens shortly after the record date; it does not define the precise update instant. A dividend record date, snapshot block or eligibility time must therefore **not** be copied into `effective_at`. Locate the matching token contract and retrieve its actual multiplier update event; if no verifiable log or exhaustive issuer processing evidence is available, retain the action as unresolved and leave relevant coverage absent/incomplete.
+
+A later notice published on 2026-12-18 covers `QQQB`, `SMHB`, `AVGOB`, `VSTB`, `STXB`, `SQQQB` and `TQQQB`, with record snapshots on 21–23 December ([Binance notice](https://www.binance.com/en/support/announcement/detail/496e3e0bfa5f4ea6b88ab4c739ca801b)). Those dates fall after this archive report's 2026-12-19 22:17 UTC cutoff, but will matter to subsequent rolling history windows.
+
+**Decision:** create no catalogue events or coverage assertions from this census alone. The next safe research task is to obtain the current official `type=3` token-to-contract crosswalk, compare it with the 543 archive symbols, and then review mapped BNB Chain contract deployments and event logs. Ordinary crypto Spot assets still require their own event-source review; no suffix or bStocks API result proves their no-event history.
+
 ## Read-only archive-backed training-window inventory
 
 The SQLite maintenance CLI has an opt-in read-only report to identify the broad historical intervals that may need corporate-action source review. From the repository root, use the **effective market-data path**, not the project-local `data/` directory when the application is configured to use the archive:
@@ -169,7 +207,7 @@ The catalogue's current `source_url`, `retrieved_at` and `verified_at` fields pr
 
 ### Decision from this audit
 
-No supported public Binance source found in this audit provides an exhaustive universe-wide historical no-event ledger for the 542-instrument crypto Spot training universe. The bStocks/ERC-8056 path is a specific source for mapped compliant token contracts, not a general solution. Continue to record confirmed events where evidence is strong; leave every unverified instrument/interval absent or `complete=false`. The current catalogue gate must remain closed until the exact intended training universe and interval have evidence sufficient to support each coverage assertion.
+No supported public Binance source found in this audit provides an exhaustive universe-wide historical no-event ledger. The earlier 542-instrument figure is the runtime-discovered universe from the preceding health snapshot; the later archive-backed census counts 543 historical 5m USDT Spot symbol rows. Neither figure changes the source-completeness requirement. The bStocks/ERC-8056 path is a specific source for mapped compliant token contracts, not a general solution. Continue to record confirmed events where evidence is strong; leave every unverified instrument/interval absent or `complete=false`. The current catalogue gate must remain closed until the exact intended training universe and interval have evidence sufficient to support each coverage assertion.
 
 ## Diagnostics and model compatibility
 
