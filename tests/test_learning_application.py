@@ -5134,6 +5134,13 @@ def test_paper_router_uses_eligible_candidate_without_promoting_it(tmp_path) -> 
         candidate_fallback_policy=policy,
     )
     assert paper_router.is_calibrated_for(HORIZON_1M) is True
+    fallback_diagnostics = paper_router.candidate_fallback_diagnostics()
+    horizon_diagnostics = fallback_diagnostics["by_horizon"][HORIZON_1M.name]
+    assert fallback_diagnostics["enabled"] is True
+    assert horizon_diagnostics["candidate_count"] == 1
+    assert horizon_diagnostics["eligible_candidate_count"] == 1
+    assert horizon_diagnostics["rejection_reason_counts"] == {}
+    assert horizon_diagnostics["recent_candidates"][0]["rejection_reasons"] == []
     forecast = paper_router.predict(split.test[0].features, HORIZON_1M)
     assert forecast.model_id == "paper-fallback-candidate"
     assert forecast.model_registry_status == "candidate"
@@ -5174,6 +5181,58 @@ def test_paper_router_uses_eligible_candidate_without_promoting_it(tmp_path) -> 
     active_forecast = paper_router.predict(split.test[0].features, HORIZON_1M)
     assert active_forecast.model_id == "paper-fallback-active-preference"
     assert active_forecast.model_registry_status == "active"
+    registry.close()
+
+
+def test_paper_candidate_fallback_diagnostics_reports_rejection_reasons(tmp_path) -> None:
+    split = diverse_walk_forward_split()
+    candidate = LinearModelTrainer(
+        LinearModelTrainingConfig(
+            epochs=60,
+            minimum_training_samples=30,
+            minimum_calibration_samples=15,
+        )
+    ).train_candidate(
+        split,
+        model_id="legacy-feature-candidate",
+        model_version="1.0.0",
+    )
+    legacy_artifact = replace(
+        candidate.artifact,
+        market_feature_definition_version=9,
+    )
+    legacy_candidate = replace(
+        candidate,
+        model=LinearPredictionModel(legacy_artifact),
+    )
+    registry = SQLiteModelRegistry(str(tmp_path / "candidate-diagnostics.sqlite3"))
+    registry.register_candidate(legacy_candidate)
+    router = RegistryPredictionModel(
+        registry,
+        (HORIZON_1M,),
+        surge_label_configuration_fingerprint=(
+            candidate.artifact.surge_label_configuration_fingerprint
+        ),
+        timeframe=candidate.artifact.timeframe,
+        allow_candidate_fallback=True,
+    )
+
+    diagnostics = router.candidate_fallback_diagnostics()
+    horizon_diagnostics = diagnostics["by_horizon"][HORIZON_1M.name]
+
+    assert diagnostics["enabled"] is True
+    assert horizon_diagnostics["candidate_count"] == 1
+    assert horizon_diagnostics["evaluated_candidate_count"] == 1
+    assert horizon_diagnostics["eligible_candidate_count"] == 0
+    assert horizon_diagnostics["rejected_candidate_count"] == 1
+    reasons = horizon_diagnostics["rejection_reason_counts"]
+    assert reasons["candidate_market_feature_definition_is_outdated"] == 1
+    assert reasons["candidate_surge_probabilities_are_not_calibrated"] == 1
+    recent = horizon_diagnostics["recent_candidates"]
+    assert recent[0]["model_id"] == "legacy-feature-candidate"
+    assert recent[0]["eligible_for_paper_fallback"] is False
+    assert set(recent[0]["rejection_reasons"]) == set(reasons)
+    assert registry.model_versions(HORIZON_1M.name)[0]["status"] == "candidate"
     registry.close()
 
 
@@ -5325,6 +5384,38 @@ def test_dashboard_response_does_not_hide_unrelated_io_errors() -> None:
             b"payload",
             "application/json; charset=utf-8",
         )
+
+
+@pytest.mark.asyncio
+async def test_application_decision_diagnostics_exposes_candidate_fallback_reasons() -> None:
+    application, trading, _ = make_application_runtime(with_model=False)
+    candidate_report = {
+        "enabled": True,
+        "by_horizon": {
+            HORIZON_1M.name: {
+                "candidate_count": 2,
+                "eligible_candidate_count": 0,
+                "rejected_candidate_count": 2,
+                "rejection_reason_counts": {
+                    "candidate_calibration_class_count_below_minimum": 2,
+                },
+                "recent_candidates": [],
+            },
+        },
+    }
+    router = SimpleNamespace(
+        calibrated=False,
+        horizon_diagnostics=lambda: {},
+        candidate_fallback_diagnostics=lambda: candidate_report,
+    )
+    application.prediction = SimpleNamespace(model=router)
+
+    diagnostics = application.decision_diagnostics()
+
+    assert diagnostics["model_ready"] is False
+    assert diagnostics["paper_candidate_fallback_diagnostics"] == candidate_report
+    await trading.close()
+    application.close()
 
 
 def test_registry_prediction_router_reports_per_horizon_model_coverage() -> None:

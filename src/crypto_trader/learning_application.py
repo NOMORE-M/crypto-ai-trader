@@ -6300,6 +6300,110 @@ class SQLiteModelRegistry:
                 continue
         return None
 
+    def paper_candidate_fallback_diagnostics(
+        self,
+        horizon: PredictionHorizon,
+        *,
+        timeframe: str,
+        surge_label_configuration_fingerprint: str,
+        policy: ModelPromotionPolicy | None = None,
+        recent_limit: int = 3,
+    ) -> dict[str, object]:
+        """Explain read-only paper-candidate fallback eligibility for one horizon.
+
+        Counts every stored candidate for the horizon, but retains only a small
+        newest-candidate sample in the response. This is diagnostic only: it
+        does not change candidate status, promotion state or registry contents.
+        """
+        if (
+            isinstance(recent_limit, bool)
+            or not isinstance(recent_limit, int)
+            or recent_limit < 0
+        ):
+            raise ValueError(
+                "Candidate diagnostic recent_limit must be a non-negative integer."
+            )
+        selected_policy = policy or ModelPromotionPolicy()
+        with self._lock:
+            self._ensure_open()
+            rows = self._connection.execute(
+                """
+                SELECT model_id, model_version, model_family, artifact_json,
+                    metrics_json, created_at
+                FROM model_versions
+                WHERE horizon_name = ? AND status = 'candidate'
+                ORDER BY created_at DESC, rowid DESC
+                """,
+                (horizon.name,),
+            ).fetchall()
+
+        rejection_counts: Counter[str] = Counter()
+        eligible_count = rejected_count = evaluated_count = 0
+        recent_candidates: list[dict[str, object]] = []
+        for row in rows:
+            model_id = str(row["model_id"])
+            model_version = str(row["model_version"])
+            model_family = str(row["model_family"])
+            reasons: tuple[str, ...]
+            adapter = self._model_artifact_adapters.get(model_family)
+            if adapter is None:
+                reasons = ("candidate_artifact_adapter_unavailable",)
+            else:
+                try:
+                    model = adapter.load_model(str(row["artifact_json"]))
+                    metrics = json.loads(str(row["metrics_json"]))
+                    if not isinstance(metrics, dict):
+                        reasons = ("candidate_metrics_invalid",)
+                    else:
+                        reasons = _paper_candidate_fallback_rejection_reasons(
+                            model,
+                            metrics,
+                            selected_policy,
+                            horizon=horizon,
+                            timeframe=timeframe,
+                            surge_label_configuration_fingerprint=(
+                                surge_label_configuration_fingerprint
+                            ),
+                        )
+                except (
+                    LearningApplicationError,
+                    KeyError,
+                    TypeError,
+                    ValueError,
+                    json.JSONDecodeError,
+                ):
+                    reasons = ("candidate_artifact_or_metrics_unreadable",)
+
+            evaluated_count += 1
+            if reasons:
+                rejected_count += 1
+                rejection_counts.update(reasons)
+            else:
+                eligible_count += 1
+
+            if len(recent_candidates) < recent_limit:
+                recent_candidates.append(
+                    {
+                        "model_id": model_id,
+                        "model_version": model_version,
+                        "model_family": model_family,
+                        "created_at": str(row["created_at"]),
+                        "eligible_for_paper_fallback": not reasons,
+                        "rejection_reasons": list(reasons),
+                    }
+                )
+
+        return {
+            "horizon": horizon.name,
+            "timeframe": timeframe,
+            "candidate_count": len(rows),
+            "evaluated_candidate_count": evaluated_count,
+            "eligible_candidate_count": eligible_count,
+            "rejected_candidate_count": rejected_count,
+            "rejection_reason_counts": dict(sorted(rejection_counts.items())),
+            "recent_candidates": recent_candidates,
+        }
+
     def model_versions(self, horizon_name: str | None = None) -> tuple[dict[str, str], ...]:
         with self._lock:
             self._ensure_open()
@@ -9089,8 +9193,22 @@ class LocalApplicationOrchestrator:
             if self._last_cycle is not None
             else None
         )
+        candidate_fallback_diagnostics: dict[str, object] = {
+            "enabled": False,
+            "reason": "registry_candidate_diagnostics_unavailable",
+            "by_horizon": {},
+        }
+        candidate_diagnostics_method = getattr(
+            router,
+            "candidate_fallback_diagnostics",
+            None,
+        )
+        if callable(candidate_diagnostics_method):
+            candidate_fallback_diagnostics = candidate_diagnostics_method()
+
         return {
             "model_ready": self.model_ready,
+            "paper_candidate_fallback_diagnostics": candidate_fallback_diagnostics,
             "configured_horizon_count": len(self.config.prediction_horizons),
             "available_horizon_count": available_count,
             "active_horizon_count": active_count,
@@ -11303,6 +11421,34 @@ class RegistryPredictionModel:
             if self._compatible_model(candidate, horizon):
                 return candidate, "candidate"
         return None, None
+
+    def candidate_fallback_diagnostics(
+        self,
+        *,
+        recent_limit: int = 3,
+    ) -> dict[str, object]:
+        """Report read-only paper-candidate fallback gate results per horizon."""
+        if not self.allow_candidate_fallback:
+            return {
+                "enabled": False,
+                "reason": "paper_candidate_fallback_disabled",
+                "by_horizon": {},
+            }
+        return {
+            "enabled": True,
+            "by_horizon": {
+                name: self.registry.paper_candidate_fallback_diagnostics(
+                    horizon,
+                    timeframe=self.timeframe,
+                    surge_label_configuration_fingerprint=(
+                        self.surge_label_configuration_fingerprint
+                    ),
+                    policy=self.candidate_fallback_policy,
+                    recent_limit=recent_limit,
+                )
+                for name, horizon in self.horizons.items()
+            },
+        }
 
     def horizon_diagnostics(self) -> dict[str, dict[str, object]]:
         """Describe active/candidate inference availability independently per horizon."""
