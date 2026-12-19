@@ -55,7 +55,7 @@ A fresh review of official Binance and BNB Chain documentation found one useful 
 
 ### Owner archive inventory result — 20 December 2026 (Sydney)
 
-The owner ran the merged PR #177 `coverage --include-training-window-scope` report against `/mnt/archive/crypto-ai-trader/data` from primary checkout `6d90ebf837dad65d013817bae05415b94e96d42d`. The command was read-only and completed successfully. `git status --short` showed the same four untracked owner files before the pull and after it; preserve them unchanged:
+The owner ran the merged PR #177 `coverage --include-training-window-scope` report against `/mnt/archive/crypto-ai-trader/data` from primary checkout `6d90ebf837dad65d013817bae05415b94e96d42d`. The command was read-only and completed successfully. PR #180 later advanced main with a documentation-only merge; the owner primary checkout has not yet been confirmed past `6d90ebf837dad65d013817bae05415b94e96d42d`, so the next command must fast-forward it before requesting the Binance crosswalk. `git status --short` showed the same four untracked owner files before the pull and after it; preserve them unchanged:
 
 - `.env.backup.20261212-035855`
 - `.env.backup.20261212-035902`
@@ -63,6 +63,13 @@ The owner ran the merged PR #177 `coverage --include-training-window-scope` repo
 - `src/crypto_trader/trading_execution.py.backup`
 
 **Inventory result:** 543 distinct Binance crypto Spot USDT 5m markets; all 543 had a `candidate_review_envelope`; zero were classified as insufficient-history or too-short-for-24h-span. Parameters were 60,000 candles, 21 minimum feature-history candles, 480 maximum lookback and 24h maximum outcome horizon. Requested interval: 2026-05-25 14:17:48.355 UTC through 2026-12-19 22:17:48.355 UTC. The symbols are archive-backed, not a verified live-discovered universe. The scope status tests overall candle count/time span only; it does not prove continuity or validate every sampled training window.
+
+### PR #180 merge finalization — 20 December 2026 (Sydney)
+
+- PR [#180](https://github.com/NOMORE-M/crypto-ai-trader/pull/180) merged at 2026-12-19 23:35:40 UTC.
+- Merge commit: `1a797fb852886f42e594e9651ed5085eca01db1a`.
+- Documentation-only: records the completed archive census and the next read-only Binance bStocks contract crosswalk.
+- No owner runtime, database, WAL/SHM, catalogue, settings or model artifacts were touched. The direct public type-3 API request is still pending owner execution.
 
 ### Next safe owner step — map exact bStocks contracts from Binance's public type-3 endpoint
 
