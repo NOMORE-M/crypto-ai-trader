@@ -856,3 +856,10 @@ The catalogue guide now specifies an owner-local evidence manifest for each prop
 
 **Outcome:** retain the fail-closed gate. No complete public universe-wide Binance crypto Spot no-event source was found in this audit. Continue to add only individually verified event facts and leave coverage absent/incomplete wherever the source review cannot establish full interval coverage. No catalogue file or owner data was changed; training stays disabled.
 
+## Read-only archive-backed source-review scope
+
+The training loop requests up to `history_candle_limit` candles per instrument, bounded by `started_at - timeframe_duration * history_candle_limit`, and keeps only candles whose close time is complete by `started_at`. Historical feature generation uses a minimum 21-candle warm-up and a maximum lookback of 480 candles; the eight current outcome horizons extend through 24h. The per-instrument source-review superset can therefore be bounded by the first completed candle in that requested history through the last completed candle stored in the same history window. The exact sampled feature/outcome windows are a subset and are separately affected by data-quality/gap and incomplete-forward-horizon rejection.
+
+The new opt-in `coverage --include-training-window-scope` report in `sqlite_maintenance.py` computes this **conservative archive candidate envelope** without invoking training. It opens the market-data DB in SQLite `mode=ro` with `PRAGMA query_only=ON`, uses caller-specified training history/quote/warm-up/lookback/max-horizon parameters, and emits per-market candle counts/ranges for the selected quote suffix. It does not read `.env`, query the app's live-discovered instrument batch, validate every candle, or write catalogue assertions. It may include archived instruments that are no longer active and omit newly discovered markets with no archived candles. The output is a research worklist only, never a coverage certificate.
+
+
