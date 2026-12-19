@@ -1282,8 +1282,17 @@ def _build_parser() -> argparse.ArgumentParser:
         "--all-stored-spot-symbols",
         action="store_true",
         help=(
-            "Include the union of Binance Spot symbols recorded in local market ticker "
-            "and candle tables, including inactive historical symbols."
+            "Include stored Binance Spot symbols for --stored-quote-asset "
+            "(USDT by default), including inactive historical symbols."
+        ),
+    )
+    archive_import.add_argument(
+        "--stored-quote-asset",
+        default="USDT",
+        help=(
+            "Quote asset used only for --all-stored-spot-symbols; default: USDT. "
+            "Use '*' to explicitly include every stored Spot quote asset. "
+            "Explicit --symbol and --symbols-file entries are unchanged."
         ),
     )
     archive_import.add_argument(
@@ -1361,8 +1370,17 @@ def _build_parser() -> argparse.ArgumentParser:
         "--all-stored-spot-symbols",
         action="store_true",
         help=(
-            "Include the union of Binance Spot symbols recorded in local market ticker "
-            "and candle tables, including inactive historical symbols."
+            "Include stored Binance Spot symbols for --stored-quote-asset "
+            "(USDT by default), including inactive historical symbols."
+        ),
+    )
+    aggtrade_import.add_argument(
+        "--stored-quote-asset",
+        default="USDT",
+        help=(
+            "Quote asset used only for --all-stored-spot-symbols; default: USDT. "
+            "Use '*' to explicitly include every stored Spot quote asset. "
+            "Explicit --symbol and --symbols-file entries are unchanged."
         ),
     )
     aggtrade_import.add_argument(
@@ -1443,7 +1461,15 @@ def main(argv: list[str] | None = None) -> int:
         elif arguments.command == "import-binance-spot-aggtrades":
             symbols = list(arguments.symbol)
             if arguments.all_stored_spot_symbols:
-                symbols.extend(stored_spot_symbols(arguments.data_dir))
+                symbols.extend(
+                    stored_spot_symbols(
+                        arguments.data_dir,
+                        quote_asset=(
+                            None if arguments.stored_quote_asset == "*"
+                            else arguments.stored_quote_asset
+                        ),
+                    )
+                )
             if arguments.symbols_file is not None:
                 symbols_path = arguments.symbols_file.expanduser()
                 try:
@@ -1532,7 +1558,15 @@ def main(argv: list[str] | None = None) -> int:
         elif arguments.command == "import-binance-spot-klines":
             symbols = list(arguments.symbol)
             if arguments.all_stored_spot_symbols:
-                symbols.extend(stored_spot_symbols(arguments.data_dir))
+                symbols.extend(
+                    stored_spot_symbols(
+                        arguments.data_dir,
+                        quote_asset=(
+                            None if arguments.stored_quote_asset == "*"
+                            else arguments.stored_quote_asset
+                        ),
+                    )
+                )
             if arguments.symbols_file is not None:
                 symbols_path = arguments.symbols_file.expanduser()
                 try:

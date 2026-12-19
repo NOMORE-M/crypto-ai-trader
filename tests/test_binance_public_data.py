@@ -572,6 +572,14 @@ def test_stored_spot_symbols_uses_union_of_ticker_and_candle_history(
             ),
         )
         connection.execute(
+            "INSERT INTO market_candles VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (
+                "binance", "crypto", "spot", "BTC/USDC", "5m",
+                1733011200000, 1733011499999,
+                "100", "101", "99", "100.5", "2", "200.5", 3, "1", "100",
+            ),
+        )
+        connection.execute(
             """
             CREATE TABLE market_tickers (
                 exchange_id TEXT NOT NULL,
@@ -586,6 +594,7 @@ def test_stored_spot_symbols_uses_union_of_ticker_and_candle_history(
             (
                 ("binance", "crypto", "spot", "ETH/USDT"),
                 ("binance", "crypto", "spot", "BTC/USDT"),
+                ("binance", "crypto", "spot", "SOL/USDC"),
                 ("other", "crypto", "spot", "OTHER/USDT"),
                 ("binance", "crypto", "future", "BTC/USDT"),
             ),
@@ -594,7 +603,12 @@ def test_stored_spot_symbols_uses_union_of_ticker_and_candle_history(
     finally:
         connection.close()
 
+    # The default broad-import inventory is the owner's USDT-only universe.
     assert stored_spot_symbols(data) == ("BTC/USDT", "ETH/USDT")
+    assert stored_spot_symbols(data, quote_asset="USDC") == ("BTC/USDC", "SOL/USDC")
+    assert stored_spot_symbols(data, quote_asset=None) == (
+        "BTC/USDC", "BTC/USDT", "ETH/USDT", "SOL/USDC"
+    )
 
 
 def test_stored_spot_symbols_fails_when_database_has_no_spot_universe(
