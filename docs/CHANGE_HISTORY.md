@@ -1117,8 +1117,16 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 - Validation: documentation/content review only. The referenced code/test state had already passed VMware Ruff, strict mypy and 561 pytest passes / 1 optional integration skip / 0 failures. No hosted Actions were used as the acceptance gate.
 
 ## PR #179 — docs: finalize PR 178 merge audit record
+- Merged (UTC): 2026-12-19 20:35:32 UTC
+- Merge commit: [6d90ebf](https://github.com/NOMORE-M/crypto-ai-trader/commit/6d90ebf837dad65d013817bae05415b94e96d42d)
+- Pull request: [#179](https://github.com/NOMORE-M/crypto-ai-trader/pull/179)
+- Summary: add the required chronological change-history entry for PR #178 and update the handover's fast-forward check to tolerate subsequent documentation-only commits while still verifying that the validated PR #177 code merge is an ancestor of main.
+- Validation: documentation/content review only; no Python tests are applicable.
+
+## PR #180 — docs: record archive bStocks census and next contract audit
 - Merged (UTC): pending
 - Merge commit: pending
-- Pull request: [#179](https://github.com/NOMORE-M/crypto-ai-trader/pull/179)
-- Summary: add the required change-history entry for PR #178 and update the handover's fast-forward check to tolerate subsequent documentation-only commits while still verifying that the validated PR #177 code merge is an ancestor of main.
-- Validation: documentation/content review only; no Python tests are applicable.
+- Pull request: pending
+- Summary: record the owner read-only inventory result (543 archive-backed Binance crypto Spot USDT 5m markets), the cross-check identifying at least 122 bStocks tickers from reviewed official sources, split/dividend event-review leads and Binance's current public `type=3` bStocks token-to-contract endpoint. Update the operator handover to run a read-only exact symbol/contract crosswalk before on-chain event review.
+- Safety: no local database, WAL/SHM, settings, catalogue, artifacts or owner files are changed. No event or `complete=true` coverage assertion is created. Training remains disabled, paper mode remains mandatory and live trading remains disabled.
+- Validation: documentation/source-link review only; no Python tests are applicable. The type-3 endpoint call remains an owner-local read-only step and has not yet been run.
