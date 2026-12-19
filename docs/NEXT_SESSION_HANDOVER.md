@@ -53,47 +53,169 @@ A fresh review of official Binance and BNB Chain documentation found one useful 
 - No hosted Actions were used as the acceptance gate. The tests used temporary fixtures; no owner SQLite database, WAL/SHM, catalogue, settings, model artifacts or untracked files were changed.
 - The feature is a read-only archive-backed source-review worklist only. It is not an exact training batch or proof of corporate-action source completeness. Training remains disabled, the owner-local catalogue remains unverified, paper mode remains mandatory and live trading remains disabled.
 
-### Next safe owner step — run the read-only archive candidate-window inventory
+### Owner archive inventory result — 20 December 2026 (Sydney)
 
-The last owner-confirmed primary VMware checkout was `ac95bceefacaf2331a49a90ba9269898e1bcfe01`, before PR #177 merged. PR #177's validated code is now on main at merge commit `3aabb719a1908712118762c14a9db28aec6bda5e`; documentation-only PR #178 subsequently advanced main to `69f4adc05736b414481c1aa64f0e0c144cc936ad`. The owner had the same four untracked files before validation and they must remain untouched:
+The owner ran the merged PR #177 `coverage --include-training-window-scope` report against `/mnt/archive/crypto-ai-trader/data` from primary checkout `6d90ebf837dad65d013817bae05415b94e96d42d`. The command was read-only and completed successfully. `git status --short` showed the same four untracked owner files before the pull and after it; preserve them unchanged:
 
 - `.env.backup.20261212-035855`
 - `.env.backup.20261212-035902`
 - `resume-jun2026-nov2026.py`
 - `src/crypto_trader/trading_execution.py.backup`
 
-From the primary checkout, inspect status, fast-forward main and assert the exact merge commit before running the report. The report command below uses the documented default parameters (60,000 candles, USDT, 21 warm-up candles, 480 lookback and 24h maximum horizon). The CLI does not read `.env` or dashboard overrides: confirm these match the effective intended training configuration first, and substitute the actual values if local overrides differ.
+**Inventory result:** 543 distinct Binance crypto Spot USDT 5m markets; all 543 had a `candidate_review_envelope`; zero were classified as insufficient-history or too-short-for-24h-span. Parameters were 60,000 candles, 21 minimum feature-history candles, 480 maximum lookback and 24h maximum outcome horizon. Requested interval: 2026-05-25 14:17:48.355 UTC through 2026-12-19 22:17:48.355 UTC. The symbols are archive-backed, not a verified live-discovered universe. The scope status tests overall candle count/time span only; it does not prove continuity or validate every sampled training window.
+
+### Next safe owner step — map exact bStocks contracts from Binance's public type-3 endpoint
+
+A cross-check of the archive symbols against Binance's published bStocks FAQ and separate official listing notices positively identified at least 122 distinct bStocks tickers inside the 543-market archive set. The current FAQ list has 81 entries (all 81 matched); later individual listings add further tokens. The archive also contains ordinary crypto symbols ending in B, so suffix matching is not a safe classifier.
+
+Official Binance's Agentic Wallet skill documents the public token list endpoint with `type=3` for bStocks:
+
+`https://www.binance.com/bapi/defi/v1/public/wallet-direct/buw/wallet/market/token/rwa/stock/detail/list/ai?type=3`
+
+The next read-only command uses the exact API-provided token symbol/type and maps it to the exact USDT Spot pair in the archive. It prints chain ID and contract address for manual verification. This is a **current** crosswalk, not a historical contract/address migration ledger. It makes one public HTTPS GET and opens the archive SQLite database with `mode=ro` plus `PRAGMA query_only=ON`; it does not write output files, alter SQLite/WAL/SHM, change settings or touch the corporate-action catalogue.
+
+First fast-forward the primary checkout and verify the already validated PR #177 code merge is present. Then run:
 
 ```bash
 cd ~/GitHubTraderBot
+set -euo pipefail
 
 echo "===== preserve local work ====="
 git status --short
 
-echo "===== fast-forward merged main ====="
+echo "===== fast-forward main ====="
 git pull --ff-only origin main
 git merge-base --is-ancestor 3aabb719a1908712118762c14a9db28aec6bda5e HEAD || {
-  echo "Validated PR #177 merge is not an ancestor of main; stopping."
+  echo "Validated PR #177 merge is not present; stopping."
   exit 1
 }
 echo "Main checkout: $(git rev-parse HEAD)"
 
 PY="$HOME/GitHubTraderBot/.venv/bin/python"
 
-echo "===== read-only archive-backed training-window inventory ====="
-"$PY" -m crypto_trader.sqlite_maintenance coverage \
-  --data-dir /mnt/archive/crypto-ai-trader/data \
-  --timeframe 5m \
-  --include-training-window-scope \
-  --training-history-candle-limit 60000 \
-  --training-quote-asset USDT \
-  --training-minimum-feature-history 21 \
-  --training-maximum-feature-lookback 480 \
-  --training-maximum-horizon 24h \
-| "$PY" -c 'import json,sys; r=json.load(sys.stdin); s=r["training_window_scope"]; summary={k:v for k,v in s.items() if k not in {"markets","scope_note"}}; print(json.dumps(summary,indent=2)); print("\nMARKETS"); fields=("exchange_id","market_type","product_type","symbol","timeframe","quote_asset","training_window_completed_candle_count","candidate_source_review_start_utc","candidate_source_review_end_utc","scope_status"); [print(json.dumps({k:m.get(k) for k in fields},sort_keys=True)) for m in s["markets"]]'
+echo "===== read-only Binance bStocks type-3 contract crosswalk ====="
+"$PY" - <<'PY'
+import json
+import sqlite3
+from pathlib import Path
+from urllib.request import Request, urlopen
+
+database = Path("/mnt/archive/crypto-ai-trader/data/market_data.sqlite3")
+if not database.is_file():
+    raise SystemExit(f"Archive market database is missing: {database}")
+
+uri = f"file:{database.resolve().as_posix()}?mode=ro"
+with sqlite3.connect(uri, uri=True, timeout=10.0) as connection:
+    connection.execute("PRAGMA query_only = ON")
+    archived_symbols = {
+        str(row[0]).strip().upper()
+        for row in connection.execute(
+            """
+            SELECT DISTINCT symbol
+            FROM market_candles
+            WHERE exchange_id = 'binance'
+              AND market_type = 'crypto'
+              AND product_type = 'spot'
+              AND timeframe = '5m'
+              AND symbol LIKE '%/USDT'
+            ORDER BY symbol
+            """
+        )
+    }
+
+endpoint = (
+    "https://www.binance.com/bapi/defi/v1/public/wallet-direct/"
+    "buw/wallet/market/token/rwa/stock/detail/list/ai?type=3"
+)
+request = Request(
+    endpoint,
+    headers={
+        "Accept-Encoding": "identity",
+        "User-Agent": "binance-web3/1.1 (Skill)",
+    },
+)
+with urlopen(request, timeout=30) as response:
+    if response.status != 200:
+        raise SystemExit(f"Binance public API returned HTTP {response.status}")
+    payload = json.loads(response.read().decode("utf-8"))
+
+if not isinstance(payload, dict) or payload.get("code") != "000000":
+    raise SystemExit(
+        "Binance token-list response was not successful: "
+        + json.dumps(payload, ensure_ascii=False)[:1200]
+    )
+records = payload.get("data")
+if not isinstance(records, list):
+    raise SystemExit(
+        "Unexpected Binance token-list data shape: "
+        + json.dumps(payload, ensure_ascii=False)[:1200]
+    )
+
+type3 = [
+    row for row in records
+    if isinstance(row, dict) and str(row.get("type")) == "3"
+]
+matched = []
+unmatched_symbols = []
+for row in type3:
+    token_symbol = str(row.get("symbol") or "").strip().upper()
+    if not token_symbol:
+        continue
+    spot_symbol = (
+        token_symbol if "/" in token_symbol else f"{token_symbol}/USDT"
+    )
+    if spot_symbol in archived_symbols:
+        matched.append(
+            {
+                "spot_symbol": spot_symbol,
+                "token_symbol": token_symbol,
+                "underlying_ticker": row.get("ticker"),
+                "chain_id": row.get("chainId"),
+                "contract_address": row.get("contractAddress"),
+                "current_multiplier": row.get("multiplier"),
+                "type": row.get("type"),
+            }
+        )
+    else:
+        unmatched_symbols.append(token_symbol)
+
+matched.sort(key=lambda item: (item["spot_symbol"], str(item["chain_id"])))
+print(json.dumps(
+    {
+        "archive_5m_usdt_symbol_count": len(archived_symbols),
+        "binance_type3_record_count": len(type3),
+        "archive_symbol_matches": len({row["spot_symbol"] for row in matched}),
+        "matched_contract_record_count": len(matched),
+        "type3_symbols_not_in_archive": sorted(set(unmatched_symbols)),
+        "matches": matched,
+        "scope_note": (
+            "Current Binance type=3 token-to-contract crosswalk only. "
+            "It does not prove historical address continuity, event-log completeness, "
+            "corporate-action completeness, or no-event coverage. The current multiplier "
+            "is informational and must not be used as a historical event timestamp."
+        ),
+    },
+    indent=2,
+    ensure_ascii=False,
+))
+PY
 ```
 
-The application can remain running. The command uses SQLite `mode=ro` and `PRAGMA query_only=ON`; it does not write a report file, create backups, modify SQLite/WAL/SHM, change settings, alter the catalogue or invoke training. Return the complete summary and market list for review. Do not convert any report row into a `complete=true` coverage assertion: authoritative source review and exact identity/interval evidence are still required.
+The output should be returned for review. Match only exact API records with `type=3`; do not promote a symbol to bStocks because its name ends in B. If Binance changes the endpoint schema, stop on the validation error rather than guessing at response fields.
+
+### Verified bStocks event leads inside the archive window
+
+Three Binance split notices overlap the reported archive interval:
+
+- `SNDKB/USDT`: 8-for-1 forward split; Spot pause 2026-11-20 00:30 UTC and resume 14:30 UTC.
+- `SNXXB/USDT`: 1-for-8 reverse split; Spot pause 2026-12-08 00:00 UTC and resume 14:30 UTC.
+- `CYPHB/USDT`: 1-for-10 reverse split; Spot pause 2026-12-11 00:00 UTC and resume 14:30 UTC.
+
+The source notices also mention 01:00 UTC eligibility snapshots and on-chain multiplier adjustments. Dividend notices show multiple additional bStocks actions. Binance's FAQ says the multiplier is updated shortly after the record date, so neither the record-date snapshot nor the notice publication time is the verified event boundary. For mapped ERC-8056 contracts, the log's `effectiveAtTimestamp` is the relevant multiplier boundary; collect full relevant log ranges and verify other issuer processing channels before considering any catalogue event.
+
+A 2026-12-18 dividend notice for `QQQB`, `SMHB`, `AVGOB`, `VSTB`, `STXB`, `SQQQB` and `TQQQB` has record-date snapshots on 21–23 December. Those are after the archive report's 19 December 22:17 UTC cutoff but matter to subsequent rolling history windows.
+
+**No catalogue rows or coverage assertions are to be created from the type-3 mapping or announcement snapshots alone.** Training remains disabled, the corporate-action gate remains fail-closed, paper mode remains mandatory and live trading remains disabled.
 
 ### Post-PR #172 owner runtime verification — 20 December 2026 (Sydney)
 
