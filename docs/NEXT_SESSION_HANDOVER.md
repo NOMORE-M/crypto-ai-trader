@@ -30,13 +30,13 @@ Expected `HEAD`: `35557b04b50dd4ad65d4f51e6ddfad1dfe3ff291`. The previously repo
 
 After the fast-forward, gracefully stop the old process, restart the application with the same local launch command previously used, and inspect `GET /api/training`. The existing persisted report (ID `43a04657a8af49eead2d640df9e2ab9d`) should be identified by `summary_compatibility.status="outdated"` with relevant version mismatches; this is a read-only diagnosis and should not mutate the saved report. Confirm `training_enabled=false` and `runtime_task_running=false`; scheduler status may remain true. Check that the Learning pipeline UI displays the legacy-summary warning. Do not call `/api/training/run` or re-enable training. This post-merge runtime smoke check has not yet been performed.
 
-### Owner runtime after current-main restart — 20 December
+### Owner runtime on prior main before PR #169 merge — 20 December
 
 The owner first stopped the old process cleanly, then started the updated checkout after asserting `2c71c5fe265e7956dfe161f50b2654c580a09ec8`. Read-only `/api/settings` now confirms the local dashboard override `APP_MODEL_TRAINING_ENABLED=false` is active (`active_value=false`, `restart_required=false`). Paper mode and live trading disabled remain locked. The dashboard remains on loopback; the effective market scope remains USDT-only, broad quote snapshots are enabled, and the research flags remain off.
 
 The accompanying `/api/training` response contains the persisted older training record `43a04657a8af49eead2d640df9e2ab9d`, not a new run. It reports label v4, market feature v9 and candidate-evaluation v2, whereas current main uses v5/v10/v3. Its corporate-action provenance/exclusion fields are absent. It considered 542 instruments, registered 8 candidates, promoted none and reported historical spread-coverage/net-return rejection reasons. Treat it strictly as a legacy diagnostic; it is not current-main model evidence and cannot establish catalogue status. Runtime flags separately confirmed no task running, scheduler running, training disabled.
 
-**Do not call `/api/training/run` or enable training.** The owner-local catalogue was previously confirmed absent, so the source/coverage gate is still open. The engineering follow-up is a read-only `summary_compatibility` field on `/api/training` to label persisted summaries as current, outdated or unverified using the compatibility versions and corporate-action provenance fields; it does not trigger a run or change promotion policy.
+**Do not call `/api/training/run` or enable training.** The owner-local catalogue was previously confirmed absent, so the source/coverage gate is still open. This prior runtime response is now covered by the merged read-only `summary_compatibility` field on `/api/training`, which labels persisted summaries as current, outdated or unverified using compatibility versions and corporate-action provenance fields; it does not trigger a run or change promotion policy. The owner must still pull and restart before this local process serves the new field.
 
 
 ### Owner runtime and scheduled-training safety — 20 December
