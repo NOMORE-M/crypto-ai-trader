@@ -8,12 +8,12 @@ It coordinates the shared FOUNDATION SQLite primitives and the four local stores
 from __future__ import annotations
 
 import argparse
-from collections import Counter
 import hashlib
 import json
 import shutil
 import sqlite3
 import sys
+from collections import Counter
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from urllib.parse import quote
