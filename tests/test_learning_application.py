@@ -70,6 +70,7 @@ from crypto_trader.learning_application import (
     _model_feature_vector,
     _runtime_prediction_config,
     _send_dashboard_http_response,
+    _training_summary_compatibility,
 )
 from crypto_trader.market_intelligence import (
     Candle,
@@ -91,6 +92,80 @@ from crypto_trader.trading_execution import (
 BASE = datetime(2026, 1, 1, tzinfo=UTC)
 HORIZON_1M = PredictionHorizon("1m", timedelta(minutes=1))
 HORIZON_90M = PredictionHorizon("90m", timedelta(minutes=90))
+
+
+def test_training_summary_compatibility_marks_legacy_versions_outdated() -> None:
+    summary = {
+        "surge_label_version": 4,
+        "feature_schema_version": 3,
+        "market_feature_definition_version": 9,
+        "calibration_method_version": 3,
+        "outcome_sampling_method_version": 5,
+        "model_candidate_evaluation_version": 2,
+        "corporate_action_catalogue": None,
+        "corporate_action_exclusions": None,
+    }
+
+    compatibility = _training_summary_compatibility(summary)
+
+    assert compatibility["status"] == "outdated"
+    assert compatibility["compatible"] is False
+    assert compatibility["stored_versions"]["surge_label_version"] == 4
+    assert compatibility["stored_versions"]["market_feature_definition_version"] == 9
+    assert compatibility["stored_versions"]["model_candidate_evaluation_version"] == 2
+    assert compatibility["version_mismatches"] == [
+        {
+            "field": "surge_label_version",
+            "expected": 5,
+            "actual": 4,
+        },
+        {
+            "field": "market_feature_definition_version",
+            "expected": 10,
+            "actual": 9,
+        },
+        {
+            "field": "model_candidate_evaluation_version",
+            "expected": 3,
+            "actual": 2,
+        },
+    ]
+    assert "corporate_action_provenance_missing" in compatibility["reasons"]
+    assert "corporate_action_exclusion_diagnostics_missing" in compatibility["reasons"]
+    assert "profitability" in compatibility["note"]
+
+
+def test_training_summary_compatibility_requires_provenance_for_current_schema() -> None:
+    summary = {
+        "surge_label_version": 5,
+        "feature_schema_version": 3,
+        "market_feature_definition_version": 10,
+        "calibration_method_version": 3,
+        "outcome_sampling_method_version": 5,
+        "model_candidate_evaluation_version": 3,
+        "corporate_action_catalogue": {
+            "version": "unconfigured-no-verified-coverage",
+            "coverage_record_count": 0,
+        },
+        "corporate_action_exclusions": {"total_exclusions": 0},
+    }
+
+    compatibility = _training_summary_compatibility(summary)
+
+    assert compatibility["status"] == "current"
+    assert compatibility["compatible"] is True
+    assert compatibility["version_mismatches"] == []
+    assert compatibility["corporate_action_provenance_available"] is True
+    assert compatibility["corporate_action_exclusion_diagnostics_available"] is True
+
+
+def test_training_summary_compatibility_marks_missing_fields_unverified() -> None:
+    compatibility = _training_summary_compatibility({"surge_label_version": 5})
+
+    assert compatibility["status"] == "unverified"
+    assert compatibility["compatible"] is False
+    assert "feature_schema_version" in compatibility["missing_version_fields"]
+    assert "corporate_action_provenance_missing" in compatibility["reasons"]
 
 
 def instrument() -> Instrument:
@@ -5415,6 +5490,8 @@ async def test_local_dashboard_is_loopback_only_and_get_only(tmp_path) -> None:
         with urlopen(f"{base_url}/api/training", timeout=3) as response:
             training = json.loads(response.read())
         assert training["status"] == "not_run"
+        assert training["summary_compatibility"]["status"] == "not_available"
+        assert training["summary_compatibility"]["compatible"] is False
         assert training["runtime_task_running"] is False
         assert training["scheduler_running"] is False
         assert training["training_enabled"] is False
