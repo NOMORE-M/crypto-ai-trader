@@ -1082,9 +1082,11 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 - Safety: the fallback continues to omit only spread-coverage and after-cost-return requirements for paper-only inference; production promotion still requires full selected-signal spread and positive net-return evidence. No corporate-action check is bypassed. Current owner cycle reasons `corporate_action_window_unavailable:coverage_missing` remain fail-closed. Training stays disabled, paper mode remains mandatory, and live trading remains disabled.
 - VMware validation (exact PR head `5045658768e0eadffb0e9a1b076db3b997376355`, Python 3.12.3): Ruff **All checks passed**; strict mypy **Success: no issues found in 14 source files**; pytest **560 collected, 559 passed, 1 skipped, 0 failed in 39.23s**; **82% total coverage** (11,126 statements; 1,959 missed). The skip is optional read-only Binance integration at `tests/test_market_intelligence.py:3018`, gated by `BINANCE_PUBLIC_INTEGRATION=1`. The tested head was then squash-merged as `aa861222465e0eccc10ee4712193533398e21e45`.
 
-## PR — docs: record post-PR #172 owner runtime evidence
-- Status: open on disposable branch `docs/post-pr172-runtime-diagnostics-20261220`; base main `f0fafaa4e505962b94354d71f1799fcddf234e46`. Documentation-only; no Python behavior changes.
+## PR #173 — docs: record post-PR #172 owner runtime evidence
+- Merged (UTC): 2026-12-19 15:50:13 UTC
+- Merge commit: [0d6ed35](https://github.com/NOMORE-M/crypto-ai-trader/commit/0d6ed358eae86637107c54e22423e69235138985)
+- Pull request: [#173](https://github.com/NOMORE-M/crypto-ai-trader/pull/173)
 - Summary: update README, next-session handover and model deep analysis with the owner's first post-PR #172 runtime response. Record that training remains disabled, the app is paper-only/live-disabled, quote capture is healthy, and the new endpoint rejected all 223 candidate-status records across eight horizons.
 - Findings: every one of the 223 candidate records fails the current upward-only label, market-feature definition, label fingerprint and calibration compatibility checks; all also fail minimum held-out strategy signal count. Additional overlapping rejection categories are documented, including old calibration method, Brier skill, feature schema, outcome sampling and evidence support.
 - Independent gate: all 400 latest decisions remain NO_TRADE with `corporate_action_window_unavailable:coverage_missing` (50 per horizon). The catalogue is still a hard fail-closed prerequisite. No threshold, model status, training setting, SQLite or runtime behavior is changed.
-- Validation: document/link/content review only; no Python tests are applicable to this documentation-only update.
+- Validation: document/link/content review only; no Python tests were applicable to this documentation-only update.
