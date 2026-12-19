@@ -704,8 +704,11 @@ function renderTraining(training){
  const raw=String(training.status||"unknown");
  const active=training.runtime_task_running===true;
  const interrupted=raw==="running"&&!active;
- const label=active?"training active":interrupted?"interrupted snapshot":raw.replaceAll("_"," ");
- const tone=active||interrupted?"warn":raw.includes("rejected")?"warn":raw==="completed"||raw==="partial_promotion"?"ok":"";
+ const compatibility=training.summary_compatibility||{};
+ const compatibilityStatus=String(compatibility.status||"");
+ const incompatibleSummary=compatibilityStatus==="outdated"||compatibilityStatus==="unverified";
+ const label=active?"training active":interrupted?"interrupted snapshot":incompatibleSummary?raw.replaceAll("_"," ")+" · "+compatibilityStatus+" summary":raw.replaceAll("_"," ");
+ const tone=active||interrupted||incompatibleSummary?"warn":raw.includes("rejected")?"warn":raw==="completed"||raw==="partial_promotion"?"ok":"";
  setBadge("training-badge",label,tone);
  const wrap=document.createElement("div");
  const metrics=document.createElement("div");metrics.className="detail-grid";
@@ -719,6 +722,12 @@ function renderTraining(training){
  if(interrupted)meta.textContent+=" · Saved status only; no training task is active.";
  if(active)meta.textContent+=" · A live training task is active in this application process.";
  wrap.append(meta);
+ if(incompatibleSummary){
+  const message=compatibilityStatus==="outdated"
+   ?"Legacy training summary: its label, feature or evaluation versions do not match this runtime. Treat its status and metrics as historical, not as current evaluation evidence."
+   :"Unverified training summary: required version or corporate-action provenance fields are missing. Do not treat its status as current evaluation evidence.";
+  wrap.append(list([message],"warn"));
+ }
  const horizons=training.labelled_examples_by_horizon||{};
  const horizonKeys=Object.keys(horizons);
  if(horizonKeys.length){
