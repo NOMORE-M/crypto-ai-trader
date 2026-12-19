@@ -5496,6 +5496,29 @@ async def test_local_dashboard_is_loopback_only_and_get_only(tmp_path) -> None:
         assert training["scheduler_running"] is False
         assert training["training_enabled"] is False
 
+        legacy_summary = {
+            "status": "candidate_rejected",
+            "surge_label_version": 4,
+            "feature_schema_version": 3,
+            "market_feature_definition_version": 9,
+            "calibration_method_version": 3,
+            "outcome_sampling_method_version": 5,
+            "model_candidate_evaluation_version": 2,
+            "corporate_action_catalogue": None,
+            "corporate_action_exclusions": None,
+        }
+        application.store.set_state_value(
+            "model-training:last-summary",
+            json.dumps(legacy_summary),
+            datetime.now(UTC),
+        )
+        with urlopen(f"{base_url}/api/training", timeout=3) as response:
+            legacy_training = json.loads(response.read())
+        assert legacy_training["status"] == "candidate_rejected"
+        assert legacy_training["summary_compatibility"]["status"] == "outdated"
+        assert legacy_training["summary_compatibility"]["compatible"] is False
+        assert legacy_training["summary_compatibility"]["version_mismatches"]
+
         stopped_request = Request(f"{base_url}/api/training/run", method="POST")
         with pytest.raises(HTTPError) as stopped_error:
             urlopen(stopped_request, timeout=3)
@@ -5555,6 +5578,7 @@ async def test_local_dashboard_is_loopback_only_and_get_only(tmp_path) -> None:
         assert "Refresh now" in page
         assert "Portfolio overview" in page
         assert "Learning pipeline" in page
+        assert "Legacy training summary" in page
         assert 'id="training-run-button"' in page
         assert "/api/training/run" in page
         assert "Auto-refresh every 10 seconds" in page
