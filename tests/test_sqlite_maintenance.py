@@ -251,6 +251,15 @@ def test_market_data_coverage_reports_read_only_training_window_scope(
     assert scope["minimum_feature_history_candles"] == 21
     assert scope["maximum_feature_lookback_candles"] == 480
     assert scope["maximum_outcome_horizon"] == "24h"
+    requested_history_start = datetime.fromisoformat(
+        str(scope["requested_history_start_utc"])
+    )
+    requested_history_end = datetime.fromisoformat(
+        str(scope["requested_history_end_utc"])
+    )
+    assert (
+        requested_history_end - requested_history_start
+    ).total_seconds() == 400 * 5 * 60
     assert scope["candidate_market_count"] == 1
     assert scope["markets_with_candidate_review_envelopes"] == 1
     assert scope["markets_with_insufficient_history"] == 0
@@ -284,6 +293,13 @@ def test_market_data_coverage_training_scope_requires_fixed_timeframe(
 
     with pytest.raises(SQLiteMaintenanceError, match="requires an exact --timeframe"):
         market_data_coverage(data, include_training_window_scope=True)
+
+    with pytest.raises(SQLiteMaintenanceError, match="fixed candle timeframe"):
+        market_data_coverage(
+            data,
+            timeframe="1M",
+            include_training_window_scope=True,
+        )
 
 
 def test_market_data_coverage_can_include_observation_datasets_read_only(
