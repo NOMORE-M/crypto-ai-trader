@@ -89,7 +89,7 @@ echo "===== read-only archive-backed training-window inventory ====="
   --training-minimum-feature-history 21 \
   --training-maximum-feature-lookback 480 \
   --training-maximum-horizon 24h \
-| "$PY" -c 'import json,sys; r=json.load(sys.stdin); s=r["training_window_scope"]; summary={k:v for k,v in s.items() if k not in {"markets","scope_note"}}; print(json.dumps(summary,indent=2)); print("\\nMARKETS"); fields=("exchange_id","market_type","product_type","symbol","timeframe","quote_asset","training_window_completed_candle_count","candidate_source_review_start_utc","candidate_source_review_end_utc","scope_status"); [print(json.dumps({k:m.get(k) for k in fields},sort_keys=True)) for m in s["markets"]]'
+| "$PY" -c 'import json,sys; r=json.load(sys.stdin); s=r["training_window_scope"]; summary={k:v for k,v in s.items() if k not in {"markets","scope_note"}}; print(json.dumps(summary,indent=2)); print("\nMARKETS"); fields=("exchange_id","market_type","product_type","symbol","timeframe","quote_asset","training_window_completed_candle_count","candidate_source_review_start_utc","candidate_source_review_end_utc","scope_status"); [print(json.dumps({k:m.get(k) for k in fields},sort_keys=True)) for m in s["markets"]]'
 ```
 
 The application can remain running. The command uses SQLite `mode=ro` and `PRAGMA query_only=ON`; it does not write a report file, create backups, modify SQLite/WAL/SHM, change settings, alter the catalogue or invoke training. Return the complete summary and market list for review. Do not convert any report row into a `complete=true` coverage assertion: authoritative source review and exact identity/interval evidence are still required.
