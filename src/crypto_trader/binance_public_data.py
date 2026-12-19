@@ -169,15 +169,12 @@ def stored_spot_symbols(
                         continue
                     symbols.add(instrument.symbol)
             if not symbols:
-                raise BinancePublicDataError(
-                    (
-                        "No Binance Spot symbols were found in the local ticker/candle tables"
-                        + (
-                            f" for quote asset {selected_quote!r}."
-                            if selected_quote is not None else "."
-                        )
-                    )
-                )
+                message = "No Binance Spot symbols were found in the local ticker/candle tables"
+                if selected_quote is not None:
+                    message += f" for quote asset {selected_quote!r}."
+                else:
+                    message += "."
+                raise BinancePublicDataError(message)
             return tuple(sorted(symbols))
         finally:
             connection.close()
