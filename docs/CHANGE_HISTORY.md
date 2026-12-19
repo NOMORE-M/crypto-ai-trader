@@ -1124,9 +1124,9 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 - Validation: documentation/content review only; no Python tests are applicable.
 
 ## PR #180 — docs: record archive bStocks census and next contract audit
-- Merged (UTC): pending
-- Merge commit: pending
-- Pull request: pending
+- Merged (UTC): 2026-12-19 23:35:40 UTC
+- Merge commit: [1a797fb](https://github.com/NOMORE-M/crypto-ai-trader/commit/1a797fb852886f42e594e9651ed5085eca01db1a)
+- Pull request: [#180](https://github.com/NOMORE-M/crypto-ai-trader/pull/180)
 - Summary: record the owner read-only inventory result (543 archive-backed Binance crypto Spot USDT 5m markets), the cross-check identifying at least 122 bStocks tickers from reviewed official sources, split/dividend event-review leads and Binance's current public `type=3` bStocks token-to-contract endpoint. Update the operator handover to run a read-only exact symbol/contract crosswalk before on-chain event review.
 - Safety: no local database, WAL/SHM, settings, catalogue, artifacts or owner files are changed. No event or `complete=true` coverage assertion is created. Training remains disabled, paper mode remains mandatory and live trading remains disabled.
 - Validation: documentation/source-link review only; no Python tests are applicable. The type-3 endpoint call remains an owner-local read-only step and has not yet been run.
