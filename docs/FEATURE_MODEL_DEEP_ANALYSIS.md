@@ -10,6 +10,12 @@
 
 This addendum records the latest GitHub and owner-runtime evidence after PR #166. It does not supersede the detailed 19 December research analysis below except where an explicit status statement has changed. No post-PR #157 owner-data retraining or promoted model has been supplied; therefore this is an implementation/experimental-design update, not a new empirical claim about predictive accuracy.
 
+### Persisted summary compatibility is distinct from live runtime state
+
+After restarting the current main checkout, the owner confirmed the local training override is active false and no training task is running. The `/api/training` endpoint still returns the last persisted training summary, which is from an earlier compatibility generation: surge-label v4, market-feature v9 and candidate-evaluation v2, versus current v5/v10/v3. It also lacks the corporate-action provenance and exclusion payloads now written by completed current-main summaries. Its `candidate_rejected` value must therefore not be presented as the result of a fresh current-main evaluation.
+
+The API compatibility diagnostic compares only schema/evaluation versions and the presence of provenance payloads. A `current` compatibility result means the record uses the current report schema; it does **not** mean that the owner catalogue is complete, model promotion succeeded, or the model is accurate/profitable. The catalogue's verified coverage remains a separate hard data gate.
+
 ### Runtime state: candidate rejection is not a runtime failure
 
 The owner’s `/api/training` response is:
