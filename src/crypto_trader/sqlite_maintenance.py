@@ -13,6 +13,7 @@ import json
 import shutil
 import sqlite3
 import sys
+from collections import Counter
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from urllib.parse import quote
@@ -435,12 +436,8 @@ def _verify_file(path: Path) -> None:
         raise SQLiteMaintenanceError(f"Integrity check failed for {path.name}.") from exc
 
 
-def _quote_snapshot_interval_ms(dataset: str) -> int | None:
-    """Return a fixed quote-snapshot bucket duration, or None for calendar intervals."""
-    prefix = "spot_quote_snapshot_"
-    if not dataset.startswith(prefix):
-        return None
-    timeframe = dataset[len(prefix):]
+def _fixed_interval_ms(timeframe: str) -> int | None:
+    """Return a fixed interval duration, or None for malformed/calendar intervals."""
     if len(timeframe) < 2 or not timeframe[:-1].isdigit():
         return None
     amount = int(timeframe[:-1])
@@ -456,20 +453,36 @@ def _quote_snapshot_interval_ms(dataset: str) -> int | None:
     return amount * unit_ms if unit_ms is not None else None
 
 
+def _quote_snapshot_interval_ms(dataset: str) -> int | None:
+    """Return a fixed quote-snapshot bucket duration, or None for calendar intervals."""
+    prefix = "spot_quote_snapshot_"
+    if not dataset.startswith(prefix):
+        return None
+    return _fixed_interval_ms(dataset[len(prefix):])
+
+
 def market_data_coverage(
     directory: Path,
     *,
     timeframe: str | None = None,
     include_observations: bool = False,
     include_quote_continuity: bool = False,
+    include_training_window_scope: bool = False,
+    training_history_candle_limit: int = 60_000,
+    training_quote_asset: str = "USDT",
+    training_minimum_feature_history: int = 21,
+    training_maximum_feature_lookback: int = 480,
+    training_maximum_horizon: str = "24h",
 ) -> dict[str, object]:
-    """Return a read-only candle inventory and optional observation/quote coverage.
+    """Return read-only candle, observation, quote and optional training-scope inventory.
 
-    Counts and date ranges are descriptive only. Quote continuity compares
-    distinct snapshot bucket starts only between the first and last observed
-    buckets; it does not infer market inactivity or prove an exchange outage.
-    No SQLite store is modified.
+    The opt-in training scope clips archived candles to the same rolling time
+    window used by scheduled training and emits a conservative per-market
+    envelope covering possible feature and complete outcome windows. It is an
+    archive-backed candidate scope, not the exact live-discovered batch and
+    not evidence that corporate-action source coverage is complete.
     """
+
     root = directory.expanduser().resolve()
     if not root.is_dir():
         raise SQLiteMaintenanceError(f"Database directory does not exist: {root}")
@@ -483,6 +496,63 @@ def market_data_coverage(
     include_observations = include_observations or include_quote_continuity
     generated_at = datetime.now(UTC)
     generated_at_ms = int(generated_at.timestamp() * 1000)
+    training_scope_start_ms: int | None = None
+    training_scope_end_ms: int | None = None
+    training_scope_timeframe_ms: int | None = None
+    training_scope_horizon_ms: int | None = None
+    normalized_training_quote_asset = (
+        training_quote_asset.strip().upper()
+        if isinstance(training_quote_asset, str)
+        else ""
+    )
+    if include_training_window_scope:
+        if timeframe is None:
+            raise SQLiteMaintenanceError(
+                "--include-training-window-scope requires an exact --timeframe filter."
+            )
+        training_scope_timeframe_ms = _fixed_interval_ms(timeframe)
+        training_scope_horizon_ms = _fixed_interval_ms(training_maximum_horizon)
+        if training_scope_timeframe_ms is None:
+            raise SQLiteMaintenanceError(
+                "Training window scope requires a fixed candle timeframe such as 5m."
+            )
+        if training_scope_horizon_ms is None:
+            raise SQLiteMaintenanceError(
+                "Training maximum horizon must be a fixed interval such as 24h."
+            )
+        if (
+            isinstance(training_minimum_feature_history, bool)
+            or not isinstance(training_minimum_feature_history, int)
+            or training_minimum_feature_history < 21
+        ):
+            raise SQLiteMaintenanceError(
+                "Training minimum feature history must be an integer of at least 21 candles."
+            )
+        if (
+            isinstance(training_history_candle_limit, bool)
+            or not isinstance(training_history_candle_limit, int)
+            or training_history_candle_limit < training_minimum_feature_history
+        ):
+            raise SQLiteMaintenanceError(
+                "Training history candle limit must be an integer at least the minimum "
+                "feature history."
+            )
+        if (
+            isinstance(training_maximum_feature_lookback, bool)
+            or not isinstance(training_maximum_feature_lookback, int)
+            or training_maximum_feature_lookback < training_minimum_feature_history
+        ):
+            raise SQLiteMaintenanceError(
+                "Training maximum feature lookback must be an integer at least the "
+                "minimum feature history."
+            )
+        if not normalized_training_quote_asset:
+            raise SQLiteMaintenanceError("Training quote asset cannot be empty.")
+        training_scope_end_ms = generated_at_ms
+        training_scope_start_ms = (
+            training_scope_end_ms
+            - training_scope_timeframe_ms * training_history_candle_limit
+        )
     try:
         connection = sqlite3.connect(uri, uri=True, timeout=10.0)
         connection.row_factory = sqlite3.Row
@@ -518,14 +588,37 @@ def market_data_coverage(
 
             where = " WHERE timeframe = ?" if timeframe else ""
             parameters: tuple[object, ...] = (timeframe,) if timeframe else ()
+            select_training_window = ""
+            select_training_parameters: tuple[object, ...] = ()
+            if include_training_window_scope:
+                assert training_scope_start_ms is not None
+                assert training_scope_end_ms is not None
+                select_training_window = (
+                    ", SUM(CASE WHEN open_time_ms >= ? AND close_time_ms <= ? "
+                    "THEN 1 ELSE 0 END) AS training_window_candle_count "
+                    ", MIN(CASE WHEN open_time_ms >= ? AND close_time_ms <= ? "
+                    "THEN open_time_ms END) AS training_window_first_open_ms "
+                    ", MAX(CASE WHEN open_time_ms >= ? AND close_time_ms <= ? "
+                    "THEN close_time_ms END) AS training_window_last_close_ms "
+                )
+                select_training_parameters = (
+                    training_scope_start_ms,
+                    training_scope_end_ms,
+                    training_scope_start_ms,
+                    training_scope_end_ms,
+                    training_scope_start_ms,
+                    training_scope_end_ms,
+                )
             rows = connection.execute(
                 "SELECT exchange_id, market_type, product_type, symbol, timeframe, "
                 "COUNT(*) AS stored_candles, MIN(open_time_ms) AS first_open_ms, "
-                "MAX(close_time_ms) AS last_close_ms FROM market_candles"
+                "MAX(close_time_ms) AS last_close_ms"
+                + select_training_window
+                + " FROM market_candles"
                 + where
                 + " GROUP BY exchange_id, market_type, product_type, symbol, timeframe "
                 "ORDER BY exchange_id, market_type, product_type, symbol, timeframe",
-                parameters,
+                (*select_training_parameters, *parameters),
             ).fetchall()
 
             inactive_counts: dict[tuple[str, str, str, str, str], int] = {}
@@ -551,6 +644,7 @@ def market_data_coverage(
                 }
 
             instruments: list[dict[str, object]] = []
+            training_scope_markets: list[dict[str, object]] = []
             total_candles = 0
             for row in rows:
                 first_ms = int(row["first_open_ms"])
@@ -588,6 +682,69 @@ def market_data_coverage(
                         "verified_inactive_interval_count": inactive_counts.get(key, 0),
                     }
                 )
+                if include_training_window_scope:
+                    assert training_scope_timeframe_ms is not None
+                    assert training_scope_horizon_ms is not None
+                    symbol_parts = key[3].rsplit("/", 1)
+                    if (
+                        key[0] == "binance"
+                        and key[1] == "crypto"
+                        and key[2] == "spot"
+                        and len(symbol_parts) == 2
+                        and symbol_parts[1].upper() == normalized_training_quote_asset
+                    ):
+                        window_count = int(row["training_window_candle_count"] or 0)
+                        first_window_ms = row["training_window_first_open_ms"]
+                        last_window_ms = row["training_window_last_close_ms"]
+                        has_feature_history = (
+                            window_count >= training_minimum_feature_history
+                            and first_window_ms is not None
+                            and last_window_ms is not None
+                        )
+                        review_start: str | None = None
+                        review_end: str | None = None
+                        if has_feature_history:
+                            review_start = datetime.fromtimestamp(
+                                int(first_window_ms) / 1000,
+                                tz=UTC,
+                            ).isoformat()
+                            review_end = datetime.fromtimestamp(
+                                int(last_window_ms) / 1000,
+                                tz=UTC,
+                            ).isoformat()
+                            required_span_ms = (
+                                training_minimum_feature_history
+                                * training_scope_timeframe_ms
+                                + training_scope_horizon_ms
+                            )
+                            available_span_ms = int(last_window_ms) - int(first_window_ms)
+                            scope_status = (
+                                "candidate_review_envelope"
+                                if available_span_ms >= required_span_ms
+                                else "maximum_horizon_span_not_available"
+                            )
+                        else:
+                            scope_status = "insufficient_completed_candles"
+                        training_scope_markets.append(
+                            {
+                                "exchange_id": key[0],
+                                "market_type": key[1],
+                                "product_type": key[2],
+                                "symbol": key[3],
+                                "timeframe": key[4],
+                                "quote_asset": normalized_training_quote_asset,
+                                "training_window_completed_candle_count": window_count,
+                                "first_completed_candle_open_utc": (
+                                    review_start
+                                ),
+                                "last_completed_candle_close_utc": (
+                                    review_end
+                                ),
+                                "candidate_source_review_start_utc": review_start,
+                                "candidate_source_review_end_utc": review_end,
+                                "scope_status": scope_status,
+                            }
+                        )
 
             observation_groups: list[dict[str, object]] = []
             total_observations = 0
@@ -1021,8 +1178,66 @@ def market_data_coverage(
                         item["oldest_universe_ticker_age_seconds"] = max(inventory_ages)
                         item["newest_universe_ticker_age_seconds"] = min(inventory_ages)
 
+            training_window_scope: dict[str, object] | None = None
+            if include_training_window_scope:
+                assert training_scope_start_ms is not None
+                assert training_scope_end_ms is not None
+                assert training_scope_timeframe_ms is not None
+                assert training_scope_horizon_ms is not None
+                history_start = datetime.fromtimestamp(
+                    training_scope_start_ms / 1000,
+                    tz=UTC,
+                )
+                statuses = Counter(
+                    str(item["scope_status"]) for item in training_scope_markets
+                )
+                training_window_scope = {
+                    "read_only": True,
+                    "scope_kind": "archive_backed_candidate_universe",
+                    "timeframe": timeframe,
+                    "quote_asset_filter": normalized_training_quote_asset,
+                    "history_candle_limit": training_history_candle_limit,
+                    "requested_history_start_utc": history_start.isoformat(),
+                    "requested_history_end_utc": datetime.fromtimestamp(
+                        training_scope_end_ms / 1000,
+                        tz=UTC,
+                    ).isoformat(),
+                    "minimum_feature_history_candles": training_minimum_feature_history,
+                    "maximum_feature_lookback_candles": training_maximum_feature_lookback,
+                    "maximum_outcome_horizon": training_maximum_horizon,
+                    "maximum_outcome_horizon_milliseconds": training_scope_horizon_ms,
+                    "candidate_market_count": len(training_scope_markets),
+                    "markets_with_candidate_review_envelopes": (
+                        statuses.get("candidate_review_envelope", 0)
+                    ),
+                    "markets_with_feature_history_but_short_maximum_horizon_span": (
+                        statuses.get("maximum_horizon_span_not_available", 0)
+                    ),
+                    "markets_with_insufficient_history": (
+                        statuses.get("insufficient_completed_candles", 0)
+                    ),
+                    "markets": training_scope_markets,
+                    "scope_note": (
+                        "This is a conservative archive-backed candidate scope, not the exact "
+                        "live-discovered or rotating training batch. It includes Binance crypto "
+                        "Spot candle series matching the quote-asset suffix and the requested "
+                        "timeframe. The per-market review envelope spans the first through last "
+                        "completed stored candles in the rolling history window. This is a "
+                        "superset of possible feature lookbacks and complete forward outcomes "
+                        "that can be built from those candles; it is not a list of exact sampled "
+                        "windows and does not imply the data-quality validator accepts every "
+                        "window. The maximum horizon is metadata; incomplete trailing outcomes "
+                        "are omitted by training. No corporate-action coverage is asserted, and "
+                        "no catalogue rows are created or changed."
+                    ),
+                }
+
             return {
-                "report_version": 2 if include_quote_continuity else 1,
+                "report_version": (
+                    3 if include_training_window_scope
+                    else 2 if include_quote_continuity
+                    else 1
+                ),
                 "database": str(database_path),
                 "generated_at_utc": generated_at.isoformat(),
                 "timeframe_filter": timeframe,
@@ -1034,6 +1249,8 @@ def market_data_coverage(
                     "assert uninterrupted cadence or infer missing candles."
                 ),
                 "markets": instruments,
+                "training_window_scope_included": include_training_window_scope,
+                "training_window_scope": training_window_scope,
                 "observations_included": include_observations,
                 "market_observation_groups": (
                     len(observation_groups) if include_observations else None
@@ -1240,6 +1457,49 @@ def _build_parser() -> argparse.ArgumentParser:
             "Also report distinct bookTicker snapshot buckets, duplicate rows and "
             "unobserved intervals between first/last snapshots. Implies "
             "--include-observations and performs a read-only aggregation over quote rows."
+        ),
+    )
+    coverage.add_argument(
+        "--include-training-window-scope",
+        action="store_true",
+        help=(
+            "Also report conservative per-market corporate-action source-review envelopes "
+            "for a rolling scheduled-training candle window. Requires --timeframe. "
+            "Read-only; does not create catalogue assertions."
+        ),
+    )
+    coverage.add_argument(
+        "--training-history-candle-limit",
+        type=int,
+        default=60_000,
+        help="Scheduled-training candle history limit for the scope report (default: 60000).",
+    )
+    coverage.add_argument(
+        "--training-quote-asset",
+        default="USDT",
+        help="Spot quote-asset suffix to include in the scope report (default: USDT).",
+    )
+    coverage.add_argument(
+        "--training-minimum-feature-history",
+        type=int,
+        default=21,
+        help=(
+            "Minimum warm-up candles used to count a market as having feature "
+            "history (default: 21)."
+        ),
+    )
+    coverage.add_argument(
+        "--training-maximum-feature-lookback",
+        type=int,
+        default=480,
+        help="Maximum feature lookback in candles, recorded as scope metadata (default: 480).",
+    )
+    coverage.add_argument(
+        "--training-maximum-horizon",
+        default="24h",
+        help=(
+            "Maximum configured forward outcome horizon, recorded as scope metadata "
+            "(default: 24h)."
         ),
     )
 
@@ -1456,6 +1716,12 @@ def main(argv: list[str] | None = None) -> int:
                 timeframe=arguments.timeframe,
                 include_observations=arguments.include_observations,
                 include_quote_continuity=arguments.include_quote_continuity,
+                include_training_window_scope=arguments.include_training_window_scope,
+                training_history_candle_limit=arguments.training_history_candle_limit,
+                training_quote_asset=arguments.training_quote_asset,
+                training_minimum_feature_history=arguments.training_minimum_feature_history,
+                training_maximum_feature_lookback=arguments.training_maximum_feature_lookback,
+                training_maximum_horizon=arguments.training_maximum_horizon,
             )
             print(json.dumps(report, indent=2, sort_keys=True))
         elif arguments.command == "import-binance-spot-aggtrades":

@@ -1100,3 +1100,10 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 - Safety: no `complete=true` assertions or catalogue rows were created. The owner-local catalogue, SQLite stores, model artifacts and settings were untouched. Training remains disabled; paper mode and live-disabled controls remain mandatory.
 - Validation: documentation/link/source-claim review only; no Python tests were applicable.
 
+## PR — feat(sqlite): add read-only training corporate-action scope inventory
+- Status: open on disposable branch `feat/read-only-training-corporate-action-scope-20261220`; base main `ac95bceefacaf2331a49a90ba9269898e1bcfe01`. Owner VMware validation is pending.
+- Summary: extend the existing `sqlite_maintenance coverage` command with opt-in `--include-training-window-scope`. It counts completed stored Binance crypto Spot candles matching a selected quote suffix in the rolling training history and reports a conservative per-market source-review interval from first through last completed candle. It uses read-only SQLite `mode=ro` and `PRAGMA query_only=ON`.
+- Training-window alignment: scheduled training bounds candle retrieval by `started_at - timeframe_duration * history_candle_limit`, excludes candles closing after `started_at`, creates historical features with a 21-candle minimum warm-up and 480-candle maximum lookback, and uses outcome horizons through the current 24h maximum. The report's archive-backed interval is an intentionally broader superset, not an exact list of sampled windows or the live-discovered/rotating universe.
+- Safety: it does not read or change `.env`, local settings, training state, the model registry, corporate-action catalogue, SQLite data, WAL/SHM or owner files. It creates no `complete=true` records and does not invoke training. Data-quality and exact-window validation remain downstream gates. Existing no-event source proof requirements remain unchanged.
+- Validation: exact PR head requires owner VMware Ruff, strict mypy and full pytest. Hosted Actions are not the acceptance gate.
+

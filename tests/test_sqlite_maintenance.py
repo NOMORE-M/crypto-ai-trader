@@ -193,6 +193,115 @@ def test_market_data_coverage_can_filter_one_timeframe(tmp_path: Path) -> None:
     assert [item["symbol"] for item in report["markets"]] == ["BTC/USDT"]
 
 
+def test_market_data_coverage_reports_read_only_training_window_scope(
+    tmp_path: Path,
+) -> None:
+    data = tmp_path / "data"
+    data.mkdir()
+    database = data / "market_data.sqlite3"
+    _create_market_data_store(database)
+
+    interval_ms = 5 * 60 * 1000
+    as_of_ms = int(datetime.now(UTC).timestamp() * 1000)
+    first_open_ms = as_of_ms - (310 * interval_ms)
+    connection = sqlite3.connect(database)
+    try:
+        for symbol in ("BTC/USDT", "BTC/USDC"):
+            connection.executemany(
+                "INSERT INTO market_candles VALUES (?, ?, ?, ?, ?, ?, ?)",
+                (
+                    (
+                        "binance",
+                        "crypto",
+                        "spot",
+                        symbol,
+                        "5m",
+                        first_open_ms + index * interval_ms,
+                        first_open_ms + (index + 1) * interval_ms - 1,
+                    )
+                    for index in range(310)
+                ),
+            )
+        connection.commit()
+    finally:
+        connection.close()
+
+    before = (database.stat().st_size, database.stat().st_mtime_ns, database.read_bytes())
+
+    report = market_data_coverage(
+        data,
+        timeframe="5m",
+        include_training_window_scope=True,
+        training_history_candle_limit=400,
+        training_quote_asset="USDT",
+        training_minimum_feature_history=21,
+        training_maximum_feature_lookback=480,
+        training_maximum_horizon="24h",
+    )
+
+    scope = report["training_window_scope"]
+    assert report["training_window_scope_included"] is True
+    assert report["report_version"] == 3
+    assert isinstance(scope, dict)
+    assert scope["read_only"] is True
+    assert scope["scope_kind"] == "archive_backed_candidate_universe"
+    assert scope["timeframe"] == "5m"
+    assert scope["quote_asset_filter"] == "USDT"
+    assert scope["history_candle_limit"] == 400
+    assert scope["minimum_feature_history_candles"] == 21
+    assert scope["maximum_feature_lookback_candles"] == 480
+    assert scope["maximum_outcome_horizon"] == "24h"
+    requested_history_start = datetime.fromisoformat(
+        str(scope["requested_history_start_utc"])
+    )
+    requested_history_end = datetime.fromisoformat(
+        str(scope["requested_history_end_utc"])
+    )
+    assert (
+        requested_history_end - requested_history_start
+    ).total_seconds() == 400 * 5 * 60
+    assert scope["candidate_market_count"] == 1
+    assert scope["markets_with_candidate_review_envelopes"] == 1
+    assert scope["markets_with_insufficient_history"] == 0
+
+    market = scope["markets"][0]
+    assert market["symbol"] == "BTC/USDT"
+    assert market["quote_asset"] == "USDT"
+    assert market["training_window_completed_candle_count"] == 310
+    assert market["scope_status"] == "candidate_review_envelope"
+    assert market["candidate_source_review_start_utc"] == datetime.fromtimestamp(
+        first_open_ms / 1000,
+        tz=UTC,
+    ).isoformat()
+    assert market["candidate_source_review_end_utc"] == datetime.fromtimestamp(
+        as_of_ms / 1000 - 0.001,
+        tz=UTC,
+    ).isoformat()
+    assert "not the exact live-discovered" in str(scope["scope_note"])
+    assert "No corporate-action coverage is asserted" in str(scope["scope_note"])
+
+    after = (database.stat().st_size, database.stat().st_mtime_ns, database.read_bytes())
+    assert after == before
+
+
+def test_market_data_coverage_training_scope_requires_fixed_timeframe(
+    tmp_path: Path,
+) -> None:
+    data = tmp_path / "data"
+    data.mkdir()
+    _create_market_data_store(data / "market_data.sqlite3")
+
+    with pytest.raises(SQLiteMaintenanceError, match="requires an exact --timeframe"):
+        market_data_coverage(data, include_training_window_scope=True)
+
+    with pytest.raises(SQLiteMaintenanceError, match="fixed candle timeframe"):
+        market_data_coverage(
+            data,
+            timeframe="1M",
+            include_training_window_scope=True,
+        )
+
+
 def test_market_data_coverage_can_include_observation_datasets_read_only(
     tmp_path: Path,
 ) -> None:
@@ -575,12 +684,28 @@ def test_coverage_cli_observation_aggregation_is_opt_in() -> None:
     quote_enabled = parser.parse_args(
         ["coverage", "--data-dir", "data", "--include-quote-continuity"]
     )
+    training_scope = parser.parse_args(
+        [
+            "coverage",
+            "--data-dir",
+            "/mnt/archive/crypto-ai-trader/data",
+            "--timeframe",
+            "5m",
+            "--include-training-window-scope",
+        ]
+    )
 
     assert default.include_observations is False
     assert default.include_quote_continuity is False
     assert enabled.include_observations is True
     assert enabled.include_quote_continuity is False
     assert quote_enabled.include_quote_continuity is True
+    assert training_scope.include_training_window_scope is True
+    assert training_scope.training_history_candle_limit == 60_000
+    assert training_scope.training_quote_asset == "USDT"
+    assert training_scope.training_minimum_feature_history == 21
+    assert training_scope.training_maximum_feature_lookback == 480
+    assert training_scope.training_maximum_horizon == "24h"
 
 
 def test_market_data_coverage_rejects_missing_database_or_table(tmp_path: Path) -> None:

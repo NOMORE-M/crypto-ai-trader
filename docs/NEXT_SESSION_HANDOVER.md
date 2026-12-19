@@ -43,6 +43,27 @@ A fresh review of official Binance and BNB Chain documentation found one useful 
 
 **Decision:** no supported public Binance source found in this audit supplies exhaustive historical no-event coverage for the 542-instrument crypto Spot universe. Keep ordinary assets' coverage missing/incomplete unless a genuinely exhaustive source is established. Do not use the bStocks event interface to infer coverage for unrelated instruments. Training remains disabled; no local catalogue was created or modified, and no training/data operation was performed.
 
+### Next safe owner step — read-only archive candidate-window inventory
+
+A new source-bearing PR is open on `feat/read-only-training-corporate-action-scope-20261220`; it adds `coverage --include-training-window-scope` to the existing read-only SQLite maintenance command. It uses the current training history bounds (default 60,000 5m candles per instrument), the minimum 21-candle feature warm-up, maximum lookback 480 and longest 24h outcome horizon to report a broad per-symbol envelope from first through last completed candle in the rolling history. The report is deliberately marked archive-backed and conservative: it is not the exact live-discovered/rotating batch, not exact sample rows, does not validate candle continuity, and creates no corporate-action assertions.
+
+After the exact PR head passes VMware Ruff, strict mypy and full pytest and is merged, sync `main` and run this single read-only command from the repository root:
+
+```bash
+python -m crypto_trader.sqlite_maintenance coverage \
+  --data-dir /mnt/archive/crypto-ai-trader/data \
+  --timeframe 5m \
+  --include-training-window-scope \
+  --training-history-candle-limit 60000 \
+  --training-quote-asset USDT \
+  --training-minimum-feature-history 21 \
+  --training-maximum-feature-lookback 480 \
+  --training-maximum-horizon 24h
+```
+
+Confirm those parameters match the effective local runtime overrides before use. The report can identify an archive-backed list of source-review envelopes; it cannot prove those symbols remain active, and no row may be copied as `complete=true` from that report alone. Use it only to prepare the separately reviewed owner-local evidence manifest. Do not stop the app, run training, create a backup, write to the catalogue or modify any SQLite/owner files for this inventory.
+
+
 ### Post-PR #172 owner runtime verification — 20 December 2026 (Sydney)
 
 The owner fast-forwarded the VMware primary checkout to `f0fafaa4e505962b94354d71f1799fcddf234e46`; `git status --short` before and after showed the same four untracked owner files. The application was launched with the documented `crypto-ai-trader` command, and the following read-only loopback checks succeeded.
