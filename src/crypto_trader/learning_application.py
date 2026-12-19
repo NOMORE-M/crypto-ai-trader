@@ -6315,8 +6315,14 @@ class SQLiteModelRegistry:
         newest-candidate sample in the response. This is diagnostic only: it
         does not change candidate status, promotion state or registry contents.
         """
-        if isinstance(recent_limit, bool) or not isinstance(recent_limit, int) or recent_limit < 0:
-            raise ValueError("Candidate diagnostic recent_limit must be a non-negative integer.")
+        if (
+            isinstance(recent_limit, bool)
+            or not isinstance(recent_limit, int)
+            or recent_limit < 0
+        ):
+            raise ValueError(
+                "Candidate diagnostic recent_limit must be a non-negative integer."
+            )
         selected_policy = policy or ModelPromotionPolicy()
         with self._lock:
             self._ensure_open()
