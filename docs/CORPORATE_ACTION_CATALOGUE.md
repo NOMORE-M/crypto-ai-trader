@@ -85,6 +85,66 @@ The application validates Binance source hostnames, timestamp ordering, event ID
 
 If a reliable complete source cannot be established for a symbol and interval, leave coverage absent or incomplete. The consequence is fewer training rows or no eligible candidate, not a relaxed gate. This is intentional. Do not start owner-data retraining until the actual catalogue has been reviewed and exact-head VMware validation has passed.
 
+## Official-source audit — 20 December 2026
+
+This section records what the current official sources can and cannot prove. It is a source-boundary assessment, not a completed catalogue and not an assertion that any Binance Spot instrument has complete no-event coverage.
+
+### Binance Spot crypto assets: announcements are positive-event discovery, not a no-event ledger
+
+Binance's official [delisting information FAQ](https://www.binance.com/en/support/faq/detail/2068a768949b4ccab0cd7ac962465ddd) directs users to the website/app Announcement → Delisting area. It says token delistings, spot/margin pair removals, token swaps, rebranding and redenomination are announced. This is a useful official source for a known event and its exchange-level context. It does not document a complete, machine-enumerable history of every action for every asset, nor does it claim that a search with no results certifies a no-event interval.
+
+The documented [Binance Spot REST API](https://developers.binance.com/en/docs/products/spot/rest-api) exposes public market-data and exchange-information interfaces, including `/api/v3/exchangeInfo`; that endpoint describes the current exchange/symbol state and trading rules. It is not a historical corporate-action ledger. A current symbol list cannot reconstruct all past symbols, pair migrations, token swaps or periods with no applicable event.
+
+The documented account-level `/sapi/v1/equity/corp-action/history` and `/sapi/v1/bstocks/corp-action/history` endpoints are USER_DATA/account-history surfaces, not public exchange-wide event history. An account's lack of a record is not evidence that no action occurred for a symbol or the wider market.
+
+**Use these sources for:** recording a specific verified Binance-announced event, after establishing the exact affected base asset and Spot symbol, the event's actual market-effective boundary, and the relevant post-action/resumption boundary.
+
+**Do not use them alone for:** `complete=true` no-event coverage for a symbol/interval, a whole quote-asset universe, or an instrument's history before it was listed. In particular, a zero-result announcement search, current `exchangeInfo`, candles without visible jumps, or one account's USER_DATA history is not proof of exhaustive no-event coverage.
+
+### bStocks / ERC-8056: a useful narrow on-chain event source
+
+Binance's [bStocks launch notice](https://www.binance.com/en/support/announcement/detail/2c0c92ed15ac42d1b14bb1eac00d22bb), published 11 June 2026 and updated 10 July 2026, describes bStocks as tokenised securities issued by BTech Holdings Limited and says dividends and splits are handled through an on-chain multiplier mechanism. Binance's [bStocks FAQ](https://www.binance.com/en/support/faq/detail/f0c03cd6509a4085b4cce1636f16be38) describes a wider corporate-action set (including dividends, stock/reverse splits, mergers, tender offers, rights, warrants, spin-offs, delistings, ETF distributions and liquidations). It also says advance notice is provided **where practicable** and is not guaranteed in every circumstance. The bStocks product is a selected set of tokenised US/Hong Kong securities, not the general crypto Spot universe.
+
+The official [BNB Chain Scaled UI Amount (ERC-8056) documentation](https://docs.bnbchain.org/developer-kit/scaled-ui-amount/) specifies the event:
+
+```solidity
+event UIMultiplierUpdated(
+    uint256 oldMultiplier,
+    uint256 newMultiplier,
+    uint256 setAtTimestamp,
+    uint256 effectiveAtTimestamp
+);
+```
+
+The documentation states that the event fires when a future multiplier is set, but view functions continue using the old multiplier until `block.timestamp >= effectiveAtTimestamp`. For a confirmed multiplier-change event, `effectiveAtTimestamp` is therefore the event boundary; `setAtTimestamp` is the earlier scheduling time and must not be substituted.
+
+This creates a promising **narrow, positive-event source** for a bStocks instrument only when all of the following are established:
+
+1. The issuer's official contract/address mapping identifies the exact token contract and its corresponding Binance Spot symbol/product.
+2. The contract demonstrably implements ERC-8056 (or is in an issuer-confirmed allowlist), and the event ABI/topic is verified against that contract.
+3. Logs are collected over the complete relevant block range from contract deployment through the end of the claimed interval, with block numbers/hashes and a trustworthy chain data source retained.
+4. Every relevant corporate-action treatment for that token is known to be represented by this multiplier event. Binance's FAQ also describes other possible methods (such as sale of property, cash-in-lieu, adjustment or suspension); the multiplier log alone cannot prove those other channels did not apply.
+5. The event is mapped to the exact instrument identity and its true effective UTC timestamp; contract deployment/upgrade history and any symbol or contract migrations are accounted for.
+
+Even complete ERC-8056 log coverage proves only the multiplier-event channel for the identified contract and block range. It does **not** establish corporate-action completeness for ordinary Binance Spot crypto assets, or for a bStock's non-multiplier treatment unless the issuer confirms the multiplier is the exhaustive mechanism.
+
+### Coverage assertion evidence standard
+
+A coverage record is a positive claim that the authoritative source set was reviewed exhaustively for the exact identity and interval. Before setting `complete=true`, retain an owner-local review manifest (separate from the catalogue until the schema supports richer evidence) containing at least:
+
+- Full `exchange_id | market_type | product_type | symbol` identity and the historical symbol/contract mapping.
+- Exact UTC review start/end interval and why those bounds contain every feature-lookback and forward-outcome window to be admitted.
+- Every official source and source category checked; exact query/filters, date bounds, pages/cursors and counts where the source is enumerable.
+- For on-chain sources: chain/network, contract address, deployment block, reviewed block range, block hashes, event signature/parser version and log counts.
+- Retrieved/verified timestamps, reviewer, unresolved ambiguities and the reason the source is believed exhaustive for that action type.
+- Independent second review for any source or interval that will authorise training windows.
+
+The catalogue's current `source_url`, `retrieved_at` and `verified_at` fields preserve basic provenance, but they do not themselves prove search pagination, a source's historical completeness, or the absence of a second action channel. Do not place credentials, account history or private owner data in a repository file or evidence manifest.
+
+### Decision from this audit
+
+No supported public Binance source found in this audit provides an exhaustive universe-wide historical no-event ledger for the 542-instrument crypto Spot training universe. The bStocks/ERC-8056 path is a specific source for mapped compliant token contracts, not a general solution. Continue to record confirmed events where evidence is strong; leave every unverified instrument/interval absent or `complete=false`. The current catalogue gate must remain closed until the exact intended training universe and interval have evidence sufficient to support each coverage assertion.
+
 ## Diagnostics and model compatibility
 
 Training summaries and registered candidate metrics include:

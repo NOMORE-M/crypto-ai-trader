@@ -841,3 +841,18 @@ Forward quote capture remains operational: 542/542 USDT Spot instruments were sa
 PR [#172](https://github.com/NOMORE-M/crypto-ai-trader/pull/172), merged as `aa861222465e0eccc10ee4712193533398e21e45`, provides the read-only candidate-rejection reasons. Its addition did not change candidate eligibility, promotion thresholds, spread/after-cost requirements, candidate registry status or trading behavior.
 
 Keep training disabled until the owner-local catalogue can be verified complete for the intended universe and interval. Preserve paper-only mode, live-disabled controls, and existing calibration, support, point-in-time spread and positive after-cost promotion gates.
+
+## Official corporate-action source audit — 20 December 2026
+
+The source review does not support switching on catalogue coverage for the broader 542-instrument Binance crypto Spot universe.
+
+Binance's official [delisting FAQ](https://www.binance.com/en/support/faq/detail/2068a768949b4ccab0cd7ac962465ddd) documents positive-event announcements for token and pair removals and announcements for swaps, rebranding and redenomination. It does not describe an exhaustive machine-enumerable no-event history. The documented public Spot API and current exchange metadata are not a corporate-action history service. The equity/bStocks action-history endpoints are account-scoped USER_DATA and cannot establish exchange-wide no-event coverage.
+
+A narrower source exists for bStocks: Binance documents the tokenised-security multiplier mechanism, and the official BNB Chain [ERC-8056 documentation](https://docs.bnbchain.org/developer-kit/scaled-ui-amount/) defines `UIMultiplierUpdated(oldMultiplier,newMultiplier,setAtTimestamp,effectiveAtTimestamp)`. The event may be emitted when a future multiplier is scheduled, while the old value remains active until the effective timestamp. Therefore the exact `effectiveAtTimestamp` is the relevant market boundary. This can support verified positive events only for mapped contracts that implement the standard, over a fully reviewed on-chain block range. It does not prove all possible actions use the multiplier or that an ordinary Binance crypto Spot asset has no actions.
+
+Binance's bStocks FAQ lists multiple possible action types and says advance notice is provided where practicable rather than guaranteed in all circumstances. This reinforces that a limited announcement or log source cannot be silently generalized into a full no-event assertion.
+
+The catalogue guide now specifies an owner-local evidence manifest for each proposed complete interval: full instrument/symbol/contract mapping, exact UTC interval, official source categories, queries/filters/date ranges/pagination, reviewed record counts, contract deployment and block ranges/hashes for on-chain sources, retrieval and verification times, exceptions and reviewer sign-off. The JSON catalogue's single `source_url` and verification timestamps preserve provenance fields but do not independently prove exhaustiveness.
+
+**Outcome:** retain the fail-closed gate. No complete public universe-wide Binance crypto Spot no-event source was found in this audit. Continue to add only individually verified event facts and leave coverage absent/incomplete wherever the source review cannot establish full interval coverage. No catalogue file or owner data was changed; training stays disabled.
+
