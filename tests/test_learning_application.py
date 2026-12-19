@@ -1056,6 +1056,49 @@ def test_forecast_evaluator_reports_surge_brier_skill_against_training_prior() -
 
     single_class_result = ForecastEvaluator().evaluate((positive_example,))
     assert single_class_result.surge_average_precision is None
+    negative_only_result = ForecastEvaluator().evaluate((negative_example,))
+    assert negative_only_result.surge_average_precision is None
+
+    tied_positive_example = replace(
+        positive_example,
+        forecast=replace(
+            positive_example.forecast,
+            surge_probability=Decimal("0.5"),
+        ),
+    )
+    tied_negative_example = replace(
+        negative_example,
+        forecast=replace(
+            negative_example.forecast,
+            surge_probability=Decimal("0.5"),
+        ),
+    )
+    low_negative_example = replace(
+        negative_example,
+        forecast=replace(
+            negative_example.forecast,
+            surge_probability=Decimal("0.1"),
+        ),
+    )
+    grouped_ties_result = ForecastEvaluator().evaluate((
+        positive_example,
+        tied_positive_example,
+        tied_negative_example,
+        low_negative_example,
+    ))
+    permuted_grouped_ties_result = ForecastEvaluator().evaluate((
+        positive_example,
+        tied_negative_example,
+        tied_positive_example,
+        low_negative_example,
+    ))
+    expected_grouped_average_precision = Decimal(5) / Decimal(6)
+    assert grouped_ties_result.surge_average_precision == (
+        expected_grouped_average_precision
+    )
+    assert permuted_grouped_ties_result.surge_average_precision == (
+        expected_grouped_average_precision
+    )
 
 
 def test_forecast_evaluator_treats_probability_ties_as_no_trade() -> None:
