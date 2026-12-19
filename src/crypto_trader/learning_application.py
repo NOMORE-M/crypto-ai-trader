@@ -1894,7 +1894,8 @@ def _training_summary_compatibility(
             "actual": summary.get(field),
         }
         for field, expected in expected_versions.items()
-        if type(summary.get(field)) is not int or summary.get(field) != expected
+        if field in summary
+        and (type(summary.get(field)) is not int or summary.get(field) != expected)
     ]
     catalogue_provenance_available = isinstance(
         summary.get("corporate_action_catalogue"), dict
