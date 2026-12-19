@@ -1108,3 +1108,17 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 - Correctness fix before acceptance: the first exact-head run exposed that raw `5m`/`24h` intervals were being passed to a parser that expected quote-snapshot dataset names. The PR now shares a fixed-interval parser between the scope calculation and quote-snapshot parsing, rejects calendar-month `1M`, and reports the exact history-end millisecond cutoff used by its SQL aggregation.
 - VMware validation (exact tested PR head `53a579576a961e0190699da36d4090778e3aee56`, Python 3.12.3): Ruff **All checks passed**; strict mypy **Success: no issues found in 14 source files**; pytest **561 passed, 1 skipped, 0 failed in 37.30s**; **82% total coverage** (11,194 statements; 1,965 missed). The single skip is the optional read-only Binance integration test at `tests/test_market_intelligence.py:3018`, gated by `BINANCE_PUBLIC_INTEGRATION=1`. No hosted Actions were used as the acceptance gate.
 - Safety: no owner database, WAL/SHM, catalogue, local settings, model artifacts or untracked files were changed by the scope report or validation. Training remains disabled; the owner-local catalogue remains unverified; paper mode and live-trading-disabled controls remain mandatory.
+
+## PR #178 — docs: finalize PR 177 merge record and next owner step
+- Merged (UTC): 2026-12-19 20:34:32 UTC
+- Merge commit: [69f4adc](https://github.com/NOMORE-M/crypto-ai-trader/commit/69f4adc05736b414481c1aa64f0e0c144cc936ad)
+- Pull request: [#178](https://github.com/NOMORE-M/crypto-ai-trader/pull/178)
+- Summary: finalize the PR #177 change-history record with its actual merge timestamp, merge commit and exact-head VMware acceptance results; replace the stale pre-merge handover with the post-merge read-only inventory instructions and owner-file preservation steps.
+- Validation: documentation/content review only. The referenced code/test state had already passed VMware Ruff, strict mypy and 561 pytest passes / 1 optional integration skip / 0 failures. No hosted Actions were used as the acceptance gate.
+
+## PR #179 — docs: finalize PR 178 merge audit record
+- Merged (UTC): pending
+- Merge commit: pending
+- Pull request: [#179](https://github.com/NOMORE-M/crypto-ai-trader/pull/179)
+- Summary: add the required change-history entry for PR #178 and update the handover's fast-forward check to tolerate subsequent documentation-only commits while still verifying that the validated PR #177 code merge is an ancestor of main.
+- Validation: documentation/content review only; no Python tests are applicable.
