@@ -30,6 +30,22 @@ Runtime flags were `training_enabled=false`, `runtime_task_running=false`, `sche
 **Safety remains unchanged:** do not call `/api/training/run` or enable training. The owner-local corporate-action catalogue was previously confirmed absent/unconfigured, so the data gate remains open. Schema compatibility does not certify catalogue completeness, model quality or profitability. Keep paper mode and live-trading-disabled controls in force.
 
 
+### Latest owner model readiness and quote evidence — 20 December 2026 (Sydney)
+
+After pulling documentation-only PR #171, the owner queried `/api/health`, `/api/quote-capture`, `/api/decision-diagnostics`, `/api/models`, `/api/settings`, and `df`.
+
+- Primary checkout is `f16005061cfb1b1fbd02c7567d73a7db7f416695`; the four known untracked files remained present. No cleanup/reset was performed.
+- `/api/health`: scheduler running; `model_ready=false`; paper mode; live trading disabled; protective-exit monitor running every 5 seconds with 359 checks and zero errors. Latest cycle: 542 instruments discovered, 50 processed, 400 decisions, all NO_TRADE, zero directional decisions/orders/fills/rejects/skips/errors.
+- `/api/decision-diagnostics`: 8 configured horizons; 0 available; 0 active; 0 candidate-fallback eligible. All 400 decisions were rejected with `corporate_action_window_unavailable:coverage_missing` (50 per horizon). This is the direct fail-closed reason for the latest all-NO_TRADE cycle.
+- `/api/models`: 296 registry records; the latest eight horizon records have `status=candidate`. 15m and 30m latest candidates show one calibration positive each, below `ModelPromotionPolicy.minimum_calibration_class_samples=5`; 12h reports `direction_calibrated=false`. Candidate status does not imply paper-fallback eligibility. Other rejection causes are not exposed by the current endpoint.
+- `/api/quote-capture`: enabled/running, 5m, `[USDT]`; most recent batch selected/saved 542/542, zero missing/invalid/duplicate. Last-success age was ~192.8 seconds. Market DB 28,480,733,184 bytes; WAL 13,822,632 bytes; SHM 32,768 bytes.
+- Effective `MARKET_DATA_DATABASE_PATH` is `/mnt/archive/crypto-ai-trader/data/market_data.sqlite3`; `df -h /mnt/archive/crypto-ai-trader/data` reports 196G total, 132G used, 55G available (71%). The earlier 42G reading was for `~/GitHubTraderBot/data`, a separate path/mount and not the active archive DB. Use the active path for capacity decisions.
+- Source inspection: `model_ready=false` means the registry router has no configured horizon with a compatible calibrated active or eligible paper-candidate model. Fallback eligibility retains existing schema/fingerprint, calibration, disjoint test instrument, held-out sample, Brier skill and prediction interval coverage gates. It relaxes only spread/after-cost gates for paper-only inference. Do not weaken these gates.
+
+PR branch `feat/paper-candidate-rejection-diagnostics-20261220` adds a read-only `paper_candidate_fallback_diagnostics` section to `/api/decision-diagnostics`: per-horizon candidate counts, eligible/rejected counts, aggregated rejection reason codes and a small newest-candidate sample. It reuses the exact current fallback rejection function and does not mutate candidate status or training state. Owner VMware validation is pending on the exact PR head; do not merge before Ruff, strict mypy and full pytest pass in VMware.
+
+**Safety:** the corporate-action catalogue remains absent/unconfigured, and all decisions correctly fail closed with `coverage_missing`. Do not run `/api/training/run`, enable training, change thresholds, alter the catalogue, create backups, modify SQLite, or expand quote capture. Keep paper mode and live-trading-disabled controls locked.
+
 ### Owner runtime on prior main before PR #169 merge — 20 December
 
 The owner first stopped the old process cleanly, then started the updated checkout after asserting `2c71c5fe265e7956dfe161f50b2654c580a09ec8`. Read-only `/api/settings` now confirms the local dashboard override `APP_MODEL_TRAINING_ENABLED=false` is active (`active_value=false`, `restart_required=false`). Paper mode and live trading disabled remain locked. The dashboard remains on loopback; the effective market scope remains USDT-only, broad quote snapshots are enabled, and the research flags remain off.
