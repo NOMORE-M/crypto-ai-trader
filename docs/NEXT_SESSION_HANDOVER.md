@@ -43,14 +43,44 @@ A fresh review of official Binance and BNB Chain documentation found one useful 
 
 **Decision:** no supported public Binance source found in this audit supplies exhaustive historical no-event coverage for the 542-instrument crypto Spot universe. Keep ordinary assets' coverage missing/incomplete unless a genuinely exhaustive source is established. Do not use the bStocks event interface to infer coverage for unrelated instruments. Training remains disabled; no local catalogue was created or modified, and no training/data operation was performed.
 
-### Next safe owner step — read-only archive candidate-window inventory
+### PR #177 merge finalization — 20 December 2026 (Sydney)
 
-A new source-bearing PR is open on `feat/read-only-training-corporate-action-scope-20261220`; it adds `coverage --include-training-window-scope` to the existing read-only SQLite maintenance command. It uses the current training history bounds (default 60,000 5m candles per instrument), the minimum 21-candle feature warm-up, maximum lookback 480 and longest 24h outcome horizon to report a broad per-symbol envelope from first through last completed candle in the rolling history. The report is deliberately marked archive-backed and conservative: it is not the exact live-discovered/rotating batch, not exact sample rows, does not validate candle continuity, and creates no corporate-action assertions.
+- PR [#177](https://github.com/NOMORE-M/crypto-ai-trader/pull/177) merged successfully at 2026-12-19 20:32:24 UTC (20 December 2026, Sydney time).
+- Merge commit: `3aabb719a1908712118762c14a9db28aec6bda5e`.
+- Exact tested PR head: `53a579576a961e0190699da36d4090778e3aee56`.
+- Owner VMware validation (Python 3.12.3): Ruff passed; strict mypy passed with no issues in 14 source files; pytest **561 passed, 1 skipped, 0 failed** in 37.30 seconds; **82% total coverage**. The skip is the optional read-only Binance integration test requiring `BINANCE_PUBLIC_INTEGRATION=1`.
+- The first exact-head run found and fixed the raw fixed-interval parsing bug before merge. The final implementation also keeps the reported training-window end identical to the SQL cutoff.
+- No hosted Actions were used as the acceptance gate. The tests used temporary fixtures; no owner SQLite database, WAL/SHM, catalogue, settings, model artifacts or untracked files were changed.
+- The feature is a read-only archive-backed source-review worklist only. It is not an exact training batch or proof of corporate-action source completeness. Training remains disabled, the owner-local catalogue remains unverified, paper mode remains mandatory and live trading remains disabled.
 
-After the exact PR head passes VMware Ruff, strict mypy and full pytest and is merged, sync `main` and run this single read-only command from the repository root:
+### Next safe owner step — run the read-only archive candidate-window inventory
+
+The last confirmed primary VMware checkout was `ac95bceefacaf2331a49a90ba9269898e1bcfe01`, the base of PR #177. The owner had the same four untracked files before validation and they must remain untouched:
+
+- `.env.backup.20261212-035855`
+- `.env.backup.20261212-035902`
+- `resume-jun2026-nov2026.py`
+- `src/crypto_trader/trading_execution.py.backup`
+
+From the primary checkout, inspect status, fast-forward main and assert the exact merge commit before running the report. The report command below uses the documented default parameters (60,000 candles, USDT, 21 warm-up candles, 480 lookback and 24h maximum horizon). The CLI does not read `.env` or dashboard overrides: confirm these match the effective intended training configuration first, and substitute the actual values if local overrides differ.
 
 ```bash
-python -m crypto_trader.sqlite_maintenance coverage \
+cd ~/GitHubTraderBot
+
+echo "===== preserve local work ====="
+git status --short
+
+echo "===== fast-forward merged main ====="
+git pull --ff-only origin main
+test "$(git rev-parse HEAD)" = "3aabb719a1908712118762c14a9db28aec6bda5e" || {
+  echo "Unexpected main commit; stopping."
+  exit 1
+}
+
+PY="$HOME/GitHubTraderBot/.venv/bin/python"
+
+echo "===== read-only archive-backed training-window inventory ====="
+"$PY" -m crypto_trader.sqlite_maintenance coverage \
   --data-dir /mnt/archive/crypto-ai-trader/data \
   --timeframe 5m \
   --include-training-window-scope \
@@ -58,12 +88,11 @@ python -m crypto_trader.sqlite_maintenance coverage \
   --training-quote-asset USDT \
   --training-minimum-feature-history 21 \
   --training-maximum-feature-lookback 480 \
-  --training-maximum-horizon 24h
+  --training-maximum-horizon 24h \
+| "$PY" -c 'import json,sys; r=json.load(sys.stdin); s=r["training_window_scope"]; summary={k:v for k,v in s.items() if k not in {"markets","scope_note"}}; print(json.dumps(summary,indent=2)); print("\\nMARKETS"); fields=("exchange_id","market_type","product_type","symbol","timeframe","quote_asset","training_window_completed_candle_count","candidate_source_review_start_utc","candidate_source_review_end_utc","scope_status"); [print(json.dumps({k:m.get(k) for k in fields},sort_keys=True)) for m in s["markets"]]'
 ```
 
-Confirm those parameters match the effective local runtime overrides before use. The report can identify an archive-backed list of source-review envelopes; it cannot prove those symbols remain active, and no row may be copied as `complete=true` from that report alone. Use it only to prepare the separately reviewed owner-local evidence manifest. Do not stop the app, run training, create a backup, write to the catalogue or modify any SQLite/owner files for this inventory.
-
-
+The application can remain running. The command uses SQLite `mode=ro` and `PRAGMA query_only=ON`; it does not write a report file, create backups, modify SQLite/WAL/SHM, change settings, alter the catalogue or invoke training. Return the complete summary and market list for review. Do not convert any report row into a `complete=true` coverage assertion: authoritative source review and exact identity/interval evidence are still required.
 ### Post-PR #172 owner runtime verification — 20 December 2026 (Sydney)
 
 The owner fast-forwarded the VMware primary checkout to `f0fafaa4e505962b94354d71f1799fcddf234e46`; `git status --short` before and after showed the same four untracked owner files. The application was launched with the documented `crypto-ai-trader` command, and the following read-only loopback checks succeeded.
