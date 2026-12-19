@@ -1091,10 +1091,12 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 - Independent gate: all 400 latest decisions remain NO_TRADE with `corporate_action_window_unavailable:coverage_missing` (50 per horizon). The catalogue is still a hard fail-closed prerequisite. No threshold, model status, training setting, SQLite or runtime behavior is changed.
 - Validation: document/link/content review only; no Python tests were applicable to this documentation-only update.
 
-## PR — docs: document Binance corporate-action source boundaries
-- Status: open on disposable branch `docs/binance-corporate-action-source-audit-20261220`; base main `06bb8537f24225e0455e7ea0b3aad930a82f7859`. Documentation-only; no application behavior changes.
+## PR #175 — docs: document Binance corporate-action source boundaries
+- Merged (UTC): 2026-12-19 15:55:30 UTC
+- Merge commit: [3489ce4](https://github.com/NOMORE-M/crypto-ai-trader/commit/3489ce4b180142526bd5a4e368352c59a0c535ae)
+- Pull request: [#175](https://github.com/NOMORE-M/crypto-ai-trader/pull/175)
 - Summary: extend the corporate-action catalogue guide with a source audit covering Binance Spot delisting/swap/redenomination announcements, current exchange metadata, account-scoped USER_DATA history and the narrow bStocks/ERC-8056 on-chain multiplier event path. Add corresponding current findings to the README, feature/model analysis and next-session handover.
 - Findings: official Binance support documentation identifies announcements for named token/pair removals and token swaps/rebranding/redenomination but does not establish an exhaustive no-event ledger. BNB Chain ERC-8056 documents `UIMultiplierUpdated` with a distinct `effectiveAtTimestamp`, useful only for mapped compliant token contracts and that specific multiplier channel. The source review did not find a supported public universe-wide historical no-event feed for the 542-instrument crypto Spot universe.
-- Safety: no `complete=true` assertions or catalogue rows are created. The owner-local catalogue, SQLite stores, model artifacts and settings are untouched. Training remains disabled; paper mode and live-disabled controls remain mandatory.
-- Validation: documentation/link/source-claim review only; no Python tests are applicable.
+- Safety: no `complete=true` assertions or catalogue rows were created. The owner-local catalogue, SQLite stores, model artifacts and settings were untouched. Training remains disabled; paper mode and live-disabled controls remain mandatory.
+- Validation: documentation/link/source-claim review only; no Python tests were applicable.
 
