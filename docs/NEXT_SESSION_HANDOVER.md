@@ -55,7 +55,7 @@ A fresh review of official Binance and BNB Chain documentation found one useful 
 
 ### Next safe owner step — run the read-only archive candidate-window inventory
 
-The last confirmed primary VMware checkout was `ac95bceefacaf2331a49a90ba9269898e1bcfe01`, the base of PR #177. The owner had the same four untracked files before validation and they must remain untouched:
+The last owner-confirmed primary VMware checkout was `ac95bceefacaf2331a49a90ba9269898e1bcfe01`, before PR #177 merged. PR #177's validated code is now on main at merge commit `3aabb719a1908712118762c14a9db28aec6bda5e`; documentation-only PR #178 subsequently advanced main to `69f4adc05736b414481c1aa64f0e0c144cc936ad`. The owner had the same four untracked files before validation and they must remain untouched:
 
 - `.env.backup.20261212-035855`
 - `.env.backup.20261212-035902`
@@ -72,10 +72,11 @@ git status --short
 
 echo "===== fast-forward merged main ====="
 git pull --ff-only origin main
-test "$(git rev-parse HEAD)" = "3aabb719a1908712118762c14a9db28aec6bda5e" || {
-  echo "Unexpected main commit; stopping."
+git merge-base --is-ancestor 3aabb719a1908712118762c14a9db28aec6bda5e HEAD || {
+  echo "Validated PR #177 merge is not an ancestor of main; stopping."
   exit 1
 }
+echo "Main checkout: $(git rev-parse HEAD)"
 
 PY="$HOME/GitHubTraderBot/.venv/bin/python"
 
