@@ -13,6 +13,15 @@
 - All tracked changes must be made on GitHub on disposable PR branches. VMware stays on `main` and is used only to pull/fast-forward, run checks and report output. Once exact source/test changes pass the required VMware checks, merge without a separate permission prompt. Keep README, this handover, deep analysis and change history aligned with each relevant merge.
 - Before pulling, inspect `git status --short`. Preserve every untracked file, `.env`, `data/`, SQLite databases and WAL/SHM files, backups and model artifacts. Never use `git clean`, `git reset --hard`, destructive re-imports, or local edits/commits to tracked source.
 
+### Owner runtime after current-main restart — 20 December
+
+The owner first stopped the old process cleanly, then started the updated checkout after asserting `2c71c5fe265e7956dfe161f50b2654c580a09ec8`. Read-only `/api/settings` now confirms the local dashboard override `APP_MODEL_TRAINING_ENABLED=false` is active (`active_value=false`, `restart_required=false`). Paper mode and live trading disabled remain locked. The dashboard remains on loopback; the effective market scope remains USDT-only, broad quote snapshots are enabled, and the research flags remain off.
+
+The accompanying `/api/training` response contains the persisted older training record `43a04657a8af49eead2d640df9e2ab9d`, not a new run. It reports label v4, market feature v9 and candidate-evaluation v2, whereas current main uses v5/v10/v3. Its corporate-action provenance/exclusion fields are absent. It considered 542 instruments, registered 8 candidates, promoted none and reported historical spread-coverage/net-return rejection reasons. Treat it strictly as a legacy diagnostic; it is not current-main model evidence and cannot establish catalogue status. Runtime flags separately confirmed no task running, scheduler running, training disabled.
+
+**Do not call `/api/training/run` or enable training.** The owner-local catalogue was previously confirmed absent, so the source/coverage gate is still open. The engineering follow-up is a read-only `summary_compatibility` field on `/api/training` to label persisted summaries as current, outdated or unverified using the compatibility versions and corporate-action provenance fields; it does not trigger a run or change promotion policy.
+
+
 ### Owner runtime and scheduled-training safety — 20 December
 
 The owner supplied this `GET /api/training` snapshot:
