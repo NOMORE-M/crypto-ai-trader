@@ -1061,7 +1061,8 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 
 
 ## PR — fix(learning): identify stale persisted training summaries
-- Status: implementation prepared for owner VMware validation.
+- Status: open as PR [#169](https://github.com/NOMORE-M/crypto-ai-trader/pull/169); owner VMware validation pending.
+- Exact PR head: `7e510ce45534635cbf6b2dd4ef71c572e81f0b4a` (base main `2c71c5fe265e7956dfe161f50b2654c580a09ec8`).
 - Summary: add a read-only compatibility diagnostic to `GET /api/training` and display a warning in the Learning pipeline card for outdated/unverified summaries. It compares persisted surge-label, feature-schema, market-feature, calibration, outcome-sampling and candidate-evaluation versions with active code, and requires corporate-action provenance/exclusion payloads before calling a summary current. No training is started and no summary or model artifact is rewritten.
 - Regression tests: cover an older v4/v9/v2 summary, a current-version summary with provenance, a summary missing required fields, and the no-summary API response. The compatibility label is schema-only; it does not certify catalogue completeness, promotion, predictive accuracy or profitability.
 - Validation: pending owner VMware. Hosted Actions are not the acceptance gate. Source/test changes must be checked with `ruff check src tests`, `mypy`, and the full pytest command on the exact merged main SHA.
