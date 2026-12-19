@@ -675,6 +675,8 @@ def market_data_coverage(
                     }
                 )
                 if include_training_window_scope:
+                    assert training_scope_timeframe_ms is not None
+                    assert training_scope_horizon_ms is not None
                     symbol_parts = key[3].rsplit("/", 1)
                     if (
                         key[0] == "binance"
