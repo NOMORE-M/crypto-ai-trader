@@ -5387,6 +5387,38 @@ def test_dashboard_response_does_not_hide_unrelated_io_errors() -> None:
         )
 
 
+@pytest.mark.asyncio
+async def test_application_decision_diagnostics_exposes_candidate_fallback_reasons() -> None:
+    application, trading, _ = make_application_runtime(with_model=False)
+    candidate_report = {
+        "enabled": True,
+        "by_horizon": {
+            HORIZON_1M.name: {
+                "candidate_count": 2,
+                "eligible_candidate_count": 0,
+                "rejected_candidate_count": 2,
+                "rejection_reason_counts": {
+                    "candidate_calibration_class_count_below_minimum": 2,
+                },
+                "recent_candidates": [],
+            },
+        },
+    }
+    router = SimpleNamespace(
+        calibrated=False,
+        horizon_diagnostics=lambda: {},
+        candidate_fallback_diagnostics=lambda: candidate_report,
+    )
+    application.prediction = SimpleNamespace(model=router)
+
+    diagnostics = application.decision_diagnostics()
+
+    assert diagnostics["model_ready"] is False
+    assert diagnostics["paper_candidate_fallback_diagnostics"] == candidate_report
+    await trading.close()
+    application.close()
+
+
 def test_registry_prediction_router_reports_per_horizon_model_coverage() -> None:
     from types import SimpleNamespace
 
