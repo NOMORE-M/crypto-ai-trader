@@ -1058,3 +1058,11 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 - Skip: `tests/test_market_intelligence.py:3018`, the optional read-only Binance integration test requiring `BINANCE_PUBLIC_INTEGRATION=1`.
 - Acceptance: owner VMware is authoritative. GitHub-hosted Actions are not the project's acceptance gate. No training run or model promotion is evidenced by this check output; training remains disabled pending a verified owner-local corporate-action catalogue.
 - Scope: verification only. No source, tests, runtime settings, owner-local files, SQLite stores, market data, or model artifacts were changed by the test run.
+
+
+## PR — fix(learning): identify stale persisted training summaries
+- Status: implementation prepared for owner VMware validation.
+- Summary: add a read-only compatibility diagnostic to `GET /api/training`. It compares persisted surge-label, feature-schema, market-feature, calibration, outcome-sampling and candidate-evaluation versions with the active code, and requires corporate-action provenance/exclusion payloads before calling a summary current. No training is started and no summary or model artifact is rewritten.
+- Regression tests: cover an older v4/v9/v2 summary, a current-version summary with provenance, a summary missing required fields, and the no-summary API response. The compatibility label is schema-only; it does not certify catalogue completeness, promotion, predictive accuracy or profitability.
+- Validation: pending owner VMware. Hosted Actions are not the acceptance gate. Source/test changes must be checked with `ruff check src tests`, `mypy`, and the full pytest command on the exact merged main SHA.
+- Safety: no promotion thresholds, calibration, model inputs, labels, splits, database schema, owner-local data, runtime settings or trading behavior are changed.
