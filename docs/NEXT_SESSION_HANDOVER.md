@@ -14,21 +14,21 @@
 - Before pulling, inspect `git status --short`. Preserve every untracked file, `.env`, `data/`, SQLite databases and WAL/SHM files, backups and model artifacts. Never use `git clean`, `git reset --hard`, destructive re-imports, or local edits/commits to tracked source.
 - PR #169 is merged. It implements a read-only `/api/training.summary_compatibility` diagnostic and visible Learning pipeline warning for legacy/unverified saved summaries. The schema comparison does not certify source completeness, catalogue coverage, predictive accuracy or profitability. Owner VMware passed Ruff, strict mypy and the full suite on the exact tested PR head before merge; see `docs/CHANGE_HISTORY.md` for exact evidence. The detached validation worktree was created at `~/GitHubTraderBot-pr169-validation`; preserve it unless the owner later explicitly requests its removal.
 
-### Owner VMware sync and runtime smoke test after PR #169 merge
+### Owner VMware sync and runtime API smoke test after PR #169 merge
 
-GitHub `main` is now `35557b04b50dd4ad65d4f51e6ddfad1dfe3ff291`. The owner primary checkout was last verified on `2c71c5fe265e7956dfe161f50b2654c580a09ec8` before the PR was merged; the successful test run occurred in a detached worktree, not in the primary checkout. The next owner action is to fast-forward the primary checkout:
+The owner has fast-forwarded the primary checkout `~/GitHubTraderBot` from `2c71c5fe265e7956dfe161f50b2654c580a09ec8` to `57d4df1ec849f5ff10dd189910eb991fedd5e162`. The before/after `git status --short` output shows these four untracked files remained unchanged:
 
-```bash
-cd ~/GitHubTraderBot
-git status --short
-git pull --ff-only origin main
-git rev-parse HEAD
-git status --short
-```
+- `.env.backup.20261212-035855`
+- `.env.backup.20261212-035902`
+- `resume-jun2026-nov2026.py`
+- `src/crypto_trader/trading_execution.py.backup`
 
-Expected `HEAD`: `35557b04b50dd4ad65d4f51e6ddfad1dfe3ff291`. The previously reported untracked files (`.env.backup.20261212-035855`, `.env.backup.20261212-035902`, `resume-jun2026-nov2026.py`, and `src/crypto_trader/trading_execution.py.backup`) must remain untouched. Do not clean/reset, remove the detached validation worktree, alter local environment/settings/database/model data, or switch the primary checkout to a task branch.
+The owner queried `GET /api/training` on `127.0.0.1:8765`. The new handler returned `summary_compatibility.status="outdated"`, `compatible=false` for persisted report `43a04657a8af49eead2d640df9e2ab9d`. Expected versions: surge-label 5, feature schema 3, market-feature 10, calibration 3, outcome sampling 5, candidate evaluation 3. Stored versions: 4, 3, 9, 3, 5, 2. Mismatches were surge-label v4 vs v5, market-feature v9 vs v10, candidate-evaluation v2 vs v3. There were no missing version fields. Both corporate-action provenance and exclusion-diagnostics payloads were unavailable, with matching reason codes.
 
-After the fast-forward, gracefully stop the old process, restart the application with the same local launch command previously used, and inspect `GET /api/training`. The existing persisted report (ID `43a04657a8af49eead2d640df9e2ab9d`) should be identified by `summary_compatibility.status="outdated"` with relevant version mismatches; this is a read-only diagnosis and should not mutate the saved report. Confirm `training_enabled=false` and `runtime_task_running=false`; scheduler status may remain true. Check that the Learning pipeline UI displays the legacy-summary warning. Do not call `/api/training/run` or re-enable training. This post-merge runtime smoke check has not yet been performed.
+Runtime flags were `training_enabled=false`, `runtime_task_running=false`, `scheduler_running=true`. This confirms the updated API handler is active and the persisted report remains a read-only historical record. The supplied terminal excerpt does not establish whether the application process was explicitly restarted or hot-reloaded after the pull; do not claim a restart. The outstanding operator observation is visual confirmation in the browser that the Learning pipeline card displays its legacy-summary warning.
+
+**Safety remains unchanged:** do not call `/api/training/run` or enable training. The owner-local corporate-action catalogue was previously confirmed absent/unconfigured, so the data gate remains open. Schema compatibility does not certify catalogue completeness, model quality or profitability. Keep paper mode and live-trading-disabled controls in force.
+
 
 ### Owner runtime on prior main before PR #169 merge — 20 December
 
