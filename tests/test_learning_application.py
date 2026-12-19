@@ -5184,7 +5184,6 @@ def test_paper_router_uses_eligible_candidate_without_promoting_it(tmp_path) -> 
     registry.close()
 
 
-
 def test_paper_candidate_fallback_diagnostics_reports_rejection_reasons(tmp_path) -> None:
     split = diverse_walk_forward_split()
     candidate = LinearModelTrainer(
