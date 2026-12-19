@@ -30,6 +30,19 @@ Runtime flags were `training_enabled=false`, `runtime_task_running=false`, `sche
 **Safety remains unchanged:** do not call `/api/training/run` or enable training. The owner-local corporate-action catalogue was previously confirmed absent/unconfigured, so the data gate remains open. Schema compatibility does not certify catalogue completeness, model quality or profitability. Keep paper mode and live-trading-disabled controls in force.
 
 
+### Corporate-action source audit and remaining catalogue gate — 20 December 2026 (Sydney)
+
+A fresh review of official Binance and BNB Chain documentation found one useful narrow positive-event source, but no general solution to universe-wide no-event coverage.
+
+- Binance's [official delisting FAQ](https://www.binance.com/en/support/faq/detail/2068a768949b4ccab0cd7ac962465ddd) says token and pair removals are announced and that token swaps, rebranding and redenominations have announcements. It is useful for identifying known positive events; it is not documented as an exhaustive, machine-enumerable historical no-event ledger.
+- Binance's documented public Spot REST API includes current exchange/symbol metadata such as `/api/v3/exchangeInfo`, not a full historical corporate-action ledger. The account-level equity/bStocks corporate-action history endpoints are USER_DATA, not exchange-wide public history.
+- Binance's [bStocks launch notice](https://www.binance.com/en/support/announcement/detail/2c0c92ed15ac42d1b14bb1eac00d22bb) and [bStocks FAQ](https://www.binance.com/en/support/faq/detail/f0c03cd6509a4085b4cce1636f16be38) describe tokenised securities and their multiplier-based action processing. The FAQ lists multiple types of actions and says advance notice is provided where practicable, not guaranteed in every circumstance.
+- BNB Chain's official [ERC-8056 / Scaled UI Amount documentation](https://docs.bnbchain.org/developer-kit/scaled-ui-amount/) specifies `UIMultiplierUpdated(oldMultiplier,newMultiplier,setAtTimestamp,effectiveAtTimestamp)`. The event fires when a future multiplier is set, but old UI values remain in effect until `block.timestamp >= effectiveAtTimestamp`. For a confirmed mapped multiplier event, use `effectiveAtTimestamp` as the market boundary, not `setAtTimestamp`.
+- This on-chain path applies only to identified compliant token contracts and proves only that event channel over the reviewed block range. It cannot cover ordinary crypto Spot assets, or non-multiplier treatment methods unless the issuer confirms all relevant actions are represented by that multiplier.
+- The current catalogue guide now requires a separate owner-local evidence manifest before any `complete=true` assertion: exact instrument/symbol/contract mapping, interval bounds, official source categories, date filters and pagination/cursors, counts, on-chain block ranges/hashes where relevant, retrieval/verification timestamps, unresolved exceptions and reviewer evidence. The existing catalogue `source_url` and timestamps do not themselves prove exhaustiveness.
+
+**Decision:** no supported public Binance source found in this audit supplies exhaustive historical no-event coverage for the 542-instrument crypto Spot universe. Keep ordinary assets' coverage missing/incomplete unless a genuinely exhaustive source is established. Do not use the bStocks event interface to infer coverage for unrelated instruments. Training remains disabled; no local catalogue was created or modified, and no training/data operation was performed.
+
 ### Post-PR #172 owner runtime verification — 20 December 2026 (Sydney)
 
 The owner fast-forwarded the VMware primary checkout to `f0fafaa4e505962b94354d71f1799fcddf234e46`; `git status --short` before and after showed the same four untracked owner files. The application was launched with the documented `crypto-ai-trader` command, and the following read-only loopback checks succeeded.
