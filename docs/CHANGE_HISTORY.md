@@ -1389,3 +1389,9 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 - Merge commit: [d4033f8](https://github.com/NOMORE-M/crypto-ai-trader/commit/d4033f8ed7eeb4e7743074e4cf485117c2ba4457)
 - Pull request: [#214](https://github.com/NOMORE-M/crypto-ai-trader/pull/214)
 - Summary: recorded PR #213's confirmed merge timestamp and exact squash merge SHA, and synchronized the handover's current GitHub checkpoint. Documentation only; no source, tests, owner-local catalogue, runtime, databases or model artifacts changed.
+
+## PR #215 — docs: finalize PR 214 merge metadata
+- Merged (UTC): Pending manual post-merge reconciliation
+- Merge commit: Pending
+- Pull request: [#215](https://github.com/NOMORE-M/crypto-ai-trader/pull/215)
+- Summary: add the required dated merge record for PR #214 and synchronize the handover checkpoint to the then-current main commit. Documentation only; no source, tests, owner-local data, runtime, catalogue or model artifacts changed.
