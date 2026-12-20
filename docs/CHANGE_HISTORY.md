@@ -1265,9 +1265,17 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 - Validation: documentation, merge-metadata, links, branch state and cross-document consistency review only. No Python behavior tests or owner VMware command execution are claimed.
 
 ## PR #199 — docs: finalize PR 198 current repository checkpoint
+- Merged (UTC): 2026-12-20 05:00:33 UTC
+- Merge commit: [04f94cf](https://github.com/NOMORE-M/crypto-ai-trader/commit/04f94cf3820f27d5e8dc1fa7ed511b4c3760ee0d)
+- Pull request: [#199](https://github.com/NOMORE-M/crypto-ai-trader/pull/199)
+- Summary: record PR #198's confirmed merge timestamp and synchronize the README, next-session handover and deep-analysis checkpoint. The owner subsequently fast-forwarded VMware to this exact main SHA; the four known untracked files remained present.
+- Safety: documentation only. No application code, owner data, SQLite/WAL/SHM, catalogue, settings, model artifacts or runtime are changed. Training remains disabled; paper-only/live-disabled boundaries remain unchanged.
+- Validation: documentation, merge-metadata, links, branch state and cross-document consistency review only. No Python behavior tests or owner VMware command execution are claimed.
+
+## PR #200 — docs: harden BNB RPC probe against public rate limits
 - Merged (UTC): pending
 - Merge commit: pending
 - Pull request: pending
-- Summary: record PR #198's confirmed merge timestamp and squash SHA; synchronize the README, next-session handover and deep-analysis checkpoint with the latest documentation-only `main`.
-- Safety: documentation only. No application code, owner data, SQLite/WAL/SHM, catalogue, settings, model artifacts or runtime are changed. Training remains disabled; paper-only/live-disabled boundaries remain unchanged.
-- Validation: documentation, merge-metadata, links, branch state and cross-document consistency review only. No Python behavior tests or owner VMware command execution are claimed.
+- Summary: record the owner's SolidRPC HTTP 429 / JSON-RPC `-32005` response and update the documented read-only probe with request pacing, Retry-After/retryAfterSeconds handling, exponential backoff with jitter, and rate-limit-aware log-range error handling. Keep the failed probe explicitly inconclusive.
+- Safety: documentation only; no application code, owner files, SQLite/WAL/SHM, corporate-action catalogue, settings, model artifacts or training state are changed. The probe remains read-only and does not create event or coverage records.
+- Validation: reviewed the exact owner output and SolidRPC public RPC documentation; checked the helper's fail-closed/range-splitting logic and cross-document consistency. No Python behavior tests or owner VMware command execution are claimed.

@@ -269,7 +269,7 @@ The 128 matches are positive current type-3 identifications. The 415 archived sy
 
 ### Owner-run BNB Chain event-probe attempt — archive RPC authorization blocked (20 December 2026, Sydney)
 
-The owner fast-forwarded `~/GitHubTraderBot` to `2bcb2704ef2f6dd701fa125f399d9a8748f3dd1b` (PR #191); PR #192 then advanced `main` to `6461eef9cc468b30a67698b237d64f066db2c9f3` with documentation only. The next retry requires one safe `git pull --ff-only origin main`. The supplied `git status --short` preserved all four known untracked files:
+The owner had last been checked out at `2bcb2704ef2f6dd701fa125f399d9a8748f3dd1b` (PR #191) when this first attempt was prepared; PR #192 then advanced `main` with documentation only. The later supplied transcript confirms the safe fast-forward to `04f94cf3820f27d5e8dc1fa7ed511b4c3760ee0d` before the SolidRPC retry, documented in the next section. The initial PublicNode attempt's `git status --short` preserved all four known untracked files:
 
 - `.env.backup.20261212-035855`
 - `.env.backup.20261212-035902`
@@ -280,15 +280,26 @@ The guarded terminal wrapper kept the interactive VMware shell open. The probe t
 
 PublicNode's current BNB Smart Chain endpoint documentation explicitly says historical mainnet requests require an API token, while `eth_getLogs` is otherwise a supported method ([PublicNode BSC RPC](https://bsc.publicnode.com/)). The targeted dates are historical relative to this run, so the response is consistent with its published archive-access restriction.
 
-For the next attempt, the script's default endpoint is changed to SolidRPC's public BSC endpoint, `https://rpc.solidrpc.io/public/evm/56`. SolidRPC documents chain ID 56, full/archive routing, standard EVM methods including historical query support, `eth_getLogs` ranges up to 30,000 blocks per request, and a no-API-key public URL subject to limits ([SolidRPC BSC RPC reference](https://solidrpc.io/docs/chains/bnb-smart-chain)). The script's 25,000-block chunks are below that published range ceiling. This is a **candidate provider**, not yet owner-verified: the next run must stop on any chain, archive, method, rate-limit or range error. Do not paste an API token into source, README, shell history or chat; the existing `BSC_RPC_URL` environment override remains available for an owner-controlled endpoint.
+The script's default endpoint was changed to SolidRPC's public BSC endpoint, `https://rpc.solidrpc.io/public/evm/56`. SolidRPC documents chain ID 56, full/archive routing, standard EVM methods including historical queries, `eth_getLogs` ranges up to 30,000 blocks per call, and a no-API-key public URL subject to limits ([SolidRPC BSC RPC reference](https://solidrpc.io/docs/chains/bnb-smart-chain)). Its 25,000-block chunks are below that published range ceiling. The owner's subsequent call reached the endpoint but was rate-limited before the first historical log query; see the next attempt record. Basic endpoint reachability is not evidence that the bounded log scan has succeeded. Do not paste an API token into source, README, shell history or chat; the existing `BSC_RPC_URL` environment override remains available for an owner-controlled endpoint.
 
 The failed attempt did not modify SQLite, WAL/SHM, the corporate-action catalogue, settings, model artifacts, local tracked files or untracked files. It did not run tests or training.
 
-### Next safe owner step — retry the three known bStocks split multiplier events through a historical-log-capable RPC
+### Owner-run BNB Chain event-probe retry — public RPC rate limit (20 December 2026, Sydney)
+
+The owner fast-forwarded the VMware checkout to `04f94cf3820f27d5e8dc1fa7ed511b4c3760ee0d` (current `main` at the time of the run). The four known untracked files were still present and unchanged: `.env.backup.20261212-035855`, `.env.backup.20261212-035902`, `resume-jun2026-nov2026.py` and `src/crypto_trader/trading_execution.py.backup`.
+
+The second bounded probe reached SolidRPC's public BNB endpoint and completed initial network/head calls, but stopped during the first historical timestamp-to-block lookup. `eth_getBlockByNumber` returned HTTP 429 / JSON-RPC `-32005`, message `Public RPC per-IP rate limit exceeded`, with `retryAfterSeconds: 10`. No `eth_getLogs` query ran and no event records were retrieved. This is a transient per-IP throttle, **not** an empty event scan and not evidence that any contract lacked a multiplier event.
+
+The existing helper made four attempts with fixed waits of 1.5, 3.0 and 4.5 seconds; it did not read `retryAfterSeconds` or the HTTP `Retry-After` header, and it did not pace ordinary calls. Its total retry wait was shorter than the server's stated 10-second mitigation period. The next script revision corrects that: one JSON-RPC request at a time with at least 1.1 seconds between request starts, parsing both HTTP and JSON-RPC retry hints, exponential backoff with jitter, and a bounded retry count. An exhausted rate-limit error will stop as inconclusive instead of being misclassified as a log-range error and recursively splitting the same request.
+
+SolidRPC documents its no-key public route as limited to 10 requests per 10 seconds per IP, followed by a 10-second mitigation period; it directs callers to honour `Retry-After` and use exponential backoff with jitter. It also says the keyless endpoint is for wallets, development, testing and lightweight traffic—not indexing or production backfills. See [SolidRPC public RPC limits](https://solidrpc.io/docs/public-rpc) and [BNB Smart Chain RPC details](https://solidrpc.io/docs/chains/bnb-smart-chain). For a sustained query or repeated throttles, use an owner-controlled authenticated endpoint by setting `BSC_RPC_URL` in the current shell; do not put a token in source, README, shell history or chat. The bounded probe itself remains read-only.
+
+The failed attempt did not write files or modify SQLite, WAL/SHM, the corporate-action catalogue, settings, model artifacts, training state or the four untracked owner files. It did not run tests or training.
+### Next safe owner step — retry the three known bStocks split multiplier events with rate-aware RPC handling
 
 BNB Chain's Scaled UI Amount documentation describes a four-argument event `UIMultiplierUpdated(oldMultiplier,newMultiplier,setAtTimestamp,effectiveAtTimestamp)`; it says the event is emitted when the schedule is set and the old value remains active until the effective timestamp. The canonical ERC-8056 interface also defines a three-argument form `UIMultiplierUpdated(oldMultiplier,newMultiplier,effectiveAtTimestamp)` and an optional `UIMultiplierUpdateCancelled(cancelledMultiplier,cancelledEffectiveAt)` event. The probe computes topics for both update signatures and the cancellation signature, and filters for all three so a schema difference or an explicitly cancelled schedule is not silently missed. See [BNB Chain Scaled UI Amount](https://docs.bnbchain.org/developer-kit/scaled-ui-amount/) and [ERC-8056](https://eips.ethereum.org/EIPS/eip-8056).
 
-The command below is a **bounded, read-only lead-validation probe**, not an exhaustive corporate-action history audit. It checks only the three known split contracts and targeted UTC windows around their Binance Spot pause/resume notices. It queries BNB Smart Chain mainnet (chain ID 56). BNB Chain's listed default public mainnet endpoints disable `eth_getLogs`; PublicNode supports the method but requires a personal token for the historical archive requests used here. The default is therefore set to the candidate no-key SolidRPC endpoint `https://rpc.solidrpc.io/public/evm/56`; use `BSC_RPC_URL` to override it. The provider has not yet been validated by the owner for these exact date ranges. Requests are chunked at 25,000 blocks (below SolidRPC's published 30,000-block range limit), and the code stops on provider errors rather than treating a failed or truncated query as an empty result. Any RPC archive, range, retention or rate-limit error means **inconclusive**, not “no event”.
+The command below is a **bounded, read-only lead-validation probe**, not an exhaustive corporate-action history audit. It checks only the three known split contracts and targeted UTC windows around their Binance Spot pause/resume notices. It queries BNB Smart Chain mainnet (chain ID 56). BNB Chain's listed default public mainnet endpoints disable `eth_getLogs`; PublicNode supports the method but requires a personal token for the historical archive requests used here. The default remains the no-key SolidRPC endpoint `https://rpc.solidrpc.io/public/evm/56`, which the owner reached but whose per-IP 10-requests-per-10-seconds public limit throttled the first historical block lookup. The revised helper sends requests serially at a minimum 1.1-second interval, honours `Retry-After` / `retryAfterSeconds`, adds exponential backoff and jitter, and fails closed if the bounded retries are exhausted. SolidRPC documents the public route as intended for lightweight traffic rather than indexing/backfills; for repeated throttling, set `BSC_RPC_URL` to an owner-controlled authenticated provider. The probe's 25,000-block log chunks remain below SolidRPC's published 30,000-block ceiling. Any RPC archive, range, retention or rate-limit error means **inconclusive**, not “no event”.
 
 This command makes public read-only JSON-RPC calls only. It does not read or modify SQLite, the corporate-action catalogue, settings, model artifacts or local tracked files. It writes no output files. It does not create event rows or `complete=true` assertions.
 
@@ -307,6 +318,7 @@ echo "===== read-only BNB Smart Chain multiplier event probe ====="
 python3 - <<'PY'
 import json
 import os
+import random
 import time
 from datetime import datetime, timezone
 from decimal import Decimal
@@ -344,9 +356,43 @@ class RpcFailure(RuntimeError):
 
 request_id = 0
 block_cache = {}
+last_request_started = 0.0
+MIN_REQUEST_INTERVAL_SECONDS = 1.1
+MAX_RPC_ATTEMPTS = 5
+
+def retry_after_seconds(body, headers=None):
+    waits = []
+    if headers is not None:
+        try:
+            header_wait = float(headers.get("Retry-After", "0"))
+            if header_wait > 0:
+                waits.append(header_wait)
+        except (TypeError, ValueError):
+            pass
+    try:
+        parsed = json.loads(body)
+        error = parsed.get("error", {}) if isinstance(parsed, dict) else {}
+        data = error.get("data", {}) if isinstance(error, dict) else {}
+        if isinstance(data, dict):
+            body_wait = float(data.get("retryAfterSeconds", 0) or 0)
+            if body_wait > 0:
+                waits.append(body_wait)
+        top_level_wait = (
+            float(parsed.get("retryAfterSeconds", 0) or 0)
+            if isinstance(parsed, dict) else 0
+        )
+        if top_level_wait > 0:
+            waits.append(top_level_wait)
+    except (json.JSONDecodeError, TypeError, ValueError):
+        pass
+    return max(waits, default=0.0)
+
+def retry_delay(attempt, server_wait=0.0):
+    exponential_wait = min(2.0 * (2 ** attempt), 30.0)
+    return max(server_wait, exponential_wait) + random.uniform(0.25, 0.75)
 
 def rpc(method, params):
-    global request_id
+    global request_id, last_request_started
     request_id += 1
     payload = json.dumps(
         {"jsonrpc": "2.0", "id": request_id, "method": method, "params": params}
@@ -358,31 +404,78 @@ def rpc(method, params):
         method="POST",
     )
     last_error = None
-    for attempt in range(4):
+    for attempt in range(MAX_RPC_ATTEMPTS):
+        elapsed = time.monotonic() - last_request_started
+        if last_request_started and elapsed < MIN_REQUEST_INTERVAL_SECONDS:
+            time.sleep(MIN_REQUEST_INTERVAL_SECONDS - elapsed)
+        last_request_started = time.monotonic()
         try:
             with urlopen(request, timeout=35) as response:
                 body = response.read().decode("utf-8")
             result = json.loads(body)
             if "error" in result:
                 err = result["error"]
+                error_code = err.get("code") if isinstance(err, dict) else None
+                data = err.get("data", {}) if isinstance(err, dict) else {}
+                message = str(err.get("message", "")) if isinstance(err, dict) else str(err)
+                is_rate_limited = (
+                    str(error_code) == "-32005"
+                    and (
+                        "rate limit" in message.lower()
+                        or "capacity" in message.lower()
+                        or (
+                            isinstance(data, dict)
+                            and data.get("reason") in ("rate_limit", "capacity")
+                        )
+                    )
+                )
+                if is_rate_limited:
+                    last_error = RpcFailure(
+                        f"{method} JSON-RPC error {error_code}: {message}"
+                    )
+                    if attempt == MAX_RPC_ATTEMPTS - 1:
+                        raise last_error
+                    wait = retry_delay(attempt, retry_after_seconds(body))
+                    print(
+                        f"{method} rate-limited; retrying after {wait:.1f}s "
+                        f"(attempt {attempt + 2}/{MAX_RPC_ATTEMPTS})",
+                        flush=True,
+                    )
+                    time.sleep(wait)
+                    continue
                 raise RpcFailure(
-                    f"{method} JSON-RPC error {err.get('code')}: {err.get('message')}"
+                    f"{method} JSON-RPC error {error_code}: {message}"
                 )
             if "result" not in result:
                 raise RpcFailure(f"{method} returned no JSON-RPC result")
             return result["result"]
         except HTTPError as exc:
-            detail = exc.read().decode("utf-8", errors="replace")[:500]
+            detail = exc.read().decode("utf-8", errors="replace")[:1000]
             last_error = RpcFailure(f"{method} HTTP {exc.code}: {detail}")
-            if exc.code not in (429, 500, 502, 503, 504) or attempt == 3:
+            if exc.code not in (429, 500, 502, 503, 504):
                 raise last_error
+            if attempt == MAX_RPC_ATTEMPTS - 1:
+                raise last_error
+            wait = retry_delay(attempt, retry_after_seconds(detail, exc.headers))
+            print(
+                f"{method} HTTP {exc.code}; retrying after {wait:.1f}s "
+                f"(attempt {attempt + 2}/{MAX_RPC_ATTEMPTS})",
+                flush=True,
+            )
+            time.sleep(wait)
         except URLError as exc:
             last_error = RpcFailure(f"{method} network error: {exc.reason}")
-            if attempt == 3:
+            if attempt == MAX_RPC_ATTEMPTS - 1:
                 raise last_error
+            wait = retry_delay(attempt)
+            print(
+                f"{method} network error; retrying after {wait:.1f}s "
+                f"(attempt {attempt + 2}/{MAX_RPC_ATTEMPTS})",
+                flush=True,
+            )
+            time.sleep(wait)
         except json.JSONDecodeError as exc:
             raise RpcFailure(f"{method} returned invalid JSON") from exc
-        time.sleep(1.5 * (attempt + 1))
     raise last_error or RpcFailure(f"{method} failed")
 
 def utc_iso(timestamp):
@@ -435,7 +528,14 @@ def get_logs_range(address, start_block, end_block, topics):
         return result
     except RpcFailure as exc:
         message = str(exc).lower()
-        splittable = any(
+        rate_limited = any(
+            term in message
+            for term in (
+                "rate limit", "rate-limited", "too many requests",
+                "per-ip", "retryafterseconds", "retry after", "capacity",
+            )
+        )
+        splittable = not rate_limited and any(
             term in message
             for term in (
                 "range", "limit", "too many", "exceed", "maximum",
