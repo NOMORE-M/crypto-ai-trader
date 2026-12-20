@@ -269,7 +269,7 @@ The 128 matches are positive current type-3 identifications. The 415 archived sy
 
 ### Owner-run BNB Chain event-probe attempt — archive RPC authorization blocked (20 December 2026, Sydney)
 
-The owner fast-forwarded `~/GitHubTraderBot` to `2bcb2704ef2f6dd701fa125f399d9a8748f3dd1b` (PR #191); PR #192 then advanced `main` to `6461eef9cc468b30a67698b237d64f066db2c9f3` with documentation only. The next retry requires one safe `git pull --ff-only origin main`. The supplied `git status --short` preserved all four known untracked files:
+The owner had last been checked out at `2bcb2704ef2f6dd701fa125f399d9a8748f3dd1b` (PR #191) when this first attempt was prepared; PR #192 then advanced `main` with documentation only. The later supplied transcript confirms the safe fast-forward to `04f94cf3820f27d5e8dc1fa7ed511b4c3760ee0d` before the SolidRPC retry, documented in the next section. The initial PublicNode attempt's `git status --short` preserved all four known untracked files:
 
 - `.env.backup.20261212-035855`
 - `.env.backup.20261212-035902`
@@ -415,10 +415,11 @@ def rpc(method, params):
             result = json.loads(body)
             if "error" in result:
                 err = result["error"]
+                error_code = err.get("code") if isinstance(err, dict) else None
                 data = err.get("data", {}) if isinstance(err, dict) else {}
                 message = str(err.get("message", "")) if isinstance(err, dict) else str(err)
                 is_rate_limited = (
-                    str(err.get("code")) == "-32005"
+                    str(error_code) == "-32005"
                     and (
                         "rate limit" in message.lower()
                         or "capacity" in message.lower()
@@ -430,7 +431,7 @@ def rpc(method, params):
                 )
                 if is_rate_limited:
                     last_error = RpcFailure(
-                        f"{method} JSON-RPC error {err.get('code')}: {message}"
+                        f"{method} JSON-RPC error {error_code}: {message}"
                     )
                     if attempt == MAX_RPC_ATTEMPTS - 1:
                         raise last_error
@@ -443,7 +444,7 @@ def rpc(method, params):
                     time.sleep(wait)
                     continue
                 raise RpcFailure(
-                    f"{method} JSON-RPC error {err.get('code')}: {message}"
+                    f"{method} JSON-RPC error {error_code}: {message}"
                 )
             if "result" not in result:
                 raise RpcFailure(f"{method} returned no JSON-RPC result")
