@@ -708,7 +708,13 @@ for contract in CONTRACTS:
     for log in all_logs:
         block_number = int(log["blockNumber"], 16)
         block_timestamp = int(block_by_number(block_number)["timestamp"], 16)
-        decoded = decode_log(log, topic_three, topic_four, topic_cancelled, topic_overwritten)
+        decoded = decode_log(
+            log,
+            topic_three,
+            topic_four,
+            topic_cancelled,
+            topic_overwritten,
+        )
         events.append(
             {
                 "block_number": block_number,
@@ -770,7 +776,10 @@ print(json.dumps(
             "UTC windows only. Empty results do not establish no corporate action, "
             "historical contract continuity, complete event-log coverage, or source "
             "completeness. Provider range/retention failures are inconclusive. "
-            "No catalogue rows or complete=true assertions are authorised by this output. Draft BEP-677 overwrite-event support is optional/draft for deployed contracts; an absent overwrite event does not prove that no schedule was superseded."
+            "No catalogue rows or complete=true assertions are authorised by this output. "
+            "Draft BEP-677 overwrite-event support is optional/draft for deployed "
+            "contracts; an absent overwrite event does not prove that no schedule "
+            "was superseded."
         ),
     },
     indent=2,
