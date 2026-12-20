@@ -8,7 +8,7 @@
 
 ## Current continuation addendum — 20 December 2026 (Sydney)
 
-This addendum records the latest GitHub and owner-runtime evidence after PR #168 and the current-main restart. It does not supersede the detailed 19 December research analysis below except where an explicit status statement has changed. No post-PR #157 owner-data retraining or promoted model has been supplied; therefore this is an implementation/experimental-design update, not a new empirical claim about predictive accuracy.
+This addendum records the latest GitHub and owner-runtime evidence through PR #181 and current `main`. PRs #180/#181 are documentation-only; the latest code-bearing merge is PR #177's read-only archive-scope inventory. It does not supersede the detailed research analysis below except where explicit compatibility, repository-state or owner-evidence statements have changed. No post-PR #157 owner-data retraining or promoted model has been supplied; therefore this remains an implementation/experimental-design update, not a new empirical claim about current predictive accuracy.
 
 ### Persisted summary compatibility is distinct from live runtime state
 
@@ -65,7 +65,7 @@ A successful collector is a necessary observability condition, not predictive ev
 
 ### Latest repository state
 
-PR [#166](https://github.com/NOMORE-M/crypto-ai-trader/pull/166) is merged as `18e51544f2abad36d83c69209e1b000a521b80ed`; it is the only branch's current `main` head. There are no open PRs; task branches are automatically deleted on merge. Issue [#94](https://github.com/NOMORE-M/crypto-ai-trader/issues/94) remains open for owner-local quote and long-surge economic acceptance. Hosted Actions are not the validation gate; the exact local VMware run remains authoritative. No source model or promotion-gate change is justified by the evidence available at this checkpoint.
+Current `main` is at `0b1342d24e90320df044389390e34dcd9e1be92c` (PR [#181](https://github.com/NOMORE-M/crypto-ai-trader/pull/181)). The latest code-bearing change is PR [#177](https://github.com/NOMORE-M/crypto-ai-trader/pull/177), merged as `3aabb719a1908712118762c14a9db28aec6bda5e`; its exact tested head `53a579576a961e0190699da36d4090778e3aee56` passed owner VMware Ruff, strict mypy and pytest (561 passed, 1 optional integration skip; 82% coverage). PRs #180/#181 are documentation-only merge/census updates. The live branch inventory contains only `main`, with no open PRs; task branches are disposable and deleted after merge. The owner archive inventory identified 543 USDT Spot 5m symbols in a conservative review envelope, but it does not prove continuity or source completeness. The next owner-local step is the exact Binance `type=3` bStocks token/contract crosswalk documented in [NEXT_SESSION_HANDOVER.md](NEXT_SESSION_HANDOVER.md); no catalogue events or completeness assertions follow from that mapping alone. Issue [#94](https://github.com/NOMORE-M/crypto-ai-trader/issues/94) remains open for point-in-time quote and long-surge economic acceptance. There is still no post-PR #157 owner-data retraining or promoted model, so no new empirical claim about current model accuracy or profitability is justified. Hosted Actions are not the validation gate; VMware remains authoritative.
 
 ## Current-main continuation analysis — 19 December 2026 (Sydney)
 
