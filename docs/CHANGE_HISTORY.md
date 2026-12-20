@@ -1474,7 +1474,15 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 - Validation: reviewed the supplied read-only SQLite outputs, PR #118 source/history and the exact documentation diff. No Python behaviour tests or new owner VMware commands were claimed.
 
 ## PR #225 — docs: record follow-up live quote-capture status
-- Status: pending merge
-- Summary: record the owner's latest read-only `GET /api/quote-capture` response after syncing PR #224, including task state, last full-universe successful batch, zero missing/invalid/duplicate symbols, last error, and SQLite/WAL/SHM and filesystem capacity. Update README and next-session handover with the point-in-time interpretation and preserve the prior historical continuity findings.
+- Merged (UTC): 2026-12-20 16:00:55 UTC
+- Merge commit: [a590b29](https://github.com/NOMORE-M/crypto-ai-trader/commit/a590b29436612a91d08ea666b3d49dfebd468313)
+- Pull request: [#225](https://github.com/NOMORE-M/crypto-ai-trader/pull/225)
+- Summary: recorded the owner's latest read-only `GET /api/quote-capture` response after syncing PR #224, including capture task state, the full-universe successful batch, zero missing/invalid/duplicate symbols, last error and database/WAL/SHM plus filesystem capacity. Updated README and next-session handover with the point-in-time interpretation and preserved prior historical continuity findings.
 - Safety: documentation-only. No application source, owner-local files, databases/WAL/SHM, catalogue, settings, model artifacts, runtime, training or trading state changed. No restart or cleanup was performed.
-- Validation: reviewed the owner-supplied API response and current main checkpoint. No Python behaviour tests or owner source-code validation are claimed.
+- Validation: reviewed the owner-supplied API response and exact documentation diff. No Python behaviour tests or owner source-code validation were claimed.
+
+## PR #226 — docs: record owner fast-forward to PR 225
+- Status: pending merge
+- Summary: record the owner's supplied VMware transcript confirming a fast-forward from `1393705a05f3be07ceec528303e27d399f91e6f5` to `a590b29436612a91d08ea666b3d49dfebd468313`, and that the four named untracked owner files were present immediately before the pull. Synchronize README and the next-session handover and finalize PR #225 merge metadata.
+- Safety: documentation-only. No application source, owner-local files, databases/WAL/SHM, catalogue, settings, model artifacts, runtime, training or trading state changed. The update does not claim a post-pull status check.
+- Validation: reviewed the exact user-supplied terminal transcript, prior PR #225 merge metadata and the three-file documentation diff. No Python behaviour tests or new owner commands are claimed.
