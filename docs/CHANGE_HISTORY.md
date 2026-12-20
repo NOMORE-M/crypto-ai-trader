@@ -1149,9 +1149,18 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 
 
 ## PR #185 — docs: sync confirmed VMware main and strengthen bStocks crosswalk audit
-- Merged (UTC): pending
-- Merge commit: pending
+- Merged (UTC): 2026-12-20 03:33:15 UTC
+- Merge commit: [7346860](https://github.com/NOMORE-M/crypto-ai-trader/commit/7346860a9a53a1352e591aa90a13dcc2e42ebed0)
 - Pull request: [#185](https://github.com/NOMORE-M/crypto-ai-trader/pull/185)
 - Summary: record the owner's confirmed fast-forward of the primary VMware checkout to current main, reconcile the README/handover/deep-analysis GitHub checkpoints through PR #184, and expand the read-only Binance bStocks type-3 crosswalk output to include archive symbols without a current match and matched records missing chain/contract identity fields.
 - Safety: documentation and an owner-executed read-only report specification only. No application code, local archive/database, WAL/SHM, catalogue, settings, model artifacts or runtime were accessed or changed. Unmatched archive symbols remain unresolved rather than being labelled non-bStocks. Training remains disabled; paper-only/live-disabled controls remain unchanged.
 - Validation: GitHub content, merge metadata, shell-script boundaries and cross-document consistency review only. No Python behavior tests or owner VMware command execution are claimed by this documentation-only PR.
+
+
+## PR #186 — docs: finalize PR 185 merge and owner pull instructions
+- Merged (UTC): pending
+- Merge commit: pending
+- Pull request: [#186](https://github.com/NOMORE-M/crypto-ai-trader/pull/186)
+- Summary: record PR #185's actual merge timestamp and squash SHA; advance the README, next-session handover and deep-analysis checkpoints through the updated bStocks crosswalk report specification; distinguish the last confirmed owner checkout from the newer documentation-only main commit and require a safe fast-forward before running the updated script.
+- Safety: documentation only. No application code, local archive/database, WAL/SHM, corporate-action catalogue, settings, model artifacts or runtime are changed. Preserve untracked owner files; the bStocks report remains read-only and does not create event or completeness assertions. Training remains disabled; paper-only/live-disabled controls remain unchanged.
+- Validation: documentation, merge-metadata, link and cross-document consistency review only. No Python behavior tests or owner VMware command execution are claimed.

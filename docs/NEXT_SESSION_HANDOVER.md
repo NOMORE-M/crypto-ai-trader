@@ -7,7 +7,7 @@
 
 ### GitHub state and disposable workspace
 
-- Repository: private `NOMORE-M/crypto-ai-trader`. Latest code-bearing merge: PR [#177](https://github.com/NOMORE-M/crypto-ai-trader/pull/177), squash commit `3aabb719a1908712118762c14a9db28aec6bda5e`, validated on the exact PR head as recorded below. Documentation-only PRs #180–#184 have since updated the archive census, compatibility handover and merge records; PR #184's merge commit is current `main` `a14741a996a71c8d4a7032ee4938c3930203e57b` (2026-12-20 03:20:17 UTC). A fresh GitHub API check after #184 found only permanent `main` and zero open PRs. Issue [#94](https://github.com/NOMORE-M/crypto-ai-trader/issues/94) remains open for owner-data quote coverage and long-surge economics.
+- Repository: private `NOMORE-M/crypto-ai-trader`. Latest code-bearing merge: PR [#177](https://github.com/NOMORE-M/crypto-ai-trader/pull/177), squash commit `3aabb719a1908712118762c14a9db28aec6bda5e`, validated on the exact PR head as recorded below. Documentation-only PRs #180–#185 have since updated the archive census, compatibility handover and merge records; PR #185's merge commit is current `main` `7346860a9a53a1352e591aa90a13dcc2e42ebed0` (2026-12-20 03:33:15 UTC). A fresh GitHub API check after #185 found only permanent `main` and zero open PRs. Issue [#94](https://github.com/NOMORE-M/crypto-ai-trader/issues/94) remains open for owner-data quote coverage and long-surge economics.
 - PR #166 scopes broad stored Binance Spot archive imports to USDT by default and adds explicit quote-asset override for both klines and aggregate trades. Explicit symbol and symbols-file inputs are unchanged.
 - **Latest full VMware validation — exact code-bearing PR #177 head:** the owner tested `53a579576a961e0190699da36d4090778e3aee56` on Python 3.12.3. `ruff check src tests`: **All checks passed**; strict `mypy`: **no issues in 14 source files**; pytest: **561 passed, 1 skipped, 0 failed in 37.30s**; **82% total coverage** (11,194 statements; 1,965 missed). The single skip is the optional read-only Binance public integration test requiring `BINANCE_PUBLIC_INTEGRATION=1`. PR #177 merged as `3aabb719a1908712118762c14a9db28aec6bda5e`. Later PRs #180–#184 changed documentation only; no newer source/test validation is implied. Hosted Actions are not the acceptance gate.
 - All tracked changes must be made on GitHub on disposable PR branches. VMware stays on `main` and is used only to pull/fast-forward, run checks and report output. Once exact source/test changes pass the required VMware checks, merge without a separate permission prompt. Keep README, this handover, deep analysis and change history aligned with each relevant merge.
@@ -74,14 +74,14 @@ The owner ran the merged PR #177 `coverage --include-training-window-scope` repo
 
 ### Latest owner VMware sync and preserved local files — 20 December 2026 (Sydney)
 
-The owner has now successfully fast-forwarded the primary `~/GitHubTraderBot` checkout from `0b1342d24e90320df044389390e34dcd9e1be92c` to current `main`, `a14741a996a71c8d4a7032ee4938c3930203e57b`. The supplied `git rev-parse HEAD` output confirmed this exact SHA. The pre-pull `git status --short` listed:
+The owner has successfully fast-forwarded the primary `~/GitHubTraderBot` checkout from `0b1342d24e90320df044389390e34dcd9e1be92c` to `a14741a996a71c8d4a7032ee4938c3930203e57b`; the supplied `git rev-parse HEAD` confirmed that SHA. PR #185 later advanced `main` to `7346860a9a53a1352e591aa90a13dcc2e42ebed0` with documentation only, so the owner checkout is one documentation-only commit behind. The updated crosswalk script below is in PR #185 and must be obtained with a safe fast-forward before execution. The pre-PR #185 `git status --short` listed:
 
 - `.env.backup.20261212-035855`
 - `.env.backup.20261212-035902`
 - `resume-jun2026-nov2026.py`
 - `src/crypto_trader/trading_execution.py.backup`
 
-No cleanup, reset, local tracked-file edit or database operation is evidenced by that transcript. Preserve these files and any newer owner work. The pull itself is not a test run; the latest full source/test validation remains the exact PR #177 VMware run above. GitHub also confirms only `main` exists and there are no open PRs after PR #184.
+No cleanup, reset, local tracked-file edit or database operation is evidenced by that transcript. Preserve these files and any newer owner work. The pull itself is not a test run; the latest full source/test validation remains the exact PR #177 VMware run above. GitHub confirms only `main` exists and there are no open PRs after PR #185.
 
 ### Next safe owner step — map exact bStocks contracts from Binance's public type-3 endpoint
 
@@ -93,7 +93,7 @@ Official Binance's Agentic Wallet skill documents the public token list endpoint
 
 The next read-only command uses the exact API-provided token symbol/type and maps it to the exact USDT Spot pair in the archive. It prints chain ID and contract address for manual verification. This is a **current** crosswalk, not a historical contract/address migration ledger. It makes one public HTTPS GET and opens the archive SQLite database with `mode=ro` plus `PRAGMA query_only=ON`; it does not write output files, alter SQLite/WAL/SHM, change settings or touch the corporate-action catalogue.
 
-The owner has already fast-forwarded the primary checkout to current `main` and confirmed the exact SHA above. Do not repeat the pull merely to run this report. Confirm the local worktree status and that the validated PR #177 code merge is an ancestor, then run:
+PR #185 added the expanded audit fields to this handover on `main` after the owner's last confirmed pull. First inspect the worktree, preserve the listed untracked files, then fast-forward safely to obtain this exact script. Do not use cleanup/reset commands. Confirm the validated PR #177 code merge remains an ancestor, then run:
 
 ```bash
 cd ~/GitHubTraderBot
@@ -102,7 +102,8 @@ set -euo pipefail
 echo "===== preserve local work ====="
 git status --short
 
-echo "===== confirm synced main without changing local files ====="
+echo "===== fast-forward main, preserving untracked files ====="
+git pull --ff-only origin main
 git merge-base --is-ancestor 3aabb719a1908712118762c14a9db28aec6bda5e HEAD || {
   echo "Validated PR #177 merge is not present; stopping."
   exit 1
