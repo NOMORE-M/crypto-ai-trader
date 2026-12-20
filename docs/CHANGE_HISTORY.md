@@ -1146,3 +1146,12 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 - Summary: record PR #182's confirmed merge timestamp and squash SHA, and bring the README/deep-analysis checkpoint forward through the documentation refresh.
 - Safety: documentation only. No owner-local database, WAL/SHM, corporate-action catalogue, settings, model artifacts or runtime were accessed or changed. Training remains disabled while corporate-action source coverage is unverified; paper-only/live-disabled boundaries remain unchanged.
 - Validation: documentation and merge-metadata consistency review only; no Python behavior tests are applicable.
+
+
+## PR #185 — docs: sync confirmed VMware main and strengthen bStocks crosswalk audit
+- Merged (UTC): pending
+- Merge commit: pending
+- Pull request: [#185](https://github.com/NOMORE-M/crypto-ai-trader/pull/185)
+- Summary: record the owner's confirmed fast-forward of the primary VMware checkout to current main, reconcile the README/handover/deep-analysis GitHub checkpoints through PR #184, and expand the read-only Binance bStocks type-3 crosswalk output to include archive symbols without a current match and matched records missing chain/contract identity fields.
+- Safety: documentation and an owner-executed read-only report specification only. No application code, local archive/database, WAL/SHM, catalogue, settings, model artifacts or runtime were accessed or changed. Unmatched archive symbols remain unresolved rather than being labelled non-bStocks. Training remains disabled; paper-only/live-disabled controls remain unchanged.
+- Validation: GitHub content, merge metadata, shell-script boundaries and cross-document consistency review only. No Python behavior tests or owner VMware command execution are claimed by this documentation-only PR.
