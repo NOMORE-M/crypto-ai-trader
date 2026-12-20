@@ -7,9 +7,20 @@
 
 ### GitHub and owner-workspace state
 
-- Repository: private `NOMORE-M/crypto-ai-trader`. PR [#213](https://github.com/NOMORE-M/crypto-ai-trader/pull/213) merged at 2026-12-20 14:29:58 UTC as `1985881f3b9c0928f101fed480f92e978f2bdc9a`; PR [#214](https://github.com/NOMORE-M/crypto-ai-trader/pull/214) finalized that record at 14:30:47 UTC as `d4033f8ed7eeb4e7743074e4cf485117c2ba4457`; PR [#215](https://github.com/NOMORE-M/crypto-ai-trader/pull/215) then merged the final handover/history reconciliation. Its exact merge SHA is recorded in the PR #215 history entry after the post-merge follow-up. The disposable branches were deleted and `main` is the only permanent branch.
-- This is a documentation-only change. No Python source, tests, runtime settings, model artifacts, owner SQLite databases, WAL/SHM files or owner-local catalogue were modified. No GitHub Actions run or hosted test result is claimed.
+- Repository: private NOMORE-M/crypto-ai-trader. PR #212 merged at 2026-12-20 06:10:43 UTC as 065a1d436211604f114616702ac3f97ccc5706b4; PR #213 merged at 14:29:58 UTC as 1985881f3b9c0928f101fed480f92e978f2bdc9a; PR #214 merged at 14:30:47 UTC as d4033f8ed7eeb4e7743074e4cf485117c2ba4457; PR #215 merged at 14:31:35 UTC as bf00a1c63fd7df95c58fa5523eac54fc4db5f757; and PR #216 merged at 14:32:23 UTC as 21a4e0c566355394a996712f24adfb1382da771c. Current main is 21a4e0c566355394a996712f24adfb1382da771c; GitHub reports only permanent main and zero open PRs. PRs #180–#216 are documentation-only. The latest code-bearing merge remains PR #177, 3aabb719a1908712118762c14a9db28aec6bda5e.
+- The owner reports a successful VMware git pull --ff-only origin main and confirms git rev-parse HEAD is 21a4e0c566355394a996712f24adfb1382da771c. The pre-pull git status --short showed four untracked files: .env.backup.20261212-035855, .env.backup.20261212-035902, resume-jun2026-nov2026.py and src/crypto_trader/trading_execution.py.backup. No post-pull status was supplied, so preserve these files and verify before future workspace operations. This checkpoint and the pending PR are documentation-only; no tracked source, runtime settings, model artifacts, owner SQLite databases, WAL/SHM files or owner-local catalogue were modified. No GitHub Actions run or hosted test result is claimed.
 - The latest pasted VMware commands downloaded and inspected the issuer PDFs but did not include a fresh `git status --short` or `git rev-parse HEAD`; therefore the current owner checkout SHA and present untracked-file status are not re-asserted here. Preserve the previously reported .env backups, `resume-jun2026-nov2026.py`, `src/crypto_trader/trading_execution.py.backup`, all newer local files, databases and model artifacts.
+
+### Owner-local runtime and saved-training diagnostics — 21 December 2026 (Sydney)
+
+The owner queried the already-running loopback service with read-only GET /api/health, GET /api/quote-capture and GET /api/training. API timestamps below are UTC.
+
+- **Runtime safety and cycle:** scheduler running; protective-exit monitor running every 5 seconds, 1,227 checks and zero errors; model_ready=false; trading_mode=paper; live_trading_enabled=false. The last cycle completed at 2026-12-20 14:36:37 UTC after processing 50 of 542 discovered instruments. It recorded 400 NO_TRADE decisions, zero directional decisions and zero submitted, filled or rejected orders; no cycle errors.
+- **Quote capture and capacity:** capture enabled/running at 5m for USDT. The last success at 2026-12-20 14:34:59.879 UTC saved 542/542 observations, with zero missing symbols, invalid quotes or duplicate symbols. Reported age at query time was about 128 seconds. SQLite plus WAL/SHM totalled 28,971,066,472 bytes; disk free space was 57,828,761,600 bytes.
+- **Saved training record:** 43a04657a8af49eead2d640df9e2ab9d, status candidate_rejected, run completed 19 December 2026 13:23:55 UTC. It considered 542 instruments, registered eight candidates and promoted zero. Stored versions were surge-label v4, feature schema v3, market-feature v9, calibration v3, outcome-sampling v5 and candidate-evaluation v2; current expectations are v5/v3/v10/v3/v5/v3. Compatibility is false, corporate-action provenance is unavailable, and corporate-action exclusion diagnostics are unavailable.
+- **Strategy/calibration gates:** each of the eight horizons reports held-out spread coverage below minimum and held-out net return unavailable. The 15m and 30m surge calibration audits additionally fail the minimum audit positive-class count. Some other horizon calibration statuses are acceptable, but they do not override the failed strategy/economic and compatibility gates. Runtime flags confirm training_enabled=false and runtime_task_running=false.
+
+**Assessment:** the running service and current quote collector are healthy; the model and saved training artefact are not eligible. The all-NO_TRADE cycle is consistent with model_ready=false and the fail-closed corporate-action coverage gap, not evidence of a service crash. Current 542/542 observations do not establish historical source completeness or point-in-time selected-signal spread coverage. Do not start/restart the runtime, call /api/training/run, promote a candidate, change the snapshot multiplier, or relax compatibility/calibration/spread/net-return gates. Keep training disabled, paper mode active and live trading disabled.
 
 ### Three issuer-verified bStocks split adjustments
 
@@ -362,19 +373,11 @@ The public feed supports market-data collection and forward quote observability,
 
 A public REST bookTicker request returns a current top-of-book view, not a historical point-in-time spread replay. Never back-date a current quote into an older candle or selected signal. Continue using receive-time-stamped persisted observations and the existing cutoff/age/positive-price/bid<ask rules.
 
-#### Next owner operation — read-only local runtime evidence
+#### Completed owner operation — read-only local runtime evidence (21 December 2026)
 
-After the owner fast-forwards to the latest documentation checkpoint, first run `git status --short` and `git rev-parse HEAD`; preserve all untracked files. If the existing loopback paper runtime is already running, collect these read-only responses:
+The owner completed the three read-only loopback queries after confirming the service was already running. The resulting health, quote-capture and persisted-training evidence is recorded in the latest owner-local runtime subsection at the top of this handover. No runtime start/restart, training operation, catalogue update, database write or setting change was requested or reported.
 
-```bash
-curl -fsS http://127.0.0.1:8765/api/health
-curl -fsS http://127.0.0.1:8765/api/quote-capture
-curl -fsS http://127.0.0.1:8765/api/training
-```
-
-These calls use only the local application and do not require an external login or Binance credential. They must not start or restart the runtime, modify files/databases, or trigger training. If the loopback service is not already running, stop and report that fact rather than changing runtime state. Return the JSON outputs for review, with any secrets or personally identifying local paths removed.
-
-Review in this order: (1) runtime paper/live-disabled state and scheduler health; (2) quote-capture freshness, observation counts and disk/storage headroom; (3) the newest saved model records' all-row versus selected-signal spread coverage, support/calibration and after-cost LONG evidence. Do not call `/api/training/run`, enable training, change the snapshot multiplier, or promote a model. The current corporate-action gate remains unresolved.
+There is no further runtime command in this step. The unresolved work remains source-complete corporate-action coverage and defensible point-in-time selected-signal spread evidence. The last saved training result is legacy/incompatible and cannot be used to justify retraining or promotion.
 
 #### Public-only corporate-action lead review
 
