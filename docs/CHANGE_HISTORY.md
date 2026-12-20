@@ -1379,7 +1379,7 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 - Validation: inspect the exact documentation diff and verify the PR #211 merge metadata and main branch inventory. No Python behavior tests or owner VMware commands are claimed.
 
 ## PR #213 — docs: record issuer-verified bStocks split adjustments
-- Merged (UTC): Pending manual post-merge reconciliation
-- Merge commit: Pending
+- Merged (UTC): 2026-12-20 14:29:58 UTC
+- Merge commit: [1985881](https://github.com/NOMORE-M/crypto-ai-trader/commit/1985881f3b9c0928f101fed480f92e978f2bdc9a)
 - Pull request: [#213](https://github.com/NOMORE-M/crypto-ai-trader/pull/213)
 - Summary: Recorded BTech/ADGM issuer-reported multiplier values and exact GST-to-UTC adjustment timestamps for SNDKB, SNXXB and CYPHB; distinguished issuer adjustment time from Binance Spot resumption; updated catalogue guidance, README, model analysis and handover. No owner-local production catalogue, SQLite data, settings or model artifacts were changed. Documentation-only review; no Python behaviour tests were required or run, and hosted Actions were not used.
