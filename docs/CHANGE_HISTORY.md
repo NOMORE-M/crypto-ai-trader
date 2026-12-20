@@ -1383,3 +1383,9 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 - Merge commit: [1985881](https://github.com/NOMORE-M/crypto-ai-trader/commit/1985881f3b9c0928f101fed480f92e978f2bdc9a)
 - Pull request: [#213](https://github.com/NOMORE-M/crypto-ai-trader/pull/213)
 - Summary: Recorded BTech/ADGM issuer-reported multiplier values and exact GST-to-UTC adjustment timestamps for SNDKB, SNXXB and CYPHB; distinguished issuer adjustment time from Binance Spot resumption; updated catalogue guidance, README, model analysis and handover. No owner-local production catalogue, SQLite data, settings or model artifacts were changed. Documentation-only review; no Python behaviour tests were required or run, and hosted Actions were not used.
+
+## PR #214 — docs: finalize PR 213 merge metadata
+- Merged (UTC): 2026-12-20 14:30:47 UTC
+- Merge commit: [d4033f8](https://github.com/NOMORE-M/crypto-ai-trader/commit/d4033f8ed7eeb4e7743074e4cf485117c2ba4457)
+- Pull request: [#214](https://github.com/NOMORE-M/crypto-ai-trader/pull/214)
+- Summary: recorded PR #213's confirmed merge timestamp and exact squash merge SHA, and synchronized the handover's current GitHub checkpoint. Documentation only; no source, tests, owner-local catalogue, runtime, databases or model artifacts changed.
