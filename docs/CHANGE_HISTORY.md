@@ -1373,10 +1373,12 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 
 
 ## PR #212 — docs: record PR 211 final checkpoint
-- Status: pending merge
-- Summary: record PR #211's confirmed UTC merge time and SHA; keep the current README, handover and deep-analysis checkpoint aligned. No implementation or owner-local state changes.
-- Safety: documentation-only. No application source, local owner files, databases, WAL/SHM, catalogue, settings, model artifacts, training or trading state are changed.
-- Validation: inspect the exact documentation diff and verify the PR #211 merge metadata and main branch inventory. No Python behavior tests or owner VMware commands are claimed.
+- Merged (UTC): 2026-12-20 06:10:43 UTC
+- Merge commit: [065a1d4](https://github.com/NOMORE-M/crypto-ai-trader/commit/065a1d436211604f114616702ac3f97ccc5706b4)
+- Pull request: [#212](https://github.com/NOMORE-M/crypto-ai-trader/pull/212)
+- Summary: records PR #211's confirmed merge time and SHA. The entry had remained as a stale pending placeholder and is reconciled here against GitHub's merged PR metadata.
+- Safety: documentation-only. No application source, local owner files, databases, WAL/SHM, catalogue, settings, model artifacts, training or trading state changed.
+- Validation: reviewed GitHub PR #212 metadata, current main SHA, branch inventory and cross-document consistency. No Python behavior tests or owner VMware commands are claimed.
 
 ## PR #213 — docs: record issuer-verified bStocks split adjustments
 - Merged (UTC): 2026-12-20 14:29:58 UTC
@@ -1391,7 +1393,23 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 - Summary: recorded PR #213's confirmed merge timestamp and exact squash merge SHA, and synchronized the handover's current GitHub checkpoint. Documentation only; no source, tests, owner-local catalogue, runtime, databases or model artifacts changed.
 
 ## PR #215 — docs: finalize PR 214 merge metadata
-- Merged (UTC): Pending manual post-merge reconciliation
-- Merge commit: Pending
+- Merged (UTC): 2026-12-20 14:31:35 UTC
+- Merge commit: [bf00a1c](https://github.com/NOMORE-M/crypto-ai-trader/commit/bf00a1c63fd7df95c58fa5523eac54fc4db5f757)
 - Pull request: [#215](https://github.com/NOMORE-M/crypto-ai-trader/pull/215)
-- Summary: add the required dated merge record for PR #214 and synchronize the handover checkpoint to the then-current main commit. Documentation only; no source, tests, owner-local data, runtime, catalogue or model artifacts changed.
+- Summary: records PR #214's confirmed merge timestamp and exact squash merge SHA, and synchronized the handover checkpoint to the then-current main. The former pending placeholder is reconciled against GitHub's merged PR metadata.
+- Safety: documentation-only. No source, tests, owner-local data, runtime, catalogue or model artifacts changed.
+- Validation: reviewed GitHub PR #215 metadata, current main SHA, branch inventory and cross-document consistency. No Python behavior tests or owner VMware commands are claimed.
+
+## PR #216 — docs: record PR 215 merge checkpoint
+- Merged (UTC): 2026-12-20 14:32:23 UTC
+- Merge commit: [21a4e0c](https://github.com/NOMORE-M/crypto-ai-trader/commit/21a4e0c566355394a996712f24adfb1382da771c)
+- Pull request: [#216](https://github.com/NOMORE-M/crypto-ai-trader/pull/216)
+- Summary: records PR #215's confirmed merge details and synchronizes the handover. This entry completes the merge record that PR #216 itself could not include before its own merge.
+- Safety: documentation-only. No application source, tests, owner-local data, runtime, catalogue, settings or model artifacts changed.
+- Validation: reviewed GitHub PR #216 metadata, exact main commit, sole-branch inventory and zero-open-PR state. No Python behavior tests or owner VMware commands are claimed.
+
+## PR #217 — docs: record owner runtime readiness and reconcile merge history
+- Status: pending merge
+- Summary: record the completed owner-local read-only runtime/quote-capture/training diagnostics; update README and handover to the current main and the completed VMware fast-forward; reconcile PR #212 and #215 metadata and add PR #216's merge record. No source or owner-local state changes.
+- Safety: documentation-only. No application source, local owner files, databases, WAL/SHM, catalogue, settings, model artifacts, training or trading state are changed.
+- Validation: review source terminal output, exact GitHub merge metadata, the documentation diff and cross-document consistency. No Python behavior tests or new owner VMware commands are claimed.
