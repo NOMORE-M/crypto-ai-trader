@@ -1225,9 +1225,17 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 - Validation: documentation, merge-metadata, links, branch state and cross-document consistency review only. No Python behavior tests or owner VMware command execution are claimed.
 
 ## PR #194 — docs: finalize PR 193 current repository checkpoint
+- Merged (UTC): 2026-12-20 04:56:18 UTC
+- Merge commit: [af5b780](https://github.com/NOMORE-M/crypto-ai-trader/commit/af5b780b58ab282fde5aba31fa347ca1afbd9719)
+- Pull request: [#194](https://github.com/NOMORE-M/crypto-ai-trader/pull/194)
+- Summary: finalize PR #193's merge record and advance README, owner handover and deep-analysis checkpoints. The latest owner checkout remains at PR #191, three documentation-only commits behind current `main`; one ff-only pull syncs PRs #192–#194.
+- Safety: documentation only. No application code, owner data, SQLite/WAL/SHM, catalogue, settings, model artifacts or runtime are changed. Training remains disabled; paper-only/live-disabled boundaries remain unchanged.
+- Validation: metadata, branch, merge record and cross-document consistency review only. No Python behavior tests or owner VMware command execution are claimed.
+
+## PR #195 — docs: finalize PR 194 current repository checkpoint
 - Merged (UTC): pending
 - Merge commit: pending
 - Pull request: pending
-- Summary: finalize PR #193's merge record and advance the repository checkpoint through the latest documentation-only main. Record that the owner VMware checkout is still at PR #191, two documentation commits behind.
+- Summary: record PR #194's confirmed merge timestamp and squash SHA, advance the documentation checkpoint through the latest `main`, and retain the three-commit owner checkout sync instruction until the owner supplies a new pull transcript.
 - Safety: documentation only. No application code, owner data, SQLite/WAL/SHM, catalogue, settings, model artifacts or runtime are changed. Training remains disabled; paper-only/live-disabled boundaries remain unchanged.
-- Validation: metadata, branch, merge record and cross-document consistency review only. No Python behavior tests or owner VMware command execution are claimed.
+- Validation: metadata, branch, merge record, links and cross-document consistency review only. No Python behavior tests or owner VMware command execution are claimed.
