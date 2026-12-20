@@ -1167,9 +1167,18 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 
 
 ## PR #187 — docs: finalize PR 186 merge audit record
-- Merged (UTC): pending
-- Merge commit: pending
-- Pull request: pending
+- Merged (UTC): 2026-12-20 03:36:31 UTC
+- Merge commit: [0993c58](https://github.com/NOMORE-M/crypto-ai-trader/commit/0993c587ac805679c627deadd48706d2723a634e)
+- Pull request: [#187](https://github.com/NOMORE-M/crypto-ai-trader/pull/187)
 - Summary: record PR #186's confirmed merge timestamp and squash SHA, and bring the README, next-session handover and deep-analysis continuation checkpoints through the latest documentation-only commits. Clarify that the owner VMware checkout remains at `a14741a...` and must fast-forward to obtain the revised bStocks crosswalk instructions.
 - Safety: documentation only. No application code, owner data, local settings, catalogue, model artifacts or runtime are accessed or changed. The next crosswalk remains read-only, and no source-completeness or no-event assertions are created. Training remains disabled; paper-only/live-disabled controls remain unchanged.
 - Validation: documentation, merge-metadata, link and cross-document consistency review only. No Python behavior tests or owner VMware command execution are claimed.
+
+
+## PR #188 — docs: finalize PR 187 merge audit record
+- Merged (UTC): pending
+- Merge commit: pending
+- Pull request: pending
+- Summary: record PR #187's confirmed merge timestamp and squash SHA and advance the README, owner handover and deep-analysis checkpoint through the latest documentation-only commit. Confirm that a safe ff-only pull is required before the owner runs the expanded bStocks type-3 crosswalk.
+- Safety: documentation only. No application code, local archive/database, WAL/SHM, catalogue, owner settings, model artifacts or runtime are accessed or changed. Preserve untracked owner files; training remains disabled and paper-only/live-disabled boundaries remain unchanged.
+- Validation: documentation, merge-metadata and cross-document consistency review only. No Python behavior tests or owner VMware command execution are claimed.
