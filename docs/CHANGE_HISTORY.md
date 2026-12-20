@@ -1289,9 +1289,17 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 - Validation: documentation, merge-metadata, branch inventory, links and cross-document consistency review only. No Python behavior tests or owner VMware command execution are claimed.
 
 ## PR #202 — docs: finalize PR 201 repository checkpoint
+- Merged (UTC): 2026-12-20 05:09:55 UTC
+- Merge commit: [e00ad0b](https://github.com/NOMORE-M/crypto-ai-trader/commit/e00ad0b54948f9f7365d6e5e83eac38174f407fa)
+- Pull request: [#202](https://github.com/NOMORE-M/crypto-ai-trader/pull/202)
+- Summary: record PR #201's confirmed merge time/SHA and advance the README and next-session handover through documentation-only `main`. The owner subsequently fast-forwarded VMware to this exact SHA; the four known untracked owner files remained present.
+- Safety: documentation only. No application code, owner data, SQLite/WAL/SHM, catalogue, settings, model artifacts or runtime are changed. Training remains disabled; paper-only/live-disabled boundaries remain unchanged.
+- Validation: metadata, branch inventory, links, merge record and cross-document consistency review only. No Python behavior tests or owner VMware command execution are claimed.
+
+## PR #203 — docs: correct BNB public log-range limit and require authenticated RPC
 - Merged (UTC): pending
 - Merge commit: pending
 - Pull request: pending
-- Summary: record PR #201's confirmed merge time/SHA and advance the README and next-session handover through the latest documentation-only `main`. Keep the owner VMware fast-forward instruction at two commits until a newer owner sync is supplied.
-- Safety: documentation only. No application code, owner data, SQLite/WAL/SHM, catalogue, settings, model artifacts or runtime are changed. Training remains disabled; paper-only/live-disabled boundaries remain unchanged.
-- Validation: metadata, branch inventory, links, merge record and cross-document consistency review only. No Python behavior tests or owner VMware command execution are claimed.
+- Summary: record the owner's third bounded BNB Chain probe result: SolidRPC's keyless BSC endpoint rejects filtered `eth_getLogs` ranges above 25 blocks, so the previous 25,000-block chunk assumption was wrong for the public route. Correct the provider distinction across README, handover and deep analysis; require the existing `BSC_RPC_URL` override, prompt for it with hidden terminal input, and remove the probe's public-endpoint fallback.
+- Safety: documentation and an owner-executed read-only probe specification only. No application code, local owner files, SQLite/WAL/SHM, corporate-action catalogue, settings, model artifacts or training state were changed. No event or coverage conclusion is inferred. Training remains disabled; paper-only/live-disabled controls remain unchanged.
+- Validation: reviewed the exact owner terminal output and current SolidRPC public-policy/BSC endpoint pages; reconciled the 25-block public cap with the 30,000-block authenticated route; reviewed command extraction, credential handling, endpoint fail-closed behaviour, links and cross-document consistency. No Python behavior tests or owner VMware command execution are claimed.
