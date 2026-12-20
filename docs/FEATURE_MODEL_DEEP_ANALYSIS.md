@@ -8,7 +8,7 @@
 
 ## Current continuation addendum — 20 December 2026 (Sydney)
 
-This addendum records the latest GitHub and owner-runtime evidence through PR #198 and current `main`, including the owner-run Binance bStocks type-3 crosswalk and first read-only on-chain event-probe attempt. PRs #180–#198 are documentation-only; the latest code-bearing merge is PR #177's read-only archive-scope inventory. PRs #192–#198 update the probe's RPC endpoint and merge/handover records only; no event logs have been retrieved. It does not supersede the detailed research analysis below except where explicit compatibility, repository-state or owner-evidence statements have changed. No post-PR #157 owner-data retraining or promoted model has been supplied; therefore this remains an implementation/experimental-design update, not a new empirical claim about current predictive accuracy.
+This addendum records the latest GitHub and owner-runtime evidence through PR #199 and current `main`, including the owner-run Binance bStocks type-3 crosswalk and the two unsuccessful read-only BNB event-probe attempts. PRs #180–#199 are documentation-only; the latest code-bearing merge is PR #177's read-only archive-scope inventory. PublicNode's archive-token 403 and SolidRPC's public per-IP 429 have yielded no event logs. PR #200 will revise only the documented RPC retry and pacing logic; no model accuracy or event-completeness claim is made. No post-PR #157 owner-data retraining or promoted model has been supplied.
 
 ### BNB Chain split-event probe — provider access failure, no event conclusion
 
@@ -18,6 +18,13 @@ PublicNode's BNB RPC documentation now explicitly requires a token for historica
 
 The attempt did not touch owner SQLite/WAL/SHM, corporate-action catalogue, settings, model artifacts or local files, and did not run training or tests. It has no bearing on the current model's predictive accuracy or promotion status.
 
+### Second BNB Chain event-probe attempt — SolidRPC per-IP rate limit
+
+The owner fast-forwarded VMware to `04f94cf3820f27d5e8dc1fa7ed511b4c3760ee0d` and reran the bounded read-only probe. SolidRPC accepted the BNB Chain endpoint and initial network/head calls, then returned HTTP 429 / JSON-RPC `-32005` with `retryAfterSeconds: 10` on `eth_getBlockByNumber` during timestamp-to-block mapping. No `eth_getLogs` query ran and no event logs were returned. The failure is a transient rate limit, **not** a zero-event result.
+
+The probe helper's previous four-attempt retry schedule waited 1.5 + 3.0 + 4.5 seconds and ignored the provider's 10-second retry instruction. The revised handover helper now paces every JSON-RPC call at a minimum 1.1-second interval, parses the HTTP `Retry-After` header and JSON-RPC `error.data.retryAfterSeconds`, retries transient `-32005` responses with exponential backoff and jitter, and avoids recursively subdividing a log query when the error is a rate-limit/capacity response. SolidRPC's published public-route limit is 10 requests per 10 seconds per IP, followed by a 10-second mitigation period; it says to honour retry hints and use backoff. The keyless route is for lightweight requests, not sustained indexing/backfills. A further failure should use an owner-controlled authenticated endpoint through the existing `BSC_RPC_URL` override, without placing the credential in tracked files or chat.
+
+No event, effective timestamp, or corporate-action catalogue record can be inferred from this attempt. It did not modify owner files, SQLite/WAL/SHM, catalogue, settings or model artifacts and did not run tests or training.
 ### Persisted summary compatibility is distinct from live runtime state
 
 After restarting the current main checkout, the owner confirmed the local training override is active false and no training task is running. The `/api/training` endpoint still returns the last persisted training summary, which is from an earlier compatibility generation: surge-label v4, market-feature v9 and candidate-evaluation v2, versus current v5/v10/v3. It also lacks the corporate-action provenance and exclusion payloads now written by completed current-main summaries. Its `candidate_rejected` value must therefore not be presented as the result of a fresh current-main evaluation.
