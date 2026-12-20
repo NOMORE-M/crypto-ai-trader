@@ -1433,7 +1433,15 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 - Validation: reviewed the exact user-supplied before/after terminal transcript, PR #218 metadata and cross-document consistency. No Python behaviour tests or new owner commands are claimed.
 
 ## PR #220 — docs: finalize PR 219 merge metadata
+- Merged (UTC): 2026-12-20 14:46:30 UTC
+- Merge commit: [d83b3d1](https://github.com/NOMORE-M/crypto-ai-trader/commit/d83b3d1bc16624c2f6adfbdacdda447ca67e9ec0)
+- Pull request: [#220](https://github.com/NOMORE-M/crypto-ai-trader/pull/220)
+- Summary: recorded PR #219's confirmed merge metadata and synchronized the README and handover with current main and the previously confirmed owner checkout.
+- Safety: documentation-only. No application source, local owner files, databases, WAL/SHM, catalogue, settings, model artifacts, runtime, training or trading state changed.
+- Validation: reviewed PR #220 merge metadata, current main SHA, sole-branch inventory and documentation-only diff. No Python behaviour tests or owner VMware commands are claimed.
+
+## PR #221 — docs: finalize PR 220 merge metadata
 - Status: pending merge
-- Summary: record PR #219's confirmed merge timestamp and SHA; synchronize README and handover to the current main checkpoint and state that the owner checkout is pending the next documentation-only sync. Documentation-only; no source or owner-local state changes.
-- Safety: no application source, local owner files, databases, WAL/SHM, corporate-action catalogue, settings, model artifacts, runtime, training or trading state are changed.
-- Validation: review the exact documentation diff and verify PR #219 merge metadata, main SHA, branch inventory and zero-open-PR state. No Python behavior tests or new owner commands are claimed.
+- Summary: record PR #220's confirmed merge timestamp and SHA and synchronize README and handover to the current main checkpoint. The last confirmed owner checkout remains c13a2d9; PRs #219–#221 are documentation-only. No owner-local state changes.
+- Safety: no application source, owner-local files, databases, WAL/SHM, corporate-action catalogue, settings, model artifacts, runtime, training or trading state are changed.
+- Validation: review the exact documentation diff and verify PR #220 merge metadata and current main branch state. No Python behavior tests or new owner commands are claimed.

@@ -7,8 +7,8 @@
 
 ### GitHub and owner-workspace state
 
-- Repository: private NOMORE-M/crypto-ai-trader. PR #212 merged at 2026-12-20 06:10:43 UTC as 065a1d436211604f114616702ac3f97ccc5706b4; PR #213 merged at 14:29:58 UTC as 1985881f3b9c0928f101fed480f92e978f2bdc9a; PR #214 merged at 14:30:47 UTC as d4033f8ed7eeb4e7743074e4cf485117c2ba4457; PR #215 merged at 14:31:35 UTC as bf00a1c63fd7df95c58fa5523eac54fc4db5f757; PR #216 merged at 14:32:23 UTC as 21a4e0c566355394a996712f24adfb1382da771c; PR #217 merged at 14:41:15 UTC as 3b16600661296cfd378e51b3b6cb12c2e4c652d4; PR #218 merged at 14:43:30 UTC as c13a2d9ecf9d93da50b654e75f74b9ae8ca73b9f; and PR #219 merged at 14:45:34 UTC as 2cfa2f0261cceb797c64685ddcdde1da1e9011bc. Current main is 2cfa2f0261cceb797c64685ddcdde1da1e9011bc; GitHub reports only permanent main and zero open PRs. PRs #180–#219 are documentation-only. The latest code-bearing merge remains PR #177, 3aabb719a1908712118762c14a9db28aec6bda5e.
-- The owner supplied the exact before/after `git status --short`, `git pull --ff-only origin main` and `git rev-parse HEAD` transcript. The pull fast-forwarded VMware from 21a4e0c566355394a996712f24adfb1382da771c to c13a2d9ecf9d93da50b654e75f74b9ae8ca73b9f, matching the then-current GitHub main. All four untracked files appeared identically before and after: `.env.backup.20261212-035855`, `.env.backup.20261212-035902`, `resume-jun2026-nov2026.py` and `src/crypto_trader/trading_execution.py.backup`. Git reported a fast-forward affecting README.md, docs/CHANGE_HISTORY.md and docs/NEXT_SESSION_HANDOVER.md only. PR #219 subsequently advanced main to 2cfa2f0261cceb797c64685ddcdde1da1e9011bc using documentation-only changes; no later owner pull is recorded. Preserve the four untracked files and all other local data.
+- Repository: private NOMORE-M/crypto-ai-trader. PR #220 merged at 2026-12-20 14:46:30 UTC as d83b3d1bc16624c2f6adfbdacdda447ca67e9ec0. Current main is d83b3d1bc16624c2f6adfbdacdda447ca67e9ec0; the branch inventory contains only permanent main. PRs #180–#220 are documentation-only; latest code-bearing merge remains PR #177, 3aabb719a1908712118762c14a9db28aec6bda5e.
+- The owner supplied the exact before/after `git status --short`, `git pull --ff-only origin main` and `git rev-parse HEAD` transcript. The pull fast-forwarded VMware from 21a4e0c566355394a996712f24adfb1382da771c to c13a2d9ecf9d93da50b654e75f74b9ae8ca73b9f, matching then-current main after PR #218. All four untracked files appeared identically before and after: `.env.backup.20261212-035855`, `.env.backup.20261212-035902`, `resume-jun2026-nov2026.py` and `src/crypto_trader/trading_execution.py.backup`. PRs #219 and #220 subsequently advanced main to d83b3d1bc16624c2f6adfbdacdda447ca67e9ec0 with documentation-only changes. No later owner pull is recorded; preserve these files and all other local data.
 
 ### Owner-local runtime and saved-training diagnostics — 21 December 2026 (Sydney)
 
@@ -50,7 +50,7 @@ Issuer reports: [SanDisk bStocks / SNDKB](https://www.adgm.com/globalassets/mark
 
 ### Next owner sync
 
-The owner checkout is confirmed at c13a2d9ecf9d93da50b654e75f74b9ae8ca73b9f. PR #219 is a later documentation-only merge, so the next sync should use `git status --short`, `git pull --ff-only origin main` and `git rev-parse HEAD`; preserve the four already observed untracked files. No source/test validation is needed solely for this documentation pull. The next substantive task is read-only investigation of point-in-time quote availability and selected-signal spread coverage; do not trigger training or alter the corporate-action catalogue until exhaustive source coverage is defensible.
+No code sync is required to query the already-running current local runtime: PRs #219–#220 changed documentation only, and the owner checkout at c13a2d9 contains the same read-only API handlers. If the owner later chooses to synchronize documentation, use `git status --short`, `git pull --ff-only origin main` and `git rev-parse HEAD`, preserving all four untracked files. The next useful local evidence is `/api/models` plus `/api/decision-diagnostics`, both read-only GET endpoints; see the pending owner operation below. Do not trigger training or change the catalogue.
 
 ## Current continuation checkpoint — 20 December 2026 (Sydney)
 
@@ -377,6 +377,18 @@ A public REST bookTicker request returns a current top-of-book view, not a histo
 The owner completed the three read-only loopback queries after confirming the service was already running. The resulting health, quote-capture and persisted-training evidence is recorded in the latest owner-local runtime subsection at the top of this handover. No runtime start/restart, training operation, catalogue update, database write or setting change was requested or reported.
 
 There is no further runtime command in this step. The unresolved work remains source-complete corporate-action coverage and defensible point-in-time selected-signal spread evidence. The last saved training result is legacy/incompatible and cannot be used to justify retraining or promotion.
+
+#### Next owner operation — inspect saved model spreads (read-only)
+
+The owner has confirmed that current 5m quote snapshots are being saved, but the persisted training summary does not expose the per-model all-row and selected-signal spread metrics. The current local dashboard source exposes these read-only GET endpoints:
+
+- `GET /api/models`: saved registry summaries include `test_rows_with_spread`, `test_row_spread_coverage`, `strategy_signal_count`, `selected_signals_with_spread`, `estimated_net_strategy_mean_return`, Brier skill and calibration fields.
+- `GET /api/decision-diagnostics`: per-horizon model availability, paper-candidate fallback eligibility/rejection counts, a small newest-candidate sample, and latest-cycle reason counts.
+
+The requested compact report should join each horizon's newest candidate from `paper_candidate_fallback_diagnostics.by_horizon[*].recent_candidates` to `/api/models` using `model_id` and `model_version`. Derive selected-signal spread coverage as `selected_signals_with_spread / strategy_signal_count` when the denominator is nonzero; preserve the API's all-test-row `test_row_spread_coverage` separately. This distinguishes universe/test-row quote coverage from selected-signal coverage and avoids treating an all-row capture rate as executable strategy coverage.
+
+Run only after confirming the existing loopback service is already available. Both endpoints are GET requests; do not call `/api/training/run`, `/api/settings`, or any POST endpoint. No database writes, training, settings changes or catalogue updates are required. Preserve output fields for model IDs, creation timestamps, strategy counts, spread metrics, net-return availability, calibration/Brier metrics, corporate-action provenance/exclusion fields and candidate rejection reasons. If no model row matches a recent candidate, report it as unmatched rather than guessing.
+
 
 #### Public-only corporate-action lead review
 
