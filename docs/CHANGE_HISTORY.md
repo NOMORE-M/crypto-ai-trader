@@ -265,7 +265,7 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 ## PR #42 — fix(market): classify full-page short-history boundaries
 - Merged (UTC): 2026-12-12 06:20:37 UTC
 - Merge commit: [0162d52d71103c474e3fb57a21254ef3d1badc57](https://github.com/NOMORE-M/crypto-ai-trader/commit/0162d52d71103c474e3fb57a21254ef3d1badc57)
-- Pull request: pending
+- Pull request: [#185](https://github.com/NOMORE-M/crypto-ai-trader/pull/185)
 - Summary: Recognise a full final Binance page as exhausted when an unfinished final candle is returned and the instrument's first available candle begins after the requested history window; add regression coverage while preserving the non-exhausted result when history starts at the requested boundary.
 
 ## PR #43 — fix(training): bound historical feature and label accumulation
