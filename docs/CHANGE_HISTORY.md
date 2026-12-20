@@ -1480,11 +1480,6 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 - Summary: recorded the owner's latest read-only `GET /api/quote-capture` response after syncing PR #224, including capture task state, the full-universe successful batch, zero missing/invalid/duplicate symbols, last error and database/WAL/SHM plus filesystem capacity. Updated README and next-session handover with the point-in-time interpretation and preserved prior historical continuity findings.
 - Safety: documentation-only. No application source, owner-local files, databases/WAL/SHM, catalogue, settings, model artifacts, runtime, training or trading state changed. No restart or cleanup was performed.
 - Validation: reviewed the owner-supplied API response and exact documentation diff. No Python behaviour tests or owner source-code validation were claimed.
-- Status: pending merge
-- Summary: record the owner's latest read-only `GET /api/quote-capture` response after syncing PR #224, including task state, last full-universe successful batch, zero missing/invalid/duplicate symbols, last error, and SQLite/WAL/SHM and filesystem capacity. Update README and next-session handover with the point-in-time interpretation and preserve the prior historical continuity findings.
-- Safety: documentation-only. No application source, owner-local files, databases/WAL/SHM, catalogue, settings, model artifacts, runtime, training or trading state changed. No restart or cleanup was performed.
-- Validation: reviewed the owner-supplied API response and current main checkpoint. No Python behaviour tests or owner source-code validation are claimed.
-
 
 ## PR #226 — docs: record owner fast-forward to PR 225
 - Status: pending merge
