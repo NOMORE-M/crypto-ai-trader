@@ -1409,7 +1409,15 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 - Validation: reviewed GitHub PR #216 metadata, exact main commit, sole-branch inventory and zero-open-PR state. No Python behavior tests or owner VMware commands are claimed.
 
 ## PR #217 — docs: record owner runtime readiness and reconcile merge history
+- Merged (UTC): 2026-12-20 14:41:15 UTC
+- Merge commit: [3b16600](https://github.com/NOMORE-M/crypto-ai-trader/commit/3b16600661296cfd378e51b3b6cb12c2e4c652d4)
+- Pull request: [#217](https://github.com/NOMORE-M/crypto-ai-trader/pull/217)
+- Summary: recorded the owner-provided read-only runtime, quote-capture and saved-training diagnostics; updated the owner sync checkpoint; reconciled PR #212 and #215 metadata; and added PR #216's merge record.
+- Safety: documentation-only. No application source, local owner files, databases, WAL/SHM, catalogue, settings, model artifacts, training or trading state changed.
+- Validation: reviewed the owner terminal output, PR merge metadata, branch inventory and exact three-file documentation diff. No Python behavior tests or owner VMware commands are claimed.
+
+## PR #218 — docs: finalize PR 217 merge metadata
 - Status: pending merge
-- Summary: record the completed owner-local read-only runtime/quote-capture/training diagnostics; update README and handover to the current main and the completed VMware fast-forward; reconcile PR #212 and #215 metadata and add PR #216's merge record. No source or owner-local state changes.
-- Safety: documentation-only. No application source, local owner files, databases, WAL/SHM, catalogue, settings, model artifacts, training or trading state are changed.
-- Validation: review source terminal output, exact GitHub merge metadata, the documentation diff and cross-document consistency. No Python behavior tests or new owner VMware commands are claimed.
+- Summary: record PR #217's confirmed merge timestamp and SHA; synchronize README, handover and change history to the PR #217 main checkpoint and state that the owner VMware checkout is pending a fast-forward sync. Documentation-only; no source or owner-local state changes.
+- Safety: no application source, owner-local files, databases, WAL/SHM, catalogue, settings, model artifacts, runtime, training or trading state are changed.
+- Validation: review the exact documentation diff and verify PR #217 merge metadata, main SHA, branch inventory and zero-open-PR state. No Python behavior tests or new owner VMware commands are claimed.
