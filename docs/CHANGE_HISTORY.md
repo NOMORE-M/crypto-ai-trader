@@ -1201,9 +1201,17 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 - Validation: documentation/source-contract/content/link review only; no Python behavior tests or owner VMware command execution are claimed.
 
 ## PR #191 — docs: finalize PR 190 event probe handover
+- Merged (UTC): 2026-12-20 04:10:08 UTC
+- Merge commit: [2bcb270](https://github.com/NOMORE-M/crypto-ai-trader/commit/2bcb2704ef2f6dd701fa125f399d9a8748f3dd1b)
+- Pull request: [#191](https://github.com/NOMORE-M/crypto-ai-trader/pull/191)
+- Summary: record PR #190's confirmed merge timestamp and squash SHA, and advance the README, owner handover and deep-analysis checkpoints through documentation-only `main`. The owner subsequently fast-forwarded VMware to this exact SHA; the four known untracked files remained present.
+- Safety: documentation only. No application code, owner archive/database, WAL/SHM, catalogue, settings, model artifacts or runtime are changed. Training remains disabled; paper-only/live-disabled boundaries remain unchanged.
+- Validation: documentation, merge-metadata, command-boundary, links and cross-document consistency review only. No Python behavior tests or owner VMware command execution are claimed.
+
+## PR #192 — docs: record BNB Chain archive RPC access failure and retry path
 - Merged (UTC): pending
 - Merge commit: pending
 - Pull request: pending
-- Summary: record PR #190's confirmed merge timestamp and squash SHA, and advance the README, owner handover and deep-analysis checkpoints through the latest documentation-only main. The owner's last confirmed VMware checkout is `54a8a1205de49e53986dbcb1598813356e72401d`; preserve untracked owner files and fast-forward safely before running the bounded on-chain event probe.
-- Safety: documentation only. No application code, owner archive/database, WAL/SHM, catalogue, settings, model artifacts or runtime are changed. The event probe remains read-only and does not authorise catalogue completeness. Training remains disabled; paper-only/live-disabled boundaries remain unchanged.
-- Validation: documentation, merge-metadata, command-boundary, links and cross-document consistency review only. No Python behavior tests or owner VMware command execution are claimed.
+- Summary: record the owner's HTTP 403 / personal-token requirement from the first PublicNode historical `eth_getLogs` attempt; make the bounded probe default to the documented no-key SolidRPC BNB Chain endpoint and record the provider limitation and retry conditions in the README, handover and deep analysis. No event result is inferred from the failed query.
+- Safety: documentation only. The on-chain probe remains read-only and does not write output files or modify owner SQLite/WAL/SHM, the corporate-action catalogue, settings, model artifacts or training state. Training remains disabled; paper-only/live-disabled boundaries remain unchanged.
+- Validation: reviewed the owner terminal output, current provider documentation, JSON-RPC chain/range expectations, command extraction path, links and cross-document consistency. No Python behavior tests or owner VMware command execution are claimed.
