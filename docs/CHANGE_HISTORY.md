@@ -1311,3 +1311,11 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 - Summary: record PR #203's confirmed merge timestamp/SHA and advance README, handover and deep-analysis repository checkpoints to then-current `main`. PR #204 was documentation-only. The last supplied VMware checkout remains at `e00ad0b54948f9f7365d6e5e83eac38174f407fa`, before PRs #203 and #204, and is therefore two documentation-only commits behind the current-main checkpoint. The last supplied terminal output preserved four untracked owner files; their present state has not been rechecked. The GitHub branch inventory at the PR #204 merge contained only permanent `main`, with zero open PRs; GitHub auto-deleted the disposable PR #204 branch.
 - Safety: documentation only. No application code, owner files, databases, WAL/SHM, catalogue, settings, model artifacts or runtime were accessed or changed. Training remains disabled; paper-only/live-disabled controls remain unchanged.
 - Validation: reviewed confirmed PR/commit metadata, branch inventory, owner-checkout evidence, links and cross-document consistency. No Python behavior tests or owner VMware command execution are claimed.
+
+## PR #205 — docs: synchronize PR 204 checkpoint and long-surge handover
+- Merged (UTC): 2026-12-20 05:38:45 UTC
+- Merge commit: [832b91c](https://github.com/NOMORE-M/crypto-ai-trader/commit/832b91c24a322f56ceabd521b78ea30e026cd971)
+- Pull request: [#205](https://github.com/NOMORE-M/crypto-ai-trader/pull/205)
+- Summary: synchronize README, handover, change history and deep model analysis after PR #204; correct the owner VMware sync statement to the last supplied SHA and preserve the unverified status of local files; clarify the authenticated read-only BNB probe's limited scope; and explicitly assess the difference between eventual surge classification and early, executable LONG entry.
+- Safety: documentation only. No application code, owner files, SQLite/WAL/SHM, catalogue, settings, model artifacts or runtime were accessed or changed. Training remains disabled; paper-only/live-disabled controls remain unchanged.
+- Validation: reviewed PR diff and confirmed merge metadata, main SHA and disposable branch deletion. No Python behavior tests, model training or owner VMware command execution are claimed.
