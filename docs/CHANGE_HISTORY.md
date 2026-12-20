@@ -1140,9 +1140,9 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 - Validation: documentation, link and consistency review only; no Python behavior tests are applicable. The owner-local Binance bStocks `type=3` crosswalk remains pending.
 
 ## PR #183 — docs: finalize PR 182 merge record
-- Merged (UTC): pending
-- Merge commit: pending
-- Pull request: pending
+- Merged (UTC): 2026-12-20 03:19:30 UTC
+- Merge commit: [1f1b34c](https://github.com/NOMORE-M/crypto-ai-trader/commit/1f1b34c142aabea492788ca2c052b491c5525c42)
+- Pull request: [#183](https://github.com/NOMORE-M/crypto-ai-trader/pull/183)
 - Summary: record PR #182's confirmed merge timestamp and squash SHA, and bring the README/deep-analysis checkpoint forward through the documentation refresh.
 - Safety: documentation only. No owner-local database, WAL/SHM, corporate-action catalogue, settings, model artifacts or runtime were accessed or changed. Training remains disabled while corporate-action source coverage is unverified; paper-only/live-disabled boundaries remain unchanged.
 - Validation: documentation and merge-metadata consistency review only; no Python behavior tests are applicable.
