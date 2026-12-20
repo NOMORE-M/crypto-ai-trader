@@ -1273,9 +1273,17 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 - Validation: documentation, merge-metadata, links, branch state and cross-document consistency review only. No Python behavior tests or owner VMware command execution are claimed.
 
 ## PR #200 — docs: harden BNB RPC probe against public rate limits
+- Merged (UTC): 2026-12-20 05:07:57 UTC
+- Merge commit: [71dc74d](https://github.com/NOMORE-M/crypto-ai-trader/commit/71dc74da6368afb971848105dc8a71e80f57f795)
+- Pull request: [#200](https://github.com/NOMORE-M/crypto-ai-trader/pull/200)
+- Summary: record the owner's SolidRPC HTTP 429 / JSON-RPC `-32005` response and revise the documented read-only probe with serial request pacing, HTTP/JSON-RPC retry-hint handling, bounded exponential backoff with jitter, and rate-limit-aware log-range error handling. The owner result remains inconclusive; no events were retrieved. PR #200 is documentation-only and its disposable branch was deleted after merge.
+- Safety: no application code, owner files, SQLite/WAL/SHM, corporate-action catalogue, settings, model artifacts or training state were changed. The probe remains read-only and does not create event or coverage records. Training remains disabled; paper mode and live-disabled boundaries remain unchanged.
+- Validation: reviewed the exact owner output and SolidRPC public RPC documentation; checked the helper's retry, pacing and fail-closed/range-splitting logic and syntax-parsed the revised helper snippet. No Python behavior tests or owner VMware command execution are claimed.
+
+## PR #201 — docs: finalize PR 200 RPC retry handover
 - Merged (UTC): pending
 - Merge commit: pending
 - Pull request: pending
-- Summary: record the owner's SolidRPC HTTP 429 / JSON-RPC `-32005` response and update the documented read-only probe with request pacing, Retry-After/retryAfterSeconds handling, exponential backoff with jitter, and rate-limit-aware log-range error handling. Keep the failed probe explicitly inconclusive.
-- Safety: documentation only; no application code, owner files, SQLite/WAL/SHM, corporate-action catalogue, settings, model artifacts or training state are changed. The probe remains read-only and does not create event or coverage records.
-- Validation: reviewed the exact owner output and SolidRPC public RPC documentation; checked the helper's fail-closed/range-splitting logic and cross-document consistency. No Python behavior tests or owner VMware command execution are claimed.
+- Summary: record PR #200's merge time/SHA and advance README, handover and deep-analysis checkpoints through current documentation-only `main`. Record that the owner checkout remains at PR #199 until a safe fast-forward pull.
+- Safety: documentation only. No application code, owner data, SQLite/WAL/SHM, catalogue, settings, model artifacts or runtime are changed. Training remains disabled; paper-only/live-disabled boundaries remain unchanged.
+- Validation: documentation, merge-metadata, branch inventory, links and cross-document consistency review only. No Python behavior tests or owner VMware command execution are claimed.
