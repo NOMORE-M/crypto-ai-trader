@@ -1281,9 +1281,17 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 - Validation: reviewed the exact owner output and SolidRPC public RPC documentation; checked the helper's retry, pacing and fail-closed/range-splitting logic and syntax-parsed the revised helper snippet. No Python behavior tests or owner VMware command execution are claimed.
 
 ## PR #201 — docs: finalize PR 200 RPC retry handover
+- Merged (UTC): 2026-12-20 05:09:07 UTC
+- Merge commit: [8c89434](https://github.com/NOMORE-M/crypto-ai-trader/commit/8c89434c8b228db86b1a27ee73d418ca5052dc79)
+- Pull request: [#201](https://github.com/NOMORE-M/crypto-ai-trader/pull/201)
+- Summary: record PR #200's merge time/SHA and synchronize README, handover and deep-analysis checkpoints through documentation-only `main`. The latest owner checkout remains at PR #199, two documentation-only commits behind current `main`; one ff-only pull syncs PRs #200–#201.
+- Safety: documentation only. No application code, owner data, SQLite/WAL/SHM, catalogue, settings, model artifacts or runtime are changed. Training remains disabled; paper-only/live-disabled boundaries remain unchanged.
+- Validation: documentation, merge-metadata, branch inventory, links and cross-document consistency review only. No Python behavior tests or owner VMware command execution are claimed.
+
+## PR #202 — docs: finalize PR 201 repository checkpoint
 - Merged (UTC): pending
 - Merge commit: pending
 - Pull request: pending
-- Summary: record PR #200's merge time/SHA and advance README, handover and deep-analysis checkpoints through current documentation-only `main`. Record that the owner checkout remains at PR #199 until a safe fast-forward pull.
+- Summary: record PR #201's confirmed merge time/SHA and advance the README and next-session handover through the latest documentation-only `main`. Keep the owner VMware fast-forward instruction at two commits until a newer owner sync is supplied.
 - Safety: documentation only. No application code, owner data, SQLite/WAL/SHM, catalogue, settings, model artifacts or runtime are changed. Training remains disabled; paper-only/live-disabled boundaries remain unchanged.
-- Validation: documentation, merge-metadata, branch inventory, links and cross-document consistency review only. No Python behavior tests or owner VMware command execution are claimed.
+- Validation: metadata, branch inventory, links, merge record and cross-document consistency review only. No Python behavior tests or owner VMware command execution are claimed.
