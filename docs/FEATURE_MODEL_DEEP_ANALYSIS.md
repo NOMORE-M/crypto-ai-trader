@@ -8,7 +8,7 @@
 
 ## Current continuation addendum — 20 December 2026 (Sydney)
 
-This addendum records the latest GitHub and owner-runtime evidence through PR #200 and current `main`, including the owner-run Binance bStocks type-3 crosswalk and two unsuccessful read-only BNB event-probe attempts. PRs #180–#200 are documentation-only; the latest code-bearing merge is PR #177's read-only archive-scope inventory. PublicNode's archive-token 403 and SolidRPC's public per-IP 429 have yielded no event logs. PR #200 updates only the documented RPC retry and pacing logic; no model accuracy or event-completeness claim is made. No post-PR #157 owner-data retraining or promoted model has been supplied.
+This addendum records the latest GitHub and owner-runtime evidence through PR #201 and current `main`, including the owner-run Binance bStocks type-3 crosswalk and two unsuccessful read-only BNB event-probe attempts. PRs #180–#201 are documentation-only; the latest code-bearing merge is PR #177's read-only archive-scope inventory. PublicNode's archive-token 403 and SolidRPC's public per-IP 429 have yielded no event logs. PRs #200–#201 updated only the documented RPC retry/pacing behaviour and merge/handover metadata; no multiplier event, effective timestamp, catalogue coverage, or model accuracy improvement has been demonstrated. No post-PR #157 owner-data retraining or promoted model has been supplied.
 
 ### BNB Chain split-event probe — provider access failure, no event conclusion
 
