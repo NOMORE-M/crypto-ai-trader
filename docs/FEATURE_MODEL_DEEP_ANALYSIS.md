@@ -8,7 +8,7 @@
 
 ## Current continuation addendum — 20 December 2026 (Sydney)
 
-This addendum records the latest GitHub and owner-runtime evidence through PR #191 and current `main`, including the owner-run Binance bStocks type-3 crosswalk and the first read-only on-chain event-probe attempt. PRs #180–#191 are documentation-only; the latest code-bearing merge is PR #177's read-only archive-scope inventory. It does not supersede the detailed research analysis below except where explicit compatibility, repository-state or owner-evidence statements have changed. No post-PR #157 owner-data retraining or promoted model has been supplied; therefore this remains an implementation/experimental-design update, not a new empirical claim about current predictive accuracy.
+This addendum records the latest GitHub and owner-runtime evidence through PR #192 and current `main`, including the owner-run Binance bStocks type-3 crosswalk and the first read-only on-chain event-probe attempt. PRs #180–#192 are documentation-only; the latest code-bearing merge is PR #177's read-only archive-scope inventory. PR #192 changes only the documented RPC provider for the pending read-only event probe; no event logs have been retrieved. It does not supersede the detailed research analysis below except where explicit compatibility, repository-state or owner-evidence statements have changed. No post-PR #157 owner-data retraining or promoted model has been supplied; therefore this remains an implementation/experimental-design update, not a new empirical claim about current predictive accuracy.
 
 ### BNB Chain split-event probe — provider access failure, no event conclusion
 
