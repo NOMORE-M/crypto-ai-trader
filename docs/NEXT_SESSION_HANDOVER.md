@@ -7,7 +7,7 @@
 
 ### GitHub state and disposable workspace
 
-- Repository: private `NOMORE-M/crypto-ai-trader`. Latest code-bearing merge: PR [#177](https://github.com/NOMORE-M/crypto-ai-trader/pull/177), squash commit `3aabb719a1908712118762c14a9db28aec6bda5e`, validated on the exact PR head as recorded below. Documentation-only PRs #180–#201 updated the archive census, bStocks crosswalk, on-chain probe handover, RPC rate-limit handling and merge records; PR #201's merge commit is current `main` `8c89434c8b228db86b1a27ee73d418ca5052dc79` (2026-12-20 05:09:07 UTC). The latest supplied owner checkout is `04f94cf3820f27d5e8dc1fa7ed511b4c3760ee0d`, two documentation-only commits behind; one safe fast-forward pull will sync PRs #200–#201 before running the revised read-only event probe. A fresh GitHub API check after #201 found only permanent `main` and zero open PRs. Issue [#94](https://github.com/NOMORE-M/crypto-ai-trader/issues/94) remains open for owner-data quote coverage and long-surge economics.
+- Repository: private `NOMORE-M/crypto-ai-trader`. Latest code-bearing merge: PR [#177](https://github.com/NOMORE-M/crypto-ai-trader/pull/177), squash commit `3aabb719a1908712118762c14a9db28aec6bda5e`, validated on the exact PR head as recorded below. Documentation-only PRs #180–#202 updated the archive census, bStocks crosswalk, event-probe handover, RPC retry behaviour and merge records. PR #202's merge commit `e00ad0b54948f9f7365d6e5e83eac38174f407fa` is current `main` (2026-12-20 05:09:55 UTC). The latest supplied owner checkout is now confirmed at this exact SHA; its four known untracked files remain present. GitHub branch inventory after #202 showed only permanent `main` and zero open PRs. Issue [#94](https://github.com/NOMORE-M/crypto-ai-trader/issues/94) remains open for owner-data quote coverage and long-surge economics.
 - PR #166 scopes broad stored Binance Spot archive imports to USDT by default and adds explicit quote-asset override for both klines and aggregate trades. Explicit symbol and symbols-file inputs are unchanged.
 - **Latest full VMware validation — exact code-bearing PR #177 head:** the owner tested `53a579576a961e0190699da36d4090778e3aee56` on Python 3.12.3. `ruff check src tests`: **All checks passed**; strict `mypy`: **no issues in 14 source files**; pytest: **561 passed, 1 skipped, 0 failed in 37.30s**; **82% total coverage** (11,194 statements; 1,965 missed). The single skip is the optional read-only Binance public integration test requiring `BINANCE_PUBLIC_INTEGRATION=1`. PR #177 merged as `3aabb719a1908712118762c14a9db28aec6bda5e`. Later PRs #180–#201 changed documentation only; no newer source/test validation is implied. Hosted Actions are not the acceptance gate.
 - All tracked changes must be made on GitHub on disposable PR branches. VMware stays on `main` and is used only to pull/fast-forward, run checks and report output. Once exact source/test changes pass the required VMware checks, merge without a separate permission prompt. Keep README, this handover, deep analysis and change history aligned with each relevant merge.
@@ -295,13 +295,24 @@ The existing helper made four attempts with fixed waits of 1.5, 3.0 and 4.5 seco
 SolidRPC documents its no-key public route as limited to 10 requests per 10 seconds per IP, followed by a 10-second mitigation period; it directs callers to honour `Retry-After` and use exponential backoff with jitter. It also says the keyless endpoint is for wallets, development, testing and lightweight traffic—not indexing or production backfills. See [SolidRPC public RPC limits](https://solidrpc.io/docs/public-rpc) and [BNB Smart Chain RPC details](https://solidrpc.io/docs/chains/bnb-smart-chain). For a sustained query or repeated throttles, use an owner-controlled authenticated endpoint by setting `BSC_RPC_URL` in the current shell; do not put a token in source, README, shell history or chat. The bounded probe itself remains read-only.
 
 The failed attempt did not write files or modify SQLite, WAL/SHM, the corporate-action catalogue, settings, model artifacts, training state or the four untracked owner files. It did not run tests or training.
+### Owner-run BNB Chain event-probe retry — public log-range limit (20 December 2026, Sydney)
+
+The owner safely fast-forwarded `~/GitHubTraderBot` from `04f94cf3820f27d5e8dc1fa7ed511b4c3760ee0d` to current `main` `e00ad0b54948f9f7365d6e5e83eac38174f407fa`. The supplied `git status --short` output still showed all four untracked owner files: `.env.backup.20261212-035855`, `.env.backup.20261212-035902`, `resume-jun2026-nov2026.py` and `src/crypto_trader/trading_execution.py.backup`.
+
+The rate-aware read-only probe progressed through the initial RPC calls and began the first `eth_getLogs` range. SolidRPC returned JSON-RPC `-32602`: **eth_getLogs block range too large: 25000 blocks requested, filtered queries on this chain are limited to 25**. The helper recursively reduced the request range (25,000 → 12,500 → 6,250 → 3,125 → 1,563 → 782), but the final request still exceeded the endpoint's 25-block ceiling and the probe exited with status 1. No successful log page was returned and no multiplier/cancellation event was decoded. This is a public-endpoint range-policy failure, **not** an empty scan and not evidence of no event.
+
+The earlier 30,000-block figure was correct for SolidRPC's authenticated BNB Chain endpoint, but it was incorrectly applied to the keyless public route. The current [public RPC policy](https://solidrpc.io/docs/public-rpc) explicitly lists BNB Chain's filtered and unfiltered public `eth_getLogs` limits as 25 blocks; it also says that an API-key request uses the network-specific limit. The [BNB Chain endpoint page](https://solidrpc.io/docs/chains/bnb-smart-chain) lists up to 30,000 blocks per call for that authenticated network route. SolidRPC currently lists a Free authenticated account with 10K responses/day at 10 requests/second and no card required. Do not retry this multi-day scan against the keyless endpoint or shrink to 25-block pages.
+
+The next attempt must set `BSC_RPC_URL` to an owner-controlled authenticated BNB Chain endpoint. The command below prompts for the full URL using hidden terminal input when the variable is not already set; it does not echo or print the credential. For SolidRPC, use the authenticated URL form `https://rpc.solidrpc.io/<YOUR_API_KEY>/evm/56`. Keep the key out of shell command history, tracked files, screenshots and chat. The probe prints only the RPC hostname. A provider quota, archive, rate-limit or range error remains **inconclusive**, not “no event”.
+
+The owner output shows no change to the four untracked files. The probe made read-only JSON-RPC calls only; it did not write files or modify SQLite, WAL/SHM, the corporate-action catalogue, settings, model artifacts or training state. It did not run tests or training.
 ### Next safe owner step — retry the three known bStocks split multiplier events with rate-aware RPC handling
 
 BNB Chain's Scaled UI Amount documentation describes a four-argument event `UIMultiplierUpdated(oldMultiplier,newMultiplier,setAtTimestamp,effectiveAtTimestamp)`; it says the event is emitted when the schedule is set and the old value remains active until the effective timestamp. The canonical ERC-8056 interface also defines a three-argument form `UIMultiplierUpdated(oldMultiplier,newMultiplier,effectiveAtTimestamp)` and an optional `UIMultiplierUpdateCancelled(cancelledMultiplier,cancelledEffectiveAt)` event. The probe computes topics for both update signatures and the cancellation signature, and filters for all three so a schema difference or an explicitly cancelled schedule is not silently missed. See [BNB Chain Scaled UI Amount](https://docs.bnbchain.org/developer-kit/scaled-ui-amount/) and [ERC-8056](https://eips.ethereum.org/EIPS/eip-8056).
 
-The command below is a **bounded, read-only lead-validation probe**, not an exhaustive corporate-action history audit. It checks only the three known split contracts and targeted UTC windows around their Binance Spot pause/resume notices. It queries BNB Smart Chain mainnet (chain ID 56). BNB Chain's listed default public mainnet endpoints disable `eth_getLogs`; PublicNode supports the method but requires a personal token for the historical archive requests used here. The default remains the no-key SolidRPC endpoint `https://rpc.solidrpc.io/public/evm/56`, which the owner reached but whose per-IP 10-requests-per-10-seconds public limit throttled the first historical block lookup. The revised helper sends requests serially at a minimum 1.1-second interval, honours `Retry-After` / `retryAfterSeconds`, adds exponential backoff and jitter, and fails closed if the bounded retries are exhausted. SolidRPC documents the public route as intended for lightweight traffic rather than indexing/backfills; for repeated throttling, set `BSC_RPC_URL` to an owner-controlled authenticated provider. The probe's 25,000-block log chunks remain below SolidRPC's published 30,000-block ceiling. Any RPC archive, range, retention or rate-limit error means **inconclusive**, not “no event”.
+The command below is a **bounded, read-only lead-validation probe**, not an exhaustive corporate-action history audit. It checks only the three known split contracts and targeted UTC windows around their Binance Spot pause/resume notices. It queries BNB Smart Chain mainnet (chain ID 56). BNB Chain's listed default public mainnet endpoints disable `eth_getLogs`; PublicNode supports the method but requires a personal token for the historical archive requests used here. SolidRPC's keyless BSC endpoint is also unsuitable: its current public policy caps filtered BSC `eth_getLogs` queries at 25 blocks. The probe therefore requires an owner-controlled authenticated endpoint through `BSC_RPC_URL`; the command prompts for it using hidden input if it is not already set. SolidRPC's authenticated BSC route supports up to 30,000 blocks per call, so the probe's 25,000-block chunks fit that documented ceiling. The helper sends requests serially at a minimum 1.1-second interval, honours `Retry-After` / `retryAfterSeconds`, adds exponential backoff and jitter, and fails closed if the bounded retries are exhausted. Any RPC archive, range, retention or rate-limit error means **inconclusive**, not “no event”.
 
-This command makes public read-only JSON-RPC calls only. It does not read or modify SQLite, the corporate-action catalogue, settings, model artifacts or local tracked files. It writes no output files. It does not create event rows or `complete=true` assertions.
+This command makes authenticated read-only JSON-RPC calls only. It does not read or modify SQLite, the corporate-action catalogue, settings, model artifacts or local tracked files. It writes no output files. It does not create event rows or `complete=true` assertions.
 
 ```bash
 cd ~/GitHubTraderBot
@@ -313,6 +324,16 @@ git status --short
 echo "===== fast-forward documentation ====="
 git pull --ff-only origin main
 echo "Main checkout: $(git rev-parse HEAD)"
+
+if [[ -z "${BSC_RPC_URL:-}" ]]; then
+    read -r -s -p "Authenticated BNB Chain RPC URL (input hidden): " BSC_RPC_URL
+    printf "\\n"
+    export BSC_RPC_URL
+fi
+if [[ -z "${BSC_RPC_URL:-}" ]]; then
+    echo "No BSC_RPC_URL supplied; stopping without making RPC requests."
+    exit 2
+fi
 
 echo "===== read-only BNB Smart Chain multiplier event probe ====="
 python3 - <<'PY'
@@ -326,7 +347,9 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
 from urllib.request import Request, urlopen
 
-RPC_URL = os.environ.get("BSC_RPC_URL", "https://rpc.solidrpc.io/public/evm/56")
+RPC_URL = os.environ.get("BSC_RPC_URL", "").strip()
+if not RPC_URL:
+    raise SystemExit("Set BSC_RPC_URL to an authenticated BNB Chain RPC endpoint.")
 CHUNK_BLOCKS = 25_000
 MIN_SPLIT_BLOCKS = 1_000
 
