@@ -1457,7 +1457,16 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 - Validation: verified PR #221 merge metadata, current main SHA, branch inventory and zero-open-PR state; reviewed endpoint source contracts. No Python tests or new owner commands are claimed.
 
 ## PR #223 — docs: finalize PR 222 current repository checkpoint
-- Status: pending merge
-- Summary: record PR #222's confirmed merge timestamp and SHA; synchronize README and handover to current main; make clear that the owner's c13a2d9 checkout can run the same read-only endpoints because subsequent changes are documentation-only.
+- Merged (UTC): 2026-12-20 14:51:43 UTC
+- Merge commit: [27f1863](https://github.com/NOMORE-M/crypto-ai-trader/commit/27f1863352d1147f4ebea45845a248aece05fddf)
+- Pull request: [#223](https://github.com/NOMORE-M/crypto-ai-trader/pull/223)
+- Summary: recorded PR #222's confirmed merge timestamp and SHA; synchronized README and handover to current main; and confirmed that the owner's c13a2d9 checkout can run the same read-only endpoints because subsequent changes were documentation-only.
 - Safety: documentation-only. No application source, owner-local files, databases/WAL/SHM, catalogue, settings, model artifacts, runtime, training or trading state changed.
-- Validation: verify PR #222 merge metadata, current main SHA, branch inventory and zero-open-PR state. No Python behavior tests or new owner commands are claimed.
+- Validation: verified PR #223 merge metadata, current main SHA and the sole permanent main branch before the next documentation task. No Python behavior tests or new owner commands are claimed.
+
+
+## PR #224 — docs: record owner quote-snapshot continuity and idempotency audit
+- Status: pending merge
+- Summary: record the owner's read-only configured-SQLite quote snapshot counts, five-minute bucket gaps, per-batch symbol coverage, observation-limit check, duplicate-group shape and legacy-to-stable external-ID transition after PR #118. Update README and next-session handover with the supported interpretation and the remaining read-only runtime-status check.
+- Safety: documentation-only. No application source, owner-local files, databases/WAL/SHM, catalogue, settings, model artifacts, runtime, training or trading state changed.
+- Validation: review the supplied read-only SQLite outputs, PR #118 source/history and the exact documentation diff. No Python behaviour tests or new owner VMware commands are claimed.
