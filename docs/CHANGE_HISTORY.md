@@ -265,7 +265,7 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 ## PR #42 — fix(market): classify full-page short-history boundaries
 - Merged (UTC): 2026-12-12 06:20:37 UTC
 - Merge commit: [0162d52d71103c474e3fb57a21254ef3d1badc57](https://github.com/NOMORE-M/crypto-ai-trader/commit/0162d52d71103c474e3fb57a21254ef3d1badc57)
-- Pull request: [#185](https://github.com/NOMORE-M/crypto-ai-trader/pull/185)
+- Pull request: pending
 - Summary: Recognise a full final Binance page as exhausted when an unfinished final candle is returned and the instrument's first available candle begins after the requested history window; add regression coverage while preserving the non-exhausted result when history starts at the requested boundary.
 
 ## PR #43 — fix(training): bound historical feature and label accumulation
@@ -1151,7 +1151,7 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 ## PR #185 — docs: sync confirmed VMware main and strengthen bStocks crosswalk audit
 - Merged (UTC): pending
 - Merge commit: pending
-- Pull request: pending
+- Pull request: [#185](https://github.com/NOMORE-M/crypto-ai-trader/pull/185)
 - Summary: record the owner's confirmed fast-forward of the primary VMware checkout to current main, reconcile the README/handover/deep-analysis GitHub checkpoints through PR #184, and expand the read-only Binance bStocks type-3 crosswalk output to include archive symbols without a current match and matched records missing chain/contract identity fields.
 - Safety: documentation and an owner-executed read-only report specification only. No application code, local archive/database, WAL/SHM, catalogue, settings, model artifacts or runtime were accessed or changed. Unmatched archive symbols remain unresolved rather than being labelled non-bStocks. Training remains disabled; paper-only/live-disabled controls remain unchanged.
 - Validation: GitHub content, merge metadata, shell-script boundaries and cross-document consistency review only. No Python behavior tests or owner VMware command execution are claimed by this documentation-only PR.
