@@ -10,7 +10,11 @@
 
 This addendum records the latest GitHub and owner-runtime evidence through PR #208 and current `main`, including the owner-run Binance bStocks type-3 crosswalk and three unsuccessful read-only BNB event-probe attempts. PRs #180–#208 are documentation-only; the latest code-bearing merge remains PR #177's read-only archive-scope inventory. PR #208 merged at 2026-12-20 05:47:07 UTC as `9ac6bfe3d6543212945e09dfdff0c93e95754941`. The owner has fast-forwarded VMware from `56455e1c4d7ac4b6a3cc5fa77852336bc03b39ae` to `9ac6bfe3d6543212945e09dfdff0c93e95754941`; the pre-pull status listed four untracked files, and the pull changed documentation only. PublicNode's archive-token 403, SolidRPC's earlier public per-IP 429 and the keyless 25-block `eth_getLogs` range rejection returned no event logs. No multiplier event, effective timestamp, catalogue coverage or model-accuracy improvement has been demonstrated. No post-PR #157 owner-data retraining or promoted model has been supplied.
 
-### Current model-quality assessment and the actual early-LONG objective
+#
+
+**No-external-login policy update — 20 December 2026:** the owner has confirmed that the current research/development phase must not require external logins, RPC accounts, API keys or personal tokens. Any older historical paragraphs that proposed setting `BSC_RPC_URL` are superseded and must not be followed. Continue with public Binance Spot market-data endpoints and local read-only diagnostics; use public explorer pages only when accessible without registration. Private Binance order/account authentication is deferred until a separate, explicitly authorised live-execution phase.
+
+## Current model-quality assessment and the actual early-LONG objective
 
 The objective is an early, executable LONG entry while price is still attractive, followed by an exit into strength. The production target remains an upward move of +5% before an initial -6% stop at any time inside a horizon. That event definition does not require a low entry or an early arrival; a model can score the eventual event correctly yet generate a signal after much of the move has already occurred. The first-third-of-horizon target is currently research-only and uses a completed-candle timing bound. At 5-minute resolution it is coarse, especially for the 15m and 30m horizons, and does not identify an intrabar low or guarantee an executable entry.
 
