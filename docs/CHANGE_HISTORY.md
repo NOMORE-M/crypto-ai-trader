@@ -1466,7 +1466,15 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 
 
 ## PR #224 — docs: record owner quote-snapshot continuity and idempotency audit
-- Status: pending merge
-- Summary: record the owner's read-only configured-SQLite quote snapshot counts, five-minute bucket gaps, per-batch symbol coverage, observation-limit check, duplicate-group shape and legacy-to-stable external-ID transition after PR #118. Update README and next-session handover with the supported interpretation and the remaining read-only runtime-status check.
+- Merged (UTC): 2026-12-20 15:53:07 UTC
+- Merge commit: [1393705](https://github.com/NOMORE-M/crypto-ai-trader/commit/1393705a05f3be07ceec528303e27d399f91e6f5)
+- Pull request: [#224](https://github.com/NOMORE-M/crypto-ai-trader/pull/224)
+- Summary: recorded the owner's read-only configured-SQLite quote snapshot counts, five-minute bucket gaps, per-batch symbol coverage, observation-limit check, duplicate-group shape and legacy-to-stable external-ID transition after PR #118. Updated README and next-session handover with the supported interpretation and remaining read-only runtime-status check.
 - Safety: documentation-only. No application source, owner-local files, databases/WAL/SHM, catalogue, settings, model artifacts, runtime, training or trading state changed.
-- Validation: review the supplied read-only SQLite outputs, PR #118 source/history and the exact documentation diff. No Python behaviour tests or new owner VMware commands are claimed.
+- Validation: reviewed the supplied read-only SQLite outputs, PR #118 source/history and the exact documentation diff. No Python behaviour tests or new owner VMware commands were claimed.
+
+## PR #225 — docs: record follow-up live quote-capture status
+- Status: pending merge
+- Summary: record the owner's latest read-only `GET /api/quote-capture` response after syncing PR #224, including task state, last full-universe successful batch, zero missing/invalid/duplicate symbols, last error, and SQLite/WAL/SHM and filesystem capacity. Update README and next-session handover with the point-in-time interpretation and preserve the prior historical continuity findings.
+- Safety: documentation-only. No application source, owner-local files, databases/WAL/SHM, catalogue, settings, model artifacts, runtime, training or trading state changed. No restart or cleanup was performed.
+- Validation: reviewed the owner-supplied API response and current main checkpoint. No Python behaviour tests or owner source-code validation are claimed.

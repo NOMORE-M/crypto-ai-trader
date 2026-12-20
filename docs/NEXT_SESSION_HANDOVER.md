@@ -7,8 +7,8 @@
 
 ### GitHub and owner-workspace state
 
-- Repository: private NOMORE-M/crypto-ai-trader. PR #223 merged at 2026-12-20 14:51:43 UTC as `27f1863352d1147f4ebea45845a248aece05fddf`; this was current main at the start of this documentation update. PRs #180–#223 are documentation-only; latest code-bearing merge remains PR #177, `3aabb719a1908712118762c14a9db28aec6bda5e`.
-- The owner supplied the exact before/after `git status --short`, `git pull --ff-only origin main` and `git rev-parse HEAD` transcript. The pull fast-forwarded VMware from 21a4e0c566355394a996712f24adfb1382da771c to c13a2d9ecf9d93da50b654e75f74b9ae8ca73b9, matching then-current main after PR #218. All four untracked files appeared identically before and after: `.env.backup.20261212-035855`, `.env.backup.20261212-035902`, `resume-jun2026-nov2026.py` and `src/crypto_trader/trading_execution.py.backup`. PRs #219–#223 subsequently advanced main to `27f1863352d1147f4ebea45845a248aece05fddf` via documentation-only updates. No later owner pull is recorded; preserve these files and all other local data.
+- Repository: private NOMORE-M/crypto-ai-trader. PR #224 merged at 2026-12-20 15:53:07 UTC as `1393705a05f3be07ceec528303e27d399f91e6f5`; this was current main at the start of this documentation update. PRs #180–#224 are documentation-only; latest code-bearing merge remains PR #177, `3aabb719a1908712118762c14a9db28aec6bda5e`.
+- The owner supplied the exact before/after `git status --short`, `git pull --ff-only origin main` and `git rev-parse HEAD` transcript for the earlier sync: VMware moved from 21a4e0c566355394a996712f24adfb1382da771c to c13a2d9ecf9d93da50b654e75f74b9ae8ca73b9 after PR #218. On 21 December the owner supplied a new pre-pull status showing the same four untracked files, then fast-forwarded from c13a2d9 to `1393705a05f3be07ceec528303e27d399f91e6f5`. Pull output listed only README, CHANGE_HISTORY and NEXT_SESSION_HANDOVER. No post-pull status was supplied; preserve and recheck the four files on the next status command. PRs #219–#224 were documentation-only.
 
 ### Owner-local runtime and saved-training diagnostics — 21 December 2026 (Sydney)
 
@@ -20,6 +20,17 @@ The owner queried the already-running loopback service with read-only GET /api/h
 - **Strategy/calibration gates:** each of the eight horizons reports held-out spread coverage below minimum and held-out net return unavailable. The 15m and 30m surge calibration audits additionally fail the minimum audit positive-class count. Some other horizon calibration statuses are acceptable, but they do not override the failed strategy/economic and compatibility gates. Runtime flags confirm training_enabled=false and runtime_task_running=false.
 
 **Assessment:** the API snapshot showed the service and quote-capture task running at that observation time; the later archive audit found many missing five-minute buckets, so this does not establish continuity across the full measured period. The model and saved training artefact are not eligible. The all-NO_TRADE cycle is consistent with model_ready=false and the fail-closed corporate-action coverage gap, not evidence of a service crash. Current 542/542 observations do not establish historical source completeness or point-in-time selected-signal spread coverage. Do not start/restart the runtime, call /api/training/run, promote a candidate, change the snapshot multiplier, or relax compatibility/calibration/spread/net-return gates. Keep training disabled, paper mode active and live trading disabled.
+
+### Follow-up live quote-capture status — 21 December 2026 (Sydney)
+
+The owner queried the existing loopback `GET /api/quote-capture` after syncing the documentation-only PR #224. No runtime restart was performed or reported.
+
+- `enabled=true`, `task_running=true`, `status="captured"`, timeframe `5m`, quote assets [`USDT`], maximum instruments 1,000.
+- Last attempt: `2026-12-20T15:54:59.005814Z`. Last success: `2026-12-20T15:54:59.939Z`. Reported age at query: 219.527849 seconds. Last error type: null.
+- Latest result: 542 selected, 542 observations saved, zero missing symbols, zero invalid quotes, zero duplicate symbols. Bucket start: `1797781800000` (2026-12-20 15:50:00 UTC).
+- Storage: available=true; database 28,654,968,832 bytes; WAL 28,390,952 bytes; SHM 65,536 bytes; database plus WAL 28,683,359,784 bytes. Filesystem free 58,102,247,424 bytes of 210,239,463,424 bytes (about 27.6%).
+
+**Interpretation:** this confirms the collector task was running and had completed one clean, full-universe batch at the sampled time. It does not establish continuous capture since 16 December, resolve the previously counted missing five-minute slots, or prove that the current process is running a particular source SHA. A later status query after a subsequent five-minute boundary can check whether the success timestamp/bucket advances; do not restart the runtime solely to obtain that evidence. Retain the earlier continuity and duplicate findings; do not clean or rewrite old rows.
 
 ### Owner-local quote-snapshot continuity and identity audit — 21 December 2026 (Sydney)
 
@@ -64,7 +75,7 @@ Issuer reports: [SanDisk bStocks / SNDKB](https://www.adgm.com/globalassets/mark
 
 ### Next owner sync
 
-No source-code pull is needed to run the read-only model diagnostics: the owner checkout at c13a2d9 has the same API and quote-capture handlers as current main because PRs #219–#223 changed documentation only. Run the `/api/models` and `/api/decision-diagnostics` report described below. For collector continuity, query `GET /api/quote-capture` read-only and record `task_running`, `status`, `last_success_at`, `last_error_type` and `last_result`; it exposes no process SHA. Do not restart the runtime solely for this check. If later synchronizing documentation, inspect `git status --short` and use `git pull --ff-only origin main`, preserving the four untracked files. Do not trigger training or change the corporate-action catalogue.
+The owner fast-forwarded VMware to `1393705a05f3be07ceec528303e27d399f91e6f5`; PRs #219–#224 changed documentation only, so this update does not require a source-code test cycle. The existing loopback API remains suitable for read-only status checks. Run the `/api/models` and `/api/decision-diagnostics` report described below. For collector continuity, query `GET /api/quote-capture` read-only and record `task_running`, `status`, `last_success_at`, `last_error_type` and `last_result`; compare bucket/success advancement on a later call after another five-minute boundary. It exposes no process SHA. Do not restart the runtime solely for this check. If later synchronizing documentation, inspect `git status --short` and use `git pull --ff-only origin main`, preserving the four untracked files. Do not trigger training or change the corporate-action catalogue.
 
 ## Current continuation checkpoint — 20 December 2026 (Sydney)
 
