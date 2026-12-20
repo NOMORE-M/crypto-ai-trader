@@ -7,8 +7,8 @@
 
 ### GitHub and owner-workspace state
 
-- Repository: private NOMORE-M/crypto-ai-trader. PR #220 merged at 2026-12-20 14:46:30 UTC as d83b3d1bc16624c2f6adfbdacdda447ca67e9ec0. Current main is d83b3d1bc16624c2f6adfbdacdda447ca67e9ec0; the branch inventory contains only permanent main. PRs #180–#220 are documentation-only; latest code-bearing merge remains PR #177, 3aabb719a1908712118762c14a9db28aec6bda5e.
-- The owner supplied the exact before/after `git status --short`, `git pull --ff-only origin main` and `git rev-parse HEAD` transcript. The pull fast-forwarded VMware from 21a4e0c566355394a996712f24adfb1382da771c to c13a2d9ecf9d93da50b654e75f74b9ae8ca73b9f, matching then-current main after PR #218. All four untracked files appeared identically before and after: `.env.backup.20261212-035855`, `.env.backup.20261212-035902`, `resume-jun2026-nov2026.py` and `src/crypto_trader/trading_execution.py.backup`. PRs #219 and #220 subsequently advanced main to d83b3d1bc16624c2f6adfbdacdda447ca67e9ec0 with documentation-only changes. No later owner pull is recorded; preserve these files and all other local data.
+- Repository: private NOMORE-M/crypto-ai-trader. PR #221 merged at 2026-12-20 14:49:13 UTC as 1adc7cd12c79e5616dc35953f2f6b48a8115590f. Current main is 1adc7cd12c79e5616dc35953f2f6b48a8115590f; the live branch inventory contains only permanent main and zero open PRs. PRs #180–#221 are documentation-only; latest code-bearing merge remains PR #177, 3aabb719a1908712118762c14a9db28aec6bda5e.
+- The owner supplied the exact before/after `git status --short`, `git pull --ff-only origin main` and `git rev-parse HEAD` transcript. The pull fast-forwarded VMware from 21a4e0c566355394a996712f24adfb1382da771c to c13a2d9ecf9d93da50b654e75f74b9ae8ca73b9f, matching then-current main after PR #218. All four untracked files appeared identically before and after: `.env.backup.20261212-035855`, `.env.backup.20261212-035902`, `resume-jun2026-nov2026.py` and `src/crypto_trader/trading_execution.py.backup`. PRs #219–#221 subsequently advanced main to 1adc7cd12c79e5616dc35953f2f6b48a8115590f using documentation-only changes. No later owner pull is recorded; preserve these files and all other local data.
 
 ### Owner-local runtime and saved-training diagnostics — 21 December 2026 (Sydney)
 
@@ -50,7 +50,7 @@ Issuer reports: [SanDisk bStocks / SNDKB](https://www.adgm.com/globalassets/mark
 
 ### Next owner sync
 
-No code sync is required to query the already-running current local runtime: PRs #219–#220 changed documentation only, and the owner checkout at c13a2d9 contains the same read-only API handlers. If the owner later chooses to synchronize documentation, use `git status --short`, `git pull --ff-only origin main` and `git rev-parse HEAD`, preserving all four untracked files. The next useful local evidence is `/api/models` plus `/api/decision-diagnostics`, both read-only GET endpoints; see the pending owner operation below. Do not trigger training or change the catalogue.
+No source-code pull is needed to run the read-only model diagnostics: the owner checkout at c13a2d9 has the same API handlers as current main because PRs #219–#221 changed documentation only. The next owner command is the read-only `/api/models` and `/api/decision-diagnostics` report below. If the owner later wants current documentation, fast-forward with `git pull --ff-only origin main` after checking `git status --short`, preserving all four untracked files. Do not trigger training or change the catalogue.
 
 ## Current continuation checkpoint — 20 December 2026 (Sydney)
 
