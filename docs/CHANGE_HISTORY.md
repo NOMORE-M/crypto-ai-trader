@@ -1130,3 +1130,11 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 - Summary: record the owner read-only inventory result (543 archive-backed Binance crypto Spot USDT 5m markets), the cross-check identifying at least 122 bStocks tickers from reviewed official sources, split/dividend event-review leads and Binance's current public `type=3` bStocks token-to-contract endpoint. Update the operator handover to run a read-only exact symbol/contract crosswalk before on-chain event review.
 - Safety: no local database, WAL/SHM, settings, catalogue, artifacts or owner files are changed. No event or `complete=true` coverage assertion is created. Training remains disabled, paper mode remains mandatory and live trading remains disabled.
 - Validation: documentation/source-link review only; no Python tests are applicable. The type-3 endpoint call remains an owner-local read-only step and has not yet been run.
+
+## PR #182 — docs: refresh README and model-accuracy handover
+- Merged (UTC): pending
+- Merge commit: pending
+- Pull request: pending
+- Summary: reconcile the README's current compatibility versions (surge-label v5, market-feature v10 and candidate-evaluation v3), latest PR #177 code-bearing VMware validation, PR #180/#181 merge state and the 543-market archive source-review inventory. Refresh the deep model analysis' latest repository state and next owner-local evidence step.
+- Safety: documentation only. No owner archive/database, WAL/SHM, corporate-action catalogue, training setting, model registry, model artifact or live runtime was touched. Training remains disabled while the owner-local catalogue is unverified. No catalogue event or `complete=true` coverage assertion is created.
+- Validation: documentation, link and consistency review only; no Python behavior tests are applicable. The owner-local Binance bStocks `type=3` crosswalk remains pending.
