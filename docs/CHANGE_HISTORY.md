@@ -1193,9 +1193,17 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 - Validation: documentation, merge-metadata, links and cross-document consistency review only. No Python behavior tests or owner VMware command execution are claimed.
 
 ## PR #190 — docs: record owner bStocks crosswalk and on-chain event probe
+- Merged (UTC): 2026-12-20 04:08:26 UTC
+- Merge commit: [2c5c223](https://github.com/NOMORE-M/crypto-ai-trader/commit/2c5c2232dc8abf46c8dca5b208911be60763011e)
+- Pull request: [#190](https://github.com/NOMORE-M/crypto-ai-trader/pull/190)
+- Summary: record the owner's read-only Binance `type=3` crosswalk (128 exact contract matches among 543 archived Binance Spot USDT 5m symbols) and replace the completed crosswalk task with a bounded on-chain event-probe handover for the three known bStocks split leads. The probe checks both BNB Chain's four-argument and canonical three-argument `UIMultiplierUpdated` event signatures and the optional ERC-8056 cancellation event.
+- Safety: documentation only. The command is read-only JSON-RPC and writes no files; it does not modify owner data, SQLite/WAL/SHM, the corporate-action catalogue, settings, training state or model artifacts. The bounded event scan cannot establish source completeness or authorise catalogue coverage. Training remains disabled; paper-only/live-disabled boundaries remain unchanged.
+- Validation: documentation/source-contract/content/link review only; no Python behavior tests or owner VMware command execution are claimed.
+
+## PR #191 — docs: finalize PR 190 event probe handover
 - Merged (UTC): pending
 - Merge commit: pending
 - Pull request: pending
-- Summary: record the owner's read-only Binance `type=3` crosswalk (128 exact contract matches among 543 archived Binance Spot USDT 5m symbols) and replace the completed crosswalk task with a bounded on-chain event-probe handover for the three known bStocks split leads. The probe checks both the BNB Chain four-argument and canonical three-argument `UIMultiplierUpdated` event signatures.
-- Safety: documentation only. The command is read-only JSON-RPC and writes no files; it does not modify owner data, SQLite/WAL/SHM, the corporate-action catalogue, settings, training state or model artifacts. The bounded event scan cannot establish source completeness or authorise catalogue coverage. Training remains disabled; paper-only/live-disabled boundaries remain unchanged.
-- Validation: documentation/source-contract/content/link review only; no Python behavior tests or owner VMware command execution are claimed.
+- Summary: record PR #190's confirmed merge timestamp and squash SHA, and advance the README, owner handover and deep-analysis checkpoints through the latest documentation-only main. The owner's last confirmed VMware checkout is `54a8a1205de49e53986dbcb1598813356e72401d`; preserve untracked owner files and fast-forward safely before running the bounded on-chain event probe.
+- Safety: documentation only. No application code, owner archive/database, WAL/SHM, catalogue, settings, model artifacts or runtime are changed. The event probe remains read-only and does not authorise catalogue completeness. Training remains disabled; paper-only/live-disabled boundaries remain unchanged.
+- Validation: documentation, merge-metadata, command-boundary, links and cross-document consistency review only. No Python behavior tests or owner VMware command execution are claimed.
