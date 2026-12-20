@@ -8,7 +8,15 @@
 
 ## Current continuation addendum — 20 December 2026 (Sydney)
 
-This addendum records the latest GitHub and owner-runtime evidence through PR #190 and current `main`, including the owner-run Binance bStocks type-3 crosswalk and the new read-only on-chain event-probe handover. PRs #180–#190 are documentation-only; the latest code-bearing merge is PR #177's read-only archive-scope inventory. It does not supersede the detailed research analysis below except where explicit compatibility, repository-state or owner-evidence statements have changed. No post-PR #157 owner-data retraining or promoted model has been supplied; therefore this remains an implementation/experimental-design update, not a new empirical claim about current predictive accuracy.
+This addendum records the latest GitHub and owner-runtime evidence through PR #191 and current `main`, including the owner-run Binance bStocks type-3 crosswalk and the first read-only on-chain event-probe attempt. PRs #180–#191 are documentation-only; the latest code-bearing merge is PR #177's read-only archive-scope inventory. It does not supersede the detailed research analysis below except where explicit compatibility, repository-state or owner-evidence statements have changed. No post-PR #157 owner-data retraining or promoted model has been supplied; therefore this remains an implementation/experimental-design update, not a new empirical claim about current predictive accuracy.
+
+### BNB Chain split-event probe — provider access failure, no event conclusion
+
+The owner fast-forwarded VMware to current `main` `2bcb2704ef2f6dd701fa125f399d9a8748f3dd1b` and ran the bounded read-only log probe for SNDKB, SNXXB and CYPHB. PublicNode returned HTTP 403 with JSON-RPC error `-32602` stating that archive requests require a personal token. The process stopped before returning any event logs. This is an endpoint authorization failure, **not** evidence of zero events; no multiplier event, effective timestamp or historical contract state has yet been verified by this probe.
+
+PublicNode's BNB RPC documentation now explicitly requires a token for historical mainnet requests. The next bounded attempt uses the documented public no-key SolidRPC endpoint `https://rpc.solidrpc.io/public/evm/56`, whose operator documentation describes BNB Chain full/archive routing, standard EVM methods and a 30,000-block `eth_getLogs` range limit. The probe uses 25,000-block chunks. This is an unvalidated alternative until the owner's RPC call succeeds; any HTTP, archive, range or rate-limit failure remains inconclusive. Do not turn an empty or failed result into catalogue coverage.
+
+The attempt did not touch owner SQLite/WAL/SHM, corporate-action catalogue, settings, model artifacts or local files, and did not run training or tests. It has no bearing on the current model's predictive accuracy or promotion status.
 
 ### Persisted summary compatibility is distinct from live runtime state
 
