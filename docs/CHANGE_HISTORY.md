@@ -1132,9 +1132,17 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 - Validation: documentation/source-link review only; no Python tests are applicable. The type-3 endpoint call remains an owner-local read-only step and has not yet been run.
 
 ## PR #182 — docs: refresh README and model-accuracy handover
-- Merged (UTC): pending
-- Merge commit: pending
-- Pull request: pending
+- Merged (UTC): 2026-12-20 03:18:30 UTC
+- Merge commit: [c379357](https://github.com/NOMORE-M/crypto-ai-trader/commit/c3793573f08b715d41bc5e269efd62e7b08fb792)
+- Pull request: [#182](https://github.com/NOMORE-M/crypto-ai-trader/pull/182)
 - Summary: reconcile the README's current compatibility versions (surge-label v5, market-feature v10 and candidate-evaluation v3), latest PR #177 code-bearing VMware validation, PR #180/#181 merge state and the 543-market archive source-review inventory. Refresh the deep model analysis' latest repository state and next owner-local evidence step.
 - Safety: documentation only. No owner archive/database, WAL/SHM, corporate-action catalogue, training setting, model registry, model artifact or live runtime was touched. Training remains disabled while the owner-local catalogue is unverified. No catalogue event or `complete=true` coverage assertion is created.
 - Validation: documentation, link and consistency review only; no Python behavior tests are applicable. The owner-local Binance bStocks `type=3` crosswalk remains pending.
+
+## PR #183 — docs: finalize PR 182 merge record
+- Merged (UTC): pending
+- Merge commit: pending
+- Pull request: pending
+- Summary: record PR #182's confirmed merge timestamp and squash SHA, and bring the README/deep-analysis checkpoint forward through the documentation refresh.
+- Safety: documentation only. No owner-local database, WAL/SHM, corporate-action catalogue, settings, model artifacts or runtime were accessed or changed. Training remains disabled while corporate-action source coverage is unverified; paper-only/live-disabled boundaries remain unchanged.
+- Validation: documentation and merge-metadata consistency review only; no Python behavior tests are applicable.
