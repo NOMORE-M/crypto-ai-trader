@@ -1176,9 +1176,18 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 
 
 ## PR #188 — docs: finalize PR 187 merge audit record
-- Merged (UTC): pending
-- Merge commit: pending
-- Pull request: pending
+- Merged (UTC): 2026-12-20 03:37:38 UTC
+- Merge commit: [2c90e09](https://github.com/NOMORE-M/crypto-ai-trader/commit/2c90e09d94a3b640a5e718c4739fe1854eb132c3)
+- Pull request: [#188](https://github.com/NOMORE-M/crypto-ai-trader/pull/188)
 - Summary: record PR #187's confirmed merge timestamp and squash SHA and advance the README, owner handover and deep-analysis checkpoint through the latest documentation-only commit. Confirm that a safe ff-only pull is required before the owner runs the expanded bStocks type-3 crosswalk.
 - Safety: documentation only. No application code, local archive/database, WAL/SHM, catalogue, owner settings, model artifacts or runtime are accessed or changed. Preserve untracked owner files; training remains disabled and paper-only/live-disabled boundaries remain unchanged.
 - Validation: documentation, merge-metadata and cross-document consistency review only. No Python behavior tests or owner VMware command execution are claimed.
+
+
+## PR #189 — docs: finalize PR 188 merge audit record
+- Merged (UTC): pending
+- Merge commit: pending
+- Pull request: pending
+- Summary: record PR #188's confirmed merge timestamp and squash SHA, and advance the README, owner handover and deep-analysis continuation checkpoint through current documentation-only `main`. The owner VMware checkout remains last confirmed at `a14741a...`; preserve untracked files and fast-forward safely before running the expanded read-only bStocks crosswalk.
+- Safety: documentation only. No application code, local archive/database, WAL/SHM, catalogue, owner settings, model artifacts or runtime are accessed or changed. Training remains disabled; paper-only/live-disabled boundaries remain unchanged.
+- Validation: documentation, merge-metadata, links and cross-document consistency review only. No Python behavior tests or owner VMware command execution are claimed.
