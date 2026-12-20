@@ -1,22 +1,23 @@
 # Next-session handover — Crypto AI Trader
 
 **Last updated:** Sunday, 20 December 2026 (Sydney)  
-**Purpose:** Continue the integrated paper-only release through GitHub-only tracked changes, with owner VMware used for exact-head validation. The 72-hour soak is optional release/stability evidence, not a prerequisite for engineering work. The immediate owner action is the already-documented authenticated, read-only BNB Chain multiplier-event probe; that narrow probe can establish only specific positive events, not universe-wide no-event coverage. Keep training disabled until the exact owner-local corporate-action source review and point-in-time spread gates are defensible, then evaluate early LONG entry timing and after-cost economics before any model-complexity change.
+**Purpose:** Continue the integrated paper-only release through GitHub-only tracked changes, with owner VMware used for exact-head validation. The 72-hour soak is optional release/stability evidence, not a prerequisite for engineering work. No external logins, API keys, personal tokens, paid RPC services or private exchange credentials are to be used in the current research/development phase. Use public Binance market-data endpoints for exchange data; use public explorer pages and official notices where available for corporate-action leads, and leave unverifiable coverage incomplete. Keep training disabled until the owner-local corporate-action evidence and point-in-time spread gates are defensible, then evaluate early LONG entry timing and after-cost economics before any model-complexity change.
 
 ## Current continuation checkpoint — 20 December 2026 (Sydney)
 
 ### GitHub state and disposable workspace
 
-- Repository: private `NOMORE-M/crypto-ai-trader`. Latest code-bearing merge: PR [#177](https://github.com/NOMORE-M/crypto-ai-trader/pull/177), squash commit `3aabb719a1908712118762c14a9db28aec6bda5e`, validated on the exact PR head as recorded below. Documentation-only PRs #180–#207 updated the archive census, bStocks crosswalk, event-probe handover, RPC retry behaviour, merge records, early-LONG model-quality assessment and BEP-677 overwrite-event handling. PR #207 merged at 2026-12-20 05:45:48 UTC as `eb69b13d2eec7509fc64cc9fb3a7358acb51699a`; the owner has since supplied a successful ff-only sync from `11386ee04c47678eaf870dfbad472b4bbde79571` to `56455e1c4d7ac4b6a3cc5fa77852336bc03b39ae`. PR #207 then advanced GitHub `main` to `eb69b13d2eec7509fc64cc9fb3a7358acb51699a`; the owner checkout is one documentation-only commit behind. The pre-pull `git status --short` showed four untracked owner files (`.env.backup.20261212-035855`, `.env.backup.20261212-035902`, `resume-jun2026-nov2026.py`, `src/crypto_trader/trading_execution.py.backup`); no post-pull status was supplied, so recheck before further operations and preserve all current local work. GitHub's branch inventory at PR #207 merge contained only permanent `main` and zero open PRs; the disposable PR #207 branch was auto-deleted. Issue [#94](https://github.com/NOMORE-M/crypto-ai-trader/issues/94) remains open for point-in-time quote coverage and long-surge economics. Issue [#149](https://github.com/NOMORE-M/crypto-ai-trader/issues/149) is closed because its code safeguards merged; owner-local catalogue completeness is still unresolved.
+- Repository: private `NOMORE-M/crypto-ai-trader`. Latest code-bearing merge: PR [#177](https://github.com/NOMORE-M/crypto-ai-trader/pull/177), squash commit `3aabb719a1908712118762c14a9db28aec6bda5e`, validated on the exact PR head as recorded below. Documentation-only PRs #180–#208 updated the archive census, bStocks crosswalk, event-probe analysis, merge records, early-LONG model-quality assessment and BEP-677 overwrite-event handling. PR #208 merged at 2026-12-20 05:47:07 UTC as `9ac6bfe3d6543212945e09dfdff0c93e95754941`. The owner supplied a successful ff-only VMware sync from `56455e1c4d7ac4b6a3cc5fa77852336bc03b39ae` to `9ac6bfe3d6543212945e09dfdff0c93e95754941`; the pre-pull `git status --short` showed four untracked owner files (`.env.backup.20261212-035855`, `.env.backup.20261212-035902`, `resume-jun2026-nov2026.py`, `src/crypto_trader/trading_execution.py.backup`). The pull changed documentation only; the latest transcript did not include a post-pull status, so recheck before further operations and preserve all current local work. GitHub's branch inventory at PR #208 merge contained only permanent `main` and zero open PRs; the disposable PR #208 branch was auto-deleted. Issue [#94](https://github.com/NOMORE-M/crypto-ai-trader/issues/94) remains open for point-in-time quote coverage and long-surge economics. Issue [#149](https://github.com/NOMORE-M/crypto-ai-trader/issues/149) is closed because its code safeguards merged; owner-local catalogue completeness is still unresolved.
 - PR #166 scopes broad stored Binance Spot archive imports to USDT by default and adds explicit quote-asset override for both klines and aggregate trades. Explicit symbol and symbols-file inputs are unchanged.
-- **Latest full VMware validation — exact code-bearing PR #177 head:** the owner tested `53a579576a961e0190699da36d4090778e3aee56` on Python 3.12.3. `ruff check src tests`: **All checks passed**; strict `mypy`: **no issues in 14 source files**; pytest: **561 passed, 1 skipped, 0 failed in 37.30s**; **82% total coverage** (11,194 statements; 1,965 missed). The single skip is the optional read-only Binance public integration test requiring `BINANCE_PUBLIC_INTEGRATION=1`. PR #177 merged as `3aabb719a1908712118762c14a9db28aec6bda5e`. Later PRs #180–#205 changed documentation only; no newer source/test validation is implied. Hosted Actions are not the acceptance gate.
+- **Latest full VMware validation — exact code-bearing PR #177 head:** the owner tested `53a579576a961e0190699da36d4090778e3aee56` on Python 3.12.3. `ruff check src tests`: **All checks passed**; strict `mypy`: **no issues in 14 source files**; pytest: **561 passed, 1 skipped, 0 failed in 37.30s**; **82% total coverage** (11,194 statements; 1,965 missed). The single skip is the optional read-only Binance public integration test requiring `BINANCE_PUBLIC_INTEGRATION=1`. PR #177 merged as `3aabb719a1908712118762c14a9db28aec6bda5e`. Later PRs #180–#208 changed documentation only; no newer source/test validation is implied. Hosted Actions are not the acceptance gate.
 - All tracked changes must be made on GitHub on disposable PR branches. VMware stays on `main` and is used only to pull/fast-forward, run checks and report output. Once exact source/test changes pass the required VMware checks, merge without a separate permission prompt. Keep README, this handover, deep analysis and change history aligned with each relevant merge.
 - Before pulling, inspect `git status --short`. Preserve every untracked file, `.env`, `data/`, SQLite databases and WAL/SHM files, backups and model artifacts. Never use `git clean`, `git reset --hard`, destructive re-imports, or local edits/commits to tracked source.
-- **Immediate owner command after this documentation sync:** run `git status --short` first, preserve all tracked modifications, untracked files, `.env`, databases/WAL/SHM, backups and model artifacts, then fast-forward with `git pull --ff-only origin main`. Do not run `git clean`, `git reset` or a destructive import. The owner has synchronized through PR #206 at `56455e1c4d7ac4b6a3cc5fa77852336bc03b39ae`; PR #207 is one documentation-only commit ahead. Safely fast-forward to the latest `main` before running its updated probe; no Python behavior changed.
-- **Next unfinished technical step — authenticated BNB Chain probe:** use the existing read-only command under `### Next safe owner step — retry the three known bStocks split multiplier events with rate-aware RPC handling` below. It asks for `BSC_RPC_URL` through hidden terminal input when unset, sends serial requests, honours provider retry hints and inspects both `UIMultiplierUpdated` signatures, optional cancellation and the BNB-specific `UIMultiplierChangeOverwritten` event from draft BEP-677. Target contracts are SNDKB, SNXXB and CYPHB only. Keep the credential out of chat, source, README, terminal command arguments and shell history. A complete bounded log response may prove particular positive events and their on-chain effective timestamps; RPC errors, incomplete pagination, missing history or a zero result without proof of contract/range completeness remain inconclusive.
-- **Corporate-action boundary:** the three-contract event probe is not an exhaustive catalogue for the 543 archive markets, the live-discovered universe or non-multiplier actions. Preserve the owner-local evidence manifest requirement: exact instrument and historical contract mapping, source categories, complete UTC coverage range, queries/pagination, record counts, block ranges/hashes, retrieval/verification times, exceptions and reviewer sign-off. The 415 archive symbols without current type-3 matches remain unresolved, not ordinary assets. Do not set `complete=true` from the crosswalk, partial announcements, one successful contract scan or OHLC jumps. Keep `APP_MODEL_TRAINING_ENABLED=false` and do not call `/api/training/run` until every sampled feature/outcome window is either verifiably covered or explicitly excluded.
-- **Model-evaluation boundary:** after owner source review and quote observability are ready, run one multiplier-1 current-main evaluation. Compare all-test-row spread coverage with selected-signal spread coverage, then per-horizon class support, AP, Brier skill, log loss, calibration ECE, early-surge timing, next-candle entry/path and after-cost LONG protective-path return. The production `+5% before -6% stop` event is not itself an early-entry label; the first-third target remains a coarse research diagnostic. Charge both sides of the 0.1% per-fill paper fee, configured slippage and observed signal-time spread; preserve conservative stop-first same-candle handling. Do not promote without at least five held-out selected signals per horizon, complete selected-signal spread evidence, passing calibration/support gates, positive mean net LONG path return, and repeatability across later windows and unseen instruments. No complex model or feature changes are justified before this baseline evidence exists.
-- PR #169 is merged. It implements a read-only `/api/training.summary_compatibility` diagnostic and visible Learning pipeline warning for legacy/unverified saved summaries. The schema comparison does not certify source completeness, catalogue coverage, predictive accuracy or profitability. Owner VMware passed Ruff, strict mypy and the full suite on the exact tested PR head before merge; see `docs/CHANGE_HISTORY.md` for exact evidence. The detached validation worktree was created at `~/GitHubTraderBot-pr169-validation`; preserve it unless the owner later explicitly requests its removal.
+- **Immediate owner command after this documentation sync:** first inspect `git status --short`, preserve all untracked/local data, then fast-forward with `git pull --ff-only origin main` and report `git rev-parse HEAD`. The last supplied owner checkout is `9ac6bfe3d6543212945e09dfdff0c93e95754941` (PR #208); this PR changes documentation only. Do not run `git clean`, `git reset`, destructive imports or local edits to tracked files.
+- **Current next action — local-only diagnostics:** do not run the old authenticated BNB Chain probe or set `BSC_RPC_URL`. If the existing loopback paper runtime is already running, collect read-only `GET /api/health`, `GET /api/quote-capture` and `GET /api/training` responses. See the public-only owner step below. Do not start/restart the runtime or trigger training.
+- **No-login Binance boundary:** the current public Spot REST/WebSocket market-data endpoints require no API key. The existing bounded bookTicker collector is already implemented; do not add a second collector. Private Binance order/account endpoints and credentials are deferred until a separate, explicit live-execution plan. Live trading remains disabled.
+- **Corporate-action boundary:** the three earlier BNB event-probe attempts returned no logs and are inconclusive, not evidence of no event. The three known bStocks contracts may be reviewed through public BscScan pages and official notices only where accessible without registration. The 415 archive symbols without a current type-3 match remain unresolved. Do not set `complete=true` from partial announcements, public-page gaps, current multipliers, one contract scan or OHLC jumps. Keep `APP_MODEL_TRAINING_ENABLED=false`.
+- **Model-evaluation boundary:** only after source coverage and point-in-time quote observability are defensible may one multiplier-1 evaluation be considered. Inspect all-row versus selected-signal spread coverage, per-horizon support, AP, Brier skill, log loss, calibration ECE, early-surge timing, next-candle entry/path and after-cost LONG protective-path return. Do not lower the five-signal, complete-spread, calibration, positive-net-return or repeatability gates. No model complexity changes are justified before baseline evidence exists.
+- PR #169's read-only `/api/training.summary_compatibility` diagnostic and Learning pipeline warning remain historical safeguards; schema compatibility does not certify source completeness, model skill or profitability. Its validation details remain in `docs/CHANGE_HISTORY.md`.
 
 ### Owner VMware sync and runtime API smoke test after PR #169 merge
 
@@ -296,7 +297,7 @@ The second bounded probe reached SolidRPC's public BNB endpoint and completed in
 
 The existing helper made four attempts with fixed waits of 1.5, 3.0 and 4.5 seconds; it did not read `retryAfterSeconds` or the HTTP `Retry-After` header, and it did not pace ordinary calls. Its total retry wait was shorter than the server's stated 10-second mitigation period. The next script revision corrects that: one JSON-RPC request at a time with at least 1.1 seconds between request starts, parsing both HTTP and JSON-RPC retry hints, exponential backoff with jitter, and a bounded retry count. An exhausted rate-limit error will stop as inconclusive instead of being misclassified as a log-range error and recursively splitting the same request.
 
-SolidRPC documents its no-key public route as limited to 10 requests per 10 seconds per IP, followed by a 10-second mitigation period; it directs callers to honour `Retry-After` and use exponential backoff with jitter. It also says the keyless endpoint is for wallets, development, testing and lightweight traffic—not indexing or production backfills. See [SolidRPC public RPC limits](https://solidrpc.io/docs/public-rpc) and [BNB Smart Chain RPC details](https://solidrpc.io/docs/chains/bnb-smart-chain). For a sustained query or repeated throttles, use an owner-controlled authenticated endpoint by setting `BSC_RPC_URL` in the current shell; do not put a token in source, README, shell history or chat. The bounded probe itself remains read-only.
+SolidRPC documents its no-key public route as limited to 10 requests per 10 seconds per IP, followed by a 10-second mitigation period; it directs callers to honour `Retry-After` and use exponential backoff with jitter. It also says the keyless endpoint is for wallets, development, testing and lightweight traffic—not indexing or production backfills. See [SolidRPC public RPC limits](https://solidrpc.io/docs/public-rpc) and [BNB Smart Chain RPC details](https://solidrpc.io/docs/chains/bnb-smart-chain). This was the historical fallback recommendation before the owner's no-external-login constraint. It is superseded: do not create a provider account, obtain a token or set `BSC_RPC_URL`.
 
 The failed attempt did not write files or modify SQLite, WAL/SHM, the corporate-action catalogue, settings, model artifacts, training state or the four untracked owner files. It did not run tests or training.
 ### Owner-run BNB Chain event-probe retry — public log-range limit (20 December 2026, Sydney)
@@ -307,489 +308,48 @@ The rate-aware read-only probe progressed through the initial RPC calls and bega
 
 The earlier 30,000-block figure was correct for SolidRPC's authenticated BNB Chain endpoint, but it was incorrectly applied to the keyless public route. The current [public RPC policy](https://solidrpc.io/docs/public-rpc) explicitly lists BNB Chain's filtered and unfiltered public `eth_getLogs` limits as 25 blocks; it also says that an API-key request uses the network-specific limit. The [BNB Chain endpoint page](https://solidrpc.io/docs/chains/bnb-smart-chain) lists up to 30,000 blocks per call for that authenticated network route. SolidRPC currently lists a Free authenticated account with 10K responses/day at 10 requests/second and no card required. Do not retry this multi-day scan against the keyless endpoint or shrink to 25-block pages.
 
-The next attempt must set `BSC_RPC_URL` to an owner-controlled authenticated BNB Chain endpoint. The command below prompts for the full URL using hidden terminal input when the variable is not already set; it does not echo or print the credential. For SolidRPC, use the authenticated URL form `https://rpc.solidrpc.io/<YOUR_API_KEY>/evm/56`. Keep the key out of shell command history, tracked files, screenshots and chat. The probe prints only the RPC hostname. A provider quota, archive, rate-limit or range error remains **inconclusive**, not “no event”.
+This paragraph records the then-proposed authenticated retry before the owner stated that no external logins are acceptable. That proposal is withdrawn and must not be followed. The later public-only handover section is authoritative; no RPC account or credential is required or requested.
 
 The owner output shows no change to the four untracked files. The probe made read-only JSON-RPC calls only; it did not write files or modify SQLite, WAL/SHM, the corporate-action catalogue, settings, model artifacts or training state. It did not run tests or training.
-### Next safe owner step — retry the three known bStocks split multiplier events with rate-aware RPC handling
+### Next safe owner step — public market-data and local diagnostics only (no external login)
 
-BNB Chain's Scaled UI Amount documentation currently describes a four-argument `UIMultiplierUpdated(oldMultiplier,newMultiplier,setAtTimestamp,effectiveAtTimestamp)`; the canonical EIP-8056 draft defines a three-argument form `UIMultiplierUpdated(oldMultiplier,newMultiplier,effectiveAtTimestamp)`. BNB Chain's separate [BEP-677 draft](https://github.com/bnb-chain/BEPs/blob/master/BEPs/BEP-677.md) adopts EIP-8056 and adds the BSC-specific `UIMultiplierChangeOverwritten(overwrittenMultiplier,overwrittenEffectiveAt,newMultiplier,newEffectiveAt)` event when a pending schedule is replaced. ERC-8056 also specifies an optional `UIMultiplierUpdateCancelled(cancelledMultiplier,cancelledEffectiveAt)` event. The probe filters for all four signatures. BEP-677 is marked Draft; its overwrite event may not be implemented by every historical contract, so absence of that log is not evidence that no schedule was superseded. Any overwrite must be interpreted with the surrounding update history; the overwrite event alone is not an effective market boundary. See [BNB Chain Scaled UI Amount](https://docs.bnbchain.org/developer-kit/scaled-ui-amount/), [ERC-8056](https://eips.ethereum.org/EIPS/eip-8056) and [BEP-677](https://github.com/bnb-chain/BEPs/blob/master/BEPs/BEP-677.md).
+**Standing constraint:** do not create or use an external account, API key, RPC token, paid tier or private exchange credential in the current research/development phase. Do not run the old command that prompts for `BSC_RPC_URL`, and do not retry the SolidRPC/PublicNode historical log probe. The three previous BNB Chain attempts returned no event logs; they are documented failures/inconclusive outcomes, not evidence that an event did or did not occur.
 
-The command below is a **bounded, read-only lead-validation probe**, not an exhaustive corporate-action history audit. It checks only the three known split contracts and targeted UTC windows around their Binance Spot pause/resume notices. It filters both three- and four-argument multiplier updates, optional cancellations and the BSC-specific pending-schedule overwrite event in draft BEP-677. It queries BNB Smart Chain mainnet (chain ID 56). BNB Chain's listed default public mainnet endpoints disable `eth_getLogs`; PublicNode supports the method but requires a personal token for the historical archive requests used here. SolidRPC's keyless BSC endpoint is also unsuitable: its current public policy caps filtered BSC `eth_getLogs` queries at 25 blocks. The probe therefore requires an owner-controlled authenticated endpoint through `BSC_RPC_URL`; the command prompts for it using hidden input if it is not already set. SolidRPC's authenticated BSC route supports up to 30,000 blocks per call, so the probe's 25,000-block chunks fit that documented ceiling. The helper sends requests serially at a minimum 1.1-second interval, honours `Retry-After` / `retryAfterSeconds`, adds exponential backoff and jitter, and fails closed if the bounded retries are exhausted. Any RPC archive, range, retention or rate-limit error means **inconclusive**, not “no event”.
+#### Binance data access without credentials
 
-This command makes authenticated read-only JSON-RPC calls only. It does not read or modify SQLite, the corporate-action catalogue, settings, model artifacts or local tracked files. It writes no output files. It does not create event rows or `complete=true` assertions.
+Binance's official [Spot Market Data Only URLs](https://developers.binance.com/en/docs/products/spot/faqs/market_data_only) page explicitly states that public market-data endpoints need no authentication or API key. The supported REST host is `https://data-api.binance.vision`; it includes `exchangeInfo`, `klines`, `depth`, `ticker/bookTicker`, `aggTrades` and other public endpoints. Public WebSocket market streams use `data-stream.binance.vision`. Issue #94 confirms the broad bounded bookTicker collector is already implemented, so do not create another.
+
+The public feed supports market-data collection and forward quote observability, not private account state or order placement. Binance's Spot REST security table classifies public market-data endpoints as `NONE`, while `TRADE` and `USER_DATA` endpoints require signed authenticated requests. Private Binance credentials are out of scope until a separately planned and explicitly authorised live-execution phase. This project remains paper-only and `LIVE_TRADING_ENABLED=false`.
+
+A public REST bookTicker request returns a current top-of-book view, not a historical point-in-time spread replay. Never back-date a current quote into an older candle or selected signal. Continue using receive-time-stamped persisted observations and the existing cutoff/age/positive-price/bid<ask rules.
+
+#### Next owner operation — read-only local runtime evidence
+
+After the owner fast-forwards to the latest documentation checkpoint, first run `git status --short` and `git rev-parse HEAD`; preserve all untracked files. If the existing loopback paper runtime is already running, collect these read-only responses:
 
 ```bash
-cd ~/GitHubTraderBot
-set -euo pipefail
-
-echo "===== preserve local work ====="
-git status --short
-
-echo "===== fast-forward documentation ====="
-git pull --ff-only origin main
-echo "Main checkout: $(git rev-parse HEAD)"
-
-if [[ -z "${BSC_RPC_URL:-}" ]]; then
-    read -r -s -p "Authenticated BNB Chain RPC URL (input hidden): " BSC_RPC_URL
-    printf '\n'
-    export BSC_RPC_URL
-fi
-if [[ -z "${BSC_RPC_URL:-}" ]]; then
-    echo "No BSC_RPC_URL supplied; stopping without making RPC requests."
-    exit 2
-fi
-
-echo "===== read-only BNB Smart Chain multiplier event probe ====="
-python3 - <<'PY'
-import json
-import os
-import random
-import time
-from datetime import datetime, timezone
-from decimal import Decimal
-from urllib.error import HTTPError, URLError
-from urllib.parse import urlsplit
-from urllib.request import Request, urlopen
-
-RPC_URL = os.environ.get("BSC_RPC_URL", "").strip()
-if not RPC_URL:
-    raise SystemExit("Set BSC_RPC_URL to an authenticated BNB Chain RPC endpoint.")
-CHUNK_BLOCKS = 25_000
-MIN_SPLIT_BLOCKS = 1_000
-
-CONTRACTS = [
-    {
-        "symbol": "SNDKB/USDT",
-        "address": "0x3ee4df61bd4f867e349beae8bfe07bc31b4850fb",
-        "start_utc": "2026-11-16T00:00:00+00:00",
-        "end_utc": "2026-11-23T00:00:00+00:00",
-    },
-    {
-        "symbol": "SNXXB/USDT",
-        "address": "0x9e82e3da8f1115b73d24bb24113ab836ffdab6b6",
-        "start_utc": "2026-12-04T00:00:00+00:00",
-        "end_utc": "2026-12-11T00:00:00+00:00",
-    },
-    {
-        "symbol": "CYPHB/USDT",
-        "address": "0x0393c28065c54e48b45bdb05eff5c401cf891da1",
-        "start_utc": "2026-12-07T00:00:00+00:00",
-        "end_utc": "2026-12-14T00:00:00+00:00",
-    },
-]
-
-class RpcFailure(RuntimeError):
-    pass
-
-request_id = 0
-block_cache = {}
-last_request_started = 0.0
-MIN_REQUEST_INTERVAL_SECONDS = 1.1
-MAX_RPC_ATTEMPTS = 5
-
-def retry_after_seconds(body, headers=None):
-    waits = []
-    if headers is not None:
-        try:
-            header_wait = float(headers.get("Retry-After", "0"))
-            if header_wait > 0:
-                waits.append(header_wait)
-        except (TypeError, ValueError):
-            pass
-    try:
-        parsed = json.loads(body)
-        error = parsed.get("error", {}) if isinstance(parsed, dict) else {}
-        data = error.get("data", {}) if isinstance(error, dict) else {}
-        if isinstance(data, dict):
-            body_wait = float(data.get("retryAfterSeconds", 0) or 0)
-            if body_wait > 0:
-                waits.append(body_wait)
-        top_level_wait = (
-            float(parsed.get("retryAfterSeconds", 0) or 0)
-            if isinstance(parsed, dict) else 0
-        )
-        if top_level_wait > 0:
-            waits.append(top_level_wait)
-    except (json.JSONDecodeError, TypeError, ValueError):
-        pass
-    return max(waits, default=0.0)
-
-def retry_delay(attempt, server_wait=0.0):
-    exponential_wait = min(2.0 * (2 ** attempt), 30.0)
-    return max(server_wait, exponential_wait) + random.uniform(0.25, 0.75)
-
-def rpc(method, params):
-    global request_id, last_request_started
-    request_id += 1
-    payload = json.dumps(
-        {"jsonrpc": "2.0", "id": request_id, "method": method, "params": params}
-    ).encode("utf-8")
-    request = Request(
-        RPC_URL,
-        data=payload,
-        headers={"Content-Type": "application/json", "Accept": "application/json"},
-        method="POST",
-    )
-    last_error = None
-    for attempt in range(MAX_RPC_ATTEMPTS):
-        elapsed = time.monotonic() - last_request_started
-        if last_request_started and elapsed < MIN_REQUEST_INTERVAL_SECONDS:
-            time.sleep(MIN_REQUEST_INTERVAL_SECONDS - elapsed)
-        last_request_started = time.monotonic()
-        try:
-            with urlopen(request, timeout=35) as response:
-                body = response.read().decode("utf-8")
-            result = json.loads(body)
-            if "error" in result:
-                err = result["error"]
-                error_code = err.get("code") if isinstance(err, dict) else None
-                data = err.get("data", {}) if isinstance(err, dict) else {}
-                message = str(err.get("message", "")) if isinstance(err, dict) else str(err)
-                is_rate_limited = (
-                    str(error_code) == "-32005"
-                    and (
-                        "rate limit" in message.lower()
-                        or "capacity" in message.lower()
-                        or (
-                            isinstance(data, dict)
-                            and data.get("reason") in ("rate_limit", "capacity")
-                        )
-                    )
-                )
-                if is_rate_limited:
-                    last_error = RpcFailure(
-                        f"{method} JSON-RPC error {error_code}: {message}"
-                    )
-                    if attempt == MAX_RPC_ATTEMPTS - 1:
-                        raise last_error
-                    wait = retry_delay(attempt, retry_after_seconds(body))
-                    print(
-                        f"{method} rate-limited; retrying after {wait:.1f}s "
-                        f"(attempt {attempt + 2}/{MAX_RPC_ATTEMPTS})",
-                        flush=True,
-                    )
-                    time.sleep(wait)
-                    continue
-                raise RpcFailure(
-                    f"{method} JSON-RPC error {error_code}: {message}"
-                )
-            if "result" not in result:
-                raise RpcFailure(f"{method} returned no JSON-RPC result")
-            return result["result"]
-        except HTTPError as exc:
-            detail = exc.read().decode("utf-8", errors="replace")[:1000]
-            last_error = RpcFailure(f"{method} HTTP {exc.code}: {detail}")
-            if exc.code not in (429, 500, 502, 503, 504):
-                raise last_error
-            if attempt == MAX_RPC_ATTEMPTS - 1:
-                raise last_error
-            wait = retry_delay(attempt, retry_after_seconds(detail, exc.headers))
-            print(
-                f"{method} HTTP {exc.code}; retrying after {wait:.1f}s "
-                f"(attempt {attempt + 2}/{MAX_RPC_ATTEMPTS})",
-                flush=True,
-            )
-            time.sleep(wait)
-        except URLError as exc:
-            last_error = RpcFailure(f"{method} network error: {exc.reason}")
-            if attempt == MAX_RPC_ATTEMPTS - 1:
-                raise last_error
-            wait = retry_delay(attempt)
-            print(
-                f"{method} network error; retrying after {wait:.1f}s "
-                f"(attempt {attempt + 2}/{MAX_RPC_ATTEMPTS})",
-                flush=True,
-            )
-            time.sleep(wait)
-        except json.JSONDecodeError as exc:
-            raise RpcFailure(f"{method} returned invalid JSON") from exc
-    raise last_error or RpcFailure(f"{method} failed")
-
-def utc_iso(timestamp):
-    return datetime.fromtimestamp(int(timestamp), timezone.utc).isoformat()
-
-def parse_iso(value):
-    return int(datetime.fromisoformat(value).timestamp())
-
-def block_by_number(number):
-    if number not in block_cache:
-        block = rpc("eth_getBlockByNumber", [hex(number), False])
-        if not isinstance(block, dict) or not block.get("timestamp"):
-            raise RpcFailure(f"Block {number} was not returned by the RPC provider")
-        block_cache[number] = block
-    return block_cache[number]
-
-def first_block_at_or_after(target_timestamp, head_number):
-    low, high = 0, head_number
-    while low < high:
-        middle = (low + high) // 2
-        timestamp = int(block_by_number(middle)["timestamp"], 16)
-        if timestamp >= target_timestamp:
-            high = middle
-        else:
-            low = middle + 1
-    if int(block_by_number(low)["timestamp"], 16) < target_timestamp:
-        raise RpcFailure(
-            f"RPC provider cannot return a block at/after {utc_iso(target_timestamp)}"
-        )
-    return low
-
-def event_topic(signature):
-    encoded = "0x" + signature.encode("ascii").hex()
-    topic = rpc("web3_sha3", [encoded])
-    if not isinstance(topic, str) or len(topic) != 66 or not topic.startswith("0x"):
-        raise RpcFailure(f"web3_sha3 returned an invalid topic for {signature}")
-    return topic.lower()
-
-def get_logs_range(address, start_block, end_block, topics):
-    filter_object = {
-        "address": address,
-        "fromBlock": hex(start_block),
-        "toBlock": hex(end_block),
-        "topics": [topics],
-    }
-    try:
-        result = rpc("eth_getLogs", [filter_object])
-        if not isinstance(result, list):
-            raise RpcFailure("eth_getLogs returned a non-list result")
-        return result
-    except RpcFailure as exc:
-        message = str(exc).lower()
-        rate_limited = any(
-            term in message
-            for term in (
-                "rate limit", "rate-limited", "too many requests",
-                "per-ip", "retryafterseconds", "retry after", "capacity",
-            )
-        )
-        splittable = not rate_limited and any(
-            term in message
-            for term in (
-                "range", "limit", "too many", "exceed", "maximum",
-                "timed out", "timeout", "-32005", "response size",
-            )
-        )
-        if not splittable or end_block - start_block + 1 <= MIN_SPLIT_BLOCKS:
-            raise
-        middle = (start_block + end_block) // 2
-        return (
-            get_logs_range(address, start_block, middle, topics)
-            + get_logs_range(address, middle + 1, end_block, topics)
-        )
-
-def multiplier_text(value):
-    return format(Decimal(value) / Decimal(10**18), "f")
-
-def decode_log(log, topic_three, topic_four, topic_cancelled, topic_overwritten):
-    topic0 = (log.get("topics") or [""])[0].lower()
-    data = log.get("data", "0x")
-    raw = bytes.fromhex(data[2:]) if data.startswith("0x") else bytes.fromhex(data)
-    if len(raw) % 32:
-        return {"decode_status": "unexpected_data_length", "raw_data": data}
-    words = [
-        int.from_bytes(raw[offset:offset + 32], "big")
-        for offset in range(0, len(raw), 32)
-    ]
-    if topic0 == topic_overwritten and len(words) == 4:
-        (
-            overwritten_multiplier,
-            overwritten_effective_at,
-            new_multiplier,
-            new_effective_at,
-        ) = words
-        return {
-            "decode_status": "decoded",
-            "event_variant": "BEP-677 pending multiplier overwrite",
-            "overwritten_multiplier_raw_1e18": str(overwritten_multiplier),
-            "overwritten_multiplier": multiplier_text(overwritten_multiplier),
-            "overwritten_effective_at_timestamp": overwritten_effective_at,
-            "overwritten_effective_at_utc": utc_iso(overwritten_effective_at),
-            "replacement_multiplier_raw_1e18": str(new_multiplier),
-            "replacement_multiplier": multiplier_text(new_multiplier),
-            "replacement_effective_at_timestamp": new_effective_at,
-            "replacement_effective_at_utc": utc_iso(new_effective_at),
-        }
-    if topic0 == topic_cancelled and len(words) == 2:
-        cancelled_multiplier, cancelled_effective_at = words
-        return {
-            "decode_status": "decoded",
-            "event_variant": "ERC-8056 multiplier update cancellation",
-            "cancelled_multiplier_raw_1e18": str(cancelled_multiplier),
-            "cancelled_multiplier": multiplier_text(cancelled_multiplier),
-            "cancelled_effective_at_timestamp": cancelled_effective_at,
-            "cancelled_effective_at_utc": utc_iso(cancelled_effective_at),
-        }
-    if topic0 == topic_four and len(words) == 4:
-        old_value, new_value, set_at, effective_at = words
-        variant = "BNB Chain four-argument interface"
-    elif topic0 == topic_three and len(words) == 3:
-        old_value, new_value, effective_at = words
-        set_at = None
-        variant = "canonical ERC-8056 three-argument interface"
-    else:
-        return {
-            "decode_status": "topic_or_data_mismatch",
-            "topic0": topic0,
-            "word_count": len(words),
-            "raw_data": data,
-        }
-    return {
-        "decode_status": "decoded",
-        "event_variant": variant,
-        "old_multiplier_raw_1e18": str(old_value),
-        "new_multiplier_raw_1e18": str(new_value),
-        "old_multiplier": multiplier_text(old_value),
-        "new_multiplier": multiplier_text(new_value),
-        "set_at_timestamp": set_at,
-        "set_at_utc": utc_iso(set_at) if set_at is not None else None,
-        "effective_at_timestamp": effective_at,
-        "effective_at_utc": utc_iso(effective_at),
-    }
-
-chain_id = rpc("eth_chainId", [])
-if str(chain_id).lower() != "0x38":
-    raise RpcFailure(f"Wrong network: eth_chainId={chain_id}; expected BNB Chain 56")
-
-head_hex = rpc("eth_blockNumber", [])
-head_number = int(head_hex, 16)
-head_block = block_by_number(head_number)
-head_timestamp = int(head_block["timestamp"], 16)
-
-topic_three = event_topic("UIMultiplierUpdated(uint256,uint256,uint256)")
-topic_four = event_topic("UIMultiplierUpdated(uint256,uint256,uint256,uint256)")
-topic_cancelled = event_topic("UIMultiplierUpdateCancelled(uint256,uint256)")
-topic_overwritten = event_topic("UIMultiplierChangeOverwritten(uint256,uint256,uint256,uint256)")
-if len({topic_three, topic_four, topic_cancelled, topic_overwritten}) != 4:
-    raise RpcFailure("Unexpected duplicate event topics for distinct multiplier event signatures")
-
-results = []
-for contract in CONTRACTS:
-    address = contract["address"].lower()
-    code = rpc("eth_getCode", [address, "latest"])
-    if not isinstance(code, str) or code in ("0x", "0x0"):
-        raise RpcFailure(f"No deployed contract code at {contract['symbol']} {address}")
-
-    start_ts = parse_iso(contract["start_utc"])
-    end_ts = parse_iso(contract["end_utc"])
-    if end_ts <= start_ts or end_ts > head_timestamp:
-        raise RpcFailure(
-            f"Invalid/future scan window for {contract['symbol']}: "
-            f"{contract['start_utc']} .. {contract['end_utc']}"
-        )
-
-    from_block = first_block_at_or_after(start_ts, head_number)
-    end_exclusive_block = first_block_at_or_after(end_ts, head_number)
-    to_block = end_exclusive_block - 1
-    if to_block < from_block:
-        raise RpcFailure(f"No blocks returned for {contract['symbol']} scan window")
-
-    all_logs = []
-    cursor = from_block
-    while cursor <= to_block:
-        chunk_end = min(cursor + CHUNK_BLOCKS - 1, to_block)
-        all_logs.extend(
-            get_logs_range(
-                address,
-                cursor,
-                chunk_end,
-                [topic_three, topic_four, topic_cancelled, topic_overwritten],
-            )
-        )
-        cursor = chunk_end + 1
-        time.sleep(0.05)
-
-    all_logs.sort(
-        key=lambda row: (
-            int(row["blockNumber"], 16),
-            int(row["logIndex"], 16),
-        )
-    )
-    events = []
-    for log in all_logs:
-        block_number = int(log["blockNumber"], 16)
-        block_timestamp = int(block_by_number(block_number)["timestamp"], 16)
-        decoded = decode_log(
-            log,
-            topic_three,
-            topic_four,
-            topic_cancelled,
-            topic_overwritten,
-        )
-        events.append(
-            {
-                "block_number": block_number,
-                "block_timestamp_utc": utc_iso(block_timestamp),
-                "transaction_hash": log.get("transactionHash"),
-                "transaction_index": int(log["transactionIndex"], 16),
-                "log_index": int(log["logIndex"], 16),
-                "block_hash": log.get("blockHash"),
-                "removed": bool(log.get("removed", False)),
-                "topic0": (log.get("topics") or [""])[0].lower(),
-                **decoded,
-            }
-        )
-
-    results.append(
-        {
-            "symbol": contract["symbol"],
-            "contract_address": address,
-            "contract_code_bytes": (len(code) - 2) // 2,
-            "scan_start_utc_inclusive": contract["start_utc"],
-            "scan_end_utc_exclusive": contract["end_utc"],
-            "from_block": from_block,
-            "to_block": to_block,
-            "scanned_block_count": to_block - from_block + 1,
-            "event_log_count": len(events),
-            "events": events,
-        }
-    )
-
-print(json.dumps(
-    {
-        "network": "BNB Smart Chain mainnet",
-        "chain_id": 56,
-        "rpc_host": urlsplit(RPC_URL).hostname,
-        "head_block": head_number,
-        "head_timestamp_utc": utc_iso(head_timestamp),
-        "event_signatures": {
-            "three_argument": {
-                "signature": "UIMultiplierUpdated(uint256,uint256,uint256)",
-                "topic0": topic_three,
-            },
-            "four_argument": {
-                "signature": "UIMultiplierUpdated(uint256,uint256,uint256,uint256)",
-                "topic0": topic_four,
-            },
-            "cancellation": {
-                "signature": "UIMultiplierUpdateCancelled(uint256,uint256)",
-                "topic0": topic_cancelled,
-            },
-            "bsc_overwrite": {
-                "signature": "UIMultiplierChangeOverwritten(uint256,uint256,uint256,uint256)",
-                "topic0": topic_overwritten,
-                "specification": "Draft BEP-677 BSC-specific extension",
-            },
-        },
-        "results": results,
-        "scope_note": (
-            "Read-only targeted log probe for three known split leads and the stated "
-            "UTC windows only. Empty results do not establish no corporate action, "
-            "historical contract continuity, complete event-log coverage, or source "
-            "completeness. Provider range/retention failures are inconclusive. "
-            "No catalogue rows or complete=true assertions are authorised by this output. "
-            "Draft BEP-677 overwrite-event support is optional/draft for deployed "
-            "contracts; an absent overwrite event does not prove that no schedule "
-            "was superseded."
-        ),
-    },
-    indent=2,
-    ensure_ascii=False,
-))
-PY
+curl -fsS http://127.0.0.1:8765/api/health
+curl -fsS http://127.0.0.1:8765/api/quote-capture
+curl -fsS http://127.0.0.1:8765/api/training
 ```
 
-**Stop condition:** paste the full JSON or the full error. Do not infer no event from an empty/failed scan. Do not run training, edit the corporate-action catalogue or enable any trading mode from this probe. Once these three mappings and event timestamps are checked, expand the audit to the remaining mapped bStocks and the known dividend notices before deciding whether the multiplier channel is sufficiently evidenced for any catalogue coverage.
-  
+These calls use only the local application and do not require an external login or Binance credential. They must not start or restart the runtime, modify files/databases, or trigger training. If the loopback service is not already running, stop and report that fact rather than changing runtime state. Return the JSON outputs for review, with any secrets or personally identifying local paths removed.
+
+Review in this order: (1) runtime paper/live-disabled state and scheduler health; (2) quote-capture freshness, observation counts and disk/storage headroom; (3) the newest saved model records' all-row versus selected-signal spread coverage, support/calibration and after-cost LONG evidence. Do not call `/api/training/run`, enable training, change the snapshot multiplier, or promote a model. The current corporate-action gate remains unresolved.
+
+#### Public-only corporate-action lead review
+
+Binance Spot market-data endpoints are not an exchange-wide historical corporate-action ledger and cannot return BNB Chain contract event logs. For the three known bStocks split leads, these public contract-page entry points do not require an RPC API key:
+
+- [SNDKB contract on BscScan](https://bscscan.com/address/0x3ee4df61bd4f867e349beae8bfe07bc31b4850fb#events)
+- [SNXXB contract on BscScan](https://bscscan.com/address/0x9e82e3da8f1115b73d24bb24113ab836ffdab6b6#events)
+- [CYPHB contract on BscScan](https://bscscan.com/address/0x0393c28065c54e48b45bdb05eff5c401cf891da1#events)
+
+Use only pages and official announcements that open without registration, a key or a paywall. If the explorer does not expose the needed event history freely, stop; do not sign up or substitute a restricted endpoint. A visible positive event may be recorded as a lead with its transaction/block and effective timestamp only after its ABI and contract mapping are verified. An empty page, inaccessible page, partial history or absent optional event does not prove no action. The current BEP-677 overwrite event is draft/optional; preserve the documented caveats.
+
+This is not an exhaustive audit of the 543 archived Spot symbols or the 415 unresolved archive symbols outside the current bStocks type-3 crosswalk. Do not create catalogue rows or `complete=true` assertions from partial pages, current multipliers, OHLC jumps or announcement searches. If public evidence cannot establish complete coverage for an exact instrument/interval, leave it missing/incomplete and keep `APP_MODEL_TRAINING_ENABLED=false`.
+
+
 ### Verified bStocks event leads inside the archive window
 
 Three Binance split notices overlap the reported archive interval:

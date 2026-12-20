@@ -1335,3 +1335,18 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 - Summary: extend the bounded, read-only BNB Chain probe to capture and decode the BSC-specific `UIMultiplierChangeOverwritten(uint256,uint256,uint256,uint256)` event from draft BEP-677. Retain both three- and four-argument multiplier update signatures and the optional ERC-8056 cancellation event. Document that BEP-677 is Draft, the overwrite event is not itself an effective market boundary, and absence of this optional event is not proof of no overwrite. Record the owner's confirmed VMware fast-forward to PR #206 merge `56455e1c4d7ac4b6a3cc5fa77852336bc03b39ae`.
 - Safety: documentation/runbook only. No application source, owner-local files, SQLite/WAL/SHM, catalogue, settings, model artifacts, training or trading state changed.
 - Validation: reviewed official BNB Chain Scaled UI Amount, EIP-8056 and draft BEP-677 definitions, probe decoding/filter scope, GitHub diff and merge metadata. No Python behavior tests or owner VMware command execution are claimed.
+
+
+## PR #208 — docs: finalize PR 207 repository checkpoint
+- Merged (UTC): 2026-12-20 05:47:07 UTC
+- Merge commit: [9ac6bfe](https://github.com/NOMORE-M/crypto-ai-trader/commit/9ac6bfe3d6543212945e09dfdff0c93e95754941)
+- Pull request: [#208](https://github.com/NOMORE-M/crypto-ai-trader/pull/208)
+- Summary: finalize the repository README and handover checkpoint after PR #207 and confirm the PR #207 follow-up metadata. Documentation-only; no source or owner-local state changed.
+- Safety: no owner files, databases, WAL/SHM, catalogue, settings, model artifacts, training or trading state were changed.
+- Validation: merge metadata, main SHA and branch inventory were reviewed. No Python tests or owner VMware commands are claimed.
+
+## PR #209 — docs: replace credentialed RPC step with public-only next actions
+- Status: pending merge
+- Summary: withdraw the authenticated BNB Chain RPC probe as an active owner step under the no-external-login constraint; document no-key Binance public market-data endpoints, public-explorer-only corporate-action lead review and read-only local runtime diagnostics. Record the latest PR #208 merge and owner VMware sync. Preserve the unresolved corporate-action gate, paper-only boundary and existing quote collector.
+- Safety: documentation-only. No application source, owner-local files, SQLite/WAL/SHM, catalogue, settings, model artifacts, training or trading state are changed. No external account, credential or API key is requested or used.
+- Validation: review exact documentation diffs, public Binance authentication documentation and current repository/owner-checkout evidence. No Python behavior tests or owner VMware commands are claimed.
