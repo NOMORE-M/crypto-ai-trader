@@ -1241,9 +1241,17 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 - Validation: metadata, branch, merge record, links and cross-document consistency review only. No Python behavior tests or owner VMware command execution are claimed.
 
 ## PR #196 — docs: finalize PR 195 repository checkpoint
+- Merged (UTC): 2026-12-20 04:58:01 UTC
+- Merge commit: [32018a1](https://github.com/NOMORE-M/crypto-ai-trader/commit/32018a1a9b876099e01d4e5e5a9db3d4caf18e88)
+- Pull request: [#196](https://github.com/NOMORE-M/crypto-ai-trader/pull/196)
+- Summary: record PR #195's confirmed merge timestamp and squash SHA, and advance README, owner handover and deep analysis through documentation-only `main`. The latest owner checkout remains at PR #191, five documentation-only commits behind current `main`; one ff-only pull syncs PRs #192–#196.
+- Safety: documentation only. No application code, owner data, SQLite/WAL/SHM, catalogue, settings, model artifacts or runtime are changed. Training remains disabled; paper-only/live-disabled boundaries remain unchanged.
+- Validation: documentation, merge-metadata, links, branch state and cross-document consistency review only. No Python behavior tests or owner VMware command execution are claimed.
+
+## PR #197 — docs: finalize PR 196 repository checkpoint
 - Merged (UTC): pending
 - Merge commit: pending
 - Pull request: pending
-- Summary: record PR #195's confirmed merge timestamp and squash SHA, advance the README and research handover through current `main`, and note the four-commit owner VMware sync instruction.
+- Summary: record PR #196's confirmed merge timestamp and squash SHA; advance the README and handover checkpoint through the latest documentation-only `main`; preserve the five-commit owner sync instruction until the owner posts a fresh pull transcript.
 - Safety: documentation only. No application code, owner data, SQLite/WAL/SHM, catalogue, settings, model artifacts or runtime are changed. Training remains disabled; paper-only/live-disabled boundaries remain unchanged.
-- Validation: documentation, merge-metadata, links, branch state and cross-document consistency review only. No Python behavior tests or owner VMware command execution are claimed.
+- Validation: metadata, branch, merge record and cross-document consistency review only. No Python behavior tests or owner VMware command execution are claimed.
