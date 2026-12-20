@@ -7,16 +7,16 @@
 
 ### GitHub state and disposable workspace
 
-- Repository: private `NOMORE-M/crypto-ai-trader`. Latest application-code merge: PR [#169](https://github.com/NOMORE-M/crypto-ai-trader/pull/169), squash commit `35557b04b50dd4ad65d4f51e6ddfad1dfe3ff291`. Documentation-only PR [#170](https://github.com/NOMORE-M/crypto-ai-trader/pull/170) records its owner VMware suite validation; the post-merge owner API smoke test is documented below. `main` remains the only permanent branch. Open issue [#94](https://github.com/NOMORE-M/crypto-ai-trader/issues/94) tracks owner-data quote coverage and long-surge economics.
+- Repository: private `NOMORE-M/crypto-ai-trader`. Latest code-bearing merge: PR [#177](https://github.com/NOMORE-M/crypto-ai-trader/pull/177), squash commit `3aabb719a1908712118762c14a9db28aec6bda5e`, validated on the exact PR head as recorded below. Documentation-only PRs #180–#184 have since updated the archive census, compatibility handover and merge records; PR #184's merge commit is current `main` `a14741a996a71c8d4a7032ee4938c3930203e57b` (2026-12-20 03:20:17 UTC). A fresh GitHub API check after #184 found only permanent `main` and zero open PRs. Issue [#94](https://github.com/NOMORE-M/crypto-ai-trader/issues/94) remains open for owner-data quote coverage and long-surge economics.
 - PR #166 scopes broad stored Binance Spot archive imports to USDT by default and adds explicit quote-asset override for both klines and aggregate trades. Explicit symbol and symbols-file inputs are unchanged.
-- **Latest full VMware validation — exact PR #169 head:** in detached worktree `~/GitHubTraderBot-pr169-validation`, the owner asserted and tested `HEAD=033b663e047da29d32fc067e8084d6437d97a690`. Python 3.12.3; `ruff check src tests`: **All checks passed!**; strict `mypy`: **Success: no issues found in 14 source files**; pytest: **558 collected, 557 passed, 1 skipped, 0 failed in 38.69s**; **82% total coverage** (11,085 statements; 1,955 missed). The single skip is `tests/test_market_intelligence.py:3018`, the optional read-only Binance integration test requiring `BINANCE_PUBLIC_INTEGRATION=1`. This head was squash-merged as `35557b04b50dd4ad65d4f51e6ddfad1dfe3ff291`; no hosted Actions were used as the acceptance gate.
+- **Latest full VMware validation — exact code-bearing PR #177 head:** the owner tested `53a579576a961e0190699da36d4090778e3aee56` on Python 3.12.3. `ruff check src tests`: **All checks passed**; strict `mypy`: **no issues in 14 source files**; pytest: **561 passed, 1 skipped, 0 failed in 37.30s**; **82% total coverage** (11,194 statements; 1,965 missed). The single skip is the optional read-only Binance public integration test requiring `BINANCE_PUBLIC_INTEGRATION=1`. PR #177 merged as `3aabb719a1908712118762c14a9db28aec6bda5e`. Later PRs #180–#184 changed documentation only; no newer source/test validation is implied. Hosted Actions are not the acceptance gate.
 - All tracked changes must be made on GitHub on disposable PR branches. VMware stays on `main` and is used only to pull/fast-forward, run checks and report output. Once exact source/test changes pass the required VMware checks, merge without a separate permission prompt. Keep README, this handover, deep analysis and change history aligned with each relevant merge.
 - Before pulling, inspect `git status --short`. Preserve every untracked file, `.env`, `data/`, SQLite databases and WAL/SHM files, backups and model artifacts. Never use `git clean`, `git reset --hard`, destructive re-imports, or local edits/commits to tracked source.
 - PR #169 is merged. It implements a read-only `/api/training.summary_compatibility` diagnostic and visible Learning pipeline warning for legacy/unverified saved summaries. The schema comparison does not certify source completeness, catalogue coverage, predictive accuracy or profitability. Owner VMware passed Ruff, strict mypy and the full suite on the exact tested PR head before merge; see `docs/CHANGE_HISTORY.md` for exact evidence. The detached validation worktree was created at `~/GitHubTraderBot-pr169-validation`; preserve it unless the owner later explicitly requests its removal.
 
 ### Owner VMware sync and runtime API smoke test after PR #169 merge
 
-The owner has fast-forwarded the primary checkout `~/GitHubTraderBot` from `2c71c5fe265e7956dfe161f50b2654c580a09ec8` to `57d4df1ec849f5ff10dd189910eb991fedd5e162`. The before/after `git status --short` output shows these four untracked files remained unchanged:
+Historical PR #169-era sync: the owner fast-forwarded the primary checkout `~/GitHubTraderBot` from `2c71c5fe265e7956dfe161f50b2654c580a09ec8` to `57d4df1ec849f5ff10dd189910eb991fedd5e162`. This is retained as a dated historical runtime/API observation; the latest primary checkout is recorded in the separate 20 December sync section below. The before/after `git status --short` output shows these four untracked files remained unchanged:
 
 - `.env.backup.20261212-035855`
 - `.env.backup.20261212-035902`
@@ -55,7 +55,7 @@ A fresh review of official Binance and BNB Chain documentation found one useful 
 
 ### Owner archive inventory result — 20 December 2026 (Sydney)
 
-The owner ran the merged PR #177 `coverage --include-training-window-scope` report against `/mnt/archive/crypto-ai-trader/data` from primary checkout `6d90ebf837dad65d013817bae05415b94e96d42d`. The command was read-only and completed successfully. PR #180 later advanced main with a documentation-only merge; the owner primary checkout has not yet been confirmed past `6d90ebf837dad65d013817bae05415b94e96d42d`, so the next command must fast-forward it before requesting the Binance crosswalk. `git status --short` showed the same four untracked owner files before the pull and after it; preserve them unchanged:
+The owner ran the merged PR #177 `coverage --include-training-window-scope` report against `/mnt/archive/crypto-ai-trader/data` from primary checkout `6d90ebf837dad65d013817bae05415b94e96d42d`. The command was read-only and completed successfully. PR #180 later advanced main with a documentation-only merge. At the time of that archive inventory, the owner checkout was still `6d90ebf837dad65d013817bae05415b94e96d42d`; the later safe fast-forward to current `main` is recorded in the next subsection. `git status --short` showed the same four untracked owner files before the pull and after it; preserve them unchanged:
 
 - `.env.backup.20261212-035855`
 - `.env.backup.20261212-035902`
@@ -71,6 +71,18 @@ The owner ran the merged PR #177 `coverage --include-training-window-scope` repo
 - Documentation-only: records the completed archive census and the next read-only Binance bStocks contract crosswalk.
 - No owner runtime, database, WAL/SHM, catalogue, settings or model artifacts were touched. The direct public type-3 API request is still pending owner execution.
 
+
+### Latest owner VMware sync and preserved local files — 20 December 2026 (Sydney)
+
+The owner has now successfully fast-forwarded the primary `~/GitHubTraderBot` checkout from `0b1342d24e90320df044389390e34dcd9e1be92c` to current `main`, `a14741a996a71c8d4a7032ee4938c3930203e57b`. The supplied `git rev-parse HEAD` output confirmed this exact SHA. The pre-pull `git status --short` listed:
+
+- `.env.backup.20261212-035855`
+- `.env.backup.20261212-035902`
+- `resume-jun2026-nov2026.py`
+- `src/crypto_trader/trading_execution.py.backup`
+
+No cleanup, reset, local tracked-file edit or database operation is evidenced by that transcript. Preserve these files and any newer owner work. The pull itself is not a test run; the latest full source/test validation remains the exact PR #177 VMware run above. GitHub also confirms only `main` exists and there are no open PRs after PR #184.
+
 ### Next safe owner step — map exact bStocks contracts from Binance's public type-3 endpoint
 
 A cross-check of the archive symbols against Binance's published bStocks FAQ and separate official listing notices positively identified at least 122 distinct bStocks tickers inside the 543-market archive set. The current FAQ list has 81 entries (all 81 matched); later individual listings add further tokens. The archive also contains ordinary crypto symbols ending in B, so suffix matching is not a safe classifier.
@@ -81,7 +93,7 @@ Official Binance's Agentic Wallet skill documents the public token list endpoint
 
 The next read-only command uses the exact API-provided token symbol/type and maps it to the exact USDT Spot pair in the archive. It prints chain ID and contract address for manual verification. This is a **current** crosswalk, not a historical contract/address migration ledger. It makes one public HTTPS GET and opens the archive SQLite database with `mode=ro` plus `PRAGMA query_only=ON`; it does not write output files, alter SQLite/WAL/SHM, change settings or touch the corporate-action catalogue.
 
-First fast-forward the primary checkout and verify the already validated PR #177 code merge is present. Then run:
+The owner has already fast-forwarded the primary checkout to current `main` and confirmed the exact SHA above. Do not repeat the pull merely to run this report. Confirm the local worktree status and that the validated PR #177 code merge is an ancestor, then run:
 
 ```bash
 cd ~/GitHubTraderBot
@@ -90,8 +102,7 @@ set -euo pipefail
 echo "===== preserve local work ====="
 git status --short
 
-echo "===== fast-forward main ====="
-git pull --ff-only origin main
+echo "===== confirm synced main without changing local files ====="
 git merge-base --is-ancestor 3aabb719a1908712118762c14a9db28aec6bda5e HEAD || {
   echo "Validated PR #177 merge is not present; stopping."
   exit 1
@@ -163,10 +174,13 @@ type3 = [
     if isinstance(row, dict) and str(row.get("type")) == "3"
 ]
 matched = []
-unmatched_symbols = []
+type3_symbols_not_in_archive = []
+empty_token_symbol_record_count = 0
+
 for row in type3:
     token_symbol = str(row.get("symbol") or "").strip().upper()
     if not token_symbol:
+        empty_token_symbol_record_count += 1
         continue
     spot_symbol = (
         token_symbol if "/" in token_symbol else f"{token_symbol}/USDT"
@@ -184,22 +198,49 @@ for row in type3:
             }
         )
     else:
-        unmatched_symbols.append(token_symbol)
+        type3_symbols_not_in_archive.append(token_symbol)
 
-matched.sort(key=lambda item: (item["spot_symbol"], str(item["chain_id"])))
+matched.sort(
+    key=lambda item: (
+        item["spot_symbol"],
+        str(item["chain_id"]),
+        str(item["contract_address"]),
+    )
+)
+matched_archive_symbols = {row["spot_symbol"] for row in matched}
+archive_symbols_without_current_type3_match = sorted(
+    archived_symbols - matched_archive_symbols
+)
+matched_contract_records_missing_chain_or_address = [
+    row for row in matched
+    if not str(row.get("chain_id") or "").strip()
+    or not str(row.get("contract_address") or "").strip()
+]
+
 print(json.dumps(
     {
         "archive_5m_usdt_symbol_count": len(archived_symbols),
         "binance_type3_record_count": len(type3),
-        "archive_symbol_matches": len({row["spot_symbol"] for row in matched}),
+        "archive_symbol_matches": len(matched_archive_symbols),
         "matched_contract_record_count": len(matched),
-        "type3_symbols_not_in_archive": sorted(set(unmatched_symbols)),
+        "empty_type3_token_symbol_record_count": empty_token_symbol_record_count,
+        "type3_symbols_not_in_archive": sorted(set(type3_symbols_not_in_archive)),
+        "archive_symbols_without_current_type3_match": (
+            archive_symbols_without_current_type3_match
+        ),
+        "matched_contract_records_missing_chain_or_address": (
+            matched_contract_records_missing_chain_or_address
+        ),
         "matches": matched,
         "scope_note": (
             "Current Binance type=3 token-to-contract crosswalk only. "
-            "It does not prove historical address continuity, event-log completeness, "
-            "corporate-action completeness, or no-event coverage. The current multiplier "
-            "is informational and must not be used as a historical event timestamp."
+            "Archive symbols without a current type=3 match remain unresolved; "
+            "they must not be classified as ordinary crypto from absence alone. "
+            "Type-3 symbols outside the archive are not part of this archive set. "
+            "The output does not prove historical address continuity, event-log "
+            "completeness, corporate-action completeness, or no-event coverage. "
+            "The current multiplier is informational and must not be used as a "
+            "historical event timestamp."
         ),
     },
     indent=2,
