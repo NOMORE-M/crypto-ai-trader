@@ -1440,8 +1440,16 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 - Safety: documentation-only. No application source, local owner files, databases, WAL/SHM, catalogue, settings, model artifacts, runtime, training or trading state changed.
 - Validation: reviewed PR #220 merge metadata, current main SHA, sole-branch inventory and documentation-only diff. No Python behaviour tests or owner VMware commands are claimed.
 
-## PR #221 — docs: finalize PR 220 merge metadata
+## PR #221 — docs: finalize PR 220 and specify read-only spread diagnostics
+- Merged (UTC): 2026-12-20 14:49:13 UTC
+- Merge commit: [1adc7cd](https://github.com/NOMORE-M/crypto-ai-trader/commit/1adc7cd12c79e5616dc35953f2f6b48a8115590f)
+- Pull request: [#221](https://github.com/NOMORE-M/crypto-ai-trader/pull/221)
+- Summary: recorded PR #220's merge metadata and documented the existing read-only /api/models and /api/decision-diagnostics endpoints, including how to compare all-test-row and selected-signal spread coverage.
+- Safety: documentation-only. No application source, owner-local files, databases, WAL/SHM, catalogue, settings, model artifacts, runtime, training or trading state changed.
+- Validation: reviewed the exact API routes and registry summary fields in current GitHub source, merge metadata and documentation-only diff. No Python behaviour tests or owner VMware commands are claimed.
+
+## PR #222 — docs: record PR 221 merge checkpoint
 - Status: pending merge
-- Summary: record PR #220's confirmed merge timestamp and SHA and synchronize README and handover to the current main checkpoint. The last confirmed owner checkout remains c13a2d9; PRs #219–#221 are documentation-only. No owner-local state changes.
-- Safety: no application source, owner-local files, databases, WAL/SHM, corporate-action catalogue, settings, model artifacts, runtime, training or trading state are changed.
-- Validation: review the exact documentation diff and verify PR #220 merge metadata and current main branch state. No Python behavior tests or new owner commands are claimed.
+- Summary: record PR #221's confirmed merge time and SHA; update README and handover to the current main checkpoint; state that the owner remains at c13a2d9 and can run the read-only API diagnostics without another source pull because subsequent changes are documentation-only.
+- Safety: documentation-only. No source, owner-local files, databases/WAL/SHM, catalogue, settings, model artifacts, runtime, training or trading state changed.
+- Validation: verify PR #221 merge metadata, main SHA, branch inventory, zero-open-PR state and endpoint/source compatibility. No Python tests or new owner commands are claimed.
