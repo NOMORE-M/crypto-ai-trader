@@ -591,7 +591,12 @@ def decode_log(log, topic_three, topic_four, topic_cancelled, topic_overwritten)
         for offset in range(0, len(raw), 32)
     ]
     if topic0 == topic_overwritten and len(words) == 4:
-        overwritten_multiplier, overwritten_effective_at, new_multiplier, new_effective_at = words
+        (
+            overwritten_multiplier,
+            overwritten_effective_at,
+            new_multiplier,
+            new_effective_at,
+        ) = words
         return {
             "decode_status": "decoded",
             "event_variant": "BEP-677 pending multiplier overwrite",
