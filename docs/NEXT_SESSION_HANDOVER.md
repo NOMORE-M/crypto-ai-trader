@@ -254,28 +254,28 @@ The output should be returned for review. Match only exact API records with `typ
 
 ### Owner-run Binance bStocks type-3 crosswalk result — 20 December 2026 (Sydney)
 
-The owner ran the read-only endpoint/SQLite crosswalk on the primary VMware checkout after fast-forwarding to \`54a8a1205de49e53986dbcb1598813356e72401d\`. The terminal output reported:
+The owner ran the read-only endpoint/SQLite crosswalk on the primary VMware checkout after fast-forwarding to `54a8a1205de49e53986dbcb1598813356e72401d`. The terminal output reported:
 
 - Archived Binance crypto Spot USDT 5m symbols: **543**.
-- Current Binance \`type=3\` records: **128**.
+- Current Binance `type=3` records: **128**.
 - Exact archive symbol matches: **128**; matched contract records: **128**.
 - Current type-3 symbols absent from the archive: **0**.
-- All returned matches showed chain ID \`56\` and a non-empty contract address. The known split leads mapped to:
-  - \`SNDKB/USDT\`: \`0x3ee4df61bd4f867e349beae8bfe07bc31b4850fb\`, current multiplier \`8\`.
-  - \`SNXXB/USDT\`: \`0x9e82e3da8f1115b73d24bb24113ab836ffdab6b6\`, current multiplier \`0.125\`.
-  - \`CYPHB/USDT\`: \`0x0393c28065c54e48b45bdb05eff5c401cf891da1\`, current multiplier \`0.1\`.
+- All returned matches showed chain ID `56` and a non-empty contract address. The known split leads mapped to:
+  - `SNDKB/USDT`: `0x3ee4df61bd4f867e349beae8bfe07bc31b4850fb`, current multiplier `8`.
+  - `SNXXB/USDT`: `0x9e82e3da8f1115b73d24bb24113ab836ffdab6b6`, current multiplier `0.125`.
+  - `CYPHB/USDT`: `0x0393c28065c54e48b45bdb05eff5c401cf891da1`, current multiplier `0.1`.
 
 The 128 matches are positive current type-3 identifications. The 415 archived symbols without a current type-3 match are **unresolved by this endpoint**, not proven non-bStocks. The endpoint result does not prove historical contract/address continuity, event-log completeness or complete corporate-action coverage. Current multipliers are not historical timestamps. No catalogue rows or coverage assertions were created; no database, WAL/SHM, settings or model artifacts were changed.
 
 ### Next safe owner step — verify the three known bStocks split multiplier events on BNB Smart Chain
 
-BNB Chain's Scaled UI Amount documentation describes a four-argument event \`UIMultiplierUpdated(oldMultiplier,newMultiplier,setAtTimestamp,effectiveAtTimestamp)\`; it says the event is emitted when the schedule is set and the old value remains active until the effective timestamp. The canonical ERC-8056 interface also defines a three-argument form \`UIMultiplierUpdated(oldMultiplier,newMultiplier,effectiveAtTimestamp)\`. The probe deliberately asks the RPC node to compute both event topics and filters for both signatures, so a schema difference cannot silently turn into a false no-event conclusion. See [BNB Chain Scaled UI Amount](https://docs.bnbchain.org/developer-kit/scaled-ui-amount/) and [ERC-8056](https://eips.ethereum.org/EIPS/eip-8056).
+BNB Chain's Scaled UI Amount documentation describes a four-argument event `UIMultiplierUpdated(oldMultiplier,newMultiplier,setAtTimestamp,effectiveAtTimestamp)`; it says the event is emitted when the schedule is set and the old value remains active until the effective timestamp. The canonical ERC-8056 interface also defines a three-argument form `UIMultiplierUpdated(oldMultiplier,newMultiplier,effectiveAtTimestamp)`. The probe deliberately asks the RPC node to compute both event topics and filters for both signatures, so a schema difference cannot silently turn into a false no-event conclusion. See [BNB Chain Scaled UI Amount](https://docs.bnbchain.org/developer-kit/scaled-ui-amount/) and [ERC-8056](https://eips.ethereum.org/EIPS/eip-8056).
 
-The command below is a **bounded, read-only lead-validation probe**, not an exhaustive corporate-action history audit. It checks only the three known split contracts and targeted UTC windows around their Binance Spot pause/resume notices. It queries BNB Smart Chain mainnet (chain ID 56) using a public RPC provider that supports \`eth_getLogs\`; BNB Chain's listed default public mainnet endpoints disable that method, while PublicNode documents \`https://bsc-rpc.publicnode.com\` as supporting event logs. Requests are chunked and the code stops on provider errors rather than treating a failed or truncated query as an empty result. The windows are recent, but a provider's retention/rate limits still apply; an RPC range/retention error means **inconclusive**, not “no event”.
+The command below is a **bounded, read-only lead-validation probe**, not an exhaustive corporate-action history audit. It checks only the three known split contracts and targeted UTC windows around their Binance Spot pause/resume notices. It queries BNB Smart Chain mainnet (chain ID 56) using a public RPC provider that supports `eth_getLogs`; BNB Chain's listed default public mainnet endpoints disable that method, while PublicNode documents `https://bsc-rpc.publicnode.com` as supporting event logs. Requests are chunked and the code stops on provider errors rather than treating a failed or truncated query as an empty result. The windows are recent, but a provider's retention/rate limits still apply; an RPC range/retention error means **inconclusive**, not “no event”.
 
-This command makes public read-only JSON-RPC calls only. It does not read or modify SQLite, the corporate-action catalogue, settings, model artifacts or local tracked files. It writes no output files. It does not create event rows or \`complete=true\` assertions.
+This command makes public read-only JSON-RPC calls only. It does not read or modify SQLite, the corporate-action catalogue, settings, model artifacts or local tracked files. It writes no output files. It does not create event rows or `complete=true` assertions.
 
-\`\`\`bash
+```bash
 cd ~/GitHubTraderBot
 set -euo pipefail
 
@@ -588,7 +588,7 @@ print(json.dumps(
     ensure_ascii=False,
 ))
 PY
-\`\`\`
+```
 
 **Stop condition:** paste the full JSON or the full error. Do not infer no event from an empty/failed scan. Do not run training, edit the corporate-action catalogue or enable any trading mode from this probe. Once these three mappings and event timestamps are checked, expand the audit to the remaining mapped bStocks and the known dividend notices before deciding whether the multiplier channel is sufficiently evidenced for any catalogue coverage.
   
