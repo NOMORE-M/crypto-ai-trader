@@ -1158,9 +1158,18 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 
 
 ## PR #186 — docs: finalize PR 185 merge and owner pull instructions
-- Merged (UTC): pending
-- Merge commit: pending
+- Merged (UTC): 2026-12-20 03:34:30 UTC
+- Merge commit: [70aacb0](https://github.com/NOMORE-M/crypto-ai-trader/commit/70aacb0e17e05b876a0b1a82166d48b51f3180e9)
 - Pull request: [#186](https://github.com/NOMORE-M/crypto-ai-trader/pull/186)
 - Summary: record PR #185's actual merge timestamp and squash SHA; advance the README, next-session handover and deep-analysis checkpoints through the updated bStocks crosswalk report specification; distinguish the last confirmed owner checkout from the newer documentation-only main commit and require a safe fast-forward before running the updated script.
 - Safety: documentation only. No application code, local archive/database, WAL/SHM, corporate-action catalogue, settings, model artifacts or runtime are changed. Preserve untracked owner files; the bStocks report remains read-only and does not create event or completeness assertions. Training remains disabled; paper-only/live-disabled controls remain unchanged.
+- Validation: documentation, merge-metadata, link and cross-document consistency review only. No Python behavior tests or owner VMware command execution are claimed.
+
+
+## PR #187 — docs: finalize PR 186 merge audit record
+- Merged (UTC): pending
+- Merge commit: pending
+- Pull request: pending
+- Summary: record PR #186's confirmed merge timestamp and squash SHA, and bring the README, next-session handover and deep-analysis continuation checkpoints through the latest documentation-only commits. Clarify that the owner VMware checkout remains at `a14741a...` and must fast-forward to obtain the revised bStocks crosswalk instructions.
+- Safety: documentation only. No application code, owner data, local settings, catalogue, model artifacts or runtime are accessed or changed. The next crosswalk remains read-only, and no source-completeness or no-event assertions are created. Training remains disabled; paper-only/live-disabled controls remain unchanged.
 - Validation: documentation, merge-metadata, link and cross-document consistency review only. No Python behavior tests or owner VMware command execution are claimed.
