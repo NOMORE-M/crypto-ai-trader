@@ -1346,7 +1346,16 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 - Validation: merge metadata, main SHA and branch inventory were reviewed. No Python tests or owner VMware commands are claimed.
 
 ## PR #209 — docs: replace credentialed RPC step with public-only next actions
-- Status: pending merge
+- Merged (UTC): 2026-12-20 06:07:18 UTC
+- Merge commit: [92cab34](https://github.com/NOMORE-M/crypto-ai-trader/commit/92cab34a314f99e803cc53e89280c1c336f8960a)
+- Pull request: [#209](https://github.com/NOMORE-M/crypto-ai-trader/pull/209)
 - Summary: withdraw the authenticated BNB Chain RPC probe as an active owner step under the no-external-login constraint; document no-key Binance public market-data endpoints, public-explorer-only corporate-action lead review and read-only local runtime diagnostics. Record the latest PR #208 merge and owner VMware sync. Preserve the unresolved corporate-action gate, paper-only boundary and existing quote collector.
-- Safety: documentation-only. No application source, owner-local files, SQLite/WAL/SHM, catalogue, settings, model artifacts, training or trading state are changed. No external account, credential or API key is requested or used.
-- Validation: review exact documentation diffs, public Binance authentication documentation and current repository/owner-checkout evidence. No Python behavior tests or owner VMware commands are claimed.
+- Safety: documentation-only. No application source, owner-local files, SQLite/WAL/SHM, catalogue, settings, model artifacts, training or trading state were changed. No external account, credential or API key was requested or used.
+- Validation: reviewed the exact four-file diff, official Binance authentication documentation, successful merge metadata and the post-merge branch inventory. No Python behavior tests or owner VMware commands are claimed.
+
+
+## PR #210 — docs: record PR 209 and owner VMware sync
+- Status: pending merge
+- Summary: synchronize README, handover and deep model analysis to PR #209's confirmed merge SHA/time; record that the owner's last confirmed VMware checkout is PR #208 and is one documentation-only merge behind. Preserve the four previously observed untracked files and no-login policy.
+- Safety: documentation-only. No application source, owner-local files, databases, WAL/SHM, catalogue, settings, model artifacts, training or trading state are changed.
+- Validation: review exact documentation diffs, PR #209 merge metadata, GitHub main SHA and branch/open-PR inventory. No Python behavior tests or owner VMware commands are claimed.
