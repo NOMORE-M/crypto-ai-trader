@@ -269,7 +269,7 @@ The 128 matches are positive current type-3 identifications. The 415 archived sy
 
 ### Next safe owner step — verify the three known bStocks split multiplier events on BNB Smart Chain
 
-BNB Chain's Scaled UI Amount documentation describes a four-argument event `UIMultiplierUpdated(oldMultiplier,newMultiplier,setAtTimestamp,effectiveAtTimestamp)`; it says the event is emitted when the schedule is set and the old value remains active until the effective timestamp. The canonical ERC-8056 interface also defines a three-argument form `UIMultiplierUpdated(oldMultiplier,newMultiplier,effectiveAtTimestamp)`. The probe deliberately asks the RPC node to compute both event topics and filters for both signatures, so a schema difference cannot silently turn into a false no-event conclusion. See [BNB Chain Scaled UI Amount](https://docs.bnbchain.org/developer-kit/scaled-ui-amount/) and [ERC-8056](https://eips.ethereum.org/EIPS/eip-8056).
+BNB Chain's Scaled UI Amount documentation describes a four-argument event `UIMultiplierUpdated(oldMultiplier,newMultiplier,setAtTimestamp,effectiveAtTimestamp)`; it says the event is emitted when the schedule is set and the old value remains active until the effective timestamp. The canonical ERC-8056 interface also defines a three-argument form `UIMultiplierUpdated(oldMultiplier,newMultiplier,effectiveAtTimestamp)` and an optional `UIMultiplierUpdateCancelled(cancelledMultiplier,cancelledEffectiveAt)` event. The probe computes topics for both update signatures and the cancellation signature, and filters for all three so a schema difference or an explicitly cancelled schedule is not silently missed. See [BNB Chain Scaled UI Amount](https://docs.bnbchain.org/developer-kit/scaled-ui-amount/) and [ERC-8056](https://eips.ethereum.org/EIPS/eip-8056).
 
 The command below is a **bounded, read-only lead-validation probe**, not an exhaustive corporate-action history audit. It checks only the three known split contracts and targeted UTC windows around their Binance Spot pause/resume notices. It queries BNB Smart Chain mainnet (chain ID 56) using a public RPC provider that supports `eth_getLogs`; BNB Chain's listed default public mainnet endpoints disable that method, while PublicNode documents `https://bsc-rpc.publicnode.com` as supporting event logs. Requests are chunked and the code stops on provider errors rather than treating a failed or truncated query as an empty result. The windows are recent, but a provider's retention/rate limits still apply; an RPC range/retention error means **inconclusive**, not “no event”.
 
@@ -436,7 +436,7 @@ def get_logs_range(address, start_block, end_block, topics):
 def multiplier_text(value):
     return format(Decimal(value) / Decimal(10**18), "f")
 
-def decode_log(log, topic_three, topic_four):
+def decode_log(log, topic_three, topic_four, topic_cancelled):
     topic0 = (log.get("topics") or [""])[0].lower()
     data = log.get("data", "0x")
     raw = bytes.fromhex(data[2:]) if data.startswith("0x") else bytes.fromhex(data)
@@ -446,6 +446,16 @@ def decode_log(log, topic_three, topic_four):
         int.from_bytes(raw[offset:offset + 32], "big")
         for offset in range(0, len(raw), 32)
     ]
+    if topic0 == topic_cancelled and len(words) == 2:
+        cancelled_multiplier, cancelled_effective_at = words
+        return {
+            "decode_status": "decoded",
+            "event_variant": "ERC-8056 multiplier update cancellation",
+            "cancelled_multiplier_raw_1e18": str(cancelled_multiplier),
+            "cancelled_multiplier": multiplier_text(cancelled_multiplier),
+            "cancelled_effective_at_timestamp": cancelled_effective_at,
+            "cancelled_effective_at_utc": utc_iso(cancelled_effective_at),
+        }
     if topic0 == topic_four and len(words) == 4:
         old_value, new_value, set_at, effective_at = words
         variant = "BNB Chain four-argument interface"
@@ -484,8 +494,9 @@ head_timestamp = int(head_block["timestamp"], 16)
 
 topic_three = event_topic("UIMultiplierUpdated(uint256,uint256,uint256)")
 topic_four = event_topic("UIMultiplierUpdated(uint256,uint256,uint256,uint256)")
-if topic_three == topic_four:
-    raise RpcFailure("Unexpected identical event topics for the 3- and 4-argument signatures")
+topic_cancelled = event_topic("UIMultiplierUpdateCancelled(uint256,uint256)")
+if len({topic_three, topic_four, topic_cancelled}) != 3:
+    raise RpcFailure("Unexpected duplicate event topics for distinct ERC-8056 signatures")
 
 results = []
 for contract in CONTRACTS:
@@ -513,7 +524,7 @@ for contract in CONTRACTS:
     while cursor <= to_block:
         chunk_end = min(cursor + CHUNK_BLOCKS - 1, to_block)
         all_logs.extend(
-            get_logs_range(address, cursor, chunk_end, [topic_three, topic_four])
+            get_logs_range(address, cursor, chunk_end, [topic_three, topic_four, topic_cancelled])
         )
         cursor = chunk_end + 1
         time.sleep(0.05)
@@ -528,7 +539,7 @@ for contract in CONTRACTS:
     for log in all_logs:
         block_number = int(log["blockNumber"], 16)
         block_timestamp = int(block_by_number(block_number)["timestamp"], 16)
-        decoded = decode_log(log, topic_three, topic_four)
+        decoded = decode_log(log, topic_three, topic_four, topic_cancelled)
         events.append(
             {
                 "block_number": block_number,
@@ -573,6 +584,10 @@ print(json.dumps(
             "four_argument": {
                 "signature": "UIMultiplierUpdated(uint256,uint256,uint256,uint256)",
                 "topic0": topic_four,
+            },
+            "cancellation": {
+                "signature": "UIMultiplierUpdateCancelled(uint256,uint256)",
+                "topic0": topic_cancelled,
             },
         },
         "results": results,
