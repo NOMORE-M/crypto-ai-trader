@@ -1217,9 +1217,17 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 - Validation: reviewed the owner terminal output, current provider documentation, JSON-RPC chain/range expectations, command extraction path, links and cross-document consistency. No Python behavior tests or owner VMware command execution are claimed.
 
 ## PR #193 — docs: finalize PR 192 RPC probe handover
+- Merged (UTC): 2026-12-20 04:54:51 UTC
+- Merge commit: [446f37f](https://github.com/NOMORE-M/crypto-ai-trader/commit/446f37f86dd427b283688698322662c76a64a09e)
+- Pull request: [#193](https://github.com/NOMORE-M/crypto-ai-trader/pull/193)
+- Summary: record PR #192's confirmed merge timestamp and squash SHA, and advance README, owner handover and deep analysis through documentation-only `main`. The owner checkout last confirmed at PR #191 remains two documentation commits behind; one ff-only pull will sync both PR #192 and #193.
+- Safety: documentation only. No application code, owner data, SQLite/WAL/SHM, catalogue, settings, model artifacts or runtime are changed. Training remains disabled; paper-only/live-disabled boundaries remain unchanged.
+- Validation: documentation, merge-metadata, links, branch state and cross-document consistency review only. No Python behavior tests or owner VMware command execution are claimed.
+
+## PR #194 — docs: finalize PR 193 current repository checkpoint
 - Merged (UTC): pending
 - Merge commit: pending
 - Pull request: pending
-- Summary: record PR #192's confirmed merge timestamp and squash SHA, advance README and research handover through the latest documentation-only main, and note that the owner checkout remains one documentation commit behind until a safe fast-forward.
+- Summary: finalize PR #193's merge record and advance the repository checkpoint through the latest documentation-only main. Record that the owner VMware checkout is still at PR #191, two documentation commits behind.
 - Safety: documentation only. No application code, owner data, SQLite/WAL/SHM, catalogue, settings, model artifacts or runtime are changed. Training remains disabled; paper-only/live-disabled boundaries remain unchanged.
-- Validation: documentation, merge-metadata, links, branch state and cross-document consistency review only. No Python behavior tests or owner VMware command execution are claimed.
+- Validation: metadata, branch, merge record and cross-document consistency review only. No Python behavior tests or owner VMware command execution are claimed.
