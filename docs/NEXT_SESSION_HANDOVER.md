@@ -7,7 +7,7 @@
 
 ### GitHub and owner-workspace state
 
-- Repository: private `NOMORE-M/crypto-ai-trader`. The `main` branch was at `065a1d436211604f114616702ac3f97ccc5706b4` before this documentation update. The existing disposable branch `docs/sync-pr212-readme-model-handover-20261221` was identical to that base and is used for this PR. There were no open PRs at the start of this task.
+- Repository: private `NOMORE-M/crypto-ai-trader`. PR [#213](https://github.com/NOMORE-M/crypto-ai-trader/pull/213) merged at 2026-12-20 14:29:58 UTC as `1985881f3b9c0928f101fed480f92e978f2bdc9a`; `main` now points to that merge commit. The PR's disposable branch was automatically deleted and the live branch inventory contains only `main`; there are no open PRs. Before the PR, `main` was `065a1d436211604f114616702ac3f97ccc5706b4` and the task branch was identical to that base.
 - This is a documentation-only change. No Python source, tests, runtime settings, model artifacts, owner SQLite databases, WAL/SHM files or owner-local catalogue were modified. No GitHub Actions run or hosted test result is claimed.
 - The latest pasted VMware commands downloaded and inspected the issuer PDFs but did not include a fresh `git status --short` or `git rev-parse HEAD`; therefore the current owner checkout SHA and present untracked-file status are not re-asserted here. Preserve the previously reported .env backups, `resume-jun2026-nov2026.py`, `src/crypto_trader/trading_execution.py.backup`, all newer local files, databases and model artifacts.
 
