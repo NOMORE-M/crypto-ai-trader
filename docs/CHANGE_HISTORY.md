@@ -1327,3 +1327,11 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 - Summary: advance README, handover, change history and deep analysis through PR #205 and record its confirmed merge metadata. Documentation-only; no source or runtime behavior changed.
 - Safety: no owner files, databases, WAL/SHM, catalogue, settings, model artifacts or runtime were changed.
 - Validation: merge metadata, README/handover and branch state reviewed. No Python tests or owner VMware commands are claimed.
+
+## PR #207 — docs: capture BEP-677 overwritten multiplier schedules
+- Merged (UTC): 2026-12-20 05:45:48 UTC
+- Merge commit: [eb69b13](https://github.com/NOMORE-M/crypto-ai-trader/commit/eb69b13d2eec7509fc64cc9fb3a7358acb51699a)
+- Pull request: [#207](https://github.com/NOMORE-M/crypto-ai-trader/pull/207)
+- Summary: extend the bounded, read-only BNB Chain probe to capture and decode the BSC-specific `UIMultiplierChangeOverwritten(uint256,uint256,uint256,uint256)` event from draft BEP-677. Retain both three- and four-argument multiplier update signatures and the optional ERC-8056 cancellation event. Document that BEP-677 is Draft, the overwrite event is not itself an effective market boundary, and absence of this optional event is not proof of no overwrite. Record the owner's confirmed VMware fast-forward to PR #206 merge `56455e1c4d7ac4b6a3cc5fa77852336bc03b39ae`.
+- Safety: documentation/runbook only. No application source, owner-local files, SQLite/WAL/SHM, catalogue, settings, model artifacts, training or trading state changed.
+- Validation: reviewed official BNB Chain Scaled UI Amount, EIP-8056 and draft BEP-677 definitions, probe decoding/filter scope, GitHub diff and merge metadata. No Python behavior tests or owner VMware command execution are claimed.
