@@ -7,7 +7,7 @@
 
 ### GitHub state and disposable workspace
 
-- Repository: private `NOMORE-M/crypto-ai-trader`. Latest code-bearing merge: PR [#177](https://github.com/NOMORE-M/crypto-ai-trader/pull/177), squash commit `3aabb719a1908712118762c14a9db28aec6bda5e`, validated on the exact PR head as recorded below. Documentation-only PRs #180–#186 have since updated the archive census, compatibility handover and merge records; PR #186's merge commit is current `main` `70aacb0e17e05b876a0b1a82166d48b51f3180e9` (2026-12-20 03:34:30 UTC). A fresh GitHub API check after #186 found only permanent `main` and zero open PRs. Issue [#94](https://github.com/NOMORE-M/crypto-ai-trader/issues/94) remains open for owner-data quote coverage and long-surge economics.
+- Repository: private `NOMORE-M/crypto-ai-trader`. Latest code-bearing merge: PR [#177](https://github.com/NOMORE-M/crypto-ai-trader/pull/177), squash commit `3aabb719a1908712118762c14a9db28aec6bda5e`, validated on the exact PR head as recorded below. Documentation-only PRs #180–#187 have since updated the archive census, compatibility handover and merge records; PR #187's merge commit is current `main` `0993c587ac805679c627deadd48706d2723a634e` (2026-12-20 03:36:30 UTC). A fresh GitHub API check after #187 found only permanent `main` and zero open PRs. Issue [#94](https://github.com/NOMORE-M/crypto-ai-trader/issues/94) remains open for owner-data quote coverage and long-surge economics.
 - PR #166 scopes broad stored Binance Spot archive imports to USDT by default and adds explicit quote-asset override for both klines and aggregate trades. Explicit symbol and symbols-file inputs are unchanged.
 - **Latest full VMware validation — exact code-bearing PR #177 head:** the owner tested `53a579576a961e0190699da36d4090778e3aee56` on Python 3.12.3. `ruff check src tests`: **All checks passed**; strict `mypy`: **no issues in 14 source files**; pytest: **561 passed, 1 skipped, 0 failed in 37.30s**; **82% total coverage** (11,194 statements; 1,965 missed). The single skip is the optional read-only Binance public integration test requiring `BINANCE_PUBLIC_INTEGRATION=1`. PR #177 merged as `3aabb719a1908712118762c14a9db28aec6bda5e`. Later PRs #180–#184 changed documentation only; no newer source/test validation is implied. Hosted Actions are not the acceptance gate.
 - All tracked changes must be made on GitHub on disposable PR branches. VMware stays on `main` and is used only to pull/fast-forward, run checks and report output. Once exact source/test changes pass the required VMware checks, merge without a separate permission prompt. Keep README, this handover, deep analysis and change history aligned with each relevant merge.
@@ -74,14 +74,14 @@ The owner ran the merged PR #177 `coverage --include-training-window-scope` repo
 
 ### Latest owner VMware sync and preserved local files — 20 December 2026 (Sydney)
 
-The owner has successfully fast-forwarded the primary `~/GitHubTraderBot` checkout from `0b1342d24e90320df044389390e34dcd9e1be92c` to `a14741a996a71c8d4a7032ee4938c3930203e57b`; the supplied `git rev-parse HEAD` confirmed that SHA. PR #185 and PR #186 later advanced `main` to `70aacb0e17e05b876a0b1a82166d48b51f3180e9` with documentation only, so the owner checkout is two documentation-only commits behind. The updated crosswalk script below entered `main` in PR #185 and must be obtained with a safe fast-forward before execution. The pre-PR #185/#186 `git status --short` listed:
+The owner has successfully fast-forwarded the primary `~/GitHubTraderBot` checkout from `0b1342d24e90320df044389390e34dcd9e1be92c` to `a14741a996a71c8d4a7032ee4938c3930203e57b`; the supplied `git rev-parse HEAD` confirmed that SHA. PRs #185–#187 later advanced `main` to `0993c587ac805679c627deadd48706d2723a634e` with documentation only, so the owner checkout is three documentation-only commits behind. The updated crosswalk script below entered `main` in PR #185 and must be obtained with a safe fast-forward before execution. The pre-PR #185–#187 `git status --short` listed:
 
 - `.env.backup.20261212-035855`
 - `.env.backup.20261212-035902`
 - `resume-jun2026-nov2026.py`
 - `src/crypto_trader/trading_execution.py.backup`
 
-No cleanup, reset, local tracked-file edit or database operation is evidenced by that transcript. Preserve these files and any newer owner work. The pull itself is not a test run; the latest full source/test validation remains the exact PR #177 VMware run above. GitHub confirms only `main` exists and there are no open PRs after PR #186.
+No cleanup, reset, local tracked-file edit or database operation is evidenced by that transcript. Preserve these files and any newer owner work. The pull itself is not a test run; the latest full source/test validation remains the exact PR #177 VMware run above. GitHub confirms only `main` exists and there are no open PRs after PR #187.
 
 ### Next safe owner step — map exact bStocks contracts from Binance's public type-3 endpoint
 
