@@ -1297,9 +1297,17 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 - Validation: metadata, branch inventory, links, merge record and cross-document consistency review only. No Python behavior tests or owner VMware command execution are claimed.
 
 ## PR #203 — docs: correct BNB public log-range limit and require authenticated RPC
-- Merged (UTC): pending
-- Merge commit: pending
-- Pull request: pending
+- Merged (UTC): 2026-12-20 05:30:10 UTC
+- Merge commit: [1cff4d1](https://github.com/NOMORE-M/crypto-ai-trader/commit/1cff4d1e0bbc53e52d1c20d1fce0708c9776acd7)
+- Pull request: [#203](https://github.com/NOMORE-M/crypto-ai-trader/pull/203)
 - Summary: record the owner's third bounded BNB Chain probe result: SolidRPC's keyless BSC endpoint rejects filtered `eth_getLogs` ranges above 25 blocks, so the previous 25,000-block chunk assumption was wrong for the public route. Correct the provider distinction across README, handover and deep analysis; require the existing `BSC_RPC_URL` override, prompt for it with hidden terminal input, and remove the probe's public-endpoint fallback.
 - Safety: documentation and an owner-executed read-only probe specification only. No application code, local owner files, SQLite/WAL/SHM, corporate-action catalogue, settings, model artifacts or training state were changed. No event or coverage conclusion is inferred. Training remains disabled; paper-only/live-disabled controls remain unchanged.
 - Validation: reviewed the exact owner terminal output and current SolidRPC public-policy/BSC endpoint pages; reconciled the 25-block public cap with the 30,000-block authenticated route; reviewed command extraction, credential handling, endpoint fail-closed behaviour, links and cross-document consistency. No Python behavior tests or owner VMware command execution are claimed.
+
+## PR #204 — docs: finalize PR 203 repository checkpoint
+- Merged (UTC): pending
+- Merge commit: pending
+- Pull request: pending
+- Summary: record PR #203's confirmed merge timestamp/SHA and advance README, handover and deep-analysis repository checkpoints to current `main`. Record that the owner's VMware checkout remains one documentation-only commit behind with the four untracked files preserved.
+- Safety: documentation only. No application code, owner files, databases, WAL/SHM, catalogue, settings, model artifacts or runtime were accessed or changed. Training remains disabled; paper-only/live-disabled controls remain unchanged.
+- Validation: merge metadata, owner checkout evidence, branch inventory, links and cross-document consistency review only. No Python behavior tests or owner VMware command execution are claimed.
