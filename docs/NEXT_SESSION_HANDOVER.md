@@ -1,7 +1,46 @@
 # Next-session handover — Crypto AI Trader
 
-**Last updated:** Sunday, 20 December 2026 (Sydney)  
+**Last updated:** Monday, 21 December 2026 (Sydney)  
 **Purpose:** Continue the integrated paper-only release through GitHub-only tracked changes, with owner VMware used for exact-head validation. The 72-hour soak is optional release/stability evidence, not a prerequisite for engineering work. No external logins, API keys, personal tokens, paid RPC services or private exchange credentials are to be used in the current research/development phase. Use public Binance market-data endpoints for exchange data; use public explorer pages and official notices where available for corporate-action leads, and leave unverifiable coverage incomplete. Keep training disabled until the owner-local corporate-action evidence and point-in-time spread gates are defensible, then evaluate early LONG entry timing and after-cost economics before any model-complexity change.
+
+## Latest continuation checkpoint — 21 December 2026 (Sydney)
+
+### GitHub and owner-workspace state
+
+- Repository: private `NOMORE-M/crypto-ai-trader`. The `main` branch was at `065a1d436211604f114616702ac3f97ccc5706b4` before this documentation update. The existing disposable branch `docs/sync-pr212-readme-model-handover-20261221` was identical to that base and is used for this PR. There were no open PRs at the start of this task.
+- This is a documentation-only change. No Python source, tests, runtime settings, model artifacts, owner SQLite databases, WAL/SHM files or owner-local catalogue were modified. No GitHub Actions run or hosted test result is claimed.
+- The latest pasted VMware commands downloaded and inspected the issuer PDFs but did not include a fresh `git status --short` or `git rev-parse HEAD`; therefore the current owner checkout SHA and present untracked-file status are not re-asserted here. Preserve the previously reported .env backups, `resume-jun2026-nov2026.py`, `src/crypto_trader/trading_execution.py.backup`, all newer local files, databases and model artifacts.
+
+### Three issuer-verified bStocks split adjustments
+
+The owner retrieved individual public ADGM disclosures by BTech Services Limited (on behalf of BTech Holdings Limited), downloaded the PDFs under `/tmp/btech-corporate-actions`, and extracted their text with `pdftotext`. Their `Adjustment Date & Time` values are in Gulf Standard Time (GST, UTC+4):
+
+| Instrument | Underlying action | Multiplier before → after | Issuer adjustment time (GST → UTC) | Pre-action → post-action price factor | Binance Spot resumption (UTC) |
+|---|---|---:|---|---:|---|
+| `SNDKB/USDT` | 8-for-1 forward split | 1 → 8 | 20 Nov 2026 06:59 → **02:59 UTC** | 0.125 | 20 Nov 2026 14:30 |
+| `SNXXB/USDT` | 1-for-8 reverse split | 1 → 0.125 | 8 Dec 2026 13:23 → **09:23 UTC** | 8 | 8 Dec 2026 14:30 |
+| `CYPHB/USDT` | 1-for-10 reverse split | 1 → 0.1 | 11 Dec 2026 08:29 → **04:29 UTC** | 10 | 11 Dec 2026 14:30 |
+
+Issuer reports: [SanDisk bStocks / SNDKB](https://www.adgm.com/globalassets/market-disclosure/content/disclosure/disclosure-on-corporate-action-affecting-sandisk-bstocks_11_23_2026_06-29-50.pdf) (published 23 November); [Tradr 2X Long SNDK ETF bStocks / SNXXB](https://www.adgm.com/globalassets/market-disclosure/content/disclosure/disclosure-on-corporate-action-affecting-tradr-2x-long-sndk-etf-bstocks_12_14_2026_13-15-23.pdf) and [Cypherpunk Technologies bStocks / CYPHB](https://www.adgm.com/globalassets/market-disclosure/content/disclosure/disclosure-on-corporate-action-affecting-cypherpunk-technologies-bstocks_12_14_2026_13-17-54.pdf) (both published 14 December). Matching Binance notices: [SNDKB forward split](https://www.binance.com/en/support/announcement/detail/ec32e6657ae341b3b57f1b154c330c6d), [SNXXB reverse split](https://www.binance.com/en/support/announcement/detail/132fa53e22364ae894398952b56e779e), and [CYPHB reverse split](https://www.binance.com/en/support/announcement/detail/c1772bbe1c894676848286c854ce89f8).
+
+- SNDKB's PDF was published on 23 November 2026. Its locally extracted SHA-256 is `79989c3f68a8c6e0eba87eb628e0b170f9d14479c4ed5b66573e7408eb79f53f`.
+- SNXXB and CYPHB issuer disclosures were published on 14 December 2026.
+- The issuer adjustment times occur inside the corresponding Binance trading suspensions. The associated Spot pairs resumed at 14:30 UTC on each event date. The issuer time is the exact reported multiplier-adjustment time; 14:30 is the first resumed trading observation, not the adjustment time. Do not substitute the 01:00 UTC eligibility snapshot.
+- The pre-action-to-post-action price factors are SNDKB 0.125, SNXXB 8 and CYPHB 10. They are not the post-action multipliers and do not authorise rewriting historical OHLC candles.
+- No on-chain transaction or `UIMultiplierUpdated` event log was retrieved. The issuer disclosures are a separate official source for these three positive adjustments; previous historical RPC failures remain provider-access failures, not zero-event evidence.
+
+### Catalogue, training and model-quality decisions
+
+- The owner-local `data/corporate_action_catalogue.json` has **not** been populated by this documentation update. A previous service-directory check found it missing; do not assume a different current state without a fresh read-only check.
+- The runtime event currently stores one `source_url`; for Binance instruments its validator requires that URL to use a Binance-owned domain. If the owner later curates these events, retain the matching Binance notice as `source_url`; keep the ADGM/BTech issuer PDF as linked supporting evidence in the companion source-review record. The current event schema does not persist multiple supporting URLs as machine-readable fields.
+- These are three verified positive events, **not** complete no-event coverage for those symbols, the 128 current bStocks crosswalk matches, or the 543-market historical archive. Do not set `complete=true` from the issuer event reports alone.
+- Keep `APP_MODEL_TRAINING_ENABLED=false` until the intended owner-local event and coverage catalogue is verified. Keep paper mode and `LIVE_TRADING_ENABLED=false`; no live execution is implemented.
+- The production regularised linear model remains the benchmark, and early-surge/first-passage heads remain research-only. There is no post-PR #157 owner-data evaluation, promoted model, measured early-LONG entry improvement or positive after-cost LONG expectancy. Finding the actions is data-integrity progress, not model-accuracy evidence.
+- Preserve the long-surge objective: identify an early, affordable LONG entry before upward expansion and exit into strength. Only after the catalogue and point-in-time quote/spread gates are defensible should one multiplier-1 evaluation run; keep all chronological, unseen-instrument, calibration, minimum-support, complete-selected-spread and after-cost gates unchanged.
+
+### Next owner sync
+
+After this documentation PR is merged, sync the VMware checkout safely from `main`. First inspect and preserve all existing local files; use only a fast-forward pull. No Python behaviour tests are required for this documentation-only update, and none are claimed. If a subsequent code change extends the catalogue schema to store secondary issuer URLs and adjustment metadata, validate that exact code head locally in VMware with Ruff, strict mypy and full pytest before merging.
 
 ## Current continuation checkpoint — 20 December 2026 (Sydney)
 

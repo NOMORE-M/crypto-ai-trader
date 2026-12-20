@@ -1,10 +1,24 @@
 # Deep Feature and Model Analysis — Upward Surge First
 
-**Research cut-off:** 20 December 2026 (Sydney)  
+**Research cut-off:** 21 December 2026 (Sydney)  
 **Scope:** Current `main` source, merged research implementations, documented owner-PC training evidence, and next evidence-led work for early LONG surges with secondary downside-risk detection.
 
 **Implementation status (current `main`):** The production system is a paper-only, 5-minute Binance Spot platform with eight independent horizons (15m, 30m, 1h, 4h, 8h, 12h, 18h and 24h). Current compatibility versions are surge-label policy v5, feature schema v3, market-feature definition v10, calibration method v3, outcome sampling v5 and candidate-evaluation v3. The production learner remains the regularised linear model family; early-surge and first-passage heads are research-only. PR #157 adds the versioned, fail-closed corporate-action event/coverage safeguards across feature lookbacks, forward outcome labels and inference. PR #145 connects broad point-in-time bookTicker snapshots to the existing Spot feature provider. The latest documentation checkpoint is PR #211, merged at 2026-12-20 06:09:49 UTC as `303e416051a484911d756672a64811c6243b2b41`; it finalizes the PR #210 merge record and current repository checkpoint, without altering model code or training fingerprints. The latest code-bearing merge remains PR #177, whose exact tested head `53a579576a961e0190699da36d4090778e3aee56` passed owner VMware Ruff, strict mypy and pytest (561 passed, 1 optional integration skip, 82% coverage). The owner-local catalogue remains unverified and the checked-in example is intentionally empty. No post-PR #157 owner-data training evaluation, selected-signal spread result, positive after-cost LONG expectancy or promoted current-main model has been supplied. Therefore no current-main model-accuracy improvement can yet be claimed; collector continuity alone is not an accuracy or profitability result.
 
+
+## Issuer-verified bStocks split evidence — 21 December 2026
+
+Three positive bStocks split adjustments now have individual BTech Services Limited disclosures in the ADGM public-disclosure register. Each report supplies the split ratio, multiplier before/after adjustment and issuer-reported `Adjustment Date & Time` (GST, UTC+4):
+
+| Instrument | Underlying action | Multiplier before → after | Issuer adjustment time (GST → UTC) | Pre-action → post-action price factor | Binance Spot resumption (UTC) |
+|---|---|---:|---|---:|---|
+| `SNDKB/USDT` | 8-for-1 forward split | 1 → 8 | 20 Nov 2026 06:59 → **02:59 UTC** | 0.125 | 20 Nov 2026 14:30 |
+| `SNXXB/USDT` | 1-for-8 reverse split | 1 → 0.125 | 8 Dec 2026 13:23 → **09:23 UTC** | 8 | 8 Dec 2026 14:30 |
+| `CYPHB/USDT` | 1-for-10 reverse split | 1 → 0.1 | 11 Dec 2026 08:29 → **04:29 UTC** | 10 | 11 Dec 2026 14:30 |
+
+The corresponding BTech/ADGM PDF files and Binance announcements are linked in `docs/CORPORATE_ACTION_CATALOGUE.md`. Binance's 14:30 UTC trading restart is separate from the issuer-reported adjustment time. The price factor is the pre-action-to-post-action OHLC basis reference only; it does not authorise stored-candle rewriting. The review did not retrieve an on-chain transaction or event log.
+
+This establishes three positive corporate-action records, not complete no-event coverage for the wider bStocks or ordinary Spot universe. The owner-local production catalogue has not been populated, training remains disabled, and there is still no post-PR #157 owner-data evaluation, promoted model, measured early-entry improvement or positive after-cost LONG expectancy. Finding corporate-action records improves data provenance; it is not evidence of higher model accuracy. Preserve the objective of an early, affordable LONG entry before upward expansion and an exit into strength. A current-main multiplier-1 evaluation remains deferred until the owner-local event/coverage evidence and point-in-time selected-signal spread gates are defensible.
 
 ## Current continuation addendum — 20 December 2026 (Sydney)
 
