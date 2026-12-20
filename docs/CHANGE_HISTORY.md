@@ -1364,7 +1364,16 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 
 
 ## PR #211 — docs: finalize PR 210 merge metadata
-- Status: pending merge
+- Merged (UTC): 2026-12-20 06:09:49 UTC
+- Merge commit: [303e416](https://github.com/NOMORE-M/crypto-ai-trader/commit/303e416051a484911d756672a64811c6243b2b41)
+- Pull request: [#211](https://github.com/NOMORE-M/crypto-ai-trader/pull/211)
 - Summary: record PR #210's confirmed merge timestamp and SHA in the change history, and synchronize README, handover and deep model analysis to the resulting main checkpoint. No code or owner-local state changes.
-- Safety: documentation-only. No application source, owner-local files, databases, WAL/SHM, catalogue, settings, model artifacts, training or trading state are changed.
-- Validation: inspect exact documentation diffs and verify current GitHub main, PR metadata and branch inventory. No Python behavior tests or owner VMware commands are claimed.
+- Safety: documentation-only. No application source, owner-local files, databases, WAL/SHM, catalogue, settings, model artifacts, training or trading state were changed.
+- Validation: reviewed the exact four-file diff, PR #210 merged metadata, successful merge metadata and post-merge branch inventory. No Python behavior tests or owner VMware commands are claimed.
+
+
+## PR #212 — docs: record PR 211 final checkpoint
+- Status: pending merge
+- Summary: record PR #211's confirmed UTC merge time and SHA; keep the current README, handover and deep-analysis checkpoint aligned. No implementation or owner-local state changes.
+- Safety: documentation-only. No application source, local owner files, databases, WAL/SHM, catalogue, settings, model artifacts, training or trading state are changed.
+- Validation: inspect the exact documentation diff and verify the PR #211 merge metadata and main branch inventory. No Python behavior tests or owner VMware commands are claimed.
