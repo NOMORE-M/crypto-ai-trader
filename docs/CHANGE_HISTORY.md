@@ -1319,3 +1319,11 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 - Summary: synchronize README, handover, change history and deep model analysis after PR #204; correct the owner VMware sync statement to the last supplied SHA and preserve the unverified status of local files; clarify the authenticated read-only BNB probe's limited scope; and explicitly assess the difference between eventual surge classification and early, executable LONG entry.
 - Safety: documentation only. No application code, owner files, SQLite/WAL/SHM, catalogue, settings, model artifacts or runtime were accessed or changed. Training remains disabled; paper-only/live-disabled controls remain unchanged.
 - Validation: reviewed PR diff and confirmed merge metadata, main SHA and disposable branch deletion. No Python behavior tests, model training or owner VMware command execution are claimed.
+
+## PR #206 — docs: record PR 205 merge in current repository checkpoint
+- Merged (UTC): 2026-12-20 05:39:31 UTC
+- Merge commit: [56455e1](https://github.com/NOMORE-M/crypto-ai-trader/commit/56455e1c4d7ac4b6a3cc5fa77852336bc03b39ae)
+- Pull request: [#206](https://github.com/NOMORE-M/crypto-ai-trader/pull/206)
+- Summary: advance README, handover, change history and deep analysis through PR #205 and record its confirmed merge metadata. Documentation-only; no source or runtime behavior changed.
+- Safety: no owner files, databases, WAL/SHM, catalogue, settings, model artifacts or runtime were changed.
+- Validation: merge metadata, README/handover and branch state reviewed. No Python tests or owner VMware commands are claimed.

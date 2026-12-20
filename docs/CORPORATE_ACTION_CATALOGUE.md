@@ -105,7 +105,7 @@ The documented account-level `/sapi/v1/equity/corp-action/history` and `/sapi/v1
 
 Binance's [bStocks launch notice](https://www.binance.com/en/support/announcement/detail/2c0c92ed15ac42d1b14bb1eac00d22bb), published 11 June 2026 and updated 10 July 2026, describes bStocks as tokenised securities issued by BTech Holdings Limited and says dividends and splits are handled through an on-chain multiplier mechanism. Binance's [bStocks FAQ](https://www.binance.com/en/support/faq/detail/f0c03cd6509a4085b4cce1636f16be38) describes a wider corporate-action set (including dividends, stock/reverse splits, mergers, tender offers, rights, warrants, spin-offs, delistings, ETF distributions and liquidations). It also says advance notice is provided **where practicable** and is not guaranteed in every circumstance. The bStocks product is a selected set of tokenised US/Hong Kong securities, not the general crypto Spot universe.
 
-The official [BNB Chain Scaled UI Amount (ERC-8056) documentation](https://docs.bnbchain.org/developer-kit/scaled-ui-amount/) specifies the event:
+The official [BNB Chain Scaled UI Amount (ERC-8056) documentation](https://docs.bnbchain.org/developer-kit/scaled-ui-amount/) specifies the four-argument event variant:
 
 ```solidity
 event UIMultiplierUpdated(
@@ -118,11 +118,13 @@ event UIMultiplierUpdated(
 
 The documentation states that the event fires when a future multiplier is set, but view functions continue using the old multiplier until `block.timestamp >= effectiveAtTimestamp`. For a confirmed multiplier-change event, `effectiveAtTimestamp` is therefore the event boundary; `setAtTimestamp` is the earlier scheduling time and must not be substituted.
 
+The separate BNB Chain [BEP-677 draft](https://github.com/bnb-chain/BEPs/blob/master/BEPs/BEP-677.md) adopts the three-argument upstream EIP-8056 event and adds the BSC-specific `UIMultiplierChangeOverwritten(uint256,uint256,uint256,uint256)` schedule-overwrite event. The latter records the overwritten multiplier and its intended effective time, plus the replacement multiplier and its intended effective time. It is not itself an effective market boundary; a reviewer must trace the replacement schedule and its actual effective timestamp. ERC-8056 also includes the optional `UIMultiplierUpdateCancelled(uint256,uint256)` event. The current BNB Chain Scaled UI Amount guide documents a separate four-argument update variant, so the bounded owner probe deliberately filters both update signatures, cancellation and the BEP-677 overwrite signature. BEP-677 is labelled Draft; do not assume every deployed historical token implements its optional BSC extension. An absent overwrite log does not establish that no overwrite occurred.
+
 This creates a promising **narrow, positive-event source** for a bStocks instrument only when all of the following are established:
 
 1. The issuer's official contract/address mapping identifies the exact token contract and its corresponding Binance Spot symbol/product.
 2. The contract demonstrably implements ERC-8056 (or is in an issuer-confirmed allowlist), and the event ABI/topic is verified against that contract.
-3. Logs are collected over the complete relevant block range from contract deployment through the end of the claimed interval, with block numbers/hashes and a trustworthy chain data source retained.
+3. Logs are collected over the complete relevant block range from contract deployment through the end of the claimed interval, with block numbers/hashes and a trustworthy chain data source retained. Review both update signatures, cancellation and (where the contract implements the draft BSC extension) schedule-overwrite events; a missing optional/draft event is not evidence of a negative event.
 4. Every relevant corporate-action treatment for that token is known to be represented by this multiplier event. Binance's FAQ also describes other possible methods (such as sale of property, cash-in-lieu, adjustment or suspension); the multiplier log alone cannot prove those other channels did not apply.
 5. The event is mapped to the exact instrument identity and its true effective UTC timestamp; contract deployment/upgrade history and any symbol or contract migrations are accounted for.
 
