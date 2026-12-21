@@ -8,10 +8,10 @@
 ### Progress / Next — 21 December 2026
 
 - GitHub main at session start: `958bbf5c16cf53aa8d7aee308bfdcb59f5c16362`; latest code-bearing merge remains PR #239; the v12 audit PR is pending. Audit task branch: `fix/audit-risk-quote-wilder-indicators-20261221`.
-- This branch updates risk notional to executable bid/ask for market orders, applies Wilder RSI/ATR smoothing and bumps market-feature definition compatibility to v12. It is not yet validated or merged.
-- Required human gate: run the README's single quality-suite command on this exact branch head in VMware. Do not merge without full green output. If green, merge and clean up; if red, diagnose from the complete output, fix on a new branch and rerun.
+- This branch fixes the VMware failure found on PR #248: a short reduce-only BUY-to-cover was rejected because executable ask notional exceeded last-marked position exposure. The signed-position quantity check remains authoritative. It includes the PR #248 Wilder RSI/ATR and market-feature v12 changes. It is not yet validated or merged.
+- Parent PR #248 head `7823354ad51d95d555b5f4ac729eaf18e28df84a` passed Ruff and strict mypy but pytest failed (568 passed, 1 failed, 1 skipped; 82% coverage). Failure: `test_short_stop_loss_triggers_buy_to_cover`. New human gate: run the README's single quality-suite command on this replacement branch head in VMware. Do not merge without full green output. If green, merge and clean up; if red, diagnose from the complete output, fix on a new branch and rerun.
 - No new walk-forward or multi-cycle backtest was run. No current model accuracy/profitability claim is made. Owner-local corporate-action coverage and live quote-evidence gates remain unresolved. Training remains disabled; paper-only; no live orders.
-- After merge, continue audit from the README roadmap, prioritising fill/risk stress tests and multi-cycle evidence once the owner data/catalogue gates are verified.
+- After the replacement PR passes and merges, close superseded PR #248 and delete its merged ancestor branch; then continue audit from the README roadmap, prioritising fill/risk stress tests and multi-cycle evidence once owner data/catalogue gates are verified.
 
 ### GitHub and owner-workspace state
 
