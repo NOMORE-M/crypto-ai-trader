@@ -84,28 +84,28 @@ The complete README was read. All local Markdown/document references in it were 
 
 ## 5. Required continuation order
 
-1. Obtain owner VMware output for open PR #270's exact head before merge; retain the PR as draft/open until that output is recorded.
-2. **PR #272 daily-loss fix is implemented but unvalidated.** Run the full VMware suite on its exact final head; diagnose any failures before merge. The baseline uses first risk-snapshot persisted marks for a new UTC date, so downtime gaps are conservatively counted.
-3. Complete issue #94 using read-only owner data: prove forward quote continuity/freshness and selected-signal spread coverage; verify owner-local corporate-action event and coverage provenance; only then run one multiplier-1 training/evaluation cycle.
+1. Run the full owner VMware command on [PR #273](https://github.com/NOMORE-M/crypto-ai-trader/pull/273), exact branch `feat/platform-independent-spot-exchange-20261222`. Do not merge the code-bearing PR until Ruff, mypy and pytest all complete successfully on its final head.
+2. On green, merge PR #273, delete its branch, close draft PRs #270–#272 as superseded and delete those branches. Update this README and handover with the exact tested head and real output.
+3. Continue issue #94 using read-only owner data: prove forward quote continuity/freshness and selected-signal spread coverage; verify owner-local corporate-action event and coverage provenance; only then run one multiplier-1 training/evaluation cycle.
 4. Report current held-out model metrics and economic returns only from that fresh valid run; use unseen assets and later time windows for replication. No current metric is inferred from historical README snippets.
-5. Implement a platform-neutral Spot exchange contract, mock and paper adapter before implementing Binance private endpoints; keep live calls unreachable by default. Then add the official-doc-driven Binance Spot adapter and test against mocks only. Account-dependent tests remain skipped.
+5. Review the exchange layer's remaining limitations: build a durable `LocalExchangeState` provider, wire account reconciliation into startup, complete dynamic/account-specific filter handling and fee discount attribution, then retest only through mock transport. Keep live calls locked by default.
 6. Design/test a Spot-first scaled accumulation and scaled-exit strategy across multiple complete cycles with fee/spread/slippage and max drawdown/time-underwater. Do not add leverage or margin.
 7. Do not enable live trading until the owner explicitly authorizes it in chat and all safeguards, account permissions, extended paper results and a small-size deployment checklist are independently accepted.
 
 ## 6. Validation boundary
 
-The full repository suite was not run in this remote GitHub-only session: no repository checkout/VMware runtime was available in the execution container. The README's authoritative one-command suite remains:
+The full repository suite was not run in this remote GitHub-only session: no repository checkout/VMware runtime was available in the execution container. The README's authoritative one-command suite for PR #273 remains:
 
 ```bash
 ruff check src tests && mypy && pytest --cov=crypto_trader --cov-report=term-missing
 ```
 
-Previous successful owner VMware outputs in the README apply only to their recorded exact commits (latest recorded code PR #264 / exact tested head `9b5a3ce5d4ca00ec1b734812a103c07259040805`), not to PR #270, this audit branch, or the current combined main tip. No new pass/fail count is asserted here.
+Previous successful owner VMware output in the README applies to PR #268's exact tested head `51c52146dcc4dd88a8105838b1c53fabe43ffc23` (Python 3.12.3, Ruff and mypy passed, pytest 581 passed / 1 skipped, 83% coverage). It does not validate PR #273. No new pass/fail count is asserted here.
 
 
 ## 7. Work added after the audited main SHA — combined integration branch
 
-The following changes are subsequent implementation work, not present in the historical source snapshot audited above. They are included together in branch `feat/platform-independent-spot-exchange-20261222` so one exact-head suite can validate them.
+The following changes are subsequent implementation work, not present in the historical source snapshot audited above. They are included together in [PR #273](https://github.com/NOMORE-M/crypto-ai-trader/pull/273), branch `feat/platform-independent-spot-exchange-20261222`, so one exact-head suite can validate them.
 
 ### Dashboard Logs feature
 

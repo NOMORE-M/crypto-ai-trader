@@ -19,7 +19,7 @@ A local-first cryptocurrency market-intelligence, upward-surge forecasting and p
 | Gap handling | Exchange-verified no-trade intervals stored separately; no synthetic candles |
 | Forecasting | Eight independently evaluated upward-surge horizons |
 | Decisions | LONG-only paper entries; otherwise NO_TRADE |
-| Risk and execution | Independent risk gate, persistent paper ledger, 0.1% fee per executed fill, separate slippage, protective exits and reconciliation; mark-to-market daily-loss cap proposed in PR #272, pending VMware |
+| Risk and execution | Independent risk gate, persistent paper ledger, 0.1% fee per executed fill, separate slippage, protective exits and reconciliation; mark-to-market daily-loss correction in PR #273, pending VMware |
 | Learning | Future-only labels, purged chronological evaluation, calibration, strict held-out promotion gates and opt-in research; paper-only candidate fallback is available without changing production promotion gates |
 | Dashboard | Loopback-only dashboard with runtime health, market-data coverage, paper-ledger integrity, manual training, validated non-secret settings, graceful disconnect and recent Logs page |
 | Live trading | Not implemented; remains locked |
