@@ -428,7 +428,7 @@ The workflow files under `.github/workflows/` may remain as optional automation,
 
 ### Progress / Next — 21 December 2026
 
-- **Current code branch:** `fix/market-cost-risk-min-notional-ruff-20261221` ([replacement PR #252](https://github.com/NOMORE-M/crypto-ai-trader/pull/252), open once created). It contains the locked-quote, slippage-aware risk and market minimum-notional corrections proposed in PR #251, plus a Ruff import-order fix following the owner VMware run.
+- **Current code branch:** `fix/market-cost-risk-min-notional-ruff-20261221` ([PR #252](https://github.com/NOMORE-M/crypto-ai-trader/pull/252), open). It contains the locked-quote, slippage-aware risk and market minimum-notional corrections proposed in PR #251, plus a Ruff import-order fix following the owner VMware run.
 - **PR #251 validation outcome:** tested exact head `bfcff28b2fe94a3c71cdcc3baa3db09f31d7a693` on Python 3.12.3. Ruff stopped with one `I001` import-order issue in `tests/test_learning_application.py`. Because the command is chained with `&&`, strict mypy and pytest did not run. PR #251 is superseded and closed without merging; the replacement branch reorders the import only and retains all other code and tests.
 - **Source fixes carried forward:** reject locked bid/ask books for round-trip cost estimation; pass configured paper slippage into risk and include a conservative positive reserve for market-order notional; check market minimum-notional against the simulated side-specific fill price including slippage. Limit orders continue to use their limit price.
 - **Validation status:** replacement exact head is recorded in the PR body. Run Ruff, strict mypy and full pytest with coverage on that exact SHA. No clean test result is claimed yet.
