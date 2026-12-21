@@ -1482,7 +1482,9 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 - Validation: reviewed the owner-supplied API response and exact documentation diff. No Python behaviour tests or owner source-code validation were claimed.
 
 ## PR #226 — docs: record owner fast-forward to PR 225
-- Status: pending merge
-- Summary: record the owner's supplied VMware transcript confirming a fast-forward from `1393705a05f3be07ceec528303e27d399f91e6f5` to `a590b29436612a91d08ea666b3d49dfebd468313`, and that the four named untracked owner files were present immediately before the pull. Synchronize README and the next-session handover and finalize PR #225 merge metadata.
-- Safety: documentation-only. No application source, owner-local files, databases/WAL/SHM, catalogue, settings, model artifacts, runtime, training or trading state changed. The update does not claim a post-pull status check.
-- Validation: reviewed the exact user-supplied terminal transcript, prior PR #225 merge metadata and the three-file documentation diff. No Python behaviour tests or new owner commands are claimed.
+- Merged (UTC): 2026-12-20 16:47:04 UTC
+- Merge commit: [ebe233d](https://github.com/NOMORE-M/crypto-ai-trader/commit/ebe233dd89666782e82e5edc9e74a78966f8784c)
+- Pull request: [#226](https://github.com/NOMORE-M/crypto-ai-trader/pull/226)
+- Summary: recorded the owner's confirmed fast-forward to PR #225's merge commit, including the four untracked files listed before the pull and the fact that only three documentation files changed. Synchronized the README and next-session handover; no post-pull local status was inferred.
+- Safety: documentation-only. No application source, owner-local files, databases/WAL/SHM, catalogue, settings, model artifacts, runtime, training or trading state changed. No cleanup/reset was run.
+- Validation: reviewed the exact owner-supplied terminal transcript, PR #225 and #226 merge metadata, the current main SHA and the documentation-only diff. No Python behaviour tests or new owner commands were claimed.
