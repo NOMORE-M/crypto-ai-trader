@@ -101,6 +101,8 @@ class BinanceSpotAdapter:
         error_halt_threshold: int = 5,
         logger: logging.Logger | None = None,
     ) -> None:
+        if public_market_data.exchange_id != "binance":
+            raise ValueError("Binance Spot adapter requires Binance public market data.")
         if (api_key is None) != (api_secret is None):
             raise ValueError("Binance API key and secret must be supplied together.")
         if not 1 <= recv_window_ms <= 60000:
