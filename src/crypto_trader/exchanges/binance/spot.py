@@ -416,6 +416,17 @@ class BinanceSpotAdapter:
                 self._required_nonnegative_integer_filter_value(percent_price_by_side, "avgPriceMins")
                 if percent_price_by_side is not None else None
             ),
+            minimum_notional_avg_minutes=(
+                self._required_nonnegative_integer_filter_value(
+                    notional if notional is not None else min_notional, "avgPriceMins"
+                )
+                if notional is not None or min_notional is not None else None
+            ),
+            maximum_notional_avg_minutes=(
+                self._required_nonnegative_integer_filter_value(notional, "avgPriceMins")
+                if notional is not None and self._positive_or_none(notional.get("maxNotional")) is not None
+                else None
+            ),
             maximum_open_orders=(
                 self._required_positive_integer_filter_value(max_num_orders, "maxNumOrders")
                 if max_num_orders is not None else None
@@ -437,12 +448,24 @@ class BinanceSpotAdapter:
         instrument: Instrument,
         rules: SymbolRules,
         ticker: MarketTicker,
+        *,
+        for_market_notional: bool = False,
     ) -> Decimal | None:
         windows = {
             value
             for value in (
                 rules.percent_price_avg_minutes,
                 rules.percent_price_by_side_avg_minutes,
+                (
+                    rules.minimum_notional_avg_minutes
+                    if for_market_notional and rules.minimum_notional is not None
+                    and rules.minimum_notional_applies_to_market else None
+                ),
+                (
+                    rules.maximum_notional_avg_minutes
+                    if for_market_notional and rules.maximum_notional is not None
+                    and rules.maximum_notional_applies_to_market else None
+                ),
             )
             if value is not None
         }
@@ -948,8 +971,22 @@ class BinanceSpotAdapter:
             account_symbol_filters=account_symbol_filters,
         )
         percent_price_reference = await self._get_percent_price_reference(
-            order.instrument, rules, ticker
-        ) if order.order_type is OrderType.LIMIT else None
+            order.instrument,
+            rules,
+            ticker,
+            for_market_notional=order.order_type is OrderType.MARKET,
+        ) if (
+            order.order_type is OrderType.LIMIT
+            or (
+                order.order_type is OrderType.MARKET
+                and (
+                    rules.minimum_notional is not None
+                    and rules.minimum_notional_applies_to_market
+                    or rules.maximum_notional is not None
+                    and rules.maximum_notional_applies_to_market
+                )
+            )
+        ) else None
         exchange_order_limits = [
             value for value in (
                 rules.maximum_exchange_open_orders,
@@ -963,9 +1000,15 @@ class BinanceSpotAdapter:
                 min(exchange_order_limits) if exchange_order_limits else None
             ),
         )
+        validation_price = (
+            percent_price_reference
+            if order.order_type is OrderType.MARKET
+            and percent_price_reference is not None
+            else price
+        )
         violations = rules.validate_order(
             order,
-            reference_price=price,
+            reference_price=validation_price,
             percent_price_reference=percent_price_reference,
             open_order_count=open_order_count,
             base_position_quantity=base_balance + open_buy_quantity,

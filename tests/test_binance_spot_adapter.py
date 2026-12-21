@@ -412,6 +412,75 @@ async def test_binance_dynamic_filters_parse_and_fetch_five_minute_average() -> 
 
 
 @pytest.mark.asyncio
+async def test_binance_market_notional_uses_reference_price_or_vwap_fallback() -> None:
+    clock = FakeClock()
+    pair = instrument()
+    now_ms = int(clock.now_utc().timestamp() * 1000)
+    requests: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(request.url.path)
+        if request.url.path == "/api/v3/referencePrice":
+            return httpx.Response(
+                200,
+                json={"symbol": "BTCUSDT", "referencePrice": None, "timestamp": now_ms},
+            )
+        if request.url.path == "/api/v3/avgPrice":
+            return httpx.Response(
+                200,
+                json={"mins": 5, "price": "98.75", "closeTime": now_ms},
+            )
+        raise AssertionError(f"Unexpected request: {request.method} {request.url}")
+
+    adapter = make_adapter(httpx.MockTransport(handler), clock, pair)
+    rules = SymbolRules(
+        instrument=pair,
+        price_tick=None,
+        quantity_step=None,
+        minimum_quantity=None,
+        maximum_quantity=None,
+        minimum_notional=Decimal("10"),
+        minimum_notional_applies_to_market=True,
+        minimum_notional_avg_minutes=5,
+    )
+    reference = await adapter._get_percent_price_reference(
+        pair,
+        rules,
+        MarketTicker(instrument=pair, last_price=Decimal("100"), observed_at=clock.now_utc()),
+        for_market_notional=True,
+    )
+    assert reference == Decimal("98.75")
+    assert requests == ["/api/v3/referencePrice", "/api/v3/avgPrice"]
+    await adapter.close()
+
+
+def test_market_quote_asset_max_asset_is_rejected_without_known_execution_notional() -> None:
+    clock = FakeClock()
+    pair = instrument()
+    rules = SymbolRules(
+        instrument=pair,
+        price_tick=None,
+        quantity_step=None,
+        minimum_quantity=None,
+        maximum_quantity=None,
+        minimum_notional=None,
+        asset_limits=(AssetLimit("USDT", Decimal("1000")),),
+    )
+    order = OrderRequest(
+        instrument=pair,
+        side=OrderSide.BUY,
+        order_type=OrderType.MARKET,
+        quantity=Decimal("0.5"),
+        client_order_id="market-quote-cap",
+        created_at=clock.now_utc(),
+    )
+    assert "max_asset_market_order_notional_unbounded" in rules.validate_order(
+        order,
+        reference_price=Decimal("100"),
+    )
+
+
+@pytest.mark.asyncio
 async def test_binance_account_symbol_filters_override_exchange_info_values() -> None:
     clock = FakeClock()
     pair = instrument()

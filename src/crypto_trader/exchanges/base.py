@@ -160,6 +160,8 @@ class SymbolRules:
     market_maximum_quantity: Decimal | None = None
     minimum_notional_applies_to_market: bool = True
     maximum_notional_applies_to_market: bool = True
+    minimum_notional_avg_minutes: int | None = None
+    maximum_notional_avg_minutes: int | None = None
     percent_price_multiplier_up: Decimal | None = None
     percent_price_multiplier_down: Decimal | None = None
     percent_price_avg_minutes: int | None = None
@@ -223,7 +225,7 @@ class SymbolRules:
             and self.minimum_price > self.maximum_price
         ):
             raise ValueError("Minimum price cannot exceed maximum price.")
-        for name in ("percent_price_avg_minutes", "percent_price_by_side_avg_minutes"):
+        for name in ("percent_price_avg_minutes", "percent_price_by_side_avg_minutes", "minimum_notional_avg_minutes", "maximum_notional_avg_minutes"):
             value = getattr(self, name)
             if value is not None and (
                 isinstance(value, bool) or not isinstance(value, int) or value < 0
@@ -347,6 +349,9 @@ class SymbolRules:
             if asset_limit.asset == self.instrument.base_asset.upper():
                 asset_amount = order.quantity
             elif asset_limit.asset == self.instrument.quote_asset.upper():
+                if is_market:
+                    reasons.append("max_asset_market_order_notional_unbounded")
+                    continue
                 if price is None:
                     reasons.append("max_asset_notional_reference_unavailable")
                     continue
