@@ -53,6 +53,7 @@ from .corporate_actions import (
 )
 from .dashboard_settings import DashboardSettingsError, DashboardSettingsStore
 from .foundation import (
+    APPLICATION_LOG_BUFFER_CAPACITY,
     AppSettings,
     Clock,
     FoundationModule,
@@ -64,6 +65,7 @@ from .foundation import (
     OrderType,
     SystemClock,
     TradeDirection,
+    recent_application_logs,
     verify_sqlite_startup_connection,
 )
 from .foundation import _normalise_timestamp as _aware
@@ -11991,6 +11993,51 @@ class LocalDashboardServer:
                                 if last_cycle is not None
                                 else None
                             ),
+                        },
+                    )
+                    return
+                if path == "/api/logs":
+                    query = parse_qs(urlsplit(self.path).query, keep_blank_values=True)
+                    limit_values = query.get("limit", [])
+                    if len(limit_values) > 1:
+                        self._send_json(
+                            400,
+                            {
+                                "status": "invalid_request",
+                                "error": "log_limit_must_appear_once",
+                            },
+                        )
+                        return
+                    limit_text = limit_values[0] if limit_values else "250"
+                    if not limit_text.isdecimal():
+                        self._send_json(
+                            400,
+                            {
+                                "status": "invalid_request",
+                                "error": "log_limit_must_be_a_positive_integer",
+                            },
+                        )
+                        return
+                    limit = int(limit_text)
+                    if not 1 <= limit <= 500:
+                        self._send_json(
+                            400,
+                            {
+                                "status": "invalid_request",
+                                "error": "log_limit_out_of_range",
+                                "minimum": 1,
+                                "maximum": 500,
+                            },
+                        )
+                        return
+                    entries = recent_application_logs(limit)
+                    self._send_json(
+                        200,
+                        {
+                            "entries": entries,
+                            "count": len(entries),
+                            "limit": limit,
+                            "buffer_capacity": APPLICATION_LOG_BUFFER_CAPACITY,
                         },
                     )
                     return
