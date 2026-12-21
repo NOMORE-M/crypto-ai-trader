@@ -530,6 +530,7 @@ class PortfolioRiskSnapshot:
     total_exposure: Decimal
     instrument_exposure: Decimal
     daily_realised_pnl: Decimal
+    daily_starting_equity: Decimal
     open_positions_count: int
     # Signed base-asset quantity: positive for long, negative for short.
     # A zero default deliberately makes reduce-only validation fail closed
@@ -546,11 +547,14 @@ class PortfolioRiskSnapshot:
             "total_exposure",
             "instrument_exposure",
             "daily_realised_pnl",
+            "daily_starting_equity",
             "instrument_position_quantity",
         ):
             _finite_decimal(getattr(self, name), name)
         if self.equity <= _ZERO or self.peak_equity < self.equity:
             raise ValueError("Portfolio equity must be positive and cannot exceed peak equity.")
+        if self.daily_starting_equity <= _ZERO:
+            raise ValueError("Daily starting equity must be positive.")
         if self.total_exposure < _ZERO or self.instrument_exposure < _ZERO:
             raise ValueError("Portfolio exposure values cannot be negative.")
         if self.instrument_exposure > self.total_exposure:
@@ -719,8 +723,9 @@ class IndependentRiskManager:
         reasons: list[str] = []
         if order_notional > self.limits.maximum_order_notional:
             reasons.append("maximum_order_notional_exceeded")
-        if snapshot.daily_realised_pnl <= (
-            -snapshot.equity * self.limits.maximum_daily_loss_fraction
+        daily_equity_pnl = snapshot.equity - snapshot.daily_starting_equity
+        if daily_equity_pnl <= (
+            -snapshot.daily_starting_equity * self.limits.maximum_daily_loss_fraction
         ):
             reasons.append("maximum_daily_loss_reached")
         drawdown_fraction = (snapshot.peak_equity - snapshot.equity) / snapshot.peak_equity
