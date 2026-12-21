@@ -7,8 +7,8 @@
 
 ### GitHub and owner-workspace state
 
-- Repository: private NOMORE-M/crypto-ai-trader. PR #228 merged at 2026-12-21 01:39:34 UTC as `9e146d226193c9df3976a12d78b3f205e4222acb`; this was current main at the start of this documentation update. PRs #180–#228 are documentation-only; latest code-bearing merge remains PR #177, `3aabb719a1908712118762c14a9db28aec6bda5e`.
-- The owner supplied these fast-forward transcripts: VMware moved from 21a4e0c566355394a996712f24adfb1382da771c to c13a2d9 after PR #218, then to `1393705a05f3be07ceec528303e27d399f91e6f5`, then to `a590b29436612a91d08ea666b3d49dfebd468313` after PR #225. PRs #226–#228 subsequently advanced GitHub `main` to `9e146d226193c9df3976a12d78b3f205e4222acb` via documentation-only merges; no owner sync after PR #225 is confirmed. In the latest attempt, Git commands were first run from `~` and failed because it was not a repository; after changing into `~/GitHubTraderBot` and activating `.venv`, the owner ran the read-only quote-capture API query but did not rerun Git sync. The last supplied pre-pull status had four untracked files: `.env.backup.20261212-035855`, `.env.backup.20261212-035902`, `resume-jun2026-nov2026.py` and `src/crypto_trader/trading_execution.py.backup`. `a590b294...` remains the last confirmed local HEAD; current presence of the four files was not reconfirmed.
+- Repository: private NOMORE-M/crypto-ai-trader. PR #229 merged at 2026-12-21 01:41:51 UTC as `c3d105fc8e192c781b434fd5d350901c30315dba`; this was current main at the start of this documentation update. PRs #180–#229 are documentation-only; latest code-bearing merge remains PR #177, `3aabb719a1908712118762c14a9db28aec6bda5e`.
+- The owner supplied these fast-forward transcripts: VMware moved from 21a4e0c566355394a996712f24adfb1382da771c to c13a2d9 after PR #218, then to `1393705a05f3be07ceec528303e27d399f91e6f5`, then to `a590b29436612a91d08ea666b3d49dfebd468313` after PR #225. The owner subsequently fast-forwarded from `a590b29436612a91d08ea666b3d49dfebd468313` to `c3d105fc8e192c781b434fd5d350901c30315dba` after PR #229. The exact transcript shows all four untracked files listed by `git status --short` both before and after the pull: `.env.backup.20261212-035855`, `.env.backup.20261212-035902`, `resume-jun2026-nov2026.py` and `src/crypto_trader/trading_execution.py.backup`. The pull changed only README, CHANGE_HISTORY and NEXT_SESSION_HANDOVER. No cleanup/reset was run. VMware is confirmed synced to PR #229's merge SHA.
 
 ### Owner-local runtime and saved-training diagnostics — 21 December 2026 (Sydney)
 
@@ -87,7 +87,76 @@ Issuer reports: [SanDisk bStocks / SNDKB](https://www.adgm.com/globalassets/mark
 
 ### Next owner sync
 
-The last owner-confirmed VMware HEAD is `a590b29436612a91d08ea666b3d49dfebd468313`; GitHub `main` is now `9e146d226193c9df3976a12d78b3f205e4222acb` after documentation-only PRs #226–#228. At `~`, the Git commands were run outside the repo and failed; the owner then changed into `~/GitHubTraderBot`, activated `.venv`, and ran the API check but did not yet retry Git. Next, from the project directory run `git status --short`, `git pull --ff-only origin main`, `git rev-parse HEAD`, then `git status --short` again. Preserve the four previously listed untracked files; no post-pull status has been supplied for them. Once synced, a further collector check is optional: only if the existing app is running, use `curl -fsS http://127.0.0.1:8765/api/quote-capture | python -m json.tool` and compare the timestamp/bucket to the 2026-12-21 01:40:03.746 UTC success. Do not restart the runtime solely for this check. Keep `APP_MODEL_TRAINING_ENABLED=false`; do not start training or change the corporate-action catalogue. The `/api/models` and `/api/decision-diagnostics` report remains a separate read-only diagnostic.
+The owner confirmed VMware at `c3d105fc8e192c781b434fd5d350901c30315dba`, matching the post-PR #229 GitHub `main`. The latest `git status --short` transcript shows the same four untracked files before and after `git pull --ff-only origin main`; all are preserved. No further sync is needed until another documentation PR is merged. With the app already running and `.venv` active, proceed to the read-only model registry and decision diagnostics below.
+
+### Next owner diagnostic — read-only model registry and decision summary
+
+The existing HTTP handler exposes both routes as GET-only; the source contract is in `src/crypto_trader/learning_application.py` (the endpoint handler returns `model_versions()` and `decision_diagnostics()`). With the current app already running and `.venv` active, query `/api/models` and `/api/decision-diagnostics` without restarting the service. For a compact registry report, the following script GETs both endpoints and prints the registry size/status distribution, the newest registry row per horizon, and the complete current decision-diagnostics summary:
+
+```bash
+python - <<'PY'
+import json
+from collections import Counter
+from urllib.request import Request, urlopen
+
+BASE = "http://127.0.0.1:8765"
+
+def get_json(path: str):
+    request = Request(f"{BASE}{path}", headers={"Accept": "application/json"})
+    with urlopen(request, timeout=20) as response:
+        return json.load(response)
+
+models = get_json("/api/models")
+diagnostics = get_json("/api/decision-diagnostics")
+if not isinstance(models, list):
+    raise TypeError(f"/api/models returned {type(models).__name__}, expected a list")
+if not isinstance(diagnostics, dict):
+    raise TypeError(
+        f"/api/decision-diagnostics returned {type(diagnostics).__name__}, expected an object"
+    )
+
+print("MODEL REGISTRY")
+print(json.dumps({
+    "row_count": len(models),
+    "status_counts": dict(Counter(str(row.get("status", "")) for row in models)),
+}, indent=2, sort_keys=True))
+
+latest_by_horizon = {}
+for row in models:
+    horizon = str(row.get("horizon_name", "unknown"))
+    current = latest_by_horizon.get(horizon)
+    if current is None or str(row.get("created_at", "")) > str(current.get("created_at", "")):
+        latest_by_horizon[horizon] = row
+
+fields = (
+    "model_id", "model_version", "model_family", "status", "created_at",
+    "training_instrument_count", "test_instrument_count",
+    "calibration_positive_count", "calibration_negative_count",
+    "direction_calibrated", "direction_calibration_up_count",
+    "direction_calibration_down_count", "direction_calibration_neutral_count",
+    "surge_brier_skill_score", "surge_average_precision",
+    "strategy_signal_count", "strategy_gross_mean_return",
+    "test_rows_with_spread", "test_row_spread_coverage",
+    "selected_signals_with_spread",
+    "estimated_net_strategy_mean_return", "estimated_net_strategy_positive_rate",
+    "corporate_action_catalogue_version", "corporate_action_catalogue_fingerprint",
+    "corporate_action_event_count", "corporate_action_coverage_record_count",
+    "corporate_action_exclusion_count", "corporate_action_exclusion_reasons",
+)
+print("NEWEST REGISTRY ROW PER HORIZON")
+for horizon in sorted(latest_by_horizon):
+    row = latest_by_horizon[horizon]
+    print(json.dumps({
+        "horizon": horizon,
+        **{field: row.get(field) for field in fields},
+    }, sort_keys=True))
+
+print("DECISION DIAGNOSTICS")
+print(json.dumps(diagnostics, indent=2, sort_keys=True))
+PY
+```
+
+This is local read-only HTTP GET and JSON processing only. It does not queue training, modify registry rows or touch SQLite. The registry endpoint is sorted newest-first by `created_at`; the script independently selects the newest row per horizon. Please paste the output, redacting nothing except any unrelated local path or host detail should it unexpectedly appear. Do not run `/api/training/run`, enable scheduled training, promote candidates or relax gates.
 
 ## Current continuation checkpoint — 20 December 2026 (Sydney)
 
