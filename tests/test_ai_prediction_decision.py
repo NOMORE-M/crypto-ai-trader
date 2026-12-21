@@ -748,9 +748,9 @@ async def test_reduce_only_order_cannot_exceed_existing_position_quantity() -> N
 
 
 @pytest.mark.asyncio
-async def test_reduce_only_order_cannot_exceed_existing_instrument_exposure() -> None:
+async def test_reduce_only_order_requires_positive_existing_instrument_exposure() -> None:
     snapshot = make_snapshot(
-        instrument_exposure=Decimal("50"),
+        instrument_exposure=Decimal("0"),
         instrument_position_quantity=Decimal("2"),
     )
     manager = make_risk_manager(snapshot=snapshot, ticker=make_ticker())
@@ -758,7 +758,30 @@ async def test_reduce_only_order_cannot_exceed_existing_instrument_exposure() ->
         make_order(side=OrderSide.SELL, quantity=Decimal("1"), reduce_only=True)
     )
     assert result.status is RiskDecisionStatus.REJECTED
-    assert result.reasons == ("reduce_only_order_exceeds_existing_instrument_exposure",)
+    assert result.reasons == ("reduce_only_order_without_existing_position",)
+
+
+@pytest.mark.asyncio
+async def test_short_reduce_only_buy_allows_normal_ask_above_last_mark() -> None:
+    selected = make_instrument(supports_short=True)
+    snapshot = make_snapshot(
+        instrument_exposure=Decimal("110"),
+        instrument_position_quantity=Decimal("-1"),
+    )
+    ticker = make_ticker(
+        instrument=selected,
+        last_price=Decimal("110"),
+        bid_price=Decimal("109"),
+        ask_price=Decimal("111"),
+    )
+    manager = make_risk_manager(snapshot=snapshot, ticker=ticker)
+
+    result = await manager.evaluate(
+        make_order(instrument=selected, quantity=Decimal("1"), reduce_only=True)
+    )
+
+    assert result.status is RiskDecisionStatus.APPROVED
+    assert result.reasons == ("reduce_only_order_within_existing_position",)
 
 
 @pytest.mark.asyncio
