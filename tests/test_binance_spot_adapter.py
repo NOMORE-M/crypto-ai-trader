@@ -376,6 +376,9 @@ async def test_binance_persistent_kill_switch_blocks_orders_after_restart(tmp_pa
     with pytest.raises(ExchangeAdapterError) as halted:
         await restarted.submit_order(order(clock, pair))
     assert halted.value.code is ExchangeErrorCode.EXCHANGE_HALTED
+    with pytest.raises(ExchangeAdapterError) as resume_denied:
+        await restarted.resume()
+    assert resume_denied.value.code is ExchangeErrorCode.EXCHANGE_HALTED
     assert restart_calls == []
     await restarted.close()
 
