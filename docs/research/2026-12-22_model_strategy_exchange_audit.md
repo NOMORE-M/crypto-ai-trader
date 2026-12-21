@@ -84,3 +84,17 @@ Read again on 22 December 2026 against the official Binance REST documentation a
 | [Binance Spot account and order response schema](https://github.com/binance/binance-spot-api-docs/blob/master/rest-api.md) | Account records distinguish free/locked balances; trade/order responses include order ID, client ID, execution quantity, cumulative quote quantity and commission fields. | Spot inventory is normalized from base-asset balance; acquisition cost is left unset because account balances alone do not identify lot-level cost basis. The concrete durable local-state reconciler is not yet implemented. |
 
 No private request was made to validate an account response, fees or permissions. Do not infer region eligibility from public docs; the account owner must confirm Spot/API trading permission, withdrawal-disabled status and IP allow-listing without sharing keys in this workflow.
+
+
+## 8. Australian product and account eligibility — public documentation only
+
+Read 22 December 2026. These sources do not inspect or determine the permission set of the repository owner's account:
+
+| Official Binance source | What it establishes | What it does not establish |
+|---|---|---|
+| [Binance Australia identity-verification FAQ](https://www.binance.com/en-AU/support/faq/detail/360027287111) (page updated 5 May 2026) | Binance says verification level determines account trading limits; its FAQ says new users need the Verified level for products and trading, and unverified existing accounts may be restricted to Withdraw Only. | It does not tell us the owner's KYC tier, account entity, product eligibility, or whether API trading is currently enabled. |
+| [Binance Australia Spot trading guide](https://www.binance.com/en-AU/how-to-buy/bitcoin) | The public AU guide describes Spot trading, while explicitly saying product availability depends on jurisdiction and eligibility. | A public guide is not a guarantee that every pair, account or API key is eligible. |
+| [Binance Australia derivatives wind-down announcement](https://www.binance.com/en-AU/blog/all/5937431074265361443) (6 April 2023) | Binance announced it would wind down the Australian derivatives business and described its local Spot platform. | This is a dated historical announcement, not evidence of the current permission set for a particular account in December 2026. It must not be used to infer the owner's current Margin/Futures availability. |
+| [Binance Spot account information API](https://developers.binance.com/en/docs/products/spot/rest-api) | The signed account-information response includes `canTrade` and permission fields, which can be checked by an authenticated account owner/adapter. | No such request was made here. |
+
+The only supported implementation scope in this repository is **Spot**. The current adapter checks `canTrade` and the `SPOT` permission when asked to submit a new Spot order, but it is not wired into the app. No Margin or Futures adapter or order path was implemented. Do not assume Margin/Futures access is either present or absent on an individual account based on public web pages. Before any future private integration, the owner must verify their account's legal entity/jurisdiction, KYC level, Spot/API permissions, and each symbol's trading availability in the authenticated account UI/API. No credentials or external account were accessed for this audit.
