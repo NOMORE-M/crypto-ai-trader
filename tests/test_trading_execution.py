@@ -951,6 +951,51 @@ async def test_protective_exit_below_minimum_is_deferred_persisted_and_resumed(
     await module.close()
 
 
+def test_deferred_exit_columns_are_added_to_existing_paper_store(tmp_path) -> None:
+    instrument = make_instrument()
+    clock = FakeClock()
+    database_path = tmp_path / "legacy-exit-plan-schema.sqlite3"
+    module, _source = make_module(
+        instrument,
+        clock,
+        database_path=str(database_path),
+    )
+    deferred_columns = (
+        "deferred_reason",
+        "deferred_trigger",
+        "deferred_side",
+        "deferred_price_basis",
+        "deferred_executable_price",
+        "deferred_min_notional",
+        "deferred_checked_at",
+    )
+    for name in deferred_columns:
+        module.store._connection.execute(
+            f"ALTER TABLE paper_exit_plans DROP COLUMN {name}"
+        )
+    module.store._connection.commit()
+    module.store.close()
+
+    reopened, _source = make_module(
+        instrument,
+        clock,
+        database_path=str(database_path),
+    )
+    columns = {
+        str(row["name"])
+        for row in reopened.store._connection.execute(
+            "PRAGMA table_info(paper_exit_plans)"
+        )
+    }
+    assert set(deferred_columns).issubset(columns)
+    awaitable_close = reopened.close()
+    # The module has no outstanding task here; close is kept explicit for the
+    # file-backed store lifecycle.
+    import asyncio
+
+    asyncio.run(awaitable_close)
+
+
 @pytest.mark.asyncio
 async def test_short_take_profit_below_minimum_is_deferred_and_resumed() -> None:
     instrument = make_instrument(
@@ -987,6 +1032,10 @@ async def test_short_take_profit_below_minimum_is_deferred_and_resumed() -> None
     assert plan.deferred_min_notional == Decimal("95")
     assert len(module.store.list_orders()) == 1
     assert (await module.get_position(instrument)).quantity == Decimal("-1")
+
+    clock.advance(timedelta(seconds=1))
+    assert await module.process_protective_exits() == tuple()
+    assert len(module.store.list_orders()) == 1
 
     # The latched take-profit remains actionable when the ask recovers to the
     # minimum, even if the market price has moved away from its trigger.
