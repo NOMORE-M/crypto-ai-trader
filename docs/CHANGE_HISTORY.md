@@ -1738,9 +1738,17 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 - Safety: no application source, credentials, owner-local files, databases/WAL/SHM, catalogue, runtime settings, model artifacts or trading state changed.
 
 ## PR #259 — docs: finalize PR #258 merge metadata
+- Merged (UTC): 2026-12-21 03:54:19 UTC
+- Merge commit: [f156c07](https://github.com/NOMORE-M/crypto-ai-trader/commit/f156c071823df611d22160f15c6d8a8fee5204c1)
+- Pull request: [#259](https://github.com/NOMORE-M/crypto-ai-trader/pull/259)
+- Summary: recorded PR #258's verified UTC merge timestamp and squash commit, and synchronized README/next-session handover with the latest owner-sync checkpoint.
+- Validation: documentation-only review against verified GitHub PR #258/#259 metadata and owner-supplied terminal output. No Python behaviour tests are claimed.
+- Safety: no application source, credentials, owner-local files, databases/WAL/SHM, catalogue, runtime settings, model artifacts or trading state changed.
+
+## PR #260 — fix: defer protective exits below minimum notional
 - Merged (UTC): pending
 - Merge commit: pending
-- Pull request: [#259](https://github.com/NOMORE-M/crypto-ai-trader/pull/259)
-- Summary: record PR #258's verified merge timestamp and commit.
-- Validation: documentation-only metadata correction against verified GitHub PR #258 metadata. No Python behaviour tests or fresh runtime/data evaluation are claimed.
-- Safety: no application source, credentials, owner-local files, databases/WAL/SHM, catalogue, runtime settings, model artifacts or trading state changed.
+- Pull request: [#260](https://github.com/NOMORE-M/crypto-ai-trader/pull/260)
+- Summary: persist an observable deferred protective-exit state when the validated side-specific simulated execution price is unavailable or protected notional is below the venue minimum. Latch the original trigger, do not create repeated rejected orders while blocked, and automatically retry using the same validated quote snapshot when executable. Add additive migration, reconciliation checks and portfolio API details.
+- Validation: pending owner VMware execution of Ruff, strict mypy and full pytest/coverage against the exact final PR head. The tests added cover LONG/SHORT deferral, slippage, partial protection, restart persistence, recovery after price rebound, legacy schema migration, reconciliation and API visibility. No pass is claimed yet.
+- Safety: paper-only. No venue minimum, risk limit, position sizing or live-execution boundary is weakened. No owner-local files, credentials, databases, catalogue, model artifacts or trading state changed.
