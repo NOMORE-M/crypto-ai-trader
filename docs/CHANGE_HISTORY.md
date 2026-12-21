@@ -1767,7 +1767,7 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 ## PR #262 — docs: finalize PR #261 merge metadata
 - Merged (UTC): pending
 - Merge commit: pending
-- Pull request: pending
+- Pull request: [#262](https://github.com/NOMORE-M/crypto-ai-trader/pull/262)
 - Summary: record PR #261's verified merge metadata and keep the README documentation-only follow-up list current.
 - Validation: pending documentation-only review. No Python behaviour tests or runtime/data evaluation are claimed.
 - Safety: documentation-only. No application source, owner-local files, credentials, databases, catalogue, runtime settings, model artifacts or trading state changed.
