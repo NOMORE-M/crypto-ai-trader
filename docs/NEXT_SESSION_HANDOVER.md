@@ -1643,3 +1643,12 @@ This is the authoritative post-merge update and supersedes the earlier PR #264 p
 - The PR #274 corrections include proper package-relative imports, Mapping-based API parameters, typed JSON account validation, credential narrowing, SQLite parameter-tuple separators in journal/kill-switch statements, and a journal update regression test.
 - These results validate the PR #274 head only. The merged PR #273 tree at `ad4a70543c94fdc87a076e6ad1742491ebde9a24` still requires one complete exact-head command: `ruff check src tests && mypy && pytest --cov=crypto_trader --cov-report=term-missing`.
 - Keep PR #273 draft and unmerged until the full suite is green on its final head. Do not merge it on the strength of pre-merge PR #274 results alone.
+
+
+## Owner rerun on merged PR #273 head — 22 December 2026
+
+- Owner checked out and fast-forwarded `feat/platform-independent-spot-exchange-20261222` to exact head `e74ae0ead012f35cd40b03d1438ecef96efac7ab`, Python 3.12.3.
+- `ruff check src tests`: all checks passed.
+- `pytest --cov=crypto_trader --cov-report=term-missing`: 595 passed, 1 skipped in 42.30s; total coverage 81%. The single skip is the optional read-only public Binance integration test gated by `BINANCE_PUBLIC_INTEGRATION=1`.
+- The command pasted for this run did not contain `mypy`. The preceding mypy success (`Success: no issues found in 20 source files`) was on PR #274's pre-merge head `881134c3f776d3e657a42fe00879b6fa0e0a1af5`, not explicitly invoked at `e74ae0e`.
+- **Remaining acceptance step:** run `mypy` alone on the unchanged `e74ae0ead012f35cd40b03d1438ecef96efac7ab` checkout. Do not change files or pull new commits before doing so. If it passes, the exact PR #273 head has all three validation results. Then merge #273, remove its branch, close #270–#272 as superseded, and continue issue #94. If it fails, fix and rerun the complete suite.

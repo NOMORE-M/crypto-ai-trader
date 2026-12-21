@@ -1863,3 +1863,12 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 - PR #274 fixes nested package imports and strict typing in the Binance adapter, corrects missing commas in two SQLite execute calls, and adds a journal status update regression test.
 - Merged PR #274 into PR #273 as squash commit `ad4a70543c94fdc87a076e6ad1742491ebde9a24`. That commit becomes the PR #273 branch head at this checkpoint.
 - **Pending:** rerun the complete Ruff + mypy + pytest command on the merged PR #273 head before merging PR #273. The PR #274 test output is not treated as validation of the merged integration tree.
+
+
+## 2026-12-22 — owner rerun of merged PR #273 integration head
+
+- Exact branch head: `e74ae0ead012f35cd40b03d1438ecef96efac7ab`; Python 3.12.3.
+- Owner reports `ruff check src tests` passed.
+- Owner reports `pytest --cov=crypto_trader --cov-report=term-missing`: 595 passed, 1 skipped in 42.30s; total coverage 81%.
+- The pasted command did not include `mypy`; it was not run on this exact integration head. Previous successful mypy result was on PR #274 pre-merge head `881134c3f776d3e657a42fe00879b6fa0e0a1af5`.
+- **Pending:** run `mypy` on unchanged `e74ae0e`. Do not merge PR #273 until this result is green.
