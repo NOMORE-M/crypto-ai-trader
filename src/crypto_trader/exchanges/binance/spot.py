@@ -605,12 +605,19 @@ class BinanceSpotAdapter:
         ):
             if local_positions.get(instrument, _ZERO) != remote_positions.get(instrument, _ZERO):
                 issues.append(f"position_mismatch:{instrument.symbol}")
-        local_orders = {item.client_order_id for item in local.open_orders}
-        remote_orders = {item.client_order_id for item in remote.open_orders}
-        for client_id in sorted(local_orders - remote_orders):
+        local_orders = {item.client_order_id: item for item in local.open_orders}
+        remote_orders = {item.client_order_id: item for item in remote.open_orders}
+        for client_id in sorted(set(local_orders) - set(remote_orders)):
             issues.append(f"local_open_order_missing_remote:{client_id}")
-        for client_id in sorted(remote_orders - local_orders):
+        for client_id in sorted(set(remote_orders) - set(local_orders)):
             issues.append(f"remote_open_order_missing_local:{client_id}")
+        for client_id in sorted(set(local_orders) & set(remote_orders)):
+            local_order = local_orders[client_id]
+            remote_order = remote_orders[client_id]
+            if local_order.status is not remote_order.status:
+                issues.append(f"open_order_status_mismatch:{client_id}")
+            if local_order.filled_quantity != remote_order.filled_quantity:
+                issues.append(f"open_order_fill_mismatch:{client_id}")
         return ExchangeReconciliationReport(
             consistent=not issues,
             issues=tuple(issues),
