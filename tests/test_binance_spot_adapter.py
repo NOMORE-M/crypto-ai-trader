@@ -367,6 +367,28 @@ async def test_binance_exchange_info_filters_preserve_market_notional_flags() ->
 
 
 @pytest.mark.asyncio
+async def test_binance_order_journal_update_persists_status(tmp_path) -> None:
+    clock = FakeClock()
+    pair = instrument()
+    adapter = make_adapter(
+        httpx.MockTransport(lambda request: httpx.Response(200, json={})),
+        clock,
+        pair,
+        journal_path=str(tmp_path / "order-journal.sqlite3"),
+    )
+    request = order(clock, pair)
+    fingerprint = BinanceSpotAdapter._fingerprint(request)
+    adapter._journal_put(request, "BTCUSDT", fingerprint, "SUBMITTING", None)
+
+    adapter._journal_update(request.client_order_id, "FILLED", None)
+
+    journal_record = adapter._journal_get(request.client_order_id)
+    assert journal_record is not None
+    assert journal_record[2] == "FILLED"
+    await adapter.close()
+
+
+@pytest.mark.asyncio
 async def test_binance_persistent_kill_switch_blocks_orders_after_restart(tmp_path) -> None:
     clock = FakeClock()
     pair = instrument()
