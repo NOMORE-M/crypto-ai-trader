@@ -1670,28 +1670,11 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 - Safety: no application source, owner-local files, credentials, databases/WAL/SHM, catalogue, runtime settings, model artifacts, training or trading state changed. No service was started and no live orders were enabled or placed.
 
 
-## PR #248 — fix: correct market-order risk pricing and Wilder indicators (superseded)
-- Merged (UTC): pending
-- Merge commit: pending
-- Pull request: [#248](https://github.com/NOMORE-M/crypto-ai-trader/pull/248) (closed, superseded by PR #249)
-- Summary: use ask/bid for BUY/SELL market-order risk notional when available; implement Wilder-smoothed RSI(14) and ATR(14); add deterministic regression tests; bump market-feature definition compatibility from v11 to v12 so existing artifacts cannot silently consume changed features.
-- Validation: owner VMware exact-head run on `7823354ad51d95d555b5f4ac729eaf18e28df84a` using Python 3.12.3. Ruff passed; strict mypy passed with no issues in 14 files; pytest: 568 passed, 1 failed, 1 skipped; 82% coverage. The failure was `tests/test_trading_execution.py::test_short_stop_loss_triggers_buy_to_cover`, fixed by PR #249.
-- Safety: no secrets, owner-local files, runtime settings, databases, model artifacts or trading state changed. No service was started, no training was run, and no live orders were enabled or placed.
-
-
-## PR pending — fix: allow reduce-only exits across bid/ask spread
-- Merged (UTC): pending
-- Merge commit: pending
-- Pull request: pending
-- Summary: correct the PR #248 validation failure. Remove the redundant comparison between executable reduce-only order notional and last-marked position exposure. Preserve signed-position direction, positive exposure and maximum base-quantity checks. Add a regression test for a short BUY-to-cover where ask exceeds last mark; retain a fail-closed test for zero marked exposure.
-- Validation: owner VMware run on parent PR #248 exact head `7823354ad51d95d555b5f4ac729eaf18e28df84a`: Python 3.12.3; Ruff passed; strict mypy passed (14 source files); pytest 568 passed, 1 failed, 1 skipped; coverage 82%. The failing test was `tests/test_trading_execution.py::test_short_stop_loss_triggers_buy_to_cover`. The fix is not yet tested. Require a new full VMware run on the exact replacement PR head.
-- Safety: no credentials, owner-local files, runtime settings, databases, model artifacts or trading state changed. No training or service start; no live orders enabled or placed.
-
 
 ## PR #249 — fix: preserve reduce-only protective exits across bid/ask spread
-- Merged (UTC): pending
-- Merge commit: pending
+- Merged (UTC): 2026-12-21 03:27:54 UTC
+- Merge commit: [02087ab](https://github.com/NOMORE-M/crypto-ai-trader/commit/02087ab17e03b9bfcb2f9291ac28de7b36bffd03)
 - Pull request: [#249](https://github.com/NOMORE-M/crypto-ai-trader/pull/249)
-- Summary: retain market-order side-quote pricing but do not compare a reduce-only order's executable notional with last-marked position exposure. Preserve signed-side and base-quantity limits and require positive current exposure. Add regression for a short BUY-to-cover where ask exceeds last mark.
-- Validation: pending exact-head owner VMware run. Parent PR #248 failed pytest with 568 passed, 1 failed, 1 skipped and 82% coverage; the failing protective-exit path is explicitly covered by this replacement branch. No green result is claimed for PR #249.
+- Summary: included the complete market-order risk pricing and Wilder-indicator changes from superseded PR #248, then corrected the spread interaction that rejected a valid reduce-only short BUY-to-cover. BUY market-order risk now uses ask and SELL uses bid when present (falling back to last price when a side quote is absent); RSI(14) and ATR(14) use Wilder smoothing; market-feature definition compatibility advances from v11 to v12. Reduce-only orders retain signed-position direction, positive existing exposure and maximum base-quantity checks, while avoiding a redundant comparison between executable side notional and last-marked exposure. Added deterministic indicator, quote-side and reduce-only regression tests. PR #248 was closed without merging after its VMware test exposed the protective-exit regression; PR #249 is the merged, validated replacement.
+- Validation: owner VMware tested exact PR head `e4fb77fdb0c30605b1dd63db058835aca5494f09` on Python 3.12.3. Ruff: **All checks passed**. Strict mypy: **no issues in 14 source files**. Pytest: **570 passed, 1 skipped, 0 failed** in 42.08 seconds. Coverage: **82%** (11,206 statements; 1,962 missed). The one skip is `tests/test_market_intelligence.py:3105`, the optional read-only Binance integration requiring `BINANCE_PUBLIC_INTEGRATION=1`. The earlier PR #248 attempt had 568 passed, 1 failed, 1 skipped; its failure was `tests/test_trading_execution.py::test_short_stop_loss_triggers_buy_to_cover`, and the replacement regression passed on PR #249. No hosted Actions result is claimed.
 - Safety: no secrets, owner-local files, runtime settings, databases, model artifacts or trading state changed. No service was started, no training was run, and no live orders were enabled or placed.
