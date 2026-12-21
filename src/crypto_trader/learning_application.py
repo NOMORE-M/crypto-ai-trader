@@ -9067,6 +9067,45 @@ class LocalApplicationOrchestrator:
                         if plan is not None and plan.horizon_exit_at is not None
                         else None
                     ),
+                    "protective_exit_status": (
+                        "deferred"
+                        if plan is not None and plan.deferred_reason is not None
+                        else ("active" if plan is not None else "not_configured")
+                    ),
+                    "protective_exit_deferred_reason": (
+                        plan.deferred_reason if plan is not None else None
+                    ),
+                    "protective_exit_deferred_quantity": (
+                        str(plan.quantity)
+                        if plan is not None and plan.deferred_reason is not None
+                        else None
+                    ),
+                    "protective_exit_deferred_trigger": (
+                        plan.deferred_trigger if plan is not None else None
+                    ),
+                    "protective_exit_deferred_side": (
+                        plan.deferred_side.value
+                        if plan is not None and plan.deferred_side is not None
+                        else None
+                    ),
+                    "protective_exit_deferred_price_basis": (
+                        plan.deferred_price_basis if plan is not None else None
+                    ),
+                    "protective_exit_deferred_executable_price": (
+                        str(plan.deferred_executable_price)
+                        if plan is not None and plan.deferred_executable_price is not None
+                        else None
+                    ),
+                    "protective_exit_deferred_minimum_notional": (
+                        str(plan.deferred_min_notional)
+                        if plan is not None and plan.deferred_min_notional is not None
+                        else None
+                    ),
+                    "protective_exit_deferred_checked_at": (
+                        plan.deferred_checked_at.isoformat()
+                        if plan is not None and plan.deferred_checked_at is not None
+                        else None
+                    ),
                 }
             )
 
