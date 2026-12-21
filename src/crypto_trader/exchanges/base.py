@@ -276,6 +276,28 @@ class ExchangeAccountSnapshot:
 
 
 @dataclass(frozen=True, slots=True)
+class LocalOrderState:
+    """Persisted local request/result pair supplied during exchange reconciliation."""
+
+    request: OrderRequest
+    result: OrderResult
+
+    def __post_init__(self) -> None:
+        if self.request.client_order_id != self.result.client_order_id:
+            raise ValueError("Local order request and result IDs must match.")
+
+
+class LocalExchangeStateProvider(Protocol):
+    """Read-only bridge from an application ledger into exchange reconciliation."""
+
+    async def list_local_orders(self) -> Sequence[LocalOrderState]:
+        """Return persisted local order requests and their latest normalized states."""
+
+    async def list_local_positions(self) -> Sequence[ExchangePosition]:
+        """Return persisted local positions with quantities for the Spot universe."""
+
+
+@dataclass(frozen=True, slots=True)
 class ExchangeReconciliationReport:
     """Result of comparing durable local state with normalized exchange state."""
 
@@ -345,6 +367,8 @@ __all__ = [
     "ExchangePosition",
     "ExchangeReconciliationReport",
     "FeeSchedule",
+    "LocalExchangeStateProvider",
+    "LocalOrderState",
     "RateLimit",
     "SymbolRules",
 ]
