@@ -196,6 +196,7 @@ def make_snapshot(
     total_exposure: Decimal = Decimal("1000"),
     instrument_exposure: Decimal = Decimal("100"),
     daily_realised_pnl: Decimal = Decimal("-50"),
+    daily_starting_equity: Decimal = Decimal("10000"),
     open_positions_count: int = 2,
     instrument_position_quantity: Decimal = Decimal("0"),
 ) -> PortfolioRiskSnapshot:
@@ -206,6 +207,7 @@ def make_snapshot(
         total_exposure=total_exposure,
         instrument_exposure=instrument_exposure,
         daily_realised_pnl=daily_realised_pnl,
+        daily_starting_equity=daily_starting_equity,
         open_positions_count=open_positions_count,
         instrument_position_quantity=instrument_position_quantity,
     )
@@ -687,7 +689,10 @@ async def test_independent_risk_manager_fails_closed_when_portfolio_state_is_una
 
 @pytest.mark.asyncio
 async def test_independent_risk_manager_rejects_daily_loss_limit() -> None:
-    snapshot = make_snapshot(daily_realised_pnl=Decimal("-500"))
+    snapshot = make_snapshot(
+        equity=Decimal("9500"),
+        daily_realised_pnl=Decimal("-500"),
+    )
     manager = make_risk_manager(snapshot=snapshot, ticker=make_ticker())
     result = await manager.evaluate(make_order())
     assert result.status is RiskDecisionStatus.REJECTED
