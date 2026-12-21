@@ -1677,3 +1677,12 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 - Summary: use ask/bid for BUY/SELL market-order risk notional when available; implement Wilder-smoothed RSI(14) and ATR(14); add deterministic regression tests; bump market-feature definition compatibility from v11 to v12 so existing artifacts cannot silently consume changed features.
 - Validation: implementation and test changes reviewed against the current source. No local checkout, Ruff, mypy, pytest, walk-forward training, or backtest was run in this environment. VMware exact-head quality-suite output is required before merge.
 - Safety: no secrets, owner-local files, runtime settings, databases, model artifacts or trading state changed. No service was started, no training was run, and no live orders were enabled or placed.
+
+
+## PR pending — fix: allow reduce-only exits across bid/ask spread
+- Merged (UTC): pending
+- Merge commit: pending
+- Pull request: pending
+- Summary: correct the PR #248 validation failure. Remove the redundant comparison between executable reduce-only order notional and last-marked position exposure. Preserve signed-position direction, positive exposure and maximum base-quantity checks. Add a regression test for a short BUY-to-cover where ask exceeds last mark; retain a fail-closed test for zero marked exposure.
+- Validation: owner VMware run on parent PR #248 exact head `7823354ad51d95d555b5f4ac729eaf18e28df84a`: Python 3.12.3; Ruff passed; strict mypy passed (14 source files); pytest 568 passed, 1 failed, 1 skipped; coverage 82%. The failing test was `tests/test_trading_execution.py::test_short_stop_loss_triggers_buy_to_cover`. The fix is not yet tested. Require a new full VMware run on the exact replacement PR head.
+- Safety: no credentials, owner-local files, runtime settings, databases, model artifacts or trading state changed. No training or service start; no live orders enabled or placed.
