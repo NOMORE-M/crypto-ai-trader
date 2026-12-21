@@ -1449,27 +1449,6 @@ class SQLitePaperTradingStore:
             )
             return starting_equity
 
-    def daily_starting_equity(self, quote_asset: str, now: datetime) -> Decimal:
-        """Read the persisted baseline for the requested UTC day."""
-        quote = quote_asset.strip().upper()
-        utc_date = _aware_utc(now, "now").date().isoformat()
-        with self._lock:
-            if self._closed:
-                raise TradingExecutionError("Paper trading store is closed.")
-            row = self._connection.execute(
-                """
-                SELECT starting_equity FROM paper_daily_equity
-                WHERE quote_asset = ? AND utc_date = ?
-                """,
-                (quote, utc_date),
-            ).fetchone()
-        if row is None:
-            raise PaperPortfolioError("Daily starting-equity baseline is unavailable.")
-        starting_equity = Decimal(row["starting_equity"])
-        if starting_equity <= _ZERO:
-            raise PaperPortfolioError("Daily starting-equity baseline is invalid.")
-        return starting_equity
-
     def build_risk_snapshot(self, instrument: Instrument, now: datetime) -> PortfolioRiskSnapshot:
         now_utc = _aware_utc(now, "now")
         # A direct store caller also gets a baseline. The live module calls this
