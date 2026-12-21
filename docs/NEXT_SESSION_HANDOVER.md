@@ -1549,3 +1549,11 @@ The owner-side sync and PR #239 worktree cleanup are complete. Do not repeat eit
 - Fix: add `MarketTicker` to the existing `.foundation` import block. This is the only source change in the correction commit.
 - Corrected PR head: `7b9d92914bd9e78552ca8e375044a14a722e595e`. Three regression tests remain: immediate quote divergence, partial-order resumption at a changed quote, and enforcement of risk-manager freshness on supplied tickers.
 - No passing result is claimed. Run the full README command on this corrected exact head. If green, merge PR #264 and delete the branch; if red, diagnose and correct on GitHub before requesting another run.
+
+
+## PR #264 — F821 import correction clarified (21 December 2026, Sydney)
+
+- The owner supplied this command: `pytest --cov=crypto_trader --cov-report=term-missing`. Its output contained a Ruff-style `F821 Undefined name MarketTicker` diagnostic at `src/crypto_trader/ai_prediction_decision.py:598`, but did not contain a pytest summary. It does not establish that separate Ruff or mypy steps ran.
+- Cause: the new optional risk-manager annotation referred to `MarketTicker` without importing it. Corrected by adding `MarketTicker` to the existing `.foundation` import block; code commit `7b9d92914bd9e78552ca8e375044a14a722e595e`.
+- PR #264 remains open. No Python test result is claimed. The current GitHub PR head must receive the full README command `ruff check src tests && mypy && pytest --cov=crypto_trader --cov-report=term-missing`.
+- After a green exact-head result, merge PR #264, delete its branch, then continue issue #94. A red result must be diagnosed and fixed before another test request.

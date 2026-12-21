@@ -977,3 +977,8 @@ This is a paper execution risk-control correction, not a strategy/model change. 
 ### PR #264 first VMware lint failure and correction (21 December 2026)
 
 The first owner run pulled PR head `d813ad1f0ec815fba053e9bcf5aed99132441579` on Python 3.12.3 and stopped at Ruff with `F821 Undefined name MarketTicker` in the new `IndependentRiskManager.evaluate(..., ticker_override: MarketTicker | None)` annotation. The type was available from `foundation.py` but was missing from the module's import block. Added the explicit `MarketTicker` import. Corrected PR head: `7b9d92914bd9e78552ca8e375044a14a722e595e`. This failure occurred before mypy or pytest, so neither has run on the failed nor corrected head. No test pass is claimed.
+
+
+### F821 diagnostic — missing risk ticker import (21 December 2026)
+
+The owner supplied `pytest --cov=crypto_trader --cov-report=term-missing`; the output contained the Ruff-style `F821 Undefined name MarketTicker` finding at the new risk-manager annotation. No pytest summary was included, and separate Ruff/mypy execution is not established by the supplied transcript. Added the existing `MarketTicker` domain type to the `.foundation` imports in source commit `7b9d92914bd9e78552ca8e375044a14a722e595e`. The corrected branch still requires the full exact-head VMware suite; no passing count is claimed.
