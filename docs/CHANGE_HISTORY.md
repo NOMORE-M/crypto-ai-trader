@@ -1917,3 +1917,12 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 - Issue #94 remains open for owner-local quote continuity, selected-signal spread coverage and corporate-action eligibility. No new held-out model accuracy or profitability claim is made.
 - Remaining live-readiness work: production durable `LocalExchangeState`, application runtime wiring, complete dynamic/account-specific symbol filters and fee treatment, absolute quantity cap, 90-day paper soak and account-specific permission review. Keep live mode disabled.
 - Three older non-main branches remain and were not deleted: `docs/2026-12-22-audit-research-inventory`, `feat/dashboard-log-tab-20261222`, and `fix/daily-mark-to-market-loss-20261222`. The available GitHub connector has no delete-ref operation.
+
+## PR #277 — docs: finalize audit merges and VMware acceptance checkpoint
+
+- Documentation-only PR [#277](https://github.com/NOMORE-M/crypto-ai-trader/pull/277), branch `docs/2026-12-22-final-merge-checkpoint`.
+- Refreshes README Progress / Next, audit inventory, next-session handover and Spot safety research after PRs #275 and #276 merged.
+- Records the owner-provided VMware result: Ruff passed; mypy no issues in 20 source files; pytest 599 passed / 1 skipped in 51.01s; 82% total coverage; all three command statuses were zero.
+- Corrects the prior Spot safety research note, which said its tests were unrun before the owner supplied the full result.
+- A tree comparison against current `main` confirmed all 37 Python source/test files are unchanged in PR #277. The source/test tree already passed the full suite in VMware; this PR is documentation-only.
+- Remaining issue #94 owner-data gates and live-readiness blockers are documented. Three older branch refs are still present because the available GitHub connector does not support delete-ref operations.

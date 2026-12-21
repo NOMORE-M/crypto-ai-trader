@@ -139,7 +139,7 @@ The following changes were implemented after the historical source snapshot audi
 
 ### Current main and merged work
 
-- Current `main` is `27412c9db6a9513c0450901837ccd8470f00f362`. The recursive Git tree contains 64 tracked blobs.
+- At the post-merge documentation checkpoint, `main` was `27412c9db6a9513c0450901837ccd8470f00f362`; its recursive Git tree contained 64 tracked blobs. The docs-only PR #277 changes no source or test files.
 - PR #273 and the PR #274 follow-up are integrated. PR #275 (point-in-time spread receive-time integrity) merged as `aec6cb9ae31fef1793163c42690b20d123ee5166`. PR #276 (Binance Spot startup reconciliation and locally bounded reduce-only SELLs) merged as `27412c9db6a9513c0450901837ccd8470f00f362`.
 - Issue #94 remains open. The timestamp code defect is fixed; owner-local spread continuity, selected-signal coverage and corporate-action eligibility remain unresolved.
 - Three old non-main branches remain: `docs/2026-12-22-audit-research-inventory`, `feat/dashboard-log-tab-20261222`, and `fix/daily-mark-to-market-loss-20261222`. They are not open PR heads. The GitHub connector available in this session exposes repository fetches via GET only and no delete-ref action; no remote branch was deleted or falsely reported deleted.
