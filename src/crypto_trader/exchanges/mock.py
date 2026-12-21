@@ -273,7 +273,12 @@ class MockExchangeAdapter:
         self._balances.update(new_balances)
 
         previous_position = self._positions.get(request.instrument)
-        previous_quantity = previous_position.quantity if previous_position else _ZERO
+        previous_balance = self._balances.get(request.instrument.base_asset)
+        previous_quantity = (
+            previous_position.quantity
+            if previous_position is not None
+            else previous_balance.total if previous_balance is not None else _ZERO
+        )
         new_quantity = (
             previous_quantity + quantity
             if request.side.value == "buy"
@@ -281,12 +286,13 @@ class MockExchangeAdapter:
         )
         average_entry = previous_position.average_entry_price if previous_position else None
         if request.side.value == "buy":
-            previous_cost = (
-                average_entry * previous_quantity
-                if average_entry is not None and previous_quantity > _ZERO
-                else _ZERO
-            )
-            average_entry = (previous_cost + price * quantity) / new_quantity
+            if previous_quantity == _ZERO:
+                average_entry = price
+            elif average_entry is not None and previous_quantity > _ZERO:
+                previous_cost = average_entry * previous_quantity
+                average_entry = (previous_cost + price * quantity) / new_quantity
+            else:
+                average_entry = None
         if new_quantity == _ZERO:
             self._positions.pop(request.instrument, None)
         else:
