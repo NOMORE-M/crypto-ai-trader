@@ -612,6 +612,24 @@ class BinanceSpotAdapter:
 
     async def resume(self) -> None:
         async with self._order_lock:
+            self._ensure_open()
+            self._ensure_credentials()
+            if self._local_state is None:
+                raise ExchangeAdapterError(
+                    ExchangeErrorCode.EXCHANGE_HALTED,
+                    "Cannot clear the Binance halt without durable local-state reconciliation.",
+                )
+            report = await self.reconcile()
+            if not report.consistent:
+                raise ExchangeAdapterError(
+                    ExchangeErrorCode.EXCHANGE_HALTED,
+                    "Cannot clear the Binance halt while account reconciliation is inconsistent.",
+                )
+            if await self.list_open_orders():
+                raise ExchangeAdapterError(
+                    ExchangeErrorCode.EXCHANGE_HALTED,
+                    "Cannot clear the Binance halt while exchange open orders remain.",
+                )
             self._halted = False
             self._consecutive_errors = 0
             self._write_halt_state(False)
