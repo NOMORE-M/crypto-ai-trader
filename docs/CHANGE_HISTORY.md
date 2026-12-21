@@ -1607,7 +1607,9 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 - Safety: no live execution, order/risk policy, database migration or owner-local data changes. No live orders were enabled or placed.
 
 ## PR #240 — docs: record PR #239 validation and merge checkpoint
-- Status: pending merge
-- Summary: update README, change history and handover to record PR #239's exact-head VMware validation, merge commit, v11 compatibility state and automatic branch deletion; correct the stale pending-validation checkpoint.
-- Validation: documentation-only review against owner-supplied terminal output and verified GitHub PR/commit/branch metadata. No Python behaviour tests are required or claimed.
+- Merged (UTC): 2026-12-21 02:28:49 UTC
+- Merge commit: [37a0b45](https://github.com/NOMORE-M/crypto-ai-trader/commit/37a0b4560336a5f1d3a76b152d25a5387b16a433)
+- Pull request: [#240](https://github.com/NOMORE-M/crypto-ai-trader/pull/240)
+- Summary: updated the README, change history and handover with PR #239's exact-head VMware validation, merge commit, v11 compatibility state and automatic branch deletion; corrected the stale pending-validation checkpoint.
+- Validation: documentation-only review against owner-supplied terminal output and verified GitHub PR/commit/branch metadata. No Python behaviour tests or fresh VMware run were claimed.
 - Safety: no application source, credentials, owner-local files, databases/WAL/SHM, catalogue, settings, model artifacts, runtime, training or trading state changed.
