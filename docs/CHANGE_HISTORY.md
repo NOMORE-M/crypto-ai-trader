@@ -1646,9 +1646,17 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 - Safety: no application source, owner-local files, credentials, databases/WAL/SHM, catalogue, runtime settings, model artifacts, training or trading state changed. No service was started and no live orders were enabled or placed.
 
 ## PR #245 — docs: finalize PR #244 merge metadata and current-main checkpoint
-- Merged (UTC): pending
-- Merge commit: pending
+- Merged (UTC): 2026-12-21 02:47:36 UTC
+- Merge commit: [d983802](https://github.com/NOMORE-M/crypto-ai-trader/commit/d98380213f9fc74269e7f0ac5ecdd62f4b3c8183)
 - Pull request: [#245](https://github.com/NOMORE-M/crypto-ai-trader/pull/245)
 - Summary: record PR #244's verified merge timestamp and commit, synchronize README and handover to current `main`, and note the unresolved hosted Actions failures without inferring their cause.
 - Validation: documentation-only review against verified GitHub PR #244 metadata, current repository state and the previously supplied owner-runtime/process output. PR #244's Python 3.11/3.12 quality jobs and merge-history finalizer reported failures with no step details; log retrieval returned `404 BlobNotFound`. No Python behaviour tests, fresh VMware test run or runtime start are claimed.
+- Safety: no application source, owner-local files, credentials, databases/WAL/SHM, catalogue, runtime settings, model artifacts, training or trading state changed. No service was started and no live orders were enabled or placed.
+
+## PR #246 — docs: finalize PR #245 merge metadata and current-main checkpoint
+- Merged (UTC): pending
+- Merge commit: pending
+- Pull request: [#246](https://github.com/NOMORE-M/crypto-ai-trader/pull/246)
+- Summary: record PR #245's verified merge timestamp and commit, synchronize README and handover to current `main`, and record the unresolved PR #245 hosted Actions failures without inferring their cause.
+- Validation: documentation-only review against verified GitHub PR #245 metadata, the current repository and owner-provided process state. PR #245's Python 3.11/3.12 quality jobs, change-history check and merge-history finalizer reported failures with no step details. No Python behaviour tests, fresh VMware test run, runtime API inspection or service start are claimed.
 - Safety: no application source, owner-local files, credentials, databases/WAL/SHM, catalogue, runtime settings, model artifacts, training or trading state changed. No service was started and no live orders were enabled or placed.
