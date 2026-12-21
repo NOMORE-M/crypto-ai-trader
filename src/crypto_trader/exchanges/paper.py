@@ -34,6 +34,8 @@ class PaperExchangeAdapter:
         execution: TradingExecutionModule,
         clock: Clock,
     ) -> None:
+        if market_data.exchange_id != execution.market_data_source.exchange_id:
+            raise ValueError("Paper adapter market-data and execution exchanges must match.")
         self._market_data = market_data
         self._execution = execution
         self._clock = clock
