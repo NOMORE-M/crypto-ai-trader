@@ -337,6 +337,7 @@ class BinanceSpotAdapter:
                 else True
             ),
             market_quantity_step=self._positive_or_none(market_lot.get("stepSize")),
+            market_lot_size_present="MARKET_LOT_SIZE" in filters,
             market_minimum_quantity=self._positive_or_none(market_lot.get("minQty")),
             market_maximum_quantity=self._positive_or_none(market_lot.get("maxQty")),
         )
@@ -490,8 +491,10 @@ class BinanceSpotAdapter:
 
         account = await self._account()
         permissions = account.get("permissions")
-        if account.get("canTrade") is not True or (
-            isinstance(permissions, list) and permissions and "SPOT" not in permissions
+        if (
+            account.get("canTrade") is not True
+            or not isinstance(permissions, list)
+            or "SPOT" not in permissions
         ):
             raise ExchangeAdapterError(ExchangeErrorCode.PERMISSION, "Binance account does not report Spot trading permission.")
         ticker = await self.get_ticker(order.instrument)
@@ -1066,6 +1069,8 @@ class BinanceSpotAdapter:
             or instrument.market_type != "crypto"
             or instrument.product_type != "spot"
             or instrument.supports_short
+            or not instrument.supports_long
+            or not instrument.is_active
         ):
             raise ExchangeAdapterError(ExchangeErrorCode.INVALID_SYMBOL, "Binance adapter only supports Spot instruments.")
 
@@ -1076,7 +1081,14 @@ class BinanceSpotAdapter:
 
     @staticmethod
     def _validate_static_instrument(instrument: Instrument) -> None:
-        if instrument.exchange_id != "binance" or instrument.product_type != "spot" or instrument.supports_short:
+        if (
+            instrument.exchange_id != "binance"
+            or instrument.market_type != "crypto"
+            or instrument.product_type != "spot"
+            or instrument.supports_short
+            or not instrument.supports_long
+            or not instrument.is_active
+        ):
             raise ExchangeAdapterError(ExchangeErrorCode.INVALID_SYMBOL, "Instrument is not Binance Spot.")
 
     def _ensure_credentials(self) -> None:
