@@ -13,6 +13,7 @@ import hmac
 import json
 import logging
 import math
+import re
 import sqlite3
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
@@ -277,6 +278,8 @@ class BinanceSpotAdapter:
         return SymbolRules(
             instrument=instrument,
             price_tick=self._positive_or_none(price.get("tickSize")),
+            minimum_price=self._positive_or_none(price.get("minPrice")),
+            maximum_price=self._positive_or_none(price.get("maxPrice")),
             quantity_step=self._positive_or_none(lot.get("stepSize")),
             minimum_quantity=self._positive_or_none(lot.get("minQty")),
             maximum_quantity=self._positive_or_none(lot.get("maxQty")),
@@ -376,6 +379,8 @@ class BinanceSpotAdapter:
         if self._halted:
             raise ExchangeAdapterError(ExchangeErrorCode.EXCHANGE_HALTED, "Binance adapter kill switch is active.")
         self._validate_instrument(order.instrument)
+        if not re.fullmatch(r"[A-Za-z0-9._:/-]{1,36}", order.client_order_id):
+            raise ExchangeAdapterError(ExchangeErrorCode.INVALID_ORDER, "Client order ID must be 1-36 safe ASCII characters.")
         if order.reduce_only:
             raise ExchangeAdapterError(ExchangeErrorCode.INVALID_ORDER, "reduce_only is not a Binance Spot order flag.")
         symbol = self._symbol(order.instrument)
@@ -394,6 +399,12 @@ class BinanceSpotAdapter:
                 outcome_unknown=True,
             )
 
+        account = await self._account()
+        permissions = account.get("permissions")
+        if account.get("canTrade") is not True or (
+            isinstance(permissions, list) and permissions and "SPOT" not in permissions
+        ):
+            raise ExchangeAdapterError(ExchangeErrorCode.PERMISSION, "Binance account does not report Spot trading permission.")
         ticker = await self.get_ticker(order.instrument)
         rules = await self.get_symbol_rules(order.instrument)
         price = order.limit_price or (
@@ -514,8 +525,10 @@ class BinanceSpotAdapter:
         )
 
     async def close(self) -> None:
-        if not self._closed and self._owns_client:
-            await self._client.aclose()
+        if not self._closed:
+            if self._owns_client:
+                await self._client.aclose()
+            self._journal.close()
         self._closed = True
 
     async def _account(self) -> dict[str, Any]:
