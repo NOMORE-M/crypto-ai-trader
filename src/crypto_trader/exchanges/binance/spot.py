@@ -147,6 +147,7 @@ class BinanceSpotAdapter:
         self._owns_client = client is None
         self._clock_offset_ms = 0
         self._clock_synchronised = False
+        self._last_clock_sync: datetime | None = None
         self._halted = False
         self._closed = False
         self._known_orders: dict[str, Instrument] = {}
@@ -383,6 +384,7 @@ class BinanceSpotAdapter:
         midpoint_ms = int((before.timestamp() + after.timestamp()) * 500)
         self._clock_offset_ms = server - midpoint_ms
         self._clock_synchronised = True
+        self._last_clock_sync = after
         return timedelta(milliseconds=self._clock_offset_ms)
 
     async def list_open_orders(
@@ -747,7 +749,12 @@ class BinanceSpotAdapter:
         if signed:
             self._ensure_credentials()
             assert self._api_key is not None and self._api_secret is not None
-            if not self._clock_synchronised:
+            now = self._clock.now_utc()
+            sync_age = (
+                (now - self._last_clock_sync).total_seconds()
+                if self._last_clock_sync is not None else float("inf")
+            )
+            if not self._clock_synchronised or sync_age > 60:
                 await self.synchronize_clock()
             values["timestamp"] = int(self._clock.now_utc().timestamp() * 1000) + self._clock_offset_ms
             values["recvWindow"] = self._recv_window_ms
@@ -790,6 +797,9 @@ class BinanceSpotAdapter:
                 continue
             if response.status_code >= 500:
                 self._record_failure()
+                if not mutation and attempt + 1 < attempts:
+                    await asyncio.sleep(min(0.5 * (2**attempt), 5.0))
+                    continue
                 raise ExchangeAdapterError(
                     ExchangeErrorCode.TIMEOUT_UNKNOWN if mutation else ExchangeErrorCode.UNAVAILABLE,
                     "Binance server error; request outcome must be reconciled.",
