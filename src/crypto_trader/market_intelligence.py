@@ -4017,16 +4017,25 @@ class MarketFeatureEngine:
 
     @staticmethod
     def _rsi(closes: Sequence[Decimal], period: int) -> Decimal | None:
-        if len(closes) <= period:
-            return None
+        """Return Wilder's RSI using the first-period seed and recursive smoothing."""
         changes = [
             closes[index] - closes[index - 1]
-            for index in range(len(closes) - period, len(closes))
+            for index in range(1, len(closes))
         ]
+        if len(changes) < period:
+            return None
         gains = [change if change > _ZERO else _ZERO for change in changes]
         losses = [-change if change < _ZERO else _ZERO for change in changes]
-        average_gain = sum(gains, start=_ZERO) / Decimal(period)
-        average_loss = sum(losses, start=_ZERO) / Decimal(period)
+        divisor = Decimal(period)
+        average_gain = sum(gains[:period], start=_ZERO) / divisor
+        average_loss = sum(losses[:period], start=_ZERO) / divisor
+        for gain, loss in zip(gains[period:], losses[period:], strict=True):
+            average_gain = (
+                average_gain * Decimal(period - 1) + gain
+            ) / divisor
+            average_loss = (
+                average_loss * Decimal(period - 1) + loss
+            ) / divisor
         if average_loss == _ZERO:
             return _HUNDRED if average_gain > _ZERO else Decimal("50")
         relative_strength = average_gain / average_loss
@@ -4034,20 +4043,27 @@ class MarketFeatureEngine:
 
     @staticmethod
     def _atr(candles: Sequence[Candle], period: int) -> Decimal | None:
-        if len(candles) < period:
+        """Return Wilder's ATR; every true range requires a prior candle close."""
+        if len(candles) <= period:
             return None
         true_ranges: list[Decimal] = []
-        start_index = len(candles) - period
-        for index in range(start_index, len(candles)):
+        for index in range(1, len(candles)):
             candle = candles[index]
-            previous_close = candles[index - 1].close if index > 0 else candle.close
-            true_range = max(
+            previous_close = candles[index - 1].close
+            true_ranges.append(max(
                 candle.high - candle.low,
                 abs(candle.high - previous_close),
                 abs(candle.low - previous_close),
-            )
-            true_ranges.append(true_range)
-        return _mean(true_ranges)
+            ))
+        if len(true_ranges) < period:
+            return None
+        divisor = Decimal(period)
+        average_atr = sum(true_ranges[:period], start=_ZERO) / divisor
+        for true_range in true_ranges[period:]:
+            average_atr = (
+                average_atr * Decimal(period - 1) + true_range
+            ) / divisor
+        return average_atr
 
     @staticmethod
     def _realised_volatility(
