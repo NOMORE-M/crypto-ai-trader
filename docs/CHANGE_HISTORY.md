@@ -1975,8 +1975,16 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 
 ## PR #282 — docs: finalize PR #281 merge metadata and current-main checkpoint
 
-- **Merged (UTC):** pending.
-- **Merge commit:** pending.
+- **Merged (UTC):** 2026-12-21 23:02:06 UTC (22 December 2026, 10:02:06 Sydney).
+- **Merge commit:** [6fa235a](https://github.com/NOMORE-M/crypto-ai-trader/commit/6fa235a3fb43525bf7114fe981c40ebc615aab51).
 - **Pull request:** [#282](https://github.com/NOMORE-M/crypto-ai-trader/pull/282).
 - Documentation-only follow-up: records PR #281's actual merge timestamp and commit, updates the current `main` tip and clarifies that the later documentation-only merge preserves all 37 source/test blobs from the exact VMware-tested PR #280 integration tree.
+- No production source, tests, runtime settings, owner-local data, credentials or trading state are changed. No Python behavior tests are claimed.
+
+## PR #283 — docs: finalize PR #282 merge metadata and current-state handover
+
+- **Merged (UTC):** pending.
+- **Merge commit:** pending.
+- **Pull request:** [#283](https://github.com/NOMORE-M/crypto-ai-trader/pull/283).
+- Documentation-only follow-up: records PR #282 merge metadata and removes stale point-in-time `main` SHA references from the current README/audit/handover status while preserving the verified PR #280 source/test validation checkpoint.
 - No production source, tests, runtime settings, owner-local data, credentials or trading state are changed. No Python behavior tests are claimed.
