@@ -479,3 +479,49 @@ The workflow files under `.github/workflows/` may remain as optional automation,
 
 **Next:** when the existing loopback application is already running, use GET-only `/api/quote-capture`, `/api/training`, `/api/models` and `/api/settings` to check current capture health, compare all-held-out-row spread coverage with selected-signal coverage, and read the active `APP_CORPORATE_ACTION_CATALOGUE_PATH`. Do not restart the app just for this inspection, call the training POST endpoint, or modify the catalogue. For a relative catalogue path, resolve it against the running application's working directory. Keep database/WAL/SHM, settings, model registry and paper ledger untouched; no backfill, training or promotion. Keep `TRADING_MODE=paper`, `LIVE_TRADING_ENABLED=false`, private keys blank and live orders disabled.
 
+
+## Roadmap position and next acceptance gates
+
+The project remains at **Stage 6 — paper validation and evidence-led improvement**. The integrated production learner remains the regularised linear model family. The long-term objective is to enter near cycle/local lows, accumulate in bounded tranches and exit into strength; no implementation or profitability claim is justified until point-in-time, after-cost validation across genuinely separate market cycles exists.
+
+**Current blockers, in order:**
+
+1. **Owner-data spread and corporate-action acceptance — issue #94.** The code-level point-in-time timestamp defect is fixed and merged in PR #275. Remaining work is owner-local quote continuity, selected-signal spread coverage and exact-instrument corporate-action eligibility. Do not treat the code fix as proof the held-out economic evidence gate passes.
+2. **Live integration remains blocked.** Despite the adapter-level safety work in PR #276, no production durable local-state provider or application runtime wiring exists. Complete dynamic symbol-filter preflight (including `PERCENT_PRICE` / `PERCENT_PRICE_BY_SIDE` and applicable asset/order-count filters), account-specific fee/discount handling, absolute quantity limits and account-specific permission confirmation remain outstanding. Keep `TRADING_MODE=paper`, `LIVE_TRADING_ENABLED=false`, and keys blank.
+3. **Corporate-action eligibility.** The checked-in catalogue example is intentionally empty. Owner-local coverage must be verified from exhaustive official-source evidence for the exact instruments and training interval. Do not infer splits or no-action coverage from OHLC jumps, partial searches or the current crosswalk. Keep training disabled until that gate passes.
+4. **After-cost, held-out model evaluation.** Only after gate 1 is accepted and selected-signal spread coverage is complete, run a scheduled multiplier-1 evaluation. Keep purged chronological splits, unseen-instrument holdouts, calibration, minimum signal support, complete selected-signal spread coverage and positive after-cost LONG protective-path return requirements unchanged. Compare with buy-and-hold and naive forecast baselines; report sample, period, drawdown and time-underwater.
+5. **Long-term accumulation strategy.** The available checked-in sample is not multiple complete market cycles. No validated cycle-low/high detector, scaled DCA entry or multi-tranche exit has been established. Freeze a strategy specification and costs before collecting new forward evidence; do not tune against the already examined holdout. Spot first; no leverage/futures.
+6. **Model challengers and features.** Keep the regularised linear model as benchmark. Test one feature/model change at a time on frozen walk-forward/unseen-asset splits and retain it only if repeated out-of-sample metrics and after-cost economics improve without worsening calibration or regime robustness.
+
+**Latest owner VMware test command:** `ruff check src tests && mypy && pytest --cov=crypto_trader --cov-report=term-missing`. Exact tested integration head `7964281346b4e5c6736c7ddbbadac7859fde1a8c`, Python 3.12.3: Ruff passed; strict mypy passed (20 source files); pytest **601 passed, 1 skipped, 0 failed in 55.61s**; total coverage **82%** (12,633 statements; 2,312 missed). The one skip is the optional read-only Binance public integration test. The earlier 599/1 result applies to an older tree and is retained only in historical records. Hosted Actions are not the acceptance gate.
+
+## Project documentation
+
+- [Local paper runtime operations and optional stability runbook](docs/LOCAL_PAPER_SOAK_RUNBOOK.md) — installation, safety, monitoring, bootstrap, training, backups and optional prolonged observation.
+- [Operator historical Spot data handoff](docs/OPERATOR_HANDOFF_2026-12-15.md) — owner-PC import/freshness audit evidence and strict no-reimport/no-new-backup constraints.
+- [Local-first architecture research](docs/LOCAL_FIRST_ARCHITECTURE_RESEARCH.md) — storage, deployment and integration constraints.
+- [Upward-surge feature research](docs/UPWARD_SURGE_FEATURE_RESEARCH.md) — evidence and feature research for the current forecasting target.
+- [Direction feature research](docs/DIRECTION_FEATURE_RESEARCH.md) — further point-in-time feature/data research.
+- [Deep feature and model analysis](docs/FEATURE_MODEL_DEEP_ANALYSIS.md) — source-code audit, long-surge hypotheses, model gaps and the empirical experiment roadmap.
+- [Multi-strategy research specification](docs/multi_strategy_research_specification.md) — research specification, not an approved strategy implementation.
+- [22 December repository audit inventory](docs/AUDIT_INVENTORY_2026-12-22.md) — complete tracked-file map, execution path, code-audit findings, unfinished work and continuation order.
+- [22 December model, strategy and exchange research](docs/research/2026-12-22_model_strategy_exchange_audit.md) — primary-source Binance API, market-prediction, Australian product-scope and methodology review.
+- [Change history](docs/CHANGE_HISTORY.md) — dated record of merged changes.
+- [Next-session handover](docs/NEXT_SESSION_HANDOVER.md) — current branch/PR state, safety boundaries, owner-PC evidence gaps and exact continuation steps.
+
+## Development and merge policy
+
+`main` is the only permanent integration branch. Every task uses one short-lived feature/fix/docs branch and one pull request targeting `main`. A branch is a disposable workspace, not a long-lived development line. GitHub automatically deletes a PR head when it merges because `delete_branch_on_merge=true`. PRs #273 and #275–#280 are integrated; documentation-only PRs #281–#283 are also merged. Issue #94 remains open for owner-local spread coverage, corporate-action eligibility and after-cost economic evaluation. Three older non-main snapshot branches remain and require deletion only after their divergence has been reviewed.
+
+Every pull request must add its own dated/pending entry to `docs/CHANGE_HISTORY.md` in the same PR. After merge, verify that the merge-history finalizer replaced the pending timestamp and SHA. If it did not, create a documentation-only follow-up after verifying the actual UTC merge time and merge commit; never guess either value or infer the cause of a failed/inaccessible workflow. Keep this README, `docs/NEXT_SESSION_HANDOVER.md` and the change history current whenever implementation, setup, safety, validation or owner-operator instructions change. README updates are part of the same relevant PR, not an informal future task.
+
+Before merging code, run Ruff, strict mypy and pytest locally in VMware using the commands above and attach the real output, exact tested commit and Python version to the PR. Once the required VMware checks pass on the exact proposed code head, merge without waiting for a separate owner permission prompt. This standing authorization does not replace the required test output: do not merge code on stale results, an untested head, or an empty Actions job. Documentation-only PRs need document/link/content review and an accurate change-history entry; they do not require Python behaviour tests and must not claim that such tests ran.
+
+Do not add live trading, hosted databases or hosted AI dependencies as part of routine feature work. Live execution remains unimplemented and requires a separate owner-approved design and review.
+
+### Issue #94 — point-in-time spread timestamp integrity (PR #275 merged; owner-data gates open)
+
+- Source review found that broad REST snapshots persist their local receive timestamp both in the `MarketObservation.observed_at` envelope and in `payload.quote_observed_at_ms`. The provider previously trusted the payload copy for freshness, although REST bookTicker has no exchange event time. A stale observation with an inconsistent payload copy could therefore be treated as fresh.
+- Merged PR #275 makes the observation envelope timestamp authoritative for broad snapshots and rejects a WebSocket quote timestamp later than the containing bucket's final receive time. Regression tests cover both invalid cases; valid collector output is unchanged.
+- Market-feature compatibility advanced from v12 to v13 so artifacts cannot silently reuse the prior behavior. The combined source/test tree passed the owner VMware suite: 599 passed, 1 skipped, 82% coverage. This is an input-integrity correction, not model-performance evidence.
+- The owner-local 21 December UTC quote audit confirms incomplete cadence: 1,166/1,653 five-minute slots, 487 unobserved slots, 230 gap intervals and a 535-minute longest gap. Its 540/540 universe-presence result uses a roughly 9.8-day-old ticker reference and is not selected-signal spread evidence. Current capture health, complete selected-signal spreads, exact-instrument corporate-action coverage and fresh multiplier-1 after-cost metrics remain unverified. Keep training disabled until the issue's owner-data gates pass.
