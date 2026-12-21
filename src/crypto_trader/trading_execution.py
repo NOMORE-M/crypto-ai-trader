@@ -651,6 +651,14 @@ class SQLitePaperTradingStore:
                 PRIMARY KEY (quote_asset, utc_date)
             );
 
+            CREATE TABLE IF NOT EXISTS paper_daily_equity (
+                quote_asset TEXT NOT NULL,
+                utc_date TEXT NOT NULL,
+                starting_equity TEXT NOT NULL,
+                captured_at TEXT NOT NULL,
+                PRIMARY KEY (quote_asset, utc_date)
+            );
+
             CREATE TABLE IF NOT EXISTS paper_ledger (
                 entry_id INTEGER PRIMARY KEY AUTOINCREMENT,
                 client_order_id TEXT NOT NULL,
@@ -1384,8 +1392,92 @@ class SQLitePaperTradingStore:
             "daily_realised_pnl": Decimal(daily["realised_pnl"]) if daily else _ZERO,
         }
 
+    def ensure_daily_equity_baseline(self, quote_asset: str, now: datetime) -> Decimal:
+        """Persist the first pre-refresh mark-to-market equity for each UTC day.
+
+        Called before live marks are refreshed, so a new day's baseline uses the
+        last persisted marks from before that refresh. The baseline survives
+        process restarts and is not overwritten by later snapshots in that day.
+        """
+        quote = quote_asset.strip().upper()
+        now_utc = _aware_utc(now, "now")
+        utc_date = now_utc.date().isoformat()
+        with self._transaction() as connection:
+            existing = connection.execute(
+                """
+                SELECT starting_equity FROM paper_daily_equity
+                WHERE quote_asset = ? AND utc_date = ?
+                """,
+                (quote, utc_date),
+            ).fetchone()
+            if existing is not None:
+                return Decimal(existing["starting_equity"])
+
+            account = connection.execute(
+                "SELECT cash_balance FROM paper_account WHERE quote_asset = ?",
+                (quote,),
+            ).fetchone()
+            if account is None:
+                raise PaperPortfolioError(
+                    f"Paper account for {quote} has not been initialised."
+                )
+            position_rows = connection.execute(
+                """
+                SELECT quantity, mark_price FROM paper_positions
+                WHERE quote_asset = ?
+                """,
+                (quote,),
+            ).fetchall()
+            starting_equity = Decimal(account["cash_balance"]) + sum(
+                (
+                    Decimal(row["quantity"]) * Decimal(row["mark_price"])
+                    for row in position_rows
+                ),
+                start=_ZERO,
+            )
+            if starting_equity <= _ZERO:
+                raise PaperPortfolioError(
+                    "Cannot establish a positive daily starting-equity baseline."
+                )
+            connection.execute(
+                """
+                INSERT INTO paper_daily_equity (
+                    quote_asset, utc_date, starting_equity, captured_at
+                ) VALUES (?, ?, ?, ?)
+                """,
+                (quote, utc_date, str(starting_equity), _timestamp(now_utc)),
+            )
+            return starting_equity
+
+    def daily_starting_equity(self, quote_asset: str, now: datetime) -> Decimal:
+        """Read the persisted baseline for the requested UTC day."""
+        quote = quote_asset.strip().upper()
+        utc_date = _aware_utc(now, "now").date().isoformat()
+        with self._lock:
+            if self._closed:
+                raise TradingExecutionError("Paper trading store is closed.")
+            row = self._connection.execute(
+                """
+                SELECT starting_equity FROM paper_daily_equity
+                WHERE quote_asset = ? AND utc_date = ?
+                """,
+                (quote, utc_date),
+            ).fetchone()
+        if row is None:
+            raise PaperPortfolioError("Daily starting-equity baseline is unavailable.")
+        starting_equity = Decimal(row["starting_equity"])
+        if starting_equity <= _ZERO:
+            raise PaperPortfolioError("Daily starting-equity baseline is invalid.")
+        return starting_equity
+
     def build_risk_snapshot(self, instrument: Instrument, now: datetime) -> PortfolioRiskSnapshot:
         now_utc = _aware_utc(now, "now")
+        # A direct store caller also gets a baseline. The live module calls this
+        # before refreshing marks so day rollover does not lose the prior mark.
+        daily_starting_equity = self.ensure_daily_equity_baseline(
+            instrument.quote_asset,
+            now_utc,
+        )
         positions = self.list_positions(instrument.quote_asset)
         account = self.account_values(instrument.quote_asset, now_utc)
         total_exposure = sum(
@@ -1416,6 +1508,7 @@ class SQLitePaperTradingStore:
             total_exposure=total_exposure,
             instrument_exposure=instrument_exposure,
             daily_realised_pnl=account["daily_realised_pnl"],
+            daily_starting_equity=daily_starting_equity,
             open_positions_count=len(positions),
             instrument_position_quantity=(
                 instrument_position.quantity if instrument_position else _ZERO
@@ -2496,11 +2589,15 @@ class TradingExecutionModule(OrderExecutor):
                 f"Paper account is configured for {self.config.quote_asset}, "
                 f"not {instrument.quote_asset}."
             )
+        now = _aware_utc(self.clock.now_utc(), "clock time")
+        # Capture the day's opening equity from the previous persisted marks
+        # before current quotes are written into the paper ledger.
+        self.store.ensure_daily_equity_baseline(self.config.quote_asset, now)
         positions = self.store.list_positions(self.config.quote_asset)
         for position in positions:
             ticker = await self._get_valid_ticker(position.instrument)
             self.store.update_mark(position.instrument, ticker.last_price, ticker.observed_at)
-        snapshot = self.store.build_risk_snapshot(instrument, self.clock.now_utc())
+        snapshot = self.store.build_risk_snapshot(instrument, now)
         return snapshot
 
     async def submit_order(
