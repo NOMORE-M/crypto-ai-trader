@@ -1526,7 +1526,16 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 
 
 ## PR #231 — docs: finalize PR 230 current owner checkpoint
-- Status: pending merge
-- Summary: record PR #230's exact merge timestamp and SHA, synchronize README and handover to current main, and preserve the last confirmed owner VMware HEAD at PR #229. Keep the next owner operation as a read-only model registry and latest-cycle diagnostic report.
+- Merged (UTC): 2026-12-21 01:46:16 UTC
+- Merge commit: [abef618](https://github.com/NOMORE-M/crypto-ai-trader/commit/abef61848482224c790f0432bc120d020f80b4ad)
+- Pull request: [#231](https://github.com/NOMORE-M/crypto-ai-trader/pull/231)
+- Summary: recorded PR #230's exact merge timestamp and SHA, synchronized README and handover to current main, and preserved the last confirmed owner VMware HEAD at PR #229. The next owner operation remains the read-only model registry and latest-cycle diagnostic report.
 - Safety: documentation-only. No application source, owner-local files, databases/WAL/SHM, catalogue, settings, model artifacts, runtime, training or trading state changed.
-- Validation: verified PR #230 merge metadata, current main SHA, one-branch/zero-open-PR inventory, and the three-file documentation-only diff. No Python behaviour tests or new owner commands are claimed.
+- Validation: verified PR #230 merge metadata, current main SHA, one-branch/zero-open-PR inventory, and the three-file documentation-only diff. No Python behaviour tests or new owner commands were claimed.
+
+
+## PR #232 — docs: record PR 231 current checkpoint
+- Status: pending merge
+- Summary: record PR #231's exact merge timestamp and SHA, refresh README and next-session handover to current main, and retain the last owner-confirmed VMware SHA and the next read-only model/decision diagnostics step.
+- Safety: documentation-only. No application source, owner-local files, databases/WAL/SHM, corporate-action catalogue, settings, model artifacts, runtime, training or trading state changed.
+- Validation: verified PR #231 merge metadata, current main SHA, sole permanent branch, zero open PRs, and the three-file documentation-only diff. No Python behaviour tests or owner commands are claimed.
