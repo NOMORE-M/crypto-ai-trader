@@ -1309,7 +1309,7 @@ def test_paper_execution_config_defaults_and_validates_open_position_limit() -> 
 
 
 @pytest.mark.asyncio
-async def test_trading_module_uses_configured_open_position_limit_by_default() -> None:
+async def test_trading_module_uses_configured_risk_limits_by_default() -> None:
     instrument = make_instrument()
     clock = FakeClock()
     source = FakeMarketDataSource(clock)
