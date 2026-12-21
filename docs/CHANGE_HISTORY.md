@@ -1814,3 +1814,15 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 - Validation: owner VMware, exact tested PR head `51c52146dcc4dd88a8105838b1c53fabe43ffc23`, Python 3.12.3: `ruff check src tests` passed (`All checks passed!`); `mypy` passed (`Success: no issues found in 14 source files`); `pytest --cov=crypto_trader --cov-report=term-missing` completed **581 passed, 1 skipped in 45.02s**; total coverage **83%**. The sole skip is the opt-in read-only Binance public integration check requiring `BINANCE_PUBLIC_INTEGRATION=1`. GitHub Actions jobs reported failure with `runner_id=0` and no steps (runner allocation); they did not execute tests and are not substituted for the owner VMware evidence.
 - Safety: paper-only. The action does not kill a PID, force-close SQLite, delete paper positions, change settings, enable training or enable live trading. It stops protective-exit monitoring while the application is disconnected; recorded paper positions remain stored. No owner-local files or databases were accessed or modified by the repository change.
 
+## PR #270 — feat: add dedicated dashboard application Logs page
+
+- Merged (UTC): pending
+- Merge commit: pending
+- Pull request: [#270](https://github.com/NOMORE-M/crypto-ai-trader/pull/270) (owner VMware validation pending)
+- Tested PR head: pending owner VMware validation on the final PR head
+- Branch: `feat/dashboard-log-tab-20261222`
+- Summary: add a dedicated Logs navigation page to the loopback dashboard. A thread-safe in-memory handler retains at most 2,000 application log records with per-message truncation; a read-only `GET /api/logs` endpoint returns a validated tail; the UI shows the latest 300 records with timestamps, severity filtering, logger names, manual refresh and automatic refresh while the page is open. Log messages are inserted as text rather than HTML.
+- Retention: the buffer is process-local, resets at application restart and does not reconstruct earlier terminal output. No log file, SQLite table or other persistent storage is created.
+- Validation: pending owner VMware validation of the exact final PR head using `ruff check src tests && mypy && pytest --cov=crypto_trader --cov-report=term-missing`.
+- Safety: read-only loopback dashboard endpoint; bounded memory and record size. No trading behaviour, configuration, credentials, owner-local databases/WAL/SHM, model artifacts or trading state are changed. Existing paper/live-trading safety gates remain unchanged.
+
