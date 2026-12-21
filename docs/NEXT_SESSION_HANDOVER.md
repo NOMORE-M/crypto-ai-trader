@@ -1620,7 +1620,7 @@ This is the authoritative post-merge update and supersedes the earlier PR #264 p
 
 ### PR #273 — final combined validation checkpoint
 
-- Pull request: [#273](https://github.com/NOMORE-M/crypto-ai-trader/pull/273), draft, base `main`, head branch `feat/platform-independent-spot-exchange-20261222`.
+- Pull request: [#273](https://github.com/NOMORE-M/crypto-ai-trader/pull/273), draft, base `main`, head branch `feat/platform-independent-spot-exchange-20261222`, exact head `d50456494eeb95cad9c85f2c56363c2e451fff0f`.
 - This PR consolidates the dashboard Logs feature, repository/research audit, persisted UTC daily-equity risk stop, normalized exchange interface, paper/mock adapters and isolated Binance Spot adapter.
 - Final full test command from README: `ruff check src tests && mypy && pytest --cov=crypto_trader --cov-report=term-missing`.
 - No suite result exists for this PR yet. Do not merge without exact-head output from the owner VMware.
