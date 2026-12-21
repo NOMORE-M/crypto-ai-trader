@@ -461,12 +461,304 @@ def _quote_snapshot_interval_ms(dataset: str) -> int | None:
     return _fixed_interval_ms(dataset[len(prefix):])
 
 
+
+def _quote_snapshot_batch_cadence_report(
+    connection: sqlite3.Connection,
+    datasets: set[str],
+    reference_universes: dict[str, set[tuple[str, str]]],
+    universe_source: str,
+) -> dict[str, object]:
+    """Summarise broad quote-snapshot batches, daily cadence and inter-batch gaps.
+
+    The query is run on the caller's read-only connection. The current ticker or
+    historical-candle inventory is included only as a cardinality reference; it
+    is not treated as a proven historical universe for each stored batch.
+    """
+
+    def value_summary(values: list[int]) -> dict[str, int | float | None]:
+        ordered = sorted(values)
+        if not ordered:
+            return {"minimum": None, "median": None, "p90": None, "maximum": None}
+        middle = len(ordered) // 2
+        median = (
+            (ordered[middle - 1] + ordered[middle]) / 2
+            if len(ordered) % 2 == 0 else ordered[middle]
+        )
+        p90_index = max(0, min(len(ordered) - 1, (9 * len(ordered) + 9) // 10 - 1))
+        return {
+            "minimum": ordered[0],
+            "median": median,
+            "p90": ordered[p90_index],
+            "maximum": ordered[-1],
+        }
+
+    output_series: list[dict[str, object]] = []
+    total_batches = 0
+    total_invalid_bucket_rows = 0
+    for dataset in sorted(datasets):
+        interval_ms = _quote_snapshot_interval_ms(dataset)
+        bucket_value = (
+            "CASE WHEN json_type(payload_json, '$.bucket_start_ms') "
+            "IN ('integer', 'real') THEN "
+            "CAST(json_extract(payload_json, '$.bucket_start_ms') AS INTEGER) "
+            "END"
+        )
+        alignment_divisor = interval_ms or 0
+        rows = connection.execute(
+            "SELECT source_id, schema_version, "
+            f"{bucket_value} AS bucket_start_ms, "
+            "COUNT(*) AS observation_rows, "
+            "COUNT(DISTINCT CASE WHEN exchange_id IS NOT NULL AND symbol IS NOT NULL "
+            "THEN exchange_id || char(31) || symbol END) AS distinct_instruments, "
+            "COUNT(DISTINCT symbol) AS distinct_symbols, "
+            "COUNT(DISTINCT observed_at_ms) AS distinct_receive_timestamps, "
+            "MIN(observed_at_ms) AS first_receive_ms, "
+            "MAX(observed_at_ms) AS last_receive_ms, "
+            f"SUM(CASE WHEN {bucket_value} IS NOT NULL AND (? > 0) "
+            f"AND ({bucket_value} % ?) != 0 THEN 1 ELSE 0 END) AS unaligned_rows "
+            "FROM market_observations WHERE dataset = ? "
+            f"GROUP BY source_id, schema_version, {bucket_value} "
+            "ORDER BY source_id, schema_version, bucket_start_ms",
+            (alignment_divisor, alignment_divisor, dataset),
+        ).fetchall()
+
+        series_rows: dict[tuple[str, int], list[dict[str, object]]] = {}
+        series_invalid_rows: Counter[tuple[str, int]] = Counter()
+        series_unaligned_rows: Counter[tuple[str, int]] = Counter()
+        for row in rows:
+            series_key = (str(row["source_id"]), int(row["schema_version"]))
+            bucket_raw = row["bucket_start_ms"]
+            if bucket_raw is None:
+                series_invalid_rows[series_key] += int(row["observation_rows"])
+                continue
+            bucket_ms = int(bucket_raw)
+            unaligned_rows = int(row["unaligned_rows"] or 0)
+            series_unaligned_rows[series_key] += unaligned_rows
+            try:
+                bucket_time = datetime.fromtimestamp(bucket_ms / 1000, tz=UTC)
+                first_receive_ms = int(row["first_receive_ms"])
+                last_receive_ms = int(row["last_receive_ms"])
+                first_receive_time = datetime.fromtimestamp(
+                    first_receive_ms / 1000, tz=UTC
+                )
+                last_receive_time = datetime.fromtimestamp(
+                    last_receive_ms / 1000, tz=UTC
+                )
+            except (OverflowError, OSError, ValueError) as exc:
+                raise SQLiteMaintenanceError(
+                    "Market-data database contains an invalid quote-batch timestamp."
+                ) from exc
+            series_rows.setdefault(series_key, []).append(
+                {
+                    "bucket_start_ms": bucket_ms,
+                    "bucket_start_utc": bucket_time.isoformat(),
+                    "utc_date": bucket_time.date().isoformat(),
+                    "bucket_aligned": (
+                        interval_ms is not None and bucket_ms % interval_ms == 0
+                    ),
+                    "observation_rows": int(row["observation_rows"]),
+                    "distinct_instruments": int(row["distinct_instruments"]),
+                    "distinct_symbols": int(row["distinct_symbols"]),
+                    "duplicate_instrument_rows": max(
+                        0,
+                        int(row["observation_rows"]) - int(row["distinct_instruments"]),
+                    ),
+                    "distinct_receive_timestamps": int(row["distinct_receive_timestamps"]),
+                    "receive_time_span_ms": max(0, last_receive_ms - first_receive_ms),
+                    "first_receive_utc": first_receive_time.isoformat(),
+                    "last_receive_utc": last_receive_time.isoformat(),
+                    "receive_offset_min_ms": first_receive_ms - bucket_ms,
+                    "receive_offset_max_ms": last_receive_ms - bucket_ms,
+                }
+            )
+
+        for (source_id, schema_version), batches in sorted(series_rows.items()):
+            row_sizes = [int(item["observation_rows"]) for item in batches]
+            instrument_sizes = [int(item["distinct_instruments"]) for item in batches]
+            symbol_sizes = [int(item["distinct_symbols"]) for item in batches]
+            aligned = sorted(
+                int(item["bucket_start_ms"])
+                for item in batches
+                if item["bucket_aligned"] is True
+            )
+            gap_intervals: list[dict[str, object]] = []
+            missing_slots = 0
+            longest_gap_ms = 0
+            for previous_ms, current_ms in zip(aligned, aligned[1:]):
+                delta_ms = current_ms - previous_ms
+                if interval_ms is not None and delta_ms > interval_ms:
+                    absent = max(0, (delta_ms // interval_ms) - 1)
+                    missing_slots += absent
+                    longest_gap_ms = max(longest_gap_ms, delta_ms)
+                    gap_intervals.append(
+                        {
+                            "previous_bucket_utc": datetime.fromtimestamp(
+                                previous_ms / 1000, tz=UTC
+                            ).isoformat(),
+                            "next_bucket_utc": datetime.fromtimestamp(
+                                current_ms / 1000, tz=UTC
+                            ).isoformat(),
+                            "gap_minutes": round(delta_ms / 60_000, 3),
+                            "missing_bucket_slots": absent,
+                        }
+                    )
+            expected_slots = (
+                ((aligned[-1] - aligned[0]) // interval_ms) + 1
+                if interval_ms is not None and len(aligned) >= 2 else
+                (1 if interval_ms is not None and len(aligned) == 1 else None)
+            )
+            reference_count = len(
+                reference_universes.get(dataset.removeprefix("spot_quote_snapshot_"), set())
+            )
+            daily: dict[str, dict[str, object]] = {}
+            for item in batches:
+                day = str(item["utc_date"])
+                aggregate = daily.setdefault(
+                    day,
+                    {
+                        "batch_count": 0,
+                        "total_observation_rows": 0,
+                        "distinct_instrument_counts": [],
+                        "observation_row_counts": Counter(),
+                        "buckets_matching_reference_count": 0,
+                        "buckets_below_reference_count": 0,
+                        "buckets_above_reference_count": 0,
+                    },
+                )
+                aggregate["batch_count"] = int(aggregate["batch_count"]) + 1
+                aggregate["total_observation_rows"] = (
+                    int(aggregate["total_observation_rows"])
+                    + int(item["observation_rows"])
+                )
+                cast_counts = aggregate["distinct_instrument_counts"]
+                assert isinstance(cast_counts, list)
+                cast_counts.append(int(item["distinct_instruments"]))
+                row_distribution = aggregate["observation_row_counts"]
+                assert isinstance(row_distribution, Counter)
+                row_distribution[int(item["observation_rows"])] += 1
+                if reference_count > 0:
+                    field = (
+                        "buckets_matching_reference_count"
+                        if int(item["distinct_instruments"]) == reference_count
+                        else (
+                            "buckets_below_reference_count"
+                            if int(item["distinct_instruments"]) < reference_count
+                            else "buckets_above_reference_count"
+                        )
+                    )
+                    aggregate[field] = int(aggregate[field]) + 1
+
+            daily_output: dict[str, dict[str, object]] = {}
+            for day, aggregate in sorted(daily.items()):
+                counts = aggregate["distinct_instrument_counts"]
+                row_distribution = aggregate["observation_row_counts"]
+                assert isinstance(counts, list) and isinstance(row_distribution, Counter)
+                daily_output[day] = {
+                    "batch_count": aggregate["batch_count"],
+                    "total_observation_rows": aggregate["total_observation_rows"],
+                    "distinct_instrument_count_summary": value_summary(counts),
+                    "observation_row_count_distribution": {
+                        str(size): count for size, count in sorted(row_distribution.items())
+                    },
+                    "buckets_matching_reference_count": (
+                        aggregate["buckets_matching_reference_count"]
+                    ),
+                    "buckets_below_reference_count": aggregate["buckets_below_reference_count"],
+                    "buckets_above_reference_count": aggregate["buckets_above_reference_count"],
+                }
+
+            aligned_set = set(aligned)
+            total_batches += len(batches)
+            invalid_rows = int(series_invalid_rows[(source_id, schema_version)])
+            unaligned_rows = int(series_unaligned_rows[(source_id, schema_version)])
+            total_invalid_bucket_rows += invalid_rows
+            output_series.append(
+                {
+                    "dataset": dataset,
+                    "source_id": source_id,
+                    "schema_version": schema_version,
+                    "timeframe": dataset.removeprefix("spot_quote_snapshot_"),
+                    "bucket_interval_ms": interval_ms,
+                    "reference_universe_source": universe_source,
+                    "reference_instrument_count": reference_count or None,
+                    "reference_note": (
+                        "Reference count is the latest local active-ticker inventory or "
+                        "labelled historical-candle fallback. It is a cardinality comparator, "
+                        "not proof of the historical instrument set for each batch."
+                    ),
+                    "batch_count": len(batches),
+                    "aligned_batch_count": len(aligned_set),
+                    "unaligned_batch_count": sum(
+                        1 for item in batches if item["bucket_aligned"] is False
+                    ),
+                    "unaligned_observation_rows": unaligned_rows,
+                    "invalid_bucket_observation_rows": invalid_rows,
+                    "first_bucket_utc": batches[0]["bucket_start_utc"] if batches else None,
+                    "last_bucket_utc": batches[-1]["bucket_start_utc"] if batches else None,
+                    "expected_bucket_slots_between_aligned_endpoints": expected_slots,
+                    "missing_bucket_slots_between_aligned_endpoints": (
+                        missing_slots if expected_slots is not None else None
+                    ),
+                    "gap_interval_count": len(gap_intervals),
+                    "longest_gap_minutes": (
+                        round(longest_gap_ms / 60_000, 3) if longest_gap_ms else 0
+                    ),
+                    "gap_intervals": gap_intervals,
+                    "observation_row_count_summary": value_summary(row_sizes),
+                    "distinct_instrument_count_summary": value_summary(instrument_sizes),
+                    "distinct_symbol_count_summary": value_summary(symbol_sizes),
+                    "observation_row_count_distribution": {
+                        str(size): count
+                        for size, count in sorted(Counter(row_sizes).items())
+                    },
+                    "distinct_instrument_count_distribution": {
+                        str(size): count
+                        for size, count in sorted(Counter(instrument_sizes).items())
+                    },
+                    "buckets_matching_reference_count": (
+                        sum(1 for item in batches
+                            if reference_count > 0
+                            and int(item["distinct_instruments"]) == reference_count)
+                    ),
+                    "buckets_below_reference_count": (
+                        sum(1 for item in batches
+                            if reference_count > 0
+                            and int(item["distinct_instruments"]) < reference_count)
+                    ),
+                    "buckets_above_reference_count": (
+                        sum(1 for item in batches
+                            if reference_count > 0
+                            and int(item["distinct_instruments"]) > reference_count)
+                    ),
+                    "daily_batches": daily_output,
+                    "batches": batches,
+                }
+            )
+
+    return {
+        "read_only": True,
+        "dataset_count": len(datasets),
+        "series_count": len(output_series),
+        "total_batches": total_batches,
+        "total_invalid_bucket_observation_rows": total_invalid_bucket_rows,
+        "series": output_series,
+        "scope_note": (
+            "Each group is identified by dataset, source_id and schema_version. Batch sizes "
+            "count stored rows and distinct exchange/symbol identities; duplicate identities "
+            "remain visible. Daily counts and gaps are based on numeric bucket_start_ms values. "
+            "No missing quote is backfilled, no quote payload is interpreted as executable, and "
+            "this diagnostic does not establish selected-signal spread coverage."
+        ),
+    }
+
+
 def market_data_coverage(
     directory: Path,
     *,
     timeframe: str | None = None,
     include_observations: bool = False,
     include_quote_continuity: bool = False,
+    include_quote_batch_cadence: bool = False,
     include_training_window_scope: bool = False,
     training_history_candle_limit: int = 60_000,
     training_quote_asset: str = "USDT",
@@ -493,6 +785,7 @@ def market_data_coverage(
         )
 
     uri = f"file:{quote(database_path.as_posix(), safe='/:')}?mode=ro"
+    include_quote_continuity = include_quote_continuity or include_quote_batch_cadence
     include_observations = include_observations or include_quote_continuity
     generated_at = datetime.now(UTC)
     generated_at_ms = int(generated_at.timestamp() * 1000)
@@ -750,6 +1043,8 @@ def market_data_coverage(
             total_observations = 0
             observation_datasets: list[str] = []
             quote_snapshot_continuity: list[dict[str, object]] = []
+            quote_snapshot_batch_cadence: dict[str, object] | None = None
+            quote_dataset_names: set[str] = set()
             quote_snapshot_universe_coverage: list[dict[str, object]] = []
             quote_universe_source = "not_assessed"
             quote_universe_by_timeframe: dict[str, set[tuple[str, str]]] = {}
@@ -1154,6 +1449,14 @@ def market_data_coverage(
                         }
                     )
 
+            if include_quote_batch_cadence:
+                quote_snapshot_batch_cadence = _quote_snapshot_batch_cadence_report(
+                    connection,
+                    quote_dataset_names,
+                    quote_universe_by_timeframe,
+                    quote_universe_source,
+                )
+
             # The candle inventory query can take long enough for the live collector to
             # write newer quote rows while this read-only report is running. Re-anchor
             # all ages and the report timestamp after the reads to avoid reporting those
@@ -1234,7 +1537,8 @@ def market_data_coverage(
 
             return {
                 "report_version": (
-                    3 if include_training_window_scope
+                    4 if include_quote_batch_cadence
+                    else 3 if include_training_window_scope
                     else 2 if include_quote_continuity
                     else 1
                 ),
@@ -1298,6 +1602,15 @@ def market_data_coverage(
                     "selected-signal spread coverage and after-cost evidence."
                     if include_quote_continuity
                     else "Not assessed; quote continuity was not requested."
+                ),
+                "quote_snapshot_batch_cadence_included": include_quote_batch_cadence,
+                "quote_snapshot_batch_cadence": quote_snapshot_batch_cadence,
+                "quote_snapshot_batch_cadence_note": (
+                    "Read-only per-bucket receive-time batch counts, daily distribution and "
+                    "inter-batch gap calculations. Current ticker inventory is a cardinality "
+                    "reference only and may differ from the historical universe."
+                    if include_quote_batch_cadence
+                    else "Not assessed; pass --include-quote-batch-cadence."
                 ),
                 "quote_snapshot_universe_completeness": (
                     "Universe-level zero-observation coverage is reported separately "
@@ -1457,6 +1770,14 @@ def _build_parser() -> argparse.ArgumentParser:
             "Also report distinct bookTicker snapshot buckets, duplicate rows and "
             "unobserved intervals between first/last snapshots. Implies "
             "--include-observations and performs a read-only aggregation over quote rows."
+        ),
+    )
+    coverage.add_argument(
+        "--include-quote-batch-cadence",
+        action="store_true",
+        help=(
+            "Also report per-bucket broad quote batch sizes, daily batch counts and "
+            "inter-batch gaps. Implies --include-quote-continuity and remains read-only."
         ),
     )
     coverage.add_argument(
@@ -1716,6 +2037,7 @@ def main(argv: list[str] | None = None) -> int:
                 timeframe=arguments.timeframe,
                 include_observations=arguments.include_observations,
                 include_quote_continuity=arguments.include_quote_continuity,
+                include_quote_batch_cadence=arguments.include_quote_batch_cadence,
                 include_training_window_scope=arguments.include_training_window_scope,
                 training_history_candle_limit=arguments.training_history_candle_limit,
                 training_quote_asset=arguments.training_quote_asset,

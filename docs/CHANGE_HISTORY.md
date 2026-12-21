@@ -1934,3 +1934,12 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 - Synchronizes README compatibility versions, development policy, issue #94 status, paper runbook, corporate-action catalogue version context, deep feature/model analysis, current audit inventory and next-session handover.
 - Reiterates that the v13 change is an input-integrity correction, not a model-performance improvement; selected-signal spread coverage and owner-local corporate-action completeness are still unresolved.
 - No Python source, tests, SQLite data, catalogue or runtime settings are modified. This documentation-only PR does not require a new Python behavior test run.
+
+## PR #279 — feat: add read-only broad quote snapshot batch-cadence diagnostics
+
+- Adds opt-in `coverage --include-quote-batch-cadence`, which implies existing quote continuity/observation reporting.
+- Aggregates each `spot_quote_snapshot_<timeframe>` dataset by source, schema and stored `bucket_start_ms`, reporting row count, distinct instrument/symbol counts, duplicate instrument rows, distinct local receive times and offsets from the bucket start.
+- Reports per-UTC-day batch totals and row/instrument batch-size distributions, plus aligned expected/missing bucket slots and individual inter-batch gap intervals.
+- Compares only batch cardinality with the latest ticker inventory (or labelled historical candle fallback); it explicitly does not claim that this is an exact historical universe manifest or selected-signal spread coverage.
+- Adds synthetic regression coverage asserting counts/gaps/distributions and verifies the fixture database bytes, size and mtime are unchanged by the read-only report.
+- Owner-data acceptance is still pending. This PR must receive exact-head VMware Ruff/mypy/pytest validation before merge; do not run training and do not change any local owner SQLite/catalogue/settings data.
