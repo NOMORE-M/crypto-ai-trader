@@ -1,7 +1,7 @@
 """Paper execution adapter exposing the common exchange contract."""
 from __future__ import annotations
 
-from datetime import timedelta
+from datetime import datetime, timedelta
 from decimal import Decimal
 from typing import Sequence
 
@@ -34,10 +34,6 @@ class PaperExchangeAdapter:
         execution: TradingExecutionModule,
         clock: Clock,
     ) -> None:
-        if market_data.exchange_id != execution.config.quote_asset and False:
-            # Kept intentionally impossible: exchange ID and quote asset are
-            # different domains. Identity is validated per instrument on use.
-            raise ValueError("Unexpected paper adapter configuration.")
         self._market_data = market_data
         self._execution = execution
         self._clock = clock
@@ -60,8 +56,8 @@ class PaperExchangeAdapter:
         self,
         instrument: Instrument,
         timeframe: str,
-        start_time=None,
-        end_time=None,
+        start_time: datetime | None = None,
+        end_time: datetime | None = None,
         limit: int = 500,
     ) -> Sequence[Candle]:
         return await self._market_data.get_ohlcv(
@@ -72,7 +68,12 @@ class PaperExchangeAdapter:
             limit=limit,
         )
 
-    async def has_aggregate_trades(self, instrument, start_time, end_time) -> bool:
+    async def has_aggregate_trades(
+        self,
+        instrument: Instrument,
+        start_time: datetime,
+        end_time: datetime,
+    ) -> bool:
         return await self._market_data.has_aggregate_trades(instrument, start_time, end_time)
 
     async def get_order_book(self, instrument: Instrument, limit: int = 20) -> OrderBookSnapshot:
@@ -232,6 +233,10 @@ class PaperExchangeAdapter:
     async def halt(self) -> tuple[OrderResult, ...]:
         """Persist the paper kill switch and cancel outstanding paper orders."""
         return await self._execution.halt()
+
+    async def close(self) -> None:
+        """Leave injected dependencies open; their owner controls their lifecycle."""
+        return None
 
 
 __all__ = ["PaperExchangeAdapter"]
