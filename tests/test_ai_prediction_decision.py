@@ -734,7 +734,9 @@ async def test_independent_risk_manager_rejects_quote_asset_mismatch() -> None:
 @pytest.mark.asyncio
 async def test_independent_risk_manager_approves_long_reduce_only_sell_after_loss_limit() -> None:
     snapshot = make_snapshot(
+        equity=Decimal("9000"),
         daily_realised_pnl=Decimal("-900"),
+        daily_starting_equity=Decimal("10000"),
         instrument_exposure=Decimal("250"),
         instrument_position_quantity=Decimal("2.5"),
     )
