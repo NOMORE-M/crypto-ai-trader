@@ -1775,11 +1775,23 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 
 ## PR #264 — fix: use execution quote for market-order risk checks (21 December 2026)
 
+- Merged (UTC): 2026-12-21 04:44:13 UTC
+- Merge commit: [dbd66bae46e3942873b6c686c944fa8ac5dbbe56](https://github.com/NOMORE-M/crypto-ai-trader/commit/dbd66bae46e3942873b6c686c944fa8ac5dbbe56)
+- Pull request: [#264](https://github.com/NOMORE-M/crypto-ai-trader/pull/264)
+- Tested PR head: `9b5a3ce5d4ca00ec1b734812a103c07259040805`
+- Branch: `fix/reuse-validated-ticker-for-order-risk-20261221` (automatically deleted after merge)
+- Corrected source commit after first VMware F821 diagnostic: `7b9d92914bd9e78552ca8e375044a14a722e595e`
+- Summary: the paper execution path previously fetched a ticker to validate and price an order, then the independent risk manager fetched a second ticker for notional limits. A market move between those reads could let risk approve using a lower quote while the matcher filled against the first, higher quote. The risk manager now accepts an optional already-validated ticker; new-order and resumed-open-order paths pass the exact quote used for matching. Standalone callers still fetch and validate their own quote. Three regression tests cover immediate orders, partially filled orders resumed at a changed quote, and a supplied quote that violates the risk manager's own maximum-age limit.
+- Owner VMware validation (Python 3.12.3, exact tested head matching final PR head): Ruff output **All checks passed**; strict mypy **Success: no issues found in 14 source files**; pytest **580 passed, 1 skipped, 0 failed** (581 collected) in 41.68 seconds; coverage **83%** (11,286 statements; 1,974 missed). The one skip is `tests/test_market_intelligence.py:3105`, the optional read-only Binance integration check gated by `BINANCE_PUBLIC_INTEGRATION=1`. The terminal transcript's prompt line showed the pytest invocation, while the supplied output also contained the clean Ruff and mypy result lines.
+- Hosted Actions: PR quality and change-history jobs, and the post-merge history finalizer, were reported failed with no runner allocated and no steps listed. They did not produce test output and were not substituted for owner VMware acceptance.
+- Safety: paper-only. No live credentials, live order APIs, owner-local data, SQLite/WAL/SHM, catalogue, model artifacts or trading state were accessed or changed. No backtest, training or profitability claim is made.
+
+## PR #265 — docs: finalize PR 264 validation and merge record
+
 - Merged (UTC): pending
 - Merge commit: pending
-- Pull request: [#264](https://github.com/NOMORE-M/crypto-ai-trader/pull/264)
-- Branch: `fix/reuse-validated-ticker-for-order-risk-20261221`
-- Corrected source commit after first VMware F821 diagnostic: `7b9d92914bd9e78552ca8e375044a14a722e595e`
-- Summary: the paper execution path previously fetched a ticker to validate and price an order, then the independent risk manager fetched a second ticker for notional limits. A market move between those requests could let risk approve using a lower second quote while the matcher filled against the first, higher quote. The risk manager now accepts an optional already-validated ticker; new-order and resumed-open-order paths pass the exact quote used for matching. Standalone callers still fetch and validate their own quote. Three regression tests cover immediate orders, partially filled orders resumed at a changed quote, and a supplied quote that violates the risk manager's own maximum-age limit.
-- Validation: the supplied command was `pytest --cov=crypto_trader --cov-report=term-missing`; its pasted output contained a Ruff-style F821 diagnostic, `MarketTicker` undefined at `src/crypto_trader/ai_prediction_decision.py:598`. The output contains no pytest summary and does not establish that standalone Ruff/mypy ran. Added `MarketTicker` to the `foundation` import list in source commit `7b9d92914bd9e78552ca8e375044a14a722e595e`. Full exact-head VMware validation is pending. Required command: `ruff check src tests && mypy && pytest --cov=crypto_trader --cov-report=term-missing`.
-- Safety: paper-only execution remains unchanged. No live credentials, live order APIs, owner-local data, SQLite/WAL/SHM, catalogue, model artifacts or trading state were accessed or changed. No backtest, training or profitability claim is made.
+- Pull request: [#265](https://github.com/NOMORE-M/crypto-ai-trader/pull/265)
+- Summary: record PR #264's verified squash-merge metadata and exact-head owner VMware result after its automated merge-history finalizer failed before allocating a runner; synchronize the README, handover and feature/model audit with the merged risk/fill quote correction and remaining issue #94 gates.
+- Validation: documentation-only review against PR #264 metadata, exact tested head, owner-supplied terminal transcript and current repository content. No Python behaviour tests, owner runtime checks or data evaluation are claimed.
+- Safety: documentation only. No application source, owner-local files, credentials, databases/WAL/SHM, catalogue, runtime settings, model artifacts or trading state changed.
+
