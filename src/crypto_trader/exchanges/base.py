@@ -138,6 +138,8 @@ class SymbolRules:
     market_quantity_step: Decimal | None = None
     market_minimum_quantity: Decimal | None = None
     market_maximum_quantity: Decimal | None = None
+    minimum_notional_applies_to_market: bool = True
+    maximum_notional_applies_to_market: bool = True
 
     def __post_init__(self) -> None:
         for name in (
@@ -212,9 +214,17 @@ class SymbolRules:
                 reasons.append("notional_reference_price_unavailable")
         else:
             notional = order.quantity * price
-            if self.minimum_notional is not None and notional < self.minimum_notional:
+            if (
+                self.minimum_notional is not None
+                and (not is_market or self.minimum_notional_applies_to_market)
+                and notional < self.minimum_notional
+            ):
                 reasons.append("minimum_notional_not_met")
-            if self.maximum_notional is not None and notional > self.maximum_notional:
+            if (
+                self.maximum_notional is not None
+                and (not is_market or self.maximum_notional_applies_to_market)
+                and notional > self.maximum_notional
+            ):
                 reasons.append("maximum_notional_exceeded")
         return tuple(reasons)
 
