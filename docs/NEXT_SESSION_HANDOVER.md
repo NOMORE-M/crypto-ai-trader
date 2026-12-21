@@ -1517,3 +1517,43 @@ The owner-side sync and PR #239 worktree cleanup are complete. Do not repeat eit
 - The change history now contains verified merge metadata for PR #261 and PR #262. README lists PRs #261 and #262 as documentation-only follow-ups. The current code-bearing merge remains PR #260; no application code changed in these documentation PRs.
 - The owner's VMware checkout was last observed on `fix/protective-min-notional-deferred-20261221` at `695fb014ba50c9c8a2d9665e76c71efd01c52ee7`. The next owner-side step is to return the primary checkout to `main` and fast-forward after the current documentation update merges. Use `git checkout main && git pull --ff-only origin main && git rev-parse HEAD && git status --short`; do not clean/reset. Preserve the four untracked files previously listed.
 - No Python tests are required or claimed for PRs #261/#262; both are documentation-only. No runtime, owner data, training or live execution was involved.
+
+
+## Continuation checkpoint — risk/fill quote consistency audit (21 December 2026, Sydney)
+
+- Current main at task start: `da93395bbafa7a5aa03fddea46a07dc54cf7300e`.
+- Branch: `fix/reuse-validated-ticker-for-order-risk-20261221`. It is a disposable branch based on that main head.
+- Static audit finding: `TradingExecutionModule.submit_order` validates a fresh ticker and passes it to `_match_order`, but previously called `IndependentRiskManager.evaluate(order)` without it. The risk manager independently fetched another ticker. The same mismatch existed when `process_open_orders` rechecked a pending/partial order: the matcher used the fetched ticker while the risk manager fetched a second one. If the second quote was lower, notional and exposure checks could understate the price at which the paper matcher would fill.
+- Fix: `IndependentRiskManager.evaluate(..., ticker_override=...)` uses the supplied ticker after the existing instrument and freshness checks; without an override it retains its standalone market-data fetch. Both new and resumed order paths pass the validated ticker used by `_match_order`. Portfolio snapshots may still refresh marks for open positions; order notional is based on the exact execution quote.
+- Regression tests: immediate BUY order where the execution ask is 200 and a lower later quote is available; and a partially filled order resumed with the execution ask at 200 while the marked portfolio price remains 100. Both assert rejection against the configured notional cap before another fill. Test fixture tracks quote requests and queued quotes.
+- Commit chain: test reproduction `97ecf48f9d92cd845608f61356d02b0720b56306`; source fix `6b7663fa5af5ae2311df2f98bea75c2cbf1b83ae`; test cleanup `785eeb152f1e5301ea77947a219179b7834b7ee5`. Final source/test commit before PR creation: `89e754aa93cb273c370e5ee4c8f79db9f435e0a7`; subsequent PR metadata is checked against the actual GitHub head.
+- Validation boundary: no local Python execution is available in this session. No Ruff, mypy or pytest output exists for this branch. Do not merge until the owner runs the full README command on the exact final PR head.
+- Current owner-data blocker remains unchanged: issue #94 is open; training remains disabled; corporate-action coverage is not verified; selected-signal spread coverage and after-cost expectancy remain incomplete. No owner-local catalogue/database, training, backtest or runtime was touched.
+- Next: run the exact-head VMware quality suite. If green, merge and delete this branch, then resume issue #94 with read-only owner-data checks. If red, diagnose the pasted output and fix on a new GitHub branch.
+
+
+## PR #264 — market-order risk/fill quote consistency (21 December 2026, Sydney)
+
+- PR [#264](https://github.com/NOMORE-M/crypto-ai-trader/pull/264) is open against `main` from `fix/reuse-validated-ticker-for-order-risk-20261221`.
+- Exact PR head: `79fa712417ea909eba71fa959f81e02a998a0134`.
+- Three regression tests cover immediate market-order quote divergence, resumed partial-order quote divergence, and the independent risk manager's own maximum quote-age limit when a caller supplies the execution ticker.
+- README, change history, runbook and feature/model audit notes are updated in the PR.
+- No local Python tests were run in this session. PR #264 must remain unmerged until the owner runs `ruff check src tests && mypy && pytest --cov=crypto_trader --cov-report=term-missing` on the exact head above and supplies the real output.
+- If green, merge PR #264, delete its branch, and continue issue #94. If red, diagnose the pasted failure and push a fix on a new task branch/PR.
+
+
+## PR #264 validation failure and correction — 21 December 2026 (Sydney)
+
+- Owner pulled exact PR head `d813ad1f0ec815fba053e9bcf5aed99132441579`, Python 3.12.3, then ran Ruff only (the supplied command omitted the README's leading Ruff and mypy chain) and Ruff stopped with `F821 Undefined name MarketTicker` at `src/crypto_trader/ai_prediction_decision.py:598`. Mypy and pytest were not run.
+- Cause: the new optional `ticker_override: MarketTicker | None` annotation used a foundation domain type without importing it in `ai_prediction_decision.py`.
+- Fix: add `MarketTicker` to the existing `.foundation` import block. This is the only source change in the correction commit.
+- Corrected PR head: `7b9d92914bd9e78552ca8e375044a14a722e595e`. Three regression tests remain: immediate quote divergence, partial-order resumption at a changed quote, and enforcement of risk-manager freshness on supplied tickers.
+- No passing result is claimed. Run the full README command on this corrected exact head. If green, merge PR #264 and delete the branch; if red, diagnose and correct on GitHub before requesting another run.
+
+
+## PR #264 — F821 import correction clarified (21 December 2026, Sydney)
+
+- The owner supplied this command: `pytest --cov=crypto_trader --cov-report=term-missing`. Its output contained a Ruff-style `F821 Undefined name MarketTicker` diagnostic at `src/crypto_trader/ai_prediction_decision.py:598`, but did not contain a pytest summary. It does not establish that separate Ruff or mypy steps ran.
+- Cause: the new optional risk-manager annotation referred to `MarketTicker` without importing it. Corrected by adding `MarketTicker` to the existing `.foundation` import block; code commit `7b9d92914bd9e78552ca8e375044a14a722e595e`.
+- PR #264 remains open. No Python test result is claimed. The current GitHub PR head must receive the full README command `ruff check src tests && mypy && pytest --cov=crypto_trader --cov-report=term-missing`.
+- After a green exact-head result, merge PR #264, delete its branch, then continue issue #94. A red result must be diagnosed and fixed before another test request.

@@ -1771,3 +1771,15 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 - Summary: recorded PR #261's verified merge timestamp and squash commit, added PR #261 to the README's documentation-only follow-up list, and updated the next-session handover.
 - Validation: documentation-only content/link review against verified GitHub PR #261/#262 metadata. No Python behaviour tests, runtime checks or data evaluation are claimed.
 - Safety: only README and documentation files changed. No application source, owner-local files, credentials, databases/WAL/SHM, catalogue, runtime settings, model artifacts or trading state changed.
+
+
+## PR #264 — fix: use execution quote for market-order risk checks (21 December 2026)
+
+- Merged (UTC): pending
+- Merge commit: pending
+- Pull request: [#264](https://github.com/NOMORE-M/crypto-ai-trader/pull/264)
+- Branch: `fix/reuse-validated-ticker-for-order-risk-20261221`
+- Corrected source commit after first VMware F821 diagnostic: `7b9d92914bd9e78552ca8e375044a14a722e595e`
+- Summary: the paper execution path previously fetched a ticker to validate and price an order, then the independent risk manager fetched a second ticker for notional limits. A market move between those requests could let risk approve using a lower second quote while the matcher filled against the first, higher quote. The risk manager now accepts an optional already-validated ticker; new-order and resumed-open-order paths pass the exact quote used for matching. Standalone callers still fetch and validate their own quote. Three regression tests cover immediate orders, partially filled orders resumed at a changed quote, and a supplied quote that violates the risk manager's own maximum-age limit.
+- Validation: the supplied command was `pytest --cov=crypto_trader --cov-report=term-missing`; its pasted output contained a Ruff-style F821 diagnostic, `MarketTicker` undefined at `src/crypto_trader/ai_prediction_decision.py:598`. The output contains no pytest summary and does not establish that standalone Ruff/mypy ran. Added `MarketTicker` to the `foundation` import list in source commit `7b9d92914bd9e78552ca8e375044a14a722e595e`. Full exact-head VMware validation is pending. Required command: `ruff check src tests && mypy && pytest --cov=crypto_trader --cov-report=term-missing`.
+- Safety: paper-only execution remains unchanged. No live credentials, live order APIs, owner-local data, SQLite/WAL/SHM, catalogue, model artifacts or trading state were accessed or changed. No backtest, training or profitability claim is made.
