@@ -1,7 +1,7 @@
 # Next-session handover — Crypto AI Trader
 
 **Last updated:** Tuesday, 22 December 2026 (Sydney)  
-**Purpose:** Preserve the final verified state after the 22 December audit, owner VMware acceptance and merges of PRs #275 and #276. Continue through issue #94 owner-data acceptance; do not enable live trading.
+**Purpose:** Preserve the final verified state after the 22 December audit, owner VMware acceptance and merges of PRs #275, #276 and documentation checkpoint #277. Continue through issue #94 owner-data acceptance; do not enable live trading.
 
 ## Latest continuation checkpoint — 22 December 2026 (Sydney; after VMware validation and both audit merges)
 
@@ -9,7 +9,7 @@
 
 - PR #275, point-in-time Spot spread receive-time consistency, merged as `aec6cb9ae31fef1793163c42690b20d123ee5166`. REST quote freshness uses `MarketObservation.observed_at`; WebSocket quote times beyond their observation envelope are rejected; market-feature definition is v13.
 - PR #276, Binance Spot order safety, merged as `27412c9db6a9513c0450901837ccd8470f00f362`. New orders in each adapter process require authenticated remote/local balance, tracked-position and open-order reconciliation. Shared reduce-only exits map to ordinary locally bounded Spot SELLs; Spot does not receive a `reduceOnly` parameter.
-- Both PR branches were automatically removed on merge. No open PRs remained immediately after these merges. Main contained 64 tracked blobs at commit `27412c9db6a9513c0450901837ccd8470f00f362`.
+- Both implementation PR branches were automatically removed on merge. PR #277 then merged the post-merge README/audit/handover refresh as `8a82a083faa128093d1e37d2f5b24842838b401f`. Current main contains 64 tracked blobs and has no open PRs.
 
 ### Owner VMware validation evidence
 

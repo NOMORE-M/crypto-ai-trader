@@ -232,7 +232,7 @@ Training summaries and registered candidate metrics include:
 
 Malformed event/coverage records fail catalogue loading with invalid_event_record or invalid_coverage_record; they are not silently dropped.
 
-The label policy is version 5 and the market feature-definition policy is version 10. Their fingerprints include the catalogue revision. Older model artifacts are not compatible with this feature/outcome policy and cannot be used as the current model. The existing chronological purging, unseen-instrument holdouts, calibration requirements, after-cost evaluation and promotion gates are unchanged.
+Historical policy snapshot: when this catalogue section was first written, the label policy was v5 and the market feature-definition policy was v10. The catalogue revision is included in feature/outcome fingerprints. **Current-main status (22 December 2026):** the label policy remains v5, while market-feature definition is now v13 after merged PR #275; v1–v12 market-feature artifacts remain audit-readable but are ineligible for current routing/promotion. The chronological purging, unseen-instrument holdouts, calibration, after-cost evaluation and promotion gates remain unchanged. This compatibility update does not establish complete owner-local catalogue coverage.
 
 ## Safety and data handling
 
