@@ -1517,7 +1517,16 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 
 
 ## PR #230 — docs: record owner sync to PR 229 and next model diagnostic
-- Status: pending merge
-- Summary: record the owner's confirmed fast-forward from PR #225's merge SHA to PR #229's merge SHA, including that all four named untracked owner files were present before and after the pull. Finalize PR #229's merge metadata and add the exact read-only `/api/models` and `/api/decision-diagnostics` report procedure based on the current GET route and response contracts.
+- Merged (UTC): 2026-12-21 01:44:54 UTC
+- Merge commit: [c9726bd](https://github.com/NOMORE-M/crypto-ai-trader/commit/c9726bd57f6d9df57429468cbd52aa0b43f9a76a)
+- Pull request: [#230](https://github.com/NOMORE-M/crypto-ai-trader/pull/230)
+- Summary: recorded the owner's confirmed fast-forward from PR #225's merge SHA to PR #229's merge SHA, including that all four named untracked owner files were present before and after the pull. Finalized PR #229's merge metadata and added the exact read-only `/api/models` and `/api/decision-diagnostics` report procedure based on the current GET route and response contracts.
 - Safety: documentation-only. No application source, owner-local files, databases/WAL/SHM, catalogue, settings, model artifacts, runtime, training or trading state changed. No training run or gate change was requested or performed.
-- Validation: reviewed the user-supplied pre/post-pull terminal transcript, PR #229 merge metadata, and the current HTTP handler/response method source. No Python behaviour tests or owner source-code validation are claimed.
+- Validation: reviewed the user-supplied pre/post-pull terminal transcript, PR #229 merge metadata, and the current HTTP handler/response method source. No Python behaviour tests or owner source-code validation were claimed.
+
+
+## PR #231 — docs: finalize PR 230 current owner checkpoint
+- Status: pending merge
+- Summary: record PR #230's exact merge timestamp and SHA, synchronize README and handover to current main, and preserve the last confirmed owner VMware HEAD at PR #229. Keep the next owner operation as a read-only model registry and latest-cycle diagnostic report.
+- Safety: documentation-only. No application source, owner-local files, databases/WAL/SHM, catalogue, settings, model artifacts, runtime, training or trading state changed.
+- Validation: verified PR #230 merge metadata, current main SHA, one-branch/zero-open-PR inventory, and the three-file documentation-only diff. No Python behaviour tests or new owner commands are claimed.
