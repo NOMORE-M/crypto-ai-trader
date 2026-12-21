@@ -7,8 +7,8 @@
 
 ### GitHub and owner-workspace state
 
-- Repository: private NOMORE-M/crypto-ai-trader. PR #227 merged at 2026-12-21 01:38:27 UTC as `ef6d562811c1b5d9d8b20cd12810c24438f20375`; this was current main at the start of this documentation update. PRs #180–#227 are documentation-only; latest code-bearing merge remains PR #177, `3aabb719a1908712118762c14a9db28aec6bda5e`.
-- The owner supplied these fast-forward transcripts: VMware moved from 21a4e0c566355394a996712f24adfb1382da771c to c13a2d9 after PR #218, then to `1393705a05f3be07ceec528303e27d399f91e6f5`, then to `a590b29436612a91d08ea666b3d49dfebd468313` after PR #225. PRs #226 and #227 subsequently advanced GitHub `main` to `ef6d562811c1b5d9d8b20cd12810c24438f20375` via documentation-only merges; no owner sync after PR #225 has been supplied. The latest supplied pre-pull status showed four untracked files: `.env.backup.20261212-035855`, `.env.backup.20261212-035902`, `resume-jun2026-nov2026.py` and `src/crypto_trader/trading_execution.py.backup`. Pull output listed only README and the two documentation files; no cleanup/reset was run. `a590b294...` remains the last confirmed local HEAD, and the files' current presence has not been independently reconfirmed.
+- Repository: private NOMORE-M/crypto-ai-trader. PR #228 merged at 2026-12-21 01:39:34 UTC as `9e146d226193c9df3976a12d78b3f205e4222acb`; this was current main at the start of this documentation update. PRs #180–#228 are documentation-only; latest code-bearing merge remains PR #177, `3aabb719a1908712118762c14a9db28aec6bda5e`.
+- The owner supplied these fast-forward transcripts: VMware moved from 21a4e0c566355394a996712f24adfb1382da771c to c13a2d9 after PR #218, then to `1393705a05f3be07ceec528303e27d399f91e6f5`, then to `a590b29436612a91d08ea666b3d49dfebd468313` after PR #225. PRs #226–#228 subsequently advanced GitHub `main` to `9e146d226193c9df3976a12d78b3f205e4222acb` via documentation-only merges; no owner sync after PR #225 is confirmed. In the latest attempt, Git commands were first run from `~` and failed because it was not a repository; after changing into `~/GitHubTraderBot` and activating `.venv`, the owner ran the read-only quote-capture API query but did not rerun Git sync. The last supplied pre-pull status had four untracked files: `.env.backup.20261212-035855`, `.env.backup.20261212-035902`, `resume-jun2026-nov2026.py` and `src/crypto_trader/trading_execution.py.backup`. `a590b294...` remains the last confirmed local HEAD; current presence of the four files was not reconfirmed.
 
 ### Owner-local runtime and saved-training diagnostics — 21 December 2026 (Sydney)
 
@@ -31,6 +31,18 @@ The owner queried the existing loopback `GET /api/quote-capture` after syncing t
 - Storage: available=true; database 28,654,968,832 bytes; WAL 28,390,952 bytes; SHM 65,536 bytes; database plus WAL 28,683,359,784 bytes. Filesystem free 58,102,247,424 bytes of 210,239,463,424 bytes (about 27.6%).
 
 **Interpretation:** this confirms the collector task was running and had completed one clean, full-universe batch at the sampled time. It does not establish continuous capture since 16 December, resolve the previously counted missing five-minute slots, or prove that the current process is running a particular source SHA. A later status query after a subsequent five-minute boundary can check whether the success timestamp/bucket advances; do not restart the runtime solely to obtain that evidence. Retain the earlier continuity and duplicate findings; do not clean or rewrite old rows.
+
+### Later live quote-capture status — 21 December 2026 (Sydney)
+
+The owner first ran the commands from the home directory, where Git correctly returned `fatal: not a git repository`; the system interpreter also did not expose `python` outside the project virtual environment. The owner then changed to `~/GitHubTraderBot`, activated `.venv`, and successfully queried the existing loopback service. The Git sync was not retried from the repository in the supplied transcript. No runtime restart was reported.
+
+- Capture enabled and task running; status `captured`; timeframe `5m`; quote asset `USDT`; maximum instruments 1,000.
+- Last attempt: `2026-12-21T01:40:02.662772Z`. Last success: `2026-12-21T01:40:03.746Z`. Reported age at query: 13.529907 seconds. `last_error_type=null`.
+- Latest batch: 542 selected, 542 saved; zero missing symbols, zero invalid quotes and zero duplicate symbols.
+- Bucket start: `1797817200000` = 2026-12-21 01:40:00 UTC. This is later than the previously recorded 2026-12-20 15:50:00 UTC bucket.
+- Storage: database 28,668,276,736 bytes; WAL 12,005,712 bytes; SHM 32,768 bytes; database plus WAL 28,680,282,448 bytes. Filesystem free: 58,095,869,952 of 210,239,463,424 bytes.
+
+**Interpretation:** this confirms a later successful complete-universe batch and that the collector task was running at the query time. It is encouraging point-in-time evidence, but it does not establish that every five-minute slot between the two observed batches was captured or remove the earlier measured continuity gaps. The API does not report the source SHA. Do not restart the runtime, rewrite historical rows or backfill old candles with later quotes.
 
 ### Owner-local quote-snapshot continuity and identity audit — 21 December 2026 (Sydney)
 
@@ -75,7 +87,7 @@ Issuer reports: [SanDisk bStocks / SNDKB](https://www.adgm.com/globalassets/mark
 
 ### Next owner sync
 
-The last owner-confirmed VMware HEAD is `a590b29436612a91d08ea666b3d49dfebd468313`; PRs #226 and #227 advanced `main` to `ef6d562811c1b5d9d8b20cd12810c24438f20375` with documentation-only changes. First fast-forward to current main, checking `git status --short` before and after and preserving the four untracked files. Then, only if the existing app is already running, run the read-only command `curl -fsS http://127.0.0.1:8765/api/quote-capture | python -m json.tool` and compare `last_success_at`, `last_result.bucket_start_ms`, `task_running`, `status` and `last_error_type` with the prior 2026-12-20 15:54:59.939 UTC success. This endpoint does not expose a process SHA. Do not restart the runtime solely for this check. Continue to keep `APP_MODEL_TRAINING_ENABLED=false`; do not start training or change the corporate-action catalogue. The `/api/models` and `/api/decision-diagnostics` report remains a separate read-only diagnostic once collector status is established.
+The last owner-confirmed VMware HEAD is `a590b29436612a91d08ea666b3d49dfebd468313`; GitHub `main` is now `9e146d226193c9df3976a12d78b3f205e4222acb` after documentation-only PRs #226–#228. At `~`, the Git commands were run outside the repo and failed; the owner then changed into `~/GitHubTraderBot`, activated `.venv`, and ran the API check but did not yet retry Git. Next, from the project directory run `git status --short`, `git pull --ff-only origin main`, `git rev-parse HEAD`, then `git status --short` again. Preserve the four previously listed untracked files; no post-pull status has been supplied for them. Once synced, a further collector check is optional: only if the existing app is running, use `curl -fsS http://127.0.0.1:8765/api/quote-capture | python -m json.tool` and compare the timestamp/bucket to the 2026-12-21 01:40:03.746 UTC success. Do not restart the runtime solely for this check. Keep `APP_MODEL_TRAINING_ENABLED=false`; do not start training or change the corporate-action catalogue. The `/api/models` and `/api/decision-diagnostics` report remains a separate read-only diagnostic.
 
 ## Current continuation checkpoint — 20 December 2026 (Sydney)
 
