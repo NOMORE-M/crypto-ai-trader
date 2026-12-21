@@ -1953,3 +1953,5 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 - Adds config parsing/default/range tests and verifies that all configured values reach `IndependentRiskManager`. The dashboard catalog coverage test is extended through the new `.env.example` entries.
 - This PR configures the paper engine only. It does not integrate Binance Spot execution into the application, define account-specific live risk, add an absolute base-quantity cap, or change the locked live-trading boundary.
 - Exact-head full-suite validation is pending on the integrated branch head that includes PR #279; do not merge either PR before the full VMware command is green.
+
+- PR #280 audit note correction: the 22 December exchange research note now distinguishes the implemented but isolated authenticated Spot adapter path from still-missing production runtime wiring, durable `LocalExchangeState` provider and account-specific verification. No authenticated account request was made.
