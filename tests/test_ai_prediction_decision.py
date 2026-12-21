@@ -653,6 +653,23 @@ async def test_independent_risk_manager_rejects_stale_market_price() -> None:
 
 
 @pytest.mark.asyncio
+async def test_independent_risk_manager_applies_freshness_limit_to_supplied_quote() -> None:
+    stale_ticker = make_ticker(observed_at=NOW - timedelta(seconds=2))
+    manager = make_risk_manager(
+        ticker=make_ticker(),
+        limits=replace(make_limits(), maximum_market_price_age_seconds=1),
+    )
+
+    result = await manager.evaluate(
+        make_order(),
+        ticker_override=stale_ticker,
+    )
+
+    assert result.status is RiskDecisionStatus.REJECTED
+    assert result.reasons == ("market_price_is_stale",)
+
+
+@pytest.mark.asyncio
 async def test_independent_risk_manager_fails_closed_when_price_is_unavailable() -> None:
     manager = make_risk_manager(market_error=RuntimeError("connection unavailable"))
     result = await manager.evaluate(make_order())
