@@ -248,7 +248,7 @@ async def test_binance_exchange_info_filters_preserve_market_notional_flags() ->
                             "filters": [
                                 {"filterType": "PRICE_FILTER", "minPrice": "0.01", "maxPrice": "100000", "tickSize": "0.01"},
                                 {"filterType": "LOT_SIZE", "minQty": "0.001", "maxQty": "100", "stepSize": "0.001"},
-                                {"filterType": "MARKET_LOT_SIZE", "minQty": "0.01", "maxQty": "10", "stepSize": "0.01"},
+                                {"filterType": "MARKET_LOT_SIZE", "minQty": "0", "maxQty": "0", "stepSize": "0"},
                                 {"filterType": "NOTIONAL", "minNotional": "10", "maxNotional": "100000", "applyMinToMarket": False, "applyMaxToMarket": False, "avgPriceMins": 5},
                             ],
                         }
@@ -264,7 +264,8 @@ async def test_binance_exchange_info_filters_preserve_market_notional_flags() ->
     rules = await adapter.get_symbol_rules(pair)
     assert rules.minimum_price == Decimal("0.01")
     assert rules.maximum_price == Decimal("100000")
-    assert rules.market_quantity_step == Decimal("0.01")
+    assert rules.market_quantity_step is None
+    assert rules.market_minimum_quantity is None
     assert rules.market_lot_size_present
     assert rules.minimum_notional == Decimal("10")
     assert not rules.minimum_notional_applies_to_market
@@ -273,7 +274,7 @@ async def test_binance_exchange_info_filters_preserve_market_notional_flags() ->
         instrument=pair,
         side=OrderSide.BUY,
         order_type=OrderType.MARKET,
-        quantity=Decimal("0.01"),
+        quantity=Decimal("0.0105"),
         client_order_id="market-filter-example",
         created_at=clock.now_utc(),
     )
