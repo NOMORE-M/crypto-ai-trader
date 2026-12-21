@@ -199,3 +199,14 @@ A text scan of the current `main` source tree (20 production Python modules) and
 - `tests/test_market_intelligence.py:662,668`: deliberately unsupported methods on a fake test adapter used for capability selection; not production stubs.
 
 No commented-out executable blocks or unexplained `pass` bodies were found by this scan. A marker scan does not prove every path bug-free; the owner VMware full suite passed as recorded above.
+
+## 10. Paper risk-limit configuration audit — 22 December 2026
+
+**Finding type:** missing operator configuration, not a defective risk calculation.
+
+- **Cause:** `TradingExecutionModule.__init__` constructed the fallback `RiskLimits` with numeric literals (maximum order notional 1,000; per-instrument exposure 0.25; portfolio exposure 0.60; daily loss 0.05; peak drawdown 0.15). The constructor allowed a Python caller to inject `RiskLimits`, but `PaperExecutionConfig.from_env` and the dashboard's editable settings catalog did not expose those limits.
+- **Impact:** an owner changing `.env` or dashboard Settings could change fee/slippage and open-position count but could not review or adjust the other hard risk values without changing code. This made the operator-facing configuration incomplete even though the independent risk manager enforced those default values.
+- **Fix:** add the five numeric risk controls as validated `PaperExecutionConfig` fields, parse matching environment variables, expose them in the non-secret dashboard settings catalog, and pass the config values into the default `RiskLimits`. Programmatically injected `RiskLimits` continues to take precedence. Existing default values are unchanged.
+- **Definitions:** maximum order notional is quote-asset notional per risk-increasing order; per-instrument and total exposure fractions are marked notional divided by equity; daily loss is measured against persisted UTC-day opening equity; drawdown is measured from peak equity. All fractions must be finite and in `(0, 1]`; max order notional must be finite and positive. Reduce-only order quantity rules remain separate and protective exits are not blocked by entry loss thresholds.
+- **Regression coverage added:** explicit environment parsing and defaults; configuration reaches `IndependentRiskManager`; invalid order-notional and fraction values are rejected. The existing dashboard catalog test compares all non-secret `.env.example` keys with editable setting definitions and therefore covers the five new entries.
+- **Boundary:** this config is the current paper engine only. It does not connect the isolated Binance Spot adapter to the scheduler, prove account-specific live-risk controls, or add a separate absolute base-quantity cap. The exact-head full VMware suite has not yet run; see the PR's validation requirement. No live account or order was accessed.

@@ -1934,3 +1934,11 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 - Synchronizes README compatibility versions, development policy, issue #94 status, paper runbook, corporate-action catalogue version context, deep feature/model analysis, current audit inventory and next-session handover.
 - Reiterates that the v13 change is an input-integrity correction, not a model-performance improvement; selected-signal spread coverage and owner-local corporate-action completeness are still unresolved.
 - No Python source, tests, SQLite data, catalogue or runtime settings are modified. This documentation-only PR does not require a new Python behavior test run.
+
+## PR #280 — feat: configure independent paper risk limits
+
+- Moves the paper engine's default hard-risk limits from constructor literals into validated `PaperExecutionConfig` fields loaded from environment variables and the local dashboard settings catalog.
+- Adds `PAPER_TRADING_MAX_ORDER_NOTIONAL` (default 1,000 quote units), maximum per-instrument marked exposure fraction (0.25), maximum total portfolio marked exposure fraction (0.60), maximum daily equity loss fraction (0.05) and peak-to-current drawdown fraction (0.15).
+- Keeps the existing defaults unchanged; a programmatically injected `RiskLimits` still takes precedence. All configured values use the existing `RiskLimits` finite/range validation before the paper ledger starts.
+- Adds config parsing/default/range tests and verifies that all configured values reach `IndependentRiskManager`. The dashboard catalog coverage test is extended through the new `.env.example` entries.
+- This PR configures the paper engine only. It does not integrate Binance Spot execution into the application, define account-specific live risk, add an absolute base-quantity cap, or change the locked live-trading boundary. Full exact-head VMware validation is required before merge.

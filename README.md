@@ -340,10 +340,15 @@ Review the local .env and retain these settings:
 - LIVE_TRADING_ENABLED=false
 - APP_DASHBOARD_HOST=127.0.0.1
 - Public market-data credentials are not required; leave Binance private API credentials blank unless a separately reviewed feature explicitly requires them.
-- `PAPER_TRADING_MAX_OPEN_POSITIONS=5` controls the maximum number of distinct open paper positions. It is configurable; increase it deliberately (for example, to `20`) only after reviewing available paper equity and exposure limits.
-- `APP_MAX_ORDERS_PER_CYCLE=5` is a separate throughput cap on order submissions in one scheduler cycle. Raising it does not raise the open-position cap.
+- `PAPER_TRADING_MAX_OPEN_POSITIONS=5` controls the maximum number of distinct open paper positions. It is configurable; increase it deliberately only after reviewing available paper equity and exposure limits.
+- `PAPER_TRADING_MAX_ORDER_NOTIONAL=1000` caps each risk-increasing order in the configured quote asset.
+- `PAPER_TRADING_MAX_INSTRUMENT_EXPOSURE_FRACTION=0.25` caps a single instrument's marked exposure at 25% of current equity.
+- `PAPER_TRADING_MAX_PORTFOLIO_EXPOSURE_FRACTION=0.60` caps combined marked exposure at 60% of current equity.
+- `PAPER_TRADING_MAX_DAILY_LOSS_FRACTION=0.05` blocks new exposure at a 5% equity loss from the persisted UTC-day opening baseline.
+- `PAPER_TRADING_MAX_DRAWDOWN_FRACTION=0.15` blocks new exposure at a 15% drawdown from peak equity.
+- `APP_MAX_ORDERS_PER_CYCLE=5` is a separate throughput cap on order submissions in one scheduler cycle. Raising it does not raise the open-position cap or risk limits.
 
-The open-position cap is enforced by the independent risk manager for new instruments. Existing instrument exposure, order notional, per-instrument exposure, total portfolio exposure, daily loss and drawdown checks remain independently enforced. Reduce-only exits remain governed by their position/quantity checks.
+These settings are loaded from the process environment, local `.env`, or the validated dashboard overrides and require an application restart. The independent risk manager enforces the notional, per-instrument, total-exposure, daily-loss, drawdown and open-position caps for risk-increasing orders; reduce-only exits remain governed by signed-position and quantity checks. The fractions are quote-asset marked-notional limits relative to equity, not a fixed base-asset quantity cap.
 
 ### Live-trading pre-flight checklist — currently blocked
 
@@ -359,7 +364,9 @@ The isolated Binance Spot adapter and portable exchange contract now exist in th
 - [ ] A first live trial, only after separate owner approval, is limited to the smallest supported Spot order and is manually reconciled before increasing size.
 - [ ] The owner explicitly writes **`enable live trading`** in chat; config opt-in alone is insufficient. The default remains backtest/paper and this gate remains closed until both approvals are present.
 
-## Paper execution fee assumption
+## Paper execution fee and hard-risk assumptions
+
+The paper engine's default hard limits are `PAPER_TRADING_MAX_ORDER_NOTIONAL=1000`, `PAPER_TRADING_MAX_INSTRUMENT_EXPOSURE_FRACTION=0.25`, `PAPER_TRADING_MAX_PORTFOLIO_EXPOSURE_FRACTION=0.60`, `PAPER_TRADING_MAX_DAILY_LOSS_FRACTION=0.05`, and `PAPER_TRADING_MAX_DRAWDOWN_FRACTION=0.15`. They are now explicit environment/dashboard settings and feed the independent risk manager. They block new risk-increasing orders; the persistent kill switch separately halts execution and cancels open paper orders. These are paper defaults, not approved live limits or evidence that the Binance adapter is wired into the runtime.
 
 The default paper fee is `PAPER_TRADING_FEE_RATE=0.001`, which is **0.1% of executed notional value per fill**. For each fill the simulator calculates:
 
