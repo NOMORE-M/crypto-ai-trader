@@ -1722,9 +1722,17 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 - Safety: no application source, credentials, owner-local files, databases/WAL/SHM, catalogue, runtime settings, model artifacts or trading state changed. All four untracked owner files were preserved.
 
 ## PR #257 — docs: finalize PR #256 merge metadata
+- Merged (UTC): 2026-12-21 03:52:58 UTC
+- Merge commit: [6087c3b](https://github.com/NOMORE-M/crypto-ai-trader/commit/6087c3b5f4ba24baf87f9e16a74b37d5aeb99722)
+- Pull request: [#257](https://github.com/NOMORE-M/crypto-ai-trader/pull/257)
+- Summary: recorded PR #256's verified UTC merge timestamp and squash commit in the change history and synchronized the latest README/handover checkpoint.
+- Validation: documentation-only review against verified GitHub PR #256/#257 metadata. No Python behaviour tests or fresh runtime/data evaluation are claimed.
+- Safety: no application source, credentials, owner-local files, databases/WAL/SHM, catalogue, runtime settings, model artifacts or trading state changed.
+
+## PR #258 — docs: finalize PR #257 merge metadata
 - Merged (UTC): pending
 - Merge commit: pending
-- Pull request: [#257](https://github.com/NOMORE-M/crypto-ai-trader/pull/257)
-- Summary: record PR #256's verified merge timestamp and commit.
-- Validation: documentation-only metadata correction against verified GitHub PR #256 metadata. No Python behaviour tests or fresh runtime/data evaluation are claimed.
+- Pull request: [#258](https://github.com/NOMORE-M/crypto-ai-trader/pull/258)
+- Summary: record PR #257's verified merge timestamp and commit.
+- Validation: documentation-only metadata correction against verified GitHub PR #257 metadata. No Python behaviour tests or fresh runtime/data evaluation are claimed.
 - Safety: no application source, credentials, owner-local files, databases/WAL/SHM, catalogue, runtime settings, model artifacts or trading state changed.
