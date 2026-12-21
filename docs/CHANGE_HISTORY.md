@@ -1746,9 +1746,11 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 - Safety: no application source, credentials, owner-local files, databases/WAL/SHM, catalogue, runtime settings, model artifacts or trading state changed.
 
 ## PR #260 — fix: defer protective exits below minimum notional
-- Merged (UTC): pending
-- Merge commit: pending
+- Merged (UTC): 2026-12-21 04:08:17 UTC
+- Merge commit: [3b5ae67](https://github.com/NOMORE-M/crypto-ai-trader/commit/3b5ae671c4bafd786e65d641e041760791ae3523)
 - Pull request: [#260](https://github.com/NOMORE-M/crypto-ai-trader/pull/260)
-- Summary: persist an observable deferred protective-exit state when the validated side-specific simulated execution price is unavailable or protected notional is below the venue minimum. Latch the original trigger, do not create repeated rejected orders while blocked, and automatically retry using the same validated quote snapshot when executable. Add additive migration, reconciliation checks and portfolio API details.
-- Validation: pending owner VMware execution of Ruff, strict mypy and full pytest/coverage against the exact final PR head. The tests added cover LONG/SHORT deferral, slippage, partial protection and sequential protective fills, restart persistence, recovery after price rebound, legacy schema migration, reconciliation and API visibility. No pass is claimed yet.
-- Safety: paper-only. No venue minimum, risk limit, position sizing or live-execution boundary is weakened. No owner-local files, credentials, databases, catalogue, model artifacts or trading state changed.
+- Tested PR head: `695fb014ba50c9c8a2d9665e76c71efd01c52ee7`
+- Summary: persist an observable deferred protective-exit state when the validated side-specific simulated execution price is unavailable or protected notional is below the venue minimum. Latch the original trigger, do not create repeated rejected orders while blocked, and automatically retry using the same validated quote snapshot when executable. Add additive migration, reconciliation checks and portfolio API details. Each protective fill atomically decrements only the protected tranche.
+- Owner VMware validation (Python 3.12.3): `ruff check src tests` — **All checks passed**; strict `mypy` — **Success: no issues found in 14 source files**; full `pytest --cov=crypto_trader --cov-report=term-missing` — **577 passed, 1 skipped, 0 failed** (578 collected) in 55.91 seconds; coverage **82%** (11,286 statements; 1,977 missed). The single skip is `tests/test_market_intelligence.py:3105`, the optional read-only Binance integration check gated by `BINANCE_PUBLIC_INTEGRATION=1`. The tested PR head exactly matched the final PR head.
+- Regression coverage: LONG/SHORT deferral, slippage, partial protected quantity and sequential protective fills, repeated polls without new orders, restart persistence, recovery after price rebound, legacy schema migration, reconciliation and portfolio API visibility.
+- Safety: paper-only. No venue minimum, risk limit, position sizing or live-execution boundary is weakened. The owner's four untracked files shown before the run were left untouched; no owner-local database, catalogue, credentials, model artifacts or trading state was accessed or changed.
