@@ -67,6 +67,7 @@ from crypto_trader.learning_application import (
     TemporalDatasetSplitter,
     WalkForwardSplit,
     _ExecutionMarketDataSource,
+    _estimate_round_trip_cost,
     _model_feature_vector,
     _runtime_prediction_config,
     _send_dashboard_http_response,
@@ -7002,3 +7003,27 @@ def test_outcome_labeler_reports_missing_candle_intervals_separately() -> None:
     assert diagnostics.to_payload()["totals_by_reason"] == {
         "missing_candle_interval": 1
     }
+
+
+def test_round_trip_cost_rejects_locked_bid_ask() -> None:
+    instrument = Instrument(
+        exchange_id="binance",
+        symbol="BTC/USDT",
+        base_asset="BTC",
+        quote_asset="USDT",
+    )
+    ticker = MarketTicker(
+        instrument=instrument,
+        observed_at=BASE,
+        last_price=Decimal("100"),
+        bid_price=Decimal("100"),
+        ask_price=Decimal("100"),
+    )
+
+    estimate = _estimate_round_trip_cost(
+        ticker,
+        fee_rate=Decimal("0.001"),
+        slippage_basis_points=Decimal("5"),
+    )
+
+    assert estimate is None
