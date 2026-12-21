@@ -12159,8 +12159,8 @@ class LocalDashboardServer:
                         return
 
                 if path == "/api/runtime/stop":
-                    result = application.request_stop()
-                    if result == "stopping":
+                    stop_status = application.request_stop()
+                    if stop_status == "stopping":
                         self._send_json(
                             202,
                             {
@@ -12171,7 +12171,7 @@ class LocalDashboardServer:
                                 ),
                             },
                         )
-                    elif result == "already_stopping":
+                    elif stop_status == "already_stopping":
                         self._send_json(
                             202,
                             {
@@ -12179,7 +12179,7 @@ class LocalDashboardServer:
                                 "message": "A graceful application stop is already in progress.",
                             },
                         )
-                    elif result == "not_running":
+                    elif stop_status == "not_running":
                         self._send_json(
                             409,
                             {
