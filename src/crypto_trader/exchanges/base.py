@@ -381,6 +381,12 @@ class ExchangeAdapter(MarketExchangeAdapter, OrderExecutor, Protocol):
     async def reconcile(self) -> ExchangeReconciliationReport:
         """Reconcile durable local order/position state with the exchange account."""
 
+    async def halt(self) -> Sequence[OrderResult]:
+        """Persist a kill switch and attempt cancellation of all open orders."""
+
+    async def resume(self) -> None:
+        """Clear a persisted halt after an explicit operator action."""
+
 
 __all__ = [
     "ExchangeAccountSnapshot",
