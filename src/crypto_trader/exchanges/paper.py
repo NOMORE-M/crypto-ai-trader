@@ -234,6 +234,10 @@ class PaperExchangeAdapter:
         """Persist the paper kill switch and cancel outstanding paper orders."""
         return await self._execution.halt()
 
+    async def resume(self) -> None:
+        """Clear the persistent paper halt; live mode remains locked."""
+        await self._execution.resume()
+
     async def close(self) -> None:
         """Leave injected dependencies open; their owner controls their lifecycle."""
         return None
