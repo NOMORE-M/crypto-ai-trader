@@ -5642,6 +5642,16 @@ async def test_local_dashboard_is_loopback_only_and_get_only(tmp_path) -> None:
             urlopen(stopped_request, timeout=3)
         assert stopped_error.value.code == 503
 
+        disconnect_request = Request(
+            f"{base_url}/api/runtime/stop",
+            data=b"",
+            method="POST",
+        )
+        with pytest.raises(HTTPError) as not_running_error:
+            urlopen(disconnect_request, timeout=3)
+        assert not_running_error.value.code == 409
+        assert json.loads(not_running_error.value.read())["status"] == "not_running"
+
         with urlopen(f"{base_url}/api/models", timeout=3) as response:
             models = json.loads(response.read())
         assert models == []
@@ -5657,6 +5667,9 @@ async def test_local_dashboard_is_loopback_only_and_get_only(tmp_path) -> None:
             page = response.read().decode("utf-8")
         assert "read-only" in page
         assert "/api/health" in page
+        assert 'id="disconnect-button"' in page
+        assert "/api/runtime/stop" in page
+        assert "protective-exit monitor will not continue" in page
         assert "/api/reconciliation" in page
         assert "/api/portfolio" in page
         assert "/api/decision-diagnostics" in page
@@ -5794,6 +5807,74 @@ async def test_manual_training_endpoint_bypasses_retry_and_rejects_duplicates() 
             await task
         application._running = False
         application._event_loop = None
+        server.close()
+        await trading.close()
+        application.close()
+
+
+@pytest.mark.asyncio
+async def test_dashboard_disconnect_requests_threadsafe_graceful_stop() -> None:
+    from urllib.error import HTTPError
+    from urllib.request import Request, urlopen
+
+    application, trading, _ = make_application_runtime(with_model=False)
+    cycle_started = asyncio.Event()
+    release_cycle = asyncio.Event()
+
+    async def blocked_cycle() -> None:
+        cycle_started.set()
+        await release_cycle.wait()
+
+    application.run_cycle = blocked_cycle  # type: ignore[method-assign]
+    server = LocalDashboardServer(application, port=0)
+    base_url = server.start()
+    runtime_task = asyncio.create_task(application.run_forever())
+
+    def post_stop(origin: str) -> tuple[int, dict[str, object]]:
+        request = Request(
+            f"{base_url}/api/runtime/stop",
+            data=b"",
+            headers={"Origin": origin},
+            method="POST",
+        )
+        try:
+            with urlopen(request, timeout=3) as response:
+                return response.status, json.loads(response.read())
+        except HTTPError as error:
+            return error.code, json.loads(error.read())
+
+    try:
+        await asyncio.wait_for(cycle_started.wait(), timeout=3)
+
+        status, forbidden = await asyncio.to_thread(
+            post_stop,
+            "https://untrusted.example",
+        )
+        assert status == 403
+        assert forbidden["status"] == "forbidden"
+        assert not application._stop_event.is_set()
+
+        status, accepted = await asyncio.to_thread(post_stop, base_url)
+        assert status == 202
+        assert accepted["status"] == "stopping"
+        await asyncio.wait_for(application._stop_event.wait(), timeout=2)
+
+        # The stop request is graceful: it does not interrupt an active cycle.
+        assert not runtime_task.done()
+
+        status, duplicate = await asyncio.to_thread(post_stop, base_url)
+        assert status == 202
+        assert duplicate["status"] == "already_stopping"
+
+        release_cycle.set()
+        await asyncio.wait_for(runtime_task, timeout=5)
+        assert application.is_running is False
+        assert application.health_snapshot().protective_exit_monitor_running is False
+    finally:
+        release_cycle.set()
+        if not runtime_task.done():
+            application.request_stop()
+            await asyncio.wait_for(runtime_task, timeout=5)
         server.close()
         await trading.close()
         application.close()
