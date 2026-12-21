@@ -1553,7 +1553,16 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 
 
 ## PR #234 — docs: finalize PR 233 model diagnostic checkpoint
-- Status: pending merge
-- Summary: record PR #233's exact merge timestamp and SHA, update README and next-session handover to current main, and make the next owner action a fast-forward followed by the read-only corporate-action catalogue path/file inspection.
+- Merged (UTC): 2026-12-21 01:55:59 UTC
+- Merge commit: [b42ec9d](https://github.com/NOMORE-M/crypto-ai-trader/commit/b42ec9d8275be856910a9d37c29405bf9d94a548)
+- Pull request: [#234](https://github.com/NOMORE-M/crypto-ai-trader/pull/234)
+- Summary: finalized PR #233's exact merge metadata and refreshed README/next-session handover to current main. The next owner action remains a fast-forward followed by the read-only corporate-action catalogue path/file inspection.
 - Safety: documentation-only. No application source, owner-local files, databases/WAL/SHM, catalogue, settings, model artifacts, runtime, training or trading state changed.
-- Validation: verified PR #233 merge metadata, current main SHA, sole permanent branch, zero open PRs, and the three-file documentation-only diff. No Python behaviour tests or owner commands are claimed.
+- Validation: verified PR #233 merge metadata, current main SHA, sole permanent branch, zero open PRs, and the three-file documentation-only diff. No Python behaviour tests or owner commands were claimed.
+
+
+## PR #235 — docs: finalize PR 234 current main checkpoint
+- Status: pending merge
+- Summary: record PR #234's exact merge timestamp and SHA, synchronize README and the next-session handover to current main, and retain the last owner-confirmed local VMware SHA and next read-only catalogue inspection.
+- Safety: documentation-only. No application source, owner-local files, databases/WAL/SHM, catalogue, settings, model artifacts, runtime, training or trading state changed.
+- Validation: verified PR #234 merge metadata, current main SHA, sole permanent branch, zero open PRs and the three-file documentation-only diff. No Python behaviour tests or owner commands are claimed.
