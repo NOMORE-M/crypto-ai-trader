@@ -1634,3 +1634,12 @@ This is the authoritative post-merge update and supersedes the earlier PR #264 p
 - Fixed the reported lint issues in the exchange contract, Binance adapter, mock/paper adapters and their tests. First correction commit: `2d2e1982e103f12f2f4948d5a3a10ebfb52924b7`; follow-up formatting commit: `4c88e719db5874bae883aea9b8eabaf7ecfd762c`.
 - The current branch head has advanced. Pull it before rerunning; do not use the old 7cd commit for acceptance.
 - Ruff has not been rerun; mypy and pytest have not run for this integration PR. Keep PR #273 draft until the complete exact-head suite is green.
+
+
+## PR #274 merged — awaiting final PR #273 validation (22 December 2026)
+
+- PR #274, [Fix Binance adapter typing, imports and journal SQL](https://github.com/NOMORE-M/crypto-ai-trader/pull/274), was squash-merged into PR #273. Squash commit and new PR #273 branch head at this checkpoint: `ad4a70543c94fdc87a076e6ad1742491ebde9a24`.
+- Owner VMware results on the unchanged PR #274 head `881134c3f776d3e657a42fe00879b6fa0e0a1af5`: Ruff passed; mypy reported no issues in 20 source files; pytest reported 595 passed, 1 skipped, 81% total coverage. Ruff and pytest were in one command; mypy was run separately, all on the same unchanged SHA.
+- The PR #274 corrections include proper package-relative imports, Mapping-based API parameters, typed JSON account validation, credential narrowing, SQLite parameter-tuple separators in journal/kill-switch statements, and a journal update regression test.
+- These results validate the PR #274 head only. The merged PR #273 tree at `ad4a70543c94fdc87a076e6ad1742491ebde9a24` still requires one complete exact-head command: `ruff check src tests && mypy && pytest --cov=crypto_trader --cov-report=term-missing`.
+- Keep PR #273 draft and unmerged until the full suite is green on its final head. Do not merge it on the strength of pre-merge PR #274 results alone.

@@ -1855,3 +1855,11 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 - Because the submitted command chains with `&&`, mypy and pytest did **not** execute in that run.
 - Corrected the reported import and line-length issues in commits `2d2e1982e103f12f2f4948d5a3a10ebfb52924b7` and `4c88e719db5874bae883aea9b8eabaf7ecfd762c`. A source-level scan confirmed no lines above the configured 100-character limit in the six affected files; this is not claimed as an executed Ruff pass.
 - **Next validation:** pull the current branch head and rerun `ruff check src tests && mypy && pytest --cov=crypto_trader --cov-report=term-missing`. No pass/fail result for the rerun is available yet.
+
+
+## 2026-12-22 — PR #274 merged into integration branch
+
+- PR #274 (`fix/binance-spot-mypy-20261222`) was validated by the owner on exact head `881134c3f776d3e657a42fe00879b6fa0e0a1af5`: Ruff passed, mypy reported no issues in 20 source files, and pytest reported 595 passed / 1 skipped with 81% total coverage. Mypy was run separately; both invocations referenced the same unchanged commit.
+- PR #274 fixes nested package imports and strict typing in the Binance adapter, corrects missing commas in two SQLite execute calls, and adds a journal status update regression test.
+- Merged PR #274 into PR #273 as squash commit `ad4a70543c94fdc87a076e6ad1742491ebde9a24`. That commit becomes the PR #273 branch head at this checkpoint.
+- **Pending:** rerun the complete Ruff + mypy + pytest command on the merged PR #273 head before merging PR #273. The PR #274 test output is not treated as validation of the merged integration tree.
