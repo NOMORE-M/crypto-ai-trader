@@ -1,7 +1,7 @@
 # Repository audit inventory — 22 December 2026
 
 **Initial audited source:** `main` at `525e886b0dcd073f1e4b9399e8afab8f5e2cb9af` (21 December 2026 UTC; historical 53-file snapshot).
-**Current main refresh:** `main` at `5380cfcdd8a72c915a5435ab49c26208fb9b7ed4` (22 December 2026 UTC; docs-only PR #281 after code merge PR #280; 73 tree entries, 64 blobs and 9 directories).
+**Current main refresh:** `main` after code merge PR #280 and documentation-only follow-ups #281/#282 (22 December 2026 UTC; 73 tree entries, 64 blobs and 9 directories).
 **Scope:** the historical complete tree plus the current README and local document references, open GitHub issue/PR state, production call paths, associated tests, and same-day primary-source research.
 **Execution boundary:** repository source/docs and public references were reviewed remotely; the owner supplied the exact-head VMware validation transcript for PRs #279/#280. No owner-local database, WAL/SHM, active paper runtime, exchange account or credentials were accessed. No live order was sent.
 
@@ -256,7 +256,7 @@ No commented-out executable blocks or unexplained `pass` bodies were found by th
 
 ## Current 22 December post-merge addendum
 
-- **Current `main`:** `5380cfcdd8a72c915a5435ab49c26208fb9b7ed4`, after documentation-only PR #281. At the preceding PR #280 code-merge point, the tree SHA `0bf85c9bca58cd6e9bf055e0fc21ae9256aeea7d` was identical to the exact owner-tested integration tree at `7964281346b4e5c6736c7ddbbadac7859fde1a8c`. The PR #281 merge changed only Markdown; all 37 `src/` and `tests/` blob SHAs remain identical to that tested tree.
+- **Current `main`:** contains code-bearing PR #280 plus documentation-only follow-ups #281 and #282. At the PR #280 code-merge point, the tree SHA `0bf85c9bca58cd6e9bf055e0fc21ae9256aeea7d` was identical to the exact owner-tested integration tree at `7964281346b4e5c6736c7ddbbadac7859fde1a8c`. The later documentation merges changed only Markdown; all 37 `src/` and `tests/` blob SHAs remain identical to that tested tree.
 - **PR #279:** merged as `ccfd74713bda7a3edc3d4803751068d8c8903d37`. Adds read-only batch-cadence/receive-time/gap reporting and strict JSON-integer bucket timestamp handling in both quote-continuity and batch-cadence SQL queries.
 - **PR #280:** merged as `ec307f8b3ca442da8f332d747eafe5023efea4aa`. Exposes existing paper risk limits to validated environment/dashboard configuration and prevents bool-as-int/float coercion.
 - **Latest owner VMware validation (Python 3.12.3, exact tested head `7964281346b4e5c6736c7ddbbadac7859fde1a8c`):** Ruff all checks passed; mypy no issues in 20 source files; pytest **601 passed, 1 skipped, 0 failed in 55.61s**; coverage **82%** (12,633 statements; 2,312 missed). The optional read-only Binance public integration test was skipped because `BINANCE_PUBLIC_INTEGRATION=1` was not enabled.
@@ -264,7 +264,7 @@ No commented-out executable blocks or unexplained `pass` bodies were found by th
 - **Issue #94 is the only open issue.** Its remaining work is owner-local quote continuity/freshness, selected-signal spread validity at each held-out feature cutoff, and exhaustive exact-instrument corporate-action eligibility. PR #279's batch report is a diagnostic, not proof that these gates pass.
 - **Model/strategy:** no new chronological walk-forward OOS metrics, entry-threshold precision/recall, confidence calibration, after-cost PnL, max drawdown, time-underwater, full-cycle bear/bull test, local-low/high detector, or DCA tranche results were measured. The checked-in 2026 sample is not multiple complete cycles and its holdout has been examined.
 - **Live readiness:** Spot only; no Margin/Futures path. No live order was sent. The adapter is isolated and not runtime-wired; durable local state, full dynamic/account filter coverage, account-specific fee treatment, absolute quantity cap and account permission confirmation remain outstanding. Keep paper mode and private keys blank.
-- **Branch hygiene:** the two merged feature branches and the documentation-only PR #281 branch were automatically deleted. Three older non-main refs remain for review: `docs/2026-12-22-audit-research-inventory`, `feat/dashboard-log-tab-20261222`, and `fix/daily-mark-to-market-loss-20261222`. The owner also created local rescue branch `rescue/pre-switch-20261222` for detached commit `033b663e047da29d32fc067e8084d6437d97a690`; preserve it until separately reviewed.
+- **Branch hygiene:** the merged feature branches and documentation-only PR #281/#282 branches were automatically deleted. Three older non-main refs remain for review: `docs/2026-12-22-audit-research-inventory`, `feat/dashboard-log-tab-20261222`, and `fix/daily-mark-to-market-loss-20261222`. The owner also created local rescue branch `rescue/pre-switch-20261222` for detached commit `033b663e047da29d32fc067e8084d6437d97a690`; preserve it until separately reviewed.
 
 ### Next action
 
