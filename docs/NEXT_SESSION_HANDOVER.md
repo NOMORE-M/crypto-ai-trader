@@ -13,12 +13,12 @@
 - **Owner VMware validation — exact PR #252 head, Python 3.12.3:** Ruff **All checks passed**; strict mypy **Success: no issues found in 14 source files**; pytest **574 passed, 1 skipped, 0 failed in 54.60s**; coverage **83%** (11,211 statements; 1,960 missed). The sole skip is `tests/test_market_intelligence.py:3105`, the optional read-only Binance public integration test requiring `BINANCE_PUBLIC_INTEGRATION=1`.
 - The merged code rejects locked bid/ask books for round-trip-cost estimation, includes a conservative positive reserve for configured paper slippage in market-order risk notional, and checks market minimum-notional against the simulated side-specific fill price including slippage. Limit orders continue to use the submitted limit price.
 - No training, backtest, walk-forward or owner-data evaluation was performed. The corporate-action catalogue remains owner-local and unverified; issue #94's quote/spread and selected-signal economics gate remains open. Keep `APP_MODEL_TRAINING_ENABLED=false`, paper-only and live trading disabled.
-- Documentation-only PR #253 is open to finalize the PR #252 merge record and owner validation; it does not change application code.
+- Documentation-only PR #253 merged at 2026-12-21 03:46:10 UTC as `251513e7acd90c31980b10681adb0073b8adf494`; it finalized the PR #252 merge record and VMware acceptance without changing application code.
 - No accuracy, calibration, early-entry timing, PnL, drawdown or profitability improvement is claimed from these source changes or the software test suite.
 
 ### GitHub and owner-workspace state
 
-- Repository: private NOMORE-M/crypto-ai-trader. `main` includes PR #252 code merge `762bf6f61c635be1443a2ed3c9ed1128819baa71`, PR #249 code merge `02087ab17e03b9bfcb2f9291ac28de7b36bffd03`, and PR #250 documentation merge `6afbbc11d44feb08521bee884c04302a783535bb`. GitHub automatically deletes merged PR head branches. PRs #248 and #251 are closed without merging; leave those historical branches untouched.
+- Repository: private NOMORE-M/crypto-ai-trader. `main` includes PR #253 documentation merge `251513e7acd90c31980b10681adb0073b8adf494`, PR #252 code merge `762bf6f61c635be1443a2ed3c9ed1128819baa71`, PR #249 code merge `02087ab17e03b9bfcb2f9291ac28de7b36bffd03`, and PR #250 documentation merge `6afbbc11d44feb08521bee884c04302a783535bb`. GitHub automatically deletes merged PR head branches. PRs #248 and #251 are closed without merging; leave those historical branches untouched.
 - PR #252's exact final head has passed the owner VMware suite and is merged. Do not re-run or reinterpret the old PR #251 Ruff-only result as a PR #252 failure.
 - The latest supplied full green owner test is PR #252 exact head `99d7fbf4cac358b3f562c532643409c00838497c` (574 passed, 1 skipped, 83% coverage). The supplied transcript does not include a post-test `git status --short`; preserve all owner-local files, databases, WAL/SHM, model artifacts and worktrees when syncing.
 
