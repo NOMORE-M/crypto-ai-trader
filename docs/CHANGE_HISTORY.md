@@ -1773,12 +1773,13 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 - Safety: only README and documentation files changed. No application source, owner-local files, credentials, databases/WAL/SHM, catalogue, runtime settings, model artifacts or trading state changed.
 
 
-## PR — fix: reuse validated market quote for risk approval (21 December 2026)
+## PR #264 — fix: use execution quote for market-order risk checks (21 December 2026)
 
 - Merged (UTC): pending
 - Merge commit: pending
-- Pull request: pending
+- Pull request: [#264](https://github.com/NOMORE-M/crypto-ai-trader/pull/264)
 - Branch: `fix/reuse-validated-ticker-for-order-risk-20261221`
+- Exact current PR head at opening: `79fa712417ea909eba71fa959f81e02a998a0134`
 - Summary: the paper execution path previously fetched a ticker to validate and price an order, then the independent risk manager fetched a second ticker for notional limits. A market move between those requests could let risk approve using a lower second quote while the matcher filled against the first, higher quote. The risk manager now accepts an optional already-validated ticker; new-order and resumed-open-order paths pass the exact quote used for matching. Standalone callers still fetch and validate their own quote. Two regression tests cover immediate orders and partially filled orders resumed at a changed quote.
 - Validation: owner VMware full-suite validation is pending on the final PR head. No test result is claimed. Required command: `ruff check src tests && mypy && pytest --cov=crypto_trader --cov-report=term-missing`.
 - Safety: paper-only execution remains unchanged. No live credentials, live order APIs, owner-local data, SQLite/WAL/SHM, catalogue, model artifacts or trading state were accessed or changed. No backtest, training or profitability claim is made.

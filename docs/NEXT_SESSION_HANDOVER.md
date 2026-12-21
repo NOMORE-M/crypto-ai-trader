@@ -1530,3 +1530,13 @@ The owner-side sync and PR #239 worktree cleanup are complete. Do not repeat eit
 - Validation boundary: no local Python execution is available in this session. No Ruff, mypy or pytest output exists for this branch. Do not merge until the owner runs the full README command on the exact final PR head.
 - Current owner-data blocker remains unchanged: issue #94 is open; training remains disabled; corporate-action coverage is not verified; selected-signal spread coverage and after-cost expectancy remain incomplete. No owner-local catalogue/database, training, backtest or runtime was touched.
 - Next: run the exact-head VMware quality suite. If green, merge and delete this branch, then resume issue #94 with read-only owner-data checks. If red, diagnose the pasted output and fix on a new GitHub branch.
+
+
+## PR #264 — market-order risk/fill quote consistency (21 December 2026, Sydney)
+
+- PR [#264](https://github.com/NOMORE-M/crypto-ai-trader/pull/264) is open against `main` from `fix/reuse-validated-ticker-for-order-risk-20261221`.
+- Exact PR head: `79fa712417ea909eba71fa959f81e02a998a0134`.
+- Three regression tests cover immediate market-order quote divergence, resumed partial-order quote divergence, and the independent risk manager's own maximum quote-age limit when a caller supplies the execution ticker.
+- README, change history, runbook and feature/model audit notes are updated in the PR.
+- No local Python tests were run in this session. PR #264 must remain unmerged until the owner runs `ruff check src tests && mypy && pytest --cov=crypto_trader --cov-report=term-missing` on the exact head above and supplies the real output.
+- If green, merge PR #264, delete its branch, and continue issue #94. If red, diagnose the pasted failure and push a fix on a new task branch/PR.
