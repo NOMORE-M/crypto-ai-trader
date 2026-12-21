@@ -443,7 +443,9 @@ class BinanceSpotAdapter:
             if result is not None:
                 return result
             recorded = self._journal_result(order.client_order_id)
-            if recorded is not None and old_status != "SUBMITTING":
+            if recorded is not None and old_status in {
+                "REJECTED", "FILLED", "CANCELLED", "EXPIRED"
+            }:
                 return recorded
             raise ExchangeAdapterError(
                 ExchangeErrorCode.TIMEOUT_UNKNOWN,
