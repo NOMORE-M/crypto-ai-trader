@@ -1632,6 +1632,7 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 ## PR #243 — docs: finalize PR #242 metadata and record stopped runtime check
 - Merged (UTC): pending
 - Merge commit: pending
+- Pull request: [#243](https://github.com/NOMORE-M/crypto-ai-trader/pull/243)
 - Summary: correct PR #242's merge-history metadata, update the README/handover to current `main`, record the PR #242 Actions failure/log-access limitation without inferring a cause, and document the owner-confirmed absence of a running application process and completed PR #239 temporary-worktree removal.
 - Validation: documentation-only review against verified GitHub PR #242 metadata and owner-supplied terminal output. No Python behaviour tests, fresh VMware test run, runtime API inspection, database access or catalogue inspection are claimed.
 - Safety: no application source, owner-local files, credentials, databases/WAL/SHM, catalogue, runtime settings, model artifacts, training or trading state changed. No service was started and no live orders were enabled or placed.
