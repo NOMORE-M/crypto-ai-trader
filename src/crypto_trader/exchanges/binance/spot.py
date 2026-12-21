@@ -702,6 +702,8 @@ class BinanceSpotAdapter:
         self._ensure_open()
         values = dict(params or {})
         if signed:
+            self._ensure_credentials()
+            assert self._api_key is not None and self._api_secret is not None
             if not self._clock_synchronised:
                 await self.synchronize_clock()
             values["timestamp"] = int(self._clock.now_utc().timestamp() * 1000) + self._clock_offset_ms
