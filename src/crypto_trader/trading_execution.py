@@ -2298,6 +2298,7 @@ class TradingExecutionModule(OrderExecutor):
             portfolio_provider=self,
             market_data_source=market_data_source,
             clock=self.clock,
+            market_slippage_basis_points=self.config.slippage_basis_points,
         )
         self._order_lock = asyncio.Lock()
         self._closed = False
@@ -2357,10 +2358,14 @@ class TradingExecutionModule(OrderExecutor):
                 return self._require_result(order.client_order_id)
 
             self.store.update_mark(order.instrument, ticker.last_price, ticker.observed_at)
-            reference_price = order.limit_price or ticker.last_price
-            if (
-                order.instrument.min_notional is not None
-                and order.quantity * reference_price < order.instrument.min_notional
+            minimum_notional_price = (
+                order.limit_price
+                if order.order_type is OrderType.LIMIT
+                else self._execution_price(order, ticker)
+            )
+            if order.instrument.min_notional is not None and (
+                minimum_notional_price is None
+                or order.quantity * minimum_notional_price < order.instrument.min_notional
             ):
                 self.store.set_order_state(
                     order.client_order_id,
