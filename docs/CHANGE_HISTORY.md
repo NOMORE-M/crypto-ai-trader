@@ -1926,3 +1926,11 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 - Corrects the prior Spot safety research note, which said its tests were unrun before the owner supplied the full result.
 - A tree comparison against current `main` confirmed all 37 Python source/test files are unchanged in PR #277. The source/test tree already passed the full suite in VMware; this PR is documentation-only.
 - Remaining issue #94 owner-data gates and live-readiness blockers are documented. Three older branch refs are still present because the available GitHub connector does not support delete-ref operations.
+
+## PR #278 — docs: refresh current-main compatibility and owner-data continuation status
+
+- Documentation-only PR on branch `docs/2026-12-22-refresh-live-roadmap-status`.
+- Corrects stale references that still described PR #275 as pending and market-feature definition v13 as proposed, after PRs #275/#276 and documentation PR #277 had already merged.
+- Synchronizes README compatibility versions, development policy, issue #94 status, paper runbook, corporate-action catalogue version context, deep feature/model analysis, current audit inventory and next-session handover.
+- Reiterates that the v13 change is an input-integrity correction, not a model-performance improvement; selected-signal spread coverage and owner-local corporate-action completeness are still unresolved.
+- No Python source, tests, SQLite data, catalogue or runtime settings are modified. This documentation-only PR does not require a new Python behavior test run.
