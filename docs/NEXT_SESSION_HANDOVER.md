@@ -5,6 +5,18 @@
 
 ## Latest continuation checkpoint — 21 December 2026 (Sydney)
 
+### Dashboard graceful disconnect control — issue #267 / PR #268 in progress
+
+- The owner requested a UI backup to stop the application when terminal access or Ctrl+C is unavailable. Issue [#267](https://github.com/NOMORE-M/crypto-ai-trader/issues/267) tracks this feature.
+- Branch: `feat/dashboard-graceful-disconnect-20261221`. PR #268 is being prepared; final PR head and VMware validation are pending.
+- Proposed UI: always-visible **Disconnect** button with explicit confirmation. It POSTs to loopback-only, same-origin `/api/runtime/stop`; returns stopping/already-stopping/not-running/unavailable without exposing a process-kill API.
+- The scheduler stop request is marshalled from the dashboard HTTP thread with `loop.call_soon_threadsafe`. The current cycle completes, then the existing runtime shutdown path waits for quote-capture, protective-monitor, history-bootstrap and any in-flight training tasks to finish their existing cleanup, closes stores and dashboard, and exits. No PID kill, force-close, database deletion or settings change is used.
+- The confirmation warns that paper positions remain stored but protective-exit monitoring stops while the application is disconnected and resumes only after restarting the app. This is a graceful stop, not a forced emergency kill; a blocked in-flight operation can delay shutdown.
+- Regression coverage added for a rejected foreign Origin, accepted stop from the dashboard worker thread, duplicate stop handling, non-running response and orderly completion after an active cycle is released. **No Ruff, mypy or pytest results have been run or claimed for this branch.** Do not merge before the owner runs the complete VMware command on the exact final PR head.
+- Once merged, the owner must fast-forward local `main` and restart the application using the normal startup procedure for the new button/endpoint to be loaded. The previously observed runtime already owned loopback port 8765; do not launch a second instance or kill the existing process manually. Do not mutate the active database or its WAL/SHM files.
+- Issue #94's latest effective-database audit found 616,796+ `spot_quote_snapshot_5m` records across the 542-instrument scope, but only from 16 Dec onward; the 99-point/instrument pre-split feature grid found 2,089 valid-spread cutoffs of 53,658 total (3.9% overall, 79.9% within quote-covered cutoffs). Snapshot continuity audit found 1,105 bucket timestamps, 993 exact 542-symbol buckets, 64 overfull buckets (up to 1,086 rows), 414 missing slots and a largest gap of 535 minutes. These are read-only diagnostics, not selected-signal/held-out acceptance. Keep training disabled and corporate-action gate closed.
+
+
 ### Progress / Next — 21 December 2026
 
 - PR #249 remains the preceding code merge: 2026-12-21 03:27:54 UTC, `02087ab17e03b9bfcb2f9291ac28de7b36bffd03`. PR #250 was the intervening documentation checkpoint: `6afbbc11d44feb08521bee884c04302a783535bb`.
