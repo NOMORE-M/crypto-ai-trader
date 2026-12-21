@@ -265,6 +265,7 @@ async def test_binance_exchange_info_filters_preserve_market_notional_flags() ->
     assert rules.minimum_price == Decimal("0.01")
     assert rules.maximum_price == Decimal("100000")
     assert rules.market_quantity_step == Decimal("0.01")
+    assert rules.market_lot_size_present
     assert rules.minimum_notional == Decimal("10")
     assert not rules.minimum_notional_applies_to_market
     assert not rules.maximum_notional_applies_to_market
