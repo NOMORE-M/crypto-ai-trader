@@ -591,8 +591,17 @@ class IndependentRiskManager:
         self.clock = clock or SystemClock()
         self.market_slippage_basis_points = market_slippage_basis_points
 
-    async def evaluate(self, order: OrderRequest) -> RiskDecision:
-        """Return a risk approval/rejection; never submits or modifies an order."""
+    async def evaluate(
+        self,
+        order: OrderRequest,
+        *,
+        ticker_override: MarketTicker | None = None,
+    ) -> RiskDecision:
+        """Return a risk approval/rejection; never submits or modifies an order.
+
+        Callers that already validated the quote used for matching can pass it
+        here so notional limits are evaluated against that exact snapshot.
+        """
         assessed_at = _aware_utc(self.clock.now_utc(), "clock time")
         # Non-reduce-only orders open or increase exposure: BUY requires long
         # capability and SELL requires short capability. Position reductions
@@ -621,7 +630,11 @@ class IndependentRiskManager:
         reference_price = order.limit_price
         if reference_price is None:
             try:
-                ticker = await self.market_data_source.get_ticker(order.instrument)
+                ticker = (
+                    ticker_override
+                    if ticker_override is not None
+                    else await self.market_data_source.get_ticker(order.instrument)
+                )
             except Exception:
                 return self._rejected(assessed_at, "market_price_unavailable")
             if ticker.instrument != order.instrument:

@@ -2580,7 +2580,10 @@ class TradingExecutionModule(OrderExecutor):
                     ("minimum_order_notional_not_met",),
                 )
                 return self._require_result(order.client_order_id)
-            risk = await self.risk_manager.evaluate(order)
+            risk = await self.risk_manager.evaluate(
+                order,
+                ticker_override=ticker,
+            )
             if risk.status is RiskDecisionStatus.REJECTED:
                 self.store.set_order_state(
                     order.client_order_id,
@@ -2808,7 +2811,10 @@ class TradingExecutionModule(OrderExecutor):
                     limit_price=order.limit_price,
                     reduce_only=order.reduce_only,
                 )
-                risk = await self.risk_manager.evaluate(risk_order)
+                risk = await self.risk_manager.evaluate(
+                    risk_order,
+                    ticker_override=ticker,
+                )
                 if risk.status is RiskDecisionStatus.REJECTED:
                     self.store.set_order_state(
                         order.client_order_id,
