@@ -580,6 +580,18 @@ def test_market_data_coverage_reports_quote_batch_cadence_read_only(
             "invalid-bucket",
             json.dumps({"timeframe": "5m"}),
         ))
+        rows.append((
+            "invalid-only-series",
+            "legacy-source",
+            "spot_quote_snapshot_5m",
+            2,
+            "binance",
+            "XRP/USDT",
+            None,
+            bucket_ms + 1_601_000,
+            "invalid-only-series",
+            json.dumps({"timeframe": "5m"}),
+        ))
         connection.executemany(
             "INSERT INTO market_observations VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             rows,
@@ -605,10 +617,14 @@ def test_market_data_coverage_reports_quote_batch_cadence_read_only(
     assert isinstance(cadence, dict)
     assert cadence["read_only"] is True
     assert cadence["total_batches"] == 3
-    assert cadence["total_invalid_bucket_observation_rows"] == 1
+    assert cadence["total_invalid_bucket_observation_rows"] == 2
     series = cadence["series"]
-    assert isinstance(series, list) and len(series) == 1
-    five_minute = series[0]
+    assert isinstance(series, list) and len(series) == 2
+    invalid_only = next(item for item in series if item["source_id"] == "legacy-source")
+    assert invalid_only["batch_count"] == 0
+    assert invalid_only["invalid_bucket_observation_rows"] == 1
+    assert invalid_only["batches"] == []
+    five_minute = next(item for item in series if item["source_id"] == "binance-spot")
     assert five_minute["batch_count"] == 3
     assert five_minute["aligned_batch_count"] == 3
     assert five_minute["expected_bucket_slots_between_aligned_endpoints"] == 5

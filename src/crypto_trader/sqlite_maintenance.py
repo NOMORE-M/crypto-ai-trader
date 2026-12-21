@@ -576,7 +576,9 @@ def _quote_snapshot_batch_cadence_report(
                 }
             )
 
-        for (source_id, schema_version), batches in sorted(series_rows.items()):
+        all_series_keys = sorted(set(series_rows) | set(series_invalid_rows) | set(series_unaligned_rows))
+        for source_id, schema_version in all_series_keys:
+            batches = series_rows.get((source_id, schema_version), [])
             row_sizes = [int(item["observation_rows"]) for item in batches]
             instrument_sizes = [int(item["distinct_instruments"]) for item in batches]
             symbol_sizes = [int(item["distinct_symbols"]) for item in batches]
