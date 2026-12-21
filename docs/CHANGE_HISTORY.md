@@ -1630,9 +1630,17 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 - Validation: documentation-only review against verified GitHub PR metadata and the owner-supplied VMware validation for the preceding code PR. PR #242's Python 3.11/3.12 quality jobs, change-history check and merge-history finalizer reported failures; log retrieval returned 404, so the cause is unresolved. No Python behaviour tests or fresh VMware run are claimed.
 - Safety: no application source, credentials, owner-local files, databases/WAL/SHM, catalogue, settings, model artifacts, runtime, training or trading state changed.
 ## PR #243 — docs: finalize PR #242 metadata and record stopped runtime check
-- Merged (UTC): pending
-- Merge commit: pending
+- Merged (UTC): 2026-12-21 02:45:00 UTC
+- Merge commit: [a69c8be](https://github.com/NOMORE-M/crypto-ai-trader/commit/a69c8be006a7054612d8e1fd3d18ee04fe49c2ee)
 - Pull request: [#243](https://github.com/NOMORE-M/crypto-ai-trader/pull/243)
 - Summary: correct PR #242's merge-history metadata, update the README/handover to current `main`, record the PR #242 Actions failure/log-access limitation without inferring a cause, and document the owner-confirmed absence of a running application process and completed PR #239 temporary-worktree removal.
 - Validation: documentation-only review against verified GitHub PR #242 metadata and owner-supplied terminal output. PR #243's Python 3.11/3.12 quality jobs and change-history job reported failures with no step details; log retrieval returned `404 BlobNotFound`, so the cause is unresolved. No Python behaviour tests, fresh VMware test run, runtime API inspection, database access or catalogue inspection are claimed.
+- Safety: no application source, owner-local files, credentials, databases/WAL/SHM, catalogue, runtime settings, model artifacts, training or trading state changed. No service was started and no live orders were enabled or placed.
+
+## PR #244 — docs: finalize PR #243 merge metadata and current-main checkpoint
+- Merged (UTC): pending
+- Merge commit: pending
+- Pull request: [#244](https://github.com/NOMORE-M/crypto-ai-trader/pull/244)
+- Summary: record PR #243's verified merge timestamp and commit, synchronize README and handover to current `main`, and preserve the distinction between the latest code-bearing PR #239 and subsequent documentation-only merges.
+- Validation: documentation-only review against verified GitHub PR #243 metadata, current repository state and owner-provided runtime/process output. No Python behaviour tests, fresh VMware test run or runtime start are claimed.
 - Safety: no application source, owner-local files, credentials, databases/WAL/SHM, catalogue, runtime settings, model artifacts, training or trading state changed. No service was started and no live orders were enabled or placed.
