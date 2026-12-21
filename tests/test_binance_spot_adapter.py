@@ -268,6 +268,31 @@ async def test_binance_exchange_info_filters_preserve_market_notional_flags() ->
     assert rules.minimum_notional == Decimal("10")
     assert not rules.minimum_notional_applies_to_market
     assert not rules.maximum_notional_applies_to_market
+    market_order = OrderRequest(
+        instrument=pair,
+        side=OrderSide.BUY,
+        order_type=OrderType.MARKET,
+        quantity=Decimal("0.01"),
+        client_order_id="market-filter-example",
+        created_at=clock.now_utc(),
+    )
+    assert rules.validate_order(
+        market_order,
+        reference_price=Decimal("100"),
+    ) == ()
+    limit_order = OrderRequest(
+        instrument=pair,
+        side=OrderSide.BUY,
+        order_type=OrderType.LIMIT,
+        quantity=Decimal("0.01"),
+        limit_price=Decimal("100"),
+        client_order_id="limit-filter-example",
+        created_at=clock.now_utc(),
+    )
+    assert "minimum_notional_not_met" in rules.validate_order(
+        limit_order,
+        reference_price=Decimal("100"),
+    )
     rate_limits = await adapter.get_rate_limits()
     assert rate_limits[0].capacity == 6000
     await adapter.close()
