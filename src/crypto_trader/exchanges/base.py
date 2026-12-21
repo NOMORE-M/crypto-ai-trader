@@ -167,6 +167,7 @@ class SymbolRules:
     percent_price_ask_multiplier_down: Decimal | None = None
     percent_price_by_side_avg_minutes: int | None = None
     maximum_open_orders: int | None = None
+    maximum_exchange_open_orders: int | None = None
     maximum_position: Decimal | None = None
     asset_limits: tuple[AssetLimit, ...] = ()
 
@@ -232,6 +233,12 @@ class SymbolRules:
             or self.maximum_open_orders < 1
         ):
             raise ValueError("maximum_open_orders must be a positive integer.")
+        if self.maximum_exchange_open_orders is not None and (
+            isinstance(self.maximum_exchange_open_orders, bool)
+            or not isinstance(self.maximum_exchange_open_orders, int)
+            or self.maximum_exchange_open_orders < 1
+        ):
+            raise ValueError("maximum_exchange_open_orders must be a positive integer.")
         if (self.percent_price_multiplier_up is None) != (
             self.percent_price_multiplier_down is None
         ):
@@ -275,6 +282,7 @@ class SymbolRules:
         percent_price_reference: Decimal | None = None,
         open_order_count: int | None = None,
         base_position_quantity: Decimal | None = None,
+        exchange_open_order_count: int | None = None,
     ) -> tuple[str, ...]:
         """Return all filter violations; never rounds an order silently."""
         reasons: list[str] = []
@@ -380,6 +388,11 @@ class SymbolRules:
                 reasons.append("open_order_count_unavailable")
             elif open_order_count >= self.maximum_open_orders:
                 reasons.append("maximum_open_orders_exceeded")
+        if self.maximum_exchange_open_orders is not None:
+            if exchange_open_order_count is None:
+                reasons.append("exchange_open_order_count_unavailable")
+            elif exchange_open_order_count >= self.maximum_exchange_open_orders:
+                reasons.append("exchange_maximum_open_orders_exceeded")
         if self.maximum_position is not None and order.side is OrderSide.BUY:
             if base_position_quantity is None:
                 reasons.append("base_position_quantity_unavailable")
