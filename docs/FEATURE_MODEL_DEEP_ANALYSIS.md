@@ -931,7 +931,8 @@ These are formula, risk-gate and regression-suite improvements only. No strategy
 
 ## Follow-up audit — market-cost and execution price consistency (21 December 2026)
 
-A current-main source review identified three inconsistencies being corrected on replacement branch `fix/market-cost-risk-min-notional-ruff-20261221` ([PR #252](https://github.com/NOMORE-M/crypto-ai-trader/pull/252)): PR #251 was superseded after its owner VMware run found a Ruff import-order issue; mypy and pytest did not run. 
+A current-main source review identified three price-basis inconsistencies, addressed on replacement branch `fix/market-cost-risk-min-notional-ruff-20261221` ([PR #252](https://github.com/NOMORE-M/crypto-ai-trader/pull/252)). PR #251 was superseded after its owner VMware run found a Ruff import-order issue; mypy and pytest did not run.
+
 
 1. `_estimate_round_trip_cost` rejected absent and crossed bid/ask but admitted a locked book (`bid == ask`) and consequently treated its observable spread as zero. This conflicts with the provider's strict `best_bid < best_ask` acceptance rule and the model's documented locked-quote unavailability. The estimator now returns unavailable for locked books as well.
 2. The independent order risk gate valued a market order at the executable side quote but did not include the configured paper slippage basis points, even though the paper matcher adds adverse-direction slippage to its fill. The risk gate now receives the execution configuration and applies a positive conservative reserve to market-order notional before the order and exposure caps. Limit orders remain based on the submitted limit price; reduce-only orders continue to be validated by signed side and base quantity.
