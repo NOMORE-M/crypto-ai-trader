@@ -887,7 +887,7 @@ async def test_protective_exit_below_minimum_is_deferred_persisted_and_resumed(
         slippage_basis_points=Decimal("200"),
     )
     opened = await module.submit_order(
-        make_order(instrument, clock, "deferred-long-open")
+        make_order(instrument, clock, "deferred-long-open", quantity="2")
     )
     assert opened.status is OrderStatus.FILLED
     await module.set_exit_plan(
@@ -917,6 +917,7 @@ async def test_protective_exit_below_minimum_is_deferred_persisted_and_resumed(
     clock.advance(timedelta(seconds=5))
     assert await module.process_protective_exits() == tuple()
     assert len(module.store.list_orders()) == 1
+    assert (await module.reconcile()).consistent
 
     # The deferred trigger and evidence survive a store/module restart.
     await module.close()
@@ -937,7 +938,9 @@ async def test_protective_exit_below_minimum_is_deferred_persisted_and_resumed(
     assert len(resumed) == 1
     assert resumed[0].status is OrderStatus.FILLED
     assert resumed[0].average_fill_price == Decimal("95.06")
-    assert (await module.get_position(instrument)).quantity == Decimal("0")
+    # Only the one-unit protected tranche is closed; the remaining long is
+    # not silently included in the reduce-only exit.
+    assert (await module.get_position(instrument)).quantity == Decimal("1")
     assert await module.get_exit_plan(instrument) is None
     assert len(module.store.list_orders()) == 2
     assert (await module.reconcile()).consistent
