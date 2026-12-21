@@ -1814,3 +1814,22 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 - Validation: owner VMware, exact tested PR head `51c52146dcc4dd88a8105838b1c53fabe43ffc23`, Python 3.12.3: `ruff check src tests` passed (`All checks passed!`); `mypy` passed (`Success: no issues found in 14 source files`); `pytest --cov=crypto_trader --cov-report=term-missing` completed **581 passed, 1 skipped in 45.02s**; total coverage **83%**. The sole skip is the opt-in read-only Binance public integration check requiring `BINANCE_PUBLIC_INTEGRATION=1`. GitHub Actions jobs reported failure with `runner_id=0` and no steps (runner allocation); they did not execute tests and are not substituted for the owner VMware evidence.
 - Safety: paper-only. The action does not kill a PID, force-close SQLite, delete paper positions, change settings, enable training or enable live trading. It stops protective-exit monitoring while the application is disconnected; recorded paper positions remain stored. No owner-local files or databases were accessed or modified by the repository change.
 
+
+
+## 2026-12-22 — repository, model and exchange audit (documentation PR)
+
+- Audited main `525e886b0dcd073f1e4b9399e8afab8f5e2cb9af`, including all 53 tracked paths, full README/local references, open PR #270, issue #94, and market-feature, label, split, model-calibration, risk and paper-execution call paths.
+- Added `docs/AUDIT_INVENTORY_2026-12-22.md` describing the executable path, current unfinished work, audited calculations, safety limitations and continuation order.
+- Added `docs/research/2026-12-22_model_strategy_exchange_audit.md` with same-day source review of official Binance Spot REST/trading/filter documentation, Binance Australia disclosure, ASIC 26-055MR and published market-predictability / overfitting / calibration research.
+- Identified a material risk limitation: daily loss gating currently uses realised P&L only and does not include open-position intraday unrealised losses (`ai_prediction_decision.py:722-725`; paper mark-to-market path `trading_execution.py:1387-1423)). No runtime fix is included; a persisted UTC-day equity baseline and rollover/restart tests are required before live execution.
+- Confirmed the exchange layer remains public-data-only; private account/order endpoints, a portable exchange execution interface, authenticated Binance Spot adapter and account reconciliation remain unfinished.
+- PR #270 remains independently open/draft for owner VMware validation. No tests were run for this documentation change; no test-pass claim is made.
+
+
+## 2026-12-22 — daily mark-to-market loss risk fix (pending VMware validation)
+
+- Reproduced the defect by source inspection and added a regression before implementation: at equity 9,400 against a 10,000 daily baseline with zero realised P&L, the old gate checked only realised P&L and would not trigger the 5% daily limit (the regression was not executed in this remote environment).
+- Added `PortfolioRiskSnapshot.daily_starting_equity`; `IndependentRiskManager` now evaluates `equity - daily_starting_equity` against the configured daily-loss fraction of starting equity.
+- Added persistent `paper_daily_equity` keyed by quote asset and UTC date. The paper runtime captures the baseline once before refreshing current marks, and reuses it through subsequent checks and process restarts. If the runtime was idle across midnight, movement since the previous persisted mark is conservatively counted at the next check.
+- Added `test_independent_risk_manager_rejects_unrealised_daily_loss`, `test_daily_equity_loss_baseline_rolls_over_and_survives_restart`, and updated the reduce-only regression to show a position can still be reduced after daily loss.
+- **Validation:** no test suite was executed remotely. Await exact-head owner VMware output. Live trading remains disabled; this code change does not add a live exchange adapter.

@@ -1,6 +1,6 @@
 # Crypto AI Trader
 
-**Current project snapshot: 21 December 2026 (Sydney).** This README describes the current implementation and the latest confirmed owner-PC state. The dated record of merged work is maintained separately in [docs/CHANGE_HISTORY.md](docs/CHANGE_HISTORY.md).
+**Current project snapshot: 22 December 2026 (Sydney).** This README describes the current implementation and the latest confirmed owner-PC state. The dated record of merged work is maintained separately in [docs/CHANGE_HISTORY.md](docs/CHANGE_HISTORY.md).
 
 ## Purpose
 
@@ -19,10 +19,19 @@ A local-first cryptocurrency market-intelligence, upward-surge forecasting and p
 | Gap handling | Exchange-verified no-trade intervals stored separately; no synthetic candles |
 | Forecasting | Eight independently evaluated upward-surge horizons |
 | Decisions | LONG-only paper entries; otherwise NO_TRADE |
-| Risk and execution | Independent risk gate, persistent paper ledger, 0.1% fee per executed fill, separate slippage, protective exits and reconciliation |
+| Risk and execution | Independent risk gate, persistent paper ledger, 0.1% fee per executed fill, separate slippage, protective exits and reconciliation; mark-to-market daily-loss cap proposed in PR #272, pending VMware |
 | Learning | Future-only labels, purged chronological evaluation, calibration, strict held-out promotion gates and opt-in research; paper-only candidate fallback is available without changing production promotion gates |
 | Dashboard | Loopback-only dashboard with runtime health, market-data coverage, paper-ledger integrity, manual training, validated non-secret settings and a confirmed graceful disconnect control |
 | Live trading | Not implemented; remains locked |
+
+### Audit checkpoint — 22 December 2026
+
+- **Audited source:** `main` at `525e886b0dcd073f1e4b9399e8afab8f5e2cb9af`. The 53-file repository inventory, executable path, known acceptance gates and calculation review are recorded in [the 22 December audit inventory](docs/AUDIT_INVENTORY_2026-12-22.md).
+- **Current branch work:** [PR #270](https://github.com/NOMORE-M/crypto-ai-trader/pull/270) adds the dashboard Logs tab on its own branch. It remains open/draft awaiting the owner's full VMware suite on that exact PR head. The current audit/documentation PR is separate and does not alter PR #270.
+- **Research:** [the 22 December primary-source research note](docs/research/2026-12-22_model_strategy_exchange_audit.md) records Binance Spot REST/order/filter semantics, Australian public legal disclosures, published crypto return-prediction studies and backtest/calibration methodology. No model or strategy change was justified by those sources alone.
+- **Daily-loss correction — PR #272:** the separate `fix/daily-mark-to-market-loss-20261222` branch adds a persisted per-quote-asset/per-UTC-day starting-equity baseline and enforces the daily cap against total equity change (realised plus unrealised). It captures the baseline before the first fresh mark refresh of each day and reuses it across restarts; after downtime, moves since the last persisted mark are conservatively included. Regression tests cover unrealised loss, rollover, restart and reduce-only exit behavior. This is **pending exact-head VMware validation**, not yet merged or accepted for live use.
+- **Exchange boundary:** Binance integration remains public market data only; no portable account/order exchange gateway or authenticated Spot adapter is implemented. No credentials, account login, testnet or order was used. Account-specific Binance Australia Spot/API permissions remain unknown and require an owner check.
+- **Validation:** no test suite was run in this remote documentation session. The latest historical full-suite result recorded in this README applies to PR #264's exact tested head, not this branch or PR #270. Do not claim current green status.
 
 ### Code-audit finding — partial Spot flow fields (PR #239 merged)
 
@@ -429,7 +438,16 @@ Do not clean/reset untracked files to make the checkout look tidy. Preserve the 
 
 The workflow files under `.github/workflows/` may remain as optional automation, but do not use failed or inaccessible hosted-job logs as local validation evidence. The owner VMware output is the required code-quality record.
 
-### Progress / Next — 21 December 2026
+### Progress / Next — 22 December 2026
+
+- **Current main checkpoint:** audited `main` at `525e886b0dcd073f1e4b9399e8afab8f5e2cb9af`; the recursive tree contains 53 tracked files. Detailed file inventory, call-path review and known gaps: [AUDIT_INVENTORY_2026-12-22.md](docs/AUDIT_INVENTORY_2026-12-22.md).
+- **Open PR #270:** [dashboard Logs tab](https://github.com/NOMORE-M/crypto-ai-trader/pull/270), branch `feat/dashboard-log-tab-20261222`, remains draft/open pending the owner's exact-head VMware full suite. Do not merge or delete that branch before a green output for its final head.
+- **This audit documentation:** research and official API review are recorded in [docs/research/2026-12-22_model_strategy_exchange_audit.md](docs/research/2026-12-22_model_strategy_exchange_audit.md). It is a separate documentation-only branch/PR; it does not change runtime behavior.
+- **Daily-loss fix — PR #272:** risk now compares mark-to-market equity with a persisted UTC-day starting-equity baseline. The regression tests are `test_independent_risk_manager_rejects_unrealised_daily_loss` and `test_daily_equity_loss_baseline_rolls_over_and_survives_restart`; the existing reduce-only test now verifies an exit remains allowed after the daily limit is breached. This code branch is awaiting the exact-head VMware suite; it is not yet merged.
+- **Daily mark-to-market loss fix — PR #272:** branch `fix/daily-mark-to-market-loss-20261222` persists one daily starting-equity snapshot per quote asset and UTC date. The risk gate now checks `equity - daily_starting_equity`, covering realised and open-position unrealised P&L plus fees. On the first check of a new UTC day, the baseline is captured from the last persisted marks before current ticker refresh; if the process was idle, the time since the previous mark is conservatively counted in that day's change. Reduce-only exits remain allowed through the loss gate. Added targeted risk and persistence tests. **Pending final-head VMware run; no pass is claimed.**
+- **Exchange gap:** no platform-neutral exchange adapter for private account/order/rules/reconciliation and no signed Binance Spot order adapter. Public market data remains read-only. Spot account permissions for the user's Binance Australia account have not been checked; no account login or credentials were used.
+- **Model/strategy evidence:** no new held-out accuracy, calibration, net-return, drawdown or time-underwater results were produced. Published studies reviewed do not validate cycle-low detection or multi-week DCA for this data. Continue issue #94; do not train until owner-local corporate-action coverage and selected-signal point-in-time spreads satisfy existing gates.
+- **Validation:** this remote session did not run Ruff, mypy or pytest. PR #270 and PR #272 have not been VM-validated in this session. The latest prior code suite recorded below is historical and does not validate either new branch.
 
 - **Current integration state:** PR #264 is the latest code-bearing merge. It was squash-merged at **2026-12-21 04:44:13 UTC** as `dbd66bae46e3942873b6c686c944fa8ac5dbbe56`. The exact owner-VMware-tested PR head was `9b5a3ce5d4ca00ec1b734812a103c07259040805`; GitHub confirmed that SHA was the final PR head before merge. The task branch was automatically deleted after merge.
 - **PR #264 — risk/fill quote consistency:** the market-order executor now passes the validated ticker used by the simulated matcher into the independent risk manager for both newly submitted and resumed pending/partial orders. Instrument identity, future timestamp and the risk manager's own maximum-age checks still apply to supplied quotes. Standalone risk-manager callers continue fetching and validating their own ticker. Three regression tests cover immediate quote divergence, resumed partial-order quote divergence and the stricter supplied-quote freshness limit.
@@ -467,6 +485,8 @@ The project remains at **Stage 6 — paper validation and evidence-led improveme
 - [Direction feature research](docs/DIRECTION_FEATURE_RESEARCH.md) — further point-in-time feature/data research.
 - [Deep feature and model analysis](docs/FEATURE_MODEL_DEEP_ANALYSIS.md) — source-code audit, long-surge hypotheses, model gaps and the empirical experiment roadmap.
 - [Multi-strategy research specification](docs/multi_strategy_research_specification.md) — research specification, not an approved strategy implementation.
+- [22 December repository audit inventory](docs/AUDIT_INVENTORY_2026-12-22.md) — complete tracked-file map, execution path, code-audit findings, unfinished work and continuation order.
+- [22 December model, strategy and exchange research](docs/research/2026-12-22_model_strategy_exchange_audit.md) — primary-source Binance API, market-prediction, Australian product-scope and methodology review.
 - [Change history](docs/CHANGE_HISTORY.md) — dated record of merged changes.
 - [Next-session handover](docs/NEXT_SESSION_HANDOVER.md) — current branch/PR state, safety boundaries, owner-PC evidence gaps and exact continuation steps.
 
