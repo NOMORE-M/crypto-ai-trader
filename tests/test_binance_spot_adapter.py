@@ -126,7 +126,7 @@ def order(clock: FakeClock, instrument_value: Instrument) -> OrderRequest:
         instrument=instrument_value,
         side=OrderSide.BUY,
         order_type=OrderType.LIMIT,
-        quantity=Decimal("0.01"),
+        quantity=Decimal("0.1"),
         client_order_id="unit-test-order-1",
         created_at=clock.now_utc(),
         limit_price=Decimal("100"),
@@ -271,6 +271,52 @@ async def test_binance_exchange_info_filters_preserve_market_notional_flags() ->
     rate_limits = await adapter.get_rate_limits()
     assert rate_limits[0].capacity == 6000
     await adapter.close()
+
+
+@pytest.mark.asyncio
+async def test_binance_persistent_kill_switch_blocks_orders_after_restart(tmp_path) -> None:
+    clock = FakeClock()
+    pair = instrument()
+    journal = str(tmp_path / "halt-journal.sqlite3")
+    calls: list[str] = []
+
+    def first_handler(request: httpx.Request) -> httpx.Response:
+        calls.append(request.url.path)
+        if request.url.path == "/api/v3/time":
+            return httpx.Response(200, json={"serverTime": int(clock.now_utc().timestamp() * 1000)})
+        if request.url.path == "/api/v3/openOrders":
+            return httpx.Response(200, json=[])
+        raise AssertionError(f"Unexpected mocked route: {request.url}")
+
+    adapter = make_adapter(
+        httpx.MockTransport(first_handler),
+        clock,
+        pair,
+        allow_trading=True,
+        journal_path=journal,
+    )
+    assert await adapter.halt() == ()
+    assert "/api/v3/openOrders" in calls
+    await adapter.close()
+
+    restart_calls: list[str] = []
+
+    def restarted_handler(request: httpx.Request) -> httpx.Response:
+        restart_calls.append(request.url.path)
+        raise AssertionError("A persisted halt must block before any network request.")
+
+    restarted = make_adapter(
+        httpx.MockTransport(restarted_handler),
+        clock,
+        pair,
+        allow_trading=True,
+        journal_path=journal,
+    )
+    with pytest.raises(ExchangeAdapterError) as halted:
+        await restarted.submit_order(order(clock, pair))
+    assert halted.value.code is ExchangeErrorCode.EXCHANGE_HALTED
+    assert restart_calls == []
+    await restarted.close()
 
 
 @pytest.mark.asyncio
