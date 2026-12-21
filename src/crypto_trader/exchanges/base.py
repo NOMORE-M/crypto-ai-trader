@@ -105,8 +105,8 @@ class ExchangePosition:
     mark_price: Decimal | None = None
 
     def __post_init__(self) -> None:
-        if not self.quantity.is_finite():
-            raise ValueError("Position quantity must be finite.")
+        if not isinstance(self.quantity, Decimal) or not self.quantity.is_finite():
+            raise ValueError("Position quantity must be a finite Decimal.")
         if self.observed_at.tzinfo is None or self.observed_at.utcoffset() is None:
             raise ValueError("Position timestamp must be timezone-aware.")
         object.__setattr__(self, "observed_at", self.observed_at.astimezone(UTC))
@@ -138,6 +138,7 @@ class SymbolRules:
     minimum_price: Decimal | None = None
     maximum_price: Decimal | None = None
     market_quantity_step: Decimal | None = None
+    market_lot_size_present: bool = False
     market_minimum_quantity: Decimal | None = None
     market_maximum_quantity: Decimal | None = None
     minimum_notional_applies_to_market: bool = True
@@ -198,14 +199,24 @@ class SymbolRules:
         if order.instrument != self.instrument:
             return ("symbol_rules_instrument_mismatch",)
         is_market = order.order_type.value == "market"
-        step = self.market_quantity_step if is_market and self.market_quantity_step else self.quantity_step
+        step = (
+            self.market_quantity_step
+            if is_market and self.market_lot_size_present
+            else self.market_quantity_step
+            if is_market and self.market_quantity_step is not None
+            else self.quantity_step
+        )
         minimum = (
             self.market_minimum_quantity
+            if is_market and self.market_lot_size_present
+            else self.market_minimum_quantity
             if is_market and self.market_minimum_quantity is not None
             else self.minimum_quantity
         )
         maximum = (
             self.market_maximum_quantity
+            if is_market and self.market_lot_size_present
+            else self.market_maximum_quantity
             if is_market and self.market_maximum_quantity is not None
             else self.maximum_quantity
         )
