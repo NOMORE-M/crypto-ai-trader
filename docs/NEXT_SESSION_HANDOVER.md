@@ -1509,3 +1509,11 @@ The owner-side sync and PR #239 worktree cleanup are complete. Do not repeat eit
 - Documentation-only validation: content reviewed against the owner-supplied exact-head PR #260 VMware output and GitHub PR #260/#261 metadata. No Python behaviour tests, owner runtime checks or data access were performed for PR #261.
 - PR [#262](https://github.com/NOMORE-M/crypto-ai-trader/pull/262) is the documentation-only follow-up recording PR #261's merge metadata and adding PR #261 to the README's documentation-only follow-up list. The PR #262 change-history entry is pending final merge metadata.
 - The owner-side checkout was last shown on local branch `fix/protective-min-notional-deferred-20261221` at tested head `695fb014ba50c9c8a2d9665e76c71efd01c52ee7`; the transcript does not show a post-merge checkout to `main`. After PR #262 merges, fast-forward the local primary checkout to `origin/main` with `git checkout main && git pull --ff-only origin main && git rev-parse HEAD`. Preserve all four untracked owner files; do not reset or clean.
+
+
+## Final documentation checkpoint — PR #262 merged (21 December 2026, Sydney)
+
+- PR [#262](https://github.com/NOMORE-M/crypto-ai-trader/pull/262), `docs: record PR 261 merge metadata`, merged at **2026-12-21 04:11:53 UTC** as squash commit `c0178179bbc970fe4796615b4130caad95ba96b4`.
+- The change history now contains verified merge metadata for PR #261 and PR #262. README lists PRs #261 and #262 as documentation-only follow-ups. The current code-bearing merge remains PR #260; no application code changed in these documentation PRs.
+- The owner's VMware checkout was last observed on `fix/protective-min-notional-deferred-20261221` at `695fb014ba50c9c8a2d9665e76c71efd01c52ee7`. The next owner-side step is to return the primary checkout to `main` and fast-forward after the current documentation update merges. Use `git checkout main && git pull --ff-only origin main && git rev-parse HEAD && git status --short`; do not clean/reset. Preserve the four untracked files previously listed.
+- No Python tests are required or claimed for PRs #261/#262; both are documentation-only. No runtime, owner data, training or live execution was involved.
