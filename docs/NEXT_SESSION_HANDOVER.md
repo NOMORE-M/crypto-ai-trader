@@ -124,8 +124,10 @@ With the existing application already running and `.venv` active, run this read-
 python - <<'PY'
 import json
 from pathlib import Path
+import sys
 from urllib.request import Request, urlopen
 
+sys.path.insert(0, str(Path.cwd() / "src"))
 from crypto_trader.corporate_actions import CorporateActionCatalogue
 
 BASE = "http://127.0.0.1:8765"
@@ -206,75 +208,6 @@ This is an API GET and file read only. It does not modify the catalogue, setting
 ### Next owner sync
 
 The owner confirmed VMware at `e5214a30a66d7a3c7370944c4026817f20fef5d3` after PR #232, with all four untracked files present before and after the pull. No further sync is needed until the next documentation PR merges. With the existing app already running and `.venv` active, the next operation is the read-only active catalogue-path/file inspection above.
-
-### Next owner diagnostic — read-only model registry and decision summary
-
-The existing HTTP handler exposes both routes as GET-only; the source contract is in `src/crypto_trader/learning_application.py` (the endpoint handler returns `model_versions()` and `decision_diagnostics()`). With the current app already running and `.venv` active, query `/api/models` and `/api/decision-diagnostics` without restarting the service. For a compact registry report, the following script GETs both endpoints and prints the registry size/status distribution, the newest registry row per horizon, and the complete current decision-diagnostics summary:
-
-```bash
-python - <<'PY'
-import json
-from collections import Counter
-from urllib.request import Request, urlopen
-
-BASE = "http://127.0.0.1:8765"
-
-def get_json(path: str):
-    request = Request(f"{BASE}{path}", headers={"Accept": "application/json"})
-    with urlopen(request, timeout=20) as response:
-        return json.load(response)
-
-models = get_json("/api/models")
-diagnostics = get_json("/api/decision-diagnostics")
-if not isinstance(models, list):
-    raise TypeError(f"/api/models returned {type(models).__name__}, expected a list")
-if not isinstance(diagnostics, dict):
-    raise TypeError(
-        f"/api/decision-diagnostics returned {type(diagnostics).__name__}, expected an object"
-    )
-
-print("MODEL REGISTRY")
-print(json.dumps({
-    "row_count": len(models),
-    "status_counts": dict(Counter(str(row.get("status", "")) for row in models)),
-}, indent=2, sort_keys=True))
-
-latest_by_horizon = {}
-for row in models:
-    horizon = str(row.get("horizon_name", "unknown"))
-    current = latest_by_horizon.get(horizon)
-    if current is None or str(row.get("created_at", "")) > str(current.get("created_at", "")):
-        latest_by_horizon[horizon] = row
-
-fields = (
-    "model_id", "model_version", "model_family", "status", "created_at",
-    "training_instrument_count", "test_instrument_count",
-    "calibration_positive_count", "calibration_negative_count",
-    "direction_calibrated", "direction_calibration_up_count",
-    "direction_calibration_down_count", "direction_calibration_neutral_count",
-    "surge_brier_skill_score", "surge_average_precision",
-    "strategy_signal_count", "strategy_gross_mean_return",
-    "test_rows_with_spread", "test_row_spread_coverage",
-    "selected_signals_with_spread",
-    "estimated_net_strategy_mean_return", "estimated_net_strategy_positive_rate",
-    "corporate_action_catalogue_version", "corporate_action_catalogue_fingerprint",
-    "corporate_action_event_count", "corporate_action_coverage_record_count",
-    "corporate_action_exclusion_count", "corporate_action_exclusion_reasons",
-)
-print("NEWEST REGISTRY ROW PER HORIZON")
-for horizon in sorted(latest_by_horizon):
-    row = latest_by_horizon[horizon]
-    print(json.dumps({
-        "horizon": horizon,
-        **{field: row.get(field) for field in fields},
-    }, sort_keys=True))
-
-print("DECISION DIAGNOSTICS")
-print(json.dumps(diagnostics, indent=2, sort_keys=True))
-PY
-```
-
-This is local read-only HTTP GET and JSON processing only. It does not queue training, modify registry rows or touch SQLite. The registry endpoint is sorted newest-first by `created_at`; the script independently selects the newest row per horizon. Please paste the output, redacting nothing except any unrelated local path or host detail should it unexpectedly appear. Do not run `/api/training/run`, enable scheduled training, promote candidates or relax gates.
 
 ## Current continuation checkpoint — 20 December 2026 (Sydney)
 
