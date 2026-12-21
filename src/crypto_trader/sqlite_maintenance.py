@@ -475,6 +475,9 @@ def _quote_snapshot_batch_cadence_report(
     is not treated as a proven historical universe for each stored batch.
     """
 
+    def stored_int(value: object) -> int:
+        return value if isinstance(value, int) else 0
+
     def value_summary(values: list[int]) -> dict[str, int | float | None]:
         ordered = sorted(values)
         if not ordered:
@@ -554,7 +557,8 @@ def _quote_snapshot_batch_cadence_report(
                     "bucket_start_utc": bucket_time.isoformat(),
                     "utc_date": bucket_time.date().isoformat(),
                     "bucket_aligned": (
-                        interval_ms is not None and bucket_ms % interval_ms == 0
+                        bucket_ms % interval_ms == 0
+                        if interval_ms is not None else None
                     ),
                     "observation_rows": int(row["observation_rows"]),
                     "distinct_instruments": int(row["distinct_instruments"]),
@@ -646,7 +650,7 @@ def _quote_snapshot_batch_cadence_report(
                             else "buckets_above_reference_count"
                         )
                     )
-                    aggregate[field] = int(aggregate[field]) + 1
+                    aggregate[field] = stored_int(aggregate[field]) + 1
 
             daily_output: dict[str, dict[str, object]] = {}
             for day, aggregate in sorted(daily.items()):
@@ -690,6 +694,9 @@ def _quote_snapshot_batch_cadence_report(
                     "aligned_batch_count": len(aligned_set),
                     "unaligned_batch_count": sum(
                         1 for item in batches if item["bucket_aligned"] is False
+                    ),
+                    "unsupported_bucket_alignment_batch_count": sum(
+                        1 for item in batches if item["bucket_aligned"] is None
                     ),
                     "unaligned_observation_rows": unaligned_rows,
                     "invalid_bucket_observation_rows": invalid_rows,

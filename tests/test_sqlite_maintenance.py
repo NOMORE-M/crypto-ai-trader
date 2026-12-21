@@ -816,6 +816,7 @@ def test_coverage_cli_observation_aggregation_is_opt_in() -> None:
 
     assert default.include_observations is False
     assert default.include_quote_continuity is False
+    assert default.include_quote_batch_cadence is False
     assert enabled.include_observations is True
     assert enabled.include_quote_continuity is False
     assert quote_enabled.include_quote_continuity is True
