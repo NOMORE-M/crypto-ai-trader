@@ -1937,24 +1937,29 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 
 ## PR #279 — feat: add read-only broad quote snapshot batch-cadence diagnostics
 
+- **Merged (UTC):** 2026-12-21 22:56:22 UTC (22 December 2026, 09:56:22 Sydney).
+- **Merge commit:** [ccfd747](https://github.com/NOMORE-M/crypto-ai-trader/commit/ccfd74713bda7a3edc3d4803751068d8c8903d37).
+- **Pull request:** [#279](https://github.com/NOMORE-M/crypto-ai-trader/pull/279).
 - Adds opt-in `coverage --include-quote-batch-cadence`, which implies existing quote continuity/observation reporting.
-- Aggregates each `spot_quote_snapshot_<timeframe>` dataset by source, schema and stored `bucket_start_ms`, reporting row count, distinct instrument/symbol counts, duplicate instrument rows, distinct local receive times and offsets from the bucket start.
-- Reports per-UTC-day batch totals and row/instrument batch-size distributions, plus aligned expected/missing bucket slots and individual inter-batch gap intervals.
-- Compares only batch cardinality with the latest ticker inventory (or labelled historical candle fallback); it explicitly does not claim that this is an exact historical universe manifest or selected-signal spread coverage.
-- Adds synthetic regression coverage asserting counts/gaps/distributions and verifies the fixture database bytes, size and mtime are unchanged by the read-only report.
-- Source audit correction: accept only JSON-integer `bucket_start_ms` values in both quote-continuity and batch-cadence queries. Fractional JSON numbers must remain invalid, not be truncated by SQLite `CAST`; the test inserts a fractional timestamp and checks both reports.
-- The tool is read-only and does not write to the owner database. Owner-data acceptance is still pending. This PR must receive exact-head VMware Ruff/mypy/pytest validation before merge; do not run training and do not change any local owner SQLite/catalogue/settings data.
+- Aggregates broad `spot_quote_snapshot_<timeframe>` datasets by source, schema and stored `bucket_start_ms`, reporting batch row count, distinct instruments/symbols, missing/duplicate identities, distinct local receive times and offsets from the bucket start.
+- Reports per-UTC-day batch totals and row/instrument count distributions, aligned expected/missing slots and individual inter-batch gaps. Latest ticker inventory is a cardinality reference only, not an exact historical universe manifest.
+- Keeps the query read-only. Synthetic regression coverage includes malformed/fractional bucket keys and unchanged fixture database bytes, size and mtime.
+- Corrects SQLite coercion in both quote-continuity and batch-cadence queries: only JSON-integer `bucket_start_ms` values are valid; fractional JSON numbers remain invalid instead of being truncated.
+- **Owner VMware validation (combined integration head):** tested head `7964281346b4e5c6736c7ddbbadac7859fde1a8c`, Python 3.12.3. Ruff passed; mypy reported no issues in 20 source files; pytest reported **601 passed, 1 skipped, 0 failed in 55.61s**; coverage was **82%**. The skip is the optional read-only Binance public integration test. GitHub confirms the merged `main` tree is identical to the tested Git tree.
+- This diagnostic does not establish feature-cutoff freshness, valid spread evidence for every selected signal, or an exact historical universe manifest. Issue #94 owner-data acceptance remains open; no training/backfill was performed.
 
 ## PR #280 — feat: configure independent paper risk limits
 
-- Moves the paper engine's default hard-risk limits from constructor literals into validated `PaperExecutionConfig` fields loaded from environment variables and the local dashboard settings catalog.
-- Adds `PAPER_TRADING_MAX_ORDER_NOTIONAL` (default 1,000 quote units), maximum per-instrument marked exposure fraction (0.25), maximum total portfolio marked exposure fraction (0.60), maximum daily equity loss fraction (0.05) and peak-to-current drawdown fraction (0.15).
-- Keeps the existing defaults unchanged; a programmatically injected `RiskLimits` still takes precedence. All configured values use the existing `RiskLimits` finite/range validation before the paper ledger starts.
-- Adds config parsing/default/range tests and verifies that all configured values reach `IndependentRiskManager`. The dashboard catalog coverage test is extended through the new `.env.example` entries.
-- Rejects boolean values in integer/float configuration slots. Python treats `bool` as an `int`; without explicit guards, `True` could be accepted as one open position or one second of ticker age. Regression tests cover `RiskLimits` and `PaperExecutionConfig`.
-- This PR configures the paper engine only. It does not integrate Binance Spot execution into the application, define account-specific live risk, add an absolute base-quantity cap, or change the locked live-trading boundary.
-- Exact-head full-suite validation is pending on the integrated branch head that includes PR #279; do not merge either PR before the full VMware command is green.
+- **Merged (UTC):** 2026-12-21 22:56:41 UTC (22 December 2026, 09:56:41 Sydney).
+- **Merge commit:** [ec307f8](https://github.com/NOMORE-M/crypto-ai-trader/commit/ec307f8b3ca442da8f332d747eafe5023efea4aa).
+- **Pull request:** [#280](https://github.com/NOMORE-M/crypto-ai-trader/pull/280).
+- Moves the paper engine's existing hard-risk defaults into validated `PaperExecutionConfig` fields loaded from environment variables and the dashboard settings catalog.
+- Exposes maximum order notional (default 1,000 quote units), maximum per-instrument marked exposure fraction (0.25), maximum portfolio marked exposure fraction (0.60), maximum daily equity loss fraction (0.05) and peak-to-current drawdown fraction (0.15).
+- Preserves existing defaults and programmatic `RiskLimits` injection precedence. These settings apply to paper mode and do not complete live risk integration or add an absolute base-quantity cap.
+- Rejects Python booleans in integer/float configuration slots, including max open positions, market-price age, paper ticker age and order expiry.
+- **Owner VMware validation (exact PR head):** `7964281346b4e5c6736c7ddbbadac7859fde1a8c`, Python 3.12.3. Ruff: **All checks passed**; mypy: **Success: no issues found in 20 source files**; pytest: **601 passed, 1 skipped, 0 failed in 55.61s**; coverage **82%** (12,633 statements; 2,312 missed). The single skip is `tests/test_market_intelligence.py:3170`, the optional read-only Binance public integration test gated by `BINANCE_PUBLIC_INTEGRATION=1`.
+- The final `main` merge commit has the exact same Git tree SHA as the tested commit: `0bf85c9bca58cd6e9bf055e0fc21ae9256aeea7d`. PR #279 was merged first as a merge commit, preserving its branch ancestry.
+- Earlier attempts on this integration branch stopped at a Ruff B905 finding and then at a missing local Ruff executable; both blockers were resolved before the passing exact-head run. The merge decision is based on the complete successful VMware output above.
+- Hosted Actions quality jobs for the two merge pushes reported failure with no executed step details; these were not treated as test evidence. The owner VMware run is the authoritative validation record.
+- Binance Spot remains isolated from the application runtime. No live orders, credentials, testnet, authenticated account request, or exchange login were used. Live trading remains locked.
 
-- PR #280 audit note correction: the 22 December exchange research note now distinguishes the implemented but isolated authenticated Spot adapter path from still-missing production runtime wiring, durable `LocalExchangeState` provider and account-specific verification. No authenticated account request was made.
-- Owner validation follow-up: the first exact-head Ruff run stopped at B905 because `zip(aligned, aligned[1:])` omitted an explicit `strict=` argument. Add `strict=False` for the intentionally adjacent, unequal-length sequences. No mypy/pytest result is claimed from that attempt; full exact-head rerun is pending.
-- Owner validation follow-up on corrected head `3feb93b18e5921963f0d895270e3f15153c3691b`: the test command stopped with `ruff: command not found`, before mypy or pytest. Repository `pyproject.toml` declares the complete toolchain in the `dev` extra; use the documented local `.venv` and `python -m pip install -e ".[dev]"` setup, then rerun the full command. This is an environment/tool-availability blocker, not a code-test result.

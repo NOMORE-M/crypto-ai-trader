@@ -1,64 +1,58 @@
 # Next-session handover — Crypto AI Trader
 
 **Last updated:** Tuesday, 22 December 2026 (Sydney)  
-**Purpose:** Preserve the 22 December audit and owner VMware acceptance for PRs #275–#277, plus the open draft PRs #279 (quote-batch diagnostic) and #280 (configurable paper risk limits). The integrated PR #280 branch head contains PR #279 as a parent and is the single full-suite validation target; its exact SHA is recorded in PR #280. Continue through issue #94 owner-data acceptance; do not enable live trading.
+**Current main:** `ec307f8b3ca442da8f332d747eafe5023efea4aa`.  
+**Purpose:** Continue issue #94 owner-data acceptance after the exact-head VMware validation and merge of PRs #279 and #280. Keep tracked repository changes GitHub-only, preserve local user files, do not run training/backfill during the data audit, and do not enable live trading.
 
-## Latest continuation checkpoint — 22 December 2026 (Sydney; PRs #279/#280 drafted, combined validation pending)
+## Latest continuation checkpoint — 22 December 2026 (Sydney; PRs #279/#280 merged)
 
 ### Merged changes
 
-- PR #275, point-in-time Spot spread receive-time consistency, merged as `aec6cb9ae31fef1793163c42690b20d123ee5166`. REST quote freshness uses `MarketObservation.observed_at`; WebSocket quote times beyond their observation envelope are rejected; market-feature definition is v13.
-- PR #276, Binance Spot order safety, merged as `27412c9db6a9513c0450901837ccd8470f00f362`. New orders in each adapter process require authenticated remote/local balance, tracked-position and open-order reconciliation. Shared reduce-only exits map to ordinary locally bounded Spot SELLs; Spot does not receive a `reduceOnly` parameter.
-- Both implementation PR branches were automatically removed on merge. PR #277 then merged the post-merge README/audit/handover refresh as `8a82a083faa128093d1e37d2f5b24842838b401f`. Current main contains 64 tracked blobs. Draft PR #279 is open for read-only quote-batch cadence diagnostics and draft PR #280 exposes paper risk limits; both await validation on the combined integration head.
+- **PR #279** — [read-only quote snapshot batch-cadence diagnostics](https://github.com/NOMORE-M/crypto-ai-trader/pull/279). Merged 2026-12-21 22:56:22 UTC as merge commit `ccfd74713bda7a3edc3d4803751068d8c8903d37`. Adds cross-symbol batch counts, receive-time spans, missing/duplicate identities, daily batch distributions, aligned slots and inter-batch gaps. Both quote-continuity and batch-cadence SQL queries accept only JSON-integer `bucket_start_ms`; fractional values remain invalid.
+- **PR #280** — [configurable paper hard-risk limits](https://github.com/NOMORE-M/crypto-ai-trader/pull/280). Merged 2026-12-21 22:56:41 UTC as merge commit `ec307f8b3ca442da8f332d747eafe5023efea4aa`. Exposes the existing order-notional, per-instrument exposure, total exposure, daily loss and drawdown defaults through validated environment/dashboard settings. Boolean values are rejected in integer/float configuration slots.
+- PR #279 was merged first with a merge commit so its commit ancestry is preserved inside PR #280. Both feature branch refs were automatically deleted after merge.
+- The final `main` tree SHA `0bf85c9bca58cd6e9bf055e0fc21ae9256aeea7d` exactly matches the tree of the VMware-tested commit `7964281346b4e5c6736c7ddbbadac7859fde1a8c`. Main is now at `ec307f8b3ca442da8f332d747eafe5023efea4aa`.
 
+### Owner VMware validation — exact combined head
 
-### PR #280 current audit addendum — 22 December 2026
+Python **3.12.3**; exact tested commit `7964281346b4e5c6736c7ddbbadac7859fde1a8c`; command:
 
-- Exposes the five paper risk controls as explicit `PAPER_TRADING_*` environment variables and dashboard values while preserving the existing defaults. `PaperExecutionConfig` now validates them through the existing `RiskLimits` type; the default `TradingExecutionModule` passes those settings rather than reconstructing numeric literals.
-- Per-instrument exposure fraction is the configured marked-notional position cap relative to equity. This does not replace a fixed absolute base-unit quantity cap for future live integration.
-- Tests cover explicit parsing, defaults, flow to the independent risk manager, invalid risk ranges, and rejection of bool-as-int/float values in risk limits and paper execution configuration. The combined code has not been run through Ruff, mypy or pytest in this session.
+```bash
+ruff check src tests && mypy && pytest --cov=crypto_trader --cov-report=term-missing
+```
 
+- Ruff: **All checks passed**.
+- Mypy: **Success: no issues found in 20 source files**.
+- Pytest: **601 passed, 1 skipped, 0 failed in 55.61s** (602 collected).
+- Total coverage: **82%** (12,633 statements; 2,312 missed).
+- The single skip is `tests/test_market_intelligence.py:3170`, the optional read-only Binance public integration test gated by `BINANCE_PUBLIC_INTEGRATION=1`. No private exchange account, credentials, testnet or live order was used.
+- Earlier runs stopped at Ruff B905 and then at a missing Ruff executable; neither was a code-test result. The final run above completed all three stages successfully.
+- Hosted Actions quality jobs for the merge pushes reported failures with no executed step details. VMware output above is the acceptance record; hosted results were not used to approve the merge.
 
-- **Additional type-coercion fix:** Python booleans previously passed positive integer/number checks for max open positions, market-price age, paper ticker age and order expiry. These values now explicitly reject booleans, with regression tests in `test_ai_prediction_decision.py` and `test_trading_execution.py`. Included in PR #280; no local suite has been run.
+### Delivered behavior and constraints
 
-### PR #279 current audit addendum — 22 December 2026
-
-- The read-only batch-cadence report was traced through its SQLite grouping, batch summary, CLI wiring and synthetic fixture. A reproducible parsing defect was found: SQLite `CAST(... AS INTEGER)` truncated fractional JSON `bucket_start_ms` values (for example, `1700000000000.5` became `1700000000000`). The same coercion existed in the existing quote-continuity aggregate.
-- Both query expressions now accept JSON integer timestamps only. The regression fixture includes a fractional bucket and checks that both continuity and batch-cadence outputs count it as invalid. The diagnostic remains outside model inputs and order paths.
-- The change was pushed to the existing PR #279 branch. No pytest, Ruff or mypy run was possible in this session: the repository is not mounted/cloned here and the VMware runtime is unavailable. This is not a test-pass claim. Full exact-head validation is the immediate next action.
-- The existing 599 passed / 1 skipped / 82% coverage transcript remains evidence only for the earlier combined tree; it does not cover PR #279.
-
-### Owner VMware validation evidence
-
-The owner pasted the complete test output for the combined source/test tree (original commit `3c192a18073cf09f0eb61c015de0d97207676c8f`), Python 3.12.3:
-
-- Ruff: all checks passed.
-- Mypy: no issues in 20 source files.
-- Pytest: **599 passed, 1 skipped in 51.01s**.
-- Total coverage: **82%** (12,529 statements; 2,314 missed).
-- Ruff, mypy and pytest exit codes all 0; `FULL_SUITE=PASS`.
-- The one skipped test is the opt-in read-only Binance public integration test, requiring `BINANCE_PUBLIC_INTEGRATION=1`. It was not run; no private API, testnet or exchange account was accessed.
-- This result belongs to that earlier source/test tree only. It does **not** validate PR #279 or PR #280, whose combined current head is recorded in PR #280.
-
-PR #276 was rebased onto PR #275's merge commit using the identical tested Git tree SHA `e5da3d910dd1b061002778d9c1a104a98f63118c`. A subsequent documentation-only checkpoint was checked against the previous tree: all 37 Python source/test files remained identical at that checkpoint. PRs #279 and #280 were authored later and add new Python source/tests; the earlier 599/1 run does not cover them.
+- PR #279's quote batch report is diagnostic and read-only. Batch size/cardinality does not prove exact historical universe membership, quote validity at the model feature cutoff or selected-signal spread coverage.
+- PR #280 preserves the previous paper risk defaults while making them explicit operator settings. These paper controls do not provide a separate absolute base-quantity cap or finish live risk integration.
+- Current runtime remains paper-only: `TRADING_MODE=paper`, `LIVE_TRADING_ENABLED=false`; keep private credentials blank. No production durable `LocalExchangeState` provider or application runtime wiring exists for Binance Spot. Dynamic/account-specific filters, full account fee treatment and account permission verification remain incomplete.
+- No new walk-forward out-of-sample performance, calibration, after-cost return, drawdown/time-underwater or complete multi-cycle/DCA result was generated. Do not claim profitability or validated cycle-low detection.
+- The owner rescue branch `rescue/pre-switch-20261222` preserves detached local commit `033b663e047da29d32fc067e8084d6437d97a690`. Keep it until separately reviewed; do not clean/reset local workspace or remove untracked files.
+- Three stale GitHub refs remain for review: `docs/2026-12-22-audit-research-inventory`, `feat/dashboard-log-tab-20261222` and `fix/daily-mark-to-market-loss-20261222`. They are not active PR heads. The connected repository tool surface in this session does not expose branch deletion.
 
 ### Remaining work and constraints
 
-- Issue #94 remains open. The receive-time code bug is fixed, but owner-local quote continuity, selected-signal spread coverage and exact-instrument corporate-action eligibility remain hard gates. The checked-in catalogue example is empty. Do not retrain or claim economics until the owner-local evidence passes.
-- No new walk-forward OOS metrics, confidence calibration, after-cost PnL, drawdown/time-underwater or full-cycle accumulation evaluation were run in this session. The June–December 2026 sample is not multiple full cycles and its final holdout has been examined.
-- Binance Spot adapter safety code exists but is not wired into the application. A production durable `LocalExchangeState` provider is missing. Dynamic price/order-count/asset filters, complete account fee/discount treatment and a separate absolute base-quantity cap remain incomplete.
-- Current application remains paper-only: `TRADING_MODE=paper`, `LIVE_TRADING_ENABLED=false`; private credentials remain blank. No live order has been sent. No Margin/Futures implementation was added.
-- Public Binance AU pages cannot prove the owner's account entity/KYC/product eligibility. No account access or keys are permitted in this workflow.
-- Three old non-main branches remain: `docs/2026-12-22-audit-research-inventory`, `feat/dashboard-log-tab-20261222`, and `fix/daily-mark-to-market-loss-20261222`. They are not open PR heads. The connected GitHub tool supports GET reads but not branch deletion, so manual deletion or a future authorized deletion integration is required.
+- Issue [#94](https://github.com/NOMORE-M/crypto-ai-trader/issues/94) remains open. Engineering diagnostics now include quote snapshot batch cadence, but owner-local quote continuity/freshness, complete point-in-time spread evidence for all selected held-out signals, and exact-instrument corporate-action eligibility remain acceptance gates.
+- The checked-in corporate-action catalogue example is empty. Do not infer no-action coverage from missing events, OHLC jumps, partial source checks or a current token/contract crosswalk.
+- Do not train, backfill, change catalogues/settings or inspect/modify live paper SQLite/WAL/SHM files during the next diagnostic step.
 
 ### Progress / Next
 
-1. Complete the full VMware validation on branch `feat/configurable-paper-risk-limits-20261222`, current head `3feb93b18e5921963f0d895270e3f15153c3691b`. The first attempt at `b89fbcd211bf15c65c9a759753e3fbb4137470af` stopped at Ruff `B905`; that source issue was corrected with `strict=False`. The next attempt reached the correct commit but stopped because `ruff` was not installed/on `PATH`; mypy and pytest did not run. From the repository root, use the documented local tool environment: `python3.12 -m venv .venv`, `source .venv/bin/activate`, `python -m pip install --upgrade pip`, `python -m pip install -e ".[dev]"`. Then run `ruff check src tests && mypy && pytest --cov=crypto_trader --cov-report=term-missing`. The branch includes PR #279 as a parent plus configurable paper risk limits. This is not a test pass; do not merge either PR without complete green output on the exact tested head.
-2. If green, merge PR #279 first with a merge commit (preserving its branch as an ancestor), then merge PR #280. GitHub auto-deletes merged PR head branches. The combined tested Python source/test tree must remain unchanged. Use the read-only `coverage --include-quote-batch-cadence` report against the owner's active market-data directory to investigate issue #94; preserve the database, WAL/SHM, catalogue and settings; do not train or backfill.
-3. Continue issue #94: establish owner-local quote continuity, selected-signal spread coverage and exact-instrument corporate-action eligibility from official sources. Keep all reads read-only and training disabled until the gates pass.
-4. Only after those gates pass, run fresh held-out, chronological, purged walk-forward evaluation with buy-and-hold and naive baselines, calibration, fees, slippage, drawdown and time-underwater. Do not reuse the examined holdout for tuning.
-5. Continue the 90-day consecutive paper-soak evidence. Keep the long-term target Spot-first, no leverage, scaled entries/exits only after measured evidence.
-6. Live integration remains blocked pending durable local state, runtime wiring, full exchange filters/fees, quantity cap, account eligibility, paper-soak, and explicit owner approval `enable live trading`.
+1. Confirm the exact active owner market-data directory and that broad quote capture was deliberately enabled after disk/backup review. Use the documented read-only command in `docs/LOCAL_PAPER_SOAK_RUNBOOK.md` (`crypto-ai-trader-sqlite coverage --data-dir <active-data-dir> --timeframe 5m --include-quote-continuity --include-quote-batch-cadence`). The runbook's `/mnt/archive/crypto-ai-trader/data` value is an example and must only be used if it is still the active source.
+2. Review batch sizes, receive-time spans, missing slots/gaps and inventory age; do not interpret reference ticker cardinality as exact historical batch membership. Confirm point-in-time quote freshness and positive spread coverage for every selected held-out signal separately.
+3. Establish complete exact-instrument corporate-action eligibility for the exact proposed universe and training window from official, time-valid sources. Keep catalogue changes owner-reviewed and fail closed where evidence is missing.
+4. Only after gates 1–3 pass, run fresh chronological purged walk-forward evaluation with unseen-instrument holdouts, buy-and-hold/naive baselines, calibration, complete fees/slippage/spreads, drawdown and time-underwater. Do not reuse the examined holdout for tuning.
+5. Continue the 90-day consecutive paper-soak evidence. Keep Spot-first, no leverage, and scaled entries/exits research-only until independent evidence passes.
+6. Live integration remains blocked pending durable local state, runtime wiring, dynamic filters/fees, an absolute quantity cap, account eligibility, paper-soak evidence, and explicit owner approval `enable live trading`.
+
 
 
 **Last updated:** Monday, 21 December 2026 (Sydney)  
