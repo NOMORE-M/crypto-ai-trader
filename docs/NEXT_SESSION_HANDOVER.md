@@ -13,6 +13,7 @@
 - **Owner VMware validation — exact PR #252 head, Python 3.12.3:** Ruff **All checks passed**; strict mypy **Success: no issues found in 14 source files**; pytest **574 passed, 1 skipped, 0 failed in 54.60s**; coverage **83%** (11,211 statements; 1,960 missed). The sole skip is `tests/test_market_intelligence.py:3105`, the optional read-only Binance public integration test requiring `BINANCE_PUBLIC_INTEGRATION=1`.
 - The merged code rejects locked bid/ask books for round-trip-cost estimation, includes a conservative positive reserve for configured paper slippage in market-order risk notional, and checks market minimum-notional against the simulated side-specific fill price including slippage. Limit orders continue to use the submitted limit price.
 - No training, backtest, walk-forward or owner-data evaluation was performed. The corporate-action catalogue remains owner-local and unverified; issue #94's quote/spread and selected-signal economics gate remains open. Keep `APP_MODEL_TRAINING_ENABLED=false`, paper-only and live trading disabled.
+- Documentation-only PR #253 is open to finalize the PR #252 merge record and owner validation; it does not change application code.
 - No accuracy, calibration, early-entry timing, PnL, drawdown or profitability improvement is claimed from these source changes or the software test suite.
 
 ### GitHub and owner-workspace state
