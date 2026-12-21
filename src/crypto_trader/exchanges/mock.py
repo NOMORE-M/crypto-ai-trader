@@ -181,17 +181,6 @@ class MockExchangeAdapter:
             self._orders[client_order_id] = result
         return result
 
-    def _adjust_balance(self, asset: str, delta: Decimal) -> None:
-        current = self._balances.get(asset)
-        free = (current.free if current else _ZERO) + delta
-        locked = current.locked if current else _ZERO
-        if free < _ZERO:
-            raise ExchangeAdapterError(
-                ExchangeErrorCode.INSUFFICIENT_BALANCE,
-                "Mock fill would make an asset balance negative.",
-            )
-        self._balances[asset] = ExchangeBalance(asset, free, locked)
-
     async def apply_fill(
         self,
         client_order_id: str,
