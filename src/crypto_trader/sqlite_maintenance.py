@@ -588,11 +588,11 @@ def _quote_snapshot_batch_cadence_report(
         )
         for source_id, schema_version in all_series_keys:
             batches = series_rows.get((source_id, schema_version), [])
-            row_sizes = [int(item["observation_rows"]) for item in batches]
-            instrument_sizes = [int(item["distinct_instruments"]) for item in batches]
-            symbol_sizes = [int(item["distinct_symbols"]) for item in batches]
+            row_sizes = [stored_stored_int(item["observation_rows"]) for item in batches]
+            instrument_sizes = [stored_stored_int(item["distinct_instruments"]) for item in batches]
+            symbol_sizes = [stored_int(item["distinct_symbols"]) for item in batches]
             aligned = sorted(
-                int(item["bucket_start_ms"])
+                stored_int(item["bucket_start_ms"])
                 for item in batches
                 if item["bucket_aligned"] is True
             )
@@ -640,24 +640,24 @@ def _quote_snapshot_batch_cadence_report(
                         "buckets_above_reference_count": 0,
                     },
                 )
-                aggregate["batch_count"] = int(aggregate["batch_count"]) + 1
+                aggregate["batch_count"] = stored_int(aggregate["batch_count"]) + 1
                 aggregate["total_observation_rows"] = (
-                    int(aggregate["total_observation_rows"])
-                    + int(item["observation_rows"])
+                    stored_int(aggregate["total_observation_rows"])
+                    + stored_int(item["observation_rows"])
                 )
                 cast_counts = aggregate["distinct_instrument_counts"]
                 assert isinstance(cast_counts, list)
-                cast_counts.append(int(item["distinct_instruments"]))
+                cast_counts.append(stored_int(item["distinct_instruments"]))
                 row_distribution = aggregate["observation_row_counts"]
                 assert isinstance(row_distribution, Counter)
-                row_distribution[int(item["observation_rows"])] += 1
+                row_distribution[stored_int(item["observation_rows"])] += 1
                 if reference_count > 0:
                     field = (
                         "buckets_matching_reference_count"
-                        if int(item["distinct_instruments"]) == reference_count
+                        if stored_int(item["distinct_instruments"]) == reference_count
                         else (
                             "buckets_below_reference_count"
-                            if int(item["distinct_instruments"]) < reference_count
+                            if stored_int(item["distinct_instruments"]) < reference_count
                             else "buckets_above_reference_count"
                         )
                     )
@@ -736,17 +736,17 @@ def _quote_snapshot_batch_cadence_report(
                     "buckets_matching_reference_count": (
                         sum(1 for item in batches
                             if reference_count > 0
-                            and int(item["distinct_instruments"]) == reference_count)
+                            and stored_int(item["distinct_instruments"]) == reference_count)
                     ),
                     "buckets_below_reference_count": (
                         sum(1 for item in batches
                             if reference_count > 0
-                            and int(item["distinct_instruments"]) < reference_count)
+                            and stored_int(item["distinct_instruments"]) < reference_count)
                     ),
                     "buckets_above_reference_count": (
                         sum(1 for item in batches
                             if reference_count > 0
-                            and int(item["distinct_instruments"]) > reference_count)
+                            and stored_int(item["distinct_instruments"]) > reference_count)
                     ),
                     "daily_batches": daily_output,
                     "batches": batches,
