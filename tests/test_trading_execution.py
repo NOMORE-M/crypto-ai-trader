@@ -874,6 +874,129 @@ async def test_protective_exit_waits_for_trigger_and_validates_direction() -> No
 
 
 @pytest.mark.asyncio
+async def test_protective_exit_below_minimum_is_deferred_persisted_and_resumed(
+    tmp_path,
+) -> None:
+    instrument = make_instrument(min_notional=Decimal("95"))
+    clock = FakeClock()
+    database_path = tmp_path / "deferred-protective-exit.sqlite3"
+    module, source = make_module(
+        instrument,
+        clock,
+        database_path=str(database_path),
+        slippage_basis_points=Decimal("200"),
+    )
+    opened = await module.submit_order(
+        make_order(instrument, clock, "deferred-long-open")
+    )
+    assert opened.status is OrderStatus.FILLED
+    await module.set_exit_plan(
+        instrument,
+        quantity=Decimal("1"),
+        stop_loss_price=Decimal("100"),
+    )
+
+    # The BUY-side entry was valid at its entry price. When the long stop
+    # triggers, the bid after 200 bps adverse slippage is below min_notional.
+    source.set_quote(instrument, last="99", bid="95", ask="99.5")
+    assert await module.process_protective_exits() == tuple()
+    plan = await module.get_exit_plan(instrument)
+    assert plan is not None
+    assert plan.quantity == Decimal("1")
+    assert plan.deferred_reason == "minimum_order_notional_not_met"
+    assert plan.deferred_trigger == "stop-loss"
+    assert plan.deferred_side is OrderSide.SELL
+    assert plan.deferred_price_basis == "best_bid_after_slippage"
+    assert plan.deferred_executable_price == Decimal("93.10")
+    assert plan.deferred_min_notional == Decimal("95")
+    assert plan.deferred_checked_at == clock.now_utc()
+    assert len(module.store.list_orders()) == 1
+    assert (await module.get_position(instrument)).quantity == Decimal("1")
+
+    # Repeated monitor polls while still below minimum must not create orders.
+    clock.advance(timedelta(seconds=5))
+    assert await module.process_protective_exits() == tuple()
+    assert len(module.store.list_orders()) == 1
+
+    # The deferred trigger and evidence survive a store/module restart.
+    await module.close()
+    module, source = make_module(
+        instrument,
+        clock,
+        database_path=str(database_path),
+        slippage_basis_points=Decimal("200"),
+    )
+    persisted = await module.get_exit_plan(instrument)
+    assert persisted is not None
+    assert persisted.deferred_trigger == "stop-loss"
+    assert persisted.deferred_executable_price == Decimal("93.10")
+    assert persisted.quantity == Decimal("1")
+
+    source.set_quote(instrument, last="102", bid="97", ask="103")
+    resumed = await module.process_protective_exits()
+    assert len(resumed) == 1
+    assert resumed[0].status is OrderStatus.FILLED
+    assert resumed[0].average_fill_price == Decimal("95.06")
+    assert (await module.get_position(instrument)).quantity == Decimal("0")
+    assert await module.get_exit_plan(instrument) is None
+    assert len(module.store.list_orders()) == 2
+    assert (await module.reconcile()).consistent
+    await module.close()
+
+
+@pytest.mark.asyncio
+async def test_short_take_profit_below_minimum_is_deferred_and_resumed() -> None:
+    instrument = make_instrument(
+        supports_short=True,
+        min_notional=Decimal("95"),
+    )
+    clock = FakeClock()
+    module, source = make_module(instrument, clock)
+    opened = await module.submit_order(
+        make_order(
+            instrument,
+            clock,
+            "deferred-short-open",
+            side=OrderSide.SELL,
+        )
+    )
+    assert opened.status is OrderStatus.FILLED
+    await module.set_exit_plan(
+        instrument,
+        quantity=Decimal("1"),
+        take_profit_price=Decimal("95"),
+    )
+
+    source.set_quote(instrument, last="94", bid="93", ask="94")
+    assert await module.process_protective_exits() == tuple()
+    plan = await module.get_exit_plan(instrument)
+    assert plan is not None
+    assert plan.quantity == Decimal("1")
+    assert plan.deferred_reason == "minimum_order_notional_not_met"
+    assert plan.deferred_trigger == "take-profit"
+    assert plan.deferred_side is OrderSide.BUY
+    assert plan.deferred_price_basis == "best_ask_after_slippage"
+    assert plan.deferred_executable_price == Decimal("94")
+    assert plan.deferred_min_notional == Decimal("95")
+    assert len(module.store.list_orders()) == 1
+    assert (await module.get_position(instrument)).quantity == Decimal("-1")
+
+    # The latched take-profit remains actionable when the ask recovers to the
+    # minimum, even if the market price has moved away from its trigger.
+    clock.advance(timedelta(seconds=1))
+    source.set_quote(instrument, last="97", bid="94", ask="95")
+    resumed = await module.process_protective_exits()
+    assert len(resumed) == 1
+    assert resumed[0].status is OrderStatus.FILLED
+    assert resumed[0].average_fill_price == Decimal("95")
+    assert (await module.get_position(instrument)).quantity == Decimal("0")
+    assert await module.get_exit_plan(instrument) is None
+    assert len(module.store.list_orders()) == 2
+    assert (await module.reconcile()).consistent
+    await module.close()
+
+
+@pytest.mark.asyncio
 async def test_partial_protective_exit_resumes_until_position_is_closed() -> None:
     instrument = make_instrument()
     clock = FakeClock()
