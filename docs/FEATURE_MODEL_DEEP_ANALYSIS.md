@@ -931,7 +931,7 @@ These are formula, risk-gate and regression-suite improvements only. No strategy
 
 ## Follow-up audit — market-cost and execution price consistency (21 December 2026)
 
-A current-main source review identified three inconsistencies being corrected on branch `fix/market-cost-risk-min-notional-20261221` ([PR #251](https://github.com/NOMORE-M/crypto-ai-trader/pull/251), open):
+A current-main source review identified three inconsistencies being corrected on replacement branch `fix/market-cost-risk-min-notional-ruff-20261221` ([PR #252](https://github.com/NOMORE-M/crypto-ai-trader/pull/252)): PR #251 was superseded after its owner VMware run found a Ruff import-order issue; mypy and pytest did not run. 
 
 1. `_estimate_round_trip_cost` rejected absent and crossed bid/ask but admitted a locked book (`bid == ask`) and consequently treated its observable spread as zero. This conflicts with the provider's strict `best_bid < best_ask` acceptance rule and the model's documented locked-quote unavailability. The estimator now returns unavailable for locked books as well.
 2. The independent order risk gate valued a market order at the executable side quote but did not include the configured paper slippage basis points, even though the paper matcher adds adverse-direction slippage to its fill. The risk gate now receives the execution configuration and applies a positive conservative reserve to market-order notional before the order and exposure caps. Limit orders remain based on the submitted limit price; reduce-only orders continue to be validated by signed side and base quantity.
@@ -939,4 +939,8 @@ A current-main source review identified three inconsistencies being corrected on
 
 Regression tests cover the locked-book condition, a BUY risk-limit breach caused by the configured slippage reserve, and BUY/SELL minimum-notional decisions where the last trade and executable fill price sit on opposite sides of the threshold.
 
-This branch is not yet VMware-tested or merged. These are risk/quote acceptance corrections, not model feature changes; no market-feature compatibility bump is made. No prediction accuracy, early-entry timing, calibration, PnL, drawdown or profitability improvement is claimed.
+PR #252's replacement branch is not yet VMware-tested or merged. These are risk/quote acceptance corrections, not model feature changes; no market-feature compatibility bump is made. No prediction accuracy, early-entry timing, calibration, PnL, drawdown or profitability improvement is claimed.
+
+## Validation correction — replacement PR #252 (21 December 2026)
+
+The owner ran the PR #251 branch on Python 3.12.3. Ruff stopped at `I001` in `tests/test_learning_application.py`; because the command used `&&`, strict mypy and pytest did not run. PR #251 was closed without merging. Replacement PR #252 carries forward the same source changes and regressions and only reorders that import. Do not infer any pass/fail result for runtime tests until PR #252 receives a full exact-head VMware run.
