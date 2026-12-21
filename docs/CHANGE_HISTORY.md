@@ -2001,10 +2001,14 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 - No production source, tests, SQLite stores, WAL/SHM, catalogue, runtime settings, credentials, model artifacts or paper ledger are changed. No training, backfill, promotion or Python behaviour tests are performed or claimed.
 
 
-## Pending — Binance side-aware Spot commission preflight correction
+## PR #286 — fix: include buyer and seller commission rates in Spot preflight
 
-- **Branch:** `fix/binance-side-aware-commissions-20261222`; PR number and merge metadata will be recorded after creation/validation.
+- **Merged (UTC):** pending.
+- **Merge commit:** pending.
+- **Pull request:** [#286](https://github.com/NOMORE-M/crypto-ai-trader/pull/286) (draft; validation pending).
+- **Branch / exact PR head:** `fix/binance-side-aware-commissions-20261222` / `b95d2984800b43f4b7ae44fcada7ef9d4eddfb81`.
 - **Finding:** the Binance adapter used maker/taker commission components only; the official response also supplies buyer/seller components. Omitting them could understate fee estimates and required quote balance.
 - **Change:** normalized `FeeSchedule` retains buyer/seller components and provides side-aware maker/taker rates. Binance BUY funds preflight uses taker + buyer. Optional BNB discounts are not assumed; the full undiscounted rate is retained conservatively.
-- **Regression coverage:** a mocked Binance account-commission response includes standard, tax, special, buyer, seller and BNB discount fields; the test asserts each component and side-specific combined rate.
-- **Validation:** owner VMware full suite pending. No tests are claimed to have passed on this branch. No authenticated account, API key, testnet or live order was used.
+- **Regression coverage:** `test_binance_fee_schedule_includes_side_components_and_keeps_discount_conservative` covers the standard, tax, special, buyer, seller and BNB discount response fields and asserts side-specific rates.
+- **Research:** Binance-maintained [Spot Commission Rates FAQ](https://github.com/binance/binance-spot-api-docs/blob/master/faqs/commission_faq.md), read 22 December 2026; the documented formula adds buyer/seller surcharge to maker/taker.
+- **Validation:** exact-head VMware full suite pending; no tests are claimed to have passed. No authenticated account, API key, testnet or live order was used.
