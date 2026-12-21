@@ -5,6 +5,14 @@
 
 ## Latest continuation checkpoint — 21 December 2026 (Sydney)
 
+### Progress / Next — 21 December 2026
+
+- GitHub main at session start: `958bbf5c16cf53aa8d7aee308bfdcb59f5c16362`; latest code-bearing merge remains PR #239; the v12 audit PR is pending. Audit task branch: `fix/audit-risk-quote-wilder-indicators-20261221`.
+- This branch updates risk notional to executable bid/ask for market orders, applies Wilder RSI/ATR smoothing and bumps market-feature definition compatibility to v12. It is not yet validated or merged.
+- Required human gate: run the README's single quality-suite command on this exact branch head in VMware. Do not merge without full green output. If green, merge and clean up; if red, diagnose from the complete output, fix on a new branch and rerun.
+- No new walk-forward or multi-cycle backtest was run. No current model accuracy/profitability claim is made. Owner-local corporate-action coverage and live quote-evidence gates remain unresolved. Training remains disabled; paper-only; no live orders.
+- After merge, continue audit from the README roadmap, prioritising fill/risk stress tests and multi-cycle evidence once the owner data/catalogue gates are verified.
+
 ### GitHub and owner-workspace state
 
 - Repository: private NOMORE-M/crypto-ai-trader. PR #246 merged at 2026-12-21 02:48:39 UTC as `b8c2f452ea00244970df8a961363c54b4c2fb52a`, the current `main` tip at this checkpoint. PR #239 (`b4b74ab275c2f782950c870698fd2a886d6471bc`) is the latest code-bearing merge; PRs #240–#246 are documentation-only follow-ups. PRs #180–#238 were documentation-only. GitHub's `delete_branch_on_merge=true` removes merged task branches automatically.
