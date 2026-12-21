@@ -1644,8 +1644,21 @@ class SQLitePaperTradingStore:
                 (key,),
             ).fetchone()
             if plan_row is not None:
+                stored_plan_quantity = Decimal(plan_row["quantity"])
+                if order.reduce_only and order.client_order_id.startswith("protect-"):
+                    # A protective order owns only the plan's protected tranche.
+                    # Consume each fill atomically, including later fills when an
+                    # already-open partial order is advanced by the monitor.
+                    adjusted_plan_quantity = max(
+                        _ZERO,
+                        stored_plan_quantity - quantity,
+                    )
+                else:
+                    # Manual partial closes and non-protective fills retain the
+                    # remaining plan, bounded by the net position.
+                    adjusted_plan_quantity = stored_plan_quantity
                 adjusted_plan_quantity = min(
-                    Decimal(plan_row["quantity"]),
+                    adjusted_plan_quantity,
                     abs(new_quantity),
                 )
                 if adjusted_plan_quantity <= _ZERO:
@@ -3281,20 +3294,6 @@ class TradingExecutionModule(OrderExecutor):
                 _ticker_override=ticker,
             )
             results.append(result)
-            updated_position = self.store.get_position(plan.instrument)
-            remaining_plan_quantity = max(
-                _ZERO,
-                plan_quantity - result.filled_quantity,
-            )
-            remaining_plan_quantity = min(
-                remaining_plan_quantity,
-                abs(updated_position.quantity),
-            )
-            self.store.update_exit_plan_quantity(
-                plan.instrument,
-                remaining_plan_quantity,
-                self.clock.now_utc(),
-            )
         return tuple(results)
 
     async def close_position(
