@@ -135,6 +135,9 @@ class BinanceSpotAdapter:
         self._journal_path = journal_path
         self._tracked = tracked
         self._local_state = local_state
+        # A new process must reconcile its local ledger against the account before
+        # its first new order; this flag is deliberately never persisted as true.
+        self._reconciled = False
         self._allow_trading = allow_trading
         self._recv_window_ms = recv_window_ms
         self._max_read_retries = max_read_retries
@@ -490,10 +493,18 @@ class BinanceSpotAdapter:
                 ExchangeErrorCode.INVALID_ORDER,
                 "Client order ID must be 1-36 safe ASCII characters.",
             )
-        if order.reduce_only:
+        # Spot has no venue-level reduceOnly parameter. Preserve the shared
+        # order contract by validating local long inventory and free base balance,
+        # then submit a normal SELL with no unsupported Binance parameter.
+        if order.side is OrderSide.SELL and not order.reduce_only:
             raise ExchangeAdapterError(
                 ExchangeErrorCode.INVALID_ORDER,
-                "reduce_only is not a Binance Spot order flag.",
+                "Binance Spot sells must be marked reduce_only.",
+            )
+        if order.reduce_only and order.side is not OrderSide.SELL:
+            raise ExchangeAdapterError(
+                ExchangeErrorCode.INVALID_ORDER,
+                "Binance Spot reduce_only orders must sell an existing long position.",
             )
         symbol = self._symbol(order.instrument)
         fingerprint = self._fingerprint(order)
@@ -533,6 +544,44 @@ class BinanceSpotAdapter:
                 ExchangeErrorCode.PERMISSION,
                 "Binance account does not report Spot trading permission.",
             )
+
+        # Reconcile once per adapter process before the first new order. Read-only
+        # account endpoints remain available, but a missing or inconsistent local
+        # ledger must never permit a new mutation.
+        if not self._reconciled:
+            report = await self.reconcile()
+            if not report.consistent:
+                raise ExchangeAdapterError(
+                    ExchangeErrorCode.EXCHANGE_HALTED,
+                    "Binance Spot startup reconciliation is missing or inconsistent; "
+                    "new orders are blocked.",
+                )
+
+        if order.reduce_only:
+            if self._local_state is None:
+                raise ExchangeAdapterError(
+                    ExchangeErrorCode.EXCHANGE_HALTED,
+                    "A durable local position ledger is required for Spot reduce-only sells.",
+                )
+            local_snapshot = await self._local_state.snapshot()
+            local_position = next(
+                (
+                    item for item in local_snapshot.positions
+                    if item.instrument == order.instrument
+                ),
+                None,
+            )
+            if local_position is None or local_position.quantity <= _ZERO:
+                raise ExchangeAdapterError(
+                    ExchangeErrorCode.INVALID_ORDER,
+                    "Spot reduce-only sell requires a positive locally tracked position.",
+                )
+            if order.quantity > local_position.quantity:
+                raise ExchangeAdapterError(
+                    ExchangeErrorCode.INVALID_ORDER,
+                    "Spot reduce-only sell exceeds the locally tracked position quantity.",
+                )
+
         ticker = await self.get_ticker(order.instrument)
         rules = await self.get_symbol_rules(order.instrument)
         price = order.limit_price or (
@@ -698,7 +747,9 @@ class BinanceSpotAdapter:
             self._write_halt_state(False)
 
     async def reconcile(self) -> ExchangeReconciliationReport:
+        self._ensure_open()
         self._ensure_credentials()
+        self._reconciled = False
         remote = await self.get_account_snapshot()
         if self._local_state is None:
             return ExchangeReconciliationReport(
@@ -734,11 +785,13 @@ class BinanceSpotAdapter:
                 issues.append(f"open_order_status_mismatch:{client_id}")
             if local_order.filled_quantity != remote_order.filled_quantity:
                 issues.append(f"open_order_fill_mismatch:{client_id}")
-        return ExchangeReconciliationReport(
+        report = ExchangeReconciliationReport(
             consistent=not issues,
             issues=tuple(issues),
             checked_at=self._clock.now_utc(),
         )
+        self._reconciled = report.consistent
+        return report
 
     async def close(self) -> None:
         if not self._closed:

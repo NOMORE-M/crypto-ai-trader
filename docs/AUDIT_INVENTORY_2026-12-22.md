@@ -141,7 +141,7 @@ The following changes were implemented after the historical source snapshot audi
 
 - Current `main` is `460b6e31aa71e90b41cc4e074623be19ea30d3a3`. The recursive Git tree contains 63 tracked blobs. The complete file list is in the source tree recorded in this audit; all 12 local relative links in the root README were resolved against tracked paths.
 - PR #273 and the PR #274 follow-up are integrated. The current README's older status text had described PR #273 as pending; that was stale and has been corrected in this branch.
-- The only open PRs found on 22 December are [PR #275](https://github.com/NOMORE-M/crypto-ai-trader/pull/275) (branch `audit/issue94-spread-acceptance-20261222`) and [PR #276](https://github.com/NOMORE-M/crypto-ai-trader/pull/276) (branch `fix/binance-spot-startup-reconciliation-20261222`). [Issue #94](https://github.com/NOMORE-M/crypto-ai-trader/issues/94) remains open. Both PRs are draft and await exact-head VMware validation.
+- The only open PRs found on 22 December are [PR #275](https://github.com/NOMORE-M/crypto-ai-trader/pull/275) (branch `audit/issue94-spread-acceptance-20261222`) and [PR #276](https://github.com/NOMORE-M/crypto-ai-trader/pull/276) (branch `fix/binance-spot-startup-reconciliation-20261222`). [Issue #94](https://github.com/NOMORE-M/crypto-ai-trader/issues/94) remains open. Both PRs are draft; PR #276 now contains the combined validation tree at exact head `the combined PR #276 branch tip (the exact commit SHA is recorded in the PR description and VMware command)`, including the changed files from PR #275. One full VMware run is requested against that exact head; if green, merge #275 first then #276.
 - The remote also contains three older non-main branches from the earlier integrated work: `docs/2026-12-22-audit-research-inventory`, `feat/dashboard-log-tab-20261222` and `fix/daily-mark-to-market-loss-20261222`. They are not open PR heads. They must be diff-checked against current main before deletion; this session has no GitHub ref-deletion action, so no remote branch was deleted.
 
 ### PR #275 — spread receive-time consistency
@@ -171,3 +171,16 @@ The following changes were implemented after the historical source snapshot audi
 5. **Risk limits:** the existing paper risk gate has order-notional and fractional per-instrument/portfolio exposure limits, daily equity loss, drawdown and open-position count. There is no separate absolute base-quantity cap; this remains a stated limitation rather than a fabricated asset-independent quantity setting.
 6. **Credentials and live switch:** API keys remain absent from the repository and tests use only synthetic test-only values. Live mode remains disabled in app settings and README; no private account, testnet or order request was used.
 
+
+
+### TODO, stub and placeholder scan
+
+A text scan of the current `main` source tree (20 production Python modules) and test tree (16 Python modules) found no production `TODO`, `FIXME`, `XXX` or `NotImplementedError` markers, and no test TODO/FIXME placeholders. The explicit matches are intentional:
+
+- `src/crypto_trader/dashboard_settings.py:341,350`: best-effort `fchmod` / `chmod` permission hardening; unsupported/denied permission changes are ignored after the secure temporary-file write/atomic replace path.
+- `src/crypto_trader/learning_application.py:9972,9979,9985,9994,10007`: shutdown awaits background tasks, deliberately consumes task cancellation, and logs a non-cancellation historical bootstrap error before continuing cleanup.
+- `src/crypto_trader/market_intelligence.py:1176`: malformed `Retry-After` falls back to configured exponential backoff; `4464`: cancelled/finished async stream iterator is consumed before closing the stream and flushing observations.
+- `src/crypto_trader/trading_execution.py:547`: rollback failure is ignored only to re-raise the original transaction exception.
+- `tests/test_market_intelligence.py:662,668`: a narrow fake adapter deliberately raises `NotImplementedError` for unused ticker/order-book methods while testing registry capability selection. These are test doubles, not production stubs.
+
+No commented-out executable blocks or unexplained `pass` body were found by this scan. The scan is a marker audit, not proof that every code path is bug-free; the full runtime suite remains pending.

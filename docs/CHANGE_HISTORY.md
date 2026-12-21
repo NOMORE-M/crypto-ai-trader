@@ -1897,3 +1897,13 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 - Bumped `_MARKET_FEATURE_DEFINITION_VERSION` from 12 to 13 and expanded the supported artifact version set. Existing v12 artifacts remain readable for audit but are incompatible with current promotion/routing.
 - Static branch review also found and corrected the legacy compatibility test expectation from `(expected=12, actual=10)` to `(expected=13, actual=12)` so it matches the v13 gate. This assertion correction is committed but, like the other PR tests, has not yet been executed.
 - **Validation pending:** exact PR-head VMware Ruff, strict mypy and full pytest. No owner-local database, catalogue, settings or model artifact has been read or modified.
+
+## 2026-12-22 — PR #276: Binance Spot startup reconciliation and reduce-only exits (pending VMware validation)
+
+- Pull request: [#276](https://github.com/NOMORE-M/crypto-ai-trader/pull/276), branch `fix/binance-spot-startup-reconciliation-20261222`.
+- Per-process readiness starts false. A first new Spot order now requires a consistent authenticated account snapshot against injected local balances, tracked positions and open orders; a missing provider or any mismatch blocks the mutation.
+- Spot SELL requests must carry the shared `reduce_only=True` intent. The adapter rejects reduce-only buys, checks a positive local long position and quantity no larger than that position, then sends a standard Spot SELL without a non-existent Binance Spot `reduceOnly` wire field. Existing free-base balance, exchange filters and fee checks remain active.
+- Added mock HTTP regression tests for a missing startup provider, a valid locally-bounded sell, an excessive sell and ambiguous-timeout restart recovery. The timeout fixture also returns an empty open-order snapshot for the new pre-submit reconciliation call.
+- This snapshot assumes the injected local-state provider represents the whole exchange account balance set and all tracked Spot positions. A production provider and application runtime integration are still absent; the app remains paper-only and credentials blank.
+- Official API references and source-path reasoning are in `docs/research/2026-12-22_binance_spot_order_safety.md`. No account, key, testnet, private request or order was used.
+- **Validation:** tests are authored but were not executed in this GitHub-only session. They are included in combined PR #276 head `the combined PR #276 branch tip (the exact commit SHA is recorded in the PR description and VMware command)`; await VMware output for `ruff check src tests && mypy && pytest --cov=crypto_trader --cov-report=term-missing` on that exact head. Merge #275 first and #276 second only after a green result.
