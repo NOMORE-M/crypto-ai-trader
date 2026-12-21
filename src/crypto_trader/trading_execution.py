@@ -274,7 +274,7 @@ class PaperOrderDetails:
 
 @dataclass(frozen=True, slots=True)
 class PaperExitPlan:
-    """Persistent static and trailing exit instructions for a net paper position."""
+    """Persistent exit instructions plus any latched, currently deferred trigger."""
 
     instrument: Instrument
     quantity: Decimal
@@ -287,6 +287,13 @@ class PaperExitPlan:
     trailing_extreme_price: Decimal | None = None
     trailing_stop_price: Decimal | None = None
     horizon_exit_at: datetime | None = None
+    deferred_reason: str | None = None
+    deferred_trigger: str | None = None
+    deferred_side: OrderSide | None = None
+    deferred_price_basis: str | None = None
+    deferred_executable_price: Decimal | None = None
+    deferred_min_notional: Decimal | None = None
+    deferred_checked_at: datetime | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -682,6 +689,13 @@ class SQLitePaperTradingStore:
                 trailing_extreme_price TEXT,
                 trailing_stop_price TEXT,
                 horizon_exit_at TEXT,
+                deferred_reason TEXT,
+                deferred_trigger TEXT,
+                deferred_side TEXT,
+                deferred_price_basis TEXT,
+                deferred_executable_price TEXT,
+                deferred_min_notional TEXT,
+                deferred_checked_at TEXT,
                 created_at TEXT NOT NULL,
                 updated_at TEXT NOT NULL
             );
@@ -708,7 +722,7 @@ class SQLitePaperTradingStore:
         )
 
     def _ensure_exit_plan_trailing_columns(self) -> None:
-        """Add trailing state without dropping existing paper protective plans."""
+        """Add trailing/deferred state without dropping existing protective plans."""
         columns = {
             str(row["name"])
             for row in self._connection.execute("PRAGMA table_info(paper_exit_plans)")
@@ -719,6 +733,13 @@ class SQLitePaperTradingStore:
             "trailing_extreme_price",
             "trailing_stop_price",
             "horizon_exit_at",
+            "deferred_reason",
+            "deferred_trigger",
+            "deferred_side",
+            "deferred_price_basis",
+            "deferred_executable_price",
+            "deferred_min_notional",
+            "deferred_checked_at",
         ):
             if name not in columns:
                 self._connection.execute(
@@ -1623,8 +1644,21 @@ class SQLitePaperTradingStore:
                 (key,),
             ).fetchone()
             if plan_row is not None:
+                stored_plan_quantity = Decimal(plan_row["quantity"])
+                if order.reduce_only and order.client_order_id.startswith("protect-"):
+                    # A protective order owns only the plan's protected tranche.
+                    # Consume each fill atomically, including later fills when an
+                    # already-open partial order is advanced by the monitor.
+                    adjusted_plan_quantity = max(
+                        _ZERO,
+                        stored_plan_quantity - quantity,
+                    )
+                else:
+                    # Manual partial closes and non-protective fills retain the
+                    # remaining plan, bounded by the net position.
+                    adjusted_plan_quantity = stored_plan_quantity
                 adjusted_plan_quantity = min(
-                    Decimal(plan_row["quantity"]),
+                    adjusted_plan_quantity,
                     abs(new_quantity),
                 )
                 if adjusted_plan_quantity <= _ZERO:
@@ -1903,6 +1937,31 @@ class SQLitePaperTradingStore:
                 if row["trailing_stop_price"] is not None else None
             ),
             horizon_exit_at=_parse_timestamp(row["horizon_exit_at"]),
+            deferred_reason=(
+                str(row["deferred_reason"])
+                if row["deferred_reason"] is not None else None
+            ),
+            deferred_trigger=(
+                str(row["deferred_trigger"])
+                if row["deferred_trigger"] is not None else None
+            ),
+            deferred_side=(
+                OrderSide(str(row["deferred_side"]))
+                if row["deferred_side"] is not None else None
+            ),
+            deferred_price_basis=(
+                str(row["deferred_price_basis"])
+                if row["deferred_price_basis"] is not None else None
+            ),
+            deferred_executable_price=(
+                Decimal(row["deferred_executable_price"])
+                if row["deferred_executable_price"] is not None else None
+            ),
+            deferred_min_notional=(
+                Decimal(row["deferred_min_notional"])
+                if row["deferred_min_notional"] is not None else None
+            ),
+            deferred_checked_at=_parse_timestamp(row["deferred_checked_at"]),
             created_at=_parse_timestamp(str(row["created_at"])) or datetime.now(UTC),
             updated_at=_parse_timestamp(str(row["updated_at"])) or datetime.now(UTC),
         )
@@ -1955,6 +2014,73 @@ class SQLitePaperTradingStore:
                 "SELECT * FROM paper_exit_plans ORDER BY instrument_key"
             ).fetchall()
         return tuple(self._row_to_exit_plan(row) for row in rows)
+
+    def defer_exit_plan(
+        self,
+        instrument: Instrument,
+        *,
+        reason: str,
+        trigger: str,
+        side: OrderSide,
+        price_basis: str,
+        executable_price: Decimal | None,
+        minimum_notional: Decimal | None,
+        checked_at: datetime,
+    ) -> None:
+        """Persist a latched protective trigger while its exit cannot be placed."""
+        if not reason.strip() or not trigger.strip() or not price_basis.strip():
+            raise ValueError("Deferred protective-exit metadata must be non-empty.")
+        if executable_price is not None and (
+            not executable_price.is_finite() or executable_price <= _ZERO
+        ):
+            raise ValueError("Deferred executable price must be positive and finite.")
+        if minimum_notional is not None and (
+            not minimum_notional.is_finite() or minimum_notional <= _ZERO
+        ):
+            raise ValueError("Deferred minimum notional must be positive and finite.")
+        now = _aware_utc(checked_at, "deferred exit check time")
+        with self._transaction() as connection:
+            cursor = connection.execute(
+                """
+                UPDATE paper_exit_plans
+                SET deferred_reason = ?, deferred_trigger = ?, deferred_side = ?,
+                    deferred_price_basis = ?, deferred_executable_price = ?,
+                    deferred_min_notional = ?, deferred_checked_at = ?, updated_at = ?
+                WHERE instrument_key = ?
+                """,
+                (
+                    reason,
+                    trigger,
+                    side.value,
+                    price_basis,
+                    str(executable_price) if executable_price is not None else None,
+                    str(minimum_notional) if minimum_notional is not None else None,
+                    _timestamp(now),
+                    _timestamp(now),
+                    _instrument_key(instrument),
+                ),
+            )
+            if cursor.rowcount != 1:
+                raise PaperPortfolioError("Cannot defer a missing protective exit plan.")
+
+    def clear_deferred_exit_plan(
+        self,
+        instrument: Instrument,
+        now: datetime,
+    ) -> None:
+        """Clear a deferred trigger when its exit becomes executable again."""
+        with self._transaction() as connection:
+            connection.execute(
+                """
+                UPDATE paper_exit_plans
+                SET deferred_reason = NULL, deferred_trigger = NULL,
+                    deferred_side = NULL, deferred_price_basis = NULL,
+                    deferred_executable_price = NULL, deferred_min_notional = NULL,
+                    deferred_checked_at = NULL, updated_at = ?
+                WHERE instrument_key = ?
+                """,
+                (_timestamp(now), _instrument_key(instrument)),
+            )
 
     def update_exit_plan_quantity(
         self,
@@ -2244,6 +2370,65 @@ class SQLitePaperTradingStore:
             elif position is None or quantity > abs(Decimal(position["quantity"])):
                 issues.append(f"protective_plan_exceeds_position:{key}")
 
+            deferred_reason = plan["deferred_reason"]
+            deferred_metadata = (
+                plan["deferred_trigger"],
+                plan["deferred_side"],
+                plan["deferred_price_basis"],
+                plan["deferred_checked_at"],
+            )
+            if deferred_reason is None:
+                if any(value is not None for value in deferred_metadata) or any(
+                    plan[name] is not None
+                    for name in ("deferred_executable_price", "deferred_min_notional")
+                ):
+                    issues.append(f"protective_plan_deferred_metadata_without_reason:{key}")
+                continue
+            if (
+                position is None
+                or Decimal(position["quantity"]) == _ZERO
+                or any(value is None for value in deferred_metadata)
+            ):
+                issues.append(f"protective_plan_deferred_metadata_incomplete:{key}")
+                continue
+            expected_side = (
+                OrderSide.SELL.value
+                if Decimal(position["quantity"]) > _ZERO
+                else OrderSide.BUY.value
+            )
+            if str(plan["deferred_side"]) != expected_side:
+                issues.append(f"protective_plan_deferred_side_mismatch:{key}")
+            if str(plan["deferred_trigger"]) not in {
+                "stop-loss", "trailing-stop", "take-profit", "horizon-expiry"
+            }:
+                issues.append(f"protective_plan_deferred_trigger_invalid:{key}")
+            if str(plan["deferred_price_basis"]) not in {
+                "best_bid_after_slippage",
+                "best_ask_after_slippage",
+                "last_trade_after_slippage",
+            }:
+                issues.append(f"protective_plan_deferred_price_basis_invalid:{key}")
+            if str(deferred_reason) == "minimum_order_notional_not_met":
+                executable_price = (
+                    Decimal(plan["deferred_executable_price"])
+                    if plan["deferred_executable_price"] is not None else _ZERO
+                )
+                minimum_notional = (
+                    Decimal(plan["deferred_min_notional"])
+                    if plan["deferred_min_notional"] is not None else _ZERO
+                )
+                if (
+                    executable_price <= _ZERO
+                    or minimum_notional <= _ZERO
+                    or quantity * executable_price >= minimum_notional
+                ):
+                    issues.append(f"protective_plan_deferred_notional_invalid:{key}")
+            elif str(deferred_reason) == "protective_exit_executable_price_unavailable":
+                if plan["deferred_executable_price"] is not None:
+                    issues.append(f"protective_plan_deferred_price_unexpected:{key}")
+            else:
+                issues.append(f"protective_plan_deferred_reason_invalid:{key}")
+
         return PaperReconciliationReport(
             consistent=not issues,
             issues=tuple(issues),
@@ -2318,8 +2503,18 @@ class TradingExecutionModule(OrderExecutor):
         snapshot = self.store.build_risk_snapshot(instrument, self.clock.now_utc())
         return snapshot
 
-    async def submit_order(self, order: OrderRequest) -> OrderResult:
-        """Submit an idempotent paper order through risk checks and simulated matching."""
+    async def submit_order(
+        self,
+        order: OrderRequest,
+        *,
+        _ticker_override: MarketTicker | None = None,
+    ) -> OrderResult:
+        """Submit an idempotent paper order through risk checks and simulated matching.
+
+        Internal protective-exit callers may provide the already validated quote
+        used for their side-specific minimum-notional preflight. This keeps that
+        check and the simulated fill on one consistent market snapshot.
+        """
         self._ensure_open()
         async with self._order_lock:
             now = _aware_utc(self.clock.now_utc(), "clock time")
@@ -2346,16 +2541,27 @@ class TradingExecutionModule(OrderExecutor):
                 )
                 return self._require_result(order.client_order_id)
 
-            try:
-                ticker = await self._get_valid_ticker(order.instrument)
-            except Exception as exc:
-                self.store.set_order_state(
-                    order.client_order_id,
-                    OrderStatus.REJECTED,
-                    now,
-                    (f"market_ticker_unavailable:{type(exc).__name__}",),
-                )
-                return self._require_result(order.client_order_id)
+            if _ticker_override is None:
+                try:
+                    ticker = await self._get_valid_ticker(order.instrument)
+                except Exception as exc:
+                    self.store.set_order_state(
+                        order.client_order_id,
+                        OrderStatus.REJECTED,
+                        now,
+                        (f"market_ticker_unavailable:{type(exc).__name__}",),
+                    )
+                    return self._require_result(order.client_order_id)
+            else:
+                ticker = _ticker_override
+                if ticker.instrument != order.instrument:
+                    self.store.set_order_state(
+                        order.client_order_id,
+                        OrderStatus.REJECTED,
+                        now,
+                        ("market_ticker_instrument_mismatch",),
+                    )
+                    return self._require_result(order.client_order_id)
 
             self.store.update_mark(order.instrument, ticker.last_price, ticker.observed_at)
             minimum_notional_price = (
@@ -2965,6 +3171,12 @@ class TradingExecutionModule(OrderExecutor):
                 ):
                     trigger = "horizon-expiry"
                 exit_side = OrderSide.BUY
+            # Once a trigger is latched as deferred, a temporary price rebound
+            # must not silently cancel the protective instruction.
+            if plan.deferred_trigger is not None:
+                trigger = plan.deferred_trigger
+                if plan.deferred_side is not None:
+                    exit_side = plan.deferred_side
             if trigger is None:
                 if plan_quantity != plan.quantity:
                     self.store.update_exit_plan_quantity(
@@ -2984,7 +3196,38 @@ class TradingExecutionModule(OrderExecutor):
             if plan_quantity <= _ZERO:
                 self.store.delete_exit_plan(plan.instrument)
                 continue
+            # Revalidate after order cancellation. The same quote snapshot is
+            # then used for both the minimum-notional preflight and the fill.
             now = _aware_utc(self.clock.now_utc(), "clock time")
+            try:
+                ticker = await self._get_valid_ticker(plan.instrument)
+            except Exception:
+                # The trigger has already fired. Latch it while waiting for a
+                # fresh executable quote rather than allowing a rebound to
+                # silently clear the protective instruction.
+                price_basis = (
+                    "best_ask_after_slippage"
+                    if exit_side is OrderSide.BUY and ticker.ask_price is not None
+                    else (
+                        "best_bid_after_slippage"
+                        if exit_side is OrderSide.SELL and ticker.bid_price is not None
+                        else "last_trade_after_slippage"
+                    )
+                )
+                self.store.defer_exit_plan(
+                    plan.instrument,
+                    reason="protective_exit_executable_price_unavailable",
+                    trigger=trigger,
+                    side=exit_side,
+                    price_basis=price_basis,
+                    executable_price=None,
+                    minimum_notional=plan.instrument.min_notional,
+                    checked_at=now,
+                )
+                continue
+            self.store.update_mark(
+                plan.instrument, ticker.last_price, ticker.observed_at
+            )
             digest = hashlib.sha256(
                 _instrument_key(plan.instrument).encode("utf-8")
             ).hexdigest()[:16]
@@ -2996,32 +3239,61 @@ class TradingExecutionModule(OrderExecutor):
                 f"protect-{digest}-{quantity_hash}-"
                 f"{int(now.timestamp() * 1000)}-{trigger}"
             )
-            result = await self.submit_order(
-                OrderRequest(
-                    instrument=plan.instrument,
-                    side=exit_side,
-                    order_type=OrderType.MARKET,
-                    quantity=plan_quantity,
-                    client_order_id=client_order_id,
-                    created_at=now,
-                    reduce_only=True,
+            exit_order = OrderRequest(
+                instrument=plan.instrument,
+                side=exit_side,
+                order_type=OrderType.MARKET,
+                quantity=plan_quantity,
+                client_order_id=client_order_id,
+                created_at=now,
+                reduce_only=True,
+            )
+            execution_price = self._execution_price(exit_order, ticker)
+            price_basis = (
+                "best_ask_after_slippage"
+                if exit_side is OrderSide.BUY and ticker.ask_price is not None
+                else (
+                    "best_bid_after_slippage"
+                    if exit_side is OrderSide.SELL and ticker.bid_price is not None
+                    else "last_trade_after_slippage"
                 )
             )
+            minimum_notional = plan.instrument.min_notional
+            if execution_price is None:
+                self.store.defer_exit_plan(
+                    plan.instrument,
+                    reason="protective_exit_executable_price_unavailable",
+                    trigger=trigger,
+                    side=exit_side,
+                    price_basis=price_basis,
+                    executable_price=None,
+                    minimum_notional=minimum_notional,
+                    checked_at=now,
+                )
+                continue
+            if (
+                minimum_notional is not None
+                and plan_quantity * execution_price < minimum_notional
+            ):
+                self.store.defer_exit_plan(
+                    plan.instrument,
+                    reason="minimum_order_notional_not_met",
+                    trigger=trigger,
+                    side=exit_side,
+                    price_basis=price_basis,
+                    executable_price=execution_price,
+                    minimum_notional=minimum_notional,
+                    checked_at=now,
+                )
+                continue
+
+            if plan.deferred_reason is not None:
+                self.store.clear_deferred_exit_plan(plan.instrument, now)
+            result = await self.submit_order(
+                exit_order,
+                _ticker_override=ticker,
+            )
             results.append(result)
-            updated_position = self.store.get_position(plan.instrument)
-            remaining_plan_quantity = max(
-                _ZERO,
-                plan_quantity - result.filled_quantity,
-            )
-            remaining_plan_quantity = min(
-                remaining_plan_quantity,
-                abs(updated_position.quantity),
-            )
-            self.store.update_exit_plan_quantity(
-                plan.instrument,
-                remaining_plan_quantity,
-                self.clock.now_utc(),
-            )
         return tuple(results)
 
     async def close_position(

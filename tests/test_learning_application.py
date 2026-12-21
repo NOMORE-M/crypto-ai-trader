@@ -33,6 +33,7 @@ from crypto_trader.foundation import (
     AppSettings,
     Instrument,
     MarketTicker,
+    OrderSide,
     OrderStatus,
     TradeDirection,
 )
@@ -2054,6 +2055,31 @@ async def test_application_model_decision_submits_paper_order_and_attaches_stop(
         - Decimal(str(portfolio["unrealised_pnl"]))
     ) < Decimal("1e-20")
     assert len(portfolio["open_positions"]) == 1
+
+    trading.store.defer_exit_plan(
+        selected,
+        reason="minimum_order_notional_not_met",
+        trigger="stop-loss",
+        side=OrderSide.SELL,
+        price_basis="best_bid_after_slippage",
+        executable_price=Decimal("9"),
+        minimum_notional=Decimal("10"),
+        checked_at=application.clock.now_utc(),
+    )
+    deferred_position = application.paper_portfolio_status()["open_positions"][0]
+    assert deferred_position["protective_exit_status"] == "deferred"
+    assert deferred_position["protective_exit_deferred_reason"] == (
+        "minimum_order_notional_not_met"
+    )
+    assert deferred_position["protective_exit_deferred_quantity"] is not None
+    assert deferred_position["protective_exit_deferred_trigger"] == "stop-loss"
+    assert deferred_position["protective_exit_deferred_side"] == OrderSide.SELL.value
+    assert deferred_position["protective_exit_deferred_price_basis"] == (
+        "best_bid_after_slippage"
+    )
+    assert deferred_position["protective_exit_deferred_executable_price"] == "9"
+    assert deferred_position["protective_exit_deferred_minimum_notional"] == "10"
+    assert deferred_position["protective_exit_deferred_checked_at"] is not None
 
     close_result = await trading.close_position(selected, "dashboard-manual-close")
     assert close_result.status is OrderStatus.FILLED
