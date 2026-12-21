@@ -412,6 +412,42 @@ async def test_binance_dynamic_filters_parse_and_fetch_five_minute_average() -> 
 
 
 @pytest.mark.asyncio
+async def test_binance_account_symbol_filters_override_exchange_info_values() -> None:
+    clock = FakeClock()
+    pair = instrument()
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/api/v3/exchangeInfo":
+            return httpx.Response(
+                200,
+                json={
+                    "symbols": [{
+                        "status": "TRADING",
+                        "isSpotTradingAllowed": True,
+                        "filters": [
+                            {"filterType": "PRICE_FILTER", "minPrice": "0", "maxPrice": "0",
+                             "tickSize": "0.01"},
+                            {"filterType": "MAX_POSITION", "maxPosition": "10"},
+                        ],
+                    }],
+                },
+            )
+        raise AssertionError(f"Unexpected request: {request.method} {request.url}")
+
+    adapter = make_adapter(httpx.MockTransport(handler), clock, pair)
+    rules = await adapter.get_symbol_rules(
+        pair,
+        account_symbol_filters=(
+            {"filterType": "PRICE_FILTER", "minPrice": "0", "maxPrice": "0", "tickSize": "0.05"},
+            {"filterType": "MAX_POSITION", "maxPosition": "2.5"},
+        ),
+    )
+    assert rules.price_tick == Decimal("0.05")
+    assert rules.maximum_position == Decimal("2.5")
+    await adapter.close()
+
+
+@pytest.mark.asyncio
 async def test_binance_dynamic_price_filter_uses_non_null_reference_before_average() -> None:
     clock = FakeClock()
     pair = instrument()
@@ -590,12 +626,13 @@ async def test_binance_account_max_asset_filters_are_loaded_from_signed_my_filte
         raise AssertionError(f"Unexpected mocked route: {request.method} {request.url}")
 
     adapter = make_adapter(httpx.MockTransport(handler), clock, pair)
-    limits, maximum_exchange_orders = await adapter._get_account_filters(pair)
+    limits, maximum_exchange_orders, symbol_filters = await adapter._get_account_filters(pair)
     assert limits == (
         AssetLimit("BTC", Decimal("0.5")),
         AssetLimit("USDT", Decimal("1000")),
     )
     assert maximum_exchange_orders == 1000
+    assert symbol_filters == ()
     await adapter.close()
 
 

@@ -299,7 +299,12 @@ class BinanceSpotAdapter:
             observed_at=self._clock.now_utc(),
         )
 
-    async def get_symbol_rules(self, instrument: Instrument) -> SymbolRules:
+    async def get_symbol_rules(
+        self,
+        instrument: Instrument,
+        *,
+        account_symbol_filters: Sequence[Mapping[str, Any]] | None = None,
+    ) -> SymbolRules:
         self._validate_instrument(instrument)
         payload = await self._public_signed_host_get(
             "/api/v3/exchangeInfo",
@@ -324,6 +329,15 @@ class BinanceSpotAdapter:
                 "Binance symbol filter metadata is malformed.",
             )
         filters = {item.get("filterType"): item for item in raw_filters}
+        if account_symbol_filters is not None:
+            for item in account_symbol_filters:
+                filter_type = item.get("filterType")
+                if not isinstance(filter_type, str) or not filter_type:
+                    raise ExchangeAdapterError(
+                        ExchangeErrorCode.UNKNOWN,
+                        "Binance account symbol-filter row had no filter type.",
+                    )
+                filters[filter_type] = {**filters.get(filter_type, {}), **item}
         price = filters.get("PRICE_FILTER", {})
         lot = filters.get("LOT_SIZE", {})
         market_lot = filters.get("MARKET_LOT_SIZE", {})
@@ -527,7 +541,7 @@ class BinanceSpotAdapter:
     async def _get_account_filters(
         self,
         instrument: Instrument,
-    ) -> tuple[tuple[AssetLimit, ...], int | None]:
+    ) -> tuple[tuple[AssetLimit, ...], int | None, tuple[Mapping[str, Any], ...]]:
         payload = await self._signed_request(
             "GET",
             "/api/v3/myFilters",
@@ -542,6 +556,17 @@ class BinanceSpotAdapter:
             raise ExchangeAdapterError(
                 ExchangeErrorCode.UNKNOWN,
                 "Binance account-specific filters response was malformed.",
+            )
+        symbol_filters = payload["symbolFilters"]
+        if any(
+            not isinstance(item, dict)
+            or not isinstance(item.get("filterType"), str)
+            or not item.get("filterType")
+            for item in symbol_filters
+        ):
+            raise ExchangeAdapterError(
+                ExchangeErrorCode.UNKNOWN,
+                "Binance account symbol-filter row was malformed.",
             )
         limits: list[AssetLimit] = []
         maximum_exchange_orders: int | None = None
@@ -571,7 +596,7 @@ class BinanceSpotAdapter:
                     "Binance MAX_ASSET filter was malformed.",
                 )
             limits.append(AssetLimit(asset=asset, limit=limit))
-        return tuple(limits), maximum_exchange_orders
+        return tuple(limits), maximum_exchange_orders, tuple(symbol_filters)
 
     @staticmethod
     def _required_positive_filter_value(
@@ -891,15 +916,11 @@ class BinanceSpotAdapter:
                 )
 
         ticker = await self.get_ticker(order.instrument)
-        rules = await self.get_symbol_rules(order.instrument)
         price = order.limit_price or (
             ticker.ask_price or ticker.last_price
             if order.side is OrderSide.BUY
             else ticker.bid_price or ticker.last_price
         )
-        percent_price_reference = await self._get_percent_price_reference(
-            order.instrument, rules, ticker
-        ) if order.order_type is OrderType.LIMIT else None
         open_orders = await self.list_open_orders()
         open_order_count = sum(
             1 for item in open_orders
@@ -919,9 +940,16 @@ class BinanceSpotAdapter:
             ),
             start=_ZERO,
         )
-        account_asset_limits, account_exchange_order_limit = await self._get_account_filters(
-            order.instrument
+        account_asset_limits, account_exchange_order_limit, account_symbol_filters = (
+            await self._get_account_filters(order.instrument)
         )
+        rules = await self.get_symbol_rules(
+            order.instrument,
+            account_symbol_filters=account_symbol_filters,
+        )
+        percent_price_reference = await self._get_percent_price_reference(
+            order.instrument, rules, ticker
+        ) if order.order_type is OrderType.LIMIT else None
         exchange_order_limits = [
             value for value in (
                 rules.maximum_exchange_open_orders,
