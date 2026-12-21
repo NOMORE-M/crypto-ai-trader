@@ -1,12 +1,13 @@
 # Repository audit inventory — 22 December 2026
 
-**Audited source:** `main` at `525e886b0dcd073f1e4b9399e8afab8f5e2cb9af` (21 December 2026 UTC).
-**Scope:** the complete 53-file tracked tree, the complete root README and its local document references, current open GitHub issue/PR state, production call paths, related tests, and relevant current primary-source research.
-**Execution boundary:** this audit reads source and public documentation only. It did not connect to an exchange account, inspect owner-local databases, start the trading runtime, send an order, or run the VMware suite.
+**Initial audited source:** `main` at `525e886b0dcd073f1e4b9399e8afab8f5e2cb9af` (21 December 2026 UTC; historical 53-file snapshot).
+**Current main refresh:** `main` at `460b6e31aa71e90b41cc4e074623be19ea30d3a3` (22 December 2026 UTC; 63 tracked files).
+**Scope:** the historical complete tree plus the current README and local document references, open GitHub issue/PR state, production call paths, associated tests, and same-day primary-source research.
+**Execution boundary:** source and public docs were read, but no repository checkout or VMware runtime was available in this session. No exchange account or credentials were accessed; no order was sent; owner-local databases and the active paper runtime were not read. Regression tests on PRs #275 and #276 are authored but not executed.
 
 ## 1. Repository structure and executable path
 
-The repository contains 53 tracked files at the audited commit: 14 production Python modules, 14 Python test modules, the dashboard HTML, project/config files, and documentation/workflows.
+The historical audited commit contained 53 tracked files: its source/test inventory is preserved in this document. The current `main` tree contains 63 tracked files (20 production Python files, 16 test modules, one dashboard HTML file, and 26 documentation/configuration/workflow files).
 
 | Path | Role and executed responsibility | Audit status / unfinished work |
 |---|---|---|
@@ -105,7 +106,7 @@ Previous successful owner VMware output in the README applies to PR #268's exact
 
 ## 7. Work added after the audited main SHA — combined integration branch
 
-The following changes are subsequent implementation work, not present in the historical source snapshot audited above. They are included together in [PR #273](https://github.com/NOMORE-M/crypto-ai-trader/pull/273), branch `feat/platform-independent-spot-exchange-20261222`, so one exact-head suite can validate them.
+The following changes were implemented after the historical source snapshot audited above and were subsequently merged into current `main` through [PR #273](https://github.com/NOMORE-M/crypto-ai-trader/pull/273), branch `feat/platform-independent-spot-exchange-20261222`. PR #274's typing and SQLite fixes were incorporated before the integration merge. The current-main SHA and later pending changes are recorded in section 8.
 
 ### Dashboard Logs feature
 
@@ -131,4 +132,42 @@ The following changes are subsequent implementation work, not present in the his
 3. Commission schedule reads standard/tax/special maker/taker rates and actual trade commissions, but does not apply every possible account discount or buyer/seller adjustment. Current account tier/discount remains unverified.
 4. No real account permissions, regional product eligibility, private credentials or exchange connectivity were checked. No private API request or order was submitted.
 5. No full suite has run on this branch. No model accuracy, after-cost strategy return, max-drawdown or multi-cycle time-underwater metric is newly measured.
+
+
+
+## 8. Current repository refresh — 22 December 2026
+
+### Current main and open work
+
+- Current `main` is `460b6e31aa71e90b41cc4e074623be19ea30d3a3`. The recursive Git tree contains 63 tracked blobs. The complete file list is in the source tree recorded in this audit; all 12 local relative links in the root README were resolved against tracked paths.
+- PR #273 and the PR #274 follow-up are integrated. The current README's older status text had described PR #273 as pending; that was stale and has been corrected in this branch.
+- The only open PRs found on 22 December are [PR #275](https://github.com/NOMORE-M/crypto-ai-trader/pull/275) (branch `audit/issue94-spread-acceptance-20261222`) and [PR #276](https://github.com/NOMORE-M/crypto-ai-trader/pull/276) (branch `fix/binance-spot-startup-reconciliation-20261222`). [Issue #94](https://github.com/NOMORE-M/crypto-ai-trader/issues/94) remains open. Both PRs are draft and await exact-head VMware validation.
+- The remote also contains three older non-main branches from the earlier integrated work: `docs/2026-12-22-audit-research-inventory`, `feat/dashboard-log-tab-20261222` and `fix/daily-mark-to-market-loss-20261222`. They are not open PR heads. They must be diff-checked against current main before deletion; this session has no GitHub ref-deletion action, so no remote branch was deleted.
+
+### PR #275 — spread receive-time consistency
+
+- In `SpotMicrostructureFeatureProvider`, the old REST quote path selected `quote_observed_at_ms` from the stored JSON payload before considering the enclosing `MarketObservation.observed_at`. A malformed/inconsistent row could therefore pair an old observation envelope with a newer payload timestamp and pass the freshness cutoff. This is a concrete source-path defect; the failing fixture is represented in the PR regression test, but was not run in this session.
+- The collector creates REST bookTicker snapshots with a local receive instant and stores it in the observation envelope and a diagnostic payload field. Binance's all-symbol bookTicker response has no per-row exchange event time. The envelope is therefore the authoritative receive time. WebSocket events have a receive time too; a quote event timestamp later than the observation envelope is inconsistent and must be rejected.
+- PR #275 changes the provider to use the envelope for REST snapshots, rejects future quote timestamps relative to the observation envelope for stream observations, and bumps the market-feature definition to v13. Compatibility checks and the training fingerprint must prevent v12 artifacts from silently remaining routable.
+- Tests added in the PR exercise a stale REST row with a spoofed payload timestamp and a WebSocket quote timestamp beyond its observation receive time. No synthetic historic spreads are created; the two-bar freshness cutoff and positive/correctly ordered bid/ask checks remain.
+- Research note: `docs/research/2026-12-22_model_strategy_exchange_audit.md`, read 22 December 2026, reviews official Binance REST data semantics, order API safety, original research on cryptocurrency out-of-sample forecasting, backtest overfitting and proper scoring rules. It does not justify a new cycle-low model or strategy from the evidence currently available.
+
+### PR #276 — Binance Spot startup and exit safety
+
+- Main's `BinanceSpotAdapter._submit_order_locked` previously checked credentials, account Spot permission and filters, but did not require a successful `reconcile()` before the first new order in a process. `LocalExchangeState` was optional; `reconcile()` returned an inconsistent report when it was missing, but order submission did not enforce that report. The application is not wired to the adapter and live mode remains disabled, so this is an adapter-readiness gap, not evidence of live orders.
+- The same order path rejected all `reduce_only=True` requests. The paper protective exit builder creates shared reduce-only requests; the independent risk gate limits a long reduction to SELL and a quantity no greater than the existing signed position. Binance Spot does not expose a `reduceOnly` order field, so a safe adapter must implement this semantic locally and send an ordinary Spot SELL.
+- PR #276 starts each process un-reconciled; before the first new order it requires the injected local snapshot to match authenticated exchange balances, tracked positions and open orders. It also requires Spot SELLs to carry the reduce-only intent, rejects reduce-only buys for the long-only adapter, verifies positive local position and caps sell quantity at that position, then uses the existing free-base balance, symbol-filter and fee checks. It does not send a `reduceOnly` parameter.
+- PR #276 adds `httpx.MockTransport` regressions for missing local startup state, a valid reducing Spot sell, an over-sized reduction, and the ambiguous order timeout/restart route. All are authored only; no Python suite was executed in this session.
+- Assumption: the injected `LocalExchangeState` snapshot represents the complete account balance set and tracked Spot positions. This intentionally fails closed if untracked assets/balances exist. A production provider and runtime wiring do not yet exist.
+
+### Current blockers and measurements
+
+- **Candle completion guard:** the low-level Binance `get_ohlcv` normalizer returns kline rows without filtering the currently forming bar. The actual live prediction path filters to `candle.close_time <= clock.now_utc()` before ticker validation and `MarketIntelligenceModule.analyse`; scheduled historical training similarly filters `close_time <= started_at`, and `HistoricalOutcomeLabeler._validate_history` rejects partial candles. Treat raw adapter/`get_candles` output as potentially containing a forming final bar; external callers must apply the closed-candle guard. This is a caller precondition, not a live runtime look-ahead finding.
+
+1. **Local validation:** no local checkout or VMware is available in this session. No new test pass/fail counts, Ruff result, mypy result, runtime test, or benchmark is claimed. The acceptance command remains `ruff check src tests && mypy && pytest --cov=crypto_trader --cov-report=term-missing`; it must run separately on each final PR head in VMware.
+2. **Model quality:** no current held-out walk-forward run was possible against owner-local archives. No current directional accuracy, threshold precision/recall, calibration, net PnL after fees/slippage, drawdown or time-underwater number is asserted. The checked-in June–December 2026 interval is not several full market cycles and its holdout has already been inspected.
+3. **Strategy:** no measured evidence validates a cycle-low/high classifier, DCA tranche schedule, long holding-period exits or multi-cycle returns. Spot-first remains the design; leverage/futures support is not part of the build.
+4. **Live readiness:** no production `LocalExchangeState` implementation or runtime wiring exists. Current code does not fully preflight all dynamic `PERCENT_PRICE` / `PERCENT_PRICE_BY_SIDE`, account order-count, or asset-specific filters; commission discounts/account-specific effective rates remain incomplete. No account region or product permissions were inspected. The user's account eligibility cannot be proven from public docs alone under the no-external-account rule.
+5. **Risk limits:** the existing paper risk gate has order-notional and fractional per-instrument/portfolio exposure limits, daily equity loss, drawdown and open-position count. There is no separate absolute base-quantity cap; this remains a stated limitation rather than a fabricated asset-independent quantity setting.
+6. **Credentials and live switch:** API keys remain absent from the repository and tests use only synthetic test-only values. Live mode remains disabled in app settings and README; no private account, testnet or order request was used.
 

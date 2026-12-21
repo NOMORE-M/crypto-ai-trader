@@ -3336,8 +3336,15 @@ class SpotMicrostructureFeatureProvider:
             if observation.dataset == flow_dataset:
                 buckets[bucket_start] = payload
             quote_time = self._integer(payload, "quote_observed_at_ms")
-            if quote_time is None and observation.dataset == quote_dataset:
+            if observation.dataset == quote_dataset:
+                # All-symbol REST snapshots have no exchange event timestamp. The
+                # observation envelope records the authoritative local receive time;
+                # never let a mismatched payload copy backdate or refresh that quote.
                 quote_time = observation_ms
+            elif quote_time is not None and quote_time > observation_ms:
+                # In a WebSocket bucket, the quote's local receive time cannot be
+                # later than the last event receive time stored on the observation.
+                continue
             if quote_time is not None and quote_time <= latest_close_ms:
                 quote_candidates.append((quote_time, payload))
 
