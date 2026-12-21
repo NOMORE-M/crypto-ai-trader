@@ -588,8 +588,8 @@ def _quote_snapshot_batch_cadence_report(
         )
         for source_id, schema_version in all_series_keys:
             batches = series_rows.get((source_id, schema_version), [])
-            row_sizes = [stored_stored_int(item["observation_rows"]) for item in batches]
-            instrument_sizes = [stored_stored_int(item["distinct_instruments"]) for item in batches]
+            row_sizes = [stored_int(item["observation_rows"]) for item in batches]
+            instrument_sizes = [stored_int(item["distinct_instruments"]) for item in batches]
             symbol_sizes = [stored_int(item["distinct_symbols"]) for item in batches]
             aligned = sorted(
                 stored_int(item["bucket_start_ms"])
