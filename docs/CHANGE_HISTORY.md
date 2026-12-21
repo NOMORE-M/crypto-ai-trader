@@ -1754,3 +1754,20 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 - Owner VMware validation (Python 3.12.3): `ruff check src tests` — **All checks passed**; strict `mypy` — **Success: no issues found in 14 source files**; full `pytest --cov=crypto_trader --cov-report=term-missing` — **577 passed, 1 skipped, 0 failed** (578 collected) in 55.91 seconds; coverage **82%** (11,286 statements; 1,977 missed). The single skip is `tests/test_market_intelligence.py:3105`, the optional read-only Binance integration check gated by `BINANCE_PUBLIC_INTEGRATION=1`. The tested PR head exactly matched the final PR head.
 - Regression coverage: LONG/SHORT deferral, slippage, partial protected quantity and sequential protective fills, repeated polls without new orders, restart persistence, recovery after price rebound, legacy schema migration, reconciliation and portfolio API visibility.
 - Safety: paper-only. No venue minimum, risk limit, position sizing or live-execution boundary is weakened. The owner's four untracked files shown before the run were left untouched; no owner-local database, catalogue, credentials, model artifacts or trading state was accessed or changed.
+
+
+## PR #261 — docs: finalize PR 260 validation and merge record
+- Merged (UTC): 2026-12-21 04:10:36 UTC
+- Merge commit: [3c11d00](https://github.com/NOMORE-M/crypto-ai-trader/commit/3c11d00e1280e0410d13f8c698f42e1d7574350d)
+- Pull request: [#261](https://github.com/NOMORE-M/crypto-ai-trader/pull/261)
+- Summary: finalized PR #260's exact-head VMware validation and verified merge metadata across the README, change history, next-session handover and deep feature/model analysis.
+- Validation: documentation-only review against the owner-supplied PR #260 VMware transcript and verified GitHub metadata. No Python behaviour tests, runtime checks or data evaluation were run for this PR.
+- Safety: only README and documentation files changed. No application source, owner-local files, credentials, databases/WAL/SHM, catalogue, runtime settings, model artifacts or trading state changed.
+
+## PR #262 — docs: finalize PR #261 merge metadata
+- Merged (UTC): pending
+- Merge commit: pending
+- Pull request: pending
+- Summary: record PR #261's verified merge metadata and keep the README documentation-only follow-up list current.
+- Validation: pending documentation-only review. No Python behaviour tests or runtime/data evaluation are claimed.
+- Safety: documentation-only. No application source, owner-local files, credentials, databases, catalogue, runtime settings, model artifacts or trading state changed.
