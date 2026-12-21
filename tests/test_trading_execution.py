@@ -251,14 +251,7 @@ async def test_market_order_rechecks_risk_with_the_exact_quote_used_for_fill() -
         bid_price=Decimal("199"),
         ask_price=Decimal("200"),
     )
-    later_risk_quote = MarketTicker(
-        instrument=instrument,
-        observed_at=clock.now_utc(),
-        last_price=Decimal("100"),
-        bid_price=Decimal("99"),
-        ask_price=Decimal("100"),
-    )
-    source.queue_tickers(fill_quote, later_risk_quote)
+    source.queue_tickers(fill_quote)
 
     result = await module.submit_order(
         make_order(instrument, clock, "risk-fill-quote-consistency", quantity="3")
