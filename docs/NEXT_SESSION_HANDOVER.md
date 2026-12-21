@@ -1412,3 +1412,10 @@ No owner-data training, model promotion, candle rewrite, SQLite mutation, local 
 2. Keep `APP_MODEL_TRAINING_ENABLED=false` until reliable source coverage exists for the intended instruments and historical interval.
 3. After verified catalogue coverage, confirm live paper-runtime and quote-capture freshness, then allow one scheduled multiplier-1 evaluation. Inspect `/api/training` first and do not queue a duplicate while training is running.
 4. Require point-in-time spread coverage for every selected held-out signal, adequate sample support, calibration and positive after-cost LONG protective-path expectancy before promotion. Do not infer profitability from the test-suite result.
+
+
+## PR #237 merge follow-up — 21 December 2026 (Sydney)
+
+- PR #237 merged at 2026-12-21 02:14:36 UTC as `997a4631567a1d53516052aeac7ec257b1e9810e`. It is documentation-only and does not alter the application code tested on parent commit `ea4eaaec788254dd4a76193ab4f6e63ba3158158`.
+- The current `main` tip is therefore a documentation-only descendant of the exact commit that passed the owner VMware suite. The recorded 561 passed / 1 skipped result remains valid evidence for the same application source, but it was not rerun after PR #237's documentation-only merge.
+- GitHub automatically removes merged PR heads under `delete_branch_on_merge=true`; do not manually delete successfully merged task branches.

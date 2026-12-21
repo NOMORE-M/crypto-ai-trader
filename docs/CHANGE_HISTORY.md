@@ -1580,8 +1580,17 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 
 
 ## PR #237 — docs: record current-main VMware validation
-- Status: pending merge
-- Summary: record the owner-supplied post-pull validation for current main commit `ea4eaaec788254dd4a76193ab4f6e63ba3158158`, update the README and handover, and clarify GitHub automatic deletion of merged PR branches.
+- Merged (UTC): 2026-12-21 02:14:36 UTC
+- Merge commit: [997a463](https://github.com/NOMORE-M/crypto-ai-trader/commit/997a4631567a1d53516052aeac7ec257b1e9810e)
+- Pull request: [#237](https://github.com/NOMORE-M/crypto-ai-trader/pull/237)
+- Summary: recorded the owner-supplied post-pull validation for current main commit `ea4eaaec788254dd4a76193ab4f6e63ba3158158`, updated README and handover evidence, and clarified GitHub automatic deletion of merged PR branches.
 - Owner VMware validation (Python 3.12.3): `ruff check src tests` — **All checks passed!**; `mypy` — **Success: no issues found in 14 source files**; pytest collected 562 items, **561 passed, 1 skipped, 0 failed in 53.13s**; total coverage **82%** (11,194 statements; 1,965 missed). The only skip was `tests/test_market_intelligence.py:3018`, gated by `BINANCE_PUBLIC_INTEGRATION=1`.
 - Evidence: owner supplied the terminal transcript after `git pull --ff-only origin main`, which fast-forwarded from `0f80bfa` to `ea4eaae`. This is an owner-run local result, not a result executed by this session or a hosted Actions run.
 - Safety: documentation-only. No application source, credentials, owner-local files, databases/WAL/SHM, corporate-action catalogue, settings, model artifacts, runtime, training or trading state changed. No live orders were placed.
+
+
+## PR #238 — docs: finalize current-main VMware evidence checkpoint
+- Status: pending merge
+- Summary: synchronize the README checkpoint to PR #237's exact merge commit, consolidate duplicate owner VMware validation bullets, and remove duplicated branch auto-deletion wording.
+- Validation: documentation-only review of the previously supplied owner terminal output and verified PR #237 merge metadata. No new Python behaviour tests or fresh VMware run are claimed.
+- Safety: no application source, owner-local files, databases/WAL/SHM, catalogue, settings, model artifacts, runtime, training or trading state changed.
