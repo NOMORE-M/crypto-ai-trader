@@ -581,6 +581,18 @@ def test_market_data_coverage_reports_quote_batch_cadence_read_only(
             json.dumps({"timeframe": "5m"}),
         ))
         rows.append((
+            "fractional-bucket",
+            "binance-spot",
+            "spot_quote_snapshot_5m",
+            1,
+            "binance",
+            "BTC/USDT",
+            None,
+            bucket_ms + 301_002,
+            "fractional-bucket",
+            json.dumps({"bucket_start_ms": bucket_ms + 300_000.5, "timeframe": "5m"}),
+        ))
+        rows.append((
             "invalid-only-series",
             "legacy-source",
             "spot_quote_snapshot_5m",
@@ -617,7 +629,14 @@ def test_market_data_coverage_reports_quote_batch_cadence_read_only(
     assert isinstance(cadence, dict)
     assert cadence["read_only"] is True
     assert cadence["total_batches"] == 3
-    assert cadence["total_invalid_bucket_observation_rows"] == 2
+    assert cadence["total_invalid_bucket_observation_rows"] == 3
+    assert report["quote_snapshot_continuity_included"] is True
+    btc_continuity = next(
+        item for item in report["quote_snapshot_continuity"]
+        if item["source_id"] == "binance-spot" and item["symbol"] == "BTC/USDT"
+    )
+    assert btc_continuity["invalid_bucket_rows"] == 2
+    assert btc_continuity["valid_bucket_rows"] == 3
     series = cadence["series"]
     assert isinstance(series, list) and len(series) == 2
     invalid_only = next(item for item in series if item["source_id"] == "legacy-source")
@@ -625,6 +644,7 @@ def test_market_data_coverage_reports_quote_batch_cadence_read_only(
     assert invalid_only["invalid_bucket_observation_rows"] == 1
     assert invalid_only["batches"] == []
     five_minute = next(item for item in series if item["source_id"] == "binance-spot")
+    assert five_minute["invalid_bucket_observation_rows"] == 2
     assert five_minute["batch_count"] == 3
     assert five_minute["aligned_batch_count"] == 3
     assert five_minute["expected_bucket_slots_between_aligned_endpoints"] == 5

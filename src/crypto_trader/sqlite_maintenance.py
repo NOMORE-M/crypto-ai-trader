@@ -501,9 +501,8 @@ def _quote_snapshot_batch_cadence_report(
     for dataset in sorted(datasets):
         interval_ms = _quote_snapshot_interval_ms(dataset)
         bucket_value = (
-            "CASE WHEN json_type(payload_json, '$.bucket_start_ms') "
-            "IN ('integer', 'real') THEN "
-            "CAST(json_extract(payload_json, '$.bucket_start_ms') AS INTEGER) "
+            "CASE WHEN json_type(payload_json, '$.bucket_start_ms') = 'integer' "
+            "THEN json_extract(payload_json, '$.bucket_start_ms') "
             "END"
         )
         alignment_divisor = interval_ms or 0
@@ -1268,9 +1267,8 @@ def market_data_coverage(
                             for selected_timeframe in quote_universe_by_timeframe
                         )
                         bucket_value = (
-                            "CASE WHEN json_type(payload_json, '$.bucket_start_ms') "
-                            "IN ('integer', 'real') THEN "
-                            "CAST(json_extract(payload_json, '$.bucket_start_ms') AS INTEGER) "
+                            "CASE WHEN json_type(payload_json, '$.bucket_start_ms') = 'integer' "
+                            "THEN json_extract(payload_json, '$.bucket_start_ms') "
                             "END"
                         )
                         for dataset in sorted(quote_dataset_names):
