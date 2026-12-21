@@ -1680,10 +1680,19 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 - Safety: no secrets, owner-local files, runtime settings, databases, model artifacts or trading state changed. No service was started, no training was run, and no live orders were enabled or placed.
 
 
-## PR #251 — fix: align market cost, risk and minimum-notional price bases
+## PR #251 — fix: align market cost, risk and minimum-notional price bases (superseded)
+- Merged (UTC): not merged
+- Merge commit: none
+- Pull request: [#251](https://github.com/NOMORE-M/crypto-ai-trader/pull/251) (closed, superseded by PR #252)
+- Summary: proposed strict locked-book rejection, slippage-aware risk notional and minimum-notional checks against the simulated market execution price. The code changes and regressions are carried forward unchanged in PR #252; only the test import ordering was corrected after validation.
+- Validation: owner VMware tested exact PR #251 head `bfcff28b2fe94a3c71cdcc3baa3db09f31d7a693` on Python 3.12.3. Ruff reported one `I001` import-order issue in `tests/test_learning_application.py`. The chained command stopped at Ruff; mypy and pytest were not run. No green result is claimed.
+- Safety: no secrets, owner-local files, runtime settings, databases, model artifacts or trading state changed. No service was started, no training was run, and no live orders were enabled or placed.
+
+
+## PR #252 — fix: align market cost and execution price bases (replacement)
 - Merged (UTC): pending
 - Merge commit: pending
-- Pull request: [#251](https://github.com/NOMORE-M/crypto-ai-trader/pull/251) (open)
-- Summary: make round-trip cost estimation fail closed on locked books, which are ineligible under the strict positive-spread rule. Pass configured paper slippage into the independent market-order risk gate and add a conservative positive slippage reserve to market-order notional checks. Apply minimum-notional validation against the simulated side-specific market execution price including slippage, while limit orders remain checked at their limit price. Add regression tests for locked quotes, slippage-aware risk limits and BUY/SELL min-notional outcomes when last trade differs from executable side price.
-- Validation: pending exact-head owner VMware run. Require Python 3.12 Ruff, strict mypy and the entire pytest suite with coverage on the exact final PR head. No test pass, merge or hosted Actions result is claimed.
+- Pull request: [#252](https://github.com/NOMORE-M/crypto-ai-trader/pull/252)
+- Summary: carry forward the market-cost / risk / minimum-notional corrections from superseded PR #251 and correct the test import order flagged by Ruff. Validate that locked books produce no spread cost estimate, configured slippage is conservatively included in market-order risk notional, and market minimum-notional uses the simulated side-specific fill price with slippage; limit orders remain checked against their submitted limit price.
+- Validation: pending exact-head VMware run of replacement PR #252. Require Ruff, strict mypy and full pytest with coverage on the exact final head. The previous PR #251 run on `bfcff28b2fe94a3c71cdcc3baa3db09f31d7a693` stopped at one Ruff `I001`; neither mypy nor pytest ran.
 - Safety: no secrets, owner-local files, runtime settings, databases, model artifacts or trading state changed. No service was started, no training was run, and no live orders were enabled or placed.
