@@ -639,6 +639,7 @@ def test_market_data_coverage_reports_quote_batch_cadence_read_only(
     assert [item["observation_rows"] for item in batches] == [3, 3, 2]
     assert [item["distinct_instruments"] for item in batches] == [3, 2, 2]
     assert [item["duplicate_instrument_rows"] for item in batches] == [0, 1, 0]
+    assert [item["missing_instrument_identity_rows"] for item in batches] == [0, 0, 0]
     assert all(item["distinct_receive_timestamps"] in {1, 2} for item in batches)
     daily = five_minute["daily_batches"]
     assert len(daily) == 1

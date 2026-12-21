@@ -514,6 +514,8 @@ def _quote_snapshot_batch_cadence_report(
             "COUNT(DISTINCT CASE WHEN exchange_id IS NOT NULL AND symbol IS NOT NULL "
             "THEN exchange_id || char(31) || symbol END) AS distinct_instruments, "
             "COUNT(DISTINCT symbol) AS distinct_symbols, "
+            "SUM(CASE WHEN exchange_id IS NULL OR symbol IS NULL THEN 1 ELSE 0 END) "
+            "AS missing_identity_rows, "
             "COUNT(DISTINCT observed_at_ms) AS distinct_receive_timestamps, "
             "MIN(observed_at_ms) AS first_receive_ms, "
             "MAX(observed_at_ms) AS last_receive_ms, "
@@ -563,9 +565,12 @@ def _quote_snapshot_batch_cadence_report(
                     "observation_rows": int(row["observation_rows"]),
                     "distinct_instruments": int(row["distinct_instruments"]),
                     "distinct_symbols": int(row["distinct_symbols"]),
+                    "missing_instrument_identity_rows": int(row["missing_identity_rows"]),
                     "duplicate_instrument_rows": max(
                         0,
-                        int(row["observation_rows"]) - int(row["distinct_instruments"]),
+                        int(row["observation_rows"])
+                        - int(row["distinct_instruments"])
+                        - int(row["missing_identity_rows"]),
                     ),
                     "distinct_receive_timestamps": int(row["distinct_receive_timestamps"]),
                     "receive_time_span_ms": max(0, last_receive_ms - first_receive_ms),
