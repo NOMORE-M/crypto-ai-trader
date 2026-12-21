@@ -1788,10 +1788,19 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 
 ## PR #265 — docs: finalize PR 264 validation and merge record
 
+- Merged (UTC): 2026-12-21 04:47:23 UTC
+- Merge commit: [0a89b0bbce9d3b421b3bd8d5dc06e466d9d5295b](https://github.com/NOMORE-M/crypto-ai-trader/commit/0a89b0bbce9d3b421b3bd8d5dc06e466d9d5295b)
+- Pull request: [#265](https://github.com/NOMORE-M/crypto-ai-trader/pull/265)
+- Summary: recorded PR #264's verified squash-merge metadata and exact-head owner VMware result after its automated merge-history finalizer failed before allocating a runner; synchronized the README, handover and feature/model audit with the merged risk/fill quote correction and remaining issue #94 gates.
+- Validation: documentation-only review against PR #264 metadata, exact tested head, owner-supplied terminal transcript and current repository content. No Python behaviour tests, owner runtime checks or data evaluation are claimed.
+- Safety: documentation only. No application source, owner-local files, credentials, databases/WAL/SHM, catalogue, runtime settings, model artifacts or trading state changed.
+
+## PR #266 — docs: finalize PR 265 merge record
+
 - Merged (UTC): pending
 - Merge commit: pending
-- Pull request: [#265](https://github.com/NOMORE-M/crypto-ai-trader/pull/265)
-- Summary: record PR #264's verified squash-merge metadata and exact-head owner VMware result after its automated merge-history finalizer failed before allocating a runner; synchronize the README, handover and feature/model audit with the merged risk/fill quote correction and remaining issue #94 gates.
-- Validation: documentation-only review against PR #264 metadata, exact tested head, owner-supplied terminal transcript and current repository content. No Python behaviour tests, owner runtime checks or data evaluation are claimed.
+- Pull request: [#266](https://github.com/NOMORE-M/crypto-ai-trader/pull/266)
+- Summary: record PR #265's verified merge timestamp and squash commit after its own automatic merge-history finalizer failed without allocating a runner; note the recurring hosted-runner issue while preserving PR #264's owner VMware result as the code acceptance evidence.
+- Validation: documentation-only review against verified PR #265 metadata, main SHA, merge timestamp and change-history content. No Python behaviour tests, runtime checks or owner-data evaluation are claimed.
 - Safety: documentation only. No application source, owner-local files, credentials, databases/WAL/SHM, catalogue, runtime settings, model artifacts or trading state changed.
 
