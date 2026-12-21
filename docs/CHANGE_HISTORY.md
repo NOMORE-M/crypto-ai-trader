@@ -1994,7 +1994,7 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 
 - **Merged (UTC):** pending.
 - **Merge commit:** pending.
-- **Pull request:** pending.
+- **Pull request:** [#284](https://github.com/NOMORE-M/crypto-ai-trader/pull/284).
 - Records the owner's read-only 21 December UTC broad quote continuity/batch-cadence report supplied on 22 December: 1,166/1,653 aligned five-minute slots, 487 unobserved slots, 230 gap intervals and a 535-minute longest gap; distinguishes 540/540 stale-reference universe presence from selected-signal spread evidence.
 - Updates README Progress / Next, the audit inventory and next-session handover with the observed cadence, evidence limits and GET-only next checks for current quote-capture, training/model spread diagnostics and corporate-action catalogue path.
 - Finalizes the verified merge timestamp/SHA for documentation-only PR #283.
