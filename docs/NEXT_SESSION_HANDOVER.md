@@ -7,19 +7,19 @@
 
 ### Progress / Next — 21 December 2026
 
-- PR #249 merged at 2026-12-21 03:27:54 UTC as `02087ab17e03b9bfcb2f9291ac28de7b36bffd03`; its exact VMware-tested source head passed Python 3.12.3, Ruff, strict mypy and pytest (570 passed, 1 skipped, 82% coverage). PR #250's documentation checkpoint merged as `6afbbc11d44feb08521bee884c04302a783535bb`.
-- PR #251's owner VMware run on exact head `bfcff28b2fe94a3c71cdcc3baa3db09f31d7a693` returned a single Ruff `I001` import-order error. The `&&` chain stopped; mypy and pytest were not run. PR #251 is closed without merging, superseded by replacement PR #252.
-- Current branch: `fix/market-cost-risk-min-notional-ruff-20261221` (replacement PR #252). It contains PR #251's source changes and tests unchanged, plus only the Ruff import-order correction in `tests/test_learning_application.py`.
-- Fixes under validation: locked books return no round-trip cost estimate; market risk notional includes a conservative positive reserve for configured paper slippage; market minimum-notional checks use the side-specific simulated fill price including slippage. Limit orders continue to use the limit price.
-- **No validation is yet complete for PR #252.** Fetch the branch, confirm the exact current head from the PR page, and run the README's full command on that SHA; any subsequent commit invalidates the prior test result. Do not merge until Ruff, strict mypy and all pytest with coverage pass.
+- PR #249 remains the preceding code merge: 2026-12-21 03:27:54 UTC, `02087ab17e03b9bfcb2f9291ac28de7b36bffd03`. PR #250 was the intervening documentation checkpoint: `6afbbc11d44feb08521bee884c04302a783535bb`.
+- PR #251 was closed without merging after its exact-head VMware run stopped at one Ruff `I001` import-order issue; because the command used `&&`, mypy and pytest did not run. PR #252 carried the same source fixes/tests with the import order corrected.
+- **PR #252 merged:** 2026-12-21 03:43:52 UTC as squash commit `762bf6f61c635be1443a2ed3c9ed1128819baa71`; exact tested PR head `99d7fbf4cac358b3f562c532643409c00838497c`.
+- **Owner VMware validation — exact PR #252 head, Python 3.12.3:** Ruff **All checks passed**; strict mypy **Success: no issues found in 14 source files**; pytest **574 passed, 1 skipped, 0 failed in 54.60s**; coverage **83%** (11,211 statements; 1,960 missed). The sole skip is `tests/test_market_intelligence.py:3105`, the optional read-only Binance public integration test requiring `BINANCE_PUBLIC_INTEGRATION=1`.
+- The merged code rejects locked bid/ask books for round-trip-cost estimation, includes a conservative positive reserve for configured paper slippage in market-order risk notional, and checks market minimum-notional against the simulated side-specific fill price including slippage. Limit orders continue to use the submitted limit price.
 - No training, backtest, walk-forward or owner-data evaluation was performed. The corporate-action catalogue remains owner-local and unverified; issue #94's quote/spread and selected-signal economics gate remains open. Keep `APP_MODEL_TRAINING_ENABLED=false`, paper-only and live trading disabled.
-
+- No accuracy, calibration, early-entry timing, PnL, drawdown or profitability improvement is claimed from these source changes or the software test suite.
 
 ### GitHub and owner-workspace state
 
-- Repository: private NOMORE-M/crypto-ai-trader. `main` includes PR #249 code merge `02087ab17e03b9bfcb2f9291ac28de7b36bffd03` and PR #250 documentation merge `6afbbc11d44feb08521bee884c04302a783535bb`. PR #249's merged task branch was automatically deleted. PRs #248 and #251 are closed without merging; leave both historical branches untouched.
-- Current replacement task branch: `fix/market-cost-risk-min-notional-ruff-20261221`, PR #252. The VMware I001 result belonged to PR #251's previous head and does not validate PR #252. Re-run all quality checks on PR #252's exact final head after this documentation update.
-- The latest supplied full green owner test was PR #249; the PR #251 attempt stopped at Ruff and therefore provides no mypy or pytest result for these new changes. Preserve owner-local files, databases, WAL/SHM, model artifacts and worktrees when syncing. The supplied PR #251 transcript did not include a post-test worktree status.
+- Repository: private NOMORE-M/crypto-ai-trader. `main` includes PR #252 code merge `762bf6f61c635be1443a2ed3c9ed1128819baa71`, PR #249 code merge `02087ab17e03b9bfcb2f9291ac28de7b36bffd03`, and PR #250 documentation merge `6afbbc11d44feb08521bee884c04302a783535bb`. GitHub automatically deletes merged PR head branches. PRs #248 and #251 are closed without merging; leave those historical branches untouched.
+- PR #252's exact final head has passed the owner VMware suite and is merged. Do not re-run or reinterpret the old PR #251 Ruff-only result as a PR #252 failure.
+- The latest supplied full green owner test is PR #252 exact head `99d7fbf4cac358b3f562c532643409c00838497c` (574 passed, 1 skipped, 83% coverage). The supplied transcript does not include a post-test `git status --short`; preserve all owner-local files, databases, WAL/SHM, model artifacts and worktrees when syncing.
 
 ### Latest owner process check — 21 December 2026 (Sydney)
 
