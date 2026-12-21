@@ -250,14 +250,27 @@ class MockExchangeAdapter:
         )
         quote_value = quantity * price
         fee_asset = fee_currency or request.instrument.quote_asset
+        deltas: dict[str, Decimal] = {}
         if request.side.value == "buy":
-            self._adjust_balance(request.instrument.quote_asset, -quote_value)
-            self._adjust_balance(request.instrument.base_asset, quantity)
+            deltas[request.instrument.quote_asset] = -quote_value
+            deltas[request.instrument.base_asset] = quantity
         else:
-            self._adjust_balance(request.instrument.base_asset, -quantity)
-            self._adjust_balance(request.instrument.quote_asset, quote_value)
+            deltas[request.instrument.base_asset] = -quantity
+            deltas[request.instrument.quote_asset] = quote_value
         if fee_amount > _ZERO:
-            self._adjust_balance(fee_asset, -fee_amount)
+            deltas[fee_asset] = deltas.get(fee_asset, _ZERO) - fee_amount
+        new_balances: dict[str, ExchangeBalance] = {}
+        for asset, delta in deltas.items():
+            current_balance = self._balances.get(asset)
+            free = (current_balance.free if current_balance else _ZERO) + delta
+            locked = current_balance.locked if current_balance else _ZERO
+            if free < _ZERO:
+                raise ExchangeAdapterError(
+                    ExchangeErrorCode.INSUFFICIENT_BALANCE,
+                    "Mock fill would make an asset balance negative.",
+                )
+            new_balances[asset] = ExchangeBalance(asset, free, locked)
+        self._balances.update(new_balances)
 
         previous_position = self._positions.get(request.instrument)
         previous_quantity = previous_position.quantity if previous_position else _ZERO
