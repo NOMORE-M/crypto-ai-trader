@@ -1623,8 +1623,16 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 - Safety: no application source, credentials, owner-local files, databases/WAL/SHM, catalogue, settings, model artifacts, runtime, training or trading state changed.
 
 ## PR #242 — docs: record PR #241 merge metadata and owner sync checkpoint
+- Merged (UTC): 2026-12-21 02:33:16 UTC
+- Merge commit: [19b2e54](https://github.com/NOMORE-M/crypto-ai-trader/commit/19b2e545d7e7da99094d9da68c5da3923f996a0c)
+- Pull request: [#242](https://github.com/NOMORE-M/crypto-ai-trader/pull/242)
+- Summary: recorded PR #241's exact merge timestamp and commit, and synchronized the README/handover checkpoint to current `main`.
+- Validation: documentation-only review against verified GitHub PR metadata and the owner-supplied VMware validation for the preceding code PR. PR #242's Python 3.11/3.12 quality jobs, change-history check and merge-history finalizer reported failures; log retrieval returned 404, so the cause is unresolved. No Python behaviour tests or fresh VMware run are claimed.
+- Safety: no application source, credentials, owner-local files, databases/WAL/SHM, catalogue, settings, model artifacts, runtime, training or trading state changed.
+## PR #243 — docs: finalize PR #242 metadata and record stopped runtime check
 - Merged (UTC): pending
 - Merge commit: pending
-- Summary: record PR #241's merge timestamp and commit, and synchronize the README/handover current-main checkpoint to the latest documentation commit.
-- Validation: documentation-only review against verified GitHub PR metadata and the owner-supplied VMware validation for the preceding code PR. No Python behaviour tests or fresh VMware run are claimed.
-- Safety: no application source, credentials, owner-local files, databases/WAL/SHM, catalogue, settings, model artifacts, runtime, training or trading state changed.
+- Pull request: [#243](https://github.com/NOMORE-M/crypto-ai-trader/pull/243)
+- Summary: correct PR #242's merge-history metadata, update the README/handover to current `main`, record the PR #242 Actions failure/log-access limitation without inferring a cause, and document the owner-confirmed absence of a running application process and completed PR #239 temporary-worktree removal.
+- Validation: documentation-only review against verified GitHub PR #242 metadata and owner-supplied terminal output. PR #243's Python 3.11/3.12 quality jobs and change-history job reported failures with no step details; log retrieval returned `404 BlobNotFound`, so the cause is unresolved. No Python behaviour tests, fresh VMware test run, runtime API inspection, database access or catalogue inspection are claimed.
+- Safety: no application source, owner-local files, credentials, databases/WAL/SHM, catalogue, runtime settings, model artifacts, training or trading state changed. No service was started and no live orders were enabled or placed.
