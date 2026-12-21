@@ -1,15 +1,15 @@
 # Next-session handover — Crypto AI Trader
 
 **Last updated:** Tuesday, 22 December 2026 (Sydney)  
-**Purpose:** Preserve the 22 December audit and owner VMware acceptance for PRs #275–#277, plus the open draft PRs #279 (quote-batch diagnostic) and #280 (configurable paper risk limits). The integrated PR #280 head contains PR #279 as a parent and is the single full-suite validation target. Continue through issue #94 owner-data acceptance; do not enable live trading.
+**Purpose:** Preserve the 22 December audit and owner VMware acceptance for PRs #275–#277, plus the open draft PRs #279 (quote-batch diagnostic) and #280 (configurable paper risk limits). The integrated PR #280 head `3dd590ad8779a084ad3f2e3011ce79ca480b3916` contains PR #279 as a parent and is the single full-suite validation target. Continue through issue #94 owner-data acceptance; do not enable live trading.
 
-## Latest continuation checkpoint — 22 December 2026 (Sydney; after VMware validation and both audit merges)
+## Latest continuation checkpoint — 22 December 2026 (Sydney; PRs #279/#280 drafted, combined validation pending)
 
 ### Merged changes
 
 - PR #275, point-in-time Spot spread receive-time consistency, merged as `aec6cb9ae31fef1793163c42690b20d123ee5166`. REST quote freshness uses `MarketObservation.observed_at`; WebSocket quote times beyond their observation envelope are rejected; market-feature definition is v13.
 - PR #276, Binance Spot order safety, merged as `27412c9db6a9513c0450901837ccd8470f00f362`. New orders in each adapter process require authenticated remote/local balance, tracked-position and open-order reconciliation. Shared reduce-only exits map to ordinary locally bounded Spot SELLs; Spot does not receive a `reduceOnly` parameter.
-- Both implementation PR branches were automatically removed on merge. PR #277 then merged the post-merge README/audit/handover refresh as `8a82a083faa128093d1e37d2f5b24842838b401f`. Current main contains 64 tracked blobs. Draft PR #279 is now open against main for read-only quote-batch cadence diagnostics; it is not merged and is pending exact-head VMware validation.
+- Both implementation PR branches were automatically removed on merge. PR #277 then merged the post-merge README/audit/handover refresh as `8a82a083faa128093d1e37d2f5b24842838b401f`. Current main contains 64 tracked blobs. Draft PR #279 is open for read-only quote-batch cadence diagnostics and draft PR #280 exposes paper risk limits; both await validation on the combined integration head.
 
 
 ### PR #280 current audit addendum — 22 December 2026
@@ -35,6 +35,7 @@ The owner pasted the complete test output for the combined source/test tree (ori
 - Total coverage: **82%** (12,529 statements; 2,314 missed).
 - Ruff, mypy and pytest exit codes all 0; `FULL_SUITE=PASS`.
 - The one skipped test is the opt-in read-only Binance public integration test, requiring `BINANCE_PUBLIC_INTEGRATION=1`. It was not run; no private API, testnet or exchange account was accessed.
+- This result belongs to that earlier source/test tree only. It does **not** validate PR #279 or PR #280, whose combined current head is `3dd590ad8779a084ad3f2e3011ce79ca480b3916`.
 
 PR #276 was rebased onto PR #275's merge commit using the identical tested Git tree SHA `e5da3d910dd1b061002778d9c1a104a98f63118c`. A subsequent documentation-only checkpoint was checked against the previous tree: all 37 Python source/test files remained identical. No code/test changes followed the successful run.
 
@@ -49,7 +50,7 @@ PR #276 was rebased onto PR #275's merge commit using the identical tested Git t
 
 ### Progress / Next
 
-1. Run the full VMware command on the combined PR #280 integration head: `ruff check src tests && mypy && pytest --cov=crypto_trader --cov-report=term-missing`. This branch contains PR #279's read-only cadence diagnostic and strict integer timestamp fix as a parent, plus configurable paper risk limits. No full-suite run has been performed on this head. Do not merge either PR without the complete green output.
+1. Run the full VMware command on exact combined head `3dd590ad8779a084ad3f2e3011ce79ca480b3916` of branch `feat/configurable-paper-risk-limits-20261222`: `ruff check src tests && mypy && pytest --cov=crypto_trader --cov-report=term-missing`. This branch contains PR #279's read-only cadence diagnostic and strict integer timestamp fix as a parent, plus configurable paper risk limits. No full-suite run has been performed on this head. Do not merge either PR without the complete green output.
 2. If green, merge PR #279 first with a merge commit (preserving its branch as an ancestor), then merge PR #280. GitHub auto-deletes merged PR head branches. The combined tested Python source/test tree must remain unchanged. Use the read-only `coverage --include-quote-batch-cadence` report against the owner's active market-data directory to investigate issue #94; preserve the database, WAL/SHM, catalogue and settings; do not train or backfill.
 3. Continue issue #94: establish owner-local quote continuity, selected-signal spread coverage and exact-instrument corporate-action eligibility from official sources. Keep all reads read-only and training disabled until the gates pass.
 4. Only after those gates pass, run fresh held-out, chronological, purged walk-forward evaluation with buy-and-hold and naive baselines, calibration, fees, slippage, drawdown and time-underwater. Do not reuse the examined holdout for tuning.
