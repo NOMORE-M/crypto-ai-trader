@@ -54,3 +54,18 @@ Gneiting and Raftery (2007), *Strictly Proper Scoring Rules, Prediction, and Est
 - 2026-12-22 — Bailey et al. 2017 and Gneiting & Raftery 2007, original methodological papers: repeated backtest selection can overfit; probabilistic predictions require proper scoring/calibration.
 
 This note was researched on the date above; exchange endpoints, limits, symbol filters, eligibility, legal status and research results must be rechecked before any future exchange implementation or live release.
+
+
+## 6. Additional official Spot account and metadata endpoints checked
+
+These sources were checked on 22 December 2026 while scoping the future private Spot adapter. They confirm API contracts, not account permissions or live execution:
+
+| Official source | Confirmed detail | Consequence |
+|---|---|---|
+| [Spot REST API — Account information](https://developers.binance.me/en/docs/catalog/core-trading-spot-trading/api/rest-api/account) | `GET /api/v3/account` is signed `USER_DATA`; it requires an API key header and signed timestamp, returns balances as separate `free` and `locked` amounts, and returns permission indicators such as `canTrade` and `permissions`. The documented request weight is 20. | A future adapter must normalize available and locked balances separately, verify Spot permission fields, and must not mistake public market-data availability for authenticated account access. |
+| [Spot REST API — General / Exchange information](https://developers.binance.info/en/docs/catalog/core-trading-spot-trading/api/rest-api/general) | `GET /api/v3/exchangeInfo` returns current symbol status, base/quote assets, per-symbol filters and a `rateLimits` array containing `REQUEST_WEIGHT`, `ORDERS` and `RAW_REQUESTS` limit definitions. | Query live metadata at runtime; do not hardcode precision, lot sizes, min notional or rate limits. Reject symbols not enabled for Spot. |
+| [Spot REST API — Trade endpoints](https://developers.binance.me/en/docs/catalog/core-trading-spot-trading/api/rest-api/trade) | The trade reference separates new order, order query, open orders and cancellation. Order query/cancel are symbol-scoped; cancellation by exchange order ID is the preferred documented route where available. | A portable order interface must retain the symbol and exchange order ID as well as the client ID to support cancel/recovery across restarts. |
+| [Spot Commission Rates FAQ](https://developers.binance.me/en/docs/products/spot/faqs/commission_faq) | The account commission endpoint is `GET /api/v3/account/commission`; the documented commission components include standard, tax and special rates and may vary by pair/account/discount. | A future adapter must fetch per-symbol account commission rates, include all applicable components, and reconcile actual per-fill commissions rather than assuming a flat public fee tier. |
+| [Official Binance Spot API source repository](https://github.com/binance/binance-spot-api-docs/blob/master/rest-api.md) | The primary open-source reference documents `/api/v3/time`, `/api/v3/exchangeInfo` and public order/candle routes; it is maintained by Binance. | Use the canonical docs repository as the contract source for public endpoint details and version changes. |
+
+No authenticated request was sent. The private adapter, account-specific permissions, current account fee schedule, and live symbol restrictions remain unimplemented/unverified. Do not create an API key for this audit.
