@@ -1764,10 +1764,10 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 - Validation: documentation-only review against the owner-supplied PR #260 VMware transcript and verified GitHub metadata. No Python behaviour tests, runtime checks or data evaluation were run for this PR.
 - Safety: only README and documentation files changed. No application source, owner-local files, credentials, databases/WAL/SHM, catalogue, runtime settings, model artifacts or trading state changed.
 
-## PR #262 — docs: finalize PR #261 merge metadata
-- Merged (UTC): pending
-- Merge commit: pending
+## PR #262 — docs: record PR 261 merge metadata
+- Merged (UTC): 2026-12-21 04:11:53 UTC
+- Merge commit: [c017817](https://github.com/NOMORE-M/crypto-ai-trader/commit/c0178179bbc970fe4796615b4130caad95ba96b4)
 - Pull request: [#262](https://github.com/NOMORE-M/crypto-ai-trader/pull/262)
-- Summary: record PR #261's verified merge metadata and keep the README documentation-only follow-up list current.
-- Validation: pending documentation-only review. No Python behaviour tests or runtime/data evaluation are claimed.
-- Safety: documentation-only. No application source, owner-local files, credentials, databases, catalogue, runtime settings, model artifacts or trading state changed.
+- Summary: recorded PR #261's verified merge timestamp and squash commit, added PR #261 to the README's documentation-only follow-up list, and updated the next-session handover.
+- Validation: documentation-only content/link review against verified GitHub PR #261/#262 metadata. No Python behaviour tests, runtime checks or data evaluation are claimed.
+- Safety: only README and documentation files changed. No application source, owner-local files, credentials, databases/WAL/SHM, catalogue, runtime settings, model artifacts or trading state changed.
