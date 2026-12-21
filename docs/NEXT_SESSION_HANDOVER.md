@@ -1419,3 +1419,15 @@ No owner-data training, model promotion, candle rewrite, SQLite mutation, local 
 - PR #237 merged at 2026-12-21 02:14:36 UTC as `997a4631567a1d53516052aeac7ec257b1e9810e`. It is documentation-only and does not alter the application code tested on parent commit `ea4eaaec788254dd4a76193ab4f6e63ba3158158`.
 - The current `main` tip is therefore a documentation-only descendant of the exact commit that passed the owner VMware suite. The recorded 561 passed / 1 skipped result remains valid evidence for the same application source, but it was not rerun after PR #237's documentation-only merge.
 - GitHub automatically removes merged PR heads under `delete_branch_on_merge=true`; do not manually delete successfully merged task branches.
+
+
+## PR #239 — code change awaiting owner VMware validation (21 December 2026, Sydney)
+
+- Branch: `fix/spot-flow-partial-observations-20261221`
+- Proposed head: `e6b90ba164828df37044fc361b0c95f76256cff6` (verify current PR head before running).
+- Finding: the Spot microstructure provider previously zero-filled missing buyer/seller quote-notional values during aggregation, then emitted quote-imbalance and buyer-fraction features from a partial window. Missing/malformed/negative trade counts were also treated as zero and the partial sum was emitted.
+- Regression cases cover seller quote notional missing, negative and malformed; and trade count missing, negative and non-integer. The tests were committed before the implementation fix in the PR branch history. This session statically traced the old calculation but did not execute the failing test or full suite.
+- Fix: notional values are accumulated only when both sides are finite and non-negative; imbalance/fraction become `None` unless every selected bucket is valid and total notional is positive. Trade count becomes `None` unless every selected bucket has an integer count >= 0.
+- Market-feature definition compatibility is bumped to v11. Artifacts at v10 remain parseable but are not eligible for current routing/promotion. No order execution, risk rules, SQLite data or owner-local files are changed.
+- **Do not merge until the owner runs the full suite on the exact PR head.** The supplied README command should run at the PR head, not merely at main. The exact expected command is `ruff check src tests && mypy && pytest --cov=crypto_trader --cov-report=term-missing`. Record the exact tested SHA, Python version and complete output. A test result from an earlier head is not sufficient.
+
