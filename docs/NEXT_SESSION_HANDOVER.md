@@ -37,7 +37,7 @@ The owner pasted the complete test output for the combined source/test tree (ori
 - The one skipped test is the opt-in read-only Binance public integration test, requiring `BINANCE_PUBLIC_INTEGRATION=1`. It was not run; no private API, testnet or exchange account was accessed.
 - This result belongs to that earlier source/test tree only. It does **not** validate PR #279 or PR #280, whose combined current head is `5740dec163e68180972a44ff3f4e282c806c08ad`.
 
-PR #276 was rebased onto PR #275's merge commit using the identical tested Git tree SHA `e5da3d910dd1b061002778d9c1a104a98f63118c`. A subsequent documentation-only checkpoint was checked against the previous tree: all 37 Python source/test files remained identical. No code/test changes followed the successful run.
+PR #276 was rebased onto PR #275's merge commit using the identical tested Git tree SHA `e5da3d910dd1b061002778d9c1a104a98f63118c`. A subsequent documentation-only checkpoint was checked against the previous tree: all 37 Python source/test files remained identical at that checkpoint. PRs #279 and #280 were authored later and add new Python source/tests; the earlier 599/1 run does not cover them.
 
 ### Remaining work and constraints
 

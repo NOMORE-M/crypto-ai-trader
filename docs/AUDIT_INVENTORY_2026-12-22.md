@@ -198,7 +198,7 @@ A text scan of the current `main` source tree (20 production Python modules) and
 - `src/crypto_trader/trading_execution.py:547`: rollback failure is ignored only to re-raise the original transaction exception.
 - `tests/test_market_intelligence.py:662,668`: deliberately unsupported methods on a fake test adapter used for capability selection; not production stubs.
 
-No commented-out executable blocks or unexplained `pass` bodies were found by this scan. A marker scan does not prove every path bug-free; the owner VMware full suite passed as recorded above.
+No commented-out executable blocks or unexplained `pass` bodies were found by this scan. A marker scan does not prove every path bug-free. The historical owner VMware pass recorded earlier in the README applies to the pre-PR-#279/#280 source/test tree only; the new changes still require exact-head validation.
 
 ## 9. PR #279 source audit — malformed fractional bucket timestamp (22 December 2026)
 
