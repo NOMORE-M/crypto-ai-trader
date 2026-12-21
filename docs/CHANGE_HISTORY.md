@@ -1805,12 +1805,12 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 - Safety: documentation only. No application source, owner-local files, credentials, databases/WAL/SHM, catalogue, runtime settings, model artifacts or trading state changed.
 
 ## PR #268 — feat: add graceful dashboard disconnect control
-- Merged (UTC): pending
-- Merge commit: pending
-- Pull request: [#268](https://github.com/NOMORE-M/crypto-ai-trader/pull/268) (draft, open)
-- Tested PR head: pending owner VMware validation on final PR head
-- Branch: `feat/dashboard-graceful-disconnect-20261221`
+- Merged (UTC): 2026-12-21 12:55:28
+- Merge commit: `2e02b95a8778d3214ab23d23b89e210d33bd8b53`
+- Pull request: [#268](https://github.com/NOMORE-M/crypto-ai-trader/pull/268) (merged)
+- Tested PR head: `51c52146dcc4dd88a8105838b1c53fabe43ffc23`
+- Branch: `feat/dashboard-graceful-disconnect-20261221` (merged)
 - Summary: add an always-visible, confirmed dashboard Disconnect action backed by a loopback-only same-origin POST endpoint. The stop request is marshalled safely from the HTTP worker thread to the scheduler event loop; the active cycle and existing background cleanup complete before the runtime closes the dashboard and stores. Add regression tests for rejected origins, accepted and duplicate stop requests, graceful completion and the non-running response.
-- Validation: pending owner VMware validation on the exact final PR head using `ruff check src tests && mypy && pytest --cov=crypto_trader --cov-report=term-missing`. No test pass is claimed before the owner supplies the output.
+- Validation: owner VMware, exact tested PR head `51c52146dcc4dd88a8105838b1c53fabe43ffc23`, Python 3.12.3: `ruff check src tests` passed (`All checks passed!`); `mypy` passed (`Success: no issues found in 14 source files`); `pytest --cov=crypto_trader --cov-report=term-missing` completed **581 passed, 1 skipped in 45.02s**; total coverage **83%**. The sole skip is the opt-in read-only Binance public integration check requiring `BINANCE_PUBLIC_INTEGRATION=1`. GitHub Actions jobs reported failure with `runner_id=0` and no steps (runner allocation); they did not execute tests and are not substituted for the owner VMware evidence.
 - Safety: paper-only. The action does not kill a PID, force-close SQLite, delete paper positions, change settings, enable training or enable live trading. It stops protective-exit monitoring while the application is disconnected; recorded paper positions remain stored. No owner-local files or databases were accessed or modified by the repository change.
 
