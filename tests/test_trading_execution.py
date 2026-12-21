@@ -885,10 +885,13 @@ async def test_protective_exit_below_minimum_is_deferred_persisted_and_resumed(
         clock,
         database_path=str(database_path),
         slippage_basis_points=Decimal("200"),
+        maximum_fill_quantity_per_tick=Decimal("0.5"),
     )
     opened = await module.submit_order(
         make_order(instrument, clock, "deferred-long-open", quantity="2")
     )
+    while opened.status is OrderStatus.PARTIALLY_FILLED:
+        opened = (await module.process_open_orders())[0]
     assert opened.status is OrderStatus.FILLED
     await module.set_exit_plan(
         instrument,
@@ -926,6 +929,7 @@ async def test_protective_exit_below_minimum_is_deferred_persisted_and_resumed(
         clock,
         database_path=str(database_path),
         slippage_basis_points=Decimal("200"),
+        maximum_fill_quantity_per_tick=Decimal("0.5"),
     )
     persisted = await module.get_exit_plan(instrument)
     assert persisted is not None
@@ -940,10 +944,21 @@ async def test_protective_exit_below_minimum_is_deferred_persisted_and_resumed(
     source.set_quote(instrument, last="102", bid="97", ask="103")
     resumed = await module.process_protective_exits()
     assert len(resumed) == 1
-    assert resumed[0].status is OrderStatus.FILLED
+    assert resumed[0].status is OrderStatus.PARTIALLY_FILLED
     assert resumed[0].average_fill_price == Decimal("95.06")
-    # Only the one-unit protected tranche is closed; the remaining long is
-    # not silently included in the reduce-only exit.
+    assert (await module.get_position(instrument)).quantity == Decimal("1.5")
+    remaining_plan = await module.get_exit_plan(instrument)
+    assert remaining_plan is not None
+    assert remaining_plan.quantity == Decimal("0.5")
+
+    # The next partial fill consumes only the remaining protected tranche and
+    # removes the plan, leaving the unprotected unit untouched.
+    clock.advance(timedelta(seconds=1))
+    source.set_quote(instrument, last="102", bid="97", ask="103")
+    completed = await module.process_protective_exits()
+    assert len(completed) == 1
+    assert completed[0].status is OrderStatus.FILLED
+    assert completed[0].average_fill_price == Decimal("95.06")
     assert (await module.get_position(instrument)).quantity == Decimal("1")
     assert await module.get_exit_plan(instrument) is None
     assert len(module.store.list_orders()) == 2
