@@ -7776,12 +7776,12 @@ def _estimate_round_trip_cost(
 ) -> Decimal | None:
     """Estimate observable spread plus two-sided fee and slippage costs.
 
-    A missing or crossed bid/ask produces no estimate and therefore forces the
+    A missing, locked or crossed bid/ask produces no estimate and therefore forces the
     AI decision engine to abstain. The cost is a fraction, not a percentage.
     """
     if ticker.bid_price is None or ticker.ask_price is None:
         return None
-    if ticker.bid_price <= _ZERO or ticker.ask_price < ticker.bid_price:
+    if ticker.bid_price <= _ZERO or ticker.ask_price <= ticker.bid_price:
         return None
     midpoint = (ticker.bid_price + ticker.ask_price) / Decimal("2")
     if midpoint <= _ZERO:
