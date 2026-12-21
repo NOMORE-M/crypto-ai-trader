@@ -695,6 +695,20 @@ async def test_independent_risk_manager_rejects_daily_loss_limit() -> None:
 
 
 @pytest.mark.asyncio
+async def test_independent_risk_manager_rejects_unrealised_daily_loss() -> None:
+    snapshot = make_snapshot(
+        equity=Decimal("9400"),
+        peak_equity=Decimal("10500"),
+        daily_realised_pnl=Decimal("0"),
+    )
+    manager = make_risk_manager(snapshot=snapshot, ticker=make_ticker())
+    result = await manager.evaluate(make_order())
+
+    assert result.status is RiskDecisionStatus.REJECTED
+    assert "maximum_daily_loss_reached" in result.reasons
+
+
+@pytest.mark.asyncio
 async def test_independent_risk_manager_rejects_drawdown_limit() -> None:
     snapshot = make_snapshot(equity=Decimal("8000"), peak_equity=Decimal("11000"))
     manager = make_risk_manager(snapshot=snapshot, ticker=make_ticker())
