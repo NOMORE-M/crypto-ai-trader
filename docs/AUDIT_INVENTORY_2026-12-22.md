@@ -200,6 +200,17 @@ A text scan of the current `main` source tree (20 production Python modules) and
 
 No commented-out executable blocks or unexplained `pass` bodies were found by this scan. A marker scan does not prove every path bug-free; the owner VMware full suite passed as recorded above.
 
+## 9. PR #279 source audit — malformed fractional bucket timestamp (22 December 2026)
+
+**Audited branch:** `feat/quote-snapshot-batch-cadence-audit-20261222`, original head `f22a1c7bf71bce8a9e493cedcc21a5652a3754f9`; the corrected head is recorded on PR #279.
+
+- **Finding:** `src/crypto_trader/sqlite_maintenance.py` originally accepted `json_type(...)` values `integer` and `real`, then applied `CAST(json_extract(...) AS INTEGER)` in both the new batch-cadence query (around lines 504–507) and the existing quote-continuity query (around lines 1271–1274). SQLite truncates a fractional REAL millisecond timestamp instead of rejecting it.
+- **Reproduction:** the exact SQLite expression returned `json_type='real'`, cast value `1700000000000`, and an integer-bucket alignment result for JSON `{"bucket_start_ms":1700000000000.5}`. The source collector computes integer bucket starts; the market-feature provider's `_integer` contract accepts only `int` or numeric string, not float. The diagnostic therefore could call malformed rows valid even though the production feature path ignores the same value.
+- **Impact:** incorrect quote-continuity and batch-cadence coverage counts only. This diagnostic is read-only and is not a model feature or order input; no trading decision, fill or account state was changed.
+- **Fix:** both SQL expressions now require `json_type(...) = 'integer'` and read the integer without a lossy cast. Fractional JSON numbers and other non-integer types stay in the invalid-bucket counts.
+- **Regression:** `tests/test_sqlite_maintenance.py::test_market_data_coverage_reports_quote_batch_cadence_read_only` now inserts a fractional bucket timestamp and asserts both quote-continuity and batch-cadence reports classify it as invalid. The fixture still checks database bytes, size and mtime for read-only behavior.
+- **Validation boundary:** the SQLite reproduction was run in this session. The updated pytest, Ruff and mypy checks were not run here because this session has no local repository checkout/VMware runtime. Exact-head full-suite owner validation is required before merge. No model/strategy change, training run, account access or exchange request occurred.
+
 ## 10. Paper risk-limit configuration audit — 22 December 2026
 
 **Finding type:** missing operator configuration, not a defective risk calculation.

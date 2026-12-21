@@ -1,7 +1,7 @@
 # Next-session handover — Crypto AI Trader
 
 **Last updated:** Tuesday, 22 December 2026 (Sydney)  
-**Purpose:** Preserve the final verified state after the 22 December audit, owner VMware acceptance and merges of PRs #275, #276 and documentation checkpoint #277. Continue through issue #94 owner-data acceptance; do not enable live trading.
+**Purpose:** Preserve the 22 December audit and owner VMware acceptance for PRs #275–#277, plus the open draft PRs #279 (quote-batch diagnostic) and #280 (configurable paper risk limits). The integrated PR #280 head contains PR #279 as a parent and is the single full-suite validation target. Continue through issue #94 owner-data acceptance; do not enable live trading.
 
 ## Latest continuation checkpoint — 22 December 2026 (Sydney; after VMware validation and both audit merges)
 
@@ -9,7 +9,21 @@
 
 - PR #275, point-in-time Spot spread receive-time consistency, merged as `aec6cb9ae31fef1793163c42690b20d123ee5166`. REST quote freshness uses `MarketObservation.observed_at`; WebSocket quote times beyond their observation envelope are rejected; market-feature definition is v13.
 - PR #276, Binance Spot order safety, merged as `27412c9db6a9513c0450901837ccd8470f00f362`. New orders in each adapter process require authenticated remote/local balance, tracked-position and open-order reconciliation. Shared reduce-only exits map to ordinary locally bounded Spot SELLs; Spot does not receive a `reduceOnly` parameter.
-- Both implementation PR branches were automatically removed on merge. PR #277 then merged the post-merge README/audit/handover refresh as `8a82a083faa128093d1e37d2f5b24842838b401f`. Current main contains 64 tracked blobs and has no open PRs.
+- Both implementation PR branches were automatically removed on merge. PR #277 then merged the post-merge README/audit/handover refresh as `8a82a083faa128093d1e37d2f5b24842838b401f`. Current main contains 64 tracked blobs. Draft PR #279 is now open against main for read-only quote-batch cadence diagnostics; it is not merged and is pending exact-head VMware validation.
+
+
+### PR #280 current audit addendum — 22 December 2026
+
+- Exposes the five paper risk controls as explicit `PAPER_TRADING_*` environment variables and dashboard values while preserving the existing defaults. `PaperExecutionConfig` now validates them through the existing `RiskLimits` type; the default `TradingExecutionModule` passes those settings rather than reconstructing numeric literals.
+- Per-instrument exposure fraction is the configured marked-notional position cap relative to equity. This does not replace a fixed absolute base-unit quantity cap for future live integration.
+- Tests now cover explicit parsing, defaults, flow to the independent risk manager and rejection of invalid limits. The combined code has not been run through Ruff, mypy or pytest in this session.
+
+### PR #279 current audit addendum — 22 December 2026
+
+- The read-only batch-cadence report was traced through its SQLite grouping, batch summary, CLI wiring and synthetic fixture. A reproducible parsing defect was found: SQLite `CAST(... AS INTEGER)` truncated fractional JSON `bucket_start_ms` values (for example, `1700000000000.5` became `1700000000000`). The same coercion existed in the existing quote-continuity aggregate.
+- Both query expressions now accept JSON integer timestamps only. The regression fixture includes a fractional bucket and checks that both continuity and batch-cadence outputs count it as invalid. The diagnostic remains outside model inputs and order paths.
+- The change was pushed to the existing PR #279 branch. No pytest, Ruff or mypy run was possible in this session: the repository is not mounted/cloned here and the VMware runtime is unavailable. This is not a test-pass claim. Full exact-head validation is the immediate next action.
+- The existing 599 passed / 1 skipped / 82% coverage transcript remains evidence only for the earlier combined tree; it does not cover PR #279.
 
 ### Owner VMware validation evidence
 
@@ -35,10 +49,12 @@ PR #276 was rebased onto PR #275's merge commit using the identical tested Git t
 
 ### Progress / Next
 
-1. Continue issue #94: inspect owner-local quote snapshot continuity and selected-signal coverage in the active database; complete the exact-instrument corporate-action catalogue from official sources. Keep all reads read-only and training disabled.
-2. Only after those gates pass, run fresh held-out, chronological, purged walk-forward evaluation with buy-and-hold and naive baselines, calibration, fees, slippage, drawdown and time-underwater. Do not reuse the examined holdout for tuning.
-3. Continue the 90-day consecutive paper-soak evidence. Keep the long-term target Spot-first, no leverage, scaled entries/exits only after measured evidence.
-4. Live integration remains blocked pending durable local state, runtime wiring, full exchange filters/fees, quantity cap, account eligibility, paper-soak, and explicit owner approval `enable live trading`.
+1. Run the full VMware command on the combined PR #280 integration head: `ruff check src tests && mypy && pytest --cov=crypto_trader --cov-report=term-missing`. This branch contains PR #279's read-only cadence diagnostic and strict integer timestamp fix as a parent, plus configurable paper risk limits. No full-suite run has been performed on this head. Do not merge either PR without the complete green output.
+2. If green, merge PR #279 first with a merge commit (preserving its branch as an ancestor), then merge PR #280. GitHub auto-deletes merged PR head branches. The combined tested Python source/test tree must remain unchanged. Use the read-only `coverage --include-quote-batch-cadence` report against the owner's active market-data directory to investigate issue #94; preserve the database, WAL/SHM, catalogue and settings; do not train or backfill.
+3. Continue issue #94: establish owner-local quote continuity, selected-signal spread coverage and exact-instrument corporate-action eligibility from official sources. Keep all reads read-only and training disabled until the gates pass.
+4. Only after those gates pass, run fresh held-out, chronological, purged walk-forward evaluation with buy-and-hold and naive baselines, calibration, fees, slippage, drawdown and time-underwater. Do not reuse the examined holdout for tuning.
+5. Continue the 90-day consecutive paper-soak evidence. Keep the long-term target Spot-first, no leverage, scaled entries/exits only after measured evidence.
+6. Live integration remains blocked pending durable local state, runtime wiring, full exchange filters/fees, quantity cap, account eligibility, paper-soak, and explicit owner approval `enable live trading`.
 
 
 **Last updated:** Monday, 21 December 2026 (Sydney)  

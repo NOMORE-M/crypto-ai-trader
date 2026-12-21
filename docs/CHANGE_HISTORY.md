@@ -1935,10 +1935,21 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 - Reiterates that the v13 change is an input-integrity correction, not a model-performance improvement; selected-signal spread coverage and owner-local corporate-action completeness are still unresolved.
 - No Python source, tests, SQLite data, catalogue or runtime settings are modified. This documentation-only PR does not require a new Python behavior test run.
 
+## PR #279 — feat: add read-only broad quote snapshot batch-cadence diagnostics
+
+- Adds opt-in `coverage --include-quote-batch-cadence`, which implies existing quote continuity/observation reporting.
+- Aggregates each `spot_quote_snapshot_<timeframe>` dataset by source, schema and stored `bucket_start_ms`, reporting row count, distinct instrument/symbol counts, duplicate instrument rows, distinct local receive times and offsets from the bucket start.
+- Reports per-UTC-day batch totals and row/instrument batch-size distributions, plus aligned expected/missing bucket slots and individual inter-batch gap intervals.
+- Compares only batch cardinality with the latest ticker inventory (or labelled historical candle fallback); it explicitly does not claim that this is an exact historical universe manifest or selected-signal spread coverage.
+- Adds synthetic regression coverage asserting counts/gaps/distributions and verifies the fixture database bytes, size and mtime are unchanged by the read-only report.
+- Source audit correction: accept only JSON-integer `bucket_start_ms` values in both quote-continuity and batch-cadence queries. Fractional JSON numbers must remain invalid, not be truncated by SQLite `CAST`; the test inserts a fractional timestamp and checks both reports.
+- The tool is read-only and does not write to the owner database. Owner-data acceptance is still pending. This PR must receive exact-head VMware Ruff/mypy/pytest validation before merge; do not run training and do not change any local owner SQLite/catalogue/settings data.
+
 ## PR #280 — feat: configure independent paper risk limits
 
 - Moves the paper engine's default hard-risk limits from constructor literals into validated `PaperExecutionConfig` fields loaded from environment variables and the local dashboard settings catalog.
 - Adds `PAPER_TRADING_MAX_ORDER_NOTIONAL` (default 1,000 quote units), maximum per-instrument marked exposure fraction (0.25), maximum total portfolio marked exposure fraction (0.60), maximum daily equity loss fraction (0.05) and peak-to-current drawdown fraction (0.15).
 - Keeps the existing defaults unchanged; a programmatically injected `RiskLimits` still takes precedence. All configured values use the existing `RiskLimits` finite/range validation before the paper ledger starts.
 - Adds config parsing/default/range tests and verifies that all configured values reach `IndependentRiskManager`. The dashboard catalog coverage test is extended through the new `.env.example` entries.
-- This PR configures the paper engine only. It does not integrate Binance Spot execution into the application, define account-specific live risk, add an absolute base-quantity cap, or change the locked live-trading boundary. Full exact-head VMware validation is required before merge.
+- This PR configures the paper engine only. It does not integrate Binance Spot execution into the application, define account-specific live risk, add an absolute base-quantity cap, or change the locked live-trading boundary.
+- Exact-head full-suite validation is pending on the integrated branch head that includes PR #279; do not merge either PR before the full VMware command is green.
