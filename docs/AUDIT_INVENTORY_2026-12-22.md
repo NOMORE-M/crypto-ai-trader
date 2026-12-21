@@ -135,36 +135,34 @@ The following changes were implemented after the historical source snapshot audi
 
 
 
-## 8. Current repository refresh — 22 December 2026 (post-VMware)
+## 8. Current repository refresh — 22 December 2026 (both audit PRs merged)
 
-### Current main and open work
+### Current main and merged work
 
-- Current `main` is `aec6cb9ae31fef1793163c42690b20d123ee5166`, the merge commit for PR #275. Its recursive Git tree contains 63 tracked blobs. The root README's 12 relative links resolve against tracked files.
-- PR #273 and the PR #274 follow-up are integrated.
-- [PR #275](https://github.com/NOMORE-M/crypto-ai-trader/pull/275) is merged; its merge commit is `aec6cb9ae31fef1793163c42690b20d123ee5166`. Its branch was automatically removed on merge.
-- [PR #276](https://github.com/NOMORE-M/crypto-ai-trader/pull/276) is the only open PR. Its branch `fix/binance-spot-startup-reconciliation-20261222` has been rebased onto the merged #275 main commit. The rebased commit `edca479724333c5a1fd8aa93993e8e59438df1b7` has the same Git tree SHA `e5da3d910dd1b061002778d9c1a104a98f63118c` as the exact combined tree tested by VMware at commit `3c192a18073cf09f0eb61c015de0d97207676c8f`. No source or test file content changed during the rebase; the branch is reported mergeable/clean.
-- [Issue #94](https://github.com/NOMORE-M/crypto-ai-trader/issues/94) remains open. The code-level spread timestamp fix is merged, but owner-local coverage and economic acceptance remain unfinished.
-- Three older non-main branches still exist: `docs/2026-12-22-audit-research-inventory`, `feat/dashboard-log-tab-20261222`, and `fix/daily-mark-to-market-loss-20261222`. They are not open PR heads and were not deleted because the available GitHub integration exposes no branch-ref deletion operation; their remaining divergence must be reconciled before deletion.
+- At the post-merge documentation checkpoint, `main` was `27412c9db6a9513c0450901837ccd8470f00f362`; its recursive Git tree contained 64 tracked blobs. The docs-only PR #277 changes no source or test files.
+- PR #273 and the PR #274 follow-up are integrated. PR #275 (point-in-time spread receive-time integrity) merged as `aec6cb9ae31fef1793163c42690b20d123ee5166`. PR #276 (Binance Spot startup reconciliation and locally bounded reduce-only SELLs) merged as `27412c9db6a9513c0450901837ccd8470f00f362`.
+- Issue #94 remains open. The timestamp code defect is fixed; owner-local spread continuity, selected-signal coverage and corporate-action eligibility remain unresolved.
+- Three old non-main branches remain: `docs/2026-12-22-audit-research-inventory`, `feat/dashboard-log-tab-20261222`, and `fix/daily-mark-to-market-loss-20261222`. They are not open PR heads. The GitHub connector available in this session exposes repository fetches via GET only and no delete-ref action; no remote branch was deleted or falsely reported deleted.
 
 ### PR #275 — spread receive-time consistency (merged)
 
-- In `SpotMicrostructureFeatureProvider`, the old REST quote path selected `quote_observed_at_ms` from the stored JSON payload before considering the enclosing `MarketObservation.observed_at`. A malformed/inconsistent row could therefore pair an old observation envelope with a newer payload timestamp and pass the freshness cutoff.
-- Binance's all-symbol REST bookTicker response has no per-row exchange event time. The collector records local receive time in the observation envelope, so that envelope is authoritative. WebSocket quote timestamps later than the containing bucket's final receive time are rejected.
-- PR #275 uses the envelope for REST snapshots, rejects future WebSocket quote timestamps, preserves same-instrument identity/two-bar freshness/positive bid-ask checks and bumps feature compatibility to v13 so v12 artifacts cannot silently remain routable.
+- The old REST quote path selected `quote_observed_at_ms` from the stored payload before considering the enclosing `MarketObservation.observed_at`. An inconsistent row could pair an old observation envelope with a newer payload timestamp and pass freshness.
+- Binance's all-symbol REST bookTicker has no per-row exchange event time. The collector records local receive time in the observation envelope, so that envelope is authoritative. WebSocket quote timestamps later than the bucket's final receive time are rejected.
+- PR #275 uses the envelope for REST snapshots, rejects future WebSocket quote timestamps, preserves same-instrument identity/two-bar freshness/positive bid-ask checks, and bumps market-feature compatibility to v13 so v12 artifacts cannot silently remain routable.
 - Regression tests cover a stale REST snapshot with a spoofed current payload timestamp and a WebSocket quote timestamp later than its observation envelope. The v13 compatibility regression expects `expected=13, actual=12`.
-- VMware full-suite output on the combined tree is recorded below. The fix was merged as `aec6cb9ae31fef1793163c42690b20d123ee5166`.
+- Merged as `aec6cb9ae31fef1793163c42690b20d123ee5166`.
 
-### PR #276 — Binance Spot startup and exit safety (open after successful tests)
+### PR #276 — Binance Spot startup and exit safety (merged)
 
-- Main's original `BinanceSpotAdapter._submit_order_locked` checked credentials, account Spot permission and filters, but did not require successful `reconcile()` before the first new order in a process. `LocalExchangeState` was optional; the inconsistent report when it was missing was not an order gate.
-- The original order path rejected all `reduce_only=True` requests. The paper protective exit builder creates shared reduce-only requests; the independent risk gate constrains a long reduction to SELL and a quantity no greater than the signed position. Binance Spot has no `reduceOnly` wire parameter, so the adapter now performs local checks and sends an ordinary Spot SELL.
-- Every new adapter process starts un-reconciled. Before the first new order, the adapter compares authenticated balances, tracked positions and open orders against the injected local snapshot. Missing state or mismatches block new orders. Reduce-only sells require a positive tracked position and a quantity no greater than that position, followed by existing free-base-balance/filter/fee checks.
-- Tests cover missing startup state, a valid locally-bounded sell, over-selling the local position and ambiguous timeout/restart recovery.
-- Assumption: the injected `LocalExchangeState` represents the complete account balance set and tracked Spot positions. The production durable local-state provider and app runtime wiring do not yet exist.
+- The original adapter did not require successful `reconcile()` before a first new order in a process; missing local state produced an inconsistent report but did not gate the order. It also rejected all shared `reduce_only=True` requests.
+- The adapter now starts un-reconciled. A first new order requires a consistent authenticated snapshot against injected local balances, tracked positions and open orders. Missing state or mismatches block order mutations.
+- Spot SELL requests must carry reduce-only intent, reduce-only BUYs are rejected, and the requested sell quantity must not exceed a positive tracked local long position. The adapter sends a normal Spot SELL without a non-existent `reduceOnly` wire parameter.
+- Mock HTTP tests cover missing startup state, a valid locally bounded sell, over-selling, and ambiguous-timeout/restart recovery.
+- The injected `LocalExchangeState` is assumed to represent the complete account balance set and tracked Spot positions. The production durable local-state provider and app runtime wiring remain absent. The app is still paper-only.
 
 ### VMware validation — owner output pasted 22 December 2026
 
-The owner ran the prescribed command on the combined branch and exact expected commit `3c192a18073cf09f0eb61c015de0d97207676c8f`, Python 3.12.3:
+Owner ran the required full command on the combined source/test tree at original commit `3c192a18073cf09f0eb61c015de0d97207676c8f`, Python 3.12.3:
 
 ```text
 RUFF: All checks passed!
@@ -177,19 +175,18 @@ FULL_SUITE=PASS
 TOTAL COVERAGE: 82% (12,529 statements; 2,314 missed)
 ```
 
-The one skipped test is `tests/test_market_intelligence.py:3170`, the optional read-only live Binance integration test gated by `BINANCE_PUBLIC_INTEGRATION=1`. It did not run and no live/private endpoint was used.
+The only skipped test is `tests/test_market_intelligence.py:3170`, the optional read-only Binance integration gated by `BINANCE_PUBLIC_INTEGRATION=1`. It was not run; no live/private endpoint or exchange order was used.
 
-After PR #275 merged, PR #276 was rebased onto merge commit `aec6cb9ae31fef1793163c42690b20d123ee5166` by creating a new commit with the **identical Git tree SHA** `e5da3d910dd1b061002778d9c1a104a98f63118c`. The Python source and test contents are therefore the same as the successfully tested combined tree. Documentation status updates in the present PR do not change source/test content.
+After PR #275 merged, PR #276 was rebased onto `aec6cb9ae31fef1793163c42690b20d123ee5166`. The rebased commit `edca479724333c5a1fd8aa93993e8e59438df1b7` retained the identical tested Git tree SHA `e5da3d910dd1b061002778d9c1a104a98f63118c`. A subsequent documentation checkpoint changed README/audit/history blobs only; a Git tree comparison confirmed all 37 Python source/test files are unchanged from the validated tree. PR #276 then merged as `27412c9db6a9513c0450901837ccd8470f00f362`.
 
-### Current blockers and measurements
+### Remaining limitations and measurements
 
-- **Candle completion guard:** the low-level Binance `get_ohlcv` normalizer returns kline rows without filtering the currently forming bar. The live prediction path filters to `candle.close_time <= clock.now_utc()` before ticker validation and `MarketIntelligenceModule.analyse`; scheduled historical training filters to `close_time <= started_at`, and `HistoricalOutcomeLabeler._validate_history` rejects partial candles. External callers must also apply the close-time guard.
-- **Model quality:** no new held-out walk-forward run was performed. No current directional accuracy, entry-threshold precision/recall, calibration, after-cost PnL, drawdown or time-underwater number is asserted. The checked-in June–December 2026 interval is not multiple full cycles and its holdout has already been examined.
-- **Strategy:** no measured evidence validates cycle-low/high classification, scaled DCA, multi-tranche exits, or multi-cycle returns. Spot-first remains the design; no leverage/futures support was added.
-- **Live readiness:** no production `LocalExchangeState` implementation or app runtime wiring exists. Dynamic `PERCENT_PRICE` / `PERCENT_PRICE_BY_SIDE`, account order-count and asset-specific filters are not fully preflighted; commission discounts/account-specific effective rates remain incomplete. Exact account region and product permissions remain unverified.
-- **Risk limits:** the paper risk gate has order-notional and fractional per-instrument/portfolio exposure limits, daily equity loss, drawdown and open-position count. There is no separate absolute base-quantity cap.
-- **Credentials and live switch:** no real credentials were used; live mode remains disabled; no private account, testnet or order request was made.
-- **Research:** `docs/research/2026-12-22_model_strategy_exchange_audit.md` records public primary sources on Spot, model evaluation and Australian product restrictions. `docs/research/2026-12-22_binance_spot_order_safety.md` records the Spot order safety review.
+- **Candle completion:** low-level Binance `get_ohlcv` may return a forming final kline. The live prediction path filters to `candle.close_time <= clock.now_utc()`; scheduled training filters to its as-of time; the outcome labeler rejects partial candles. External callers must also apply the close-time guard.
+- **Model quality:** no new held-out walk-forward evaluation was run. No new directional accuracy, threshold precision/recall, calibration, after-cost PnL, drawdown or time-underwater metrics are claimed. The June–December 2026 sample is not multiple full cycles and its holdout has already been examined.
+- **Accumulation strategy:** no measured validation of cycle-low/high detection, DCA tranches, multi-tranche exits or multi-cycle outcomes. Spot-first; no leverage/futures.
+- **Live readiness:** no production `LocalExchangeState` implementation or runtime wiring. Dynamic `PERCENT_PRICE` / `PERCENT_PRICE_BY_SIDE`, account order-count and asset-specific filters are not fully preflighted; fee discounts/effective account rates and absolute quantity limits remain incomplete. Account region and product permissions were not checked.
+- **Credentials and live switch:** no real credentials were used; live mode remains disabled; no account login, testnet or order request was made.
+- **Research:** `docs/research/2026-12-22_model_strategy_exchange_audit.md` records official Spot API, model-evaluation and Australian product eligibility sources. `docs/research/2026-12-22_binance_spot_order_safety.md` records the Spot order safety review and its VMware result.
 
 ### TODO, stub and placeholder scan
 
@@ -201,4 +198,4 @@ A text scan of the current `main` source tree (20 production Python modules) and
 - `src/crypto_trader/trading_execution.py:547`: rollback failure is ignored only to re-raise the original transaction exception.
 - `tests/test_market_intelligence.py:662,668`: deliberately unsupported methods on a fake test adapter used for capability selection; not production stubs.
 
-No commented-out executable blocks or unexplained `pass` bodies were found by this scan. A marker scan does not prove every path bug-free; the VMware full suite passed as recorded above.
+No commented-out executable blocks or unexplained `pass` bodies were found by this scan. A marker scan does not prove every path bug-free; the owner VMware full suite passed as recorded above.

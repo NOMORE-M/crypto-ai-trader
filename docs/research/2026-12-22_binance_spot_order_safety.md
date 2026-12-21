@@ -38,18 +38,21 @@ required local-vs-remote check.
 - Regression coverage is added with httpx.MockTransport; no real account, keys,
   testnet or order is used.
 
-## Validation status
+## Validation status — owner VMware result recorded 22 December 2026
 
-The repository cannot be executed in the current GitHub-connected runtime because
-there is no local checkout and no access to the owner's VMware environment. The
-full VMware command remains:
+The adapter change and the companion point-in-time spread corrections were tested together by the owner in VMware on Python 3.12.3. The original combined commit was `3c192a18073cf09f0eb61c015de0d97207676c8f`, with Git tree `e5da3d910dd1b061002778d9c1a104a98f63118c`.
 
-    ruff check src tests && mypy && pytest --cov=crypto_trader --cov-report=term-missing
+- Ruff: all checks passed.
+- Mypy: no issues found in 20 source files.
+- Pytest: 599 passed, 1 skipped in 51.01s.
+- Total coverage: 82% (12,529 statements; 2,314 missed).
+- All three exit statuses were 0; the owner reported `FULL_SUITE=PASS`.
 
-The tests on this branch are authored, not run. Do not treat this branch as accepted
-until the exact head passes the full command in VMware. Live mode remains disabled;
-the production LocalExchangeState provider and application runtime wiring remain
-unfinished.
+The one skipped test is the optional read-only Binance integration in `tests/test_market_intelligence.py`, gated by `BINANCE_PUBLIC_INTEGRATION=1`. It was not run. No private account, credentials, testnet or order was used.
+
+After PR #275 merged, the PR #276 branch was rebased onto merge commit `aec6cb9ae31fef1793163c42690b20d123ee5166` while preserving the identical tested Git tree. A later docs-only checkpoint compared all 37 Python source/test blobs and confirmed none changed. PR #276 merged into `main` as `27412c9db6a9513c0450901837ccd8470f00f362`.
+
+The production `LocalExchangeState` provider and application runtime wiring remain unfinished; live mode remains disabled.
 
 ## Official contract reviewed
 

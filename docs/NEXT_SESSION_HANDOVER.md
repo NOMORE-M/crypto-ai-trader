@@ -1,5 +1,46 @@
 # Next-session handover — Crypto AI Trader
 
+**Last updated:** Tuesday, 22 December 2026 (Sydney)  
+**Purpose:** Preserve the final verified state after the 22 December audit, owner VMware acceptance and merges of PRs #275 and #276. Continue through issue #94 owner-data acceptance; do not enable live trading.
+
+## Latest continuation checkpoint — 22 December 2026 (Sydney; after VMware validation and both audit merges)
+
+### Merged changes
+
+- PR #275, point-in-time Spot spread receive-time consistency, merged as `aec6cb9ae31fef1793163c42690b20d123ee5166`. REST quote freshness uses `MarketObservation.observed_at`; WebSocket quote times beyond their observation envelope are rejected; market-feature definition is v13.
+- PR #276, Binance Spot order safety, merged as `27412c9db6a9513c0450901837ccd8470f00f362`. New orders in each adapter process require authenticated remote/local balance, tracked-position and open-order reconciliation. Shared reduce-only exits map to ordinary locally bounded Spot SELLs; Spot does not receive a `reduceOnly` parameter.
+- Both PR branches were automatically removed on merge. No open PRs remained immediately after these merges. Main contained 64 tracked blobs at commit `27412c9db6a9513c0450901837ccd8470f00f362`.
+
+### Owner VMware validation evidence
+
+The owner pasted the complete test output for the combined source/test tree (original commit `3c192a18073cf09f0eb61c015de0d97207676c8f`), Python 3.12.3:
+
+- Ruff: all checks passed.
+- Mypy: no issues in 20 source files.
+- Pytest: **599 passed, 1 skipped in 51.01s**.
+- Total coverage: **82%** (12,529 statements; 2,314 missed).
+- Ruff, mypy and pytest exit codes all 0; `FULL_SUITE=PASS`.
+- The one skipped test is the opt-in read-only Binance public integration test, requiring `BINANCE_PUBLIC_INTEGRATION=1`. It was not run; no private API, testnet or exchange account was accessed.
+
+PR #276 was rebased onto PR #275's merge commit using the identical tested Git tree SHA `e5da3d910dd1b061002778d9c1a104a98f63118c`. A subsequent documentation-only checkpoint was checked against the previous tree: all 37 Python source/test files remained identical. No code/test changes followed the successful run.
+
+### Remaining work and constraints
+
+- Issue #94 remains open. The receive-time code bug is fixed, but owner-local quote continuity, selected-signal spread coverage and exact-instrument corporate-action eligibility remain hard gates. The checked-in catalogue example is empty. Do not retrain or claim economics until the owner-local evidence passes.
+- No new walk-forward OOS metrics, confidence calibration, after-cost PnL, drawdown/time-underwater or full-cycle accumulation evaluation were run in this session. The June–December 2026 sample is not multiple full cycles and its final holdout has been examined.
+- Binance Spot adapter safety code exists but is not wired into the application. A production durable `LocalExchangeState` provider is missing. Dynamic price/order-count/asset filters, complete account fee/discount treatment and a separate absolute base-quantity cap remain incomplete.
+- Current application remains paper-only: `TRADING_MODE=paper`, `LIVE_TRADING_ENABLED=false`; private credentials remain blank. No live order has been sent. No Margin/Futures implementation was added.
+- Public Binance AU pages cannot prove the owner's account entity/KYC/product eligibility. No account access or keys are permitted in this workflow.
+- Three old non-main branches remain: `docs/2026-12-22-audit-research-inventory`, `feat/dashboard-log-tab-20261222`, and `fix/daily-mark-to-market-loss-20261222`. They are not open PR heads. The connected GitHub tool supports GET reads but not branch deletion, so manual deletion or a future authorized deletion integration is required.
+
+### Progress / Next
+
+1. Continue issue #94: inspect owner-local quote snapshot continuity and selected-signal coverage in the active database; complete the exact-instrument corporate-action catalogue from official sources. Keep all reads read-only and training disabled.
+2. Only after those gates pass, run fresh held-out, chronological, purged walk-forward evaluation with buy-and-hold and naive baselines, calibration, fees, slippage, drawdown and time-underwater. Do not reuse the examined holdout for tuning.
+3. Continue the 90-day consecutive paper-soak evidence. Keep the long-term target Spot-first, no leverage, scaled entries/exits only after measured evidence.
+4. Live integration remains blocked pending durable local state, runtime wiring, full exchange filters/fees, quantity cap, account eligibility, paper-soak, and explicit owner approval `enable live trading`.
+
+
 **Last updated:** Monday, 21 December 2026 (Sydney)  
 **Purpose:** Continue the integrated paper-only release through GitHub-only tracked changes, with owner VMware used for exact-head validation. The 72-hour soak is optional release/stability evidence, not a prerequisite for engineering work. No external logins, API keys, personal tokens, paid RPC services or private exchange credentials are to be used in the current research/development phase. Use public Binance market-data endpoints for exchange data; use public explorer pages and official notices where available for corporate-action leads, and leave unverifiable coverage incomplete. Keep training disabled until the owner-local corporate-action evidence and point-in-time spread gates are defensible, then evaluate early LONG entry timing and after-cost economics before any model-complexity change.
 

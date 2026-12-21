@@ -1908,3 +1908,21 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 - Official API references and source-path reasoning are in `docs/research/2026-12-22_binance_spot_order_safety.md`. No account, key, testnet, private request or order was used.
 - **VMware acceptance:** owner ran Ruff, mypy and pytest on the identical combined source/test tree. Ruff passed; mypy had no issues in 20 source files; pytest reported 599 passed / 1 skipped in 51.01s; 82% total coverage. The skipped test was optional read-only Binance public integration. The documentation updates in this commit do not change Python source/test files.
 
+## 2026-12-22 — post-merge VMware acceptance and audit checkpoint (both audit PRs merged)
+
+- [PR #275](https://github.com/NOMORE-M/crypto-ai-trader/pull/275) merged as `aec6cb9ae31fef1793163c42690b20d123ee5166`; [PR #276](https://github.com/NOMORE-M/crypto-ai-trader/pull/276) merged as `27412c9db6a9513c0450901837ccd8470f00f362`.
+- Owner VMware run on Python 3.12.3 for the combined code/test tree: Ruff all checks passed; mypy no issues in 20 source files; pytest 599 passed / 1 skipped in 51.01s; 82% total coverage (12,529 statements, 2,314 missed). All command exit statuses were zero.
+- The skipped test is the opt-in read-only public Binance integration test gated by `BINANCE_PUBLIC_INTEGRATION=1`. It was not run. No account credentials, testnet, private endpoint or order were used.
+- After #275 merged, #276 was rebased onto the new main commit without changing the validated Git tree; all 37 Python source/test files stayed byte-identical. Both PR branches were automatically removed on merge.
+- Issue #94 remains open for owner-local quote continuity, selected-signal spread coverage and corporate-action eligibility. No new held-out model accuracy or profitability claim is made.
+- Remaining live-readiness work: production durable `LocalExchangeState`, application runtime wiring, complete dynamic/account-specific symbol filters and fee treatment, absolute quantity cap, 90-day paper soak and account-specific permission review. Keep live mode disabled.
+- Three older non-main branches remain and were not deleted: `docs/2026-12-22-audit-research-inventory`, `feat/dashboard-log-tab-20261222`, and `fix/daily-mark-to-market-loss-20261222`. The available GitHub connector has no delete-ref operation.
+
+## PR #277 — docs: finalize audit merges and VMware acceptance checkpoint
+
+- Documentation-only PR [#277](https://github.com/NOMORE-M/crypto-ai-trader/pull/277), branch `docs/2026-12-22-final-merge-checkpoint`.
+- Refreshes README Progress / Next, audit inventory, next-session handover and Spot safety research after PRs #275 and #276 merged.
+- Records the owner-provided VMware result: Ruff passed; mypy no issues in 20 source files; pytest 599 passed / 1 skipped in 51.01s; 82% total coverage; all three command statuses were zero.
+- Corrects the prior Spot safety research note, which said its tests were unrun before the owner supplied the full result.
+- A tree comparison against current `main` confirmed all 37 Python source/test files are unchanged in PR #277. The source/test tree already passed the full suite in VMware; this PR is documentation-only.
+- Remaining issue #94 owner-data gates and live-readiness blockers are documented. Three older branch refs are still present because the available GitHub connector does not support delete-ref operations.
