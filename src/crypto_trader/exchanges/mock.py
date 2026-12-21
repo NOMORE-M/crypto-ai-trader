@@ -250,6 +250,13 @@ class MockExchangeAdapter:
         )
         quote_value = quantity * price
         fee_asset = fee_currency or request.instrument.quote_asset
+        previous_position = self._positions.get(request.instrument)
+        previous_balance = self._balances.get(request.instrument.base_asset)
+        previous_quantity = (
+            previous_position.quantity
+            if previous_position is not None
+            else previous_balance.total if previous_balance is not None else _ZERO
+        )
         deltas: dict[str, Decimal] = {}
         if request.side.value == "buy":
             deltas[request.instrument.quote_asset] = -quote_value
@@ -272,18 +279,8 @@ class MockExchangeAdapter:
             new_balances[asset] = ExchangeBalance(asset, free, locked)
         self._balances.update(new_balances)
 
-        previous_position = self._positions.get(request.instrument)
-        previous_balance = self._balances.get(request.instrument.base_asset)
-        previous_quantity = (
-            previous_position.quantity
-            if previous_position is not None
-            else previous_balance.total if previous_balance is not None else _ZERO
-        )
-        new_quantity = (
-            previous_quantity + quantity
-            if request.side.value == "buy"
-            else previous_quantity - quantity
-        )
+        updated_base_balance = self._balances.get(request.instrument.base_asset)
+        new_quantity = updated_base_balance.total if updated_base_balance is not None else _ZERO
         average_entry = previous_position.average_entry_price if previous_position else None
         if request.side.value == "buy":
             if previous_quantity == _ZERO:
