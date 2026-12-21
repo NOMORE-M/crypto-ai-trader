@@ -8486,6 +8486,8 @@ class LocalApplicationOrchestrator:
         self.logger = logger or logging.getLogger("crypto_trader.application")
         self._running = False
         self._event_loop: asyncio.AbstractEventLoop | None = None
+        self._stop_lock = threading.Lock()
+        self._stop_requested = False
         self._closed = False
         self._stop_event = asyncio.Event()
         self._history_bootstrap_stop_event = asyncio.Event()
@@ -9922,9 +9924,11 @@ class LocalApplicationOrchestrator:
         self._ensure_open()
         if self._running:
             raise LearningApplicationError("Application scheduler is already running.")
-        self._running = True
-        self._event_loop = asyncio.get_running_loop()
-        self._stop_event.clear()
+        with self._stop_lock:
+            self._running = True
+            self._event_loop = asyncio.get_running_loop()
+            self._stop_requested = False
+            self._stop_event.clear()
         market_config = getattr(self.market, "config", None)
         if (
             getattr(market_config, "spot_microstructure_capture_enabled", False)
@@ -10000,8 +10004,9 @@ class LocalApplicationOrchestrator:
                 except asyncio.CancelledError:
                     pass
                 self._training_task = None
-            self._running = False
-            self._event_loop = None
+            with self._stop_lock:
+                self._running = False
+                self._event_loop = None
 
     async def _run_manual_training_background(self, cycle_id: str) -> None:
         """Discover the current universe and run training with cooldown bypassed."""
@@ -10088,9 +10093,23 @@ class LocalApplicationOrchestrator:
         except Exception:
             self.logger.exception("Could not persist failed model-training status.")
 
-    def request_stop(self) -> None:
-        """Ask the scheduler to stop after the active cycle completes."""
-        self._stop_event.set()
+    def request_stop(self) -> str:
+        """Request an orderly stop from any thread without touching the event directly."""
+        with self._stop_lock:
+            if not self._running:
+                return "not_running"
+            if self._stop_requested:
+                return "already_stopping"
+            loop = self._event_loop
+            if loop is None or loop.is_closed():
+                return "unavailable"
+            self._stop_requested = True
+            try:
+                loop.call_soon_threadsafe(self._stop_event.set)
+            except RuntimeError:
+                self._stop_requested = False
+                return "unavailable"
+        return "stopping"
 
     def recent_cycles(self, limit: int = 50) -> tuple[ApplicationCycleSummary, ...]:
         self._ensure_open()
@@ -11798,8 +11817,8 @@ class LocalApplicationRuntime:
             # Also close every store/client when dashboard binding or startup fails.
             await self.close()
 
-    def request_stop(self) -> None:
-        self.orchestrator.request_stop()
+    def request_stop(self) -> str:
+        return self.orchestrator.request_stop()
 
     async def run_cycle(self) -> ApplicationCycleSummary:
         self._ensure_open()
@@ -12111,7 +12130,11 @@ class LocalDashboardServer:
 
             def do_POST(self) -> None:
                 path = urlsplit(self.path).path
-                if path not in {"/api/training/run", "/api/settings"}:
+                if path not in {
+                    "/api/training/run",
+                    "/api/runtime/stop",
+                    "/api/settings",
+                }:
                     _send_dashboard_http_response(
                         self,
                         405,
@@ -12134,6 +12157,45 @@ class LocalDashboardServer:
                             },
                         )
                         return
+
+                if path == "/api/runtime/stop":
+                    result = application.request_stop()
+                    if result == "stopping":
+                        self._send_json(
+                            202,
+                            {
+                                "status": "stopping",
+                                "message": (
+                                    "Graceful stop accepted. The active cycle and "
+                                    "background tasks will finish before the dashboard closes."
+                                ),
+                            },
+                        )
+                    elif result == "already_stopping":
+                        self._send_json(
+                            202,
+                            {
+                                "status": "already_stopping",
+                                "message": "A graceful application stop is already in progress.",
+                            },
+                        )
+                    elif result == "not_running":
+                        self._send_json(
+                            409,
+                            {
+                                "status": "not_running",
+                                "message": "The application scheduler is not running.",
+                            },
+                        )
+                    else:
+                        self._send_json(
+                            503,
+                            {
+                                "status": "unavailable",
+                                "message": "The application event loop is unavailable.",
+                            },
+                        )
+                    return
 
                 if path == "/api/settings":
                     self._save_settings()
