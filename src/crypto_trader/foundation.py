@@ -791,7 +791,7 @@ class ApplicationLogBufferHandler(logging.Handler):
             message = record.getMessage()
             if record.exc_info:
                 formatter = self.formatter or logging.Formatter()
-                message = f"{message}\\n{formatter.formatException(record.exc_info)}"
+                message = f"{message}\n{formatter.formatException(record.exc_info)}"
             if len(message) > self.message_limit:
                 marker = "… [truncated]"
                 message = message[: self.message_limit - len(marker)] + marker
