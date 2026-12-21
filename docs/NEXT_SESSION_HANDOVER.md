@@ -7,7 +7,7 @@
 
 ### GitHub and owner-workspace state
 
-- Repository: private NOMORE-M/crypto-ai-trader. PR #232 merged at 2026-12-21 01:47:23 UTC as `e5214a30a66d7a3c7370944c4026817f20fef5d3`; this was current main at the start of this documentation update. PRs #180–#232 are documentation-only; latest code-bearing merge remains PR #177, `3aabb719a1908712118762c14a9db28aec6bda5e`.
+- Repository: private NOMORE-M/crypto-ai-trader. PR #233 merged at 2026-12-21 01:54:38 UTC as `25e0f1e8144e7628a571bd5bde2e3d1849580526`; this was current main at the start of this documentation update. PRs #180–#233 are documentation-only; latest code-bearing merge remains PR #177, `3aabb719a1908712118762c14a9db28aec6bda5e`.
 - The owner supplied these fast-forward transcripts: VMware moved from 21a4e0c566355394a996712f24adfb1382da771c to c13a2d9 after PR #218, then to `1393705a05f3be07ceec528303e27d399f91e6f5`, `a590b29436612a91d08ea666b3d49dfebd468313`, and `c3d105fc8e192c781b434fd5d350901c30315dba` after PR #229. The owner most recently fast-forwarded from `c3d105fc8e192c781b434fd5d350901c30315dba` to `e5214a30a66d7a3c7370944c4026817f20fef5d3` after PR #232. Exact pre/post status output confirms these four untracked files remain present: `.env.backup.20261212-035855`, `.env.backup.20261212-035902`, `resume-jun2026-nov2026.py`, and `src/crypto_trader/trading_execution.py.backup`. Pull output listed only README and the two documentation files; no cleanup/reset was run. VMware is confirmed synced to PR #232.
 
 ### Owner-local runtime and saved-training diagnostics — 21 December 2026 (Sydney)
@@ -207,7 +207,7 @@ This is an API GET and file read only. It does not modify the catalogue, setting
 
 ### Next owner sync
 
-The owner confirmed VMware at `e5214a30a66d7a3c7370944c4026817f20fef5d3` after PR #232, with all four untracked files present before and after the pull. No further sync is needed until the next documentation PR merges. With the existing app already running and `.venv` active, the next operation is the read-only active catalogue-path/file inspection above.
+The owner last confirmed VMware at `e5214a30a66d7a3c7370944c4026817f20fef5d3` after PR #232, with all four untracked files present before and after that pull. PR #233 has since advanced GitHub `main` to `25e0f1e8144e7628a571bd5bde2e3d1849580526` via documentation-only changes. First fast-forward from `~/GitHubTraderBot` after checking `git status --short`; verify the four untracked files remain before and after the pull. Then, with the existing app already running and `.venv` active, run the read-only active catalogue-path/file inspection above. Do not restart the runtime or modify the catalogue.
 
 ## Current continuation checkpoint — 20 December 2026 (Sydney)
 
