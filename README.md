@@ -397,20 +397,24 @@ Status endpoints are read-only GET requests. Manual training and settings update
 
 Hosted GitHub Actions are **not a required validation dependency** for this project. Recent GitHub jobs could not provision a runner (`runner_id=0`, no steps), so their red status is not evidence that Python tests failed. The owner keeps VMware on `main`, pulls merged changes, and runs the requested local checks after the pull. Record the actual commit, Python version and command results in the pull request or handover; never claim a pass from an empty hosted job.
 
-From a cleanly synced repository root, on Python 3.12 (Python 3.11 may also be checked when installed):
+From the repository root, on Python 3.12 (Python 3.11 may also be checked when installed), install the development dependencies once:
 
 ~~~bash
 python3.12 -m venv .venv
 source .venv/bin/activate
 python -m pip install --upgrade pip
 python -m pip install -e ".[dev]"
-python --version
-ruff check src tests
-mypy
-pytest --cov=crypto_trader --cov-report=term-missing
 ~~~
 
-Run the commands after fetching and fast-forwarding the latest `origin/main` and checking `git status --short`. Ruff is scoped to the repository-owned `src` and `tests` trees so personal, untracked root-level helpers are neither linted nor modified. Do not clean/reset untracked files to make the checkout look tidy. In particular, preserve the owner's existing backup/helper files. Keep tests isolated from the owner's active four SQLite stores and local paper ledger; do not point a test run at production data. If a command fails, capture its full output and report it. The fix is made remotely on GitHub in a new disposable branch/PR; after merge, pull `main` and rerun the complete sequence. Do not patch the local checkout. Record skipped optional integration tests separately from failures. A documentation-only PR does not require Python behavior tests, but must still be reviewed for valid paths, commands, commit IDs and consistency with the live repository. After a code-bearing PR is merged, request the owner's VMware run when it provides useful acceptance evidence; if any command fails, fix the issue remotely in a new PR and ask the owner to pull/retest.
+After syncing the exact proposed commit and confirming `git status --short`, run the complete local quality suite with **one command**:
+
+~~~bash
+ruff check src tests && mypy && pytest --cov=crypto_trader --cov-report=term-missing
+~~~
+
+This single command stops at the first failure and runs Ruff over the repository-owned `src` and `tests` trees, strict mypy over the configured package, then the complete pytest suite with coverage. Record the exact commit, Python version, full command output, pass/fail/skip counts and coverage in the PR. The command must run in the owner's VMware environment; hosted Actions are not a substitute.
+
+Do not clean/reset untracked files to make the checkout look tidy. Preserve the owner's .env, backup/helper files, databases, WAL/SHM, model artifacts and local paper ledger. Tests must remain isolated from the active four SQLite stores and production data. If the command fails, do not merge the code PR: capture the full output, fix remotely on a new disposable GitHub branch/PR, then pull and rerun. Do not patch the local checkout. Record skipped optional integration tests separately from failures. Documentation-only PRs require document/link/content review and must not claim that Python behaviour tests ran.
 
 The workflow files under `.github/workflows/` may remain as optional automation if hosted runners become available again, but do not use their current empty-run results as merge evidence. The local VMware output is the required quality record.
 

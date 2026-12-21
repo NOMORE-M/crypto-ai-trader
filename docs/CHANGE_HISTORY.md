@@ -1566,3 +1566,10 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 - Summary: record PR #234's exact merge timestamp and SHA, synchronize README and the next-session handover to current main, and retain the last owner-confirmed local VMware SHA and next read-only catalogue inspection.
 - Safety: documentation-only. No application source, owner-local files, databases/WAL/SHM, catalogue, settings, model artifacts, runtime, training or trading state changed.
 - Validation: verified PR #234 merge metadata, current main SHA, sole permanent branch, zero open PRs and the three-file documentation-only diff. No Python behaviour tests or owner commands are claimed.
+
+
+## PR #236 — docs: provide one-command local quality suite
+- Status: pending merge
+- Summary: consolidate the VMware quality checks into one fail-fast shell command and clarify exact-head evidence requirements.
+- Safety: documentation-only. No application source, owner-local files, databases/WAL/SHM, catalogue, settings, model artifacts, runtime, training or trading state changed.
+- Validation: reviewed the README command against `pyproject.toml` tool configuration and the existing pytest coverage settings. No Python behaviour tests or VMware run were performed in this environment.

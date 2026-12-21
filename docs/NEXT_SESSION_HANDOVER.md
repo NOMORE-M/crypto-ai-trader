@@ -1384,3 +1384,14 @@ No owner-data training, model promotion, candle rewrite, SQLite mutation, local 
 - Before syncing, inspect `git status --short` and preserve local owner files, .env, SQLite stores, backups, WAL/SHM files and model artifacts. Fast-forward `main` only when safe.
 - The next engineering/research task remains the separate forward quote/spread evidence work tracked by issue #94. Do not weaken model thresholds or run owner-data retraining as a substitute for catalogue curation or spread evidence.
 
+
+
+## Continuation checkpoint — 21 December 2026 (Sydney), current audit session
+
+- Repository snapshot reviewed: main at `0f80bfab762493af5f98cab1019fe419fa1f4fdf`; PR #235 is merged; no open PRs were reported at the initial inventory. One open issue remains: #94, point-in-time quote/spread acceptance and owner-data economic validation.
+- Current code-bearing baseline remains PR #177 / source head `53a579576a961e0190699da36d4090778e3aee56`, with the owner-reported VMware result of 561 passed, 1 skipped, 0 failed, 82% coverage. This is historical evidence for that exact head, not a test result for current main.
+- Latest supplied owner diagnostics in README show model_ready=false, training disabled, no promoted horizon, all latest cycle decisions NO_TRADE, missing corporate-action catalogue coverage and no valid selected-signal spread / after-cost expectancy. These are owner-reported historical snapshots, not a live runtime observation from this session.
+- The corporate-action catalogue remains the primary owner-data blocker. The checked-in example is intentionally empty; the production file is owner-local and must not be guessed, overwritten or fabricated. The documented next action remains read-only inspection of the configured path and file metadata in the running VMware environment, followed by exhaustive official-source review before any training.
+- The current README previously listed Ruff, mypy and pytest as separate commands. This PR documents the single fail-fast command: `ruff check src tests && mypy && pytest --cov=crypto_trader --cov-report=term-missing`. Dependencies must already be installed in the active Python 3.12 virtual environment.
+- Validation boundary: this session used GitHub repository contents/metadata only. It did not have access to the owner's VMware runtime, local data, catalogue, SQLite stores, model artifacts or historical candle/quote archive. No local test command, backtest, model evaluation, line-by-line runtime audit or live API smoke test was run. No accuracy or profitability improvement is claimed.
+- Safety: paper-only remains mandatory; no credentials, settings, databases, catalogue, model state or trading state were changed. No live orders were placed.
