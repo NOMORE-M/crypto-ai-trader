@@ -1,7 +1,7 @@
 # Next-session handover — Crypto AI Trader
 
 **Last updated:** Tuesday, 22 December 2026 (Sydney)  
-**Current main:** contains code-bearing PR #280 plus documentation-only follow-ups #281, #282 and #283; PR #283 is merge commit `bc9b614518cca93902e1050a51ba852b1635bc96`. The latest code-bearing merge remains PR #280.  
+**Current main:** contains code-bearing PR #280 plus documentation-only follow-ups #281–#284; PR #284 is merge commit `3c8eb1f3d463568cc53c723b69c5ee3ae3fd2435` (merged 2026-12-21 23:37:15 UTC). The latest code-bearing merge remains PR #280.  
 **Purpose:** Continue issue #94 owner-data acceptance after the exact-head VMware validation and merge of PRs #279 and #280. Keep tracked repository changes GitHub-only, preserve local user files, do not run training/backfill during the data audit, and do not enable live trading.
 
 ## Latest continuation checkpoint — 22 December 2026 (Sydney; PRs #279/#280 merged)
