@@ -19,6 +19,7 @@ The attempted read-only request to `http://127.0.0.1:8765/api/settings` failed w
 - No service was started, no training endpoint was called, and no database, catalogue, settings or model files were touched by these checks. This is application unavailability, not evidence of data loss.
 - Do not start the application solely to complete this diagnostic. When the owner deliberately resumes normal operation, use the documented owner startup procedure, keep `APP_MODEL_TRAINING_ENABLED=false`, and begin with read-only GET endpoints. Do not call `/api/training/run` or enable scheduled training.
 - The first `git worktree remove /tmp/crypto-ai-trader-pr239` completed successfully; the later repeated attempt failed because the worktree was already gone. A subsequent `git worktree list | grep` confirmed it is absent. Do not prune or remove unrelated historical worktrees.
+
 ### Historical owner-local runtime and saved-training diagnostics — 21 December 2026 (Sydney)
 
 This is a historical snapshot from when the loopback service was running; the API timestamps below are UTC.
