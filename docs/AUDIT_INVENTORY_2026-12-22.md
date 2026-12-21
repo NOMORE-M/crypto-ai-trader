@@ -289,3 +289,12 @@ done
 ```
 
 Keep `APP_MODEL_TRAINING_ENABLED=false`. Do not call POST `/api/training/run`, backfill, train, promote or modify the owner database/WAL/SHM, catalogue, settings, registry or paper ledger. Live trading remains disabled.
+
+## 2026-12-22 addendum — Binance commission calculation defect
+
+- **Files:** `src/crypto_trader/exchanges/base.py` (`FeeSchedule`); `src/crypto_trader/exchanges/binance/spot.py` (`get_fee_schedule`, BUY quote-balance precheck, commission-component summation); `tests/test_binance_spot_adapter.py` (mocked commission response regression).
+- **Cause:** the Binance account-commission response has separate `maker`, `taker`, `buyer` and `seller` components in `standardCommission`, `taxCommission` and `specialCommission`. The former parser summed only maker/taker. The BUY funds precheck also used only the taker total.
+- **Impact:** side-specific fee estimates and BUY quote-funds preflight could be understated when buyer/seller components are non-zero. No actual account commission rate was accessed.
+- **Change on `fix/binance-side-aware-commissions-20261222`:** the normalized fee schedule now records buyer/seller rates and exposes side-aware maker/taker totals; the BUY precheck uses taker + buyer. The optional BNB discount is deliberately not applied, so the precheck retains the full undiscounted rate.
+- **Regression:** `test_binance_fee_schedule_includes_side_components_and_keeps_discount_conservative` covers all three commission component groups and BNB discount flags. Full owner VMware validation is pending; no tests are claimed to pass on this branch.
+- **Remaining fee limitation:** `OrderResult` still supports one commission asset per order. A fill sequence charging fees in multiple assets is not faithfully represented by that shape and needs a separate normalized multi-fee change before live use.

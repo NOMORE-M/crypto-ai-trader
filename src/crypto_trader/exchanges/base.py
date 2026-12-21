@@ -18,6 +18,7 @@ from ..foundation import (
     OrderExecutor,
     OrderRequest,
     OrderResult,
+    OrderSide,
 )
 from ..market_intelligence import MarketExchangeAdapter
 
@@ -250,16 +251,27 @@ class SymbolRules:
 
 @dataclass(frozen=True, slots=True)
 class FeeSchedule:
-    """Per-symbol commission fractions, not percentage points."""
+    """Per-symbol commission fractions, not percentage points.
+
+    Maker/taker describe liquidity; buyer/seller are additive side components.
+    Venue-specific discounts are not silently assumed by this normalized model.
+    """
 
     instrument: Instrument
     maker_fraction: Decimal
     taker_fraction: Decimal
     observed_at: datetime
     source: str
+    buyer_fraction: Decimal = _ZERO
+    seller_fraction: Decimal = _ZERO
 
     def __post_init__(self) -> None:
-        for name in ("maker_fraction", "taker_fraction"):
+        for name in (
+            "maker_fraction",
+            "taker_fraction",
+            "buyer_fraction",
+            "seller_fraction",
+        ):
             value = getattr(self, name)
             if not isinstance(value, Decimal) or not value.is_finite() or value < _ZERO:
                 raise ValueError(f"{name} must be a finite non-negative Decimal.")
@@ -268,6 +280,16 @@ class FeeSchedule:
         if not self.source.strip():
             raise ValueError("Fee schedule source cannot be empty.")
         object.__setattr__(self, "observed_at", self.observed_at.astimezone(UTC))
+
+    def maker_fraction_for(self, side: OrderSide) -> Decimal:
+        """Return maker liquidity rate plus the applicable buyer/seller rate."""
+        side_fraction = self.buyer_fraction if side is OrderSide.BUY else self.seller_fraction
+        return self.maker_fraction + side_fraction
+
+    def taker_fraction_for(self, side: OrderSide) -> Decimal:
+        """Return taker liquidity rate plus the applicable buyer/seller rate."""
+        side_fraction = self.buyer_fraction if side is OrderSide.BUY else self.seller_fraction
+        return self.taker_fraction + side_fraction
 
 
 @dataclass(frozen=True, slots=True)

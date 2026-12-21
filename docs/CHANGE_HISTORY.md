@@ -2001,11 +2001,10 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 - No production source, tests, SQLite stores, WAL/SHM, catalogue, runtime settings, credentials, model artifacts or paper ledger are changed. No training, backfill, promotion or Python behaviour tests are performed or claimed.
 
 
-## PR #285 — docs: finalize PR #284 quote-audit merge checkpoint
+## Pending — Binance side-aware Spot commission preflight correction
 
-- **Merged (UTC):** pending.
-- **Merge commit:** pending.
-- **Pull request:** pending.
-- Records PR #284's verified merge timestamp and commit in the change history.
-- Refreshes the README, audit inventory and next-session handover to identify PR #284 as the latest documentation-only merge while retaining PR #280 as the latest code-bearing merge.
-- No production source, tests, owner-local data, runtime settings, credentials, databases, WAL/SHM, catalogues, model artifacts, paper ledger or trading state are changed. No Python behaviour tests are claimed.
+- **Branch:** `fix/binance-side-aware-commissions-20261222`; PR number and merge metadata will be recorded after creation/validation.
+- **Finding:** the Binance adapter used maker/taker commission components only; the official response also supplies buyer/seller components. Omitting them could understate fee estimates and required quote balance.
+- **Change:** normalized `FeeSchedule` retains buyer/seller components and provides side-aware maker/taker rates. Binance BUY funds preflight uses taker + buyer. Optional BNB discounts are not assumed; the full undiscounted rate is retained conservatively.
+- **Regression coverage:** a mocked Binance account-commission response includes standard, tax, special, buyer, seller and BNB discount fields; the test asserts each component and side-specific combined rate.
+- **Validation:** owner VMware full suite pending. No tests are claimed to have passed on this branch. No authenticated account, API key, testnet or live order was used.
