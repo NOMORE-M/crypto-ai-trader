@@ -1,0 +1,346 @@
+"""Tests for the portable exchange contract and local adapters."""
+from __future__ import annotations
+
+from collections.abc import Sequence
+from datetime import UTC, datetime, timedelta
+from decimal import Decimal
+
+import pytest
+
+from crypto_trader.ai_prediction_decision import RiskLimits
+from crypto_trader.exchanges.base import (
+    ExchangeAdapter,
+    ExchangeAdapterError,
+    ExchangeBalance,
+    ExchangeErrorCode,
+    FeeSchedule,
+    RateLimit,
+    SymbolRules,
+)
+from crypto_trader.exchanges.mock import MockExchangeAdapter
+from crypto_trader.exchanges.paper import PaperExchangeAdapter
+from crypto_trader.foundation import (
+    Instrument,
+    MarketTicker,
+    OrderRequest,
+    OrderSide,
+    OrderStatus,
+    OrderType,
+)
+from crypto_trader.market_intelligence import (
+    Candle,
+    ExchangeCapabilities,
+    OrderBookLevel,
+    OrderBookSnapshot,
+)
+from crypto_trader.trading_execution import PaperExecutionConfig, TradingExecutionModule
+
+_ZERO = Decimal("0")
+
+
+class FakeClock:
+    def __init__(self) -> None:
+        self.current = datetime(2026, 12, 22, 12, 0, tzinfo=UTC)
+
+    def now_utc(self) -> datetime:
+        return self.current
+
+
+class FakeMarketData:
+    exchange_id = "mock"
+
+    def __init__(self, instrument: Instrument, clock: FakeClock) -> None:
+        self.instrument = instrument
+        self.clock = clock
+        self.ticker = MarketTicker(
+            instrument=instrument,
+            observed_at=clock.now_utc(),
+            last_price=Decimal("100"),
+            bid_price=Decimal("99"),
+            ask_price=Decimal("101"),
+        )
+        self._closed = False
+
+    @property
+    def capabilities(self) -> ExchangeCapabilities:
+        return ExchangeCapabilities(
+            exchange_id=self.exchange_id,
+            market_types=("crypto",),
+            product_types=("spot",),
+            public_tickers=True,
+            historical_ohlcv=True,
+            order_book=True,
+            websocket_tickers=False,
+            authenticated_data=False,
+        )
+
+    async def list_instruments(self, market_type: str | None = None) -> Sequence[Instrument]:
+        if market_type is not None and market_type != self.instrument.market_type:
+            return ()
+        return (self.instrument,)
+
+    async def get_ticker(self, instrument: Instrument) -> MarketTicker:
+        assert instrument == self.instrument
+        return self.ticker
+
+    async def get_ohlcv(
+        self,
+        instrument: Instrument,
+        timeframe: str,
+        start_time: datetime | None = None,
+        end_time: datetime | None = None,
+        limit: int = 500,
+    ) -> Sequence[Candle]:
+        return ()
+
+    async def has_aggregate_trades(
+        self,
+        instrument: Instrument,
+        start_time: datetime,
+        end_time: datetime,
+    ) -> bool:
+        return False
+
+    async def get_order_book(
+        self,
+        instrument: Instrument,
+        limit: int = 20,
+    ) -> OrderBookSnapshot:
+        return OrderBookSnapshot(
+            instrument=instrument,
+            observed_at=self.clock.now_utc(),
+            bids=(OrderBookLevel(price=Decimal("99"), quantity=Decimal("2")),),
+            asks=(OrderBookLevel(price=Decimal("101"), quantity=Decimal("3")),),
+        )
+
+    async def close(self) -> None:
+        self._closed = True
+
+
+def make_instrument() -> Instrument:
+    return Instrument(
+        exchange_id="mock",
+        symbol="BTCUSDT",
+        base_asset="BTC",
+        quote_asset="USDT",
+        market_type="crypto",
+        product_type="spot",
+        supports_long=True,
+        supports_short=False,
+        min_quantity=Decimal("0.01"),
+        min_notional=Decimal("10"),
+        price_increment=Decimal("0.01"),
+        quantity_increment=Decimal("0.01"),
+    )
+
+
+def make_order(
+    instrument: Instrument,
+    clock: FakeClock,
+    client_order_id: str,
+    *,
+    quantity: str = "2",
+    side: OrderSide = OrderSide.BUY,
+    order_type: OrderType = OrderType.MARKET,
+    limit_price: str | None = None,
+) -> OrderRequest:
+    return OrderRequest(
+        instrument=instrument,
+        side=side,
+        order_type=order_type,
+        quantity=Decimal(quantity),
+        client_order_id=client_order_id,
+        created_at=clock.now_utc(),
+        limit_price=Decimal(limit_price) if limit_price is not None else None,
+    )
+
+
+def make_rules(instrument: Instrument) -> SymbolRules:
+    return SymbolRules(
+        instrument=instrument,
+        price_tick=Decimal("0.01"),
+        quantity_step=Decimal("0.01"),
+        minimum_quantity=Decimal("0.01"),
+        maximum_quantity=Decimal("100"),
+        minimum_notional=Decimal("10"),
+        maximum_notional=Decimal("100000"),
+        market_quantity_step=Decimal("0.01"),
+    )
+
+
+def make_mock() -> tuple[MockExchangeAdapter, Instrument, FakeClock]:
+    clock = FakeClock()
+    instrument = make_instrument()
+    market = FakeMarketData(instrument, clock)
+    adapter = MockExchangeAdapter(
+        market,
+        clock,
+        balances=(ExchangeBalance("USDT", Decimal("10000")),),
+        symbol_rules=(make_rules(instrument),),
+        fee_schedules=(
+            FeeSchedule(
+                instrument=instrument,
+                maker_fraction=Decimal("0.001"),
+                taker_fraction=Decimal("0.001"),
+                observed_at=clock.now_utc(),
+                source="test",
+            ),
+        ),
+        rate_limits=(RateLimit("orders", "MINUTE", 1, 100, 2),),
+        server_clock_offset=timedelta(milliseconds=250),
+    )
+    return adapter, instrument, clock
+
+
+def require_exchange_contract(adapter: ExchangeAdapter) -> ExchangeAdapter:
+    """Static structural check: both adapters satisfy the complete protocol."""
+    return adapter
+
+
+@pytest.mark.asyncio
+async def test_mock_adapter_satisfies_contract_and_exposes_metadata() -> None:
+    adapter, instrument, clock = make_mock()
+    exchange: ExchangeAdapter = require_exchange_contract(adapter)
+
+    assert exchange.exchange_id == "mock"
+    assert exchange.capabilities.product_types == ("spot",)
+    assert (await exchange.get_balances())[0].total == Decimal("10000")
+    assert await exchange.get_symbol_rules(instrument) == make_rules(instrument)
+    assert (await exchange.get_fee_schedule(instrument)).taker_fraction == Decimal("0.001")
+    assert (await exchange.get_rate_limits())[0].used == 2
+    assert await exchange.synchronize_clock() == timedelta(milliseconds=250)
+    snapshot = await exchange.get_account_snapshot()
+    assert snapshot.observed_at == clock.now_utc()
+    assert snapshot.balances[0].asset == "USDT"
+    assert (await exchange.reconcile()).consistent
+    await exchange.close()
+
+
+@pytest.mark.asyncio
+async def test_mock_adapter_idempotency_partial_fill_and_cancel() -> None:
+    adapter, instrument, _clock = make_mock()
+    order = make_order(instrument, _clock, "stable-order-id")
+
+    first = await adapter.submit_order(order)
+    retried = await adapter.submit_order(order)
+    assert first.exchange_order_id == retried.exchange_order_id
+    assert first.status is OrderStatus.OPEN
+
+    with pytest.raises(ExchangeAdapterError) as duplicate:
+        await adapter.submit_order(
+            make_order(instrument, _clock, "stable-order-id", quantity="3")
+        )
+    assert duplicate.value.code is ExchangeErrorCode.DUPLICATE_ORDER_ID
+
+    partial = await adapter.apply_fill(
+        "stable-order-id",
+        Decimal("0.5"),
+        Decimal("101"),
+        fee_amount=Decimal("0.05"),
+        fee_currency="USDT",
+    )
+    assert partial.status is OrderStatus.PARTIALLY_FILLED
+    assert partial.filled_quantity == Decimal("0.5")
+    assert partial.average_fill_price == Decimal("101")
+    balances = {item.asset: item for item in await adapter.get_balances()}
+    assert balances["BTC"].free == Decimal("0.5")
+    assert balances["USDT"].free == Decimal("9949.45")
+    positions = await adapter.get_positions()
+    assert len(positions) == 1
+    assert positions[0].quantity == Decimal("0.5")
+
+    cancelled = await adapter.cancel_order("stable-order-id")
+    assert cancelled.status is OrderStatus.CANCELLED
+    assert cancelled.filled_quantity == Decimal("0.5")
+    assert await adapter.list_open_orders() == ()
+    await adapter.close()
+
+
+@pytest.mark.asyncio
+async def test_mock_adapter_validates_filters_and_kill_switch() -> None:
+    adapter, instrument, clock = make_mock()
+    bad_order = make_order(
+        instrument,
+        clock,
+        "bad-filter",
+        quantity="0.015",
+        order_type=OrderType.LIMIT,
+        limit_price="100.005",
+    )
+    rejected = await adapter.submit_order(bad_order)
+    assert rejected.status is OrderStatus.REJECTED
+
+    pending = await adapter.submit_order(
+        make_order(
+            instrument,
+            clock,
+            "pending-for-halt",
+            order_type=OrderType.LIMIT,
+            limit_price="90",
+        )
+    )
+    assert pending.status is OrderStatus.OPEN
+    cancelled = await adapter.halt()
+    assert len(cancelled) == 1
+    assert cancelled[0].client_order_id == "pending-for-halt"
+    assert cancelled[0].status is OrderStatus.CANCELLED
+
+    with pytest.raises(ExchangeAdapterError) as halted:
+        await adapter.submit_order(make_order(instrument, clock, "after-halt"))
+    assert halted.value.code is ExchangeErrorCode.EXCHANGE_HALTED
+    await adapter.close()
+
+
+@pytest.mark.asyncio
+async def test_paper_adapter_maps_account_and_preserves_paper_halt() -> None:
+    clock = FakeClock()
+    instrument = make_instrument()
+    market = FakeMarketData(instrument, clock)
+    limits = RiskLimits(
+        maximum_order_notional=Decimal("5000"),
+        maximum_instrument_exposure_fraction=Decimal("0.9"),
+        maximum_portfolio_exposure_fraction=Decimal("0.9"),
+        maximum_daily_loss_fraction=Decimal("0.5"),
+        maximum_drawdown_fraction=Decimal("0.75"),
+        maximum_open_positions=10,
+        maximum_market_price_age_seconds=10,
+    )
+    execution = TradingExecutionModule(
+        market_data_source=market,
+        risk_limits=limits,
+        config=PaperExecutionConfig(
+            database_path=":memory:",
+            quote_asset="USDT",
+            fee_rate=Decimal("0.001"),
+        ),
+        clock=clock,
+    )
+    adapter = PaperExchangeAdapter(market, execution, clock)
+    exchange: ExchangeAdapter = require_exchange_contract(adapter)
+
+    filled = await exchange.submit_order(make_order(instrument, clock, "paper-fill", quantity="1"))
+    assert filled.status is OrderStatus.FILLED
+
+    snapshot = await exchange.get_account_snapshot()
+    balances = {item.asset: item for item in snapshot.balances}
+    assert balances["BTC"].free == Decimal("1")
+    assert balances["USDT"].free > _ZERO
+    assert snapshot.positions[0].quantity == Decimal("1")
+    assert snapshot.positions[0].average_entry_price is not None
+    assert await exchange.reconcile()
+
+    resting = await exchange.submit_order(
+        make_order(
+            instrument,
+            clock,
+            "paper-resting",
+            order_type=OrderType.LIMIT,
+            limit_price="90",
+        )
+    )
+    assert resting.status is OrderStatus.OPEN
+    halted = await adapter.halt()
+    assert len(halted) == 1
+    assert halted[0].status is OrderStatus.CANCELLED
+    await adapter.close()
+    await execution.close()

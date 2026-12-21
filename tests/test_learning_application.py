@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import math
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
@@ -30,6 +31,7 @@ from crypto_trader.corporate_actions import (
     CorporateActionWindowRejected,
 )
 from crypto_trader.foundation import (
+    ApplicationLogBufferHandler,
     AppSettings,
     Instrument,
     MarketTicker,
@@ -5346,6 +5348,46 @@ async def test_partial_registry_coverage_trades_ready_horizon_without_waiting_fo
     registry.close()
 
 
+def test_application_log_buffer_is_bounded_ordered_and_truncates_messages() -> None:
+    handler = ApplicationLogBufferHandler(capacity=2, message_limit=32)
+    logger_name = "crypto_trader.test_buffer"
+
+    for index in range(3):
+        record = logging.LogRecord(
+            logger_name,
+            logging.INFO,
+            __file__,
+            1,
+            "message %d",
+            (index,),
+            None,
+        )
+        handler.emit(record)
+
+    entries = handler.tail(10)
+    assert [entry["message"] for entry in entries] == ["message 1", "message 2"]
+    assert all(entry["level"] == "INFO" for entry in entries)
+    assert all(entry["logger"] == logger_name for entry in entries)
+    assert all(entry["timestamp"].endswith("+00:00") for entry in entries)
+    assert handler.tail(1) == entries[-1:]
+    with pytest.raises(ValueError, match="positive integer"):
+        handler.tail(0)
+
+    long_record = logging.LogRecord(
+        logger_name,
+        logging.ERROR,
+        __file__,
+        2,
+        "%s",
+        ("x" * 100,),
+        None,
+    )
+    handler.emit(long_record)
+    truncated = handler.tail(1)[0]["message"]
+    assert len(truncated) == 32
+    assert truncated.endswith("… [truncated]")
+
+
 @pytest.mark.parametrize(
     "disconnect_error",
     (BrokenPipeError, ConnectionResetError, ConnectionAbortedError),
@@ -5503,7 +5545,7 @@ def test_registry_prediction_router_reports_per_horizon_model_coverage() -> None
 
 
 @pytest.mark.asyncio
-async def test_local_dashboard_is_loopback_only_and_get_only(tmp_path) -> None:
+async def test_local_dashboard_is_loopback_only_and_get_only(tmp_path, monkeypatch) -> None:
     from urllib.error import HTTPError
     from urllib.request import Request, urlopen
 
@@ -5543,6 +5585,44 @@ async def test_local_dashboard_is_loopback_only_and_get_only(tmp_path) -> None:
         assert health["trading_mode"] == "paper"
         assert health["live_trading_enabled"] is False
         assert health["model_ready"] is False
+
+        log_entries = [
+            {
+                "timestamp": "2026-12-22T00:00:00.000+00:00",
+                "level": "INFO",
+                "logger": "crypto_trader.test",
+                "message": "dashboard log entry <safe-text>",
+            },
+            {
+                "timestamp": "2026-12-22T00:00:01.000+00:00",
+                "level": "WARNING",
+                "logger": "crypto_trader.test",
+                "message": "dashboard warning",
+            },
+        ]
+        monkeypatch.setattr(
+            "crypto_trader.learning_application.recent_application_logs",
+            lambda limit: log_entries[-limit:],
+        )
+        with urlopen(f"{base_url}/api/logs?limit=2", timeout=3) as response:
+            logs = json.loads(response.read())
+        assert logs["count"] == 2
+        assert logs["limit"] == 2
+        assert logs["buffer_capacity"] == 2000
+        assert logs["entries"] == log_entries
+
+        with pytest.raises(HTTPError) as oversized_logs:
+            urlopen(f"{base_url}/api/logs?limit=501", timeout=3)
+        assert oversized_logs.value.code == 400
+        assert json.loads(oversized_logs.value.read())["error"] == "log_limit_out_of_range"
+
+        with pytest.raises(HTTPError) as duplicate_logs_limit:
+            urlopen(f"{base_url}/api/logs?limit=1&limit=2", timeout=3)
+        assert duplicate_logs_limit.value.code == 400
+        assert (
+            json.loads(duplicate_logs_limit.value.read())["error"]
+            == "log_limit_must_appear_once"
+        )
 
         with urlopen(f"{base_url}/api/portfolio", timeout=3) as response:
             portfolio = json.loads(response.read())
@@ -5679,6 +5759,13 @@ async def test_local_dashboard_is_loopback_only_and_get_only(tmp_path) -> None:
         assert "Closed positions" in page
         assert "Paper ledger integrity" in page
         assert "Dashboard pages" in page
+        assert "/api/logs" in page
+        assert 'data-page-link="logs"' in page
+        assert 'data-page="logs"' in page
+        assert 'id="logs-list"' in page
+        assert 'id="logs-level"' in page
+        assert "textContent=String(entry.message||\"\")" in page
+        assert "buffer resets when the application restarts" in page
         assert 'data-page="overview"' in page
         assert 'data-page="portfolio"' in page
         assert 'data-page="open-positions"' in page

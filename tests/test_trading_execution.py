@@ -1185,6 +1185,75 @@ async def test_partial_protective_exit_resumes_until_position_is_closed() -> Non
     await module.close()
 
 
+@pytest.mark.asyncio
+async def test_daily_equity_loss_baseline_rolls_over_and_survives_restart(tmp_path) -> None:
+    instrument = make_instrument()
+    clock = FakeClock()
+    database_path = str(tmp_path / "daily-equity-risk.sqlite3")
+    limits = RiskLimits(
+        maximum_order_notional=Decimal("5000"),
+        maximum_instrument_exposure_fraction=Decimal("0.9"),
+        maximum_portfolio_exposure_fraction=Decimal("0.9"),
+        maximum_daily_loss_fraction=Decimal("0.02"),
+        maximum_drawdown_fraction=Decimal("0.75"),
+        maximum_open_positions=10,
+        maximum_market_price_age_seconds=10,
+    )
+    module, source = make_module(
+        instrument,
+        clock,
+        database_path=database_path,
+        risk_limits=limits,
+    )
+    opened = await module.submit_order(
+        make_order(instrument, clock, "daily-equity-open", quantity="10")
+    )
+    assert opened.status is OrderStatus.FILLED
+
+    # The new UTC day must capture the previous persisted mark before the
+    # current quote is written, so the overnight mark loss is included.
+    clock.advance(timedelta(hours=12))
+    source.set_quote(
+        instrument,
+        last="70",
+        bid="69",
+        ask="71",
+        observed_at=clock.now_utc(),
+    )
+    first_snapshot = await module.get_snapshot(instrument)
+    assert first_snapshot.daily_starting_equity == Decimal("9990")
+    assert first_snapshot.equity == Decimal("9690")
+    assert first_snapshot.equity - first_snapshot.daily_starting_equity == Decimal("-300")
+    await module.close()
+
+    # Restarting on the same UTC day must not reset the loss baseline.
+    restarted, restarted_source = make_module(
+        instrument,
+        clock,
+        database_path=database_path,
+        risk_limits=limits,
+    )
+    restarted_source.set_quote(
+        instrument,
+        last="70",
+        bid="69",
+        ask="71",
+        observed_at=clock.now_utc(),
+    )
+    recovered_snapshot = await restarted.get_snapshot(instrument)
+    assert recovered_snapshot.daily_starting_equity == Decimal("9990")
+    assert recovered_snapshot.equity == Decimal("9690")
+
+    blocked = await restarted.submit_order(
+        make_order(instrument, clock, "daily-equity-blocked", quantity="1")
+    )
+    assert blocked.status is OrderStatus.REJECTED
+    details = restarted.store.get_order_details("daily-equity-blocked")
+    assert details is not None
+    assert "maximum_daily_loss_reached" in details.rejection_reasons
+    await restarted.close()
+
+
 def test_paper_execution_config_loads_explicit_environment_values() -> None:
     config = PaperExecutionConfig.from_env(
         {

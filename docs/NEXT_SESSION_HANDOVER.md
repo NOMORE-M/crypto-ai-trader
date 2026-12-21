@@ -18,6 +18,17 @@
 - Issue #94's latest effective-database audit found 616,796+ `spot_quote_snapshot_5m` records across the 542-instrument scope, but only from 16 Dec onward; the 99-point/instrument pre-split feature grid found 2,089 valid-spread cutoffs of 53,658 total (3.9% overall, 79.9% within quote-covered cutoffs). Snapshot continuity audit found 1,105 bucket timestamps, 993 exact 542-symbol buckets, 64 overfull buckets (up to 1,086 rows), 414 missing slots and a largest gap of 535 minutes. These are read-only diagnostics, not selected-signal/held-out acceptance. Keep training disabled and corporate-action gate closed.
 
 
+## Latest continuation checkpoint — 22 December 2026 (Sydney)
+
+### Dashboard Logs page — issue #270 / PR #270 in progress
+
+- The owner requested a dedicated dashboard location for application logs rather than relying only on the tmux terminal. Issue [#270](https://github.com/NOMORE-M/crypto-ai-trader/issues/270) tracks the feature; branch: `feat/dashboard-log-tab-20261222`.
+- The current design adds a **Logs** navigation page with timestamp, level, logger name and message; a minimum-severity filter; manual refresh; and automatic refresh every 10 seconds while the Logs page is open.
+- Backend: a thread-safe in-memory `ApplicationLogBufferHandler` is attached to the `crypto_trader` logger by `configure_logging`. It retains at most 2,000 records and caps each message at 4,000 characters. The read-only loopback `GET /api/logs?limit=300` endpoint validates limits from 1 through 500; the browser displays up to 300 latest entries and uses text-only DOM insertion.
+- The log tail is process-local and resets on application restart; it does not recover earlier output from the previous tmux terminal. No log file, SQLite table, or persistent logging store is added. The feature does not change trading behaviour or configuration.
+- Tests added for buffer ordering, bounded retention, per-message truncation, endpoint response shape and invalid limits, plus dashboard page/controls. **No Ruff, mypy or pytest result has been run or claimed yet.** The final exact PR head must pass the full owner VMware command before merge.
+- PR #268's Disconnect feature has already merged and passed owner VMware validation (581 passed, 1 skipped; 83% coverage). The owner fast-forwarded `~/GitHubTraderBot` to `525e886b0dcd073f1e4b9399e8afab8f5e2cb9af`, preserving the four existing untracked files, then gracefully stopped the old process via its original tmux pane and started the updated application. The owner verified HTTP 200 on `/api/health` and the `disconnect-button` element in the served page. Do not assume this current runtime contains the Logs tab until the new PR is merged and a normal restart is completed.
+
 ### Progress / Next — 21 December 2026
 
 - PR #249 remains the preceding code merge: 2026-12-21 03:27:54 UTC, `02087ab17e03b9bfcb2f9291ac28de7b36bffd03`. PR #250 was the intervening documentation checkpoint: `6afbbc11d44feb08521bee884c04302a783535bb`.
@@ -1605,3 +1616,47 @@ This is the authoritative post-merge update and supersedes the earlier PR #264 p
 - PR #266, `docs: finalize PR 265 merge record`, is a documentation-only follow-up. It finalizes PR #265's verified 2026-12-21 04:47:23 UTC merge metadata and records squash commit `0a89b0bbce9d3b421b3bd8d5dc06e466d9d5295b`.
 - PR #265's merge-history finalizer and one retry failed without a runner or steps. PR #266's own entry remains pending and will be checked against the repository's normal merge-history workflow after merge.
 - No application source, runtime, owner-local files, credentials, SQLite/WAL/SHM, catalogue, model artifacts, training or trading state is changed by this follow-up.
+
+
+### PR #273 — final combined validation checkpoint
+
+- Pull request: [#273](https://github.com/NOMORE-M/crypto-ai-trader/pull/273), draft, base `main`, head branch `feat/platform-independent-spot-exchange-20261222`.
+- This PR consolidates the dashboard Logs feature, repository/research audit, persisted UTC daily-equity risk stop, normalized exchange interface, paper/mock adapters and isolated Binance Spot adapter.
+- Final full test command from README: `ruff check src tests && mypy && pytest --cov=crypto_trader --cov-report=term-missing`.
+- No suite result exists for this PR yet. Do not merge without exact-head output from the owner VMware.
+- If green, merge PR #273, delete its branch, then close PRs #270, #271 and #272 as superseded and delete those feature branches. Continue with issue #94 using read-only owner-local data. If red, fix on a new disposable branch and rerun the full command.
+
+
+## PR #273 — response to first owner VMware run
+
+- The owner ran the combined command on Python 3.12.3 at original commit `7cd2e785f3b6b320fcc3aed184ef605de1c60045`.
+- Ruff exited non-zero with 72 findings. The shell's `&&` chain means mypy and pytest were not reached.
+- Fixed the reported lint issues in the exchange contract, Binance adapter, mock/paper adapters and their tests. First correction commit: `2d2e1982e103f12f2f4948d5a3a10ebfb52924b7`; follow-up formatting commit: `4c88e719db5874bae883aea9b8eabaf7ecfd762c`.
+- The current branch head has advanced. Pull it before rerunning; do not use the old 7cd commit for acceptance.
+- Ruff has not been rerun; mypy and pytest have not run for this integration PR. Keep PR #273 draft until the complete exact-head suite is green.
+
+
+## PR #274 merged — awaiting final PR #273 validation (22 December 2026)
+
+- PR #274, [Fix Binance adapter typing, imports and journal SQL](https://github.com/NOMORE-M/crypto-ai-trader/pull/274), was squash-merged into PR #273. Squash commit and new PR #273 branch head at this checkpoint: `ad4a70543c94fdc87a076e6ad1742491ebde9a24`.
+- Owner VMware results on the unchanged PR #274 head `881134c3f776d3e657a42fe00879b6fa0e0a1af5`: Ruff passed; mypy reported no issues in 20 source files; pytest reported 595 passed, 1 skipped, 81% total coverage. Ruff and pytest were in one command; mypy was run separately, all on the same unchanged SHA.
+- The PR #274 corrections include proper package-relative imports, Mapping-based API parameters, typed JSON account validation, credential narrowing, SQLite parameter-tuple separators in journal/kill-switch statements, and a journal update regression test.
+- These results validate the PR #274 head only. The merged PR #273 tree at `ad4a70543c94fdc87a076e6ad1742491ebde9a24` still requires one complete exact-head command: `ruff check src tests && mypy && pytest --cov=crypto_trader --cov-report=term-missing`.
+- Keep PR #273 draft and unmerged until the full suite is green on its final head. Do not merge it on the strength of pre-merge PR #274 results alone.
+
+
+## Owner rerun on merged PR #273 head — 22 December 2026
+
+- Owner checked out and fast-forwarded `feat/platform-independent-spot-exchange-20261222` to exact head `e74ae0ead012f35cd40b03d1438ecef96efac7ab`, Python 3.12.3.
+- `ruff check src tests`: all checks passed.
+- `pytest --cov=crypto_trader --cov-report=term-missing`: 595 passed, 1 skipped in 42.30s; total coverage 81%. The single skip is the optional read-only public Binance integration test gated by `BINANCE_PUBLIC_INTEGRATION=1`.
+- The command pasted for this run did not contain `mypy`. The preceding mypy success (`Success: no issues found in 20 source files`) was on PR #274's pre-merge head `881134c3f776d3e657a42fe00879b6fa0e0a1af5`, not explicitly invoked at `e74ae0e`.
+- **Remaining acceptance step:** run `mypy` alone on the unchanged `e74ae0ead012f35cd40b03d1438ecef96efac7ab` checkout. Do not change files or pull new commits before doing so. If it passes, the exact PR #273 head has all three validation results. Then merge #273, remove its branch, close #270–#272 as superseded, and continue issue #94. If it fails, fix and rerun the complete suite.
+
+
+## Mypy completed on PR #273 docs-only successor — 22 December 2026
+
+- Owner ran `mypy` on exact branch head `ade3b1f7d3c023b09b574e36cd4cf552acc97440`; result: `Success: no issues found in 20 source files`.
+- On parent head `e74ae0ead012f35cd40b03d1438ecef96efac7ab`, owner previously ran Ruff (all checks passed) and pytest (595 passed, 1 skipped, 81% total coverage).
+- The e74→ade commit changed only `README.md`, `docs/CHANGE_HISTORY.md` and `docs/NEXT_SESSION_HANDOVER.md`; no source or test files changed.
+- This is effectively a green source/test result across the unchanged code tree, but for exact final-head acceptance run the complete command below once on the current PR #273 head after this documentation update. Do not create another docs commit after that final validation before merging.

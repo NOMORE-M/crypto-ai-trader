@@ -17,6 +17,8 @@ import re
 import sqlite3
 import sys
 import tempfile
+import threading
+from collections import deque
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -761,8 +763,73 @@ class OrderExecutor(Protocol):
 # =============================================================================
 
 
+APPLICATION_LOG_BUFFER_CAPACITY = 2_000
+_APPLICATION_LOG_MESSAGE_LIMIT = 4_000
+
+
+class ApplicationLogBufferHandler(logging.Handler):
+    """Keep a bounded, thread-safe tail of application log records in memory."""
+
+    def __init__(
+        self,
+        *,
+        capacity: int = APPLICATION_LOG_BUFFER_CAPACITY,
+        message_limit: int = _APPLICATION_LOG_MESSAGE_LIMIT,
+    ) -> None:
+        super().__init__()
+        if capacity < 1:
+            raise ValueError("Log buffer capacity must be positive.")
+        if message_limit < 16:
+            raise ValueError("Log message limit must be at least 16 characters.")
+        self.capacity = capacity
+        self.message_limit = message_limit
+        self._records: deque[dict[str, str]] = deque(maxlen=capacity)
+        self._records_lock = threading.Lock()
+
+    def emit(self, record: logging.LogRecord) -> None:
+        try:
+            message = record.getMessage()
+            if record.exc_info:
+                formatter = self.formatter or logging.Formatter()
+                message = f"{message}\n{formatter.formatException(record.exc_info)}"
+            if len(message) > self.message_limit:
+                marker = "… [truncated]"
+                message = message[: self.message_limit - len(marker)] + marker
+            entry = {
+                "timestamp": datetime.fromtimestamp(record.created, UTC).isoformat(
+                    timespec="milliseconds"
+                ),
+                "level": record.levelname,
+                "logger": record.name[:200],
+                "message": message,
+            }
+            with self._records_lock:
+                self._records.append(entry)
+        except Exception:
+            self.handleError(record)
+
+    def tail(self, limit: int = 250) -> list[dict[str, str]]:
+        """Return the newest records in chronological order."""
+        if isinstance(limit, bool) or not isinstance(limit, int) or limit < 1:
+            raise ValueError("Log tail limit must be a positive integer.")
+        with self._records_lock:
+            return [dict(item) for item in list(self._records)[-limit:]]
+
+
+_APPLICATION_LOG_BUFFER_HANDLER: ApplicationLogBufferHandler | None = None
+_APPLICATION_LOG_BUFFER_SETUP_LOCK = threading.Lock()
+
+
+def recent_application_logs(limit: int = 250) -> list[dict[str, str]]:
+    """Return recent in-process application log records, newest records last."""
+    handler = _APPLICATION_LOG_BUFFER_HANDLER
+    if handler is None:
+        return []
+    return handler.tail(limit)
+
+
 def configure_logging(level: str | int = "INFO") -> logging.Logger:
-    """Configure a console logger without duplicating stream handlers.
+    """Configure console output and a bounded in-memory application log tail.
 
     Existing host-application handlers are preserved. Secret values must never
     be passed to log methods; SecretValue is redacted when formatted.
@@ -802,7 +869,14 @@ def configure_logging(level: str | int = "INFO") -> logging.Logger:
         )
         root_logger.addHandler(handler)
 
-    return logging.getLogger("crypto_trader")
+    application_logger = logging.getLogger("crypto_trader")
+    global _APPLICATION_LOG_BUFFER_HANDLER
+    with _APPLICATION_LOG_BUFFER_SETUP_LOCK:
+        if _APPLICATION_LOG_BUFFER_HANDLER is None:
+            _APPLICATION_LOG_BUFFER_HANDLER = ApplicationLogBufferHandler()
+            application_logger.addHandler(_APPLICATION_LOG_BUFFER_HANDLER)
+
+    return application_logger
 
 
 @dataclass(frozen=True, slots=True)
