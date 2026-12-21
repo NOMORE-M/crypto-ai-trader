@@ -1433,11 +1433,41 @@ No owner-data training, model promotion, candle rewrite, SQLite mutation, local 
 - The validation shell remained in `/tmp/crypto-ai-trader-pr239` at the end of the supplied transcript. Unless already removed, remove this temporary worktree only after fast-forwarding the normal checkout on `main` and checking its status. Do not use `--force`; do not remove or manually delete any merged GitHub branch.
 - No live execution, order/risk policy, database migration, owner-local SQLite/catalogue/settings/model state, credentials or live trading was changed.
 
-### Safe owner checkout cleanup after PR #240 is merged
+## PR #240 — documentation merge follow-up (21 December 2026, Sydney)
 
-From the normal repository root, first check `git status --short` and confirm the checkout is on `main`. Preserve the four untracked files. When tracked files are clean, fetch and fast-forward main, then remove only the temporary test worktree with `git worktree remove /tmp/crypto-ai-trader-pr239`. A normal non-forced removal is intentional: it will refuse to remove a dirty worktree.
+- PR #240 merged at 2026-12-21 02:28:49 UTC as `37a0b4560336a5f1d3a76b152d25a5387b16a433`, the current `main` tip at this checkpoint. It is documentation-only; PR #239 remains the latest code-bearing merge.
+- GitHub confirms the `docs/record-pr239-validation-20261221` branch was automatically deleted under `delete_branch_on_merge=true`. Do not manually delete merged branches.
 
-### Next engineering task
+### Safe owner checkout sync and temporary-worktree cleanup
 
-- Continue issue #94: add bounded point-in-time Binance Spot spread snapshots for the training universe. The existing quote-capture evidence does not prove selected-signal-time spread availability. Inspect the issue and current implementation before proposing code; preserve bounded storage, event-time alignment and fail-closed behavior.
-- Keep `APP_MODEL_TRAINING_ENABLED=false` until owner-local corporate-action evidence and point-in-time spread coverage are adequate. Do not run training or promote a candidate as a substitute for those data gates.
+The supplied terminal transcript ended in `/tmp/crypto-ai-trader-pr239`; its continued existence has not been checked from the owner machine. The main checkout should be fast-forwarded before removing that temporary worktree. Preserve all four untracked files previously shown by `git status --short` and any other local files.
+
+From the normal checkout:
+
+```bash
+cd ~/GitHubTraderBot &&
+test "$(git branch --show-current)" = main &&
+git status --short &&
+git diff --quiet &&
+git diff --cached --quiet &&
+git fetch origin &&
+git merge-base --is-ancestor HEAD origin/main &&
+git merge --ff-only origin/main &&
+git worktree list
+```
+
+The two diff checks protect tracked local edits; the untracked owner files are intentionally left untouched. Inspect `git worktree list`. Only when it shows `/tmp/crypto-ai-trader-pr239`, remove that temporary checkout from the main repository root with:
+
+```bash
+git worktree remove /tmp/crypto-ai-trader-pr239
+```
+
+Do not use `--force`, `git clean` or `git reset`. A non-forced removal should refuse if the temporary worktree has local changes.
+
+### Next owner-side acceptance work — issue #94
+
+- Do **not** create a second quote collector: broad all-symbol Binance Spot bookTicker capture (PR #97), same-bucket idempotency (PR #118), held-out all-row and selected-signal spread metrics (PR #143), snapshot-only provider wiring (PR #145), and point-in-time feature/corporate-action safeguards (PR #157) are already on main.
+- The next gate is read-only owner-data acceptance: after the fast-forward, inspect the active capture settings and status, quote age, storage headroom, and the distribution of persisted point-in-time quote observations over the actual historical feature/test interval. Confirm the local database path from `/api/settings`; do not infer it from the repository directory.
+- Distinguish absent observations, observations received after the feature cutoff, stale quotes, malformed values, locked quotes and crossed quotes. Keep event-time/cutoff, same-instrument, two-bar freshness, positive-price and `best_bid < best_ask` rules unchanged. Never back-date current quotes.
+- Before any owner-data retraining, verify the owner-local corporate-action catalogue against the intended universe and historical interval using authoritative source records. The checked-in example remains empty and is not evidence of coverage.
+- Keep `APP_MODEL_TRAINING_ENABLED=false`. Do not invoke `/api/training/run`, enable scheduled training, promote a candidate, edit the catalogue speculatively, or weaken calibration, sample-support, spread or after-cost gates until the corporate-action and point-in-time spread evidence is adequate. After those gates are met, inspect `/api/training` before allowing one scheduled multiplier-1 evaluation; do not queue a duplicate while it is running.
