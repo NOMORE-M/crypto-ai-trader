@@ -667,11 +667,11 @@ class IndependentRiskManager:
                     assessed_at,
                     "reduce_only_order_exceeds_existing_position_quantity",
                 )
-            if order_notional > snapshot.instrument_exposure:
-                return self._rejected(
-                    assessed_at,
-                    "reduce_only_order_exceeds_existing_instrument_exposure",
-                )
+            # A reduce-only order cannot increase base exposure once its side
+            # and quantity are bounded by the signed position above. Do not
+            # compare its executable bid/ask notional with the portfolio's
+            # last-marked exposure: a normal spread can make a valid close
+            # appear larger than that mark and incorrectly reject protection.
             return RiskDecision(
                 status=RiskDecisionStatus.APPROVED,
                 assessed_at=assessed_at,
