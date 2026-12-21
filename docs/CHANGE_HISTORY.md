@@ -1590,16 +1590,24 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 
 
 ## PR #238 — docs: finalize current-main VMware evidence checkpoint
-- Status: pending merge
-- Summary: synchronize the README checkpoint to PR #237's exact merge commit, consolidate duplicate owner VMware validation bullets, and remove duplicated branch auto-deletion wording.
-- Validation: documentation-only review of the previously supplied owner terminal output and verified PR #237 merge metadata. No new Python behaviour tests or fresh VMware run are claimed.
+- Merged (UTC): 2026-12-21 02:15:36 UTC
+- Merge commit: [2f52e2a](https://github.com/NOMORE-M/crypto-ai-trader/commit/2f52e2a828377e26ccc5892eb8641605628875b4)
+- Pull request: [#238](https://github.com/NOMORE-M/crypto-ai-trader/pull/238)
+- Summary: synchronized the README checkpoint to PR #237's exact merge commit, consolidated duplicate owner VMware validation evidence and removed duplicated branch auto-deletion wording.
+- Validation: documentation-only review of the previously supplied owner terminal output and verified PR #237 merge metadata. No new Python behaviour tests or fresh VMware run were claimed.
 - Safety: no application source, owner-local files, databases/WAL/SHM, catalogue, settings, model artifacts, runtime, training or trading state changed.
 
-
 ## PR #239 — fix: reject partial Spot flow feature windows
-- Status: pending owner VMware validation
-- Summary: make notional-derived flow and trade-count features fail closed when any completed bucket contains missing, malformed or negative required values; bump market-feature definition from v10 to v11 and reject v10 artifacts for routing/promotion.
-- Reproduction: the test-first commit adds assertions to the existing missing-notional fixture and parameterized cases for missing, malformed and negative notionals/counts. Under the pre-fix implementation, a missing seller notional is accumulated as zero and the quote-imbalance/buyer-fraction features are still emitted; missing trade counts are converted to zero. This was verified by reading the exact pre-fix calculation path; the regression tests have not been executed in this environment, so no failing or passing test run is claimed.
-- Fix: only sum notional fields when both are present, finite and non-negative; publish imbalance/fraction only when all selected buckets are valid and total notional is positive. Publish summed trade count only when every selected bucket has an integer count >= 0. Incomplete/malformed windows yield `None`.
-- Safety: no live execution, order/risk policy, database migration or owner-local data changes. Existing artifacts remain readable but v10 is incompatible with v11 routing/promotion.
-- Validation: **pending** exact-head VMware run of `ruff check src tests && mypy && pytest --cov=crypto_trader --cov-report=term-missing`. Do not merge until actual output is supplied and all checks pass.
+- Merged (UTC): 2026-12-21 02:26:41 UTC
+- Merge commit: [b4b74ab](https://github.com/NOMORE-M/crypto-ai-trader/commit/b4b74ab275c2f782950c870698fd2a886d6471bc)
+- Pull request: [#239](https://github.com/NOMORE-M/crypto-ai-trader/pull/239)
+- Summary: made Spot-flow quote imbalance, buyer fraction and trade-count features fail closed when any selected completed bucket contains missing, malformed or negative required values. Bumped market-feature definition compatibility from v10 to v11; v10 artifacts remain readable for audit but are ineligible for current routing/promotion.
+- Regression evidence: test-first commits added missing-notional assertions before the implementation change, followed by parametrized missing, malformed and negative notional/count cases. The pre-fix partial-window values were statically traced from the calculation path, not executed.
+- Owner VMware validation on exact tested PR head `8997d7dc5e027e0ef2ce146e95a7c5d63372323e` (Python 3.12.3): Ruff **All checks passed**; mypy **no issues in 14 source files**; pytest **566 passed, 1 skipped, 0 failed in 55.22s**; coverage **82%** (11,199 statements). The one skip is the optional read-only Binance integration at `tests/test_market_intelligence.py:3075`, gated by `BINANCE_PUBLIC_INTEGRATION=1`. This is owner-supplied local test evidence, not a hosted Actions result.
+- Safety: no live execution, order/risk policy, database migration or owner-local data changes. No live orders were enabled or placed.
+
+## PR #240 — docs: record PR #239 validation and merge checkpoint
+- Status: pending merge
+- Summary: update README, change history and handover to record PR #239's exact-head VMware validation, merge commit, v11 compatibility state and automatic branch deletion; correct the stale pending-validation checkpoint.
+- Validation: documentation-only review against owner-supplied terminal output and verified GitHub PR/commit/branch metadata. No Python behaviour tests are required or claimed.
+- Safety: no application source, credentials, owner-local files, databases/WAL/SHM, catalogue, settings, model artifacts, runtime, training or trading state changed.
