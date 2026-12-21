@@ -2320,6 +2320,46 @@ def test_spot_quote_snapshot_provider_is_deterministic_for_unordered_observation
     assert unordered["spread_percent"] == Decimal("2")
 
 
+def test_spot_flow_quote_timestamp_cannot_exceed_receive_timestamp() -> None:
+    selected = instrument()
+    latest = candle(24)
+    bucket_start_ms = int(
+        (latest.open_time - timedelta(minutes=1)).timestamp() * 1000
+    )
+    received_at = latest.open_time - timedelta(seconds=30)
+    impossible_quote_time_ms = int(
+        (latest.open_time + timedelta(seconds=30)).timestamp() * 1000
+    )
+    observation = MarketObservation(
+        source_id="binance-spot",
+        dataset="spot_microstructure_1m",
+        observed_at=received_at,
+        payload={
+            "bucket_start_ms": bucket_start_ms,
+            "timeframe": "1m",
+            "quote_observed_at_ms": impossible_quote_time_ms,
+            "best_bid": "99",
+            "best_ask": "101",
+            "bid_quantity": "2",
+            "ask_quantity": "6",
+        },
+        instrument=selected,
+        external_id="BTCUSDT:future-quote-time",
+    )
+
+    features = SpotMicrostructureFeatureProvider().calculate(
+        selected,
+        "1m",
+        (latest,),
+        None,
+        None,
+        (observation,),
+    )
+
+    assert features["spread_percent"] is None
+    assert features["top_book_imbalance"] is None
+
+
 def test_spot_quote_snapshot_provider_uses_only_fresh_point_in_time_quotes() -> None:
     selected = instrument()
     latest = candle(24)
