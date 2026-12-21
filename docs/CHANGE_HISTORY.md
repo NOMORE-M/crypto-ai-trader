@@ -1544,7 +1544,16 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 
 
 ## PR #233 — docs: record model and decision diagnostics
+- Merged (UTC): 2026-12-21 01:54:38 UTC
+- Merge commit: [25e0f1e](https://github.com/NOMORE-M/crypto-ai-trader/commit/25e0f1e8144e7628a571bd5bde2e3d1849580526)
+- Pull request: [#233](https://github.com/NOMORE-M/crypto-ai-trader/pull/233)
+- Summary: recorded the owner-supplied read-only model-registry and decision-diagnostics output: 296 registry rows, zero available horizons, zero eligible fallback candidates from 223 evaluated, the eight-horizon 400/400 NO_TRADE cycle and its common corporate-action coverage-missing reason, per-horizon test-row/selected-signal spread evidence, and absent net-return/corporate-action provenance fields. Recorded the confirmed owner sync to PR #232 and added the next read-only active catalogue-path/file inspection using `GET /api/settings` and the current `CorporateActionCatalogue` loader semantics.
+- Safety: documentation-only. No application source, owner-local files, databases/WAL/SHM, catalogue, settings, model artifacts, runtime, training or trading state changed. The new procedure only reads settings and catalogue metadata/content; no catalogue population or training was requested.
+- Validation: reviewed the exact user-supplied API output, PR #232 merge metadata, current main, and the source definitions for the GET endpoints, settings description and catalogue loader. No Python behaviour tests or owner source-code validation were claimed.
+
+
+## PR #234 — docs: finalize PR 233 model diagnostic checkpoint
 - Status: pending merge
-- Summary: record the owner-supplied read-only model-registry and decision-diagnostics output: 296 registry rows, zero available horizons, zero eligible fallback candidates from 223 evaluated, the eight-horizon 400/400 NO_TRADE cycle and its common corporate-action coverage-missing reason, per-horizon test-row/selected-signal spread evidence, and absent net-return/corporate-action provenance fields. Record the confirmed owner sync to PR #232 and add the next read-only active catalogue-path/file inspection using `GET /api/settings` and the current `CorporateActionCatalogue` loader semantics.
-- Safety: documentation-only. No application source, owner-local files, databases/WAL/SHM, catalogue, settings, model artifacts, runtime, training or trading state changed. The new procedure only reads settings and catalogue metadata/content; no catalogue population or training is requested.
-- Validation: reviewed the exact user-supplied API output, PR #232 merge metadata, current main, and the source definitions for the GET endpoints, settings description and catalogue loader. No Python behaviour tests or owner source-code validation are claimed.
+- Summary: record PR #233's exact merge timestamp and SHA, update README and next-session handover to current main, and make the next owner action a fast-forward followed by the read-only corporate-action catalogue path/file inspection.
+- Safety: documentation-only. No application source, owner-local files, databases/WAL/SHM, catalogue, settings, model artifacts, runtime, training or trading state changed.
+- Validation: verified PR #233 merge metadata, current main SHA, sole permanent branch, zero open PRs, and the three-file documentation-only diff. No Python behaviour tests or owner commands are claimed.
