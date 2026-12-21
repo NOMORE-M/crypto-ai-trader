@@ -97,6 +97,8 @@ class BinanceSpotAdapter:
         allow_trading: bool = False,
         recv_window_ms: int = 5000,
         max_read_retries: int = 3,
+        max_market_data_age_seconds: float = 5.0,
+        error_halt_threshold: int = 5,
         logger: logging.Logger | None = None,
     ) -> None:
         if (api_key is None) != (api_secret is None):
@@ -105,6 +107,10 @@ class BinanceSpotAdapter:
             raise ValueError("recv_window_ms must be in [1, 60000].")
         if max_read_retries < 0:
             raise ValueError("max_read_retries cannot be negative.")
+        if not math.isfinite(max_market_data_age_seconds) or max_market_data_age_seconds <= 0:
+            raise ValueError("max_market_data_age_seconds must be positive.")
+        if error_halt_threshold < 1:
+            raise ValueError("error_halt_threshold must be positive.")
         if allow_trading and (api_key is None or api_secret is None):
             raise ValueError("Trading requires API credentials.")
         tracked = tuple(tracked_instruments)
@@ -129,6 +135,9 @@ class BinanceSpotAdapter:
         self._allow_trading = allow_trading
         self._recv_window_ms = recv_window_ms
         self._max_read_retries = max_read_retries
+        self._max_market_data_age_seconds = max_market_data_age_seconds
+        self._error_halt_threshold = error_halt_threshold
+        self._consecutive_errors = 0
         self._logger = logger or logging.getLogger("crypto_trader.exchange.binance")
         self._client = client or httpx.AsyncClient(
             base_url="https://api.binance.com",
@@ -165,7 +174,16 @@ class BinanceSpotAdapter:
     async def get_ticker(self, instrument: Instrument) -> MarketTicker:
         self._ensure_open()
         self._validate_instrument(instrument)
-        return await self._public.get_ticker(instrument)
+        ticker = await self._public.get_ticker(instrument)
+        age = (self._clock.now_utc() - ticker.observed_at).total_seconds()
+        if age < -2.0 or age > self._max_market_data_age_seconds:
+            self._record_failure()
+            raise ExchangeAdapterError(
+                ExchangeErrorCode.UNAVAILABLE,
+                "Binance Spot ticker is stale or future-dated; trading data gate is closed.",
+            )
+        self._consecutive_errors = 0
+        return ticker
 
     async def get_ohlcv(
         self,
@@ -196,7 +214,16 @@ class BinanceSpotAdapter:
     ) -> OrderBookSnapshot:
         self._ensure_open()
         self._validate_instrument(instrument)
-        return await self._public.get_order_book(instrument, limit)
+        book = await self._public.get_order_book(instrument, limit)
+        age = (self._clock.now_utc() - book.observed_at).total_seconds()
+        if age < -2.0 or age > self._max_market_data_age_seconds:
+            self._record_failure()
+            raise ExchangeAdapterError(
+                ExchangeErrorCode.UNAVAILABLE,
+                "Binance Spot order book is stale or future-dated; trading data gate is closed.",
+            )
+        self._consecutive_errors = 0
+        return book
 
     async def get_balances(self) -> Sequence[ExchangeBalance]:
         account = await self._account()
@@ -579,6 +606,7 @@ class BinanceSpotAdapter:
     async def resume(self) -> None:
         async with self._order_lock:
             self._halted = False
+            self._consecutive_errors = 0
             self._write_halt_state(False)
 
     async def reconcile(self) -> ExchangeReconciliationReport:
@@ -736,6 +764,7 @@ class BinanceSpotAdapter:
                     headers={"X-MBX-APIKEY": self._api_key.reveal()} if signed else None,
                 )
             except (httpx.TimeoutException, httpx.TransportError) as exc:
+                self._record_failure()
                 if mutation:
                     raise ExchangeAdapterError(
                         ExchangeErrorCode.TIMEOUT_UNKNOWN,
@@ -747,6 +776,7 @@ class BinanceSpotAdapter:
                 await asyncio.sleep(min(0.5 * (2**attempt), 5.0))
                 continue
             if response.status_code in (418, 429):
+                self._record_failure()
                 retry_after = self._retry_after(response)
                 if response.status_code == 418 or attempt + 1 >= attempts:
                     raise ExchangeAdapterError(
@@ -759,6 +789,7 @@ class BinanceSpotAdapter:
                 await asyncio.sleep(retry_after if retry_after is not None else min(0.5 * (2**attempt), 5.0))
                 continue
             if response.status_code >= 500:
+                self._record_failure()
                 raise ExchangeAdapterError(
                     ExchangeErrorCode.TIMEOUT_UNKNOWN if mutation else ExchangeErrorCode.UNAVAILABLE,
                     "Binance server error; request outcome must be reconciled.",
@@ -769,8 +800,10 @@ class BinanceSpotAdapter:
             try:
                 data = response.json()
             except ValueError as exc:
+                self._record_failure()
                 raise ExchangeAdapterError(ExchangeErrorCode.UNKNOWN, "Binance returned invalid JSON.") from exc
             if response.is_error or isinstance(data, dict) and "code" in data and int(data["code"]) < 0:
+                self._record_failure()
                 code = str(data.get("code", response.status_code)) if isinstance(data, dict) else str(response.status_code)
                 category = self._error_category(response.status_code, code)
                 raise ExchangeAdapterError(
@@ -780,8 +813,16 @@ class BinanceSpotAdapter:
                     venue_code=code,
                     outcome_unknown=mutation and code in {"-1007", "-1006"},
                 )
+            self._consecutive_errors = 0
             return data
+        self._record_failure()
         raise ExchangeAdapterError(ExchangeErrorCode.UNAVAILABLE, "Binance request retry budget exhausted.")
+
+    def _record_failure(self) -> None:
+        self._consecutive_errors += 1
+        if self._consecutive_errors >= self._error_halt_threshold and hasattr(self, "_journal"):
+            self._halted = True
+            self._write_halt_state(True)
 
     def _init_journal(self) -> None:
         if self._journal_path != ":memory:":
