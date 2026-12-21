@@ -125,8 +125,8 @@ def test_training_summary_compatibility_marks_legacy_versions_outdated() -> None
         },
         {
             "field": "market_feature_definition_version",
-            "expected": 12,
-            "actual": 10,
+            "expected": 13,
+            "actual": 12,
         },
         {
             "field": "model_candidate_evaluation_version",
