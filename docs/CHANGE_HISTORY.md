@@ -1680,10 +1680,10 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 - Safety: no secrets, owner-local files, runtime settings, databases, model artifacts or trading state changed. No service was started, no training was run, and no live orders were enabled or placed.
 
 
-## PR pending — fix: align market cost, risk and minimum-notional price bases
+## PR #251 — fix: align market cost, risk and minimum-notional price bases
 - Merged (UTC): pending
 - Merge commit: pending
-- Pull request: pending
+- Pull request: [#251](https://github.com/NOMORE-M/crypto-ai-trader/pull/251) (open)
 - Summary: make round-trip cost estimation fail closed on locked books, which are ineligible under the strict positive-spread rule. Pass configured paper slippage into the independent market-order risk gate and add a conservative positive slippage reserve to market-order notional checks. Apply minimum-notional validation against the simulated side-specific market execution price including slippage, while limit orders remain checked at their limit price. Add regression tests for locked quotes, slippage-aware risk limits and BUY/SELL min-notional outcomes when last trade differs from executable side price.
 - Validation: pending exact-head owner VMware run. Require Python 3.12 Ruff, strict mypy and the entire pytest suite with coverage on the exact final PR head. No test pass, merge or hosted Actions result is claimed.
 - Safety: no secrets, owner-local files, runtime settings, databases, model artifacts or trading state changed. No service was started, no training was run, and no live orders were enabled or placed.
