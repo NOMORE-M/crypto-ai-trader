@@ -256,7 +256,7 @@ No commented-out executable blocks or unexplained `pass` bodies were found by th
 
 ## Current 22 December post-merge addendum
 
-- **Current `main`:** contains code-bearing PR #280 plus documentation-only follow-ups #281 and #282. At the PR #280 code-merge point, the tree SHA `0bf85c9bca58cd6e9bf055e0fc21ae9256aeea7d` was identical to the exact owner-tested integration tree at `7964281346b4e5c6736c7ddbbadac7859fde1a8c`. The later documentation merges changed only Markdown; all 37 `src/` and `tests/` blob SHAs remain identical to that tested tree.
+- **Current `main`:** contains code-bearing PR #280 plus documentation-only follow-ups #281–#283; PR #283 merged as `bc9b614518cca93902e1050a51ba852b1635bc96`. At the PR #280 code-merge point, the tree SHA `0bf85c9bca58cd6e9bf055e0fc21ae9256aeea7d` was identical to the exact owner-tested integration tree at `7964281346b4e5c6736c7ddbbadac7859fde1a8c`. The later documentation merges changed only Markdown; all 37 `src/` and `tests/` blob SHAs remain identical to that tested tree.
 - **PR #279:** merged as `ccfd74713bda7a3edc3d4803751068d8c8903d37`. Adds read-only batch-cadence/receive-time/gap reporting and strict JSON-integer bucket timestamp handling in both quote-continuity and batch-cadence SQL queries.
 - **PR #280:** merged as `ec307f8b3ca442da8f332d747eafe5023efea4aa`. Exposes existing paper risk limits to validated environment/dashboard configuration and prevents bool-as-int/float coercion.
 - **Latest owner VMware validation (Python 3.12.3, exact tested head `7964281346b4e5c6736c7ddbbadac7859fde1a8c`):** Ruff all checks passed; mypy no issues in 20 source files; pytest **601 passed, 1 skipped, 0 failed in 55.61s**; coverage **82%** (12,633 statements; 2,312 missed). The optional read-only Binance public integration test was skipped because `BINANCE_PUBLIC_INTEGRATION=1` was not enabled.
@@ -264,17 +264,28 @@ No commented-out executable blocks or unexplained `pass` bodies were found by th
 - **Issue #94 is the only open issue.** Its remaining work is owner-local quote continuity/freshness, selected-signal spread validity at each held-out feature cutoff, and exhaustive exact-instrument corporate-action eligibility. PR #279's batch report is a diagnostic, not proof that these gates pass.
 - **Model/strategy:** no new chronological walk-forward OOS metrics, entry-threshold precision/recall, confidence calibration, after-cost PnL, max drawdown, time-underwater, full-cycle bear/bull test, local-low/high detector, or DCA tranche results were measured. The checked-in 2026 sample is not multiple complete cycles and its holdout has been examined.
 - **Live readiness:** Spot only; no Margin/Futures path. No live order was sent. The adapter is isolated and not runtime-wired; durable local state, full dynamic/account filter coverage, account-specific fee treatment, absolute quantity cap and account permission confirmation remain outstanding. Keep paper mode and private keys blank.
-- **Branch hygiene:** the merged feature branches and documentation-only PR #281/#282 branches were automatically deleted. Three older non-main refs remain for review: `docs/2026-12-22-audit-research-inventory`, `feat/dashboard-log-tab-20261222`, and `fix/daily-mark-to-market-loss-20261222`. The owner also created local rescue branch `rescue/pre-switch-20261222` for detached commit `033b663e047da29d32fc067e8084d6437d97a690`; preserve it until separately reviewed.
+- **Branch hygiene:** the merged feature branches and documentation-only PR #281–#283 branches were automatically deleted. Three older non-main refs remain for review: `docs/2026-12-22-audit-research-inventory`, `feat/dashboard-log-tab-20261222`, and `fix/daily-mark-to-market-loss-20261222`. The owner also created local rescue branch `rescue/pre-switch-20261222` for detached commit `033b663e047da29d32fc067e8084d6437d97a690`; preserve it until separately reviewed.
 
-### Next action
+### Owner-local quote continuity and batch-cadence audit — 22 December 2026
 
-After confirming the active owner market-data path and that broad quote capture was deliberately enabled, run the read-only command documented in `docs/LOCAL_PAPER_SOAK_RUNBOOK.md`:
+The owner ran the merged read-only coverage diagnostic against the configured active market-data directory. The report was generated at **2026-12-21T23:26:35.653913Z**, spans **2026-12-16T05:45:00Z–2026-12-21T23:25:00Z**, and reports 543 quote series.
+
+- **Cadence:** 1,166 aligned five-minute batches from 1,653 possible slots; 487 unobserved slots; 70.5384% interval coverage; 230 inter-batch gaps; longest gap 535 minutes / 106 missing slots (20 Dec 16:40 UTC to 21 Dec 01:35 UTC).
+- **Daily batches:** 178 (16 Dec), 238 (17 Dec), 237 (18 Dec), 246 (19 Dec), 154 (20 Dec), 113 (21 Dec).
+- **Batch sizes:** 1,102 batches had 542 distinct instruments; 64 had 543. Sixty batches had a second receive-time row set (48 with 1,084 observations, 12 with 1,086). Invalid bucket rows, unaligned batches and unaligned rows were zero.
+- **Universe proxy:** 540/540 instruments in the latest local active-ticker reference had at least one aligned bucket. The ticker entries were 846,361–850,342 seconds old at report generation (~9.8 days). All observed batches had 542 or 543 instruments, above the reference count of 540. The report explicitly labels the ticker inventory as a cardinality reference, not the exact historical rotating universe.
+- **Per-series continuity:** the report's continuity records show 1,166 distinct snapshot buckets, 487 unobserved intervals and 60 duplicate interval rows. Missing stored quote buckets may reflect collector interruption, invalid/duplicate input or absence of a valid two-sided quote; they do not prove missing trades or an exchange outage. The report excludes leading/trailing intervals outside the measured endpoints.
+- **Evidence limit:** the report is read-only and does not validate bid/ask payload values, selected feature-cutoff freshness, selected-signal spread coverage, after-cost economics or corporate-action eligibility. `training_window_scope_included=false`. The database and all four expected SQLite stores existed at the confirmed configured path; no database/WAL/SHM/catalogue/settings changes were reported.
+
+### Next action — inspect the existing application without starting training
+
+If the existing loopback application is already running, collect GET-only status from `/api/quote-capture`, `/api/training`, `/api/models` and `/api/settings`. Do not restart the app solely for this diagnostic. Compare all-held-out-row spread coverage against selected-signal coverage and after-cost availability for the newest compatible model records. Read the active `APP_CORPORATE_ACTION_CATALOGUE_PATH`; for a relative path, resolve it against the running application's working directory and inspect metadata/coverage without editing the file.
 
 ```bash
-crypto-ai-trader-sqlite coverage \
-  --data-dir <owner-confirmed-active-data-directory> \
-  --timeframe 5m --include-quote-continuity --include-quote-batch-cadence
+for endpoint in quote-capture training models settings; do
+  echo "===== GET /api/$endpoint ====="
+  curl --show-error --fail --silent --max-time 5 "http://127.0.0.1:8765/api/$endpoint" | python -m json.tool
+done
 ```
 
-Review batch size, receive-time spans, inventory age and missing cadence slots/gaps. Then verify positive point-in-time spread coverage for every selected held-out signal and exact-instrument corporate-action eligibility independently. The diagnostic writes no SQLite data; keep training disabled and do not backfill, modify databases/WAL/SHM, catalogue, settings, models or paper ledger until owner-data acceptance passes.
-
+Keep `APP_MODEL_TRAINING_ENABLED=false`. Do not call POST `/api/training/run`, backfill, train, promote or modify the owner database/WAL/SHM, catalogue, settings, registry or paper ledger. Live trading remains disabled.

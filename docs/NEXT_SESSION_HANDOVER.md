@@ -1,7 +1,7 @@
 # Next-session handover — Crypto AI Trader
 
 **Last updated:** Tuesday, 22 December 2026 (Sydney)  
-**Current main:** contains code-bearing PR #280 plus later documentation-only follow-ups #281 and #282; the latest code-bearing merge remains PR #280.  
+**Current main:** contains code-bearing PR #280 plus documentation-only follow-ups #281, #282 and #283; PR #283 is merge commit `bc9b614518cca93902e1050a51ba852b1635bc96`. The latest code-bearing merge remains PR #280.  
 **Purpose:** Continue issue #94 owner-data acceptance after the exact-head VMware validation and merge of PRs #279 and #280. Keep tracked repository changes GitHub-only, preserve local user files, do not run training/backfill during the data audit, and do not enable live trading.
 
 ## Latest continuation checkpoint — 22 December 2026 (Sydney; PRs #279/#280 merged)
@@ -1723,3 +1723,33 @@ This is the authoritative post-merge update and supersedes the earlier PR #264 p
 - Regressions added for both mismatch cases. Market-feature definition compatibility advances to v13; v12 artifacts remain parseable for audit but cannot route/promote under the new code.
 - **Pending owner validation:** run Ruff, strict mypy and full pytest on PR #275's exact head. No model accuracy or profitability claim is made.
 - **Issue #94 owner-local gates remain blocked:** inspect the active catalogue path and real `data/corporate_action_catalogue.json` metadata/coverage read-only; confirm forward quote capture freshness and storage/disk/backup headroom; compare all-row vs selected-signal spread coverage in the next multiplier-1 run; only then evaluate per-horizon calibration, support and after-cost LONG protective-path returns. Do not edit the owner catalogue, database/WAL/SHM, settings, registry or model artifacts from a remote repository session. Keep `TRADING_MODE=paper`, `LIVE_TRADING_ENABLED=false`, no private credentials and no live orders.
+
+
+## Owner-local broad quote continuity and batch-cadence result — 22 December 2026 (Sydney)
+
+The owner supplied the full read-only `crypto-ai-trader-sqlite coverage` output from the configured active market-data directory. The report timestamp is **2026-12-21T23:26:35.653913Z**; the observed quote window ends at **2026-12-21T23:25:03.548Z**. The database path existed and all four expected stores (`market_data.sqlite3`, `paper_trading.sqlite3`, `application.sqlite3`, `model_registry.sqlite3`) were present. The diagnostic reports itself read-only; no store, WAL/SHM, setting or catalogue modification was reported.
+
+- The `spot_quote_snapshot_5m` batch series contains **1,166 aligned batches** between 2026-12-16 05:45 UTC and 2026-12-21 23:25 UTC. There are **1,653 expected five-minute slots**, **487 unobserved slots**, an interval coverage ratio of **0.705384 (70.54%)**, and **230 separate gap intervals**.
+- The longest gap is **535 minutes**, from 2026-12-20 16:40 UTC to 2026-12-21 01:35 UTC, representing 106 missing five-minute slots. The report's notes are explicit: unobserved intervals mean no valid quote row was stored; this may reflect capture interruption, invalid/duplicate data or no valid two-sided quote. It does not prove missing trades or an exchange outage. Leading/trailing intervals outside the observed span are excluded.
+- Batch counts by UTC date: 16 Dec 178; 17 Dec 238; 18 Dec 237; 19 Dec 246; 20 Dec 154; 21 Dec 113. Distinct-instrument distribution: 542 in 1,102 batches and 543 in 64 batches. Sixty batches contained two receive-time row sets (48 with 1,084 rows and 12 with 1,086); invalid bucket rows, unaligned batches and unaligned rows were zero.
+- The latest local active-ticker reference contains 540 instruments; 540/540 had at least one aligned quote bucket (100% universe-presence coverage, zero symbols without any aligned bucket). However, the newest/oldest ticker-row ages were 846,361–850,342 seconds (about 9.8 days) at report time, and every batch held 542 or 543 distinct instruments—above the stale 540-instrument reference. This inventory is a cardinality proxy only, not the exact historical/rotating training universe.
+- The per-series continuity records report 1,166 distinct buckets, 487 unobserved intervals and 60 duplicate interval rows across the measured endpoints. Numeric timestamp alignment and universe presence do not validate bid/ask payload values, freshness at each feature cutoff or executable spread. The report's `training_window_scope_included` is false; it does not report held-out selected-signal coverage or after-cost returns.
+
+**Disposition:** forward quote data is present across the broad universe, but the observed five-minute cadence is incomplete. This audit does not satisfy issue #94's selected-signal spread gate or corporate-action gate. It is a historical snapshot from 21 December UTC; its 92.105-second last-observation age applied only at report generation and must not be described as current feed freshness on 22 December.
+
+### Next owner inspection — GET-only, no training
+
+When the already-running loopback application is available, collect the following status endpoints. They are GET-only. Do not restart the application just to obtain this snapshot; if it is stopped/unavailable, report that fact rather than starting training or changing settings.
+
+```bash
+for endpoint in quote-capture training models settings; do
+  echo "===== GET /api/$endpoint ====="
+  curl --show-error --fail --silent --max-time 5 "http://127.0.0.1:8765/api/$endpoint" | python -m json.tool
+done
+```
+
+- `/api/quote-capture`: current `task_running`, status, last success, error and last result; this is not inferred from the old coverage report.
+- `/api/training` and `/api/models`: compare `test_rows_with_spread` / `test_row_spread_coverage` with `selected_signals_with_spread` / `selected_signal_spread_coverage` for the newest compatible records. Record the training fingerprint, selected-signal counts, missing spread reasons and net-return availability. Do not call POST `/api/training/run`.
+- `/api/settings`: read the active `APP_CORPORATE_ACTION_CATALOGUE_PATH`. The application resolves a relative path from its own working directory, so a shell-relative path is conclusive only if that is the same directory. Inspect the real catalogue's path, metadata, validity and exact-instrument coverage read-only; the checked-in empty example is not owner-data evidence.
+- Keep `APP_MODEL_TRAINING_ENABLED=false`. Do not edit the catalogue, database/WAL/SHM, settings, registry, model artifacts or paper ledger; do not backfill, train, promote, request private exchange access or send live orders. Keep `TRADING_MODE=paper`, `LIVE_TRADING_ENABLED=false` and credentials blank.
+

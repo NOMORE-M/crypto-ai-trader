@@ -1983,8 +1983,19 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 
 ## PR #283 — docs: finalize PR #282 merge metadata and current-state handover
 
-- **Merged (UTC):** pending.
-- **Merge commit:** pending.
+- **Merged (UTC):** 2026-12-21 23:03:28 UTC (22 December 2026, 10:03:28 Sydney).
+- **Merge commit:** [bc9b614](https://github.com/NOMORE-M/crypto-ai-trader/commit/bc9b614518cca93902e1050a51ba852b1635bc96).
 - **Pull request:** [#283](https://github.com/NOMORE-M/crypto-ai-trader/pull/283).
 - Documentation-only follow-up: records PR #282 merge metadata and removes stale point-in-time `main` SHA references from the current README/audit/handover status while preserving the verified PR #280 source/test validation checkpoint.
 - No production source, tests, runtime settings, owner-local data, credentials or trading state are changed. No Python behavior tests are claimed.
+
+
+## PR #284 — docs: record owner quote-cadence audit and refresh issue #94 handover
+
+- **Merged (UTC):** pending.
+- **Merge commit:** pending.
+- **Pull request:** [#284](https://github.com/NOMORE-M/crypto-ai-trader/pull/284).
+- Records the owner's read-only 21 December UTC broad quote continuity/batch-cadence report supplied on 22 December: 1,166/1,653 aligned five-minute slots, 487 unobserved slots, 230 gap intervals and a 535-minute longest gap; distinguishes 540/540 stale-reference universe presence from selected-signal spread evidence.
+- Updates README Progress / Next, the audit inventory and next-session handover with the observed cadence, evidence limits and GET-only next checks for current quote-capture, training/model spread diagnostics and corporate-action catalogue path.
+- Finalizes the verified merge timestamp/SHA for documentation-only PR #283.
+- No production source, tests, SQLite stores, WAL/SHM, catalogue, runtime settings, credentials, model artifacts or paper ledger are changed. No training, backfill, promotion or Python behaviour tests are performed or claimed.
