@@ -1014,7 +1014,7 @@ async function disconnectRuntime(){
  const button=byId("disconnect-button");
  if(!button||button.disabled||disconnectRequestInProgress||runtimeStopAccepted)return;
  const confirmed=window.confirm(
-  "Disconnect the running application? The active cycle and any in-flight background work will finish before the scheduler, quote capture and protective-exit monitor stop and the dashboard closes. Paper positions, databases and settings are kept; protective-exit monitoring will not continue until the app is started again."
+  "Disconnect the running application? The active cycle and any in-flight background work will finish before the scheduler, quote capture and protective-exit monitor stop and the dashboard closes. Paper positions, databases and settings are kept; the protective-exit monitor will not continue running until the app is started again."
  );
  if(!confirmed)return;
  disconnectRequestInProgress=true;
