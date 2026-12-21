@@ -445,8 +445,18 @@ async def test_ambiguous_order_timeout_is_journalled_and_never_resent(tmp_path) 
                             "status": "TRADING",
                             "isSpotTradingAllowed": True,
                             "filters": [
-                                {"filterType": "PRICE_FILTER", "minPrice": "0.01", "maxPrice": "100000", "tickSize": "0.01"},
-                                {"filterType": "LOT_SIZE", "minQty": "0.001", "maxQty": "100", "stepSize": "0.001"},
+                                {
+                                    "filterType": "PRICE_FILTER",
+                                    "minPrice": "0.01",
+                                    "maxPrice": "100000",
+                                    "tickSize": "0.01",
+                                },
+                                {
+                                    "filterType": "LOT_SIZE",
+                                    "minQty": "0.001",
+                                    "maxQty": "100",
+                                    "stepSize": "0.001",
+                                },
                                 {
                                     "filterType": "MARKET_LOT_SIZE",
                                     "minQty": "0.001",

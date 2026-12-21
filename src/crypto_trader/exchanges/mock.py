@@ -1,9 +1,9 @@
 """Deterministic in-memory exchange adapter for unit tests and simulations."""
 from __future__ import annotations
 
+from collections.abc import Sequence
 from datetime import datetime, timedelta
 from decimal import Decimal
-from collections.abc import Sequence
 
 from ..foundation import Clock, Instrument, MarketTicker, OrderRequest, OrderResult, OrderStatus
 from ..market_intelligence import (

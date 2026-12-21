@@ -6,11 +6,11 @@ MarketDataSource / OrderExecutor ports from foundation.py.
 """
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from enum import StrEnum
-from collections.abc import Sequence
 from typing import Protocol
 
 from ..foundation import (

@@ -15,9 +15,9 @@ import logging
 import math
 import re
 import sqlite3
+from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
-from collections.abc import Sequence
 from typing import Any, Protocol
 from urllib.parse import urlencode
 
@@ -610,7 +610,10 @@ class BinanceSpotAdapter:
             raise ExchangeAdapterError(ExchangeErrorCode.UNAVAILABLE, "Binance order not found.")
         if result.status not in _OPEN:
             return result
-        instrument = self._known_orders.get(client_order_id) or self._journal_instrument(client_order_id)
+        instrument = (
+            self._known_orders.get(client_order_id)
+            or self._journal_instrument(client_order_id)
+        )
         if instrument is None:
             raise ExchangeAdapterError(
                 ExchangeErrorCode.UNAVAILABLE,

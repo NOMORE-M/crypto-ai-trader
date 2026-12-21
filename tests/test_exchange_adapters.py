@@ -1,9 +1,9 @@
 """Tests for the portable exchange contract and local adapters."""
 from __future__ import annotations
 
+from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
-from collections.abc import Sequence
 
 import pytest
 
