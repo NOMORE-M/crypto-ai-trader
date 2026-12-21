@@ -1807,7 +1807,8 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 ## PR #268 — feat: add graceful dashboard disconnect control
 - Merged (UTC): pending
 - Merge commit: pending
-- Pull request: pending
+- Pull request: [#268](https://github.com/NOMORE-M/crypto-ai-trader/pull/268) (draft, open)
+- Tested PR head: `1b24333b40acc5bef14c1afe5f942c8139d7f6ac`
 - Branch: `feat/dashboard-graceful-disconnect-20261221`
 - Summary: add an always-visible, confirmed dashboard Disconnect action backed by a loopback-only same-origin POST endpoint. The stop request is marshalled safely from the HTTP worker thread to the scheduler event loop; the active cycle and existing background cleanup complete before the runtime closes the dashboard and stores. Add regression tests for rejected origins, accepted and duplicate stop requests, graceful completion and the non-running response.
 - Validation: pending owner VMware validation on the exact final PR head using `ruff check src tests && mypy && pytest --cov=crypto_trader --cov-report=term-missing`. No test pass is claimed before the owner supplies the output.
