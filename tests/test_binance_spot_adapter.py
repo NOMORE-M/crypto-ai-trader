@@ -380,6 +380,12 @@ async def test_binance_dynamic_filters_parse_and_fetch_five_minute_average() -> 
                     }],
                 },
             )
+        if request.url.path == "/api/v3/referencePrice":
+            assert request.url.params["symbol"] == "BTCUSDT"
+            return httpx.Response(
+                200,
+                json={"symbol": "BTCUSDT", "referencePrice": None, "timestamp": now_ms},
+            )
         if request.url.path == "/api/v3/avgPrice":
             assert request.url.params["symbol"] == "BTCUSDT"
             return httpx.Response(
@@ -406,11 +412,112 @@ async def test_binance_dynamic_filters_parse_and_fetch_five_minute_average() -> 
 
 
 @pytest.mark.asyncio
+async def test_binance_dynamic_price_filter_uses_non_null_reference_before_average() -> None:
+    clock = FakeClock()
+    pair = instrument()
+    now_ms = int(clock.now_utc().timestamp() * 1000)
+    requested: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requested.append(request.url.path)
+        if request.url.path == "/api/v3/referencePrice":
+            return httpx.Response(
+                200,
+                json={
+                    "symbol": "BTCUSDT",
+                    "referencePrice": "125.5",
+                    "timestamp": now_ms,
+                },
+            )
+        raise AssertionError(f"Unexpected fallback request: {request.url}")
+
+    adapter = make_adapter(httpx.MockTransport(handler), clock, pair)
+    rules = SymbolRules(
+        instrument=pair,
+        price_tick=None,
+        quantity_step=None,
+        minimum_quantity=None,
+        maximum_quantity=None,
+        minimum_notional=None,
+        percent_price_multiplier_up=Decimal("1.2"),
+        percent_price_multiplier_down=Decimal("0.8"),
+        percent_price_avg_minutes=1,
+        percent_price_bid_multiplier_up=Decimal("1.1"),
+        percent_price_bid_multiplier_down=Decimal("0.9"),
+        percent_price_ask_multiplier_up=Decimal("1.2"),
+        percent_price_ask_multiplier_down=Decimal("0.8"),
+        percent_price_by_side_avg_minutes=5,
+    )
+    reference = await adapter._get_percent_price_reference(
+        pair,
+        rules,
+        MarketTicker(instrument=pair, last_price=Decimal("100"), observed_at=clock.now_utc()),
+    )
+    assert reference == Decimal("125.5")
+    assert requested == ["/api/v3/referencePrice"]
+    await adapter.close()
+
+
+@pytest.mark.asyncio
+async def test_binance_open_orders_reject_rows_without_identity_fields() -> None:
+    clock = FakeClock()
+    pair = instrument()
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/api/v3/time":
+            return httpx.Response(200, json={"serverTime": int(clock.now_utc().timestamp() * 1000)})
+        if request.url.path == "/api/v3/openOrders":
+            return httpx.Response(200, json=[{
+                "symbol": "BTCUSDT",
+                "side": "BUY",
+                "origQty": "1",
+                "executedQty": "0",
+                "price": "100",
+            }])
+        raise AssertionError(f"Unexpected mocked route: {request.method} {request.url}")
+
+    adapter = make_adapter(httpx.MockTransport(handler), clock, pair)
+    with pytest.raises(ExchangeAdapterError, match="identity fields were missing"):
+        await adapter.list_open_orders()
+    await adapter.close()
+
+
+@pytest.mark.asyncio
+async def test_binance_account_filters_reject_missing_symbol_filter_array() -> None:
+    clock = FakeClock()
+    pair = instrument()
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/api/v3/time":
+            return httpx.Response(200, json={"serverTime": int(clock.now_utc().timestamp() * 1000)})
+        if request.url.path == "/api/v3/myFilters":
+            return httpx.Response(
+                200,
+                json={"exchangeFilters": [], "assetFilters": [], "rateLimits": []},
+            )
+        raise AssertionError(f"Unexpected mocked route: {request.method} {request.url}")
+
+    adapter = make_adapter(httpx.MockTransport(handler), clock, pair)
+    with pytest.raises(ExchangeAdapterError, match="account-specific filters response was malformed"):
+        await adapter._get_account_filters(pair)
+    await adapter.close()
+
+
+@pytest.mark.asyncio
 async def test_binance_dynamic_price_filter_blocks_unsupported_and_stale_averages() -> None:
     clock = FakeClock()
     pair = instrument()
 
     def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/api/v3/referencePrice":
+            return httpx.Response(
+                200,
+                json={
+                    "symbol": "BTCUSDT",
+                    "referencePrice": None,
+                    "timestamp": int(clock.now_utc().timestamp() * 1000),
+                },
+            )
         if request.url.path == "/api/v3/avgPrice":
             return httpx.Response(
                 200,

@@ -434,10 +434,57 @@ class BinanceSpotAdapter:
         }
         if not windows:
             return None
+
+        # Binance applies a non-null symbol reference price before using the
+        # filter's VWAP fallback. A last-price/avgPrice approximation would be
+        # wrong for symbols that currently have a separate reference price.
+        reference_payload: Any | None
+        try:
+            reference_payload = await self._public_signed_host_get(
+                "/api/v3/referencePrice",
+                {"symbol": self._symbol(instrument)},
+            )
+        except ExchangeAdapterError as exc:
+            if exc.venue_code != "-2043":
+                raise
+            reference_payload = None
+
+        if reference_payload is not None:
+            if not isinstance(reference_payload, dict):
+                raise ExchangeAdapterError(
+                    ExchangeErrorCode.UNAVAILABLE,
+                    "Binance reference-price response was malformed.",
+                )
+            raw_reference = reference_payload.get("referencePrice")
+            if raw_reference is not None:
+                reference = self._positive_or_none(raw_reference)
+                timestamp = reference_payload.get("timestamp")
+                if (
+                    reference is None
+                    or isinstance(timestamp, bool)
+                    or not isinstance(timestamp, int)
+                    or timestamp <= 0
+                ):
+                    raise ExchangeAdapterError(
+                        ExchangeErrorCode.UNAVAILABLE,
+                        "Binance reference-price response was incomplete.",
+                    )
+                observed_at = datetime.fromtimestamp(timestamp / 1000, tz=UTC)
+                age = (self._clock.now_utc() - observed_at).total_seconds()
+                if age < -2.0 or age > self._max_market_data_age_seconds:
+                    raise ExchangeAdapterError(
+                        ExchangeErrorCode.UNAVAILABLE,
+                        "Binance reference price is stale or future-dated; dynamic price filter gate is closed.",
+                    )
+                return reference
+
+        # No reference price is currently set (or Binance returned -2043):
+        # fall back to last trade when avgPriceMins is zero, otherwise to the
+        # documented five-minute average endpoint.
         if len(windows) != 1:
             raise ExchangeAdapterError(
                 ExchangeErrorCode.INVALID_ORDER,
-                "Binance price-band filters use different average windows; local validation is unavailable.",
+                "Binance price-band filters require different fallback windows; local validation is unavailable.",
             )
         minutes = next(iter(windows))
         if minutes == 0:
@@ -490,6 +537,7 @@ class BinanceSpotAdapter:
             not isinstance(payload, dict)
             or not isinstance(payload.get("assetFilters"), list)
             or not isinstance(payload.get("exchangeFilters"), list)
+            or not isinstance(payload.get("symbolFilters"), list)
         ):
             raise ExchangeAdapterError(
                 ExchangeErrorCode.UNKNOWN,
@@ -508,7 +556,12 @@ class BinanceSpotAdapter:
                     item, "maxNumOrders"
                 )
         for item in payload["assetFilters"]:
-            if not isinstance(item, dict) or item.get("filterType") != "MAX_ASSET":
+            if not isinstance(item, dict):
+                raise ExchangeAdapterError(
+                    ExchangeErrorCode.UNKNOWN,
+                    "Binance account asset-filter row was malformed.",
+                )
+            if item.get("filterType") != "MAX_ASSET":
                 continue
             asset = item.get("asset")
             limit = self._positive_or_none(item.get("limit"))

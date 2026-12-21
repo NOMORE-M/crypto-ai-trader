@@ -127,6 +127,8 @@ class AssetLimit:
     limit: Decimal
 
     def __post_init__(self) -> None:
+        if not isinstance(self.asset, str):
+            raise ValueError("Asset filter code must be a string.")
         asset = self.asset.strip().upper()
         if not asset:
             raise ValueError("Asset filter code cannot be empty.")
