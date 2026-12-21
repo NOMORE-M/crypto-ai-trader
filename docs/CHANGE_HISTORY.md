@@ -1535,7 +1535,16 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 
 
 ## PR #232 — docs: record PR 231 current checkpoint
-- Status: pending merge
-- Summary: record PR #231's exact merge timestamp and SHA, refresh README and next-session handover to current main, and retain the last owner-confirmed VMware SHA and the next read-only model/decision diagnostics step.
+- Merged (UTC): 2026-12-21 01:47:23 UTC
+- Merge commit: [e5214a3](https://github.com/NOMORE-M/crypto-ai-trader/commit/e5214a30a66d7a3c7370944c4026817f20fef5d3)
+- Pull request: [#232](https://github.com/NOMORE-M/crypto-ai-trader/pull/232)
+- Summary: recorded PR #231's exact merge timestamp and SHA, refreshed README and next-session handover to current main, and retained the last owner-confirmed VMware SHA and next read-only model/decision diagnostics step.
 - Safety: documentation-only. No application source, owner-local files, databases/WAL/SHM, corporate-action catalogue, settings, model artifacts, runtime, training or trading state changed.
-- Validation: verified PR #231 merge metadata, current main SHA, sole permanent branch, zero open PRs, and the three-file documentation-only diff. No Python behaviour tests or owner commands are claimed.
+- Validation: verified PR #231 merge metadata, current main SHA, sole permanent branch, zero open PRs, and the three-file documentation-only diff. No Python behaviour tests or owner commands were claimed.
+
+
+## PR #233 — docs: record model and decision diagnostics
+- Status: pending merge
+- Summary: record the owner-supplied read-only model-registry and decision-diagnostics output: 296 registry rows, zero available horizons, zero eligible fallback candidates from 223 evaluated, the eight-horizon 400/400 NO_TRADE cycle and its common corporate-action coverage-missing reason, per-horizon test-row/selected-signal spread evidence, and absent net-return/corporate-action provenance fields. Record the confirmed owner sync to PR #232 and add the next read-only active catalogue-path/file inspection using `GET /api/settings` and the current `CorporateActionCatalogue` loader semantics.
+- Safety: documentation-only. No application source, owner-local files, databases/WAL/SHM, catalogue, settings, model artifacts, runtime, training or trading state changed. The new procedure only reads settings and catalogue metadata/content; no catalogue population or training is requested.
+- Validation: reviewed the exact user-supplied API output, PR #232 merge metadata, current main, and the source definitions for the GET endpoints, settings description and catalogue loader. No Python behaviour tests or owner source-code validation are claimed.
