@@ -7,8 +7,8 @@
 
 ### GitHub and owner-workspace state
 
-- Repository: private NOMORE-M/crypto-ai-trader. PR #231 merged at 2026-12-21 01:46:16 UTC as `abef61848482224c790f0432bc120d020f80b4ad`; this was current main at the start of this documentation update. PRs #180–#231 are documentation-only; latest code-bearing merge remains PR #177, `3aabb719a1908712118762c14a9db28aec6bda5e`.
-- The owner supplied these fast-forward transcripts: VMware moved from 21a4e0c566355394a996712f24adfb1382da771c to c13a2d9 after PR #218, then to `1393705a05f3be07ceec528303e27d399f91e6f5`, then to `a590b29436612a91d08ea666b3d49dfebd468313` after PR #225. The owner subsequently fast-forwarded from `a590b29436612a91d08ea666b3d49dfebd468313` to `c3d105fc8e192c781b434fd5d350901c30315dba` after PR #229; the exact transcript shows all four untracked files listed before and after the pull. PRs #230 and #231 then advanced GitHub `main` to `abef61848482224c790f0432bc120d020f80b4ad` with documentation-only changes. There is no owner sync transcript after PR #229; `c3d105fc...` remains the last confirmed local HEAD. The four untracked owner files were confirmed present both before and after that sync.
+- Repository: private NOMORE-M/crypto-ai-trader. PR #232 merged at 2026-12-21 01:47:23 UTC as `e5214a30a66d7a3c7370944c4026817f20fef5d3`; this was current main at the start of this documentation update. PRs #180–#232 are documentation-only; latest code-bearing merge remains PR #177, `3aabb719a1908712118762c14a9db28aec6bda5e`.
+- The owner supplied these fast-forward transcripts: VMware moved from 21a4e0c566355394a996712f24adfb1382da771c to c13a2d9 after PR #218, then to `1393705a05f3be07ceec528303e27d399f91e6f5`, `a590b29436612a91d08ea666b3d49dfebd468313`, and `c3d105fc8e192c781b434fd5d350901c30315dba` after PR #229. The owner most recently fast-forwarded from `c3d105fc8e192c781b434fd5d350901c30315dba` to `e5214a30a66d7a3c7370944c4026817f20fef5d3` after PR #232. Exact pre/post status output confirms these four untracked files remain present: `.env.backup.20261212-035855`, `.env.backup.20261212-035902`, `resume-jun2026-nov2026.py`, and `src/crypto_trader/trading_execution.py.backup`. Pull output listed only README and the two documentation files; no cleanup/reset was run. VMware is confirmed synced to PR #232.
 
 ### Owner-local runtime and saved-training diagnostics — 21 December 2026 (Sydney)
 
@@ -85,78 +85,129 @@ Issuer reports: [SanDisk bStocks / SNDKB](https://www.adgm.com/globalassets/mark
 - The production regularised linear model remains the benchmark, and early-surge/first-passage heads remain research-only. There is no post-PR #157 owner-data evaluation, promoted model, measured early-LONG entry improvement or positive after-cost LONG expectancy. Finding the actions is data-integrity progress, not model-accuracy evidence.
 - Preserve the long-surge objective: identify an early, affordable LONG entry before upward expansion and exit into strength. Only after the catalogue and point-in-time quote/spread gates are defensible should one multiplier-1 evaluation run; keep all chronological, unseen-instrument, calibration, minimum-support, complete-selected-spread and after-cost gates unchanged.
 
-### Next owner sync
+### Owner model-registry and decision diagnostic — 21 December 2026 (Sydney; read-only)
 
-The owner confirmed VMware at `c3d105fc8e192c781b434fd5d350901c30315dba` after PR #229; the four untracked files were present both before and after that pull. PRs #230 and #231 have since advanced GitHub `main` to `abef61848482224c790f0432bc120d020f80b4ad` with documentation-only changes. First fast-forward from `~/GitHubTraderBot`, confirming the four untracked files remain listed before and after the pull. Then, with the existing app still running and `.venv` active, run the read-only registry/decision diagnostic script below.
+The owner ran the report against the already-running loopback service after syncing VMware to PR #232. Both `/api/models` and `/api/decision-diagnostics` returned the expected structures; no training or write endpoint was called.
 
-### Next owner diagnostic — read-only model registry and decision summary
+- **Registry inventory:** 296 rows: 235 `candidate`, 61 `archived`. The newest row for each of the eight configured horizons is a candidate using model version `20261219T121826600428Z`, created 19 December 2026. None is promoted.
+- **Router availability:** `model_ready=false`; 8 configured horizons, 0 available, 0 active and 0 selected candidate horizons. Candidate fallback is enabled, but it evaluated 223 candidates across the eight horizons and accepted 0. Registry candidate-status rows (235) and fallback-evaluated candidates (223) are distinct counts; do not assume they are identical populations.
+- **Common fallback rejections:** all 223 evaluated candidates were rejected for each of: `candidate_surge_probabilities_are_not_calibrated`, `candidate_does_not_use_upward_only_surge_labels`, `candidate_market_feature_definition_is_outdated`, and `candidate_surge_label_configuration_mismatch`. Other overlapping rejection incidences: held-out strategy signals below minimum 164; held-out surge Brier skill below minimum 150; calibration method outdated 130; calibration class count below minimum 46; feature schema outdated 52; outcome-sampling method outdated 58; timeframe mismatch 57. Reason counts overlap and are not a partition.
+- **Latest completed cycle:** ID `75f5f723000543c29298f5ca5da81c87`; 400 decisions, all 400 `NO_TRADE`, zero directional decisions and empty model usage. Each of the eight horizons has 50 no-trade decisions. Every horizon's sole reason is `corporate_action_window_unavailable:coverage_missing`.
+- **Newest candidate metrics by horizon:**
 
-The existing HTTP handler exposes both routes as GET-only; the source contract is in `src/crypto_trader/learning_application.py` (the endpoint handler returns `model_versions()` and `decision_diagnostics()`). With the current app already running and `.venv` active, query `/api/models` and `/api/decision-diagnostics` without restarting the service. For a compact registry report, the following script GETs both endpoints and prints the registry size/status distribution, the newest registry row per horizon, and the complete current decision-diagnostics summary:
+| Horizon | Test-row spread | Strategy signals with spread | Surge Brier skill | Calibration positives |
+|---|---:|---:|---:|---:|
+| 15m | 38.57% | 0 / 0 | -0.01904 | 1 |
+| 30m | 38.57% | 0 / 0 | -0.01220 | 1 |
+| 1h | 36.39% | 0 / 0 | 0.06316 | 290 |
+| 4h | 29.60% | 1 / 3 | 0.12931 | 59 |
+| 8h | 22.72% | 1 / 5 | 0.07158 | 151 |
+| 12h | 21.90% | 2 / 10 | 0.04576 | 161 |
+| 18h | 17.93% | 3 / 18 | 0.01359 | 290 |
+| 24h | 15.63% | 3 / 22 | 0.00452 | 334 |
+
+  The 15m, 30m and 1h candidates have no strategy signals, so their selected-signal spread ratios are undefined. Estimated net strategy mean return, estimated net positive rate and surge average precision are blank for all eight latest candidates. Gross-return fields, where present, are not after-cost profitability evidence.
+- **Catalogue provenance:** every one of the newest eight registry rows has blank corporate-action catalogue version/fingerprint and records zero events and zero coverage records. Runtime decisions separately confirm missing coverage. These are provenance/coverage blockers, not evidence that no corporate actions occurred.
+
+**Assessment:** the later 542/542 quote batch is encouraging, but does not fix model or catalogue blockers. There is no available model, no eligible fallback candidate, no selected-signal spread completeness and no positive after-cost evidence. The all-`NO_TRADE` result is consistent with the fail-closed corporate-action coverage guard. Do not retrain, promote, weaken gates or change catalogue data until the actual configured catalogue path and evidence are verified.
+
+### Next owner diagnostic — inspect active corporate-action catalogue, read-only
+
+Current source confirms that:
+- `GET /api/settings` describes `APP_CORPORATE_ACTION_CATALOGUE_PATH` and exposes its active value without returning secrets.
+- Application construction uses that active path (default `data/corporate_action_catalogue.json`).
+- `CorporateActionCatalogue.load(path)` uses `Path(path)`; a missing file returns version `unconfigured-no-verified-coverage`, with zero events and zero coverage. Relative paths are resolved against the application process working directory.
+
+With the existing application already running and `.venv` active, run this read-only inspection from `~/GitHubTraderBot`. It prints only the target setting and catalogue summary, not source URLs or full event data.
 
 ```bash
 python - <<'PY'
 import json
-from collections import Counter
+from pathlib import Path
+import sys
 from urllib.request import Request, urlopen
 
+sys.path.insert(0, str(Path.cwd() / "src"))
+from crypto_trader.corporate_actions import CorporateActionCatalogue
+
 BASE = "http://127.0.0.1:8765"
+request = Request(f"{BASE}/api/settings", headers={"Accept": "application/json"})
+with urlopen(request, timeout=20) as response:
+    settings = json.load(response)
 
-def get_json(path: str):
-    request = Request(f"{BASE}{path}", headers={"Accept": "application/json"})
-    with urlopen(request, timeout=20) as response:
-        return json.load(response)
-
-models = get_json("/api/models")
-diagnostics = get_json("/api/decision-diagnostics")
-if not isinstance(models, list):
-    raise TypeError(f"/api/models returned {type(models).__name__}, expected a list")
-if not isinstance(diagnostics, dict):
-    raise TypeError(
-        f"/api/decision-diagnostics returned {type(diagnostics).__name__}, expected an object"
+matches = [
+    item
+    for group in settings.get("groups", [])
+    for item in group.get("settings", [])
+    if item.get("key") == "APP_CORPORATE_ACTION_CATALOGUE_PATH"
+]
+if len(matches) != 1:
+    raise RuntimeError(
+        "Expected exactly one APP_CORPORATE_ACTION_CATALOGUE_PATH setting; "
+        f"found {len(matches)}"
     )
 
-print("MODEL REGISTRY")
-print(json.dumps({
-    "row_count": len(models),
-    "status_counts": dict(Counter(str(row.get("status", "")) for row in models)),
-}, indent=2, sort_keys=True))
+setting = matches[0]
+active_value = str(setting.get("active_value") or setting.get("value") or "").strip()
+if not active_value:
+    raise RuntimeError("The active corporate-action catalogue path is empty.")
 
-latest_by_horizon = {}
-for row in models:
-    horizon = str(row.get("horizon_name", "unknown"))
-    current = latest_by_horizon.get(horizon)
-    if current is None or str(row.get("created_at", "")) > str(current.get("created_at", "")):
-        latest_by_horizon[horizon] = row
+configured_path = Path(active_value).expanduser()
+resolved_from_shell = (
+    configured_path if configured_path.is_absolute()
+    else (Path.cwd() / configured_path)
+).resolve()
 
-fields = (
-    "model_id", "model_version", "model_family", "status", "created_at",
-    "training_instrument_count", "test_instrument_count",
-    "calibration_positive_count", "calibration_negative_count",
-    "direction_calibrated", "direction_calibration_up_count",
-    "direction_calibration_down_count", "direction_calibration_neutral_count",
-    "surge_brier_skill_score", "surge_average_precision",
-    "strategy_signal_count", "strategy_gross_mean_return",
-    "test_rows_with_spread", "test_row_spread_coverage",
-    "selected_signals_with_spread",
-    "estimated_net_strategy_mean_return", "estimated_net_strategy_positive_rate",
-    "corporate_action_catalogue_version", "corporate_action_catalogue_fingerprint",
-    "corporate_action_event_count", "corporate_action_coverage_record_count",
-    "corporate_action_exclusion_count", "corporate_action_exclusion_reasons",
-)
-print("NEWEST REGISTRY ROW PER HORIZON")
-for horizon in sorted(latest_by_horizon):
-    row = latest_by_horizon[horizon]
-    print(json.dumps({
-        "horizon": horizon,
-        **{field: row.get(field) for field in fields},
-    }, sort_keys=True))
+result = {
+    "settings_path": settings.get("settings_path"),
+    "override_count": settings.get("override_count"),
+    "settings_restart_required": settings.get("restart_required"),
+    "catalogue_setting": {
+        "value": setting.get("value"),
+        "base_value": setting.get("base_value"),
+        "active_value": setting.get("active_value"),
+        "overridden": setting.get("overridden"),
+        "restart_required": setting.get("restart_required"),
+    },
+    "shell_cwd": str(Path.cwd()),
+    "configured_path": active_value,
+    "resolved_from_shell_cwd": str(resolved_from_shell),
+    "exists_from_shell_cwd": resolved_from_shell.is_file(),
+}
+if resolved_from_shell.is_file():
+    stat = resolved_from_shell.stat()
+    catalogue = CorporateActionCatalogue.load(resolved_from_shell)
+    result["file_bytes"] = stat.st_size
+    result["catalogue"] = {
+        "schema_version": catalogue.schema_version,
+        "version": catalogue.version,
+        "generated_at": catalogue.generated_at.isoformat(),
+        "fingerprint": catalogue.fingerprint,
+        "event_count": len(catalogue.events),
+        "coverage_record_count": len(catalogue.coverage),
+        "complete_coverage_records": sum(item.complete for item in catalogue.coverage),
+        "incomplete_coverage_records": sum(not item.complete for item in catalogue.coverage),
+        "unique_event_symbols": len({item.symbol for item in catalogue.events}),
+        "unique_coverage_symbols": len({item.symbol for item in catalogue.coverage}),
+    }
+else:
+    result["catalogue"] = {
+        "status": "not_found_from_shell_cwd",
+        "interpretation": (
+            "If the configured path is relative, confirm the running app's "
+            "working directory before concluding the file is absent."
+        ),
+    }
 
-print("DECISION DIAGNOSTICS")
-print(json.dumps(diagnostics, indent=2, sort_keys=True))
+print(json.dumps(result, indent=2, sort_keys=True))
 PY
 ```
 
-This is local read-only HTTP GET and JSON processing only. It does not queue training, modify registry rows or touch SQLite. The registry endpoint is sorted newest-first by `created_at`; the script independently selects the newest row per horizon. Please paste the output, redacting nothing except any unrelated local path or host detail should it unexpectedly appear. Do not run `/api/training/run`, enable scheduled training, promote candidates or relax gates.
+This is an API GET and file read only. It does not modify the catalogue, settings, database, runtime or training state. If the active path is relative and the file is not found from the shell CWD, do not infer that the running process loaded an absent file until its working directory is confirmed. Paste the JSON result; do not edit or populate the catalogue yet.
+
+### Next owner sync
+
+The owner confirmed VMware at `e5214a30a66d7a3c7370944c4026817f20fef5d3` after PR #232, with all four untracked files present before and after the pull. No further sync is needed until the next documentation PR merges. With the existing app already running and `.venv` active, the next operation is the read-only active catalogue-path/file inspection above.
 
 ## Current continuation checkpoint — 20 December 2026 (Sydney)
 
