@@ -1594,3 +1594,12 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 - Summary: synchronize the README checkpoint to PR #237's exact merge commit, consolidate duplicate owner VMware validation bullets, and remove duplicated branch auto-deletion wording.
 - Validation: documentation-only review of the previously supplied owner terminal output and verified PR #237 merge metadata. No new Python behaviour tests or fresh VMware run are claimed.
 - Safety: no application source, owner-local files, databases/WAL/SHM, catalogue, settings, model artifacts, runtime, training or trading state changed.
+
+
+## PR #239 — fix: reject partial Spot flow feature windows
+- Status: pending owner VMware validation
+- Summary: make notional-derived flow and trade-count features fail closed when any completed bucket contains missing, malformed or negative required values; bump market-feature definition from v10 to v11 and reject v10 artifacts for routing/promotion.
+- Reproduction: the test-first commit adds assertions to the existing missing-notional fixture and parameterized cases for missing, malformed and negative notionals/counts. Under the pre-fix implementation, a missing seller notional is accumulated as zero and the quote-imbalance/buyer-fraction features are still emitted; missing trade counts are converted to zero. This was verified by reading the exact pre-fix calculation path; the regression tests have not been executed in this environment, so no failing or passing test run is claimed.
+- Fix: only sum notional fields when both are present, finite and non-negative; publish imbalance/fraction only when all selected buckets are valid and total notional is positive. Publish summed trade count only when every selected bucket has an integer count >= 0. Incomplete/malformed windows yield `None`.
+- Safety: no live execution, order/risk policy, database migration or owner-local data changes. Existing artifacts remain readable but v10 is incompatible with v11 routing/promotion.
+- Validation: **pending** exact-head VMware run of `ruff check src tests && mypy && pytest --cov=crypto_trader --cov-report=term-missing`. Do not merge until actual output is supplied and all checks pass.

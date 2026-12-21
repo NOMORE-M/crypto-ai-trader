@@ -3376,6 +3376,8 @@ class SpotMicrostructureFeatureProvider:
             buyer_quote: Decimal = _ZERO
             seller_quote: Decimal = _ZERO
             flow_notional_complete = True
+            trade_count = 0
+            flow_trade_count_complete = True
             for payload in valid_payloads:
                 buyer_value = self._decimal(payload, "buyer_quote_volume")
                 seller_value = self._decimal(payload, "seller_quote_volume")
@@ -3386,21 +3388,28 @@ class SpotMicrostructureFeatureProvider:
                     or seller_value < _ZERO
                 ):
                     flow_notional_complete = False
-                buyer_quote += buyer_value if buyer_value is not None else _ZERO
-                seller_quote += seller_value if seller_value is not None else _ZERO
+                else:
+                    buyer_quote += buyer_value
+                    seller_quote += seller_value
+
+                trade_count_value = self._integer(payload, "trade_count")
+                if trade_count_value is None or trade_count_value < 0:
+                    flow_trade_count_complete = False
+                else:
+                    trade_count += trade_count_value
+
             total_quote = buyer_quote + seller_quote
             output["microstructure_quote_imbalance_" + str(window) + "_bars"] = (
                 (buyer_quote - seller_quote) / total_quote
-                if total_quote > _ZERO else None
+                if flow_notional_complete and total_quote > _ZERO else None
             )
             output["microstructure_buyer_quote_fraction_" + str(window) + "_bars"] = (
-                buyer_quote / total_quote if total_quote > _ZERO else None
+                buyer_quote / total_quote
+                if flow_notional_complete and total_quote > _ZERO else None
             )
-            trade_count = sum(
-                self._integer(payload, "trade_count") or 0
-                for payload in valid_payloads
+            output["microstructure_trade_count_" + str(window) + "_bars"] = (
+                Decimal(trade_count) if flow_trade_count_complete else None
             )
-            output["microstructure_trade_count_" + str(window) + "_bars"] = Decimal(trade_count)
 
             if window in (3, 5, 15, 60):
                 price_window = candles[-window:] if len(candles) >= window else ()

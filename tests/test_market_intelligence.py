@@ -2541,7 +2541,10 @@ def test_spot_flow_sell_absorption_requires_complete_aligned_price_history() -> 
     )
 
 
-def test_spot_flow_sell_absorption_rejects_missing_flow_notionals() -> None:
+@pytest.mark.parametrize("invalid_seller_quote_volume", [None, "-1", "not-a-number"])
+def test_spot_flow_notional_features_reject_missing_or_invalid_bucket_notionals(
+    invalid_seller_quote_volume: object,
+) -> None:
     candles = tuple(
         replace(
             candle(index, "100"),
@@ -2561,7 +2564,62 @@ def test_spot_flow_sell_absorption_rejects_missing_flow_notionals() -> None:
         observations[1],
         payload={
             **dict(observations[1].payload),
-            "seller_quote_volume": None,
+            "seller_quote_volume": invalid_seller_quote_volume,
+        },
+    )
+    features = MarketFeatureEngine(
+        providers=(SpotMicrostructureFeatureProvider(),)
+    ).calculate(
+        instrument(),
+        "1m",
+        candles,
+        observations=observations,
+    )
+
+    # A missing seller notional must invalidate every notional-derived feature,
+    # not just the sell-absorption composite. Treating the missing value as zero
+    # biases the remaining-window imbalance toward aggressive buying.
+    assert (
+        features.additional_features[
+            "spot_flow.microstructure_quote_imbalance_3_bars"
+        ] is None
+    )
+    assert (
+        features.additional_features[
+            "spot_flow.microstructure_buyer_quote_fraction_3_bars"
+        ] is None
+    )
+    assert (
+        features.additional_features[
+            "spot_flow.microstructure_sell_absorption_score_3_bars"
+        ] is None
+    )
+
+
+@pytest.mark.parametrize("invalid_trade_count", [None, -1, "not-an-integer"])
+def test_spot_flow_trade_count_rejects_missing_or_invalid_bucket_counts(
+    invalid_trade_count: object,
+) -> None:
+    candles = tuple(
+        replace(
+            candle(index, "100"),
+            open=Decimal("100"),
+            high=Decimal("101"),
+            low=Decimal("99"),
+            close=Decimal("100"),
+        )
+        for index in range(3)
+    )
+    observations = list(_spot_flow_observations(
+        candles,
+        buyer_quote_volume="100",
+        seller_quote_volume="300",
+    ))
+    observations[1] = replace(
+        observations[1],
+        payload={
+            **dict(observations[1].payload),
+            "trade_count": invalid_trade_count,
         },
     )
     features = MarketFeatureEngine(
@@ -2574,9 +2632,8 @@ def test_spot_flow_sell_absorption_rejects_missing_flow_notionals() -> None:
     )
 
     assert (
-        features.additional_features[
-            "spot_flow.microstructure_sell_absorption_score_3_bars"
-        ] is None
+        features.additional_features["spot_flow.microstructure_trade_count_3_bars"]
+        is None
     )
 
 
