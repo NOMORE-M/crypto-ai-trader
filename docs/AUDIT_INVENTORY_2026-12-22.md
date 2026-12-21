@@ -266,15 +266,26 @@ No commented-out executable blocks or unexplained `pass` bodies were found by th
 - **Live readiness:** Spot only; no Margin/Futures path. No live order was sent. The adapter is isolated and not runtime-wired; durable local state, full dynamic/account filter coverage, account-specific fee treatment, absolute quantity cap and account permission confirmation remain outstanding. Keep paper mode and private keys blank.
 - **Branch hygiene:** the merged feature branches and documentation-only PR #281/#282 branches were automatically deleted. Three older non-main refs remain for review: `docs/2026-12-22-audit-research-inventory`, `feat/dashboard-log-tab-20261222`, and `fix/daily-mark-to-market-loss-20261222`. The owner also created local rescue branch `rescue/pre-switch-20261222` for detached commit `033b663e047da29d32fc067e8084d6437d97a690`; preserve it until separately reviewed.
 
-### Next action
+### Owner-local quote continuity and batch-cadence audit — 22 December 2026
 
-After confirming the active owner market-data path and that broad quote capture was deliberately enabled, run the read-only command documented in `docs/LOCAL_PAPER_SOAK_RUNBOOK.md`:
+The owner ran the merged read-only coverage diagnostic against the configured active market-data directory. The report was generated at **2026-12-21T23:26:35.653913Z**, spans **2026-12-16T05:45:00Z–2026-12-21T23:25:00Z**, and reports 543 quote series.
+
+- **Cadence:** 1,166 aligned five-minute batches from 1,653 possible slots; 487 unobserved slots; 70.5384% interval coverage; 230 inter-batch gaps; longest gap 535 minutes / 106 missing slots (20 Dec 16:40 UTC to 21 Dec 01:35 UTC).
+- **Daily batches:** 178 (16 Dec), 238 (17 Dec), 237 (18 Dec), 246 (19 Dec), 154 (20 Dec), 113 (21 Dec).
+- **Batch sizes:** 1,102 batches had 542 distinct instruments; 64 had 543. Sixty batches had a second receive-time row set (48 with 1,084 observations, 12 with 1,086). Invalid bucket rows, unaligned batches and unaligned rows were zero.
+- **Universe proxy:** 540/540 instruments in the latest local active-ticker reference had at least one aligned bucket. The ticker entries were 846,361–850,342 seconds old at report generation (~9.8 days). All observed batches had 542 or 543 instruments, above the reference count of 540. The report explicitly labels the ticker inventory as a cardinality reference, not the exact historical rotating universe.
+- **Per-series continuity:** the report's continuity records show 1,166 distinct snapshot buckets, 487 unobserved intervals and 60 duplicate interval rows. Missing stored quote buckets may reflect collector interruption, invalid/duplicate input or absence of a valid two-sided quote; they do not prove missing trades or an exchange outage. The report excludes leading/trailing intervals outside the measured endpoints.
+- **Evidence limit:** the report is read-only and does not validate bid/ask payload values, selected feature-cutoff freshness, selected-signal spread coverage, after-cost economics or corporate-action eligibility. `training_window_scope_included=false`. The database and all four expected SQLite stores existed at the confirmed configured path; no database/WAL/SHM/catalogue/settings changes were reported.
+
+### Next action — inspect the existing application without starting training
+
+If the existing loopback application is already running, collect GET-only status from `/api/quote-capture`, `/api/training`, `/api/models` and `/api/settings`. Do not restart the app solely for this diagnostic. Compare all-held-out-row spread coverage against selected-signal coverage and after-cost availability for the newest compatible model records. Read the active `APP_CORPORATE_ACTION_CATALOGUE_PATH`; for a relative path, resolve it against the running application's working directory and inspect metadata/coverage without editing the file.
 
 ```bash
-crypto-ai-trader-sqlite coverage \
-  --data-dir <owner-confirmed-active-data-directory> \
-  --timeframe 5m --include-quote-continuity --include-quote-batch-cadence
+for endpoint in quote-capture training models settings; do
+  printf '\\n===== GET /api/%s =====\\n' "$endpoint"
+  curl --show-error --fail --silent --max-time 5 "http://127.0.0.1:8765/api/$endpoint" | python -m json.tool
+done
 ```
 
-Review batch size, receive-time spans, inventory age and missing cadence slots/gaps. Then verify positive point-in-time spread coverage for every selected held-out signal and exact-instrument corporate-action eligibility independently. The diagnostic writes no SQLite data; keep training disabled and do not backfill, modify databases/WAL/SHM, catalogue, settings, models or paper ledger until owner-data acceptance passes.
-
+Keep `APP_MODEL_TRAINING_ENABLED=false`. Do not call POST `/api/training/run`, backfill, train, promote or modify the owner database/WAL/SHM, catalogue, settings, registry or paper ledger. Live trading remains disabled.
