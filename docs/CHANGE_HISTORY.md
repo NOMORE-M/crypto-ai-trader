@@ -1668,3 +1668,12 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 - Summary: record PR #246's verified merge timestamp and commit, synchronize README and handover to current `main`, and record the unresolved hosted Actions failures without inferring their cause.
 - Validation: documentation-only review against verified GitHub PR #246 metadata, the current repository state and owner-provided process check. PR #246's Python 3.11/3.12 quality jobs, change-history job and merge-history finalizer reported failures with no step details. No Python behaviour tests, fresh VMware test run, runtime API inspection or service start are claimed.
 - Safety: no application source, owner-local files, credentials, databases/WAL/SHM, catalogue, runtime settings, model artifacts, training or trading state changed. No service was started and no live orders were enabled or placed.
+
+
+## PR pending — audit: Wilder indicators and executable-side risk pricing
+- Merged (UTC): pending
+- Merge commit: pending
+- Pull request: pending
+- Summary: use ask/bid for BUY/SELL market-order risk notional when available; implement Wilder-smoothed RSI(14) and ATR(14); add deterministic regression tests; bump market-feature definition compatibility from v11 to v12 so existing artifacts cannot silently consume changed features.
+- Validation: implementation and test changes reviewed against the current source. No local checkout, Ruff, mypy, pytest, walk-forward training, or backtest was run in this environment. VMware exact-head quality-suite output is required before merge.
+- Safety: no secrets, owner-local files, runtime settings, databases, model artifacts or trading state changed. No service was started, no training was run, and no live orders were enabled or placed.
