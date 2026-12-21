@@ -1421,23 +1421,23 @@ No owner-data training, model promotion, candle rewrite, SQLite mutation, local 
 - GitHub automatically removes merged PR heads under `delete_branch_on_merge=true`; do not manually delete successfully merged task branches.
 
 
-## PR #239 — code change awaiting owner VMware validation (21 December 2026, Sydney)
+## PR #239 — merged code fix and owner VMware validation (21 December 2026, Sydney)
 
-- Branch: `fix/spot-flow-partial-observations-20261221`
-- Run against the exact latest head SHA shown in PR #239 immediately before testing; subsequent documentation commits can move the head without changing the application source.
-- Finding: the Spot microstructure provider previously zero-filled missing buyer/seller quote-notional values during aggregation, then emitted quote-imbalance and buyer-fraction features from a partial window. Missing/malformed/negative trade counts were also treated as zero and the partial sum was emitted.
-- Regression cases cover seller quote notional missing, negative and malformed; and trade count missing, negative and non-integer. The tests were committed before the implementation fix in the PR branch history. This session statically traced the old calculation but did not execute the failing test or full suite.
-- Fix: notional values are accumulated only when both sides are finite and non-negative; imbalance/fraction become `None` unless every selected bucket is valid and total notional is positive. Trade count becomes `None` unless every selected bucket has an integer count >= 0.
-- Market-feature definition compatibility is bumped to v11. Artifacts at v10 remain parseable but are not eligible for current routing/promotion. No order execution, risk rules, SQLite data or owner-local files are changed.
-- **Do not merge until the owner runs the full suite on the exact PR head.** Keep the owner's checkout on `main` and preserve all local files. A detached temporary worktree tests the PR without checking out its task branch:
-  ```bash
-  cd ~/GitHubTraderBot
-  git status --short
-  git fetch origin pull/239/head
-  git worktree add --detach /tmp/crypto-ai-trader-pr239 FETCH_HEAD
-  source .venv/bin/activate
-  cd /tmp/crypto-ai-trader-pr239
-  ruff check src tests && mypy && pytest --cov=crypto_trader --cov-report=term-missing
-  ```
-  Before running, confirm the fetched commit matches the current PR #239 head SHA. After the run, return to `~/GitHubTraderBot` and remove only the temporary worktree with `git worktree remove /tmp/crypto-ai-trader-pr239`. Record the exact tested SHA, Python version and complete output. A result from main or an earlier PR head is not sufficient.
+- Status: merged at 2026-12-21 02:26:41 UTC as squash merge commit `b4b74ab275c2f782950c870698fd2a886d6471bc`.
+- PR: [#239](https://github.com/NOMORE-M/crypto-ai-trader/pull/239). Tested PR head: `8997d7dc5e027e0ef2ce146e95a7c5d63372323e`. GitHub confirms the merged task branch `fix/spot-flow-partial-observations-20261221` has been automatically deleted under `delete_branch_on_merge=true`.
+- Finding: the Spot microstructure provider previously zero-filled missing buyer/seller quote-notional values during aggregation, then emitted quote-imbalance and buyer-fraction features from a partial window. Missing/malformed/negative trade counts were also treated as zero and partial sums were emitted.
+- Fix: notional values are accumulated only when both sides are finite and non-negative; imbalance/fraction become `None` unless every selected bucket is valid and total notional is positive. Trade count becomes `None` unless every selected bucket has an integer count >= 0. Market-feature definition compatibility is v11. Artifacts at v10 remain parseable but are not eligible for current routing/promotion.
+- Regression coverage includes seller quote notional missing, negative and malformed; and trade count missing, negative and non-integer. The test-first commits precede the implementation fix. The pre-fix partial-window result was statically traced from source; it was not executed.
+- **Owner VMware validation — exact tested PR head, Python 3.12.3:** Ruff **All checks passed**; mypy **Success: no issues found in 14 source files**; pytest **566 passed, 1 skipped, 0 failed in 55.22s**; total coverage **82%** (11,199 statements). The skip is `tests/test_market_intelligence.py:3075`, optional read-only Binance integration gated by `BINANCE_PUBLIC_INTEGRATION=1`. These are owner-supplied results, not hosted Actions output.
+- Owner's pre-test `git status --short` showed four untracked owner-local files (including environment backups, a local script and a trading-module backup). They were not staged, modified or removed. Preserve them and all other local data.
+- The validation shell remained in `/tmp/crypto-ai-trader-pr239` at the end of the supplied transcript. Unless already removed, remove this temporary worktree only after fast-forwarding the normal checkout on `main` and checking its status. Do not use `--force`; do not remove or manually delete any merged GitHub branch.
+- No live execution, order/risk policy, database migration, owner-local SQLite/catalogue/settings/model state, credentials or live trading was changed.
 
+### Safe owner checkout cleanup after PR #240 is merged
+
+From the normal repository root, first check `git status --short` and confirm the checkout is on `main`. Preserve the four untracked files. When tracked files are clean, fetch and fast-forward main, then remove only the temporary test worktree with `git worktree remove /tmp/crypto-ai-trader-pr239`. A normal non-forced removal is intentional: it will refuse to remove a dirty worktree.
+
+### Next engineering task
+
+- Continue issue #94: add bounded point-in-time Binance Spot spread snapshots for the training universe. The existing quote-capture evidence does not prove selected-signal-time spread availability. Inspect the issue and current implementation before proposing code; preserve bounded storage, event-time alignment and fail-closed behavior.
+- Keep `APP_MODEL_TRAINING_ENABLED=false` until owner-local corporate-action evidence and point-in-time spread coverage are adequate. Do not run training or promote a candidate as a substitute for those data gates.
