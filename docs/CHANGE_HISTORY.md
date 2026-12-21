@@ -1689,10 +1689,10 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 - Safety: no secrets, owner-local files, runtime settings, databases, model artifacts or trading state changed. No service was started, no training was run, and no live orders were enabled or placed.
 
 
-## PR #252 — fix: align market cost and execution price bases (replacement)
-- Merged (UTC): pending
-- Merge commit: pending
+## PR #252 — fix: align market cost and execution price bases
+- Merged (UTC): 2026-12-21 03:43:52 UTC
+- Merge commit: [762bf6f](https://github.com/NOMORE-M/crypto-ai-trader/commit/762bf6f61c635be1443a2ed3c9ed1128819baa71)
 - Pull request: [#252](https://github.com/NOMORE-M/crypto-ai-trader/pull/252)
-- Summary: carry forward the market-cost / risk / minimum-notional corrections from superseded PR #251 and correct the test import order flagged by Ruff. Validate that locked books produce no spread cost estimate, configured slippage is conservatively included in market-order risk notional, and market minimum-notional uses the simulated side-specific fill price with slippage; limit orders remain checked against their submitted limit price.
-- Validation: pending exact-head VMware run of replacement PR #252. Require Ruff, strict mypy and full pytest with coverage on the exact final head. The previous PR #251 run on `bfcff28b2fe94a3c71cdcc3baa3db09f31d7a693` stopped at one Ruff `I001`; neither mypy nor pytest ran.
+- Summary: carried forward the market-cost / risk / minimum-notional corrections from superseded PR #251 and corrected the test import order flagged by Ruff. Locked books now produce no round-trip cost estimate; configured paper slippage is conservatively included in market-order risk notional; market minimum-notional uses the simulated side-specific fill price including slippage; limit orders remain checked against their submitted limit price.
+- Validation: owner VMware tested exact PR head `99d7fbf4cac358b3f562c532643409c00838497c` on Python 3.12.3. Ruff: **All checks passed**. Strict mypy: **no issues in 14 source files**. Pytest: **574 passed, 1 skipped, 0 failed** in 54.60 seconds. Coverage: **83%** (11,211 statements; 1,960 missed). The one skip is `tests/test_market_intelligence.py:3105`, the optional read-only Binance integration requiring `BINANCE_PUBLIC_INTEGRATION=1`. PR #251's earlier Ruff-only failure is documented separately; its chained command did not reach mypy or pytest.
 - Safety: no secrets, owner-local files, runtime settings, databases, model artifacts or trading state changed. No service was started, no training was run, and no live orders were enabled or placed.
