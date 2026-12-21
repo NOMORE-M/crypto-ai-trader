@@ -1508,7 +1508,16 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 
 
 ## PR #229 — docs: record later clean quote-capture batch
-- Status: pending merge
-- Summary: record the owner's later read-only `GET /api/quote-capture` response from 2026-12-21 01:40:03.746 UTC, which showed task running and a full 542/542 batch with zero missing, invalid or duplicate symbols. Record the bucket advancement, storage values, and the fact that the preceding Git commands were run outside the repository before the API check was correctly rerun from the project virtual environment. Update README and next-session handover while retaining the historical continuity caveat and noting that local Git sync remains pending.
+- Merged (UTC): 2026-12-21 01:41:51 UTC
+- Merge commit: [c3d105f](https://github.com/NOMORE-M/crypto-ai-trader/commit/c3d105fc8e192c781b434fd5d350901c30315dba)
+- Pull request: [#229](https://github.com/NOMORE-M/crypto-ai-trader/pull/229)
+- Summary: recorded the owner's later read-only `GET /api/quote-capture` response from 2026-12-21 01:40:03.746 UTC, which showed task running and a full 542/542 batch with zero missing, invalid or duplicate symbols. Recorded bucket advancement, storage values, and the corrected project-directory/virtual-environment context; historical continuity caveats were retained.
 - Safety: documentation-only. No application source, owner-local files, databases/WAL/SHM, catalogue, settings, model artifacts, runtime, training or trading state changed. No restart, database write or cleanup was performed.
-- Validation: reviewed the exact user-supplied terminal output and current main/PR #228 metadata. No Python behaviour tests or owner source-code validation are claimed.
+- Validation: reviewed the exact user-supplied terminal output and PR #228 merge metadata. No Python behaviour tests or owner source-code validation were claimed.
+
+
+## PR #230 — docs: record owner sync to PR 229 and next model diagnostic
+- Status: pending merge
+- Summary: record the owner's confirmed fast-forward from PR #225's merge SHA to PR #229's merge SHA, including that all four named untracked owner files were present before and after the pull. Finalize PR #229's merge metadata and add the exact read-only `/api/models` and `/api/decision-diagnostics` report procedure based on the current GET route and response contracts.
+- Safety: documentation-only. No application source, owner-local files, databases/WAL/SHM, catalogue, settings, model artifacts, runtime, training or trading state changed. No training run or gate change was requested or performed.
+- Validation: reviewed the user-supplied pre/post-pull terminal transcript, PR #229 merge metadata, and the current HTTP handler/response method source. No Python behaviour tests or owner source-code validation are claimed.
