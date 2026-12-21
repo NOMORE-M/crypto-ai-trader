@@ -317,6 +317,12 @@ class BinanceSpotAdapter:
         payload = await self._signed_request(
             "GET", "/api/v3/account/commission", {"symbol": self._symbol(instrument)}
         )
+        standard = payload.get("standardCommission")
+        if not isinstance(standard, dict) or "maker" not in standard or "taker" not in standard:
+            raise ExchangeAdapterError(
+                ExchangeErrorCode.UNKNOWN,
+                "Binance did not return a complete account commission schedule.",
+            )
         maker = self._sum_commission_components(payload, "maker")
         taker = self._sum_commission_components(payload, "taker")
         return FeeSchedule(
@@ -356,8 +362,51 @@ class BinanceSpotAdapter:
     ) -> Sequence[OrderResult]:
         params = {"symbol": self._symbol(instrument)} if instrument is not None else {}
         payload = await self._signed_request("GET", "/api/v3/openOrders", params)
-        results = tuple(self._result_from_payload(item) for item in payload)
-        return results
+        results: list[OrderResult] = []
+        for item in payload:
+            client_id = str(item.get("clientOrderId", ""))
+            symbol = str(item.get("symbol", ""))
+            resolved = instrument or await self._resolve_instrument(symbol, client_id)
+            if resolved is None:
+                raise ExchangeAdapterError(
+                    ExchangeErrorCode.INVALID_SYMBOL,
+                    "Cannot resolve a Binance open order to a normalized Spot instrument.",
+                )
+            if client_id:
+                self._known_orders[client_id] = resolved
+            results.append(self._result_from_payload(item))
+        return tuple(results)
+
+    async def _resolve_instrument(
+        self,
+        symbol: str,
+        client_order_id: str | None = None,
+    ) -> Instrument | None:
+        for item in self._tracked:
+            if self._symbol(item) == symbol:
+                return item
+        if client_order_id:
+            journal_instrument = self._journal_instrument(client_order_id)
+            if journal_instrument is not None and self._symbol(journal_instrument) == symbol:
+                return journal_instrument
+        payload = await self._public_signed_host_get("/api/v3/exchangeInfo", {"symbol": symbol})
+        symbols = payload.get("symbols", []) if isinstance(payload, dict) else []
+        if len(symbols) != 1:
+            return None
+        item = symbols[0]
+        if item.get("status") != "TRADING" or item.get("isSpotTradingAllowed") is False:
+            return None
+        return Instrument(
+            exchange_id="binance",
+            symbol=f"{item['baseAsset']}/{item['quoteAsset']}",
+            base_asset=str(item["baseAsset"]),
+            quote_asset=str(item["quoteAsset"]),
+            market_type="crypto",
+            product_type="spot",
+            supports_long=True,
+            supports_short=False,
+            is_active=True,
+        )
 
     async def get_order(self, client_order_id: str) -> OrderResult | None:
         self._ensure_credentials()
@@ -393,8 +442,11 @@ class BinanceSpotAdapter:
             result = await self._query_order(order.instrument, order.client_order_id)
             if result is not None:
                 return result
+            recorded = self._journal_result(order.client_order_id)
+            if recorded is not None and old_status != "SUBMITTING":
+                return recorded
             raise ExchangeAdapterError(
-                ExchangeErrorCode.TIMEOUT_UNKNOWN if old_status == "SUBMITTING" else ExchangeErrorCode.UNAVAILABLE,
+                ExchangeErrorCode.TIMEOUT_UNKNOWN,
                 "Existing client order ID cannot be safely resubmitted; reconcile order state first.",
                 outcome_unknown=True,
             )
@@ -443,7 +495,16 @@ class BinanceSpotAdapter:
             payload = await self._signed_request("POST", "/api/v3/order", params, mutation=True)
         except ExchangeAdapterError as exc:
             if not exc.outcome_unknown:
-                self._journal_update(order.client_order_id, "REJECTED", None)
+                rejected = OrderResult(
+                    client_order_id=order.client_order_id,
+                    status=OrderStatus.REJECTED,
+                    updated_at=self._clock.now_utc(),
+                )
+                self._journal_update(
+                    order.client_order_id,
+                    "REJECTED",
+                    self._result_json(rejected),
+                )
             raise
         result = self._result_from_payload(payload)
         self._known_orders[order.client_order_id] = order.instrument
@@ -742,6 +803,31 @@ class BinanceSpotAdapter:
             ),
         )
         self._journal.commit()
+
+    def _journal_result(self, client_order_id: str) -> OrderResult | None:
+        row = self._journal.execute(
+            "SELECT result_json FROM binance_order_intents WHERE client_order_id=?",
+            (client_order_id,),
+        ).fetchone()
+        if row is None or row["result_json"] is None:
+            return None
+        payload = json.loads(str(row["result_json"]))
+        return OrderResult(
+            client_order_id=str(payload["client_order_id"]),
+            status=OrderStatus(str(payload["status"])),
+            updated_at=datetime.fromisoformat(str(payload["updated_at"])),
+            exchange_order_id=payload.get("exchange_order_id"),
+            filled_quantity=Decimal(str(payload["filled_quantity"])),
+            average_fill_price=(
+                Decimal(str(payload["average_fill_price"]))
+                if payload.get("average_fill_price") is not None else None
+            ),
+            fee_amount=(
+                Decimal(str(payload["fee_amount"]))
+                if payload.get("fee_amount") is not None else None
+            ),
+            fee_currency=payload.get("fee_currency"),
+        )
 
     def _journal_update(self, client_order_id: str, status: str, result: str | None) -> None:
         self._journal.execute(
