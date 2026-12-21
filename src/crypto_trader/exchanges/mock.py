@@ -1,7 +1,7 @@
 """Deterministic in-memory exchange adapter for unit tests and simulations."""
 from __future__ import annotations
 
-from datetime import timedelta
+from datetime import datetime, timedelta
 from decimal import Decimal
 from typing import Sequence
 
@@ -80,8 +80,8 @@ class MockExchangeAdapter:
         self,
         instrument: Instrument,
         timeframe: str,
-        start_time=None,
-        end_time=None,
+        start_time: datetime | None = None,
+        end_time: datetime | None = None,
         limit: int = 500,
     ) -> Sequence[Candle]:
         self._ensure_open()
@@ -96,8 +96,8 @@ class MockExchangeAdapter:
     async def has_aggregate_trades(
         self,
         instrument: Instrument,
-        start_time,
-        end_time,
+        start_time: datetime,
+        end_time: datetime,
     ) -> bool:
         self._ensure_open()
         return await self._market_data.has_aggregate_trades(instrument, start_time, end_time)
