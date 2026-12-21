@@ -551,8 +551,45 @@ class BinanceSpotAdapter:
             raise
         self._known_orders[client_order_id] = instrument
         result = self._result_from_payload(payload)
+        result = await self._enrich_order_commission(instrument, result)
         self._journal_update(client_order_id, result.status.value.upper(), self._result_json(result))
         return result
+
+    async def _enrich_order_commission(
+        self,
+        instrument: Instrument,
+        result: OrderResult,
+    ) -> OrderResult:
+        if result.exchange_order_id is None or result.filled_quantity <= _ZERO:
+            return result
+        trades = await self._signed_request(
+            "GET",
+            "/api/v3/myTrades",
+            {
+                "symbol": self._symbol(instrument),
+                "orderId": int(result.exchange_order_id),
+            },
+        )
+        commissions = [
+            item for item in trades
+            if Decimal(str(item.get("commission", "0"))) > _ZERO
+        ]
+        currencies = {str(item.get("commissionAsset")) for item in commissions}
+        if len(currencies) != 1:
+            return result
+        return OrderResult(
+            client_order_id=result.client_order_id,
+            status=result.status,
+            updated_at=result.updated_at,
+            exchange_order_id=result.exchange_order_id,
+            filled_quantity=result.filled_quantity,
+            average_fill_price=result.average_fill_price,
+            fee_amount=sum(
+                (Decimal(str(item["commission"])) for item in commissions),
+                start=_ZERO,
+            ),
+            fee_currency=next(iter(currencies)),
+        )
 
     async def _signed_request(
         self,
