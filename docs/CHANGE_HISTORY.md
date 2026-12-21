@@ -1499,7 +1499,16 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 - Validation: verified PR #226's merge metadata, current main SHA, and the three-file documentation-only diff. No Python behaviour tests or new owner commands were claimed.
 
 ## PR #228 — docs: record PR 227 merge checkpoint
-- Status: pending merge
-- Summary: record PR #227's exact merge timestamp and SHA; synchronize README and next-session handover with current main; retain the last confirmed owner VMware HEAD and the next read-only quote-capture continuity check.
+- Merged (UTC): 2026-12-21 01:39:34 UTC
+- Merge commit: [9e146d2](https://github.com/NOMORE-M/crypto-ai-trader/commit/9e146d226193c9df3976a12d78b3f205e4222acb)
+- Pull request: [#228](https://github.com/NOMORE-M/crypto-ai-trader/pull/228)
+- Summary: recorded PR #227's exact merge timestamp and SHA; synchronized README and next-session handover with current main; retained the last confirmed owner VMware HEAD and next read-only quote-capture continuity check.
 - Safety: documentation-only. No application source, owner-local files, databases/WAL/SHM, catalogue, settings, model artifacts, runtime, training or trading state changed.
-- Validation: reviewed PR #227 merge metadata, current main SHA, branch inventory and the three-file diff. No Python behaviour tests or owner-local commands are claimed.
+- Validation: reviewed PR #227 merge metadata, current main SHA, branch inventory and the three-file diff. No Python behaviour tests or owner-local commands were claimed.
+
+
+## PR #229 — docs: record later clean quote-capture batch
+- Status: pending merge
+- Summary: record the owner's later read-only `GET /api/quote-capture` response from 2026-12-21 01:40:03.746 UTC, which showed task running and a full 542/542 batch with zero missing, invalid or duplicate symbols. Record the bucket advancement, storage values, and the fact that the preceding Git commands were run outside the repository before the API check was correctly rerun from the project virtual environment. Update README and next-session handover while retaining the historical continuity caveat and noting that local Git sync remains pending.
+- Safety: documentation-only. No application source, owner-local files, databases/WAL/SHM, catalogue, settings, model artifacts, runtime, training or trading state changed. No restart, database write or cleanup was performed.
+- Validation: reviewed the exact user-supplied terminal output and current main/PR #228 metadata. No Python behaviour tests or owner source-code validation are claimed.
