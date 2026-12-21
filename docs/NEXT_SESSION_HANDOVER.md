@@ -7,16 +7,25 @@
 
 ### GitHub and owner-workspace state
 
-- Repository: private NOMORE-M/crypto-ai-trader. PR #234 merged at 2026-12-21 01:55:59 UTC as `b42ec9d8275be856910a9d37c29405bf9d94a548`; this was current main at the start of this documentation update. PRs #180–#234 are documentation-only; latest code-bearing merge remains PR #177, `3aabb719a1908712118762c14a9db28aec6bda5e`.
-- The owner supplied these fast-forward transcripts: VMware moved from 21a4e0c566355394a996712f24adfb1382da771c to c13a2d9 after PR #218, then to `1393705a05f3be07ceec528303e27d399f91e6f5`, `a590b29436612a91d08ea666b3d49dfebd468313`, and `c3d105fc8e192c781b434fd5d350901c30315dba` after PR #229. The owner most recently fast-forwarded to `e5214a30a66d7a3c7370944c4026817f20fef5d3` after PR #232. PRs #233 and #234 subsequently advanced GitHub `main` to `b42ec9d8275be856910a9d37c29405bf9d94a548` through documentation-only changes; no owner sync after PR #232 is confirmed. The four untracked files were confirmed present both before and after the last owner pull; no cleanup/reset was run.
+- Repository: private NOMORE-M/crypto-ai-trader. PR #242 merged at 2026-12-21 02:33:16 UTC as `19b2e545d7e7da99094d9da68c5da3923f996a0c`, the current `main` tip at this checkpoint. PR #239 (`b4b74ab275c2f782950c870698fd2a886d6471bc`) is the latest code-bearing merge; PRs #240–#242 are documentation-only follow-ups. PRs #180–#238 were documentation-only. GitHub's `delete_branch_on_merge=true` removes merged task branches automatically.
+- Latest confirmed owner sync: the primary VMware checkout fast-forwarded `main` from `ea4eaaec788254dd4a76193ab4f6e63ba3158158` to `19b2e545d7e7da99094d9da68c5da3923f996a0c` with `git merge --ff-only origin/main`. The transcript retained the four untracked owner files: `.env.backup.20261212-035855`, `.env.backup.20261212-035902`, `resume-jun2026-nov2026.py` and `src/crypto_trader/trading_execution.py.backup`. The worktree listing also showed unrelated historical detached/prunable worktrees; preserve them and do not prune them.
 
+
+### Latest owner process check — 21 December 2026 (Sydney)
+
+The attempted read-only request to `http://127.0.0.1:8765/api/settings` failed with `ConnectionRefusedError`. A separate `ss`/`pgrep` check returned no listener on ports 8765, 8000 or 8080 and no matching `uvicorn`, `gunicorn`, `crypto_trader` or `learning_application` process.
+
+- The application service is not running at this observation point. The runtime API cannot currently provide effective settings, quote-capture state, saved training status, model registry details or the process-relative corporate-action catalogue path.
+- No service was started, no training endpoint was called, and no database, catalogue, settings or model files were touched by these checks. This is application unavailability, not evidence of data loss.
+- Do not start the application solely to complete this diagnostic. When the owner deliberately resumes normal operation, use the documented owner startup procedure, keep `APP_MODEL_TRAINING_ENABLED=false`, and begin with read-only GET endpoints. Do not call `/api/training/run` or enable scheduled training.
+- The first `git worktree remove /tmp/crypto-ai-trader-pr239` completed successfully; the later repeated attempt failed because the worktree was already gone. A subsequent `git worktree list | grep` confirmed it is absent. Do not prune or remove unrelated historical worktrees.
 ### Owner-local runtime and saved-training diagnostics — 21 December 2026 (Sydney)
 
-The owner queried the already-running loopback service with read-only GET /api/health, GET /api/quote-capture and GET /api/training. API timestamps below are UTC.
+The owner queried the then-running loopback service
 
 - **Runtime safety and cycle:** scheduler running; protective-exit monitor running every 5 seconds, 1,227 checks and zero errors; model_ready=false; trading_mode=paper; live_trading_enabled=false. The last cycle completed at 2026-12-20 14:36:37 UTC after processing 50 of 542 discovered instruments. It recorded 400 NO_TRADE decisions, zero directional decisions and zero submitted, filled or rejected orders; no cycle errors.
 - **Quote capture and capacity:** capture enabled/running at 5m for USDT. The last success at 2026-12-20 14:34:59.879 UTC saved 542/542 observations, with zero missing symbols, invalid quotes or duplicate symbols. Reported age at query time was about 128 seconds. SQLite plus WAL/SHM totalled 28,971,066,472 bytes; disk free space was 57,828,761,600 bytes.
-- **Saved training record:** 43a04657a8af49eead2d640df9e2ab9d, status candidate_rejected, run completed 19 December 2026 13:23:55 UTC. It considered 542 instruments, registered eight candidates and promoted zero. Stored versions were surge-label v4, feature schema v3, market-feature v9, calibration v3, outcome-sampling v5 and candidate-evaluation v2; current expectations are v5/v3/v10/v3/v5/v3. Compatibility is false, corporate-action provenance is unavailable, and corporate-action exclusion diagnostics are unavailable.
+- **Saved training record (historical, before PR #239):** 43a04657a8af49eead2d640df9e2ab9d, status candidate_rejected, run completed 19 December 2026 13:23:55 UTC. It considered 542 instruments, registered eight candidates and promoted zero. Stored versions were surge-label v4, feature schema v3, market-feature v9, calibration v3, outcome-sampling v5 and candidate-evaluation v2; current expectations are v5/v3/v11/v3/v5/v3. Compatibility is false, corporate-action provenance is unavailable, and corporate-action exclusion diagnostics are unavailable.
 - **Strategy/calibration gates:** each of the eight horizons reports held-out spread coverage below minimum and held-out net return unavailable. The 15m and 30m surge calibration audits additionally fail the minimum audit positive-class count. Some other horizon calibration statuses are acceptable, but they do not override the failed strategy/economic and compatibility gates. Runtime flags confirm training_enabled=false and runtime_task_running=false.
 
 **Assessment:** the API snapshot showed the service and quote-capture task running at that observation time; the later archive audit found many missing five-minute buckets, so this does not establish continuity across the full measured period. The model and saved training artefact are not eligible. The all-NO_TRADE cycle is consistent with model_ready=false and the fail-closed corporate-action coverage gap, not evidence of a service crash. Current 542/542 observations do not establish historical source completeness or point-in-time selected-signal spread coverage. Do not start/restart the runtime, call /api/training/run, promote a candidate, change the snapshot multiplier, or relax compatibility/calibration/spread/net-return gates. Keep training disabled, paper mode active and live trading disabled.
@@ -215,7 +224,7 @@ The owner last confirmed VMware at `e5214a30a66d7a3c7370944c4026817f20fef5d3` af
 
 - Repository: private `NOMORE-M/crypto-ai-trader`. Latest code-bearing merge: PR [#177](https://github.com/NOMORE-M/crypto-ai-trader/pull/177), squash commit `3aabb719a1908712118762c14a9db28aec6bda5e`, validated on the exact PR head as recorded below. Documentation-only PRs #180–#211 cover archive census, bStocks crosswalk, long-surge assessment, no-login Binance market-data guidance, local runtime handover and merge metadata. PR #211 merged at 2026-12-20 06:09:49 UTC as `303e416051a484911d756672a64811c6243b2b41`. The last supplied VMware checkout is `9ac6bfe3d6543212945e09dfdff0c93e95754941` (PR #208); it is three documentation-only merges behind. The pre-pull status supplied with the last sync showed four untracked owner files (`.env.backup.20261212-035855`, `.env.backup.20261212-035902`, `resume-jun2026-nov2026.py`, `src/crypto_trader/trading_execution.py.backup`). No post-pull status was supplied; preserve them and all newer local work. The post-PR #211 GitHub branch inventory contains only permanent `main` and zero open PRs; the PR #211 branch was automatically deleted. Issue [#94](https://github.com/NOMORE-M/crypto-ai-trader/issues/94) remains open for point-in-time spread coverage and long-surge economics; Issue [#149](https://github.com/NOMORE-M/crypto-ai-trader/issues/149) is closed for code safeguards, while owner-local catalogue completeness remains unresolved.
 - PR #166 scopes broad stored Binance Spot archive imports to USDT by default and adds explicit quote-asset override for both klines and aggregate trades. Explicit symbol and symbols-file inputs are unchanged.
-- **Latest full VMware validation — exact code-bearing PR #177 head:** the owner tested `53a579576a961e0190699da36d4090778e3aee56` on Python 3.12.3. `ruff check src tests`: **All checks passed**; strict `mypy`: **no issues in 14 source files**; pytest: **561 passed, 1 skipped, 0 failed in 37.30s**; **82% total coverage** (11,194 statements; 1,965 missed). The single skip is the optional read-only Binance public integration test requiring `BINANCE_PUBLIC_INTEGRATION=1`. PR #177 merged as `3aabb719a1908712118762c14a9db28aec6bda5e`. Later PRs #180–#211 changed documentation only; no newer source/test validation is implied. Hosted Actions are not the acceptance gate.
+- **Historical full VMware validation — exact PR #177 head (superseded by PR #239):**
 - All tracked changes must be made on GitHub on disposable PR branches. VMware stays on `main` and is used only to pull/fast-forward, run checks and report output. Once exact source/test changes pass the required VMware checks, merge without a separate permission prompt. Keep README, this handover, deep analysis and change history aligned with each relevant merge.
 - Before pulling, inspect `git status --short`. Preserve every untracked file, `.env`, `data/`, SQLite databases and WAL/SHM files, backups and model artifacts. Never use `git clean`, `git reset --hard`, destructive re-imports, or local edits/commits to tracked source.
 - **Immediate owner command after this documentation sync:** first inspect `git status --short`, preserve all untracked/local data, then fast-forward with `git pull --ff-only origin main` and report `git rev-parse HEAD`. The last supplied owner checkout is `9ac6bfe3d6543212945e09dfdff0c93e95754941` (PR #208); PRs #209–#211 advanced `main` to `303e416051a484911d756672a64811c6243b2b41` with documentation only. Do not run `git clean`, `git reset`, destructive imports or local edits to tracked files.
@@ -1417,7 +1426,7 @@ No owner-data training, model promotion, candle rewrite, SQLite mutation, local 
 ## PR #237 merge follow-up — 21 December 2026 (Sydney)
 
 - PR #237 merged at 2026-12-21 02:14:36 UTC as `997a4631567a1d53516052aeac7ec257b1e9810e`. It is documentation-only and does not alter the application code tested on parent commit `ea4eaaec788254dd4a76193ab4f6e63ba3158158`.
-- The current `main` tip is therefore a documentation-only descendant of the exact commit that passed the owner VMware suite. The recorded 561 passed / 1 skipped result remains valid evidence for the same application source, but it was not rerun after PR #237's documentation-only merge.
+- The current `main` tip is therefore
 - GitHub automatically removes merged PR heads under `delete_branch_on_merge=true`; do not manually delete successfully merged task branches.
 
 
@@ -1433,36 +1442,16 @@ No owner-data training, model promotion, candle rewrite, SQLite mutation, local 
 - The validation shell remained in `/tmp/crypto-ai-trader-pr239` at the end of the supplied transcript. Unless already removed, remove this temporary worktree only after fast-forwarding the normal checkout on `main` and checking its status. Do not use `--force`; do not remove or manually delete any merged GitHub branch.
 - No live execution, order/risk policy, database migration, owner-local SQLite/catalogue/settings/model state, credentials or live trading was changed.
 
-## PR #240 — documentation merge follow-up (21 December 2026, Sydney)
+## PRs #240–#242 — documentation merge follow-ups
 
-- PR #240 merged at 2026-12-21 02:28:49 UTC as `37a0b4560336a5f1d3a76b152d25a5387b16a433`. PR #241 merged at 2026-12-21 02:32:21 UTC as `caf054de0ba5a7e69934189557cdc6970b0b8cc9`, the current `main` tip at this checkpoint. Both are documentation-only; PR #239 remains the latest code-bearing merge.
-- GitHub confirms the `docs/record-pr239-validation-20261221` and `docs/finalize-pr240-merge-20261221` branches were automatically deleted under `delete_branch_on_merge=true`. Do not manually delete merged branches.
+- PR #240 merged at 2026-12-21 02:28:49 UTC as `37a0b4560336a5f1d3a76b152d25a5387b16a433`; PR #241 merged at 02:32:21 UTC as `caf054de0ba5a7e69934189557cdc6970b0b8cc9`; PR #242 merged at 02:33:16 UTC as `19b2e545d7e7da99094d9da68c5da3923f996a0c`, the current `main` tip. All three are documentation-only; PR #239 remains the latest code-bearing merge.
+- GitHub confirms the merged task branches for PRs #239–#242 were automatically deleted under `delete_branch_on_merge=true`. Do not manually delete merged branches.
 
-### Safe owner checkout sync and temporary-worktree cleanup
+### Owner checkout sync and temporary-worktree cleanup — completed
 
-The supplied terminal transcript ended in `/tmp/crypto-ai-trader-pr239`; its continued existence has not been checked from the owner machine. The main checkout should be fast-forwarded before removing that temporary worktree. Preserve all four untracked files previously shown by `git status --short` and any other local files.
+The owner fast-forwarded the primary checkout from PR #236's merge to current `main` at PR #242, with the tracked diff checks passing and the four untracked files preserved. The owner then successfully ran `git worktree remove /tmp/crypto-ai-trader-pr239`; a later repeated removal correctly returned “not a working tree”, and `git worktree list | grep` confirmed that temporary validation worktree is absent. Do not run the removal again. Other historical detached/prunable worktrees were present in the listing and must not be pruned or removed.
 
-From the normal checkout:
-
-```bash
-cd ~/GitHubTraderBot &&
-test "$(git branch --show-current)" = main &&
-git status --short &&
-git diff --quiet &&
-git diff --cached --quiet &&
-git fetch origin &&
-git merge-base --is-ancestor HEAD origin/main &&
-git merge --ff-only origin/main &&
-git worktree list
-```
-
-The two diff checks protect tracked local edits; the untracked owner files are intentionally left untouched. Inspect `git worktree list`. Only when it shows `/tmp/crypto-ai-trader-pr239`, remove that temporary checkout from the main repository root with:
-
-```bash
-git worktree remove /tmp/crypto-ai-trader-pr239
-```
-
-Do not use `--force`, `git clean` or `git reset`. A non-forced removal should refuse if the temporary worktree has local changes.
+The owner-side sync and PR #239 worktree cleanup are complete. Do not repeat either operation solely for this documentation update.
 
 ### Next owner-side acceptance work — issue #94
 
@@ -1471,3 +1460,12 @@ Do not use `--force`, `git clean` or `git reset`. A non-forced removal should re
 - Distinguish absent observations, observations received after the feature cutoff, stale quotes, malformed values, locked quotes and crossed quotes. Keep event-time/cutoff, same-instrument, two-bar freshness, positive-price and `best_bid < best_ask` rules unchanged. Never back-date current quotes.
 - Before any owner-data retraining, verify the owner-local corporate-action catalogue against the intended universe and historical interval using authoritative source records. The checked-in example remains empty and is not evidence of coverage.
 - Keep `APP_MODEL_TRAINING_ENABLED=false`. Do not invoke `/api/training/run`, enable scheduled training, promote a candidate, edit the catalogue speculatively, or weaken calibration, sample-support, spread or after-cost gates until the corporate-action and point-in-time spread evidence is adequate. After those gates are met, inspect `/api/training` before allowing one scheduled multiplier-1 evaluation; do not queue a duplicate while it is running.
+
+
+## PR #242 and current owner runtime checkpoint — 21 December 2026 (Sydney)
+
+- PR #242 merged at 2026-12-21 02:33:16 UTC as `19b2e545d7e7da99094d9da68c5da3923f996a0c`. It is documentation-only and advances `main` after PR #241. The merged task branch was automatically deleted.
+- PR #242's Python quality jobs for 3.11 and 3.12, change-history check and merge-history finalizer reported failures. The available job-log retrieval returned `404 BlobNotFound`; the cause is unconfirmed. No claim is made that hosted Actions passed, and the red result is not a VMware test result. The owner-provided exact-head VMware suite for code PR #239 remains the latest code acceptance evidence.
+- The owner's primary checkout was fast-forwarded to this exact `main` tip. No new local Python test run was supplied for PRs #240–#242 because they are documentation-only.
+- The application process check in this session found no service listener or matching application process. The latest runtime API diagnostics are therefore unavailable until the owner intentionally resumes the service; do not start it just to gather diagnostics.
+- Keep training disabled, live trading locked and paper-only. The owner-data next gate remains issue #94: inspect runtime quote evidence and the owner-local corporate-action catalogue only during deliberate normal runtime operation; no new collector, speculative catalogue edits, training, promotion or gate weakening.
