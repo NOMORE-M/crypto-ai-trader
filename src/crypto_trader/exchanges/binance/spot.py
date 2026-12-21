@@ -589,6 +589,13 @@ class BinanceSpotAdapter:
     async def cancel_all_orders(
         self, instrument: Instrument | None = None
     ) -> Sequence[OrderResult]:
+        async with self._order_lock:
+            return await self._cancel_all_orders_locked(instrument)
+
+    async def _cancel_all_orders_locked(
+        self,
+        instrument: Instrument | None = None,
+    ) -> tuple[OrderResult, ...]:
         cancelled: list[OrderResult] = []
         failures = 0
         for order in await self.list_open_orders(instrument):
@@ -608,7 +615,7 @@ class BinanceSpotAdapter:
         async with self._order_lock:
             self._halted = True
             self._write_halt_state(True)
-            return await self.cancel_all_orders()
+            return await self._cancel_all_orders_locked()
 
     async def resume(self) -> None:
         async with self._order_lock:
@@ -787,6 +794,14 @@ class BinanceSpotAdapter:
         attempts = 1 if mutation else self._max_read_retries + 1
         for attempt in range(attempts):
             try:
+                if mutation and method.upper() == "POST" and (
+                    self._halted or self._read_halt_state()
+                ):
+                    self._halted = True
+                    raise ExchangeAdapterError(
+                        ExchangeErrorCode.EXCHANGE_HALTED,
+                        "Binance kill switch became active before order submission.",
+                    )
                 response = await self._client.request(
                     method,
                     path,
