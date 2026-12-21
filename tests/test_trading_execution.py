@@ -1306,6 +1306,10 @@ def test_paper_execution_config_defaults_and_validates_open_position_limit() -> 
         PaperExecutionConfig(maximum_open_positions=0)
     with pytest.raises(ValueError, match="maximum_open_positions"):
         PaperExecutionConfig(maximum_open_positions=True)  # type: ignore[arg-type]
+    with pytest.raises(ValueError, match="maximum_ticker_age_seconds"):
+        PaperExecutionConfig(maximum_ticker_age_seconds=True)  # type: ignore[arg-type]
+    with pytest.raises(ValueError, match="order_expiry_seconds"):
+        PaperExecutionConfig(order_expiry_seconds=True)  # type: ignore[arg-type]
 
 
 @pytest.mark.asyncio

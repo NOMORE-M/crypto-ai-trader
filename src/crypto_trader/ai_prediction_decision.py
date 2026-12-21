@@ -511,10 +511,16 @@ class RiskLimits:
             _finite_decimal(value, name)
             if value <= _ZERO or value > _ONE:
                 raise ValueError(f"{name.capitalize()} must be in the interval (0, 1].")
-        if self.maximum_open_positions < 1:
-            raise ValueError("Maximum open positions must be at least one.")
         if (
-            not math.isfinite(self.maximum_market_price_age_seconds)
+            not isinstance(self.maximum_open_positions, int)
+            or isinstance(self.maximum_open_positions, bool)
+            or self.maximum_open_positions < 1
+        ):
+            raise ValueError("Maximum open positions must be a positive integer.")
+        if (
+            not isinstance(self.maximum_market_price_age_seconds, (int, float))
+            or isinstance(self.maximum_market_price_age_seconds, bool)
+            or not math.isfinite(self.maximum_market_price_age_seconds)
             or self.maximum_market_price_age_seconds <= 0
         ):
             raise ValueError("Maximum market-price age must be finite and positive.")

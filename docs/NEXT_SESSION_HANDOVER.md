@@ -16,7 +16,10 @@
 
 - Exposes the five paper risk controls as explicit `PAPER_TRADING_*` environment variables and dashboard values while preserving the existing defaults. `PaperExecutionConfig` now validates them through the existing `RiskLimits` type; the default `TradingExecutionModule` passes those settings rather than reconstructing numeric literals.
 - Per-instrument exposure fraction is the configured marked-notional position cap relative to equity. This does not replace a fixed absolute base-unit quantity cap for future live integration.
-- Tests now cover explicit parsing, defaults, flow to the independent risk manager and rejection of invalid limits. The combined code has not been run through Ruff, mypy or pytest in this session.
+- Tests cover explicit parsing, defaults, flow to the independent risk manager, invalid risk ranges, and rejection of bool-as-int/float values in risk limits and paper execution configuration. The combined code has not been run through Ruff, mypy or pytest in this session.
+
+
+- **Additional type-coercion fix:** Python booleans previously passed positive integer/number checks for max open positions, market-price age, paper ticker age and order expiry. These values now explicitly reject booleans, with regression tests in `test_ai_prediction_decision.py` and `test_trading_execution.py`. Included in PR #280; no local suite has been run.
 
 ### PR #279 current audit addendum — 22 December 2026
 

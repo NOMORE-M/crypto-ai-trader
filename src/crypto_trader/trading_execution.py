@@ -140,12 +140,17 @@ class PaperExecutionConfig:
                 raise ValueError("maximum_fill_quantity_per_tick must be a positive Decimal.")
         if (
             not isinstance(self.maximum_ticker_age_seconds, (float, int))
+            or isinstance(self.maximum_ticker_age_seconds, bool)
             or not math.isfinite(self.maximum_ticker_age_seconds)
             or self.maximum_ticker_age_seconds <= 0
         ):
-            raise ValueError("maximum_ticker_age_seconds must be positive.")
-        if self.order_expiry_seconds < 1:
-            raise ValueError("order_expiry_seconds must be positive.")
+            raise ValueError("maximum_ticker_age_seconds must be a finite positive number.")
+        if (
+            not isinstance(self.order_expiry_seconds, int)
+            or isinstance(self.order_expiry_seconds, bool)
+            or self.order_expiry_seconds < 1
+        ):
+            raise ValueError("order_expiry_seconds must be a positive integer.")
         if (
             not isinstance(self.maximum_open_positions, int)
             or isinstance(self.maximum_open_positions, bool)

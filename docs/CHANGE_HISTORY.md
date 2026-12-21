@@ -1951,6 +1951,7 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 - Adds `PAPER_TRADING_MAX_ORDER_NOTIONAL` (default 1,000 quote units), maximum per-instrument marked exposure fraction (0.25), maximum total portfolio marked exposure fraction (0.60), maximum daily equity loss fraction (0.05) and peak-to-current drawdown fraction (0.15).
 - Keeps the existing defaults unchanged; a programmatically injected `RiskLimits` still takes precedence. All configured values use the existing `RiskLimits` finite/range validation before the paper ledger starts.
 - Adds config parsing/default/range tests and verifies that all configured values reach `IndependentRiskManager`. The dashboard catalog coverage test is extended through the new `.env.example` entries.
+- Rejects boolean values in integer/float configuration slots. Python treats `bool` as an `int`; without explicit guards, `True` could be accepted as one open position or one second of ticker age. Regression tests cover `RiskLimits` and `PaperExecutionConfig`.
 - This PR configures the paper engine only. It does not integrate Binance Spot execution into the application, define account-specific live risk, add an absolute base-quantity cap, or change the locked live-trading boundary.
 - Exact-head full-suite validation is pending on the integrated branch head that includes PR #279; do not merge either PR before the full VMware command is green.
 
