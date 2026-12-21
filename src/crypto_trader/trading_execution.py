@@ -2490,8 +2490,18 @@ class TradingExecutionModule(OrderExecutor):
         snapshot = self.store.build_risk_snapshot(instrument, self.clock.now_utc())
         return snapshot
 
-    async def submit_order(self, order: OrderRequest) -> OrderResult:
-        """Submit an idempotent paper order through risk checks and simulated matching."""
+    async def submit_order(
+        self,
+        order: OrderRequest,
+        *,
+        _ticker_override: MarketTicker | None = None,
+    ) -> OrderResult:
+        """Submit an idempotent paper order through risk checks and simulated matching.
+
+        Internal protective-exit callers may provide the already validated quote
+        used for their side-specific minimum-notional preflight. This keeps that
+        check and the simulated fill on one consistent market snapshot.
+        """
         self._ensure_open()
         async with self._order_lock:
             now = _aware_utc(self.clock.now_utc(), "clock time")
@@ -2518,16 +2528,27 @@ class TradingExecutionModule(OrderExecutor):
                 )
                 return self._require_result(order.client_order_id)
 
-            try:
-                ticker = await self._get_valid_ticker(order.instrument)
-            except Exception as exc:
-                self.store.set_order_state(
-                    order.client_order_id,
-                    OrderStatus.REJECTED,
-                    now,
-                    (f"market_ticker_unavailable:{type(exc).__name__}",),
-                )
-                return self._require_result(order.client_order_id)
+            if _ticker_override is None:
+                try:
+                    ticker = await self._get_valid_ticker(order.instrument)
+                except Exception as exc:
+                    self.store.set_order_state(
+                        order.client_order_id,
+                        OrderStatus.REJECTED,
+                        now,
+                        (f"market_ticker_unavailable:{type(exc).__name__}",),
+                    )
+                    return self._require_result(order.client_order_id)
+            else:
+                ticker = _ticker_override
+                if ticker.instrument != order.instrument:
+                    self.store.set_order_state(
+                        order.client_order_id,
+                        OrderStatus.REJECTED,
+                        now,
+                        ("market_ticker_instrument_mismatch",),
+                    )
+                    return self._require_result(order.client_order_id)
 
             self.store.update_mark(order.instrument, ticker.last_price, ticker.observed_at)
             minimum_notional_price = (
@@ -3162,6 +3183,15 @@ class TradingExecutionModule(OrderExecutor):
             if plan_quantity <= _ZERO:
                 self.store.delete_exit_plan(plan.instrument)
                 continue
+            # Revalidate after order cancellation. The same quote snapshot is
+            # then used for both the minimum-notional preflight and the fill.
+            try:
+                ticker = await self._get_valid_ticker(plan.instrument)
+            except Exception:
+                continue
+            self.store.update_mark(
+                plan.instrument, ticker.last_price, ticker.observed_at
+            )
             now = _aware_utc(self.clock.now_utc(), "clock time")
             digest = hashlib.sha256(
                 _instrument_key(plan.instrument).encode("utf-8")
@@ -3224,41 +3254,10 @@ class TradingExecutionModule(OrderExecutor):
 
             if plan.deferred_reason is not None:
                 self.store.clear_deferred_exit_plan(plan.instrument, now)
-            result = await self.submit_order(exit_order)
-            details = self.store.get_order_details(client_order_id)
-            if (
-                result.status is OrderStatus.REJECTED
-                and details is not None
-                and "minimum_order_notional_not_met" in details.rejection_reasons
-                and minimum_notional is not None
-            ):
-                # submit_order obtains its own fresh ticker. If the quote moved
-                # below minimum between this preflight and submission, latch the
-                # trigger from the rejected result rather than retrying every poll.
-                try:
-                    rejected_ticker = await self._get_valid_ticker(plan.instrument)
-                except Exception:
-                    rejected_ticker = ticker
-                rejected_price = self._execution_price(exit_order, rejected_ticker)
-                rejected_basis = (
-                    "best_ask_after_slippage"
-                    if exit_side is OrderSide.BUY and rejected_ticker.ask_price is not None
-                    else (
-                        "best_bid_after_slippage"
-                        if exit_side is OrderSide.SELL and rejected_ticker.bid_price is not None
-                        else "last_trade_after_slippage"
-                    )
-                )
-                self.store.defer_exit_plan(
-                    plan.instrument,
-                    reason="minimum_order_notional_not_met",
-                    trigger=trigger,
-                    side=exit_side,
-                    price_basis=rejected_basis,
-                    executable_price=rejected_price,
-                    minimum_notional=minimum_notional,
-                    checked_at=self.clock.now_utc(),
-                )
+            result = await self.submit_order(
+                exit_order,
+                _ticker_override=ticker,
+            )
             results.append(result)
             updated_position = self.store.get_position(plan.instrument)
             remaining_plan_quantity = max(
