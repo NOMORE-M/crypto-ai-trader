@@ -1,7 +1,7 @@
 # Next-session handover — Crypto AI Trader
 
 **Last updated:** Tuesday, 22 December 2026 (Sydney)  
-**Current main:** `ec307f8b3ca442da8f332d747eafe5023efea4aa`.  
+**Current main:** `5380cfcdd8a72c915a5435ab49c26208fb9b7ed4` (documentation-only PR #281; latest code-bearing merge remains PR #280).  
 **Purpose:** Continue issue #94 owner-data acceptance after the exact-head VMware validation and merge of PRs #279 and #280. Keep tracked repository changes GitHub-only, preserve local user files, do not run training/backfill during the data audit, and do not enable live trading.
 
 ## Latest continuation checkpoint — 22 December 2026 (Sydney; PRs #279/#280 merged)
@@ -11,7 +11,7 @@
 - **PR #279** — [read-only quote snapshot batch-cadence diagnostics](https://github.com/NOMORE-M/crypto-ai-trader/pull/279). Merged 2026-12-21 22:56:22 UTC as merge commit `ccfd74713bda7a3edc3d4803751068d8c8903d37`. Adds cross-symbol batch counts, receive-time spans, missing/duplicate identities, daily batch distributions, aligned slots and inter-batch gaps. Both quote-continuity and batch-cadence SQL queries accept only JSON-integer `bucket_start_ms`; fractional values remain invalid.
 - **PR #280** — [configurable paper hard-risk limits](https://github.com/NOMORE-M/crypto-ai-trader/pull/280). Merged 2026-12-21 22:56:41 UTC as merge commit `ec307f8b3ca442da8f332d747eafe5023efea4aa`. Exposes the existing order-notional, per-instrument exposure, total exposure, daily loss and drawdown defaults through validated environment/dashboard settings. Boolean values are rejected in integer/float configuration slots.
 - PR #279 was merged first with a merge commit so its commit ancestry is preserved inside PR #280. Both feature branch refs were automatically deleted after merge.
-- The final `main` tree SHA `0bf85c9bca58cd6e9bf055e0fc21ae9256aeea7d` exactly matches the tree of the VMware-tested commit `7964281346b4e5c6736c7ddbbadac7859fde1a8c`. Main is now at `ec307f8b3ca442da8f332d747eafe5023efea4aa`.
+- At PR #280's code-merge point, `main` tree SHA `0bf85c9bca58cd6e9bf055e0fc21ae9256aeea7d` exactly matched the tree of the VMware-tested commit `7964281346b4e5c6736c7ddbbadac7859fde1a8c`. Documentation-only PR #281 then merged as `5380cfcdd8a72c915a5435ab49c26208fb9b7ed4`; the current `main` tree still has all 37 `src/` and `tests/` blobs identical to the tested integration head.
 
 ### Owner VMware validation — exact combined head
 
@@ -36,7 +36,7 @@ ruff check src tests && mypy && pytest --cov=crypto_trader --cov-report=term-mis
 - Current runtime remains paper-only: `TRADING_MODE=paper`, `LIVE_TRADING_ENABLED=false`; keep private credentials blank. No production durable `LocalExchangeState` provider or application runtime wiring exists for Binance Spot. Dynamic/account-specific filters, full account fee treatment and account permission verification remain incomplete.
 - No new walk-forward out-of-sample performance, calibration, after-cost return, drawdown/time-underwater or complete multi-cycle/DCA result was generated. Do not claim profitability or validated cycle-low detection.
 - The owner rescue branch `rescue/pre-switch-20261222` preserves detached local commit `033b663e047da29d32fc067e8084d6437d97a690`. Keep it until separately reviewed; do not clean/reset local workspace or remove untracked files.
-- Three stale GitHub refs remain for review: `docs/2026-12-22-audit-research-inventory`, `feat/dashboard-log-tab-20261222` and `fix/daily-mark-to-market-loss-20261222`. They are not active PR heads. The connected repository tool surface in this session does not expose branch deletion.
+- Three stale GitHub refs remain for review: `docs/2026-12-22-audit-research-inventory`, `feat/dashboard-log-tab-20261222` and `fix/daily-mark-to-market-loss-20261222`. They are not active PR heads. The connected repository tool surface in this session does not expose branch deletion. The docs-only PR #281 branch was automatically deleted.
 
 ### Remaining work and constraints
 
