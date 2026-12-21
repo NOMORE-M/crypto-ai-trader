@@ -19,9 +19,9 @@ The attempted read-only request to `http://127.0.0.1:8765/api/settings` failed w
 - No service was started, no training endpoint was called, and no database, catalogue, settings or model files were touched by these checks. This is application unavailability, not evidence of data loss.
 - Do not start the application solely to complete this diagnostic. When the owner deliberately resumes normal operation, use the documented owner startup procedure, keep `APP_MODEL_TRAINING_ENABLED=false`, and begin with read-only GET endpoints. Do not call `/api/training/run` or enable scheduled training.
 - The first `git worktree remove /tmp/crypto-ai-trader-pr239` completed successfully; the later repeated attempt failed because the worktree was already gone. A subsequent `git worktree list | grep` confirmed it is absent. Do not prune or remove unrelated historical worktrees.
-### Owner-local runtime and saved-training diagnostics — 21 December 2026 (Sydney)
+### Historical owner-local runtime and saved-training diagnostics — 21 December 2026 (Sydney)
 
-The owner queried the then-running loopback service
+This is a historical snapshot from when the loopback service was running; the API timestamps below are UTC.
 
 - **Runtime safety and cycle:** scheduler running; protective-exit monitor running every 5 seconds, 1,227 checks and zero errors; model_ready=false; trading_mode=paper; live_trading_enabled=false. The last cycle completed at 2026-12-20 14:36:37 UTC after processing 50 of 542 discovered instruments. It recorded 400 NO_TRADE decisions, zero directional decisions and zero submitted, filled or rejected orders; no cycle errors.
 - **Quote capture and capacity:** capture enabled/running at 5m for USDT. The last success at 2026-12-20 14:34:59.879 UTC saved 542/542 observations, with zero missing symbols, invalid quotes or duplicate symbols. Reported age at query time was about 128 seconds. SQLite plus WAL/SHM totalled 28,971,066,472 bytes; disk free space was 57,828,761,600 bytes.
@@ -1439,7 +1439,7 @@ No owner-data training, model promotion, candle rewrite, SQLite mutation, local 
 - Regression coverage includes seller quote notional missing, negative and malformed; and trade count missing, negative and non-integer. The test-first commits precede the implementation fix. The pre-fix partial-window result was statically traced from source; it was not executed.
 - **Owner VMware validation — exact tested PR head, Python 3.12.3:** Ruff **All checks passed**; mypy **Success: no issues found in 14 source files**; pytest **566 passed, 1 skipped, 0 failed in 55.22s**; total coverage **82%** (11,199 statements). The skip is `tests/test_market_intelligence.py:3075`, optional read-only Binance integration gated by `BINANCE_PUBLIC_INTEGRATION=1`. These are owner-supplied results, not hosted Actions output.
 - Owner's pre-test `git status --short` showed four untracked owner-local files (including environment backups, a local script and a trading-module backup). They were not staged, modified or removed. Preserve them and all other local data.
-- The validation shell remained in `/tmp/crypto-ai-trader-pr239` at the end of the supplied transcript. Unless already removed, remove this temporary worktree only after fast-forwarding the normal checkout on `main` and checking its status. Do not use `--force`; do not remove or manually delete any merged GitHub branch.
+- The temporary validation worktree was removed successfully after the primary checkout was fast-forwarded. The initial `git worktree remove /tmp/crypto-ai-trader-pr239` returned successfully; the repeated attempt reported that it was no longer a working tree, and a later `git worktree list | grep` confirmed it was absent. Do not manually remove merged GitHub branches or prune unrelated historical worktrees.
 - No live execution, order/risk policy, database migration, owner-local SQLite/catalogue/settings/model state, credentials or live trading was changed.
 
 ## PRs #240–#242 — documentation merge follow-ups
