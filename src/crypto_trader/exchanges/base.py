@@ -341,15 +341,18 @@ class SymbolRules:
                 and notional > self.maximum_notional
             ):
                 reasons.append("maximum_notional_exceeded")
-            for asset_limit in self.asset_limits:
-                if asset_limit.asset == self.instrument.base_asset.upper():
-                    asset_amount = order.quantity
-                elif asset_limit.asset == self.instrument.quote_asset.upper():
-                    asset_amount = notional
-                else:
+        for asset_limit in self.asset_limits:
+            if asset_limit.asset == self.instrument.base_asset.upper():
+                asset_amount = order.quantity
+            elif asset_limit.asset == self.instrument.quote_asset.upper():
+                if price is None:
+                    reasons.append("max_asset_notional_reference_unavailable")
                     continue
-                if asset_amount > asset_limit.limit:
-                    reasons.append(f"max_asset_exceeded:{asset_limit.asset}")
+                asset_amount = order.quantity * price
+            else:
+                continue
+            if asset_amount > asset_limit.limit:
+                reasons.append(f"max_asset_exceeded:{asset_limit.asset}")
         if order.limit_price is not None:
             price_bands: list[tuple[str, Decimal, Decimal]] = []
             if (
