@@ -243,6 +243,12 @@ async def test_mock_adapter_idempotency_partial_fill_and_cancel() -> None:
     assert partial.status is OrderStatus.PARTIALLY_FILLED
     assert partial.filled_quantity == Decimal("0.5")
     assert partial.average_fill_price == Decimal("101")
+    balances = {item.asset: item for item in await adapter.get_balances()}
+    assert balances["BTC"].free == Decimal("0.5")
+    assert balances["USDT"].free == Decimal("9949.45")
+    positions = await adapter.get_positions()
+    assert len(positions) == 1
+    assert positions[0].quantity == Decimal("0.5")
 
     cancelled = await adapter.cancel_order("stable-order-id")
     assert cancelled.status is OrderStatus.CANCELLED
