@@ -1,0 +1,825 @@
+"""Authenticated Binance Spot adapter.
+
+This adapter is intentionally trade-locked by default. It uses an injected
+read-only public market adapter and an SQLite intent journal. No credentials
+are loaded from files; callers must inject redacted SecretValue objects from
+the process environment.
+"""
+from __future__ import annotations
+
+import asyncio
+import hashlib
+import hmac
+import json
+import logging
+import math
+import sqlite3
+from datetime import UTC, datetime, timedelta
+from decimal import Decimal
+from typing import Any, Protocol, Sequence
+from urllib.parse import urlencode
+
+import httpx
+
+from ..foundation import (
+    Clock,
+    Instrument,
+    MarketTicker,
+    OrderRequest,
+    OrderResult,
+    OrderSide,
+    OrderStatus,
+    OrderType,
+    SecretValue,
+    SystemClock,
+)
+from ..market_intelligence import (
+    Candle,
+    ExchangeCapabilities,
+    MarketExchangeAdapter,
+    OrderBookSnapshot,
+)
+from .base import (
+    ExchangeAccountSnapshot,
+    ExchangeAdapterError,
+    ExchangeBalance,
+    ExchangeErrorCode,
+    ExchangePosition,
+    ExchangeReconciliationReport,
+    FeeSchedule,
+    RateLimit,
+    SymbolRules,
+)
+
+_ZERO = Decimal("0")
+_OPEN = {OrderStatus.PENDING, OrderStatus.OPEN, OrderStatus.PARTIALLY_FILLED}
+_STATUS = {
+    "NEW": OrderStatus.OPEN,
+    "PARTIALLY_FILLED": OrderStatus.PARTIALLY_FILLED,
+    "FILLED": OrderStatus.FILLED,
+    "CANCELED": OrderStatus.CANCELLED,
+    "CANCELLED": OrderStatus.CANCELLED,
+    "REJECTED": OrderStatus.REJECTED,
+    "EXPIRED": OrderStatus.EXPIRED,
+}
+
+
+class LocalExchangeState(Protocol):
+    """Durable local ledger projection used for exchange startup reconciliation."""
+
+    async def snapshot(self) -> ExchangeAccountSnapshot:
+        """Return local expected balances, holdings and open orders."""
+
+
+class BinanceSpotAdapter:
+    """Binance Spot adapter with HMAC signing, filters and retry-safe order IDs.
+
+    Real order placement requires both injected secrets and allow_trading=True.
+    The default is read-only. Never construct this adapter with real credentials
+    in tests. The SQLite intent is persisted before POST /api/v3/order; an
+    ambiguous outcome is queried and never automatically re-posted.
+    """
+
+    exchange_id = "binance"
+
+    def __init__(
+        self,
+        public_market_data: MarketExchangeAdapter,
+        *,
+        api_key: SecretValue | None = None,
+        api_secret: SecretValue | None = None,
+        client: httpx.AsyncClient | None = None,
+        clock: Clock | None = None,
+        journal_path: str = "data/binance_spot_order_journal.sqlite3",
+        tracked_instruments: Sequence[Instrument] = (),
+        local_state: LocalExchangeState | None = None,
+        allow_trading: bool = False,
+        recv_window_ms: int = 5000,
+        max_read_retries: int = 3,
+        logger: logging.Logger | None = None,
+    ) -> None:
+        if (api_key is None) != (api_secret is None):
+            raise ValueError("Binance API key and secret must be supplied together.")
+        if not 1 <= recv_window_ms <= 60000:
+            raise ValueError("recv_window_ms must be in [1, 60000].")
+        if max_read_retries < 0:
+            raise ValueError("max_read_retries cannot be negative.")
+        if allow_trading and (api_key is None or api_secret is None):
+            raise ValueError("Trading requires API credentials.")
+        tracked = tuple(tracked_instruments)
+        if any(
+            item.exchange_id != "binance"
+            or item.market_type != "crypto"
+            or item.product_type != "spot"
+            or item.supports_short
+            for item in tracked
+        ):
+            raise ValueError("Binance adapter accepts Spot-only long instruments.")
+        bases = [item.base_asset for item in tracked]
+        if len(bases) != len(set(bases)):
+            raise ValueError("Tracked Spot instruments must have unique base assets.")
+        self._public = public_market_data
+        self._api_key = api_key
+        self._api_secret = api_secret
+        self._clock = clock or SystemClock()
+        self._journal_path = journal_path
+        self._tracked = tracked
+        self._local_state = local_state
+        self._allow_trading = allow_trading
+        self._recv_window_ms = recv_window_ms
+        self._max_read_retries = max_read_retries
+        self._logger = logger or logging.getLogger("crypto_trader.exchange.binance")
+        self._client = client or httpx.AsyncClient(
+            base_url="https://api.binance.com",
+            timeout=httpx.Timeout(10.0),
+            headers={"User-Agent": "crypto-ai-trader/0.1"},
+        )
+        self._owns_client = client is None
+        self._clock_offset_ms = 0
+        self._clock_synchronised = False
+        self._halted = self._read_halt_state()
+        self._closed = False
+        self._known_orders: dict[str, Instrument] = {}
+        self._init_journal()
+
+    @property
+    def capabilities(self) -> ExchangeCapabilities:
+        return ExchangeCapabilities(
+            exchange_id=self.exchange_id,
+            market_types=("crypto",),
+            product_types=("spot",),
+            public_tickers=True,
+            historical_ohlcv=True,
+            order_book=True,
+            websocket_tickers=True,
+            authenticated_data=self._api_key is not None,
+        )
+
+    async def list_instruments(self, market_type: str | None = None) -> Sequence[Instrument]:
+        self._ensure_open()
+        return await self._public.list_instruments(market_type)
+
+    async def get_ticker(self, instrument: Instrument) -> MarketTicker:
+        self._ensure_open()
+        self._validate_instrument(instrument)
+        return await self._public.get_ticker(instrument)
+
+    async def get_ohlcv(
+        self,
+        instrument: Instrument,
+        timeframe: str,
+        start_time: datetime | None = None,
+        end_time: datetime | None = None,
+        limit: int = 500,
+    ) -> Sequence[Candle]:
+        self._ensure_open()
+        self._validate_instrument(instrument)
+        return await self._public.get_ohlcv(
+            instrument, timeframe, start_time=start_time, end_time=end_time, limit=limit
+        )
+
+    async def has_aggregate_trades(
+        self,
+        instrument: Instrument,
+        start_time: datetime,
+        end_time: datetime,
+    ) -> bool:
+        self._ensure_open()
+        self._validate_instrument(instrument)
+        return await self._public.has_aggregate_trades(instrument, start_time, end_time)
+
+    async def get_order_book(
+        self, instrument: Instrument, limit: int = 20
+    ) -> OrderBookSnapshot:
+        self._ensure_open()
+        self._validate_instrument(instrument)
+        return await self._public.get_order_book(instrument, limit)
+
+    async def get_balances(self) -> Sequence[ExchangeBalance]:
+        account = await self._account()
+        return tuple(
+            ExchangeBalance(
+                asset=str(item["asset"]),
+                free=Decimal(str(item["free"])),
+                locked=Decimal(str(item["locked"])),
+            )
+            for item in account.get("balances", [])
+            if Decimal(str(item.get("free", "0"))) != _ZERO
+            or Decimal(str(item.get("locked", "0"))) != _ZERO
+        )
+
+    async def get_positions(self) -> Sequence[ExchangePosition]:
+        if not self._tracked:
+            return ()
+        balances = {item.asset: item for item in await self.get_balances()}
+        positions: list[ExchangePosition] = []
+        for instrument in self._tracked:
+            balance = balances.get(instrument.base_asset)
+            quantity = balance.total if balance else _ZERO
+            if quantity <= _ZERO:
+                continue
+            ticker = await self.get_ticker(instrument)
+            positions.append(
+                ExchangePosition(
+                    instrument=instrument,
+                    quantity=quantity,
+                    observed_at=ticker.observed_at,
+                    average_entry_price=None,
+                    mark_price=ticker.last_price,
+                )
+            )
+        return tuple(positions)
+
+    async def get_account_snapshot(self) -> ExchangeAccountSnapshot:
+        balances = tuple(await self.get_balances())
+        open_orders = tuple(await self.list_open_orders())
+        positions: list[ExchangePosition] = []
+        if self._tracked:
+            balance_map = {item.asset: item for item in balances}
+            for instrument in self._tracked:
+                balance = balance_map.get(instrument.base_asset)
+                quantity = balance.total if balance else _ZERO
+                if quantity <= _ZERO:
+                    continue
+                ticker = await self.get_ticker(instrument)
+                positions.append(
+                    ExchangePosition(
+                        instrument=instrument,
+                        quantity=quantity,
+                        observed_at=ticker.observed_at,
+                        average_entry_price=None,
+                        mark_price=ticker.last_price,
+                    )
+                )
+        return ExchangeAccountSnapshot(
+            balances=balances,
+            positions=tuple(positions),
+            open_orders=open_orders,
+            observed_at=self._clock.now_utc(),
+        )
+
+    async def get_symbol_rules(self, instrument: Instrument) -> SymbolRules:
+        self._validate_instrument(instrument)
+        payload = await self._public_signed_host_get("/api/v3/exchangeInfo", {"symbol": self._symbol(instrument)})
+        symbols = payload.get("symbols", []) if isinstance(payload, dict) else []
+        if len(symbols) != 1:
+            raise ExchangeAdapterError(ExchangeErrorCode.INVALID_SYMBOL, "Binance symbol metadata was not found.")
+        symbol = symbols[0]
+        if symbol.get("status") != "TRADING" or symbol.get("isSpotTradingAllowed") is False:
+            raise ExchangeAdapterError(ExchangeErrorCode.PERMISSION, "Binance Spot symbol is not enabled for trading.")
+        filters = {item.get("filterType"): item for item in symbol.get("filters", [])}
+        price = filters.get("PRICE_FILTER", {})
+        lot = filters.get("LOT_SIZE", {})
+        market_lot = filters.get("MARKET_LOT_SIZE", {})
+        notional = filters.get("NOTIONAL")
+        min_notional = filters.get("MIN_NOTIONAL")
+        return SymbolRules(
+            instrument=instrument,
+            price_tick=self._positive_or_none(price.get("tickSize")),
+            quantity_step=self._positive_or_none(lot.get("stepSize")),
+            minimum_quantity=self._positive_or_none(lot.get("minQty")),
+            maximum_quantity=self._positive_or_none(lot.get("maxQty")),
+            minimum_notional=(
+                self._positive_or_none(notional.get("minNotional"))
+                if notional is not None
+                else self._positive_or_none(min_notional.get("minNotional"))
+                if min_notional is not None
+                else None
+            ),
+            maximum_notional=(
+                self._positive_or_none(notional.get("maxNotional"))
+                if notional is not None
+                else None
+            ),
+            market_quantity_step=self._positive_or_none(market_lot.get("stepSize")),
+            market_minimum_quantity=self._positive_or_none(market_lot.get("minQty")),
+            market_maximum_quantity=self._positive_or_none(market_lot.get("maxQty")),
+        )
+
+    async def get_fee_schedule(self, instrument: Instrument) -> FeeSchedule:
+        self._validate_instrument(instrument)
+        payload = await self._signed_request(
+            "GET", "/api/v3/account/commission", {"symbol": self._symbol(instrument)}
+        )
+        maker = self._sum_commission_components(payload, "maker")
+        taker = self._sum_commission_components(payload, "taker")
+        return FeeSchedule(
+            instrument=instrument,
+            maker_fraction=maker,
+            taker_fraction=taker,
+            observed_at=self._clock.now_utc(),
+            source="binance_account_commission",
+        )
+
+    async def get_rate_limits(self) -> Sequence[RateLimit]:
+        payload = await self._public_signed_host_get("/api/v3/exchangeInfo", {})
+        return tuple(
+            RateLimit(
+                limit_type=str(row["rateLimitType"]),
+                interval=str(row["interval"]),
+                interval_count=int(row["intervalNum"]),
+                capacity=int(row["limit"]),
+            )
+            for row in payload.get("rateLimits", [])
+            if isinstance(row, dict)
+        )
+
+    async def synchronize_clock(self) -> timedelta:
+        self._ensure_open()
+        before = self._clock.now_utc()
+        payload = await self._request_json("GET", "/api/v3/time", signed=False)
+        after = self._clock.now_utc()
+        server = int(payload["serverTime"])
+        midpoint_ms = int((before.timestamp() + after.timestamp()) * 500)
+        self._clock_offset_ms = server - midpoint_ms
+        self._clock_synchronised = True
+        return timedelta(milliseconds=self._clock_offset_ms)
+
+    async def list_open_orders(
+        self, instrument: Instrument | None = None
+    ) -> Sequence[OrderResult]:
+        params = {"symbol": self._symbol(instrument)} if instrument is not None else {}
+        payload = await self._signed_request("GET", "/api/v3/openOrders", params)
+        results = tuple(self._result_from_payload(item) for item in payload)
+        if instrument is None:
+            for item in results:
+                symbol = next(
+                    (key for key, value in self._known_orders.items() if value.symbol == item.client_order_id),
+                    None,
+                )
+                if symbol is not None:
+                    self._known_orders[item.client_order_id] = self._known_orders[symbol]
+        return results
+
+    async def get_order(self, client_order_id: str) -> OrderResult | None:
+        self._ensure_credentials()
+        instrument = self._known_orders.get(client_order_id) or self._journal_instrument(client_order_id)
+        if instrument is None:
+            for candidate in self._tracked:
+                result = await self._query_order(candidate, client_order_id)
+                if result is not None:
+                    self._known_orders[client_order_id] = candidate
+                    return result
+            return None
+        return await self._query_order(instrument, client_order_id)
+
+    async def submit_order(self, order: OrderRequest) -> OrderResult:
+        self._ensure_open()
+        self._ensure_credentials()
+        if not self._allow_trading:
+            raise ExchangeAdapterError(ExchangeErrorCode.PERMISSION, "Binance order placement is locked.")
+        if self._halted:
+            raise ExchangeAdapterError(ExchangeErrorCode.EXCHANGE_HALTED, "Binance adapter kill switch is active.")
+        self._validate_instrument(order.instrument)
+        if order.reduce_only:
+            raise ExchangeAdapterError(ExchangeErrorCode.INVALID_ORDER, "reduce_only is not a Binance Spot order flag.")
+        symbol = self._symbol(order.instrument)
+        fingerprint = self._fingerprint(order)
+        existing = self._journal_get(order.client_order_id)
+        if existing is not None:
+            old_symbol, old_fingerprint, old_status = existing
+            if old_symbol != symbol or old_fingerprint != fingerprint:
+                raise ExchangeAdapterError(ExchangeErrorCode.DUPLICATE_ORDER_ID, "Client order ID reused with different order details.")
+            result = await self._query_order(order.instrument, order.client_order_id)
+            if result is not None:
+                return result
+            raise ExchangeAdapterError(
+                ExchangeErrorCode.TIMEOUT_UNKNOWN if old_status == "SUBMITTING" else ExchangeErrorCode.UNAVAILABLE,
+                "Existing client order ID cannot be safely resubmitted; reconcile order state first.",
+                outcome_unknown=True,
+            )
+
+        ticker = await self.get_ticker(order.instrument)
+        rules = await self.get_symbol_rules(order.instrument)
+        price = order.limit_price or (
+            ticker.ask_price or ticker.last_price
+            if order.side is OrderSide.BUY
+            else ticker.bid_price or ticker.last_price
+        )
+        violations = rules.validate_order(order, reference_price=price)
+        if violations:
+            raise ExchangeAdapterError(ExchangeErrorCode.INVALID_ORDER, ",".join(violations))
+        fees = await self.get_fee_schedule(order.instrument)
+        balances = {item.asset: item for item in await self.get_balances()}
+        if order.side is OrderSide.BUY:
+            available = balances.get(order.instrument.quote_asset, ExchangeBalance(order.instrument.quote_asset, _ZERO)).free
+            required = order.quantity * price * (Decimal("1") + fees.taker_fraction)
+            if required > available:
+                raise ExchangeAdapterError(ExchangeErrorCode.INSUFFICIENT_BALANCE, "Insufficient free quote balance for order and estimated fee.")
+        else:
+            available = balances.get(order.instrument.base_asset, ExchangeBalance(order.instrument.base_asset, _ZERO)).free
+            if order.quantity > available:
+                raise ExchangeAdapterError(ExchangeErrorCode.INSUFFICIENT_BALANCE, "Insufficient free base balance for Spot sell.")
+
+        self._journal_put(order, symbol, fingerprint, "SUBMITTING", None)
+        params: dict[str, str | int] = {
+            "symbol": symbol,
+            "side": order.side.value.upper(),
+            "type": order.order_type.value.upper(),
+            "quantity": format(order.quantity, "f"),
+            "newClientOrderId": order.client_order_id,
+            "newOrderRespType": "FULL",
+        }
+        if order.order_type is OrderType.LIMIT:
+            params["timeInForce"] = "GTC"
+            params["price"] = format(order.limit_price or _ZERO, "f")
+        try:
+            payload = await self._signed_request("POST", "/api/v3/order", params, mutation=True)
+        except ExchangeAdapterError as exc:
+            if not exc.outcome_unknown:
+                self._journal_update(order.client_order_id, "REJECTED", None)
+            raise
+        result = self._result_from_payload(payload)
+        self._known_orders[order.client_order_id] = order.instrument
+        self._journal_update(order.client_order_id, result.status.value.upper(), self._result_json(result))
+        return result
+
+    async def cancel_order(self, client_order_id: str) -> OrderResult:
+        self._ensure_credentials()
+        result = await self.get_order(client_order_id)
+        if result is None:
+            raise ExchangeAdapterError(ExchangeErrorCode.UNAVAILABLE, "Binance order not found.")
+        if result.status not in _OPEN:
+            return result
+        instrument = self._known_orders.get(client_order_id) or self._journal_instrument(client_order_id)
+        if instrument is None:
+            raise ExchangeAdapterError(ExchangeErrorCode.UNAVAILABLE, "Order symbol is not present in local journal.")
+        params = {"symbol": self._symbol(instrument), "origClientOrderId": client_order_id}
+        try:
+            payload = await self._signed_request("DELETE", "/api/v3/order", params, mutation=True)
+        except ExchangeAdapterError as exc:
+            if exc.outcome_unknown:
+                refreshed = await self._query_order(instrument, client_order_id)
+                if refreshed is not None:
+                    return refreshed
+            raise
+        return self._result_from_payload(payload)
+
+    async def cancel_all_orders(
+        self, instrument: Instrument | None = None
+    ) -> Sequence[OrderResult]:
+        cancelled: list[OrderResult] = []
+        for order in await self.list_open_orders(instrument):
+            cancelled.append(await self.cancel_order(order.client_order_id))
+        return tuple(cancelled)
+
+    async def halt(self) -> Sequence[OrderResult]:
+        self._halted = True
+        self._write_halt_state(True)
+        return await self.cancel_all_orders()
+
+    async def resume(self) -> None:
+        self._halted = False
+        self._write_halt_state(False)
+
+    async def reconcile(self) -> ExchangeReconciliationReport:
+        self._ensure_credentials()
+        remote = await self.get_account_snapshot()
+        if self._local_state is None:
+            return ExchangeReconciliationReport(
+                consistent=False,
+                issues=("durable_local_state_provider_not_configured",),
+                checked_at=self._clock.now_utc(),
+            )
+        local = await self._local_state.snapshot()
+        issues: list[str] = []
+        local_balances = {item.asset: item.total for item in local.balances}
+        remote_balances = {item.asset: item.total for item in remote.balances}
+        for asset in sorted(set(local_balances) | set(remote_balances)):
+            if local_balances.get(asset, _ZERO) != remote_balances.get(asset, _ZERO):
+                issues.append(f"balance_mismatch:{asset}")
+        local_positions = {item.instrument: item.quantity for item in local.positions}
+        remote_positions = {item.instrument: item.quantity for item in remote.positions}
+        for instrument in sorted(
+            set(local_positions) | set(remote_positions),
+            key=lambda item: (item.exchange_id, item.market_type, item.product_type, item.symbol),
+        ):
+            if local_positions.get(instrument, _ZERO) != remote_positions.get(instrument, _ZERO):
+                issues.append(f"position_mismatch:{instrument.symbol}")
+        local_orders = {item.client_order_id for item in local.open_orders}
+        remote_orders = {item.client_order_id for item in remote.open_orders}
+        for client_id in sorted(local_orders - remote_orders):
+            issues.append(f"local_open_order_missing_remote:{client_id}")
+        for client_id in sorted(remote_orders - local_orders):
+            issues.append(f"remote_open_order_missing_local:{client_id}")
+        return ExchangeReconciliationReport(
+            consistent=not issues,
+            issues=tuple(issues),
+            checked_at=self._clock.now_utc(),
+        )
+
+    async def close(self) -> None:
+        if not self._closed and self._owns_client:
+            await self._client.aclose()
+        self._closed = True
+
+    async def _account(self) -> dict[str, Any]:
+        payload = await self._signed_request("GET", "/api/v3/account", {})
+        if payload.get("canTrade") is False:
+            # Account data can still be read, but this adapter will not infer order permission.
+            self._logger.warning("Binance account reports canTrade=false; order permission is not available.")
+        return payload
+
+    async def _query_order(self, instrument: Instrument, client_order_id: str) -> OrderResult | None:
+        try:
+            payload = await self._signed_request(
+                "GET",
+                "/api/v3/order",
+                {"symbol": self._symbol(instrument), "origClientOrderId": client_order_id},
+            )
+        except ExchangeAdapterError as exc:
+            if exc.venue_code == "-2013":
+                return None
+            raise
+        self._known_orders[client_order_id] = instrument
+        result = self._result_from_payload(payload)
+        self._journal_update(client_order_id, result.status.value.upper(), self._result_json(result))
+        return result
+
+    async def _signed_request(
+        self,
+        method: str,
+        path: str,
+        params: dict[str, str | int],
+        *,
+        mutation: bool = False,
+    ) -> Any:
+        self._ensure_credentials()
+        return await self._request_json(method, path, params, signed=True, mutation=mutation)
+
+    async def _public_signed_host_get(self, path: str, params: dict[str, str | int]) -> Any:
+        return await self._request_json("GET", path, params, signed=False)
+
+    async def _request_json(
+        self,
+        method: str,
+        path: str,
+        params: dict[str, str | int] | None = None,
+        *,
+        signed: bool,
+        mutation: bool = False,
+    ) -> Any:
+        self._ensure_open()
+        values = dict(params or {})
+        if signed:
+            if not self._clock_synchronised:
+                await self.synchronize_clock()
+            values["timestamp"] = int(self._clock.now_utc().timestamp() * 1000) + self._clock_offset_ms
+            values["recvWindow"] = self._recv_window_ms
+            payload = urlencode(values)
+            secret = self._api_secret.reveal() if self._api_secret is not None else ""
+            values["signature"] = hmac.new(secret.encode(), payload.encode(), hashlib.sha256).hexdigest()
+        attempts = 1 if mutation else self._max_read_retries + 1
+        for attempt in range(attempts):
+            try:
+                response = await self._client.request(
+                    method,
+                    path,
+                    params=values,
+                    headers={"X-MBX-APIKEY": self._api_key.reveal()} if signed else None,
+                )
+            except (httpx.TimeoutException, httpx.TransportError) as exc:
+                if mutation:
+                    raise ExchangeAdapterError(
+                        ExchangeErrorCode.TIMEOUT_UNKNOWN,
+                        "Binance mutation request outcome is unknown; query the order before retrying.",
+                        outcome_unknown=True,
+                    ) from exc
+                if attempt + 1 >= attempts:
+                    raise ExchangeAdapterError(ExchangeErrorCode.NETWORK, "Binance request transport failed.", retryable=True) from exc
+                await asyncio.sleep(min(0.5 * (2**attempt), 5.0))
+                continue
+            if response.status_code in (418, 429):
+                retry_after = self._retry_after(response)
+                if response.status_code == 418 or attempt + 1 >= attempts:
+                    raise ExchangeAdapterError(
+                        ExchangeErrorCode.RATE_LIMIT,
+                        "Binance rate limit response; request halted.",
+                        retryable=False,
+                        retry_after=retry_after,
+                        venue_code=str(response.status_code),
+                    )
+                await asyncio.sleep(retry_after if retry_after is not None else min(0.5 * (2**attempt), 5.0))
+                continue
+            if response.status_code >= 500:
+                raise ExchangeAdapterError(
+                    ExchangeErrorCode.TIMEOUT_UNKNOWN if mutation else ExchangeErrorCode.UNAVAILABLE,
+                    "Binance server error; request outcome must be reconciled.",
+                    retryable=not mutation,
+                    outcome_unknown=mutation,
+                    venue_code=str(response.status_code),
+                )
+            try:
+                data = response.json()
+            except ValueError as exc:
+                raise ExchangeAdapterError(ExchangeErrorCode.UNKNOWN, "Binance returned invalid JSON.") from exc
+            if response.is_error or isinstance(data, dict) and "code" in data and int(data["code"]) < 0:
+                code = str(data.get("code", response.status_code)) if isinstance(data, dict) else str(response.status_code)
+                category = self._error_category(response.status_code, code)
+                raise ExchangeAdapterError(
+                    category,
+                    "Binance rejected the API request.",
+                    retryable=False,
+                    venue_code=code,
+                    outcome_unknown=mutation and code in {"-1007", "-1006"},
+                )
+            return data
+        raise ExchangeAdapterError(ExchangeErrorCode.UNAVAILABLE, "Binance request retry budget exhausted.")
+
+    def _init_journal(self) -> None:
+        if self._journal_path != ":memory:":
+            from pathlib import Path
+            Path(self._journal_path).expanduser().parent.mkdir(parents=True, exist_ok=True)
+        self._journal = sqlite3.connect(self._journal_path, check_same_thread=False)
+        self._journal.row_factory = sqlite3.Row
+        self._journal.execute("PRAGMA journal_mode=WAL")
+        self._journal.execute(
+            """
+            CREATE TABLE IF NOT EXISTS binance_order_intents (
+                client_order_id TEXT PRIMARY KEY,
+                symbol TEXT NOT NULL,
+                fingerprint TEXT NOT NULL,
+                status TEXT NOT NULL,
+                result_json TEXT,
+                instrument_key TEXT NOT NULL
+            )
+            """
+        )
+        self._journal.execute(
+            "CREATE TABLE IF NOT EXISTS binance_adapter_state (state_key TEXT PRIMARY KEY, state_value TEXT NOT NULL)"
+        )
+        self._journal.commit()
+
+    def _journal_get(self, client_order_id: str) -> tuple[str, str, str] | None:
+        row = self._journal.execute(
+            "SELECT symbol, fingerprint, status FROM binance_order_intents WHERE client_order_id=?",
+            (client_order_id,),
+        ).fetchone()
+        return None if row is None else (str(row["symbol"]), str(row["fingerprint"]), str(row["status"]))
+
+    def _journal_put(self, order: OrderRequest, symbol: str, fingerprint: str, status: str, result: str | None) -> None:
+        self._journal.execute(
+            "INSERT INTO binance_order_intents VALUES (?, ?, ?, ?, ?, ?)",
+            (order.client_order_id, symbol, fingerprint, status, result, self._instrument_key(order.instrument)),
+        )
+        self._journal.commit()
+
+    def _journal_update(self, client_order_id: str, status: str, result: str | None) -> None:
+        self._journal.execute(
+            "UPDATE binance_order_intents SET status=?, result_json=COALESCE(?, result_json) WHERE client_order_id=?",
+            (status, result, client_order_id),
+        )
+        self._journal.commit()
+
+    def _journal_instrument(self, client_order_id: str) -> Instrument | None:
+        row = self._journal.execute(
+            "SELECT instrument_key FROM binance_order_intents WHERE client_order_id=?",
+            (client_order_id,),
+        ).fetchone()
+        if row is None:
+            return None
+        key = str(row["instrument_key"])
+        return next((item for item in self._tracked if self._instrument_key(item) == key), None)
+
+    @staticmethod
+    def _instrument_key(instrument: Instrument) -> str:
+        return "|".join((instrument.exchange_id, instrument.market_type, instrument.product_type, instrument.symbol))
+
+    @staticmethod
+    def _fingerprint(order: OrderRequest) -> str:
+        values = (
+            BinanceSpotAdapter._instrument_key(order.instrument),
+            order.side.value,
+            order.order_type.value,
+            format(order.quantity, "f"),
+            format(order.limit_price, "f") if order.limit_price is not None else "",
+            str(order.reduce_only),
+        )
+        return hashlib.sha256("|".join(values).encode()).hexdigest()
+
+    def _read_halt_state(self) -> bool:
+        return False
+
+    def _write_halt_state(self, halted: bool) -> None:
+        self._journal.execute(
+            "INSERT INTO binance_adapter_state(state_key,state_value) VALUES('halted',?) ON CONFLICT(state_key) DO UPDATE SET state_value=excluded.state_value",
+            ("true" if halted else "false",),
+        )
+        self._journal.commit()
+
+    @staticmethod
+    def _result_json(result: OrderResult) -> str:
+        return json.dumps({
+            "client_order_id": result.client_order_id,
+            "status": result.status.value,
+            "updated_at": result.updated_at.isoformat(),
+            "exchange_order_id": result.exchange_order_id,
+            "filled_quantity": str(result.filled_quantity),
+            "average_fill_price": str(result.average_fill_price) if result.average_fill_price is not None else None,
+            "fee_amount": str(result.fee_amount) if result.fee_amount is not None else None,
+            "fee_currency": result.fee_currency,
+        })
+
+    def _result_from_payload(self, payload: dict[str, Any]) -> OrderResult:
+        status_text = str(payload.get("status", "UNKNOWN"))
+        status = _STATUS.get(status_text, OrderStatus.UNKNOWN)
+        filled = Decimal(str(payload.get("executedQty", "0")))
+        quote_filled = Decimal(str(payload.get("cummulativeQuoteQty", "0")))
+        average = quote_filled / filled if filled > _ZERO else None
+        fills = payload.get("fills", [])
+        commissions = [item for item in fills if Decimal(str(item.get("commission", "0"))) > _ZERO]
+        currencies = {str(item.get("commissionAsset")) for item in commissions}
+        fee = sum((Decimal(str(item["commission"])) for item in commissions), start=_ZERO) if commissions and len(currencies) == 1 else None
+        fee_currency = next(iter(currencies)) if fee is not None else None
+        updated_ms = int(payload.get("updateTime", payload.get("transactTime", int(self._clock.now_utc().timestamp() * 1000))))
+        return OrderResult(
+            client_order_id=str(payload.get("clientOrderId", payload.get("origClientOrderId", ""))),
+            status=status,
+            updated_at=datetime.fromtimestamp(updated_ms / 1000, tz=UTC),
+            exchange_order_id=str(payload.get("orderId")) if payload.get("orderId") is not None else None,
+            filled_quantity=filled,
+            average_fill_price=average,
+            fee_amount=fee,
+            fee_currency=fee_currency,
+        )
+
+    @staticmethod
+    def _positive_or_none(value: object) -> Decimal | None:
+        if value is None:
+            return None
+        parsed = Decimal(str(value))
+        return parsed if parsed > _ZERO else None
+
+    @staticmethod
+    def _sum_commission_components(payload: dict[str, Any], side: str) -> Decimal:
+        total = _ZERO
+        for group in ("standardCommission", "taxCommission", "specialCommission"):
+            values = payload.get(group, {})
+            if side in values:
+                total += Decimal(str(values[side]))
+        return total
+
+    @staticmethod
+    def _retry_after(response: httpx.Response) -> float | None:
+        value = response.headers.get("Retry-After")
+        if value is None:
+            return None
+        try:
+            parsed = float(value)
+        except ValueError:
+            return None
+        return parsed if math.isfinite(parsed) and parsed >= 0 else None
+
+    @staticmethod
+    def _error_category(status: int, code: str) -> ExchangeErrorCode:
+        if code in {"-2013", "-1121"}:
+            return ExchangeErrorCode.INVALID_SYMBOL if code == "-1121" else ExchangeErrorCode.UNAVAILABLE
+        if code in {"-2014", "-2015", "-1022", "-1021"} or status == 401:
+            return ExchangeErrorCode.AUTHENTICATION
+        if status == 403:
+            return ExchangeErrorCode.IP_RESTRICTION
+        if status in {418, 429}:
+            return ExchangeErrorCode.RATE_LIMIT
+        if code in {"-2010", "-2018", "-2019"}:
+            return ExchangeErrorCode.INSUFFICIENT_BALANCE
+        if code in {"-1013", "-1100", "-1102", "-1111", "-1116", "-1117"}:
+            return ExchangeErrorCode.INVALID_ORDER
+        return ExchangeErrorCode.UNKNOWN
+
+    def _validate_instrument(self, instrument: Instrument) -> None:
+        if (
+            instrument.exchange_id != self.exchange_id
+            or instrument.market_type != "crypto"
+            or instrument.product_type != "spot"
+            or instrument.supports_short
+        ):
+            raise ExchangeAdapterError(ExchangeErrorCode.INVALID_SYMBOL, "Binance adapter only supports Spot instruments.")
+
+    @staticmethod
+    def _symbol(instrument: Instrument) -> str:
+        BinanceSpotAdapter._validate_static_instrument(instrument)
+        return f"{instrument.base_asset}{instrument.quote_asset}"
+
+    @staticmethod
+    def _validate_static_instrument(instrument: Instrument) -> None:
+        if instrument.exchange_id != "binance" or instrument.product_type != "spot" or instrument.supports_short:
+            raise ExchangeAdapterError(ExchangeErrorCode.INVALID_SYMBOL, "Instrument is not Binance Spot.")
+
+    def _ensure_credentials(self) -> None:
+        if self._api_key is None or self._api_secret is None:
+            raise ExchangeAdapterError(ExchangeErrorCode.AUTHENTICATION, "Binance credentials are not configured.")
+
+    def _ensure_open(self) -> None:
+        if self._closed:
+            raise ExchangeAdapterError(ExchangeErrorCode.UNAVAILABLE, "Binance adapter is closed.")
+
+    def _read_halt_state(self) -> bool:
+        if not hasattr(self, "_journal"):
+            return False
+        row = self._journal.execute(
+            "SELECT state_value FROM binance_adapter_state WHERE state_key='halted'"
+        ).fetchone()
+        return row is not None and str(row["state_value"]) == "true"
+
+
+__all__ = ["BinanceSpotAdapter", "LocalExchangeState"]
