@@ -1572,8 +1572,23 @@ This is the authoritative post-merge update and supersedes the earlier PR #264 p
 - **Local VMware checkout:** the supplied command shows the checkout on local branch `fix/reuse-validated-ticker-for-order-risk-20261221` after pulling the tested head. Since its remote branch is now deleted, inspect `git status --short --branch` first, then switch to local `main` and fast-forward `origin/main` when safe. Do not reset, clean or delete owner files; preserve all untracked files and local state. The latest transcript did not include a new status inventory, so do not assume which untracked files remain.
 - **Current next gate:** issue #94 remains open. Keep `APP_MODEL_TRAINING_ENABLED=false`, paper mode active and live trading disabled while owner-local corporate-action coverage remains unverified and selected-signal spread coverage/after-cost evidence remain incomplete. Continue read-only owner-data validation only; no training or backtest until both gates are independently satisfied.
 
-## Documentation follow-up — PR #265 (21 December 2026, Sydney)
+## Documentation follow-up — PR #265 merged (21 December 2026, Sydney)
+
+- PR [#265](https://github.com/NOMORE-M/crypto-ai-trader/pull/265), `docs: finalize PR 264 validation and merge record`, was squash-merged at **2026-12-21 04:47:23 UTC** as `0a89b0bbce9d3b421b3bd8d5dc06e466d9d5295b`. Its task branch `docs/finalize-pr264-validation-merge-20261221` was automatically deleted.
+- PR #265 correctly finalized PR #264's pending change-history fields and synchronized the README, handover and feature/model audit with PR #264's tested/merged status.
+- PR #265's own change-history entry still required finalization because the post-merge workflow failed. GitHub run `50730536189` was retried once; the retry also failed before runner allocation (`runner_id=0`, no steps). PR #266 is the documentation-only follow-up recording PR #265's merge metadata.
+- PR #265 was docs-only. No Python behaviour tests, runtime checks or owner-data evaluation were claimed. Its hosted quality/history jobs likewise failed without runner/step output; they are not the code acceptance gate.
+- No source code, runtime, owner-local files, databases/WAL/SHM, catalogue, credentials, training or trading state changed.
+
+
 
 - PR [#265](https://github.com/NOMORE-M/crypto-ai-trader/pull/265), `docs: finalize PR 264 validation and merge record`, is the documentation-only follow-up for PR #264's verified merge metadata, owner test result and the failed no-runner merge-history finalizer.
 - It updates README Progress / Next and roadmap status, finalizes PR #264's change-history record, records the merge/test checkpoint here, and updates the deep feature/model audit. PR #265's own change-history entry is pending its merge metadata.
 - No source code, runtime, owner-local files, databases/WAL/SHM, catalogue, credentials, training or trading state is changed by this follow-up.
+
+
+## Documentation follow-up — PR #266 (21 December 2026, Sydney)
+
+- PR #266, `docs: finalize PR 265 merge record`, is a documentation-only follow-up. It finalizes PR #265's verified 2026-12-21 04:47:23 UTC merge metadata and records squash commit `0a89b0bbce9d3b421b3bd8d5dc06e466d9d5295b`.
+- PR #265's merge-history finalizer and one retry failed without a runner or steps. PR #266's own entry remains pending and will be checked against the repository's normal merge-history workflow after merge.
+- No application source, runtime, owner-local files, credentials, SQLite/WAL/SHM, catalogue, model artifacts, training or trading state is changed by this follow-up.
