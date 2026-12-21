@@ -574,11 +574,22 @@ class IndependentRiskManager:
         portfolio_provider: PortfolioRiskProvider,
         market_data_source: MarketDataSource,
         clock: Clock | None = None,
+        market_slippage_basis_points: Decimal = _ZERO,
     ) -> None:
+        if (
+            not isinstance(market_slippage_basis_points, Decimal)
+            or not market_slippage_basis_points.is_finite()
+            or market_slippage_basis_points < _ZERO
+            or market_slippage_basis_points >= Decimal("10000")
+        ):
+            raise ValueError(
+                "market_slippage_basis_points must be a finite Decimal in [0, 10000)."
+            )
         self.limits = limits
         self.portfolio_provider = portfolio_provider
         self.market_data_source = market_data_source
         self.clock = clock or SystemClock()
+        self.market_slippage_basis_points = market_slippage_basis_points
 
     async def evaluate(self, order: OrderRequest) -> RiskDecision:
         """Return a risk approval/rejection; never submits or modifies an order."""
@@ -628,7 +639,17 @@ class IndependentRiskManager:
                 if order.side is OrderSide.BUY
                 else ticker.bid_price
             )
-            reference_price = side_quote if side_quote is not None else ticker.last_price
+            executable_side_price = (
+                side_quote if side_quote is not None else ticker.last_price
+            )
+            # Add a positive slippage reserve to either side's quote so risk
+            # limits are not understated relative to the configured paper fill
+            # assumption. The matcher applies adverse-direction slippage to the
+            # actual simulated fill price; this is a conservative notional cap.
+            slippage_reserve = (
+                self.market_slippage_basis_points / Decimal("10000")
+            )
+            reference_price = executable_side_price * (_ONE + slippage_reserve)
 
         if reference_price is None or not reference_price.is_finite() or reference_price <= _ZERO:
             return self._rejected(assessed_at, "order_reference_price_invalid")
