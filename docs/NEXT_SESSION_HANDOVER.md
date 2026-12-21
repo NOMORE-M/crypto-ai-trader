@@ -1540,3 +1540,12 @@ The owner-side sync and PR #239 worktree cleanup are complete. Do not repeat eit
 - README, change history, runbook and feature/model audit notes are updated in the PR.
 - No local Python tests were run in this session. PR #264 must remain unmerged until the owner runs `ruff check src tests && mypy && pytest --cov=crypto_trader --cov-report=term-missing` on the exact head above and supplies the real output.
 - If green, merge PR #264, delete its branch, and continue issue #94. If red, diagnose the pasted failure and push a fix on a new task branch/PR.
+
+
+## PR #264 validation failure and correction — 21 December 2026 (Sydney)
+
+- Owner pulled exact PR head `d813ad1f0ec815fba053e9bcf5aed99132441579`, Python 3.12.3, then ran Ruff only (the supplied command omitted the README's leading Ruff and mypy chain) and Ruff stopped with `F821 Undefined name MarketTicker` at `src/crypto_trader/ai_prediction_decision.py:598`. Mypy and pytest were not run.
+- Cause: the new optional `ticker_override: MarketTicker | None` annotation used a foundation domain type without importing it in `ai_prediction_decision.py`.
+- Fix: add `MarketTicker` to the existing `.foundation` import block. This is the only source change in the correction commit.
+- Corrected PR head: `7b9d92914bd9e78552ca8e375044a14a722e595e`. Three regression tests remain: immediate quote divergence, partial-order resumption at a changed quote, and enforcement of risk-manager freshness on supplied tickers.
+- No passing result is claimed. Run the full README command on this corrected exact head. If green, merge PR #264 and delete the branch; if red, diagnose and correct on GitHub before requesting another run.

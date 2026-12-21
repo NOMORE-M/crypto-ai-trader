@@ -972,3 +972,8 @@ Three regression tests were added: (1) immediate BUY order with a high execution
 **Validation status:** this branch has not yet received Ruff, strict mypy or full pytest execution. No passing result is claimed. The required exact-head VMware command remains `ruff check src tests && mypy && pytest --cov=crypto_trader --cov-report=term-missing`.
 
 This is a paper execution risk-control correction, not a strategy/model change. No training, backtest, walk-forward evaluation, accuracy, PnL, drawdown or profitability result is claimed. Owner-local settings/data/catalogue/SQLite/model artefacts were not accessed or changed; no live orders were enabled or placed.
+
+
+### PR #264 first VMware lint failure and correction (21 December 2026)
+
+The first owner run pulled PR head `d813ad1f0ec815fba053e9bcf5aed99132441579` on Python 3.12.3 and stopped at Ruff with `F821 Undefined name MarketTicker` in the new `IndependentRiskManager.evaluate(..., ticker_override: MarketTicker | None)` annotation. The type was available from `foundation.py` but was missing from the module's import block. Added the explicit `MarketTicker` import. Corrected PR head: `7b9d92914bd9e78552ca8e375044a14a722e595e`. This failure occurred before mypy or pytest, so neither has run on the failed nor corrected head. No test pass is claimed.
