@@ -15,11 +15,14 @@ import httpx
 import pytest
 
 from crypto_trader.exchanges.base import (
+    ExchangeAccountSnapshot,
     ExchangeAdapter,
     ExchangeAdapterError,
+    ExchangeBalance,
     ExchangeErrorCode,
+    ExchangePosition,
 )
-from crypto_trader.exchanges.binance import BinanceSpotAdapter
+from crypto_trader.exchanges.binance import BinanceSpotAdapter, LocalExchangeState
 from crypto_trader.foundation import (
     Instrument,
     MarketTicker,
@@ -44,6 +47,16 @@ class FakeClock:
 
     def now_utc(self) -> datetime:
         return self.current
+
+
+class FakeLocalState:
+    def __init__(self, value: ExchangeAccountSnapshot) -> None:
+        self.value = value
+        self.read_count = 0
+
+    async def snapshot(self) -> ExchangeAccountSnapshot:
+        self.read_count += 1
+        return self.value
 
 
 class FakeMarketData:
@@ -144,6 +157,7 @@ def make_adapter(
     *,
     allow_trading: bool = False,
     journal_path: str = ":memory:",
+    local_state: LocalExchangeState | None = None,
 ) -> BinanceSpotAdapter:
     client = httpx.AsyncClient(
         base_url="https://api.binance.com",
@@ -159,6 +173,7 @@ def make_adapter(
         clock=clock,
         journal_path=journal_path,
         tracked_instruments=(instrument_value,),
+        local_state=local_state,
         allow_trading=allow_trading,
         max_read_retries=0,
     )
@@ -366,6 +381,267 @@ async def test_binance_exchange_info_filters_preserve_market_notional_flags() ->
     await adapter.close()
 
 
+
+
+@pytest.mark.asyncio
+async def test_binance_new_orders_fail_closed_without_startup_reconciliation() -> None:
+    clock = FakeClock()
+    pair = instrument()
+    requests: list[tuple[str, str]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requests.append((request.method, request.url.path))
+        if request.url.path == "/api/v3/time":
+            return httpx.Response(200, json={"serverTime": int(clock.now_utc().timestamp() * 1000)})
+        if request.url.path == "/api/v3/account":
+            return httpx.Response(
+                200,
+                json={
+                    "canTrade": True,
+                    "permissions": ["SPOT"],
+                    "balances": [{"asset": "USDT", "free": "1000", "locked": "0"}],
+                },
+            )
+        if request.url.path == "/api/v3/openOrders":
+            return httpx.Response(200, json=[])
+        raise AssertionError(f"Unexpected mocked route: {request.method} {request.url}")
+
+    adapter = make_adapter(
+        httpx.MockTransport(handler),
+        clock,
+        pair,
+        allow_trading=True,
+    )
+    with pytest.raises(ExchangeAdapterError) as blocked:
+        await adapter.submit_order(order(clock, pair))
+
+    assert blocked.value.code is ExchangeErrorCode.EXCHANGE_HALTED
+    assert ("POST", "/api/v3/order") not in requests
+    assert adapter._reconciled is False
+    await adapter.close()
+
+
+@pytest.mark.asyncio
+async def test_binance_spot_reduce_only_sell_uses_local_inventory_without_venue_flag() -> None:
+    clock = FakeClock()
+    pair = instrument()
+    order_id = "spot-reduce-only-sell"
+    requests: list[httpx.Request] = []
+    now_ms = int(clock.now_utc().timestamp() * 1000)
+
+    local = FakeLocalState(
+        ExchangeAccountSnapshot(
+            balances=(
+                ExchangeBalance("BTC", Decimal("0.5")),
+                ExchangeBalance("USDT", Decimal("1000")),
+            ),
+            positions=(
+                ExchangePosition(
+                    instrument=pair,
+                    quantity=Decimal("0.5"),
+                    observed_at=clock.now_utc(),
+                    average_entry_price=Decimal("80"),
+                    mark_price=Decimal("100"),
+                ),
+            ),
+            open_orders=(),
+            observed_at=clock.now_utc(),
+        )
+    )
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        path = request.url.path
+        if path == "/api/v3/time":
+            return httpx.Response(200, json={"serverTime": now_ms})
+        if path == "/api/v3/account":
+            return httpx.Response(
+                200,
+                json={
+                    "canTrade": True,
+                    "permissions": ["SPOT"],
+                    "balances": [
+                        {"asset": "BTC", "free": "0.5", "locked": "0"},
+                        {"asset": "USDT", "free": "1000", "locked": "0"},
+                    ],
+                },
+            )
+        if path == "/api/v3/openOrders":
+            return httpx.Response(200, json=[])
+        if path == "/api/v3/exchangeInfo":
+            return httpx.Response(
+                200,
+                json={
+                    "symbols": [
+                        {
+                            "status": "TRADING",
+                            "isSpotTradingAllowed": True,
+                            "filters": [
+                                {
+                                    "filterType": "PRICE_FILTER",
+                                    "minPrice": "0.01",
+                                    "maxPrice": "100000",
+                                    "tickSize": "0.01",
+                                },
+                                {
+                                    "filterType": "LOT_SIZE",
+                                    "minQty": "0.001",
+                                    "maxQty": "100",
+                                    "stepSize": "0.001",
+                                },
+                                {
+                                    "filterType": "MIN_NOTIONAL",
+                                    "minNotional": "10",
+                                    "applyToMarket": True,
+                                    "avgPriceMins": 5,
+                                },
+                            ],
+                        }
+                    ]
+                },
+            )
+        if path == "/api/v3/account/commission":
+            return httpx.Response(
+                200,
+                json={
+                    "standardCommission": {"maker": "0.001", "taker": "0.001"},
+                    "taxCommission": {"maker": "0", "taker": "0"},
+                    "specialCommission": {"maker": "0", "taker": "0"},
+                },
+            )
+        if path == "/api/v3/order" and request.method == "POST":
+            params = request.url.params
+            assert params["side"] == "SELL"
+            assert params["quantity"] == "0.1"
+            assert "reduceOnly" not in params
+            return httpx.Response(
+                200,
+                json={
+                    "symbol": "BTCUSDT",
+                    "orderId": 123,
+                    "clientOrderId": order_id,
+                    "transactTime": now_ms,
+                    "price": "100",
+                    "origQty": "0.1",
+                    "executedQty": "0.1",
+                    "cummulativeQuoteQty": "10",
+                    "status": "FILLED",
+                    "timeInForce": "GTC",
+                    "type": "LIMIT",
+                    "side": "SELL",
+                    "fills": [
+                        {
+                            "price": "100",
+                            "qty": "0.1",
+                            "commission": "0.0001",
+                            "commissionAsset": "BTC",
+                        }
+                    ],
+                },
+            )
+        raise AssertionError(f"Unexpected mocked route: {request.method} {request.url}")
+
+    adapter = make_adapter(
+        httpx.MockTransport(handler),
+        clock,
+        pair,
+        allow_trading=True,
+        local_state=local,
+    )
+    sell = OrderRequest(
+        instrument=pair,
+        side=OrderSide.SELL,
+        order_type=OrderType.LIMIT,
+        quantity=Decimal("0.1"),
+        client_order_id=order_id,
+        created_at=clock.now_utc(),
+        limit_price=Decimal("100"),
+        reduce_only=True,
+    )
+
+    result = await adapter.submit_order(sell)
+
+    assert result.status.value == "filled"
+    assert adapter._reconciled is True
+    assert local.read_count >= 2
+    submitted = next(r for r in requests if r.method == "POST" and r.url.path == "/api/v3/order")
+    assert submitted.url.params["side"] == "SELL"
+    assert "reduceOnly" not in submitted.url.params
+    await adapter.close()
+
+
+@pytest.mark.asyncio
+async def test_binance_spot_reduce_only_sell_cannot_exceed_local_position() -> None:
+    clock = FakeClock()
+    pair = instrument()
+    requests: list[tuple[str, str]] = []
+    now_ms = int(clock.now_utc().timestamp() * 1000)
+    local = FakeLocalState(
+        ExchangeAccountSnapshot(
+            balances=(
+                ExchangeBalance("BTC", Decimal("0.5")),
+                ExchangeBalance("USDT", Decimal("1000")),
+            ),
+            positions=(
+                ExchangePosition(
+                    instrument=pair,
+                    quantity=Decimal("0.5"),
+                    observed_at=clock.now_utc(),
+                    average_entry_price=Decimal("80"),
+                    mark_price=Decimal("100"),
+                ),
+            ),
+            open_orders=(),
+            observed_at=clock.now_utc(),
+        )
+    )
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requests.append((request.method, request.url.path))
+        path = request.url.path
+        if path == "/api/v3/time":
+            return httpx.Response(200, json={"serverTime": now_ms})
+        if path == "/api/v3/account":
+            return httpx.Response(
+                200,
+                json={
+                    "canTrade": True,
+                    "permissions": ["SPOT"],
+                    "balances": [
+                        {"asset": "BTC", "free": "0.5", "locked": "0"},
+                        {"asset": "USDT", "free": "1000", "locked": "0"},
+                    ],
+                },
+            )
+        if path == "/api/v3/openOrders":
+            return httpx.Response(200, json=[])
+        raise AssertionError(f"Unexpected mocked route: {request.method} {request.url}")
+
+    adapter = make_adapter(
+        httpx.MockTransport(handler),
+        clock,
+        pair,
+        allow_trading=True,
+        local_state=local,
+    )
+    sell_too_much = OrderRequest(
+        instrument=pair,
+        side=OrderSide.SELL,
+        order_type=OrderType.LIMIT,
+        quantity=Decimal("0.6"),
+        client_order_id="spot-reduce-only-too-large",
+        created_at=clock.now_utc(),
+        limit_price=Decimal("100"),
+        reduce_only=True,
+    )
+
+    with pytest.raises(ExchangeAdapterError) as blocked:
+        await adapter.submit_order(sell_too_much)
+
+    assert blocked.value.code is ExchangeErrorCode.INVALID_ORDER
+    assert ("POST", "/api/v3/order") not in requests
+    await adapter.close()
+
 @pytest.mark.asyncio
 async def test_binance_order_journal_update_persists_status(tmp_path) -> None:
     clock = FakeClock()
@@ -458,6 +734,8 @@ async def test_ambiguous_order_timeout_is_journalled_and_never_resent(tmp_path) 
                     "balances": [{"asset": "USDT", "free": "1000", "locked": "0"}],
                 },
             )
+        if path == "/api/v3/openOrders":
+            return httpx.Response(200, json=[])
         if path == "/api/v3/exchangeInfo":
             return httpx.Response(
                 200,
@@ -514,12 +792,21 @@ async def test_ambiguous_order_timeout_is_journalled_and_never_resent(tmp_path) 
         raise AssertionError(f"Unexpected mocked route: {request.method} {request.url}")
 
     journal = str(tmp_path / "binance-journal.sqlite3")
+    local = FakeLocalState(
+        ExchangeAccountSnapshot(
+            balances=(ExchangeBalance("USDT", Decimal("1000")),),
+            positions=(),
+            open_orders=(),
+            observed_at=clock.now_utc(),
+        )
+    )
     adapter = make_adapter(
         httpx.MockTransport(handler),
         clock,
         pair,
         allow_trading=True,
         journal_path=journal,
+        local_state=local,
     )
     with pytest.raises(ExchangeAdapterError) as first:
         await adapter.submit_order(order(clock, pair))
@@ -537,6 +824,7 @@ async def test_ambiguous_order_timeout_is_journalled_and_never_resent(tmp_path) 
         pair,
         allow_trading=True,
         journal_path=journal,
+        local_state=local,
     )
     with pytest.raises(ExchangeAdapterError) as second:
         await restarted.submit_order(order(clock, pair))
