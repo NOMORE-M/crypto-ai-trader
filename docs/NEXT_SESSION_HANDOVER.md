@@ -1616,3 +1616,12 @@ This is the authoritative post-merge update and supersedes the earlier PR #264 p
 - PR #266, `docs: finalize PR 265 merge record`, is a documentation-only follow-up. It finalizes PR #265's verified 2026-12-21 04:47:23 UTC merge metadata and records squash commit `0a89b0bbce9d3b421b3bd8d5dc06e466d9d5295b`.
 - PR #265's merge-history finalizer and one retry failed without a runner or steps. PR #266's own entry remains pending and will be checked against the repository's normal merge-history workflow after merge.
 - No application source, runtime, owner-local files, credentials, SQLite/WAL/SHM, catalogue, model artifacts, training or trading state is changed by this follow-up.
+
+
+### PR #273 — final combined validation checkpoint
+
+- Pull request: [#273](https://github.com/NOMORE-M/crypto-ai-trader/pull/273), draft, base `main`, head branch `feat/platform-independent-spot-exchange-20261222`.
+- This PR consolidates the dashboard Logs feature, repository/research audit, persisted UTC daily-equity risk stop, normalized exchange interface, paper/mock adapters and isolated Binance Spot adapter.
+- Final full test command from README: `ruff check src tests && mypy && pytest --cov=crypto_trader --cov-report=term-missing`.
+- No suite result exists for this PR yet. Do not merge without exact-head output from the owner VMware.
+- If green, merge PR #273, delete its branch, then close PRs #270, #271 and #272 as superseded and delete those feature branches. Continue with issue #94 using read-only owner-local data. If red, fix on a new disposable branch and rerun the full command.

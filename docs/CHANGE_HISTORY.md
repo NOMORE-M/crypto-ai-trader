@@ -1835,9 +1835,10 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 - **Validation:** no test suite was executed remotely. Await exact-head owner VMware output. Live trading remains disabled; this code change does not add a live exchange adapter.
 
 
-## Integration PR — dashboard Logs, daily mark-to-market risk and Spot exchange adapter (pending VMware)
+## PR #273 — dashboard Logs, daily mark-to-market risk and Spot exchange adapter (pending VMware)
 
-- Branch: `feat/platform-independent-spot-exchange-20261222`; integration PR will target `main`.
+- Pull request: [#273](https://github.com/NOMORE-M/crypto-ai-trader/pull/273), targeting `main`.
+- Branch: `feat/platform-independent-spot-exchange-20261222`.
 - Includes the work from draft PR #270: a bounded thread-safe application log buffer, read-only loopback `GET /api/logs`, recent Logs dashboard page, severity filter and log endpoint/UI tests. The buffer is process-local and resets on restart.
 - Includes the audit and primary-source research from PR #271: `docs/AUDIT_INVENTORY_2026-12-22.md` and `docs/research/2026-12-22_model_strategy_exchange_audit.md`.
 - Includes the daily-loss fix from PR #272: persisted `paper_daily_equity` keyed by quote asset and UTC date; risk compares total equity to its day baseline; tests cover unrealised loss, rollover/restart and reduce-only behavior.
