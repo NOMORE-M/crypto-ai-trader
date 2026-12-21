@@ -137,10 +137,11 @@ class BinanceSpotAdapter:
         self._owns_client = client is None
         self._clock_offset_ms = 0
         self._clock_synchronised = False
-        self._halted = self._read_halt_state()
+        self._halted = False
         self._closed = False
         self._known_orders: dict[str, Instrument] = {}
         self._init_journal()
+        self._halted = self._read_halt_state()
 
     @property
     def capabilities(self) -> ExchangeCapabilities:
@@ -291,6 +292,18 @@ class BinanceSpotAdapter:
                 if notional is not None
                 else None
             ),
+            minimum_notional_applies_to_market=(
+                bool(notional.get("applyMinToMarket", False))
+                if notional is not None
+                else bool(min_notional.get("applyToMarket", False))
+                if min_notional is not None
+                else True
+            ),
+            maximum_notional_applies_to_market=(
+                bool(notional.get("applyMaxToMarket", False))
+                if notional is not None
+                else True
+            ),
             market_quantity_step=self._positive_or_none(market_lot.get("stepSize")),
             market_minimum_quantity=self._positive_or_none(market_lot.get("minQty")),
             market_maximum_quantity=self._positive_or_none(market_lot.get("maxQty")),
@@ -341,14 +354,6 @@ class BinanceSpotAdapter:
         params = {"symbol": self._symbol(instrument)} if instrument is not None else {}
         payload = await self._signed_request("GET", "/api/v3/openOrders", params)
         results = tuple(self._result_from_payload(item) for item in payload)
-        if instrument is None:
-            for item in results:
-                symbol = next(
-                    (key for key, value in self._known_orders.items() if value.symbol == item.client_order_id),
-                    None,
-                )
-                if symbol is not None:
-                    self._known_orders[item.client_order_id] = self._known_orders[symbol]
         return results
 
     async def get_order(self, client_order_id: str) -> OrderResult | None:
@@ -641,7 +646,8 @@ class BinanceSpotAdapter:
                 fingerprint TEXT NOT NULL,
                 status TEXT NOT NULL,
                 result_json TEXT,
-                instrument_key TEXT NOT NULL
+                instrument_key TEXT NOT NULL,
+                instrument_json TEXT NOT NULL
             )
             """
         )
@@ -659,8 +665,31 @@ class BinanceSpotAdapter:
 
     def _journal_put(self, order: OrderRequest, symbol: str, fingerprint: str, status: str, result: str | None) -> None:
         self._journal.execute(
-            "INSERT INTO binance_order_intents VALUES (?, ?, ?, ?, ?, ?)",
-            (order.client_order_id, symbol, fingerprint, status, result, self._instrument_key(order.instrument)),
+            """
+            INSERT INTO binance_order_intents (
+                client_order_id, symbol, fingerprint, status, result_json,
+                instrument_key, instrument_json
+            ) VALUES (?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                order.client_order_id,
+                symbol,
+                fingerprint,
+                status,
+                result,
+                self._instrument_key(order.instrument),
+                json.dumps({
+                    "exchange_id": order.instrument.exchange_id,
+                    "symbol": order.instrument.symbol,
+                    "base_asset": order.instrument.base_asset,
+                    "quote_asset": order.instrument.quote_asset,
+                    "market_type": order.instrument.market_type,
+                    "product_type": order.instrument.product_type,
+                    "supports_long": order.instrument.supports_long,
+                    "supports_short": order.instrument.supports_short,
+                    "is_active": order.instrument.is_active,
+                }),
+            ),
         )
         self._journal.commit()
 
@@ -679,7 +708,27 @@ class BinanceSpotAdapter:
         if row is None:
             return None
         key = str(row["instrument_key"])
-        return next((item for item in self._tracked if self._instrument_key(item) == key), None)
+        tracked = next((item for item in self._tracked if self._instrument_key(item) == key), None)
+        if tracked is not None:
+            return tracked
+        raw = self._journal.execute(
+            "SELECT instrument_json FROM binance_order_intents WHERE client_order_id=?",
+            (client_order_id,),
+        ).fetchone()
+        if raw is None:
+            return None
+        item = json.loads(str(raw["instrument_json"]))
+        return Instrument(
+            exchange_id=item["exchange_id"],
+            symbol=item["symbol"],
+            base_asset=item["base_asset"],
+            quote_asset=item["quote_asset"],
+            market_type=item["market_type"],
+            product_type=item["product_type"],
+            supports_long=bool(item["supports_long"]),
+            supports_short=bool(item["supports_short"]),
+            is_active=bool(item["is_active"]),
+        )
 
     @staticmethod
     def _instrument_key(instrument: Instrument) -> str:
@@ -696,9 +745,6 @@ class BinanceSpotAdapter:
             str(order.reduce_only),
         )
         return hashlib.sha256("|".join(values).encode()).hexdigest()
-
-    def _read_halt_state(self) -> bool:
-        return False
 
     def _write_halt_state(self, halted: bool) -> None:
         self._journal.execute(
