@@ -141,6 +141,7 @@ class BinanceSpotAdapter:
         self._halted = False
         self._closed = False
         self._known_orders: dict[str, Instrument] = {}
+        self._order_lock = asyncio.Lock()
         self._init_journal()
         self._halted = self._read_halt_state()
 
@@ -421,11 +422,16 @@ class BinanceSpotAdapter:
         return await self._query_order(instrument, client_order_id)
 
     async def submit_order(self, order: OrderRequest) -> OrderResult:
+        async with self._order_lock:
+            return await self._submit_order_locked(order)
+
+    async def _submit_order_locked(self, order: OrderRequest) -> OrderResult:
         self._ensure_open()
         self._ensure_credentials()
         if not self._allow_trading:
             raise ExchangeAdapterError(ExchangeErrorCode.PERMISSION, "Binance order placement is locked.")
-        if self._halted:
+        if self._halted or self._read_halt_state():
+            self._halted = True
             raise ExchangeAdapterError(ExchangeErrorCode.EXCHANGE_HALTED, "Binance adapter kill switch is active.")
         self._validate_instrument(order.instrument)
         if not re.fullmatch(r"[A-Za-z0-9._:/-]{1,36}", order.client_order_id):
@@ -565,13 +571,15 @@ class BinanceSpotAdapter:
         return tuple(cancelled)
 
     async def halt(self) -> Sequence[OrderResult]:
-        self._halted = True
-        self._write_halt_state(True)
-        return await self.cancel_all_orders()
+        async with self._order_lock:
+            self._halted = True
+            self._write_halt_state(True)
+            return await self.cancel_all_orders()
 
     async def resume(self) -> None:
-        self._halted = False
-        self._write_halt_state(False)
+        async with self._order_lock:
+            self._halted = False
+            self._write_halt_state(False)
 
     async def reconcile(self) -> ExchangeReconciliationReport:
         self._ensure_credentials()
