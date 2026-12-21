@@ -21,6 +21,7 @@ from .foundation import (
     Clock,
     Instrument,
     MarketDataSource,
+    MarketTicker,
     OrderRequest,
     OrderSide,
     RiskDecision,
