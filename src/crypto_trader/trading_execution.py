@@ -274,7 +274,7 @@ class PaperOrderDetails:
 
 @dataclass(frozen=True, slots=True)
 class PaperExitPlan:
-    """Persistent static and trailing exit instructions for a net paper position."""
+    """Persistent exit instructions plus any latched, currently deferred trigger."""
 
     instrument: Instrument
     quantity: Decimal
@@ -3185,14 +3185,36 @@ class TradingExecutionModule(OrderExecutor):
                 continue
             # Revalidate after order cancellation. The same quote snapshot is
             # then used for both the minimum-notional preflight and the fill.
+            now = _aware_utc(self.clock.now_utc(), "clock time")
             try:
                 ticker = await self._get_valid_ticker(plan.instrument)
             except Exception:
+                # The trigger has already fired. Latch it while waiting for a
+                # fresh executable quote rather than allowing a rebound to
+                # silently clear the protective instruction.
+                price_basis = (
+                    "best_ask_after_slippage"
+                    if exit_side is OrderSide.BUY and ticker.ask_price is not None
+                    else (
+                        "best_bid_after_slippage"
+                        if exit_side is OrderSide.SELL and ticker.bid_price is not None
+                        else "last_trade_after_slippage"
+                    )
+                )
+                self.store.defer_exit_plan(
+                    plan.instrument,
+                    reason="protective_exit_executable_price_unavailable",
+                    trigger=trigger,
+                    side=exit_side,
+                    price_basis=price_basis,
+                    executable_price=None,
+                    minimum_notional=plan.instrument.min_notional,
+                    checked_at=now,
+                )
                 continue
             self.store.update_mark(
                 plan.instrument, ticker.last_price, ticker.observed_at
             )
-            now = _aware_utc(self.clock.now_utc(), "clock time")
             digest = hashlib.sha256(
                 _instrument_key(plan.instrument).encode("utf-8")
             ).hexdigest()[:16]
