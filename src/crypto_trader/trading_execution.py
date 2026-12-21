@@ -99,6 +99,12 @@ class PaperExecutionConfig:
     maximum_ticker_age_seconds: float = 5.0
     order_expiry_seconds: int = 86400
     maximum_open_positions: int = 5
+    # Hard portfolio/order caps, expressed in the configured quote asset.
+    maximum_order_notional: Decimal = Decimal("1000")
+    maximum_instrument_exposure_fraction: Decimal = Decimal("0.25")
+    maximum_portfolio_exposure_fraction: Decimal = Decimal("0.60")
+    maximum_daily_loss_fraction: Decimal = Decimal("0.05")
+    maximum_drawdown_fraction: Decimal = Decimal("0.15")
 
     def __post_init__(self) -> None:
         quote = self.quote_asset.strip().upper()
@@ -134,18 +140,34 @@ class PaperExecutionConfig:
                 raise ValueError("maximum_fill_quantity_per_tick must be a positive Decimal.")
         if (
             not isinstance(self.maximum_ticker_age_seconds, (float, int))
+            or isinstance(self.maximum_ticker_age_seconds, bool)
             or not math.isfinite(self.maximum_ticker_age_seconds)
             or self.maximum_ticker_age_seconds <= 0
         ):
-            raise ValueError("maximum_ticker_age_seconds must be positive.")
-        if self.order_expiry_seconds < 1:
-            raise ValueError("order_expiry_seconds must be positive.")
+            raise ValueError("maximum_ticker_age_seconds must be a finite positive number.")
+        if (
+            not isinstance(self.order_expiry_seconds, int)
+            or isinstance(self.order_expiry_seconds, bool)
+            or self.order_expiry_seconds < 1
+        ):
+            raise ValueError("order_expiry_seconds must be a positive integer.")
         if (
             not isinstance(self.maximum_open_positions, int)
             or isinstance(self.maximum_open_positions, bool)
             or self.maximum_open_positions < 1
         ):
             raise ValueError("maximum_open_positions must be at least one.")
+        # Share the risk manager's strict finite/range validation with config
+        # parsing so saved dashboard/env values cannot weaken a hard cap.
+        RiskLimits(
+            maximum_order_notional=self.maximum_order_notional,
+            maximum_instrument_exposure_fraction=self.maximum_instrument_exposure_fraction,
+            maximum_portfolio_exposure_fraction=self.maximum_portfolio_exposure_fraction,
+            maximum_daily_loss_fraction=self.maximum_daily_loss_fraction,
+            maximum_drawdown_fraction=self.maximum_drawdown_fraction,
+            maximum_open_positions=self.maximum_open_positions,
+            maximum_market_price_age_seconds=self.maximum_ticker_age_seconds,
+        )
 
     @classmethod
     def from_env(
@@ -175,6 +197,21 @@ class PaperExecutionConfig:
             )
             maximum_open_positions = int(
                 source.get("PAPER_TRADING_MAX_OPEN_POSITIONS", "5")
+            )
+            maximum_order_notional = Decimal(
+                source.get("PAPER_TRADING_MAX_ORDER_NOTIONAL", "1000")
+            )
+            maximum_instrument_exposure_fraction = Decimal(
+                source.get("PAPER_TRADING_MAX_INSTRUMENT_EXPOSURE_FRACTION", "0.25")
+            )
+            maximum_portfolio_exposure_fraction = Decimal(
+                source.get("PAPER_TRADING_MAX_PORTFOLIO_EXPOSURE_FRACTION", "0.60")
+            )
+            maximum_daily_loss_fraction = Decimal(
+                source.get("PAPER_TRADING_MAX_DAILY_LOSS_FRACTION", "0.05")
+            )
+            maximum_drawdown_fraction = Decimal(
+                source.get("PAPER_TRADING_MAX_DRAWDOWN_FRACTION", "0.15")
             )
         except (InvalidOperation, ValueError) as exc:
             raise ValueError(
@@ -211,6 +248,11 @@ class PaperExecutionConfig:
             maximum_ticker_age_seconds=ticker_age,
             order_expiry_seconds=order_expiry,
             maximum_open_positions=maximum_open_positions,
+            maximum_order_notional=maximum_order_notional,
+            maximum_instrument_exposure_fraction=maximum_instrument_exposure_fraction,
+            maximum_portfolio_exposure_fraction=maximum_portfolio_exposure_fraction,
+            maximum_daily_loss_fraction=maximum_daily_loss_fraction,
+            maximum_drawdown_fraction=maximum_drawdown_fraction,
         )
 
 
@@ -2542,11 +2584,11 @@ class TradingExecutionModule(OrderExecutor):
             self.config.starting_cash,
         )
         limits = risk_limits or RiskLimits(
-            maximum_order_notional=Decimal("1000"),
-            maximum_instrument_exposure_fraction=Decimal("0.25"),
-            maximum_portfolio_exposure_fraction=Decimal("0.60"),
-            maximum_daily_loss_fraction=Decimal("0.05"),
-            maximum_drawdown_fraction=Decimal("0.15"),
+            maximum_order_notional=self.config.maximum_order_notional,
+            maximum_instrument_exposure_fraction=self.config.maximum_instrument_exposure_fraction,
+            maximum_portfolio_exposure_fraction=self.config.maximum_portfolio_exposure_fraction,
+            maximum_daily_loss_fraction=self.config.maximum_daily_loss_fraction,
+            maximum_drawdown_fraction=self.config.maximum_drawdown_fraction,
             maximum_open_positions=self.config.maximum_open_positions,
             maximum_market_price_age_seconds=self.config.maximum_ticker_age_seconds,
         )

@@ -1266,6 +1266,11 @@ def test_paper_execution_config_loads_explicit_environment_values() -> None:
             "PAPER_TRADING_MAX_TICKER_AGE_SECONDS": "4.5",
             "PAPER_TRADING_ORDER_EXPIRY_SECONDS": "120",
             "PAPER_TRADING_MAX_OPEN_POSITIONS": "20",
+            "PAPER_TRADING_MAX_ORDER_NOTIONAL": "450",
+            "PAPER_TRADING_MAX_INSTRUMENT_EXPOSURE_FRACTION": "0.30",
+            "PAPER_TRADING_MAX_PORTFOLIO_EXPOSURE_FRACTION": "0.65",
+            "PAPER_TRADING_MAX_DAILY_LOSS_FRACTION": "0.04",
+            "PAPER_TRADING_MAX_DRAWDOWN_FRACTION": "0.12",
         }
     )
 
@@ -1278,10 +1283,21 @@ def test_paper_execution_config_loads_explicit_environment_values() -> None:
     assert config.maximum_ticker_age_seconds == 4.5
     assert config.order_expiry_seconds == 120
     assert config.maximum_open_positions == 20
+    assert config.maximum_order_notional == Decimal("450")
+    assert config.maximum_instrument_exposure_fraction == Decimal("0.30")
+    assert config.maximum_portfolio_exposure_fraction == Decimal("0.65")
+    assert config.maximum_daily_loss_fraction == Decimal("0.04")
+    assert config.maximum_drawdown_fraction == Decimal("0.12")
 
 
 def test_paper_execution_config_defaults_and_validates_open_position_limit() -> None:
-    assert PaperExecutionConfig().maximum_open_positions == 5
+    defaults = PaperExecutionConfig()
+    assert defaults.maximum_open_positions == 5
+    assert defaults.maximum_order_notional == Decimal("1000")
+    assert defaults.maximum_instrument_exposure_fraction == Decimal("0.25")
+    assert defaults.maximum_portfolio_exposure_fraction == Decimal("0.60")
+    assert defaults.maximum_daily_loss_fraction == Decimal("0.05")
+    assert defaults.maximum_drawdown_fraction == Decimal("0.15")
     default_env_config = PaperExecutionConfig.from_env(
         {"PAPER_TRADING_DATABASE_PATH": ":memory:"}
     )
@@ -1290,10 +1306,14 @@ def test_paper_execution_config_defaults_and_validates_open_position_limit() -> 
         PaperExecutionConfig(maximum_open_positions=0)
     with pytest.raises(ValueError, match="maximum_open_positions"):
         PaperExecutionConfig(maximum_open_positions=True)  # type: ignore[arg-type]
+    with pytest.raises(ValueError, match="maximum_ticker_age_seconds"):
+        PaperExecutionConfig(maximum_ticker_age_seconds=True)  # type: ignore[arg-type]
+    with pytest.raises(ValueError, match="order_expiry_seconds"):
+        PaperExecutionConfig(order_expiry_seconds=True)  # type: ignore[arg-type]
 
 
 @pytest.mark.asyncio
-async def test_trading_module_uses_configured_open_position_limit_by_default() -> None:
+async def test_trading_module_uses_configured_risk_limits_by_default() -> None:
     instrument = make_instrument()
     clock = FakeClock()
     source = FakeMarketDataSource(clock)
@@ -1301,6 +1321,11 @@ async def test_trading_module_uses_configured_open_position_limit_by_default() -
     config = PaperExecutionConfig(
         database_path=":memory:",
         maximum_open_positions=20,
+        maximum_order_notional=Decimal("600"),
+        maximum_instrument_exposure_fraction=Decimal("0.35"),
+        maximum_portfolio_exposure_fraction=Decimal("0.70"),
+        maximum_daily_loss_fraction=Decimal("0.03"),
+        maximum_drawdown_fraction=Decimal("0.10"),
     )
     module = TradingExecutionModule(
         market_data_source=source,
@@ -1309,6 +1334,11 @@ async def test_trading_module_uses_configured_open_position_limit_by_default() -
     )
 
     assert module.risk_manager.limits.maximum_open_positions == 20
+    assert module.risk_manager.limits.maximum_order_notional == Decimal("600")
+    assert module.risk_manager.limits.maximum_instrument_exposure_fraction == Decimal("0.35")
+    assert module.risk_manager.limits.maximum_portfolio_exposure_fraction == Decimal("0.70")
+    assert module.risk_manager.limits.maximum_daily_loss_fraction == Decimal("0.03")
+    assert module.risk_manager.limits.maximum_drawdown_fraction == Decimal("0.10")
     await module.close()
 
 
@@ -1328,6 +1358,18 @@ def test_paper_execution_config_rejects_invalid_environment_numbers() -> None:
     with pytest.raises(ValueError, match="maximum_open_positions"):
         PaperExecutionConfig.from_env(
             {"PAPER_TRADING_MAX_OPEN_POSITIONS": "0"}
+        )
+    with pytest.raises(ValueError, match="Maximum order notional"):
+        PaperExecutionConfig.from_env(
+            {"PAPER_TRADING_MAX_ORDER_NOTIONAL": "0"}
+        )
+    with pytest.raises(ValueError, match="Maximum instrument exposure fraction"):
+        PaperExecutionConfig.from_env(
+            {"PAPER_TRADING_MAX_INSTRUMENT_EXPOSURE_FRACTION": "1.01"}
+        )
+    with pytest.raises(ValueError, match="Maximum daily loss fraction"):
+        PaperExecutionConfig.from_env(
+            {"PAPER_TRADING_MAX_DAILY_LOSS_FRACTION": "0"}
         )
 
 

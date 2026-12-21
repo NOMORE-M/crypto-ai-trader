@@ -865,6 +865,28 @@ def test_risk_limits_reject_unbounded_exposure_fractions() -> None:
             maximum_open_positions=5,
         )
 
+def test_risk_limits_reject_boolean_integer_and_age_values() -> None:
+    def make_limits(
+        *,
+        maximum_open_positions: int = 5,
+        maximum_market_price_age_seconds: float = 5.0,
+    ) -> RiskLimits:
+        return RiskLimits(
+            maximum_order_notional=Decimal("500"),
+            maximum_instrument_exposure_fraction=Decimal("0.8"),
+            maximum_portfolio_exposure_fraction=Decimal("0.8"),
+            maximum_daily_loss_fraction=Decimal("0.05"),
+            maximum_drawdown_fraction=Decimal("0.2"),
+            maximum_open_positions=maximum_open_positions,
+            maximum_market_price_age_seconds=maximum_market_price_age_seconds,
+        )
+
+    with pytest.raises(ValueError, match="Maximum open positions"):
+        make_limits(maximum_open_positions=True)  # type: ignore[arg-type]
+    with pytest.raises(ValueError, match="Maximum market-price age"):
+        make_limits(maximum_market_price_age_seconds=True)  # type: ignore[arg-type]
+
+
 def test_prediction_features_preserve_namespaced_market_features() -> None:
     analysis = make_analysis()
     enriched = replace(

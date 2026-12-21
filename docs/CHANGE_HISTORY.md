@@ -1944,3 +1944,17 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 - Adds synthetic regression coverage asserting counts/gaps/distributions and verifies the fixture database bytes, size and mtime are unchanged by the read-only report.
 - Source audit correction: accept only JSON-integer `bucket_start_ms` values in both quote-continuity and batch-cadence queries. Fractional JSON numbers must remain invalid, not be truncated by SQLite `CAST`; the test inserts a fractional timestamp and checks both reports.
 - The tool is read-only and does not write to the owner database. Owner-data acceptance is still pending. This PR must receive exact-head VMware Ruff/mypy/pytest validation before merge; do not run training and do not change any local owner SQLite/catalogue/settings data.
+
+## PR #280 — feat: configure independent paper risk limits
+
+- Moves the paper engine's default hard-risk limits from constructor literals into validated `PaperExecutionConfig` fields loaded from environment variables and the local dashboard settings catalog.
+- Adds `PAPER_TRADING_MAX_ORDER_NOTIONAL` (default 1,000 quote units), maximum per-instrument marked exposure fraction (0.25), maximum total portfolio marked exposure fraction (0.60), maximum daily equity loss fraction (0.05) and peak-to-current drawdown fraction (0.15).
+- Keeps the existing defaults unchanged; a programmatically injected `RiskLimits` still takes precedence. All configured values use the existing `RiskLimits` finite/range validation before the paper ledger starts.
+- Adds config parsing/default/range tests and verifies that all configured values reach `IndependentRiskManager`. The dashboard catalog coverage test is extended through the new `.env.example` entries.
+- Rejects boolean values in integer/float configuration slots. Python treats `bool` as an `int`; without explicit guards, `True` could be accepted as one open position or one second of ticker age. Regression tests cover `RiskLimits` and `PaperExecutionConfig`.
+- This PR configures the paper engine only. It does not integrate Binance Spot execution into the application, define account-specific live risk, add an absolute base-quantity cap, or change the locked live-trading boundary.
+- Exact-head full-suite validation is pending on the integrated branch head that includes PR #279; do not merge either PR before the full VMware command is green.
+
+- PR #280 audit note correction: the 22 December exchange research note now distinguishes the implemented but isolated authenticated Spot adapter path from still-missing production runtime wiring, durable `LocalExchangeState` provider and account-specific verification. No authenticated account request was made.
+- Owner validation follow-up: the first exact-head Ruff run stopped at B905 because `zip(aligned, aligned[1:])` omitted an explicit `strict=` argument. Add `strict=False` for the intentionally adjacent, unequal-length sequences. No mypy/pytest result is claimed from that attempt; full exact-head rerun is pending.
+- Owner validation follow-up on corrected head `3feb93b18e5921963f0d895270e3f15153c3691b`: the test command stopped with `ruff: command not found`, before mypy or pytest. Repository `pyproject.toml` declares the complete toolchain in the `dev` extra; use the documented local `.venv` and `python -m pip install -e ".[dev]"` setup, then rerun the full command. This is an environment/tool-availability blocker, not a code-test result.

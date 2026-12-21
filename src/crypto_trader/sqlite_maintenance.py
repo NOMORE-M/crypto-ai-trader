@@ -598,7 +598,7 @@ def _quote_snapshot_batch_cadence_report(
             gap_intervals: list[dict[str, object]] = []
             missing_slots = 0
             longest_gap_ms = 0
-            for previous_ms, current_ms in zip(aligned, aligned[1:]):
+            for previous_ms, current_ms in zip(aligned, aligned[1:], strict=False):
                 delta_ms = current_ms - previous_ms
                 if interval_ms is not None and delta_ms > interval_ms:
                     absent = max(0, (delta_ms // interval_ms) - 1)
