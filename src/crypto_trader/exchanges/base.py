@@ -135,6 +135,8 @@ class SymbolRules:
     maximum_quantity: Decimal | None
     minimum_notional: Decimal | None
     maximum_notional: Decimal | None = None
+    minimum_price: Decimal | None = None
+    maximum_price: Decimal | None = None
     market_quantity_step: Decimal | None = None
     market_minimum_quantity: Decimal | None = None
     market_maximum_quantity: Decimal | None = None
@@ -149,6 +151,8 @@ class SymbolRules:
             "maximum_quantity",
             "minimum_notional",
             "maximum_notional",
+            "minimum_price",
+            "maximum_price",
             "market_quantity_step",
             "market_minimum_quantity",
             "market_maximum_quantity",
@@ -176,6 +180,12 @@ class SymbolRules:
             and self.minimum_notional > self.maximum_notional
         ):
             raise ValueError("Minimum notional cannot exceed maximum notional.")
+        if (
+            self.minimum_price is not None
+            and self.maximum_price is not None
+            and self.minimum_price > self.maximum_price
+        ):
+            raise ValueError("Minimum price cannot exceed maximum price.")
 
     def validate_order(
         self,
@@ -206,9 +216,13 @@ class SymbolRules:
         if step is not None and order.quantity % step != _ZERO:
             reasons.append("quantity_step_mismatch")
         price = order.limit_price if order.limit_price is not None else reference_price
-        if order.limit_price is not None and self.price_tick is not None:
-            if order.limit_price % self.price_tick != _ZERO:
+        if order.limit_price is not None:
+            if self.price_tick is not None and order.limit_price % self.price_tick != _ZERO:
                 reasons.append("price_tick_mismatch")
+            if self.minimum_price is not None and order.limit_price < self.minimum_price:
+                reasons.append("minimum_price_not_met")
+            if self.maximum_price is not None and order.limit_price > self.maximum_price:
+                reasons.append("maximum_price_exceeded")
         if price is None:
             if self.minimum_notional is not None or self.maximum_notional is not None:
                 reasons.append("notional_reference_price_unavailable")
