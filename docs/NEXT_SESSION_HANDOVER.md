@@ -1424,10 +1424,20 @@ No owner-data training, model promotion, candle rewrite, SQLite mutation, local 
 ## PR #239 — code change awaiting owner VMware validation (21 December 2026, Sydney)
 
 - Branch: `fix/spot-flow-partial-observations-20261221`
-- Proposed head: `e6b90ba164828df37044fc361b0c95f76256cff6` (verify current PR head before running).
+- Run against the exact latest head SHA shown in PR #239 immediately before testing; subsequent documentation commits can move the head without changing the application source.
 - Finding: the Spot microstructure provider previously zero-filled missing buyer/seller quote-notional values during aggregation, then emitted quote-imbalance and buyer-fraction features from a partial window. Missing/malformed/negative trade counts were also treated as zero and the partial sum was emitted.
 - Regression cases cover seller quote notional missing, negative and malformed; and trade count missing, negative and non-integer. The tests were committed before the implementation fix in the PR branch history. This session statically traced the old calculation but did not execute the failing test or full suite.
 - Fix: notional values are accumulated only when both sides are finite and non-negative; imbalance/fraction become `None` unless every selected bucket is valid and total notional is positive. Trade count becomes `None` unless every selected bucket has an integer count >= 0.
 - Market-feature definition compatibility is bumped to v11. Artifacts at v10 remain parseable but are not eligible for current routing/promotion. No order execution, risk rules, SQLite data or owner-local files are changed.
-- **Do not merge until the owner runs the full suite on the exact PR head.** The supplied README command should run at the PR head, not merely at main. The exact expected command is `ruff check src tests && mypy && pytest --cov=crypto_trader --cov-report=term-missing`. Record the exact tested SHA, Python version and complete output. A test result from an earlier head is not sufficient.
+- **Do not merge until the owner runs the full suite on the exact PR head.** Keep the owner's checkout on `main` and preserve all local files. A detached temporary worktree tests the PR without checking out its task branch:
+  ```bash
+  cd ~/GitHubTraderBot
+  git status --short
+  git fetch origin pull/239/head
+  git worktree add --detach /tmp/crypto-ai-trader-pr239 FETCH_HEAD
+  source .venv/bin/activate
+  cd /tmp/crypto-ai-trader-pr239
+  ruff check src tests && mypy && pytest --cov=crypto_trader --cov-report=term-missing
+  ```
+  Before running, confirm the fetched commit matches the current PR #239 head SHA. After the run, return to `~/GitHubTraderBot` and remove only the temporary worktree with `git worktree remove /tmp/crypto-ai-trader-pr239`. Record the exact tested SHA, Python version and complete output. A result from main or an earlier PR head is not sufficient.
 
