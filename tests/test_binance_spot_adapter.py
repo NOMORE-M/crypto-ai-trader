@@ -185,6 +185,40 @@ async def test_binance_adapter_is_read_only_by_default() -> None:
 
 
 @pytest.mark.asyncio
+async def test_binance_order_requires_explicit_spot_permission() -> None:
+    clock = FakeClock()
+    pair = instrument()
+    requests: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(request.url.path)
+        if request.url.path == "/api/v3/time":
+            return httpx.Response(200, json={"serverTime": int(clock.now_utc().timestamp() * 1000)})
+        if request.url.path == "/api/v3/account":
+            return httpx.Response(
+                200,
+                json={
+                    "canTrade": True,
+                    "permissions": ["MARGIN"],
+                    "balances": [{"asset": "USDT", "free": "1000", "locked": "0"}],
+                },
+            )
+        raise AssertionError(f"Unexpected mocked route: {request.url}")
+
+    adapter = make_adapter(
+        httpx.MockTransport(handler),
+        clock,
+        pair,
+        allow_trading=True,
+    )
+    with pytest.raises(ExchangeAdapterError) as denied:
+        await adapter.submit_order(order(clock, pair))
+    assert denied.value.code is ExchangeErrorCode.PERMISSION
+    assert "/api/v3/order" not in requests
+    await adapter.close()
+
+
+@pytest.mark.asyncio
 async def test_binance_signed_account_request_uses_hmac_and_normalizes_balances() -> None:
     clock = FakeClock()
     pair = instrument()
