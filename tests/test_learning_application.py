@@ -143,7 +143,7 @@ def test_training_summary_compatibility_requires_provenance_for_current_schema()
     summary = {
         "surge_label_version": 5,
         "feature_schema_version": 3,
-        "market_feature_definition_version": 12,
+        "market_feature_definition_version": 13,
         "calibration_method_version": 3,
         "outcome_sampling_method_version": 5,
         "model_candidate_evaluation_version": 3,
@@ -2757,7 +2757,7 @@ async def test_training_retries_immediately_when_market_feature_definition_chang
         assert result.status == "insufficient_history"
         status = application.training_status()
         assert status is not None
-        assert status["market_feature_definition_version"] == 12
+        assert status["market_feature_definition_version"] == 13
         assert status["outcome_sampling_method_version"] == 5
         assert status["training_config_fingerprint"] != "0" * 64
     finally:
@@ -5501,7 +5501,7 @@ def test_registry_prediction_router_reports_per_horizon_model_coverage() -> None
             calibration_method_version=3,
             outcome_sampling_method_version=5,
             feature_schema_version=3,
-            market_feature_definition_version=12,
+            market_feature_definition_version=13,
             surge_label_configuration_fingerprint=fingerprint,
             artifact=SimpleNamespace(
                 model_id=model_id,
@@ -6249,14 +6249,14 @@ def test_linear_model_trains_and_round_trips_expanded_feature_schema() -> None:
     ).train_candidate(expanded, model_id="extended-linear", model_version="2")
     artifact = candidate.artifact
     assert artifact.feature_schema_version == 3
-    assert artifact.market_feature_definition_version == 12
+    assert artifact.market_feature_definition_version == 13
     assert "derivatives.funding_rate" in artifact.feature_names
     assert "onchain.active_addresses" in artifact.feature_names
     assert "derivatives.funding_rate.is_missing" in artifact.feature_names
     assert set(_BASE_MISSINGNESS_FEATURE_NAMES).issubset(artifact.feature_names)
     restored = LinearModelArtifact.from_json(artifact.to_json())
     assert restored == artifact
-    assert restored.market_feature_definition_version == 12
+    assert restored.market_feature_definition_version == 13
     assert candidate.model.predict(expanded.test[0].features, HORIZON_1M).calibrated
 
 

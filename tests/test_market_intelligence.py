@@ -2406,6 +2406,31 @@ def test_spot_quote_snapshot_provider_uses_only_fresh_point_in_time_quotes() -> 
     assert stale_features["spread_percent"] is None
     assert stale_features["top_book_imbalance"] is None
 
+    # The payload repeats quote_observed_at_ms for diagnostics, but the persisted
+    # observation timestamp is the true local receive time. A stale row must not
+    # become fresh merely because that payload field is backdated.
+    received_three_bars_earlier = latest.close_time - timedelta(minutes=3)
+    backdated_payload = replace(
+        snapshot,
+        observed_at=received_three_bars_earlier,
+        payload={
+            **dict(snapshot.payload),
+            "bucket_start_ms": int(received_three_bars_earlier.timestamp() * 1000),
+            "quote_observed_at_ms": quote_time_ms,
+        },
+        external_id="BTCUSDT:backdated-payload",
+    )
+    backdated_features = provider.calculate(
+        selected,
+        "1m",
+        (latest,),
+        None,
+        None,
+        (backdated_payload,),
+    )
+    assert backdated_features["spread_percent"] is None
+    assert backdated_features["top_book_imbalance"] is None
+
 
 def _spot_flow_observations(
     candles: Sequence[Candle],
