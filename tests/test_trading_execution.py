@@ -44,6 +44,8 @@ class FakeMarketDataSource:
     def __init__(self, clock: FakeClock) -> None:
         self.clock = clock
         self.tickers: dict[str, MarketTicker] = {}
+        self.ticker_sequence: list[MarketTicker] = []
+        self.ticker_request_count = 0
 
     async def list_instruments(
         self,
@@ -52,7 +54,13 @@ class FakeMarketDataSource:
         return tuple(ticker.instrument for ticker in self.tickers.values())
 
     async def get_ticker(self, instrument: Instrument) -> MarketTicker:
+        self.ticker_request_count += 1
+        if self.ticker_sequence:
+            return self.ticker_sequence.pop(0)
         return self.tickers[instrument.symbol]
+
+    def queue_tickers(self, *tickers: MarketTicker) -> None:
+        self.ticker_sequence.extend(tickers)
 
     def set_quote(
         self,
@@ -224,6 +232,44 @@ async def test_market_order_risk_notional_includes_configured_slippage_reserve()
     assert details is not None
     assert "maximum_order_notional_exceeded" in details.rejection_reasons
     assert result.filled_quantity == Decimal("0")
+    await module.close()
+
+
+@pytest.mark.asyncio
+async def test_market_order_rechecks_risk_with_the_exact_quote_used_for_fill() -> None:
+    instrument = make_instrument()
+    clock = FakeClock()
+    module, source = make_module(
+        instrument,
+        clock,
+        risk_limits=make_limits(maximum_order_notional=Decimal("400")),
+    )
+    fill_quote = MarketTicker(
+        instrument=instrument,
+        observed_at=clock.now_utc(),
+        last_price=Decimal("199"),
+        bid_price=Decimal("199"),
+        ask_price=Decimal("200"),
+    )
+    later_risk_quote = MarketTicker(
+        instrument=instrument,
+        observed_at=clock.now_utc(),
+        last_price=Decimal("100"),
+        bid_price=Decimal("99"),
+        ask_price=Decimal("100"),
+    )
+    source.queue_tickers(fill_quote, later_risk_quote)
+
+    result = await module.submit_order(
+        make_order(instrument, clock, "risk-fill-quote-consistency", quantity="3")
+    )
+
+    assert result.status is OrderStatus.REJECTED
+    assert result.filled_quantity == Decimal("0")
+    details = await module.get_order_details("risk-fill-quote-consistency")
+    assert details is not None
+    assert "maximum_order_notional_exceeded" in details.rejection_reasons
+    assert source.ticker_request_count == 1
     await module.close()
 
 
@@ -421,6 +467,53 @@ async def test_partial_market_fills_resume_until_order_is_complete() -> None:
     assert third.filled_quantity == Decimal("1")
     position = await module.get_position(instrument)
     assert position.quantity == Decimal("1")
+    await module.close()
+
+
+@pytest.mark.asyncio
+async def test_partial_market_order_rechecks_remaining_risk_at_the_fill_quote() -> None:
+    instrument = make_instrument()
+    clock = FakeClock()
+    module, source = make_module(
+        instrument,
+        clock,
+        risk_limits=make_limits(maximum_order_notional=Decimal("100")),
+    )
+    order = make_order(instrument, clock, "partial-risk-fill-quote", quantity="1")
+    assert module.store.create_order(order, clock.now_utc())
+    module.store.apply_fill(
+        order,
+        quantity=Decimal("0.4"),
+        price=Decimal("100"),
+        fee=Decimal("0"),
+        mark_price=Decimal("100"),
+        filled_at=clock.now_utc(),
+    )
+    fill_quote = MarketTicker(
+        instrument=instrument,
+        observed_at=clock.now_utc(),
+        last_price=Decimal("199"),
+        bid_price=Decimal("199"),
+        ask_price=Decimal("200"),
+    )
+    snapshot_quote = MarketTicker(
+        instrument=instrument,
+        observed_at=clock.now_utc(),
+        last_price=Decimal("100"),
+        bid_price=Decimal("99"),
+        ask_price=Decimal("100"),
+    )
+    source.queue_tickers(fill_quote, snapshot_quote)
+
+    results = await module.process_open_orders()
+
+    assert len(results) == 1
+    assert results[0].status is OrderStatus.CANCELLED
+    assert results[0].filled_quantity == Decimal("0.4")
+    details = await module.get_order_details(order.client_order_id)
+    assert details is not None
+    assert "maximum_order_notional_exceeded" in details.rejection_reasons
+    assert source.ticker_request_count == 2
     await module.close()
 
 
