@@ -529,17 +529,39 @@ class BinanceSpotAdapter:
         except ExchangeAdapterError as exc:
             if exc.outcome_unknown:
                 refreshed = await self._query_order(instrument, client_order_id)
-                if refreshed is not None:
+                if refreshed is not None and refreshed.status not in _OPEN:
                     return refreshed
+                raise ExchangeAdapterError(
+                    ExchangeErrorCode.TIMEOUT_UNKNOWN,
+                    "Cancel outcome remains open or unknown; reconcile before retrying.",
+                    outcome_unknown=True,
+                ) from exc
             raise
-        return self._result_from_payload(payload)
+        result = self._result_from_payload(payload)
+        result = await self._enrich_order_commission(instrument, result)
+        self._journal_update(
+            client_order_id,
+            result.status.value.upper(),
+            self._result_json(result),
+        )
+        return result
 
     async def cancel_all_orders(
         self, instrument: Instrument | None = None
     ) -> Sequence[OrderResult]:
         cancelled: list[OrderResult] = []
+        failures = 0
         for order in await self.list_open_orders(instrument):
-            cancelled.append(await self.cancel_order(order.client_order_id))
+            try:
+                cancelled.append(await self.cancel_order(order.client_order_id))
+            except ExchangeAdapterError:
+                failures += 1
+        if failures:
+            raise ExchangeAdapterError(
+                ExchangeErrorCode.TIMEOUT_UNKNOWN,
+                f"{failures} Binance open order cancellation(s) remain unresolved.",
+                outcome_unknown=True,
+            )
         return tuple(cancelled)
 
     async def halt(self) -> Sequence[OrderResult]:
