@@ -18,6 +18,17 @@
 - Issue #94's latest effective-database audit found 616,796+ `spot_quote_snapshot_5m` records across the 542-instrument scope, but only from 16 Dec onward; the 99-point/instrument pre-split feature grid found 2,089 valid-spread cutoffs of 53,658 total (3.9% overall, 79.9% within quote-covered cutoffs). Snapshot continuity audit found 1,105 bucket timestamps, 993 exact 542-symbol buckets, 64 overfull buckets (up to 1,086 rows), 414 missing slots and a largest gap of 535 minutes. These are read-only diagnostics, not selected-signal/held-out acceptance. Keep training disabled and corporate-action gate closed.
 
 
+## Latest continuation checkpoint — 22 December 2026 (Sydney)
+
+### Dashboard Logs page — issue #270 / PR #270 in progress
+
+- The owner requested a dedicated dashboard location for application logs rather than relying only on the tmux terminal. Issue [#270](https://github.com/NOMORE-M/crypto-ai-trader/issues/270) tracks the feature; branch: `feat/dashboard-log-tab-20261222`.
+- The current design adds a **Logs** navigation page with timestamp, level, logger name and message; a minimum-severity filter; manual refresh; and automatic refresh every 10 seconds while the Logs page is open.
+- Backend: a thread-safe in-memory `ApplicationLogBufferHandler` is attached to the `crypto_trader` logger by `configure_logging`. It retains at most 2,000 records and caps each message at 4,000 characters. The read-only loopback `GET /api/logs?limit=300` endpoint validates limits from 1 through 500; the browser displays up to 300 latest entries and uses text-only DOM insertion.
+- The log tail is process-local and resets on application restart; it does not recover earlier output from the previous tmux terminal. No log file, SQLite table, or persistent logging store is added. The feature does not change trading behaviour or configuration.
+- Tests added for buffer ordering, bounded retention, per-message truncation, endpoint response shape and invalid limits, plus dashboard page/controls. **No Ruff, mypy or pytest result has been run or claimed yet.** The final exact PR head must pass the full owner VMware command before merge.
+- PR #268's Disconnect feature has already merged and passed owner VMware validation (581 passed, 1 skipped; 83% coverage). The owner fast-forwarded `~/GitHubTraderBot` to `525e886b0dcd073f1e4b9399e8afab8f5e2cb9af`, preserving the four existing untracked files, then gracefully stopped the old process via its original tmux pane and started the updated application. The owner verified HTTP 200 on `/api/health` and the `disconnect-button` element in the served page. Do not assume this current runtime contains the Logs tab until the new PR is merged and a normal restart is completed.
+
 ### Progress / Next — 21 December 2026
 
 - PR #249 remains the preceding code merge: 2026-12-21 03:27:54 UTC, `02087ab17e03b9bfcb2f9291ac28de7b36bffd03`. PR #250 was the intervening documentation checkpoint: `6afbbc11d44feb08521bee884c04302a783535bb`.
