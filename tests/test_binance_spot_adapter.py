@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+from dataclasses import replace
 from datetime import UTC, datetime
 from decimal import Decimal
 from urllib.parse import urlencode
@@ -300,12 +301,13 @@ def test_symbol_rules_validate_dynamic_price_order_position_and_asset_filters() 
         percent_price_multiplier_up=Decimal("1.2"),
         percent_price_multiplier_down=Decimal("0.8"),
         percent_price_avg_minutes=5,
-        percent_price_bid_multiplier_up=Decimal("1.1"),
+        percent_price_bid_multiplier_up=Decimal("1.3"),
         percent_price_bid_multiplier_down=Decimal("0.9"),
         percent_price_ask_multiplier_up=Decimal("1.3"),
         percent_price_ask_multiplier_down=Decimal("0.7"),
         percent_price_by_side_avg_minutes=5,
         maximum_open_orders=2,
+        maximum_exchange_open_orders=5,
         maximum_position=Decimal("1.0"),
         asset_limits=(
             AssetLimit("BTC", Decimal("0.8")),
@@ -327,16 +329,20 @@ def test_symbol_rules_validate_dynamic_price_order_position_and_asset_filters() 
         percent_price_reference=Decimal("100"),
         open_order_count=1,
         base_position_quantity=Decimal("0.2"),
+        exchange_open_order_count=4,
     ) == ()
 
+    oversized_buy = replace(buy, quantity=Decimal("0.9"))
     rejected = rules.validate_order(
-        buy,
+        oversized_buy,
         reference_price=Decimal("120"),
         percent_price_reference=Decimal("100"),
         open_order_count=2,
         base_position_quantity=Decimal("0.5"),
+        exchange_open_order_count=5,
     )
     assert "maximum_open_orders_exceeded" in rejected
+    assert "exchange_maximum_open_orders_exceeded" in rejected
     assert "maximum_position_exceeded" in rejected
     assert "max_asset_exceeded:BTC" in rejected
     assert "max_asset_exceeded:USDT" in rejected
@@ -345,6 +351,7 @@ def test_symbol_rules_validate_dynamic_price_order_position_and_asset_filters() 
     assert "percent_price_reference_unavailable" in missing
     assert "open_order_count_unavailable" in missing
     assert "base_position_quantity_unavailable" in missing
+    assert "exchange_open_order_count_unavailable" in missing
 
 
 @pytest.mark.asyncio
@@ -462,7 +469,9 @@ async def test_binance_account_max_asset_filters_are_loaded_from_signed_my_filte
             return httpx.Response(
                 200,
                 json={
-                    "exchangeFilters": [],
+                    "exchangeFilters": [
+                        {"filterType": "EXCHANGE_MAX_NUM_ORDERS", "maxNumOrders": 1000},
+                    ],
                     "symbolFilters": [],
                     "assetFilters": [
                         {"filterType": "MAX_ASSET", "asset": "BTC", "limit": "0.5"},
@@ -474,11 +483,12 @@ async def test_binance_account_max_asset_filters_are_loaded_from_signed_my_filte
         raise AssertionError(f"Unexpected mocked route: {request.method} {request.url}")
 
     adapter = make_adapter(httpx.MockTransport(handler), clock, pair)
-    limits = await adapter._get_account_asset_limits(pair)
+    limits, maximum_exchange_orders = await adapter._get_account_filters(pair)
     assert limits == (
         AssetLimit("BTC", Decimal("0.5")),
         AssetLimit("USDT", Decimal("1000")),
     )
+    assert maximum_exchange_orders == 1000
     await adapter.close()
 
 
@@ -739,6 +749,11 @@ async def test_binance_spot_reduce_only_sell_uses_local_inventory_without_venue_
                         }
                     ]
                 },
+            )
+        if path == "/api/v3/myFilters":
+            return httpx.Response(
+                200,
+                json={"exchangeFilters": [], "symbolFilters": [], "assetFilters": [], "rateLimits": []},
             )
         if path == "/api/v3/account/commission":
             return httpx.Response(
