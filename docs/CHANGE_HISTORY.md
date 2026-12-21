@@ -1880,3 +1880,19 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 - Ruff passed and pytest reported 595 passed / 1 skipped, 81% coverage on parent `e74ae0ead012f35cd40b03d1438ecef96efac7ab`.
 - The e74→ade commit changed only README and docs handover/history; no source or test code changed.
 - **Final acceptance:** rerun the complete Ruff + mypy + pytest command on the current updated PR #273 head. No further docs edits should follow that run before merge.
+
+## 2026-12-22 — PR #273 merged after exact-head VMware acceptance
+
+- PR #273 `Integrate dashboard logs, daily equity risk stop and Spot exchange adapters` was squash-merged into `main` as `460b6e31aa71e90b41cc4e074623be19ea30d3a3`; validated PR head was `d03cb08e6dff1c07f466a4b3cf8d5c2eedb4c90e`.
+- Owner VMware, Python 3.12.3: Ruff passed; mypy reported no issues in 20 source files; pytest reported 595 passed / 1 skipped in 40.38s, 81% total coverage. The one skip was the optional read-only public Binance integration test.
+- PR #274 had already been squash-merged into the integration branch and its corrected Binance imports, strict typing, SQLite journal/halt SQL calls and regression test were included in the final PR #273 run.
+- PRs #270, #271 and #272 were closed as superseded by #273. No claim is made that their unmerged branch refs were deleted.
+
+## 2026-12-22 — PR #275 point-in-time spread timestamp integrity (pending owner validation)
+
+- Branch `audit/issue94-spread-acceptance-20261222`; based on merged PR #273 main commit `460b6e31aa71e90b41cc4e074623be19ea30d3a3`.
+- `SpotMicrostructureFeatureProvider` previously trusted `quote_observed_at_ms` for both broad REST snapshots and WebSocket flow buckets. Broad REST bookTicker has no per-row exchange event timestamp; its payload field is a copy of local receive time, while the observation envelope already stores that same local receive time. A mismatched payload copy could incorrectly make an old stored snapshot appear fresh.
+- For `spot_quote_snapshot_<timeframe>`, feature freshness now uses `MarketObservation.observed_at` as authoritative local receive time. For WebSocket flow buckets, a quote-specific receive time later than the envelope's last event receive time is rejected. Same-instrument identity, feature cutoff, two-bar age and positive bid<ask rules are preserved.
+- Added regressions for a stale snapshot with a falsely current payload timestamp and a WebSocket quote timestamp later than its containing observation receive time.
+- Bumped `_MARKET_FEATURE_DEFINITION_VERSION` from 12 to 13 and expanded the supported artifact version set. Existing v12 artifacts remain readable for audit but are incompatible with current promotion/routing.
+- **Validation pending:** exact PR-head VMware Ruff, strict mypy and full pytest. No owner-local database, catalogue, settings or model artifact has been read or modified.
