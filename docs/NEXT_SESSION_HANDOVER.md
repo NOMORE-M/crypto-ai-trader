@@ -8,7 +8,7 @@
 ### Dashboard graceful disconnect control — issue #267 / PR #268 in progress
 
 - The owner requested a UI backup to stop the application when terminal access or Ctrl+C is unavailable. Issue [#267](https://github.com/NOMORE-M/crypto-ai-trader/issues/267) tracks this feature.
-- Branch: `feat/dashboard-graceful-disconnect-20261221`. PR #268 is being prepared; final PR head and VMware validation are pending.
+- Draft PR [#268](https://github.com/NOMORE-M/crypto-ai-trader/pull/268) is open from branch `feat/dashboard-graceful-disconnect-20261221`; exact head is `1b24333b40acc5bef14c1afe5f942c8139d7f6ac`. The PR is not merged and owner VMware validation on that exact head is pending.
 - Proposed UI: always-visible **Disconnect** button with explicit confirmation. It POSTs to loopback-only, same-origin `/api/runtime/stop`; returns stopping/already-stopping/not-running/unavailable without exposing a process-kill API.
 - The scheduler stop request is marshalled from the dashboard HTTP thread with `loop.call_soon_threadsafe`. The current cycle completes, then the existing runtime shutdown path waits for quote-capture, protective-monitor, history-bootstrap and any in-flight training tasks to finish their existing cleanup, closes stores and dashboard, and exits. No PID kill, force-close, database deletion or settings change is used.
 - The confirmation warns that paper positions remain stored but protective-exit monitoring stops while the application is disconnected and resumes only after restarting the app. This is a graceful stop, not a forced emergency kill; a blocked in-flight operation can delay shutdown.
