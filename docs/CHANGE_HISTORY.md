@@ -1706,9 +1706,17 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 - Safety: no application source, credentials, owner-local files, databases/WAL/SHM, catalogue, runtime settings, model artifacts or trading state changed.
 
 ## PR #254 — docs: finalize PR #253 merge metadata
+- Merged (UTC): 2026-12-21 03:46:57 UTC
+- Merge commit: [44c4b22](https://github.com/NOMORE-M/crypto-ai-trader/commit/44c4b221d6e14c771e3187de6bbfb818d2dcce75)
+- Pull request: [#254](https://github.com/NOMORE-M/crypto-ai-trader/pull/254)
+- Summary: recorded PR #253's verified UTC merge timestamp and squash commit, and updated the next-session handover/README checkpoint.
+- Validation: documentation-only review against verified PR #253/#254 metadata. No Python behaviour tests or fresh runtime/data evaluation are claimed.
+- Safety: no application source, credentials, owner-local files, databases/WAL/SHM, catalogue, runtime settings, model artifacts or trading state changed.
+
+## PR #256 — docs: record owner VMware sync and protective minimum-notional review
 - Merged (UTC): pending
 - Merge commit: pending
-- Pull request: [#254](https://github.com/NOMORE-M/crypto-ai-trader/pull/254)
-- Summary: record PR #253's actual merge timestamp and commit, and synchronize the latest documentation checkpoint.
-- Validation: documentation-only metadata correction against verified GitHub PR #253 metadata. No Python behaviour tests or fresh runtime/data evaluation are claimed.
+- Pull request: [#256](https://github.com/NOMORE-M/crypto-ai-trader/pull/256)
+- Summary: record the owner's exact main fast-forward and preservation of four untracked owner files; document the protective-exit minimum-notional edge tracked in issue #255.
+- Validation: documentation-only review against the owner-supplied terminal transcript and static source/test review. No new Python behaviour tests, owner-data evaluation or runtime inspection are claimed.
 - Safety: no application source, credentials, owner-local files, databases/WAL/SHM, catalogue, runtime settings, model artifacts or trading state changed.
