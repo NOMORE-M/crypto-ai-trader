@@ -1652,3 +1652,11 @@ This is the authoritative post-merge update and supersedes the earlier PR #264 p
 - `pytest --cov=crypto_trader --cov-report=term-missing`: 595 passed, 1 skipped in 42.30s; total coverage 81%. The single skip is the optional read-only public Binance integration test gated by `BINANCE_PUBLIC_INTEGRATION=1`.
 - The command pasted for this run did not contain `mypy`. The preceding mypy success (`Success: no issues found in 20 source files`) was on PR #274's pre-merge head `881134c3f776d3e657a42fe00879b6fa0e0a1af5`, not explicitly invoked at `e74ae0e`.
 - **Remaining acceptance step:** run `mypy` alone on the unchanged `e74ae0ead012f35cd40b03d1438ecef96efac7ab` checkout. Do not change files or pull new commits before doing so. If it passes, the exact PR #273 head has all three validation results. Then merge #273, remove its branch, close #270–#272 as superseded, and continue issue #94. If it fails, fix and rerun the complete suite.
+
+
+## Mypy completed on PR #273 docs-only successor — 22 December 2026
+
+- Owner ran `mypy` on exact branch head `ade3b1f7d3c023b09b574e36cd4cf552acc97440`; result: `Success: no issues found in 20 source files`.
+- On parent head `e74ae0ead012f35cd40b03d1438ecef96efac7ab`, owner previously ran Ruff (all checks passed) and pytest (595 passed, 1 skipped, 81% total coverage).
+- The e74→ade commit changed only `README.md`, `docs/CHANGE_HISTORY.md` and `docs/NEXT_SESSION_HANDOVER.md`; no source or test files changed.
+- This is effectively a green source/test result across the unchanged code tree, but for exact final-head acceptance run the complete command below once on the current PR #273 head after this documentation update. Do not create another docs commit after that final validation before merging.

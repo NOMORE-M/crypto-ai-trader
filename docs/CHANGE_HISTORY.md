@@ -1872,3 +1872,11 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 - Owner reports `pytest --cov=crypto_trader --cov-report=term-missing`: 595 passed, 1 skipped in 42.30s; total coverage 81%.
 - The pasted command did not include `mypy`; it was not run on this exact integration head. Previous successful mypy result was on PR #274 pre-merge head `881134c3f776d3e657a42fe00879b6fa0e0a1af5`.
 - **Pending:** run `mypy` on unchanged `e74ae0e`. Do not merge PR #273 until this result is green.
+
+
+## 2026-12-22 — mypy confirmed on PR #273 docs-only successor
+
+- Owner reports `mypy` success (`Success: no issues found in 20 source files`) on exact head `ade3b1f7d3c023b09b574e36cd4cf552acc97440`.
+- Ruff passed and pytest reported 595 passed / 1 skipped, 81% coverage on parent `e74ae0ead012f35cd40b03d1438ecef96efac7ab`.
+- The e74→ade commit changed only README and docs handover/history; no source or test code changed.
+- **Final acceptance:** rerun the complete Ruff + mypy + pytest command on the current updated PR #273 head. No further docs edits should follow that run before merge.
