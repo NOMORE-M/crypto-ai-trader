@@ -951,7 +951,8 @@ async def test_protective_exit_below_minimum_is_deferred_persisted_and_resumed(
     await module.close()
 
 
-def test_deferred_exit_columns_are_added_to_existing_paper_store(tmp_path) -> None:
+@pytest.mark.asyncio
+async def test_deferred_exit_columns_are_added_to_existing_paper_store(tmp_path) -> None:
     instrument = make_instrument()
     clock = FakeClock()
     database_path = tmp_path / "legacy-exit-plan-schema.sqlite3"
@@ -974,7 +975,7 @@ def test_deferred_exit_columns_are_added_to_existing_paper_store(tmp_path) -> No
             f"ALTER TABLE paper_exit_plans DROP COLUMN {name}"
         )
     module.store._connection.commit()
-    module.store.close()
+    await module.close()
 
     reopened, _source = make_module(
         instrument,
@@ -988,12 +989,7 @@ def test_deferred_exit_columns_are_added_to_existing_paper_store(tmp_path) -> No
         )
     }
     assert set(deferred_columns).issubset(columns)
-    awaitable_close = reopened.close()
-    # The module has no outstanding task here; close is kept explicit for the
-    # file-backed store lifecycle.
-    import asyncio
-
-    asyncio.run(awaitable_close)
+    await reopened.close()
 
 
 @pytest.mark.asyncio
