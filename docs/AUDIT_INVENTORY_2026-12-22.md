@@ -231,7 +231,7 @@ No commented-out executable blocks or unexplained `pass` bodies were found by th
 - **Validation:** these new tests and the combined suite have not been run locally; exact-head VMware validation remains required.
 ## 12. Current tracked tree and continuation inventory — PRs #279/#280 (22 December 2026)
 
-**Repository structure:** the current `main` recursive tree has 73 path entries (including directory entries): 20 production Python files, 16 Python test modules, 19 documentation/configuration files, and `.github/workflows/`. The active integration branch adds no new packages; it changes the existing SQLite diagnostic and paper risk-configuration paths.
+**Repository structure:** the current `main` recursive tree has 73 path entries: 64 blobs and 9 directories. The blobs include 20 production Python files, 16 Python test modules, 19 files under `docs/` (including research notes and the example JSON catalogue), and 8 root/configuration/workflow files. The active integration branch adds no new packages; it changes the existing SQLite diagnostic and paper risk-configuration paths.
 
 | Path | Executing responsibility | Current unfinished work |
 |---|---|---|
