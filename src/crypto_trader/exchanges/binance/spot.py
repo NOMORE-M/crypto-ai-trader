@@ -15,15 +15,15 @@ import logging
 import math
 import re
 import sqlite3
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
-from typing import Any, Protocol
+from typing import Any, Protocol, cast
 from urllib.parse import urlencode
 
 import httpx
 
-from ..foundation import (
+from ...foundation import (
     Clock,
     Instrument,
     MarketTicker,
@@ -35,13 +35,13 @@ from ..foundation import (
     SecretValue,
     SystemClock,
 )
-from ..market_intelligence import (
+from ...market_intelligence import (
     Candle,
     ExchangeCapabilities,
     MarketExchangeAdapter,
     OrderBookSnapshot,
 )
-from .base import (
+from ..base import (
     ExchangeAccountSnapshot,
     ExchangeAdapterError,
     ExchangeBalance,
@@ -749,13 +749,19 @@ class BinanceSpotAdapter:
 
     async def _account(self) -> dict[str, Any]:
         payload = await self._signed_request("GET", "/api/v3/account", {})
-        if payload.get("canTrade") is False:
+        if not isinstance(payload, dict):
+            raise ExchangeAdapterError(
+                ExchangeErrorCode.UNKNOWN,
+                "Binance account response was not a JSON object.",
+            )
+        account = cast(dict[str, Any], payload)
+        if account.get("canTrade") is False:
             # Account data can still be read, but this adapter will not infer order permission.
             self._logger.warning(
                 "Binance account reports canTrade=false; "
                 "order permission is not available."
             )
-        return payload
+        return account
 
     async def _query_order(
         self,
@@ -822,30 +828,38 @@ class BinanceSpotAdapter:
         self,
         method: str,
         path: str,
-        params: dict[str, str | int],
+        params: Mapping[str, str | int],
         *,
         mutation: bool = False,
     ) -> Any:
         self._ensure_credentials()
         return await self._request_json(method, path, params, signed=True, mutation=mutation)
 
-    async def _public_signed_host_get(self, path: str, params: dict[str, str | int]) -> Any:
+    async def _public_signed_host_get(
+        self,
+        path: str,
+        params: Mapping[str, str | int],
+    ) -> Any:
         return await self._request_json("GET", path, params, signed=False)
 
     async def _request_json(
         self,
         method: str,
         path: str,
-        params: dict[str, str | int] | None = None,
+        params: Mapping[str, str | int] | None = None,
         *,
         signed: bool,
         mutation: bool = False,
     ) -> Any:
         self._ensure_open()
         values = dict(params or {})
+        api_key: SecretValue | None = None
+        api_secret: SecretValue | None = None
         if signed:
             self._ensure_credentials()
-            assert self._api_key is not None and self._api_secret is not None
+            api_key = self._api_key
+            api_secret = self._api_secret
+            assert api_key is not None and api_secret is not None
             now = self._clock.now_utc()
             sync_age = (
                 (now - self._last_clock_sync).total_seconds()
@@ -859,7 +873,7 @@ class BinanceSpotAdapter:
             )
             values["recvWindow"] = self._recv_window_ms
             payload = urlencode(values)
-            secret = self._api_secret.reveal() if self._api_secret is not None else ""
+            secret = api_secret.reveal()
             values["signature"] = hmac.new(
                 secret.encode(),
                 payload.encode(),
@@ -880,7 +894,11 @@ class BinanceSpotAdapter:
                     method,
                     path,
                     params=values,
-                    headers={"X-MBX-APIKEY": self._api_key.reveal()} if signed else None,
+                    headers=(
+                        {"X-MBX-APIKEY": api_key.reveal()}
+                        if api_key is not None
+                        else None
+                    ),
                 )
             except (httpx.TimeoutException, httpx.TransportError) as exc:
                 self._record_failure()
@@ -1087,7 +1105,7 @@ class BinanceSpotAdapter:
             UPDATE binance_order_intents
             SET status=?, result_json=COALESCE(?, result_json)
             WHERE client_order_id=?
-            """
+            """,
             (status, result, client_order_id),
         )
         self._journal.commit()
@@ -1152,7 +1170,7 @@ class BinanceSpotAdapter:
             VALUES ('halted', ?)
             ON CONFLICT(state_key)
             DO UPDATE SET state_value=excluded.state_value
-            """
+            """,
             ("true" if halted else "false",),
         )
         self._journal.commit()
