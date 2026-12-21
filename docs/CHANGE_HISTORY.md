@@ -1613,3 +1613,18 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 - Summary: updated the README, change history and handover with PR #239's exact-head VMware validation, merge commit, v11 compatibility state and automatic branch deletion; corrected the stale pending-validation checkpoint.
 - Validation: documentation-only review against owner-supplied terminal output and verified GitHub PR/commit/branch metadata. No Python behaviour tests or fresh VMware run were claimed.
 - Safety: no application source, credentials, owner-local files, databases/WAL/SHM, catalogue, settings, model artifacts, runtime, training or trading state changed.
+
+## PR #241 — docs: finalize PR #240 merge and next owner-data gate
+- Merged (UTC): 2026-12-21 02:32:21 UTC
+- Merge commit: [caf054d](https://github.com/NOMORE-M/crypto-ai-trader/commit/caf054de0ba5a7e69934189557cdc6970b0b8cc9)
+- Pull request: [#241](https://github.com/NOMORE-M/crypto-ai-trader/pull/241)
+- Summary: corrected PR #240's merge metadata, clarified that PR #239 is the latest code-bearing merge while PR #241 is the latest repository tip, and replaced stale duplicate-collector wording with the remaining owner-data acceptance gates for issue #94.
+- Validation: documentation-only review against verified PR #240/#241 metadata, branch inventory, issue #94 and the existing point-in-time quote collection and evaluation implementation. No Python behaviour tests or fresh VMware run were claimed.
+- Safety: no application source, credentials, owner-local files, databases/WAL/SHM, catalogue, settings, model artifacts, runtime, training or trading state changed.
+
+## PR #242 — docs: record PR #241 merge metadata and owner sync checkpoint
+- Merged (UTC): pending
+- Merge commit: pending
+- Summary: record PR #241's merge timestamp and commit, and synchronize the README/handover current-main checkpoint to the latest documentation commit.
+- Validation: documentation-only review against verified GitHub PR metadata and the owner-supplied VMware validation for the preceding code PR. No Python behaviour tests or fresh VMware run are claimed.
+- Safety: no application source, credentials, owner-local files, databases/WAL/SHM, catalogue, settings, model artifacts, runtime, training or trading state changed.

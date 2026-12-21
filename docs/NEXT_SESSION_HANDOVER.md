@@ -1435,8 +1435,8 @@ No owner-data training, model promotion, candle rewrite, SQLite mutation, local 
 
 ## PR #240 — documentation merge follow-up (21 December 2026, Sydney)
 
-- PR #240 merged at 2026-12-21 02:28:49 UTC as `37a0b4560336a5f1d3a76b152d25a5387b16a433`, the current `main` tip at this checkpoint. It is documentation-only; PR #239 remains the latest code-bearing merge.
-- GitHub confirms the `docs/record-pr239-validation-20261221` branch was automatically deleted under `delete_branch_on_merge=true`. Do not manually delete merged branches.
+- PR #240 merged at 2026-12-21 02:28:49 UTC as `37a0b4560336a5f1d3a76b152d25a5387b16a433`. PR #241 merged at 2026-12-21 02:32:21 UTC as `caf054de0ba5a7e69934189557cdc6970b0b8cc9`, the current `main` tip at this checkpoint. Both are documentation-only; PR #239 remains the latest code-bearing merge.
+- GitHub confirms the `docs/record-pr239-validation-20261221` and `docs/finalize-pr240-merge-20261221` branches were automatically deleted under `delete_branch_on_merge=true`. Do not manually delete merged branches.
 
 ### Safe owner checkout sync and temporary-worktree cleanup
 
