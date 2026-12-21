@@ -1562,14 +1562,26 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 
 
 ## PR #235 — docs: finalize PR 234 current main checkpoint
-- Status: pending merge
-- Summary: record PR #234's exact merge timestamp and SHA, synchronize README and the next-session handover to current main, and retain the last owner-confirmed local VMware SHA and next read-only catalogue inspection.
+- Merged (UTC): 2026-12-21 01:57:20 UTC
+- Merge commit: [0f80bfa](https://github.com/NOMORE-M/crypto-ai-trader/commit/0f80bfab762493af5f98cab1019fe419fa1f4fdf)
+- Pull request: [#235](https://github.com/NOMORE-M/crypto-ai-trader/pull/235)
+- Summary: recorded PR #234's exact merge metadata, synchronized the README and handover to main, and preserved the owner-local next diagnostic.
 - Safety: documentation-only. No application source, owner-local files, databases/WAL/SHM, catalogue, settings, model artifacts, runtime, training or trading state changed.
-- Validation: verified PR #234 merge metadata, current main SHA, sole permanent branch, zero open PRs and the three-file documentation-only diff. No Python behaviour tests or owner commands are claimed.
+- Validation: verified the merged PR metadata and documentation diff. No Python behaviour tests were claimed for this documentation-only PR.
 
 
 ## PR #236 — docs: provide one-command local quality suite
-- Status: pending merge
-- Summary: consolidate the VMware quality checks into one fail-fast shell command and clarify exact-head evidence requirements.
+- Merged (UTC): 2026-12-21 02:03:11 UTC
+- Merge commit: [ea4eaae](https://github.com/NOMORE-M/crypto-ai-trader/commit/ea4eaaec788254dd4a76193ab4f6e63ba3158158)
+- Pull request: [#236](https://github.com/NOMORE-M/crypto-ai-trader/pull/236)
+- Summary: consolidated the VMware quality checks into the single fail-fast command `ruff check src tests && mypy && pytest --cov=crypto_trader --cov-report=term-missing`, and clarified exact-head evidence requirements.
 - Safety: documentation-only. No application source, owner-local files, databases/WAL/SHM, catalogue, settings, model artifacts, runtime, training or trading state changed.
-- Validation: reviewed the README command against `pyproject.toml` tool configuration and the existing pytest coverage settings. No Python behaviour tests or VMware run were performed in this environment.
+- Validation: the PR itself was reviewed as a documentation-only change; no Python behaviour tests were claimed before merge. The owner subsequently fast-forwarded to the merge commit and ran the suite successfully; the exact output is recorded under PR #237 below.
+
+
+## PR #237 — docs: record current-main VMware validation
+- Status: pending merge
+- Summary: record the owner-supplied post-pull validation for current main commit `ea4eaaec788254dd4a76193ab4f6e63ba3158158`, update the README and handover, and clarify GitHub automatic deletion of merged PR branches.
+- Owner VMware validation (Python 3.12.3): `ruff check src tests` — **All checks passed!**; `mypy` — **Success: no issues found in 14 source files**; pytest collected 562 items, **561 passed, 1 skipped, 0 failed in 53.13s**; total coverage **82%** (11,194 statements; 1,965 missed). The only skip was `tests/test_market_intelligence.py:3018`, gated by `BINANCE_PUBLIC_INTEGRATION=1`.
+- Evidence: owner supplied the terminal transcript after `git pull --ff-only origin main`, which fast-forwarded from `0f80bfa` to `ea4eaae`. This is an owner-run local result, not a result executed by this session or a hosted Actions run.
+- Safety: documentation-only. No application source, credentials, owner-local files, databases/WAL/SHM, corporate-action catalogue, settings, model artifacts, runtime, training or trading state changed. No live orders were placed.
