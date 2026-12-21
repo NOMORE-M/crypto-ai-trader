@@ -220,7 +220,9 @@ async def test_market_order_risk_notional_includes_configured_slippage_reserve()
     )
 
     assert result.status is OrderStatus.REJECTED
-    assert "maximum_order_notional_exceeded" in result.rejection_reasons
+    details = await module.get_order_details("risk-slippage-reserve")
+    assert details is not None
+    assert "maximum_order_notional_exceeded" in details.rejection_reasons
     assert result.filled_quantity == Decimal("0")
     await module.close()
 
@@ -258,7 +260,9 @@ async def test_market_sell_minimum_notional_uses_executable_fill_price() -> None
     )
 
     assert result.status is OrderStatus.REJECTED
-    assert "minimum_order_notional_not_met" in result.rejection_reasons
+    details = await module.get_order_details("sell-min-notional-executable")
+    assert details is not None
+    assert "minimum_order_notional_not_met" in details.rejection_reasons
     assert result.filled_quantity == Decimal("0")
     await module.close()
 
