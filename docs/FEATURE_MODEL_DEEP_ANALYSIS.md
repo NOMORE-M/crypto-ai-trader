@@ -967,7 +967,7 @@ The market-order path previously performed two independent ticker reads. `Tradin
 
 The fix adds an optional `ticker_override` argument to the risk manager. It still checks that the quote belongs to the requested instrument and is fresh/not future-dated. If no override is supplied, standalone risk-manager use continues to fetch its own quote. The paper executor now supplies the already-validated execution ticker in both new-order and resumed-open-order checks, making the risk notional and simulated fill use the same book snapshot (with the existing configured slippage reserve).
 
-Two regression tests were added: (1) immediate BUY order with a high execution ask and a lower second quote available; (2) a partially filled order resumed with the same adverse quote divergence. They assert that the remaining order is rejected/cancelled before another fill and that the lower quote cannot be substituted for the execution quote.
+Three regression tests were added: (1) immediate BUY order with a high execution ask and a lower second quote available; (2) a partially filled order resumed with the same adverse quote divergence; and (3) a supplied quote that is older than the risk manager's own stricter maximum-age limit. They assert that the remaining order is rejected/cancelled before another fill, the lower quote cannot be substituted for the execution quote, and the independent freshness policy still applies.
 
 **Validation status:** this branch has not yet received Ruff, strict mypy or full pytest execution. No passing result is claimed. The required exact-head VMware command remains `ruff check src tests && mypy && pytest --cov=crypto_trader --cov-report=term-missing`.
 
