@@ -1625,3 +1625,12 @@ This is the authoritative post-merge update and supersedes the earlier PR #264 p
 - Final full test command from README: `ruff check src tests && mypy && pytest --cov=crypto_trader --cov-report=term-missing`.
 - No suite result exists for this PR yet. Do not merge without exact-head output from the owner VMware.
 - If green, merge PR #273, delete its branch, then close PRs #270, #271 and #272 as superseded and delete those feature branches. Continue with issue #94 using read-only owner-local data. If red, fix on a new disposable branch and rerun the full command.
+
+
+## PR #273 — response to first owner VMware run
+
+- The owner ran the combined command on Python 3.12.3 at original commit `7cd2e785f3b6b320fcc3aed184ef605de1c60045`.
+- Ruff exited non-zero with 72 findings. The shell's `&&` chain means mypy and pytest were not reached.
+- Fixed the reported lint issues in the exchange contract, Binance adapter, mock/paper adapters and their tests. First correction commit: `2d2e1982e103f12f2f4948d5a3a10ebfb52924b7`; follow-up formatting commit: `4c88e719db5874bae883aea9b8eabaf7ecfd762c`.
+- The current branch head has advanced. Pull it before rerunning; do not use the old 7cd commit for acceptance.
+- Ruff has not been rerun; mypy and pytest have not run for this integration PR. Keep PR #273 draft until the complete exact-head suite is green.

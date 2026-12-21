@@ -1846,3 +1846,12 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 - Adds an isolated Binance Spot adapter using official REST API routes for account, symbol metadata/filter snapshots, current account commission, order query/create/cancel/open-orders and server time. Client order IDs are persisted before POST; ambiguous mutation outcomes are queried and never blindly re-posted. The adapter defaults to read-only, and every Binance unit test uses `httpx.MockTransport`. No real key, authenticated request, testnet, or live order was used.
 - Remaining exchange limitations: no production `LocalExchangeState` implementation or application runtime wiring; no owner-account permission/region check; dynamic/account-dependent filters are not all preflighted locally; commission discounts/actual account fee tier are unverified. Live trading remains blocked.
 - Validation: no Ruff, mypy or pytest was run remotely. Await the owner's full VMware output for the final integration head; no pass/fail count is claimed.
+
+
+## 2026-12-22 — owner VMware lint feedback and formatting correction (PR #273)
+
+- Initial owner run used Python 3.12.3 at commit `7cd2e785f3b6b320fcc3aed184ef605de1c60045`.
+- `ruff check src tests` returned 72 findings: import sorting/unused imports, `Sequence` imports from `typing`, and E501 line-length violations across the new exchange adapters and tests.
+- Because the submitted command chains with `&&`, mypy and pytest did **not** execute in that run.
+- Corrected the reported import and line-length issues in commits `2d2e1982e103f12f2f4948d5a3a10ebfb52924b7` and `4c88e719db5874bae883aea9b8eabaf7ecfd762c`. A source-level scan confirmed no lines above the configured 100-character limit in the six affected files; this is not claimed as an executed Ruff pass.
+- **Next validation:** pull the current branch head and rerun `ruff check src tests && mypy && pytest --cov=crypto_trader --cov-report=term-missing`. No pass/fail result for the rerun is available yet.
