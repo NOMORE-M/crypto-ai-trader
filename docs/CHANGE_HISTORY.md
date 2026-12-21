@@ -1956,3 +1956,4 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 - Exact-head full-suite validation is pending on the integrated branch head that includes PR #279; do not merge either PR before the full VMware command is green.
 
 - PR #280 audit note correction: the 22 December exchange research note now distinguishes the implemented but isolated authenticated Spot adapter path from still-missing production runtime wiring, durable `LocalExchangeState` provider and account-specific verification. No authenticated account request was made.
+- Owner validation follow-up: the first exact-head Ruff run stopped at B905 because `zip(aligned, aligned[1:])` omitted an explicit `strict=` argument. Add `strict=False` for the intentionally adjacent, unequal-length sequences. No mypy/pytest result is claimed from that attempt; full exact-head rerun is pending.
