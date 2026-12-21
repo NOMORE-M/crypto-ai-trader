@@ -7,8 +7,8 @@
 
 ### GitHub and owner-workspace state
 
-- Repository: private NOMORE-M/crypto-ai-trader. PR #229 merged at 2026-12-21 01:41:51 UTC as `c3d105fc8e192c781b434fd5d350901c30315dba`; this was current main at the start of this documentation update. PRs #180–#229 are documentation-only; latest code-bearing merge remains PR #177, `3aabb719a1908712118762c14a9db28aec6bda5e`.
-- The owner supplied these fast-forward transcripts: VMware moved from 21a4e0c566355394a996712f24adfb1382da771c to c13a2d9 after PR #218, then to `1393705a05f3be07ceec528303e27d399f91e6f5`, then to `a590b29436612a91d08ea666b3d49dfebd468313` after PR #225. The owner subsequently fast-forwarded from `a590b29436612a91d08ea666b3d49dfebd468313` to `c3d105fc8e192c781b434fd5d350901c30315dba` after PR #229. The exact transcript shows all four untracked files listed by `git status --short` both before and after the pull: `.env.backup.20261212-035855`, `.env.backup.20261212-035902`, `resume-jun2026-nov2026.py` and `src/crypto_trader/trading_execution.py.backup`. The pull changed only README, CHANGE_HISTORY and NEXT_SESSION_HANDOVER. No cleanup/reset was run. VMware is confirmed synced to PR #229's merge SHA.
+- Repository: private NOMORE-M/crypto-ai-trader. PR #230 merged at 2026-12-21 01:44:54 UTC as `c9726bd57f6d9df57429468cbd52aa0b43f9a76a`; this was current main at the start of this documentation update. PRs #180–#230 are documentation-only; latest code-bearing merge remains PR #177, `3aabb719a1908712118762c14a9db28aec6bda5e`.
+- The owner supplied these fast-forward transcripts: VMware moved from 21a4e0c566355394a996712f24adfb1382da771c to c13a2d9 after PR #218, then to `1393705a05f3be07ceec528303e27d399f91e6f5`, then to `a590b29436612a91d08ea666b3d49dfebd468313` after PR #225. The owner subsequently fast-forwarded from `a590b29436612a91d08ea666b3d49dfebd468313` to `c3d105fc8e192c781b434fd5d350901c30315dba` after PR #229. The exact transcript shows all four untracked files listed by `git status --short` both before and after the pull: `.env.backup.20261212-035855`, `.env.backup.20261212-035902`, `resume-jun2026-nov2026.py` and `src/crypto_trader/trading_execution.py.backup`. The pull changed only README, CHANGE_HISTORY and NEXT_SESSION_HANDOVER; no cleanup/reset was run. PR #230 then advanced GitHub `main` to `c9726bd57f6d9df57429468cbd52aa0b43f9a76a` via documentation-only changes. No owner pull after PR #230 has been supplied; `c3d105fc...` is the last confirmed local HEAD.
 
 ### Owner-local runtime and saved-training diagnostics — 21 December 2026 (Sydney)
 
@@ -87,7 +87,7 @@ Issuer reports: [SanDisk bStocks / SNDKB](https://www.adgm.com/globalassets/mark
 
 ### Next owner sync
 
-The owner confirmed VMware at `c3d105fc8e192c781b434fd5d350901c30315dba`, matching the post-PR #229 GitHub `main`. The latest `git status --short` transcript shows the same four untracked files before and after `git pull --ff-only origin main`; all are preserved. No further sync is needed until another documentation PR is merged. With the app already running and `.venv` active, proceed to the read-only model registry and decision diagnostics below.
+The owner confirmed VMware at `c3d105fc8e192c781b434fd5d350901c30315dba`, matching post-PR #229 `main`; the four untracked files were present both before and after that pull. PR #230 has since advanced GitHub `main` to `c9726bd57f6d9df57429468cbd52aa0b43f9a76a` with documentation-only changes. First fast-forward to current main from `~/GitHubTraderBot`, confirming the four files remain listed before and after the pull. With the existing app still running and `.venv` active, then run the read-only registry/decision diagnostic script below.
 
 ### Next owner diagnostic — read-only model registry and decision summary
 
