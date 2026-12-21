@@ -163,6 +163,18 @@ tbody tr:hover{background:#172840}
 .setting-control input,.setting-control select{width:100%;min-width:0;background:var(--surface-3);color:var(--ink);border:1px solid #40536e;border-radius:7px;padding:8px 9px;font:inherit;font-size:12px}
 .setting-control input:disabled,.setting-control select:disabled{opacity:.65;cursor:not-allowed}
 .setting-reset{flex:0 0 auto;background:transparent;color:var(--muted);border:1px solid var(--line);border-radius:7px;padding:7px 8px;font-size:10px;cursor:pointer}
+.logs-toolbar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px}
+.logs-toolbar label{display:flex;align-items:center;gap:8px;color:var(--muted);font-size:11px;font-weight:650}
+.logs-toolbar select{background:var(--surface-3);color:var(--ink);border:1px solid #40536e;border-radius:7px;padding:8px 9px;font:inherit;font-size:11px}
+.logs-list{max-height:min(68vh,760px);min-height:180px;overflow:auto;display:grid;align-content:start;gap:5px;padding:9px;background:#07101c;border:1px solid var(--line);border-radius:9px;font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:10px}
+.log-entry{display:grid;grid-template-columns:170px 78px 190px minmax(0,1fr);gap:9px;align-items:start;padding:7px 8px;background:#0e1a2a;border:1px solid #1b2a3e;border-radius:6px}
+.log-entry-time,.log-entry-logger{color:#9aabc1;overflow-wrap:anywhere}
+.log-entry-level{font-family:inherit;font-size:9px;font-weight:800;letter-spacing:.04em;color:#b6c8e4}
+.log-entry-level.warning{color:var(--amber)}
+.log-entry-level.error,.log-entry-level.critical{color:var(--red)}
+.log-entry-message{color:#e0e8f4;white-space:pre-wrap;overflow-wrap:anywhere;min-width:0}
+@media(max-width:900px){.log-entry{grid-template-columns:145px 70px minmax(0,1fr)}.log-entry-message{grid-column:1/-1}}
+@media(max-width:680px){.logs-toolbar{align-items:flex-start}.log-entry{grid-template-columns:minmax(0,1fr) auto;gap:5px 9px}.log-entry-logger,.log-entry-message{grid-column:1/-1}.log-entry-time{white-space:normal}}
 .setting-reset:hover{color:var(--ink);border-color:#6881a4}
 .settings-actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:14px}
 .settings-save{background:#dce8ff;color:#10213a;border:0;border-radius:8px;padding:9px 14px;font-weight:750;font-size:12px;cursor:pointer}
@@ -203,6 +215,7 @@ tbody tr:hover{background:#172840}
   <a href="#open-positions" data-page-link="open-positions">Open Positions</a>
   <a href="#closed-positions" data-page-link="closed-positions">Closed Positions</a>
   <a href="#activity" data-page-link="activity">Activity</a>
+  <a href="#logs" data-page-link="logs">Logs</a>
   <a href="#learning" data-page-link="learning">Learning</a>
   <a href="#market-data" data-page-link="market-data">Market Data</a>
   <a href="#integrity" data-page-link="integrity">Integrity</a>
@@ -266,6 +279,31 @@ tbody tr:hover{background:#172840}
     <section class="panel" aria-labelledby="cycles-title"><div class="panel-title"><h3 id="cycles-title">Recent cycles</h3><span>Latest 50</span></div><div id="cycles" class="empty">Loading cycles…</div></section>
     <section class="panel" aria-labelledby="decisions-title"><div class="panel-title"><h3 id="decisions-title">Recent decisions</h3><span>Latest 100</span></div><div id="decisions" class="empty">Loading decisions…</div></section>
    </div>
+  </section>
+
+  <section class="section page-view" id="logs" data-page="logs" aria-labelledby="logs-title" hidden>
+   <div class="section-heading">
+    <div><span class="overline">Runtime output</span><h2 id="logs-title">Application logs</h2><p>Recent messages from this running application, separate from the terminal.</p></div>
+    <span id="logs-badge" class="badge">Loading</span>
+   </div>
+   <section class="panel" aria-label="Recent application log output">
+    <div class="logs-toolbar">
+     <label for="logs-level">Minimum severity
+      <select id="logs-level">
+       <option value="ALL">All levels</option>
+       <option value="DEBUG">Debug and above</option>
+       <option value="INFO" selected>Info and above</option>
+       <option value="WARNING">Warning and above</option>
+       <option value="ERROR">Error and above</option>
+       <option value="CRITICAL">Critical only</option>
+      </select>
+     </label>
+     <button class="refresh-button" id="logs-refresh-button" type="button">Refresh logs ↻</button>
+     <span id="logs-meta" class="small-note" role="status" aria-live="polite">Loading recent log records…</span>
+    </div>
+    <div id="logs-list" class="logs-list" role="log" aria-live="polite" aria-relevant="additions text">Waiting for application logs…</div>
+   </section>
+   <p class="small-note">The application keeps up to 2,000 recent records in memory and shows the latest 300 here. The buffer resets when the application restarts; it does not import older output from a previous terminal session. Messages are read-only and are not written to the trading databases.</p>
   </section>
 
   <section class="section page-view" id="learning" data-page="learning" aria-labelledby="learning-title" hidden>
@@ -337,6 +375,8 @@ let trainingRequestInProgress=false;
 let disconnectRequestInProgress=false;
 let runtimeStopAccepted=false;
 let refreshTimerId=null;
+let logsRequestInProgress=false;
+let recentLogEntries=[];
 let closedHistoryRows=[];
 let closedHistoryTotal=0;
 let closedHistoryInitialised=false;
@@ -872,6 +912,52 @@ async function getJson(path){
   return await response.json();
  }catch(error){return {__error:true,message:String(error)};}
 }
+function renderLogs(){
+ const list=byId("logs-list");
+ const wasAtBottom=list.scrollHeight-list.scrollTop-list.clientHeight<48;
+ const minimum=byId("logs-level").value;
+ const weights={DEBUG:10,INFO:20,WARNING:30,ERROR:40,CRITICAL:50};
+ const entries=recentLogEntries.filter(entry=>minimum==="ALL"||(weights[entry.level]||0)>=(weights[minimum]||0));
+ if(!entries.length){
+  list.textContent=recentLogEntries.length?"No records match this severity filter.":"No application log records have been captured yet.";
+  return;
+ }
+ const fragment=document.createDocumentFragment();
+ entries.forEach(entry=>{
+  const row=document.createElement("article");row.className="log-entry";
+  const timestamp=document.createElement("span");timestamp.className="log-entry-time";timestamp.textContent=String(entry.timestamp||"");
+  const level=document.createElement("span");level.className="log-entry-level "+String(entry.level||"").toLowerCase();level.textContent=String(entry.level||"UNKNOWN");
+  const logger=document.createElement("span");logger.className="log-entry-logger";logger.textContent=String(entry.logger||"");
+  const message=document.createElement("div");message.className="log-entry-message";message.textContent=String(entry.message||"");
+  row.append(timestamp,level,logger,message);fragment.append(row);
+ });
+ list.replaceChildren(fragment);
+ if(wasAtBottom)list.scrollTop=list.scrollHeight;
+}
+async function loadLogs(){
+ if(logsRequestInProgress)return;
+ logsRequestInProgress=true;
+ byId("logs-badge").textContent="Loading";
+ byId("logs-meta").textContent="Refreshing recent application output…";
+ try{
+  const payload=await getJson("/api/logs?limit=300");
+  if(payload.__error||!Array.isArray(payload.entries)){
+   recentLogEntries=[];
+   byId("logs-badge").textContent="Unavailable";
+   byId("logs-badge").className="badge bad";
+   byId("logs-list").textContent="Application logs could not be loaded. "+(payload.message||"Invalid log response.");
+   byId("logs-meta").textContent="Check the local application endpoint.";
+   return;
+  }
+  recentLogEntries=payload.entries;
+  renderLogs();
+  byId("logs-badge").textContent="Live buffer";
+  byId("logs-badge").className="badge ok";
+  byId("logs-meta").textContent="Showing "+payload.count+" recent record(s) · capacity "+payload.buffer_capacity+" · updated "+new Date().toLocaleTimeString();
+ }finally{
+  logsRequestInProgress=false;
+ }
+}
 async function refresh(){
  if(refreshInProgress||runtimeStopAccepted)return;
  refreshInProgress=true;
@@ -1065,6 +1151,7 @@ function showPage(requestedPage,scrollToTop){
   else link.removeAttribute("aria-current");
  });
  if(activeView.dataset.page==="settings"&&!dashboardSettings)loadSettings();
+ if(activeView.dataset.page==="logs")loadLogs();
  const heading=activeView.querySelector("h2");
  document.title="Crypto AI Trader"+(heading?" — "+heading.textContent:"");
  if(scrollToTop)window.scrollTo(0,0);
@@ -1076,13 +1163,18 @@ function syncPageFromHash(){
 window.addEventListener("hashchange",()=>showPage(decodeURIComponent(window.location.hash.slice(1))||"overview",true));
 syncPageFromHash();
 byId("refresh-button").addEventListener("click",refresh);
+byId("logs-refresh-button").addEventListener("click",loadLogs);
+byId("logs-level").addEventListener("change",renderLogs);
 byId("disconnect-button").addEventListener("click",disconnectRuntime);
 byId("training-run-button").addEventListener("click",runTrainingNow);
 byId("load-more-closed").addEventListener("click",loadMoreClosedPositions);
 byId("settings-save-button").addEventListener("click",saveSettings);
 byId("settings-discard-button").addEventListener("click",discardSettings);
 refresh();
-refreshTimerId=setInterval(refresh,10000);
+refreshTimerId=setInterval(()=>{
+ refresh();
+ if(decodeURIComponent(window.location.hash.slice(1))==="logs")loadLogs();
+},10000);
 </script>
 </body>
 </html>

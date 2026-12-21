@@ -1833,3 +1833,15 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 - Added persistent `paper_daily_equity` keyed by quote asset and UTC date. The paper runtime captures the baseline once before refreshing current marks, and reuses it through subsequent checks and process restarts. If the runtime was idle across midnight, movement since the previous persisted mark is conservatively counted at the next check.
 - Added `test_independent_risk_manager_rejects_unrealised_daily_loss`, `test_daily_equity_loss_baseline_rolls_over_and_survives_restart`, and updated the reduce-only regression to show a position can still be reduced after daily loss.
 - **Validation:** no test suite was executed remotely. Await exact-head owner VMware output. Live trading remains disabled; this code change does not add a live exchange adapter.
+
+
+## Integration PR — dashboard Logs, daily mark-to-market risk and Spot exchange adapter (pending VMware)
+
+- Branch: `feat/platform-independent-spot-exchange-20261222`; integration PR will target `main`.
+- Includes the work from draft PR #270: a bounded thread-safe application log buffer, read-only loopback `GET /api/logs`, recent Logs dashboard page, severity filter and log endpoint/UI tests. The buffer is process-local and resets on restart.
+- Includes the audit and primary-source research from PR #271: `docs/AUDIT_INVENTORY_2026-12-22.md` and `docs/research/2026-12-22_model_strategy_exchange_audit.md`.
+- Includes the daily-loss fix from PR #272: persisted `paper_daily_equity` keyed by quote asset and UTC date; risk compares total equity to its day baseline; tests cover unrealised loss, rollover/restart and reduce-only behavior.
+- Adds `crypto_trader.exchanges.base` normalized ExchangeAdapter/account/order/rules/fees/rate-limit/error contracts, plus paper and mock implementations.
+- Adds an isolated Binance Spot adapter using official REST API routes for account, symbol metadata/filter snapshots, current account commission, order query/create/cancel/open-orders and server time. Client order IDs are persisted before POST; ambiguous mutation outcomes are queried and never blindly re-posted. The adapter defaults to read-only, and every Binance unit test uses `httpx.MockTransport`. No real key, authenticated request, testnet, or live order was used.
+- Remaining exchange limitations: no production `LocalExchangeState` implementation or application runtime wiring; no owner-account permission/region check; dynamic/account-dependent filters are not all preflighted locally; commission discounts/actual account fee tier are unverified. Live trading remains blocked.
+- Validation: no Ruff, mypy or pytest was run remotely. Await the owner's full VMware output for the final integration head; no pass/fail count is claimed.

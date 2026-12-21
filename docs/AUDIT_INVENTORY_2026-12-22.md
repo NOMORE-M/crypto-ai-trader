@@ -101,3 +101,34 @@ ruff check src tests && mypy && pytest --cov=crypto_trader --cov-report=term-mis
 ```
 
 Previous successful owner VMware outputs in the README apply only to their recorded exact commits (latest recorded code PR #264 / exact tested head `9b5a3ce5d4ca00ec1b734812a103c07259040805`), not to PR #270, this audit branch, or the current combined main tip. No new pass/fail count is asserted here.
+
+
+## 7. Work added after the audited main SHA — combined integration branch
+
+The following changes are subsequent implementation work, not present in the historical source snapshot audited above. They are included together in branch `feat/platform-independent-spot-exchange-20261222` so one exact-head suite can validate them.
+
+### Dashboard Logs feature
+
+- Draft PR #270's feature is carried into the integration branch: thread-safe in-memory `ApplicationLogBufferHandler`, 2,000-record capacity, 4,000-character message cap, read-only loopback `GET /api/logs`, page filter, manual and 10-second refresh, text-only DOM insertion, plus buffer/endpoint/UI tests.
+- Buffer resets at process restart; no persistent log file or table is created.
+
+### Daily mark-to-market loss correction
+
+- Draft PR #272 adds persisted `paper_daily_equity` keyed by quote asset and UTC date; the risk gate now applies the daily loss fraction to starting equity and current mark-to-market equity rather than realised P&L alone.
+- The first risk snapshot of a UTC day captures the prior persisted marks before refreshing quotes. This is conservative if the process has been idle across midnight: intervening movement is counted in the next observed daily loss. It is not an exact reconstructed midnight valuation.
+- Tests added for an unrealised-only drawdown, UTC rollover, restart persistence and reduce-only continuation. All remain unexecuted pending owner VMware.
+
+### Exchange adapter work
+
+- Added `crypto_trader.exchanges.base` with normalized balances, holdings, symbol filters, commission fractions, rate limits, account snapshot, reconciliation report, normalized error categories, and a single market-data/order/account adapter Protocol.
+- Added paper and mock adapters. The mock supports client-ID idempotency, order rejection, partial-fill injection, weighted average fill prices, fee recording, free/locked balance updates, cancellation and persistent-in-process halt/resume.
+- Added a Binance Spot adapter with public data delegation and isolated private REST routes. It uses injected `SecretValue` credentials, HMAC request signing, server-time offset, per-symbol current filters and fee schedule, account permission checks, order journal, stable client order IDs, query-before-resend for ambiguous outcomes, partial-fill/commission normalization, order cancellation, persisted halt, stale-data rejection and repeated-error halt. Tests use only `httpx.MockTransport`.
+
+### Remaining exchange limits / risks
+
+1. There is no production implementation of `LocalExchangeState`; the Binance adapter's `reconcile()` reports inconsistent until a durable local provider is injected. It is not wired into the application runtime, and `AppSettings` still rejects live mode.
+2. Current local filter preflight models `PRICE_FILTER`, `LOT_SIZE`, `MARKET_LOT_SIZE`, `MIN_NOTIONAL` and `NOTIONAL` bounds/market flags. It does not fully model the dynamic `PERCENT_PRICE` / `PERCENT_PRICE_BY_SIDE`, account/order-count and all asset-specific filters. The exchange remains final validator; local checks do not guarantee acceptance.
+3. Commission schedule reads standard/tax/special maker/taker rates and actual trade commissions, but does not apply every possible account discount or buyer/seller adjustment. Current account tier/discount remains unverified.
+4. No real account permissions, regional product eligibility, private credentials or exchange connectivity were checked. No private API request or order was submitted.
+5. No full suite has run on this branch. No model accuracy, after-cost strategy return, max-drawdown or multi-cycle time-underwater metric is newly measured.
+
