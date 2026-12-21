@@ -511,10 +511,12 @@ def _quote_snapshot_batch_cadence_report(
             "SELECT source_id, schema_version, "
             f"{bucket_value} AS bucket_start_ms, "
             "COUNT(*) AS observation_rows, "
-            "COUNT(DISTINCT CASE WHEN exchange_id IS NOT NULL AND symbol IS NOT NULL "
+            "COUNT(DISTINCT CASE WHEN exchange_id IS NOT NULL AND TRIM(exchange_id) != '' "
+            "AND symbol IS NOT NULL AND TRIM(symbol) != '' "
             "THEN exchange_id || char(31) || symbol END) AS distinct_instruments, "
             "COUNT(DISTINCT symbol) AS distinct_symbols, "
-            "SUM(CASE WHEN exchange_id IS NULL OR symbol IS NULL THEN 1 ELSE 0 END) "
+            "SUM(CASE WHEN exchange_id IS NULL OR TRIM(exchange_id) = '' "
+            "OR symbol IS NULL OR TRIM(symbol) = '' THEN 1 ELSE 0 END) "
             "AS missing_identity_rows, "
             "COUNT(DISTINCT observed_at_ms) AS distinct_receive_timestamps, "
             "MIN(observed_at_ms) AS first_receive_ms, "
@@ -581,7 +583,9 @@ def _quote_snapshot_batch_cadence_report(
                 }
             )
 
-        all_series_keys = sorted(set(series_rows) | set(series_invalid_rows) | set(series_unaligned_rows))
+        all_series_keys = sorted(
+            set(series_rows) | set(series_invalid_rows) | set(series_unaligned_rows)
+        )
         for source_id, schema_version in all_series_keys:
             batches = series_rows.get((source_id, schema_version), [])
             row_sizes = [int(item["observation_rows"]) for item in batches]
