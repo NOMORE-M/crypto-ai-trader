@@ -1804,3 +1804,13 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 - Validation: documentation-only review against verified PR #265 metadata, main SHA, merge timestamp and change-history content. No Python behaviour tests, runtime checks or owner-data evaluation are claimed.
 - Safety: documentation only. No application source, owner-local files, credentials, databases/WAL/SHM, catalogue, runtime settings, model artifacts or trading state changed.
 
+## PR #268 — feat: add graceful dashboard disconnect control
+- Merged (UTC): pending
+- Merge commit: pending
+- Pull request: [#268](https://github.com/NOMORE-M/crypto-ai-trader/pull/268) (draft, open)
+- Tested PR head: pending owner VMware validation on final PR head
+- Branch: `feat/dashboard-graceful-disconnect-20261221`
+- Summary: add an always-visible, confirmed dashboard Disconnect action backed by a loopback-only same-origin POST endpoint. The stop request is marshalled safely from the HTTP worker thread to the scheduler event loop; the active cycle and existing background cleanup complete before the runtime closes the dashboard and stores. Add regression tests for rejected origins, accepted and duplicate stop requests, graceful completion and the non-running response.
+- Validation: pending owner VMware validation on the exact final PR head using `ruff check src tests && mypy && pytest --cov=crypto_trader --cov-report=term-missing`. No test pass is claimed before the owner supplies the output.
+- Safety: paper-only. The action does not kill a PID, force-close SQLite, delete paper positions, change settings, enable training or enable live trading. It stops protective-exit monitoring while the application is disconnected; recorded paper positions remain stored. No owner-local files or databases were accessed or modified by the repository change.
+

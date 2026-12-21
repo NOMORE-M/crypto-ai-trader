@@ -35,6 +35,10 @@ h1{font-size:22px;line-height:1.2;margin:0;font-weight:750;letter-spacing:-.025e
 .refresh-button{border:1px solid rgba(255,255,255,.22);background:#eaf0fb;color:#101d32;border-radius:9px;padding:9px 13px;font-size:12px;font-weight:700;cursor:pointer}
 .refresh-button:hover{background:#fff}
 .refresh-button:disabled{opacity:.6;cursor:wait}
+.disconnect-button{border:1px solid rgba(240,123,131,.55);background:#3b2028;color:#ffe1e4;border-radius:9px;padding:9px 13px;font-size:12px;font-weight:750;cursor:pointer}
+.disconnect-button:hover{background:#512832}
+.disconnect-button:disabled{opacity:.65;cursor:wait}
+.disconnect-status{max-width:260px;color:#ffd2d6;font-size:10px;line-height:1.35}
 .training-controls{display:flex;align-items:center;gap:9px;flex-wrap:wrap}
 .training-run-button{padding:7px 10px;font-size:11px}
 .training-run-button:disabled{opacity:.6;cursor:wait}
@@ -186,6 +190,8 @@ tbody tr:hover{background:#172840}
    <span class="mode-pill"><span class="dot"></span>PAPER MODE</span>
    <span class="lock-pill">LIVE EXECUTION LOCKED</span>
    <button class="refresh-button" id="refresh-button" type="button">Refresh now ↻</button>
+   <button class="disconnect-button" id="disconnect-button" type="button" title="Gracefully stop the application and close this dashboard">Disconnect</button>
+   <span id="disconnect-status" class="disconnect-status" role="status" aria-live="polite"></span>
    <span id="refresh-meta" aria-live="polite">Connecting…</span>
   </div>
  </div>
@@ -328,6 +334,9 @@ tbody tr:hover{background:#172840}
 const byId=id=>document.getElementById(id);
 let refreshInProgress=false;
 let trainingRequestInProgress=false;
+let disconnectRequestInProgress=false;
+let runtimeStopAccepted=false;
+let refreshTimerId=null;
 let closedHistoryRows=[];
 let closedHistoryTotal=0;
 let closedHistoryInitialised=false;
@@ -864,7 +873,7 @@ async function getJson(path){
  }catch(error){return {__error:true,message:String(error)};}
 }
 async function refresh(){
- if(refreshInProgress)return;
+ if(refreshInProgress||runtimeStopAccepted)return;
  refreshInProgress=true;
  const button=byId("refresh-button");button.disabled=true;
  byId("refresh-meta").textContent="Refreshing…";
@@ -1001,6 +1010,33 @@ function discardSettings(){
  settingsChanges={};renderSettings();
  const status=byId("settings-status");status.className="settings-status";status.textContent="Unsaved edits discarded.";
 }
+async function disconnectRuntime(){
+ const button=byId("disconnect-button");
+ if(!button||button.disabled||disconnectRequestInProgress||runtimeStopAccepted)return;
+ const confirmed=window.confirm(
+  "Disconnect the running application? The active cycle and any in-flight background work will finish before the scheduler, quote capture and protective-exit monitor stop and the dashboard closes. Paper positions, databases and settings are kept; the protective-exit monitor will not continue running until the app is started again."
+ );
+ if(!confirmed)return;
+ disconnectRequestInProgress=true;
+ button.disabled=true;button.textContent="Disconnecting…";
+ const status=byId("disconnect-status");
+ status.textContent="Requesting a graceful application stop…";
+ try{
+  const response=await fetch("/api/runtime/stop",{method:"POST"});
+  const payload=await response.json().catch(()=>({}));
+  if(!response.ok)throw new Error(payload.message||"HTTP "+response.status);
+  runtimeStopAccepted=true;
+  button.textContent="Stopping…";
+  status.textContent=payload.message||"Stop accepted. The dashboard will close when shutdown completes.";
+  byId("refresh-meta").textContent="Application stopping…";
+  byId("refresh-button").disabled=true;
+  if(refreshTimerId!==null)clearInterval(refreshTimerId);
+ }catch(error){
+  disconnectRequestInProgress=false;
+  button.disabled=false;button.textContent="Disconnect";
+  status.textContent="Disconnect was not accepted: "+String(error);
+ }
+}
 async function runTrainingNow(){
  const button=byId("training-run-button");
  if(!button||button.disabled||trainingRequestInProgress)return;
@@ -1040,12 +1076,13 @@ function syncPageFromHash(){
 window.addEventListener("hashchange",()=>showPage(decodeURIComponent(window.location.hash.slice(1))||"overview",true));
 syncPageFromHash();
 byId("refresh-button").addEventListener("click",refresh);
+byId("disconnect-button").addEventListener("click",disconnectRuntime);
 byId("training-run-button").addEventListener("click",runTrainingNow);
 byId("load-more-closed").addEventListener("click",loadMoreClosedPositions);
 byId("settings-save-button").addEventListener("click",saveSettings);
 byId("settings-discard-button").addEventListener("click",discardSettings);
 refresh();
-setInterval(refresh,10000);
+refreshTimerId=setInterval(refresh,10000);
 </script>
 </body>
 </html>
