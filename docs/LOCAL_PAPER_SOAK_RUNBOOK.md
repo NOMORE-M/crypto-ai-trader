@@ -362,4 +362,4 @@ Before a production owner-data training run:
 
 Do not infer actions from OHLC price jumps, apply guessed adjustment factors, rewrite candle rows, import data, modify SQLite stores, change model thresholds or use a missing catalogue as implicit approval. This implementation excludes affected windows; it does not adjust prices. Catalogue parsing does not mutate owner data.
 
-The current issue #149 branch has not passed VMware validation or merged. Do not start owner-data retraining until the exact final PR head passes Ruff, strict mypy and full pytest on VMware, the PR is merged, and the actual local catalogue has been curated and reviewed. Paper-only and live-trading-disabled settings remain mandatory.
+Issue #149's corporate-action safeguards are merged. The owner-local production catalogue is still unverified; do not start owner-data retraining until its exact instrument/time coverage has been curated and reviewed from authoritative sources. Keep training disabled, paper mode active and live trading disabled.

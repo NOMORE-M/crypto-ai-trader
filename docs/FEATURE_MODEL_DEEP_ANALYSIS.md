@@ -959,3 +959,16 @@ Regression tests added cover LONG SELL with configured slippage, SHORT BUY take-
 **Owner VMware exact-head acceptance:** tested PR head `695fb014ba50c9c8a2d9665e76c71efd01c52ee7` on Python 3.12.3. Ruff `ruff check src tests` passed; strict mypy reported no issues in 14 source files; full pytest reported **577 passed, 1 skipped, 0 failed** (578 collected) in 55.91 seconds; total coverage was **82%** (11,286 statements; 1,977 missed). The single skip was the optional read-only Binance integration test at `tests/test_market_intelligence.py:3105`, gated by `BINANCE_PUBLIC_INTEGRATION=1`. GitHub confirmed the tested SHA was the final PR head before merge. PR #260 was squash-merged at 2026-12-21 04:08:17 UTC as `3b5ae671c4bafd786e65d641e041760791ae3523`.
 
 Preserve fail-closed venue minimums, signed reduce-only quantity bounds and existing position sizing. Do not fabricate a fill or automatically enlarge an exit to make it marketable. A blocked/dust position remains open and visible; this is not a claim that an exchange-valid exit is always possible below minimum notional. No owner-data change, training, backtest or live trading was performed.
+
+
+## Audit addendum — market quote consistency between risk and simulated fill (21 December 2026)
+
+The market-order path previously performed two independent ticker reads. `TradingExecutionModule.submit_order` obtained and freshness-validated a quote, used it for minimum-notional preflight and passed it to `_match_order`; however, `IndependentRiskManager.evaluate` fetched a second quote to calculate market notional and exposure. The resumed-open-order path had the same mismatch between its ticker used by `_match_order` and the risk manager's second read. A falling second quote could understate the notional of an order that the matcher would fill at the higher first quote, weakening the configured order/instrument/portfolio caps.
+
+The fix adds an optional `ticker_override` argument to the risk manager. It still checks that the quote belongs to the requested instrument and is fresh/not future-dated. If no override is supplied, standalone risk-manager use continues to fetch its own quote. The paper executor now supplies the already-validated execution ticker in both new-order and resumed-open-order checks, making the risk notional and simulated fill use the same book snapshot (with the existing configured slippage reserve).
+
+Two regression tests were added: (1) immediate BUY order with a high execution ask and a lower second quote available; (2) a partially filled order resumed with the same adverse quote divergence. They assert that the remaining order is rejected/cancelled before another fill and that the lower quote cannot be substituted for the execution quote.
+
+**Validation status:** this branch has not yet received Ruff, strict mypy or full pytest execution. No passing result is claimed. The required exact-head VMware command remains `ruff check src tests && mypy && pytest --cov=crypto_trader --cov-report=term-missing`.
+
+This is a paper execution risk-control correction, not a strategy/model change. No training, backtest, walk-forward evaluation, accuracy, PnL, drawdown or profitability result is claimed. Owner-local settings/data/catalogue/SQLite/model artefacts were not accessed or changed; no live orders were enabled or placed.
