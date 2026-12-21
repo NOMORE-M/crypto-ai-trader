@@ -72,7 +72,11 @@ class FakeMarketDataSource:
         )
 
 
-def make_instrument(*, supports_short: bool = False) -> Instrument:
+def make_instrument(
+    *,
+    supports_short: bool = False,
+    min_notional: Decimal | None = None,
+) -> Instrument:
     return Instrument(
         exchange_id="fixture",
         symbol="BTC/USDT",
@@ -82,6 +86,7 @@ def make_instrument(*, supports_short: bool = False) -> Instrument:
         product_type="spot" if not supports_short else "perpetual",
         supports_long=True,
         supports_short=supports_short,
+        min_notional=min_notional,
     )
 
 
@@ -196,6 +201,65 @@ async def test_market_buy_uses_ask_slippage_fee_and_updates_portfolio() -> None:
     assert portfolio.daily_realised_pnl == -expected_fee
     assert portfolio.open_positions_count == 1
     assert not portfolio.halted
+    await module.close()
+
+
+@pytest.mark.asyncio
+async def test_market_order_risk_notional_includes_configured_slippage_reserve() -> None:
+    instrument = make_instrument()
+    clock = FakeClock()
+    module, _source = make_module(
+        instrument,
+        clock,
+        slippage_basis_points=Decimal("100"),
+        risk_limits=make_limits(maximum_order_notional=Decimal("101.5")),
+    )
+
+    result = await module.submit_order(
+        make_order(instrument, clock, "risk-slippage-reserve")
+    )
+
+    assert result.status is OrderStatus.REJECTED
+    assert "maximum_order_notional_exceeded" in result.rejection_reasons
+    assert result.filled_quantity == Decimal("0")
+    await module.close()
+
+
+@pytest.mark.asyncio
+async def test_market_buy_minimum_notional_uses_executable_fill_price() -> None:
+    instrument = make_instrument(min_notional=Decimal("100"))
+    clock = FakeClock()
+    module, source = make_module(instrument, clock)
+    source.set_quote(instrument, last="99", bid="99.8", ask="100.1")
+
+    result = await module.submit_order(
+        make_order(instrument, clock, "buy-min-notional-executable")
+    )
+
+    assert result.status is OrderStatus.FILLED
+    assert result.average_fill_price == Decimal("100.1")
+    await module.close()
+
+
+@pytest.mark.asyncio
+async def test_market_sell_minimum_notional_uses_executable_fill_price() -> None:
+    instrument = make_instrument(supports_short=True, min_notional=Decimal("100"))
+    clock = FakeClock()
+    module, source = make_module(instrument, clock)
+    source.set_quote(instrument, last="101", bid="99.9", ask="101.2")
+
+    result = await module.submit_order(
+        make_order(
+            instrument,
+            clock,
+            "sell-min-notional-executable",
+            side=OrderSide.SELL,
+        )
+    )
+
+    assert result.status is OrderStatus.REJECTED
+    assert "minimum_order_notional_not_met" in result.rejection_reasons
+    assert result.filled_quantity == Decimal("0")
     await module.close()
 
 
