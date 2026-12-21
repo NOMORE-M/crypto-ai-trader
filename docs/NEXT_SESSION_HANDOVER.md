@@ -11,7 +11,7 @@
 - PR #251's owner VMware run on exact head `bfcff28b2fe94a3c71cdcc3baa3db09f31d7a693` returned a single Ruff `I001` import-order error. The `&&` chain stopped; mypy and pytest were not run. PR #251 is closed without merging, superseded by replacement PR #252.
 - Current branch: `fix/market-cost-risk-min-notional-ruff-20261221` (replacement PR #252). It contains PR #251's source changes and tests unchanged, plus only the Ruff import-order correction in `tests/test_learning_application.py`.
 - Fixes under validation: locked books return no round-trip cost estimate; market risk notional includes a conservative positive reserve for configured paper slippage; market minimum-notional checks use the side-specific simulated fill price including slippage. Limit orders continue to use the limit price.
-- **No validation is yet complete for PR #252.** Run the README's full command on the exact current head. Do not merge until Ruff, strict mypy and all pytest with coverage pass.
+- **No validation is yet complete for PR #252.** Fetch the branch, confirm the exact current head from the PR page, and run the README's full command on that SHA; any subsequent commit invalidates the prior test result. Do not merge until Ruff, strict mypy and all pytest with coverage pass.
 - No training, backtest, walk-forward or owner-data evaluation was performed. The corporate-action catalogue remains owner-local and unverified; issue #94's quote/spread and selected-signal economics gate remains open. Keep `APP_MODEL_TRAINING_ENABLED=false`, paper-only and live trading disabled.
 
 
