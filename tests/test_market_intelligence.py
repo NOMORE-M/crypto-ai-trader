@@ -909,6 +909,33 @@ def test_feature_engine_calculates_indicators_after_warmup() -> None:
     assert features.return_1 is not None
 
 
+def test_feature_engine_rsi_and_atr_match_wilder_reference_values() -> None:
+    prices = (
+        100, 101, 102, 101, 100, 98, 99, 100, 102, 103,
+        101, 100, 99, 98, 100, 102, 104, 103, 105, 107,
+        106, 108, 110, 109, 111,
+    )
+    history = tuple(
+        replace(
+            candle(index, str(price)),
+            high=Decimal(price) + Decimal(2 + (index % 3)),
+            low=Decimal(price) - Decimal(1 + (index % 2)),
+        )
+        for index, price in enumerate(prices)
+    )
+
+    features = MarketFeatureEngine().calculate(instrument(), "1m", history)
+
+    assert features.rsi_14 is not None
+    assert abs(
+        features.rsi_14 - Decimal("68.72809598638468300732642275")
+    ) < Decimal("1e-25")
+    assert features.atr_14 is not None
+    assert abs(
+        features.atr_14 - Decimal("4.761604963214828141076732507")
+    ) < Decimal("1e-25")
+
+
 def test_feature_engine_rejects_empty_history() -> None:
     with pytest.raises(InsufficientMarketDataError):
         MarketFeatureEngine().calculate(instrument(), "1m", ())
@@ -2979,6 +3006,9 @@ def test_feature_engine_warmup_falling_flat_and_market_inputs() -> None:
     assert short.sma_20 is None
     assert short.rsi_14 is None
     assert short.atr_14 is None
+    assert engine.calculate(
+        instrument(), "1m", tuple(candle(index) for index in range(14))
+    ).atr_14 is None
     assert short.realised_volatility_20 is None
     assert short.volume_ratio_20 is None
 

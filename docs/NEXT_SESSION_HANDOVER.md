@@ -5,6 +5,14 @@
 
 ## Latest continuation checkpoint — 21 December 2026 (Sydney)
 
+### Progress / Next — 21 December 2026
+
+- GitHub main at session start: `958bbf5c16cf53aa8d7aee308bfdcb59f5c16362`; latest code-bearing merge remains PR #239; the v12 audit PR is pending. Audit task branch: `fix/reduce-only-quote-spread-guard-20261221` ([PR #249](https://github.com/NOMORE-M/crypto-ai-trader/pull/249)); superseded PR #248 is closed.
+- This branch fixes the VMware failure found on PR #248: a short reduce-only BUY-to-cover was rejected because executable ask notional exceeded last-marked position exposure. The signed-position quantity check remains authoritative. It includes the PR #248 Wilder RSI/ATR and market-feature v12 changes. It is not yet validated or merged. PR #248 was closed and replaced after the owner test exposed the short protective close rejection.
+- Parent PR #248 head `7823354ad51d95d555b5f4ac729eaf18e28df84a` passed Ruff and strict mypy but pytest failed (568 passed, 1 failed, 1 skipped; 82% coverage). Failure: `test_short_stop_loss_triggers_buy_to_cover`. New human gate: run the README's single quality-suite command on PR #249's exact head in VMware. Do not merge without full green output. If green, merge and clean up; if red, diagnose from the complete output, fix on a new branch and rerun.
+- No new walk-forward or multi-cycle backtest was run. No current model accuracy/profitability claim is made. Owner-local corporate-action coverage and live quote-evidence gates remain unresolved. Training remains disabled; paper-only; no live orders.
+- After PR #249 passes and merges, delete its branch and the superseded PR #248 branch (now an ancestor of merged main); then continue audit from the README roadmap, prioritising fill/risk stress tests and multi-cycle evidence once owner data/catalogue gates are verified.
+
 ### GitHub and owner-workspace state
 
 - Repository: private NOMORE-M/crypto-ai-trader. PR #246 merged at 2026-12-21 02:48:39 UTC as `b8c2f452ea00244970df8a961363c54b4c2fb52a`, the current `main` tip at this checkpoint. PR #239 (`b4b74ab275c2f782950c870698fd2a886d6471bc`) is the latest code-bearing merge; PRs #240–#246 are documentation-only follow-ups. PRs #180–#238 were documentation-only. GitHub's `delete_branch_on_merge=true` removes merged task branches automatically.

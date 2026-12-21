@@ -620,7 +620,15 @@ class IndependentRiskManager:
                 return self._rejected(assessed_at, "market_price_is_dated_in_the_future")
             if age_seconds > self.limits.maximum_market_price_age_seconds:
                 return self._rejected(assessed_at, "market_price_is_stale")
-            reference_price = ticker.last_price
+            # Market exposure is incurred at the executable side of the book,
+            # not necessarily at the last traded price. Use the conservative
+            # side quote when present and retain last_price for quote-less feeds.
+            side_quote = (
+                ticker.ask_price
+                if order.side is OrderSide.BUY
+                else ticker.bid_price
+            )
+            reference_price = side_quote if side_quote is not None else ticker.last_price
 
         if reference_price is None or not reference_price.is_finite() or reference_price <= _ZERO:
             return self._rejected(assessed_at, "order_reference_price_invalid")
@@ -659,11 +667,11 @@ class IndependentRiskManager:
                     assessed_at,
                     "reduce_only_order_exceeds_existing_position_quantity",
                 )
-            if order_notional > snapshot.instrument_exposure:
-                return self._rejected(
-                    assessed_at,
-                    "reduce_only_order_exceeds_existing_instrument_exposure",
-                )
+            # A reduce-only order cannot increase base exposure once its side
+            # and quantity are bounded by the signed position above. Do not
+            # compare its executable bid/ask notional with the portfolio's
+            # last-marked exposure: a normal spread can make a valid close
+            # appear larger than that mark and incorrectly reject protection.
             return RiskDecision(
                 status=RiskDecisionStatus.APPROVED,
                 assessed_at=assessed_at,

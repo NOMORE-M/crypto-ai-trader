@@ -1668,3 +1668,30 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 - Summary: record PR #246's verified merge timestamp and commit, synchronize README and handover to current `main`, and record the unresolved hosted Actions failures without inferring their cause.
 - Validation: documentation-only review against verified GitHub PR #246 metadata, the current repository state and owner-provided process check. PR #246's Python 3.11/3.12 quality jobs, change-history job and merge-history finalizer reported failures with no step details. No Python behaviour tests, fresh VMware test run, runtime API inspection or service start are claimed.
 - Safety: no application source, owner-local files, credentials, databases/WAL/SHM, catalogue, runtime settings, model artifacts, training or trading state changed. No service was started and no live orders were enabled or placed.
+
+
+## PR #248 — fix: correct market-order risk pricing and Wilder indicators (superseded)
+- Merged (UTC): pending
+- Merge commit: pending
+- Pull request: [#248](https://github.com/NOMORE-M/crypto-ai-trader/pull/248) (closed, superseded by PR #249)
+- Summary: use ask/bid for BUY/SELL market-order risk notional when available; implement Wilder-smoothed RSI(14) and ATR(14); add deterministic regression tests; bump market-feature definition compatibility from v11 to v12 so existing artifacts cannot silently consume changed features.
+- Validation: owner VMware exact-head run on `7823354ad51d95d555b5f4ac729eaf18e28df84a` using Python 3.12.3. Ruff passed; strict mypy passed with no issues in 14 files; pytest: 568 passed, 1 failed, 1 skipped; 82% coverage. The failure was `tests/test_trading_execution.py::test_short_stop_loss_triggers_buy_to_cover`, fixed by PR #249.
+- Safety: no secrets, owner-local files, runtime settings, databases, model artifacts or trading state changed. No service was started, no training was run, and no live orders were enabled or placed.
+
+
+## PR pending — fix: allow reduce-only exits across bid/ask spread
+- Merged (UTC): pending
+- Merge commit: pending
+- Pull request: pending
+- Summary: correct the PR #248 validation failure. Remove the redundant comparison between executable reduce-only order notional and last-marked position exposure. Preserve signed-position direction, positive exposure and maximum base-quantity checks. Add a regression test for a short BUY-to-cover where ask exceeds last mark; retain a fail-closed test for zero marked exposure.
+- Validation: owner VMware run on parent PR #248 exact head `7823354ad51d95d555b5f4ac729eaf18e28df84a`: Python 3.12.3; Ruff passed; strict mypy passed (14 source files); pytest 568 passed, 1 failed, 1 skipped; coverage 82%. The failing test was `tests/test_trading_execution.py::test_short_stop_loss_triggers_buy_to_cover`. The fix is not yet tested. Require a new full VMware run on the exact replacement PR head.
+- Safety: no credentials, owner-local files, runtime settings, databases, model artifacts or trading state changed. No training or service start; no live orders enabled or placed.
+
+
+## PR #249 — fix: preserve reduce-only protective exits across bid/ask spread
+- Merged (UTC): pending
+- Merge commit: pending
+- Pull request: [#249](https://github.com/NOMORE-M/crypto-ai-trader/pull/249)
+- Summary: retain market-order side-quote pricing but do not compare a reduce-only order's executable notional with last-marked position exposure. Preserve signed-side and base-quantity limits and require positive current exposure. Add regression for a short BUY-to-cover where ask exceeds last mark.
+- Validation: pending exact-head owner VMware run. Parent PR #248 failed pytest with 568 passed, 1 failed, 1 skipped and 82% coverage; the failing protective-exit path is explicitly covered by this replacement branch. No green result is claimed for PR #249.
+- Safety: no secrets, owner-local files, runtime settings, databases, model artifacts or trading state changed. No service was started, no training was run, and no live orders were enabled or placed.

@@ -915,3 +915,12 @@ The training loop requests up to `history_candle_limit` candles per instrument, 
 The new opt-in `coverage --include-training-window-scope` report in `sqlite_maintenance.py` computes this **conservative archive candidate envelope** without invoking training. It opens the market-data DB in SQLite `mode=ro` with `PRAGMA query_only=ON`, uses caller-specified training history/quote/warm-up/lookback/max-horizon parameters, and emits per-market candle counts/ranges for the selected quote suffix. It does not read `.env`, query the app's live-discovered instrument batch, validate every candle, or write catalogue assertions. It may include archived instruments that are no longer active and omit newly discovered markets with no archived candles. The output is a research worklist only, never a coverage certificate.
 
 
+
+
+## Audit addendum — Wilder indicators and market-order risk pricing (21 December 2026)
+
+The audit found that the features named `rsi_14` and `atr_14` used simple rolling means rather than Wilder's recursive smoothing. They now seed with the first 14 observations and recursively update with (previous_average × 13 + current_value) / 14. ATR true ranges require a prior close, so ATR(14) now requires 15 candles. A deterministic 25-close reference test checks the final RSI and ATR values. This changes model inputs and advances market-feature definition compatibility to v12; v11 and earlier artifacts remain readable for audit but are not eligible for current routing or promotion.
+
+The independent risk gate previously valued a market order at last traded price. It now uses ask for BUY and bid for SELL when that side quote is available, falling back to last price only when the side quote is absent. Limit orders continue to use their specified limit price. For reduce-only orders, signed base quantity and direction are the authoritative caps; executable side notional is not compared with last-marked position exposure because a normal spread can otherwise reject a valid protective close. This does not change actual paper matching, fees, slippage or position sizing. VMware validation of the parent PR exposed this interaction in the short BUY-to-cover stop; the follow-up fix is awaiting a full rerun.
+
+These changes are pending exact-head VMware validation. No strategy/backtest or out-of-sample performance improvement is claimed.
