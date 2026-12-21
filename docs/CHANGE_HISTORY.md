@@ -1638,9 +1638,17 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 - Safety: no application source, owner-local files, credentials, databases/WAL/SHM, catalogue, runtime settings, model artifacts, training or trading state changed. No service was started and no live orders were enabled or placed.
 
 ## PR #244 — docs: finalize PR #243 merge metadata and current-main checkpoint
-- Merged (UTC): pending
-- Merge commit: pending
+- Merged (UTC): 2026-12-21 02:46:37 UTC
+- Merge commit: [ddbf4fd](https://github.com/NOMORE-M/crypto-ai-trader/commit/ddbf4fda6eed363d2bd6daa7e10d82d8ad6aac2c)
 - Pull request: [#244](https://github.com/NOMORE-M/crypto-ai-trader/pull/244)
 - Summary: record PR #243's verified merge timestamp and commit, synchronize README and handover to current `main`, and preserve the distinction between the latest code-bearing PR #239 and subsequent documentation-only merges.
 - Validation: documentation-only review against verified GitHub PR #243 metadata, current repository state and owner-provided runtime/process output. No Python behaviour tests, fresh VMware test run or runtime start are claimed.
+- Safety: no application source, owner-local files, credentials, databases/WAL/SHM, catalogue, runtime settings, model artifacts, training or trading state changed. No service was started and no live orders were enabled or placed.
+
+## PR #245 — docs: finalize PR #244 merge metadata and current-main checkpoint
+- Merged (UTC): pending
+- Merge commit: pending
+- Pull request: [#245](https://github.com/NOMORE-M/crypto-ai-trader/pull/245)
+- Summary: record PR #244's verified merge timestamp and commit, synchronize README and handover to current `main`, and note the unresolved hosted Actions failures without inferring their cause.
+- Validation: documentation-only review against verified GitHub PR #244 metadata, current repository state and the previously supplied owner-runtime/process output. PR #244's Python 3.11/3.12 quality jobs and merge-history finalizer reported failures with no step details; log retrieval returned `404 BlobNotFound`. No Python behaviour tests, fresh VMware test run or runtime start are claimed.
 - Safety: no application source, owner-local files, credentials, databases/WAL/SHM, catalogue, runtime settings, model artifacts, training or trading state changed. No service was started and no live orders were enabled or placed.
