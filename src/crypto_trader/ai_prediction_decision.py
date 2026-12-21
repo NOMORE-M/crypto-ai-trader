@@ -639,6 +639,9 @@ class IndependentRiskManager:
                 return self._rejected(assessed_at, "market_price_unavailable")
             if ticker.instrument != order.instrument:
                 return self._rejected(assessed_at, "market_price_instrument_mismatch")
+            # Apply the risk gate's own freshness limit to fetched and supplied
+            # quotes alike; an executor's more permissive age setting must not
+            # weaken the independent risk policy.
             age_seconds = (assessed_at - ticker.observed_at).total_seconds()
             if age_seconds < -_DEFAULT_FUTURE_TOLERANCE.total_seconds():
                 return self._rejected(assessed_at, "market_price_is_dated_in_the_future")
