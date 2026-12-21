@@ -10,22 +10,16 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from enum import StrEnum
-from typing import Protocol, Sequence
+from collections.abc import Sequence
+from typing import Protocol
 
 from ..foundation import (
     Instrument,
-    MarketTicker,
+    OrderExecutor,
     OrderRequest,
     OrderResult,
-    OrderStatus,
-    OrderExecutor,
 )
-from ..market_intelligence import (
-    Candle,
-    ExchangeCapabilities,
-    MarketExchangeAdapter,
-    OrderBookSnapshot,
-)
+from ..market_intelligence import MarketExchangeAdapter
 
 _ZERO = Decimal("0")
 

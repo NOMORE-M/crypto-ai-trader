@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import hashlib
 import hmac
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from decimal import Decimal
 from urllib.parse import urlencode
 
@@ -227,7 +227,12 @@ async def test_binance_signed_account_request_uses_hmac_and_normalizes_balances(
     def handler(request: httpx.Request) -> httpx.Response:
         requests.append(request)
         if request.url.path == "/api/v3/time":
-            return httpx.Response(200, json={"serverTime": int(clock.now_utc().timestamp() * 1000) + 250})
+            return httpx.Response(
+                200,
+                json={
+                    "serverTime": int(clock.now_utc().timestamp() * 1000) + 250
+                },
+            )
         if request.url.path == "/api/v3/account":
             return httpx.Response(
                 200,
@@ -280,15 +285,42 @@ async def test_binance_exchange_info_filters_preserve_market_notional_flags() ->
                             "status": "TRADING",
                             "isSpotTradingAllowed": True,
                             "filters": [
-                                {"filterType": "PRICE_FILTER", "minPrice": "0.01", "maxPrice": "100000", "tickSize": "0.01"},
-                                {"filterType": "LOT_SIZE", "minQty": "0.001", "maxQty": "100", "stepSize": "0.001"},
-                                {"filterType": "MARKET_LOT_SIZE", "minQty": "0", "maxQty": "0", "stepSize": "0"},
-                                {"filterType": "NOTIONAL", "minNotional": "10", "maxNotional": "100000", "applyMinToMarket": False, "applyMaxToMarket": False, "avgPriceMins": 5},
+                                {
+                                    "filterType": "PRICE_FILTER",
+                                    "minPrice": "0.01",
+                                    "maxPrice": "100000",
+                                    "tickSize": "0.01",
+                                },
+                                {
+                                    "filterType": "LOT_SIZE",
+                                    "minQty": "0.001",
+                                    "maxQty": "100",
+                                    "stepSize": "0.001",
+                                },
+                                {
+                                    "filterType": "MARKET_LOT_SIZE",
+                                    "minQty": "0",
+                                    "maxQty": "0",
+                                    "stepSize": "0",
+                                },
+                                {
+                                    "filterType": "NOTIONAL",
+                                    "minNotional": "10",
+                                    "maxNotional": "100000",
+                                    "applyMinToMarket": False,
+                                    "applyMaxToMarket": False,
+                                    "avgPriceMins": 5,
+                                },
                             ],
                         }
                     ],
                     "rateLimits": [
-                        {"rateLimitType": "REQUEST_WEIGHT", "interval": "MINUTE", "intervalNum": 1, "limit": 6000}
+                        {
+                            "rateLimitType": "REQUEST_WEIGHT",
+                            "interval": "MINUTE",
+                            "intervalNum": 1,
+                            "limit": 6000,
+                        }
                     ],
                 },
             )
@@ -415,8 +447,18 @@ async def test_ambiguous_order_timeout_is_journalled_and_never_resent(tmp_path) 
                             "filters": [
                                 {"filterType": "PRICE_FILTER", "minPrice": "0.01", "maxPrice": "100000", "tickSize": "0.01"},
                                 {"filterType": "LOT_SIZE", "minQty": "0.001", "maxQty": "100", "stepSize": "0.001"},
-                                {"filterType": "MARKET_LOT_SIZE", "minQty": "0.001", "maxQty": "100", "stepSize": "0.001"},
-                                {"filterType": "MIN_NOTIONAL", "minNotional": "10", "applyToMarket": True, "avgPriceMins": 5},
+                                {
+                                    "filterType": "MARKET_LOT_SIZE",
+                                    "minQty": "0.001",
+                                    "maxQty": "100",
+                                    "stepSize": "0.001",
+                                },
+                                {
+                                    "filterType": "MIN_NOTIONAL",
+                                    "minNotional": "10",
+                                    "applyToMarket": True,
+                                    "avgPriceMins": 5,
+                                },
                             ],
                         }
                     ]

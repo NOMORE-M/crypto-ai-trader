@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
-from typing import Sequence
+from collections.abc import Sequence
 
 import pytest
 
@@ -13,7 +13,6 @@ from crypto_trader.exchanges.base import (
     ExchangeAdapterError,
     ExchangeBalance,
     ExchangeErrorCode,
-    ExchangePosition,
     FeeSchedule,
     RateLimit,
     SymbolRules,

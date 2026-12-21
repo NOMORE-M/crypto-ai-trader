@@ -3,10 +3,15 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta
 from decimal import Decimal
-from typing import Sequence
+from collections.abc import Sequence
 
 from ..foundation import Clock, Instrument, MarketTicker, OrderRequest, OrderResult
-from ..market_intelligence import Candle, ExchangeCapabilities, MarketExchangeAdapter, OrderBookSnapshot
+from ..market_intelligence import (
+    Candle,
+    ExchangeCapabilities,
+    MarketExchangeAdapter,
+    OrderBookSnapshot,
+)
 from ..trading_execution import TradingExecutionModule
 from .base import (
     ExchangeAccountSnapshot,
