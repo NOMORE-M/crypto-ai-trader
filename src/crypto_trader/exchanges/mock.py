@@ -181,6 +181,17 @@ class MockExchangeAdapter:
             self._orders[client_order_id] = result
         return result
 
+    def _adjust_balance(self, asset: str, delta: Decimal) -> None:
+        current = self._balances.get(asset)
+        free = (current.free if current else _ZERO) + delta
+        locked = current.locked if current else _ZERO
+        if free < _ZERO:
+            raise ExchangeAdapterError(
+                ExchangeErrorCode.INSUFFICIENT_BALANCE,
+                "Mock fill would make an asset balance negative.",
+            )
+        self._balances[asset] = ExchangeBalance(asset, free, locked)
+
     async def apply_fill(
         self,
         client_order_id: str,
@@ -237,6 +248,42 @@ class MockExchangeAdapter:
             fee_amount=total_fee,
             fee_currency=fee_currency or current.fee_currency or request.instrument.quote_asset,
         )
+        quote_value = quantity * price
+        fee_asset = fee_currency or request.instrument.quote_asset
+        if request.side.value == "buy":
+            self._adjust_balance(request.instrument.quote_asset, -quote_value)
+            self._adjust_balance(request.instrument.base_asset, quantity)
+        else:
+            self._adjust_balance(request.instrument.base_asset, -quantity)
+            self._adjust_balance(request.instrument.quote_asset, quote_value)
+        if fee_amount > _ZERO:
+            self._adjust_balance(fee_asset, -fee_amount)
+
+        previous_position = self._positions.get(request.instrument)
+        previous_quantity = previous_position.quantity if previous_position else _ZERO
+        new_quantity = (
+            previous_quantity + quantity
+            if request.side.value == "buy"
+            else previous_quantity - quantity
+        )
+        average_entry = previous_position.average_entry_price if previous_position else None
+        if request.side.value == "buy":
+            previous_cost = (
+                average_entry * previous_quantity
+                if average_entry is not None and previous_quantity > _ZERO
+                else _ZERO
+            )
+            average_entry = (previous_cost + price * quantity) / new_quantity
+        if new_quantity == _ZERO:
+            self._positions.pop(request.instrument, None)
+        else:
+            self._positions[request.instrument] = ExchangePosition(
+                instrument=request.instrument,
+                quantity=new_quantity,
+                observed_at=self._clock.now_utc(),
+                average_entry_price=average_entry,
+                mark_price=price,
+            )
         self._orders[client_order_id] = result
         return result
 
