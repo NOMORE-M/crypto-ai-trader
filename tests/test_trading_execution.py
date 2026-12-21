@@ -911,7 +911,7 @@ async def test_protective_exit_below_minimum_is_deferred_persisted_and_resumed(
     assert plan.deferred_min_notional == Decimal("95")
     assert plan.deferred_checked_at == clock.now_utc()
     assert len(module.store.list_orders()) == 1
-    assert (await module.get_position(instrument)).quantity == Decimal("1")
+    assert (await module.get_position(instrument)).quantity == Decimal("2")
 
     # Repeated monitor polls while still below minimum must not create orders.
     clock.advance(timedelta(seconds=5))
@@ -932,6 +932,10 @@ async def test_protective_exit_below_minimum_is_deferred_persisted_and_resumed(
     assert persisted.deferred_trigger == "stop-loss"
     assert persisted.deferred_executable_price == Decimal("93.10")
     assert persisted.quantity == Decimal("1")
+
+    source.set_quote(instrument, last="99", bid="95", ask="99.5")
+    assert await module.process_protective_exits() == tuple()
+    assert len(module.store.list_orders()) == 1
 
     source.set_quote(instrument, last="102", bid="97", ask="103")
     resumed = await module.process_protective_exits()
