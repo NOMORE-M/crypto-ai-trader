@@ -1395,3 +1395,20 @@ No owner-data training, model promotion, candle rewrite, SQLite mutation, local 
 - The current README previously listed Ruff, mypy and pytest as separate commands. This PR documents the single fail-fast command: `ruff check src tests && mypy && pytest --cov=crypto_trader --cov-report=term-missing`. Dependencies must already be installed in the active Python 3.12 virtual environment.
 - Validation boundary: this session used GitHub repository contents/metadata only. It did not have access to the owner's VMware runtime, local data, catalogue, SQLite stores, model artifacts or historical candle/quote archive. No local test command, backtest, model evaluation, line-by-line runtime audit or live API smoke test was run. No accuracy or profitability improvement is claimed.
 - Safety: paper-only remains mandatory; no credentials, settings, databases, catalogue, model state or trading state were changed. No live orders were placed.
+
+
+## Owner VMware validation — current main, 21 December 2026 (Sydney)
+
+- The owner ran `git pull --ff-only origin main`; Git fast-forwarded local `main` from `0f80bfa` to `ea4eaaec788254dd4a76193ab4f6e63ba3158158`, the merge commit for PR #236.
+- On Python 3.12.3 the owner ran the README command `ruff check src tests && mypy && pytest --cov=crypto_trader --cov-report=term-missing`.
+- Observed output: Ruff **All checks passed!**; strict mypy **no issues in 14 source files**; pytest **562 collected, 561 passed, 1 skipped, 0 failed in 53.13s**; coverage **82%** (11,194 statements; 1,965 missed). The skip is `tests/test_market_intelligence.py:3018`, the optional read-only Binance public integration test requiring `BINANCE_PUBLIC_INTEGRATION=1`.
+- This is the first supplied complete-suite result for the exact PR #236 merge commit. The earlier 561 passed / 1 skipped / 37.30s result documented for PR #177 remains evidence for that older code-bearing head, not a replacement for this current-main run.
+- GitHub repository metadata confirms `delete_branch_on_merge=true`; GitHub removes a merged PR's head branch automatically. Do not treat merged-branch cleanup as a separate manual action.
+- Evidence boundary: the supplied terminal output did not include a post-pull `git status --short`, so it does not establish the current untracked-file inventory. It contains no new owner runtime/API, database, catalogue, backtest or model-training observations. No accuracy or profitability improvement is claimed.
+
+### Next actions
+
+1. Continue the existing read-only inspection of the running app's effective `APP_CORPORATE_ACTION_CATALOGUE_PATH` and the configured owner-local file metadata/validated counts. Do not edit the catalogue speculatively.
+2. Keep `APP_MODEL_TRAINING_ENABLED=false` until reliable source coverage exists for the intended instruments and historical interval.
+3. After verified catalogue coverage, confirm live paper-runtime and quote-capture freshness, then allow one scheduled multiplier-1 evaluation. Inspect `/api/training` first and do not queue a duplicate while training is running.
+4. Require point-in-time spread coverage for every selected held-out signal, adequate sample support, calibration and positive after-cost LONG protective-path expectancy before promotion. Do not infer profitability from the test-suite result.
