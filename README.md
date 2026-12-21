@@ -21,7 +21,7 @@ A local-first cryptocurrency market-intelligence, upward-surge forecasting and p
 | Decisions | LONG-only paper entries; otherwise NO_TRADE |
 | Risk and execution | Independent risk gate, persistent paper ledger, 0.1% fee per executed fill, separate slippage, protective exits and reconciliation |
 | Learning | Future-only labels, purged chronological evaluation, calibration, strict held-out promotion gates and opt-in research; paper-only candidate fallback is available without changing production promotion gates |
-| Dashboard | Loopback-only dashboard with runtime health, market-data coverage, paper-ledger integrity, manual training and validated persistent controls for every non-secret environment setting |
+| Dashboard | Loopback-only dashboard with runtime health, market-data coverage, paper-ledger integrity, manual training, validated non-secret settings and a confirmed graceful disconnect control |
 | Live trading | Not implemented; remains locked |
 
 ### Code-audit finding — partial Spot flow fields (PR #239 merged)
@@ -380,9 +380,11 @@ crypto-ai-trader
 
 Open the dashboard from the same machine at [http://127.0.0.1:8765](http://127.0.0.1:8765). The **Settings** tab exposes all 84 non-secret settings in `.env.example`, grouped by function. Changes are validated together and saved locally to `data/application_settings.json`; `.env` and credentials are not rewritten. Every saved change requires an application restart. `TRADING_MODE=paper` and `LIVE_TRADING_ENABLED=false` are visible but locked, and the dashboard remains loopback-only.
 
+The always-visible **Disconnect** button is a backup graceful-stop control when a terminal is unavailable or Ctrl+C cannot be sent. It asks for confirmation, then calls the loopback-only, same-origin `POST /api/runtime/stop` endpoint. The scheduler finishes its active cycle; quote capture, protective monitoring, history bootstrap and any already-running training task are then allowed to finish their existing cleanup before the runtime closes the dashboard and exits. The button does not kill a PID or force-close SQLite. **Paper positions and data remain saved, but protective-exit monitoring stops while the application is disconnected and resumes only after the app is started again.** This is an orderly stop request, not an emergency hard kill; it may wait for a slow in-flight operation to return.
+
 ## Operator endpoints
 
-Status endpoints are read-only GET requests. Manual training and settings updates are loopback-only POST actions. Settings updates write only validated non-secret overrides to the local settings file; they do not reconfigure the running process until it is restarted.
+Status endpoints are read-only GET requests. Manual training, settings updates and the graceful runtime-stop request are loopback-only POST actions. Settings updates write only validated non-secret overrides to the local settings file; they do not reconfigure the running process until it is restarted. The runtime-stop action requests orderly shutdown; it does not delete or rewrite owner data.
 
 | Endpoint | Purpose |
 |---|---|
@@ -393,6 +395,7 @@ Status endpoints are read-only GET requests. Manual training and settings update
 | /api/history-bootstrap | Discovered instruments, bootstrap dispositions and latest gap/inactivity diagnostics |
 | /api/training | Latest training summary, versions, per-horizon calibration fit/audit counts, purged rows, ECE, Brier/log-loss, selected temperature, explicit calibration rejection reasons and actual in-process task state |
 | POST /api/training/run | Queue one immediate training attempt on the running scheduler; bypasses only retry cooldown and rejects duplicate/disabled requests |
+| POST /api/runtime/stop | Request graceful scheduler/application shutdown from the dashboard; same-origin, loopback-only, rejects a stopped/unavailable scheduler and reports when a stop is already pending |
 | /api/settings | Read-only view of non-secret settings, local overrides, and restart-required state |
 | POST /api/settings | Validate and save local non-secret setting overrides; rejects unknown/locked settings and invalid combined configurations |
 | /api/models | Model registry versions, surge/direction calibration, held-out skill and selected-signal gross/estimated after-fee-slippage diagnostics, including historical spread coverage |
@@ -438,7 +441,7 @@ The workflow files under `.github/workflows/` may remain as optional automation,
 - **Open issue:** #94 remains open for forward quote/spread acceptance, corporate-action data eligibility and owner-data economic validation. No second quote collector is required or proposed.
 - **Owner-data and operating gates:** the production corporate-action catalogue remains owner-local and unverified. Keep `APP_MODEL_TRAINING_ENABLED=false`, paper mode active and live trading disabled. Do not modify owner databases, WAL/SHM, catalogue, credentials or model artefacts.
 - **Model evidence:** latest owner-supplied 21 December diagnostics show 0/8 available horizons, 223/223 candidate fallback records rejected, incomplete selected-signal spread coverage for every horizon with signals, and blank after-cost expectancy. The latest recorded 400 decisions were all NO_TRADE because corporate-action coverage was missing. These are dated owner-supplied snapshots, not live state. No fresh walk-forward, backtest, multi-cycle surge-strategy result or profitability improvement is established.
-- **Next:** continue issue #94 with read-only owner-data eligibility and spread-evidence work. Do not train until the catalogue and quote gates are independently satisfied. The owner should move the local checkout back to `main` and fast-forward after checking `git status --short --branch`; preserve all untracked/local files and do not reset or clean.
+- **Next:** continue issue #94 with read-only owner-data eligibility and spread-evidence work. Do not train until the catalogue and quote gates are independently satisfied. Issue #267 tracks the dashboard graceful-disconnect control; owner VMware validation is required on its exact PR head before merge. The owner should move the local checkout back to `main` and fast-forward after checking `git status --short --branch`; preserve all untracked/local files and do not reset or clean.
 ## Roadmap position and next acceptance gates
 
 The project remains at **Stage 6 — paper validation and evidence-led improvement**. The integrated production learner remains the regularised linear model family. The long-term objective is to enter near cycle/local lows, accumulate in bounded tranches and exit into strength; no implementation or profitability claim is justified until the owner data supports point-in-time, after-cost validation.
