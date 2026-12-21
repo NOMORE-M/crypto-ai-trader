@@ -1,19 +1,19 @@
 # Repository audit inventory — 22 December 2026
 
 **Initial audited source:** `main` at `525e886b0dcd073f1e4b9399e8afab8f5e2cb9af` (21 December 2026 UTC; historical 53-file snapshot).
-**Current main refresh:** `main` at `460b6e31aa71e90b41cc4e074623be19ea30d3a3` (22 December 2026 UTC; 63 tracked files).
+**Current main refresh:** `main` at `ec307f8b3ca442da8f332d747eafe5023efea4aa` (22 December 2026 UTC; 73 tree entries, 64 blobs and 9 directories).
 **Scope:** the historical complete tree plus the current README and local document references, open GitHub issue/PR state, production call paths, associated tests, and same-day primary-source research.
-**Execution boundary:** source and public docs were read, but no repository checkout or VMware runtime was available in this session. No exchange account or credentials were accessed; no order was sent; owner-local databases and the active paper runtime were not read. Regression tests on PRs #275 and #276 are authored but not executed.
+**Execution boundary:** repository source/docs and public references were reviewed remotely; the owner supplied the exact-head VMware validation transcript for PRs #279/#280. No owner-local database, WAL/SHM, active paper runtime, exchange account or credentials were accessed. No live order was sent.
 
 ## 1. Repository structure and executable path
 
-The historical audited commit contained 53 tracked files: its source/test inventory is preserved in this document. The current `main` tree contains 63 tracked files (20 production Python files, 16 test modules, one dashboard HTML file, and 26 documentation/configuration/workflow files).
+The historical audited commit contained 53 tracked files: its source/test inventory is preserved in this document. The current `main` tree contains 73 entries (64 blobs, 9 directories): 20 production Python files, 16 test modules, 18 Markdown files under `docs/`, and 8 root/configuration/workflow blobs. It also contains the dashboard HTML and the two now-merged changes summarized in the post-merge addendum below.
 
 | Path | Role and executed responsibility | Audit status / unfinished work |
 |---|---|---|
 | `src/crypto_trader/foundation.py` | Shared domain types, protocols, configuration, secrets, clocks, logging, SQLite startup/integrity helpers. | Live approval is deliberately locked. No authenticated exchange secret consumer exists yet. |
 | `src/crypto_trader/market_intelligence.py` | Market-source contracts/adapter, instrument discovery, public Binance Spot REST/WebSocket data, candle/ticker/book normalization, storage, validation, features and regime context. | Shipped venue is Binance public Spot only. The adapter is read-only; it is not a portable account/order adapter. |
-| `src/crypto_trader/ai_prediction_decision.py` | Feature-to-prediction contract, model inference, decision policy, and independent risk gate. | Daily loss gate receives realised P&L only (see risk finding below). No independent authenticated exchange reconciliation exists. |
+| `src/crypto_trader/ai_prediction_decision.py` | Feature-to-prediction contract, model inference, decision policy, and independent risk gate. | Positive integer/finite numeric risk configuration rejects booleans explicitly. Paper daily loss and drawdown controls are independently enforced in the execution/risk path. |
 | `src/crypto_trader/trading_execution.py` | Persistent SQLite paper ledger, idempotent paper orders, fills, accounting, fees/slippage, risk checks, protective exit plans, restart reconciliation and paper halt. | Paper-only. No live gateway, exchange symbol-filter adapter, or DCA portfolio execution controller. |
 | `src/crypto_trader/learning_application.py` | Historical feature building/labeling, temporal splits, model training/calibration/evaluation/registry, local orchestration and dashboard HTTP server. | Training/promotion is gated on owner-local corporate-action coverage and complete selected-signal spread evidence. No current valid OOS economic result. |
 | `src/crypto_trader/binance_public_data.py` | Public Binance market-data collection helpers. | Public data only; does not implement signed account/trade endpoints. |
@@ -24,8 +24,8 @@ The historical audited commit contained 53 tracked files: its source/test invent
 | `src/crypto_trader/cross_venue_features.py` | Cross-venue feature calculations. | Cross-venue research code is not a production execution adapter. |
 | `src/crypto_trader/cross_venue_history.py` | Cross-venue historical observations and transformations. | Point-in-time coverage must be demonstrated before any production use. |
 | `src/crypto_trader/cross_venue_research.py` | Cross-venue research/analysis. | Research-only; no validated strategy promotion evidence. |
-| `src/crypto_trader/dashboard.html` | Local loopback dashboard interface. | Separate open PR #270 adds a Logs view; awaiting the owner's exact-head VMware suite. |
-| `tests/` | 14 test modules cover domain, prediction/risk, data/adapter, learning, paper execution, SQLite and research components. | Full suite must be run on exact current PR heads in the owner's VMware environment. |
+| `src/crypto_trader/dashboard.html` | Local loopback dashboard interface. | Logs view and validated non-secret paper risk settings are integrated; the dashboard remains loopback-only. |
+| `tests/` | 16 test modules cover domain, prediction/risk, data/adapter, learning, paper execution, SQLite and research components. | Exact combined integration head for PRs #279/#280 passed Ruff, strict mypy and pytest in owner VMware. |
 | `pyproject.toml`, `.env.example`, `.gitignore` | Dependencies, lint/type/test configuration, environment variable examples and secret/data exclusions. | No real API keys are present or required for this work. |
 | `.github/workflows/` | Optional quality, public connectivity and merge-history workflows. | Hosted Actions are not a validation source for this repository; README designates VMware as authoritative. |
 
@@ -254,16 +254,27 @@ No commented-out executable blocks or unexplained `pass` bodies were found by th
 | `tests/test_learning_application.py`, `tests/test_market_intelligence.py`, `tests/test_corporate_actions.py`, `tests/test_cross_venue_*.py`, `tests/test_asset_identity.py`, `tests/test_historical_aggtrade_features.py`, `tests/test_binance_public_data.py`, `tests/test_platform.py`, `tests/test_sqlite_startup_integrity.py` | Runtime, point-in-time data, labels, training, research, public market collection, settings and storage regression coverage. | Owner data gates and OOS evaluation require local data and later distinct test windows. |
 | `.env.example`, `pyproject.toml`, `.gitignore` | Safe non-secret defaults, dependencies, test/lint/type policy and local exclusions. | New paper risk defaults are environment-configurable; private credentials stay blank. |
 
-### Current open work and source direction
+## Current 22 December post-merge addendum
 
-- **Issue #94 is the only open issue.** Its engineering collector and timestamp handling exist. The remaining work is owner-local broad quote continuity/freshness, valid spread evidence for every selected held-out signal, and exact-instrument corporate-action coverage. The new PR #279 diagnostic is read-only; it does not establish model-feature cutoff validity or a historical universe manifest.
-- **PR #279** (`feat/quote-snapshot-batch-cadence-audit-20261222`) adds a read-only batch report and strict JSON-integer `bucket_start_ms` handling in both the batch and continuity SQL expressions. The fractional REAL cast defect was reproduced and corrected; its regression test is pending full-suite execution.
-- **PR #280** (`feat/configurable-paper-risk-limits-20261222`) exposes the existing paper risk defaults as environment/dashboard settings and validates them through `RiskLimits`. It also rejects boolean values where positive integer/float values are required. This branch contains PR #279 as an ancestor, so one suite run validates both PRs.
-- **Latest owner VMware full-suite result** remains the historical 599 passed / 1 skipped / 82% result for the earlier PR #275/#276 source/test tree. It does not cover PR #279/#280. Run `ruff check src tests && mypy && pytest --cov=crypto_trader --cov-report=term-missing` on the exact branch head recorded in PR #280 before merging.
+- **Current `main`:** `ec307f8b3ca442da8f332d747eafe5023efea4aa`. Its tree SHA `0bf85c9bca58cd6e9bf055e0fc21ae9256aeea7d` is identical to the exact owner-tested integration tree at `7964281346b4e5c6736c7ddbbadac7859fde1a8c`.
+- **PR #279:** merged as `ccfd74713bda7a3edc3d4803751068d8c8903d37`. Adds read-only batch-cadence/receive-time/gap reporting and strict JSON-integer bucket timestamp handling in both quote-continuity and batch-cadence SQL queries.
+- **PR #280:** merged as `ec307f8b3ca442da8f332d747eafe5023efea4aa`. Exposes existing paper risk limits to validated environment/dashboard configuration and prevents bool-as-int/float coercion.
+- **Latest owner VMware validation (Python 3.12.3, exact tested head `7964281346b4e5c6736c7ddbbadac7859fde1a8c`):** Ruff all checks passed; mypy no issues in 20 source files; pytest **601 passed, 1 skipped, 0 failed in 55.61s**; coverage **82%** (12,633 statements; 2,312 missed). The optional read-only Binance public integration test was skipped because `BINANCE_PUBLIC_INTEGRATION=1` was not enabled.
+- The hosted Actions quality jobs triggered by the two merge pushes reported failure with no executed step details. They were not used as validation evidence; the exact owner VMware output above is the acceptance record.
+- **Issue #94 is the only open issue.** Its remaining work is owner-local quote continuity/freshness, selected-signal spread validity at each held-out feature cutoff, and exhaustive exact-instrument corporate-action eligibility. PR #279's batch report is a diagnostic, not proof that these gates pass.
 - **Model/strategy:** no new chronological walk-forward OOS metrics, entry-threshold precision/recall, confidence calibration, after-cost PnL, max drawdown, time-underwater, full-cycle bear/bull test, local-low/high detector, or DCA tranche results were measured. The checked-in 2026 sample is not multiple complete cycles and its holdout has been examined.
-- **Live readiness:** Spot only; no Margin/Futures path. No live order was sent. The adapter is isolated and not runtime-wired; durable local state, complete dynamic/account filter coverage, account-specific fee/discount treatment, an absolute quantity cap, account permission confirmation and a 90-day paper soak are still open. Keep paper mode and keys blank.
-- **Branch hygiene:** current refs include `main`, the two active PR heads, and the stale branches `docs/2026-12-22-audit-research-inventory`, `feat/dashboard-log-tab-20261222`, and `fix/daily-mark-to-market-loss-20261222`. Their work is already represented in later main history but the refs remain. The connected GitHub tool surface has no branch-delete operation; they were not deleted from this session.
+- **Live readiness:** Spot only; no Margin/Futures path. No live order was sent. The adapter is isolated and not runtime-wired; durable local state, full dynamic/account filter coverage, account-specific fee treatment, absolute quantity cap and account permission confirmation remain outstanding. Keep paper mode and private keys blank.
+- **Branch hygiene:** the two merged feature branches were automatically deleted. Three older non-main refs remain for review: `docs/2026-12-22-audit-research-inventory`, `feat/dashboard-log-tab-20261222`, and `fix/daily-mark-to-market-loss-20261222`. The owner also created local rescue branch `rescue/pre-switch-20261222` for detached commit `033b663e047da29d32fc067e8084d6437d97a690`; preserve it until separately reviewed.
 
 ### Next action
 
-Run the full README VMware suite once on the current PR #280 head (exact SHA in the PR description). If green, merge PR #279 first with a merge commit to preserve ancestry, then merge PR #280; verify the final main tree matches the tested code/test tree. If red, keep both PRs open and fix on the same disposable feature branch. After merge, use the read-only quote-batch cadence report against the owner's active market-data directory without modifying its database, WAL/SHM, catalogue, settings, models or ledger. Do not train until issue #94 gates pass.
+After confirming the active owner market-data path and that broad quote capture was deliberately enabled, run the read-only command documented in `docs/LOCAL_PAPER_SOAK_RUNBOOK.md`:
+
+```bash
+crypto-ai-trader-sqlite coverage \
+  --data-dir <owner-confirmed-active-data-directory> \
+  --timeframe 5m --include-quote-continuity --include-quote-batch-cadence
+```
+
+Review batch size, receive-time spans, inventory age and missing cadence slots/gaps. Then verify positive point-in-time spread coverage for every selected held-out signal and exact-instrument corporate-action eligibility independently. The diagnostic writes no SQLite data; keep training disabled and do not backfill, modify databases/WAL/SHM, catalogue, settings, models or paper ledger until owner-data acceptance passes.
+
