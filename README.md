@@ -21,7 +21,7 @@ A local-first cryptocurrency market-intelligence, upward-surge forecasting and p
 | Decisions | LONG-only paper entries; otherwise NO_TRADE |
 | Risk and execution | Independent risk gate, persistent paper ledger, 0.1% fee per executed fill, separate slippage, protective exits and reconciliation |
 | Learning | Future-only labels, purged chronological evaluation, calibration, strict held-out promotion gates and opt-in research; paper-only candidate fallback is available without changing production promotion gates |
-| Dashboard | Loopback-only dashboard with runtime health, market-data coverage, paper-ledger integrity, manual training, validated non-secret settings and a confirmed graceful disconnect control |
+| Dashboard | Loopback-only dashboard with runtime health, market-data coverage, paper-ledger integrity, manual training, validated non-secret settings, a confirmed graceful disconnect control and a dedicated recent Logs page |
 | Live trading | Not implemented; remains locked |
 
 ### Code-audit finding — partial Spot flow fields (PR #239 merged)
@@ -382,6 +382,8 @@ Open the dashboard from the same machine at [http://127.0.0.1:8765](http://127.0
 
 The always-visible **Disconnect** button is a backup graceful-stop control when a terminal is unavailable or Ctrl+C cannot be sent. It asks for confirmation, then calls the loopback-only, same-origin `POST /api/runtime/stop` endpoint. The scheduler finishes its active cycle; quote capture, protective monitoring, history bootstrap and any already-running training task are then allowed to finish their existing cleanup before the runtime closes the dashboard and exits. The button does not kill a PID or force-close SQLite. **Paper positions and data remain saved, but protective-exit monitoring stops while the application is disconnected and resumes only after the app is started again.** This is an orderly stop request, not an emergency hard kill; it may wait for a slow in-flight operation to return.
 
+The **Logs** page provides a separate, read-only view of recent application messages so they do not need to be read only from the terminal. It shows up to the latest 300 records, refreshes automatically every 10 seconds while the page is open, and supports a minimum-severity filter. The process keeps a thread-safe in-memory tail of up to 2,000 application log records; individual messages are capped at 4,000 characters. **The log buffer resets at application restart and does not recover output from an earlier terminal session.** No log file or database is created.
+
 ## Operator endpoints
 
 Status endpoints are read-only GET requests. Manual training, settings updates and the graceful runtime-stop request are loopback-only POST actions. Settings updates write only validated non-secret overrides to the local settings file; they do not reconfigure the running process until it is restarted. The runtime-stop action requests orderly shutdown; it does not delete or rewrite owner data.
@@ -389,6 +391,7 @@ Status endpoints are read-only GET requests. Manual training, settings updates a
 | Endpoint | Purpose |
 |---|---|
 | /api/health | Scheduler, model readiness, paper/live mode and protective-exit monitor |
+| /api/logs?limit=300 | Read-only recent application log entries; limit must be between 1 and 500 |
 | /api/cycles | Recent cycle results and errors |
 | /api/decisions | Recent decisions and execution outcomes |
 | /api/decision-diagnostics | Active/candidate model availability by horizon and complete latest-cycle `NO_TRADE` reason counts |
@@ -441,6 +444,7 @@ The workflow files under `.github/workflows/` may remain as optional automation,
 - **Open issue:** #94 remains open for forward quote/spread acceptance, corporate-action data eligibility and owner-data economic validation. No second quote collector is required or proposed.
 - **Owner-data and operating gates:** the production corporate-action catalogue remains owner-local and unverified. Keep `APP_MODEL_TRAINING_ENABLED=false`, paper mode active and live trading disabled. Do not modify owner databases, WAL/SHM, catalogue, credentials or model artefacts.
 - **Model evidence:** latest owner-supplied 21 December diagnostics show 0/8 available horizons, 223/223 candidate fallback records rejected, incomplete selected-signal spread coverage for every horizon with signals, and blank after-cost expectancy. The latest recorded 400 decisions were all NO_TRADE because corporate-action coverage was missing. These are dated owner-supplied snapshots, not live state. No fresh walk-forward, backtest, multi-cycle surge-strategy result or profitability improvement is established.
+- **Dashboard Logs tab — issue #270 / PR pending:** a dedicated page shows recent application logs from a 2,000-record in-memory buffer, with severity filtering and refresh; no log file or database writes. The buffer resets on process restart.
 - **Dashboard disconnect — PR #268 merged:** [PR #268](https://github.com/NOMORE-M/crypto-ai-trader/pull/268) merged on 21 December 2026 at 12:55:28 UTC as `2e02b95a8778d3214ab23d23b89e210d33bd8b53`. Exact tested PR head `51c52146dcc4dd88a8105838b1c53fabe43ffc23` passed owner VMware validation with Python 3.12.3: Ruff passed, mypy passed (14 source files), pytest **581 passed, 1 skipped**, **83% coverage**. The always-visible Disconnect control gracefully stops the scheduler/application from the UI; the confirmation warns that protective-exit monitoring stops while disconnected.
 - **Next:** fast-forward the owner VMware checkout to the merged `main` commit after inspecting `git status --short --branch`; preserve all untracked/local files and do not reset or clean. Then use the normal application startup/restart procedure to load the new Disconnect control. Continue issue #94 with read-only owner-data eligibility and spread-evidence work. Do not train until the corporate-action catalogue and quote gates are independently satisfied.
 ## Roadmap position and next acceptance gates
