@@ -2541,7 +2541,10 @@ def test_spot_flow_sell_absorption_requires_complete_aligned_price_history() -> 
     )
 
 
-def test_spot_flow_sell_absorption_rejects_missing_flow_notionals() -> None:
+@pytest.mark.parametrize("invalid_seller_quote_volume", [None, "-1", "not-a-number"])
+def test_spot_flow_notional_features_reject_missing_or_invalid_bucket_notionals(
+    invalid_seller_quote_volume: object,
+) -> None:
     candles = tuple(
         replace(
             candle(index, "100"),
@@ -2561,7 +2564,7 @@ def test_spot_flow_sell_absorption_rejects_missing_flow_notionals() -> None:
         observations[1],
         payload={
             **dict(observations[1].payload),
-            "seller_quote_volume": None,
+            "seller_quote_volume": invalid_seller_quote_volume,
         },
     )
     features = MarketFeatureEngine(
