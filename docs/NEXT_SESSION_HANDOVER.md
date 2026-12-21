@@ -1743,7 +1743,7 @@ When the already-running loopback application is available, collect the followin
 
 ```bash
 for endpoint in quote-capture training models settings; do
-  printf '\\n===== GET /api/%s =====\\n' "$endpoint"
+  echo "===== GET /api/$endpoint ====="
   curl --show-error --fail --silent --max-time 5 "http://127.0.0.1:8765/api/$endpoint" | python -m json.tool
 done
 ```
