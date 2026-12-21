@@ -332,6 +332,7 @@ class BinanceSpotAdapter:
         percent_price = filters.get("PERCENT_PRICE")
         percent_price_by_side = filters.get("PERCENT_PRICE_BY_SIDE")
         max_num_orders = filters.get("MAX_NUM_ORDERS")
+        exchange_max_num_orders = filters.get("EXCHANGE_MAX_NUM_ORDERS")
         max_position = filters.get("MAX_POSITION")
         return SymbolRules(
             instrument=instrument,
@@ -405,6 +406,12 @@ class BinanceSpotAdapter:
                 self._required_positive_integer_filter_value(max_num_orders, "maxNumOrders")
                 if max_num_orders is not None else None
             ),
+            maximum_exchange_open_orders=(
+                self._required_positive_integer_filter_value(
+                    exchange_max_num_orders, "maxNumOrders"
+                )
+                if exchange_max_num_orders is not None else None
+            ),
             maximum_position=(
                 self._required_positive_filter_value(max_position, "maxPosition")
                 if max_position is not None else None
@@ -470,21 +477,36 @@ class BinanceSpotAdapter:
             )
         return average
 
-    async def _get_account_asset_limits(
+    async def _get_account_filters(
         self,
         instrument: Instrument,
-    ) -> tuple[AssetLimit, ...]:
+    ) -> tuple[tuple[AssetLimit, ...], int | None]:
         payload = await self._signed_request(
             "GET",
             "/api/v3/myFilters",
             {"symbol": self._symbol(instrument)},
         )
-        if not isinstance(payload, dict) or not isinstance(payload.get("assetFilters"), list):
+        if (
+            not isinstance(payload, dict)
+            or not isinstance(payload.get("assetFilters"), list)
+            or not isinstance(payload.get("exchangeFilters"), list)
+        ):
             raise ExchangeAdapterError(
                 ExchangeErrorCode.UNKNOWN,
-                "Binance account-specific asset filters response was malformed.",
+                "Binance account-specific filters response was malformed.",
             )
         limits: list[AssetLimit] = []
+        maximum_exchange_orders: int | None = None
+        for item in payload["exchangeFilters"]:
+            if not isinstance(item, dict):
+                raise ExchangeAdapterError(
+                    ExchangeErrorCode.UNKNOWN,
+                    "Binance exchange filter row was malformed.",
+                )
+            if item.get("filterType") == "EXCHANGE_MAX_NUM_ORDERS":
+                maximum_exchange_orders = self._required_positive_integer_filter_value(
+                    item, "maxNumOrders"
+                )
         for item in payload["assetFilters"]:
             if not isinstance(item, dict) or item.get("filterType") != "MAX_ASSET":
                 continue
@@ -496,7 +518,7 @@ class BinanceSpotAdapter:
                     "Binance MAX_ASSET filter was malformed.",
                 )
             limits.append(AssetLimit(asset=asset, limit=limit))
-        return tuple(limits)
+        return tuple(limits), maximum_exchange_orders
 
     @staticmethod
     def _required_positive_filter_value(
@@ -610,6 +632,11 @@ class BinanceSpotAdapter:
                 )
             client_id = str(item.get("clientOrderId", ""))
             symbol = str(item.get("symbol", ""))
+            if not client_id or not symbol:
+                raise ExchangeAdapterError(
+                    ExchangeErrorCode.UNKNOWN,
+                    "Binance open-order identity fields were missing.",
+                )
             resolved = instrument or await self._resolve_instrument(symbol, client_id)
             if resolved is None:
                 raise ExchangeAdapterError(
@@ -825,6 +852,7 @@ class BinanceSpotAdapter:
             1 for item in open_orders
             if self._known_orders.get(item.client_order_id) == order.instrument
         )
+        exchange_open_order_count = len(open_orders)
         balances = {item.asset: item for item in await self.get_balances()}
         base_balance = balances.get(
             order.instrument.base_asset,
@@ -838,14 +866,29 @@ class BinanceSpotAdapter:
             ),
             start=_ZERO,
         )
-        account_asset_limits = await self._get_account_asset_limits(order.instrument)
-        rules = replace(rules, asset_limits=account_asset_limits)
+        account_asset_limits, account_exchange_order_limit = await self._get_account_filters(
+            order.instrument
+        )
+        exchange_order_limits = [
+            value for value in (
+                rules.maximum_exchange_open_orders,
+                account_exchange_order_limit,
+            ) if value is not None
+        ]
+        rules = replace(
+            rules,
+            asset_limits=account_asset_limits,
+            maximum_exchange_open_orders=(
+                min(exchange_order_limits) if exchange_order_limits else None
+            ),
+        )
         violations = rules.validate_order(
             order,
             reference_price=price,
             percent_price_reference=percent_price_reference,
             open_order_count=open_order_count,
             base_position_quantity=base_balance + open_buy_quantity,
+            exchange_open_order_count=exchange_open_order_count,
         )
         if violations:
             raise ExchangeAdapterError(ExchangeErrorCode.INVALID_ORDER, ",".join(violations))
