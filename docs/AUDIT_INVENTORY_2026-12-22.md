@@ -162,6 +162,8 @@ The following changes were implemented after the historical source snapshot audi
 
 ### Current blockers and measurements
 
+- **Candle completion guard:** the low-level Binance `get_ohlcv` normalizer returns kline rows without filtering the currently forming bar. The actual live prediction path filters to `candle.close_time <= clock.now_utc()` before ticker validation and `MarketIntelligenceModule.analyse`; scheduled historical training similarly filters `close_time <= started_at`, and `HistoricalOutcomeLabeler._validate_history` rejects partial candles. Treat raw adapter/`get_candles` output as potentially containing a forming final bar; external callers must apply the closed-candle guard. This is a caller precondition, not a live runtime look-ahead finding.
+
 1. **Local validation:** no local checkout or VMware is available in this session. No new test pass/fail counts, Ruff result, mypy result, runtime test, or benchmark is claimed. The acceptance command remains `ruff check src tests && mypy && pytest --cov=crypto_trader --cov-report=term-missing`; it must run separately on each final PR head in VMware.
 2. **Model quality:** no current held-out walk-forward run was possible against owner-local archives. No current directional accuracy, threshold precision/recall, calibration, net PnL after fees/slippage, drawdown or time-underwater number is asserted. The checked-in June–December 2026 interval is not several full market cycles and its holdout has already been inspected.
 3. **Strategy:** no measured evidence validates a cycle-low/high classifier, DCA tranche schedule, long holding-period exits or multi-cycle returns. Spot-first remains the design; leverage/futures support is not part of the build.
