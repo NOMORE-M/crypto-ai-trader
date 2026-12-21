@@ -1963,3 +1963,12 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 - Hosted Actions quality jobs for the two merge pushes reported failure with no executed step details; these were not treated as test evidence. The owner VMware run is the authoritative validation record.
 - Binance Spot remains isolated from the application runtime. No live orders, credentials, testnet, authenticated account request, or exchange login were used. Live trading remains locked.
 
+
+## PR #281 — docs: finalize PR #279/#280 validation and merge record
+
+- **Merged (UTC):** pending.
+- **Merge commit:** pending.
+- **Pull request:** [#281](https://github.com/NOMORE-M/crypto-ai-trader/pull/281).
+- Documentation-only post-merge checkpoint: records PR #279/#280 merge metadata, the exact owner VMware test results and verified identity of the final `main` tree and tested integration tree.
+- Refreshes README Progress / Next, the repository audit inventory and next-session handover to show PRs #279 and #280 as merged and to continue issue #94 owner-data acceptance.
+- No production source, tests, runtime settings, credentials, databases, WAL/SHM, catalogues, model artifacts, paper ledger or trading state are changed. No Python behavior tests are claimed for this documentation-only PR.
