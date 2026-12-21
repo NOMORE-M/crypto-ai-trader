@@ -15,7 +15,9 @@ import httpx
 import pytest
 
 from crypto_trader.exchanges.base import (
+    AssetLimit,
     ExchangeAccountSnapshot,
+    SymbolRules,
     ExchangeAdapter,
     ExchangeAdapterError,
     ExchangeBalance,
@@ -282,6 +284,244 @@ async def test_binance_signed_account_request_uses_hmac_and_normalizes_balances(
     assert signature == expected
     assert params["recvWindow"] == "5000"
     assert abs(int(params["timestamp"]) - int(clock.now_utc().timestamp() * 1000) - 250) <= 1
+    await adapter.close()
+
+
+def test_symbol_rules_validate_dynamic_price_order_position_and_asset_filters() -> None:
+    clock = FakeClock()
+    pair = instrument()
+    rules = SymbolRules(
+        instrument=pair,
+        price_tick=Decimal("0.01"),
+        quantity_step=Decimal("0.001"),
+        minimum_quantity=Decimal("0.001"),
+        maximum_quantity=Decimal("100"),
+        minimum_notional=Decimal("10"),
+        percent_price_multiplier_up=Decimal("1.2"),
+        percent_price_multiplier_down=Decimal("0.8"),
+        percent_price_avg_minutes=5,
+        percent_price_bid_multiplier_up=Decimal("1.1"),
+        percent_price_bid_multiplier_down=Decimal("0.9"),
+        percent_price_ask_multiplier_up=Decimal("1.3"),
+        percent_price_ask_multiplier_down=Decimal("0.7"),
+        percent_price_by_side_avg_minutes=5,
+        maximum_open_orders=2,
+        maximum_position=Decimal("1.0"),
+        asset_limits=(
+            AssetLimit("BTC", Decimal("0.8")),
+            AssetLimit("USDT", Decimal("100")),
+        ),
+    )
+    buy = OrderRequest(
+        instrument=pair,
+        side=OrderSide.BUY,
+        order_type=OrderType.LIMIT,
+        quantity=Decimal("0.6"),
+        client_order_id="dynamic-filter-buy",
+        created_at=clock.now_utc(),
+        limit_price=Decimal("120"),
+    )
+    assert rules.validate_order(
+        buy,
+        reference_price=Decimal("120"),
+        percent_price_reference=Decimal("100"),
+        open_order_count=1,
+        base_position_quantity=Decimal("0.2"),
+    ) == ()
+
+    rejected = rules.validate_order(
+        buy,
+        reference_price=Decimal("120"),
+        percent_price_reference=Decimal("100"),
+        open_order_count=2,
+        base_position_quantity=Decimal("0.5"),
+    )
+    assert "maximum_open_orders_exceeded" in rejected
+    assert "maximum_position_exceeded" in rejected
+    assert "max_asset_exceeded:BTC" in rejected
+    assert "max_asset_exceeded:USDT" in rejected
+
+    missing = rules.validate_order(buy, reference_price=Decimal("120"))
+    assert "percent_price_reference_unavailable" in missing
+    assert "open_order_count_unavailable" in missing
+    assert "base_position_quantity_unavailable" in missing
+
+
+@pytest.mark.asyncio
+async def test_binance_dynamic_filters_parse_and_fetch_five_minute_average() -> None:
+    clock = FakeClock()
+    pair = instrument()
+    now_ms = int(clock.now_utc().timestamp() * 1000)
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/api/v3/exchangeInfo":
+            return httpx.Response(
+                200,
+                json={
+                    "symbols": [{
+                        "status": "TRADING",
+                        "isSpotTradingAllowed": True,
+                        "filters": [
+                            {"filterType": "PERCENT_PRICE", "multiplierUp": "1.25",
+                             "multiplierDown": "0.75", "avgPriceMins": 5},
+                            {"filterType": "PERCENT_PRICE_BY_SIDE", "bidMultiplierUp": "1.1",
+                             "bidMultiplierDown": "0.9", "askMultiplierUp": "1.2",
+                             "askMultiplierDown": "0.8", "avgPriceMins": 5},
+                            {"filterType": "MAX_NUM_ORDERS", "maxNumOrders": 25},
+                            {"filterType": "MAX_POSITION", "maxPosition": "2.5"},
+                        ],
+                    }],
+                },
+            )
+        if request.url.path == "/api/v3/avgPrice":
+            assert request.url.params["symbol"] == "BTCUSDT"
+            return httpx.Response(
+                200,
+                json={"mins": 5, "price": "101.25", "closeTime": now_ms},
+            )
+        raise AssertionError(f"Unexpected mocked route: {request.method} {request.url}")
+
+    adapter = make_adapter(httpx.MockTransport(handler), clock, pair)
+    rules = await adapter.get_symbol_rules(pair)
+    assert rules.percent_price_multiplier_up == Decimal("1.25")
+    assert rules.percent_price_multiplier_down == Decimal("0.75")
+    assert rules.percent_price_bid_multiplier_up == Decimal("1.1")
+    assert rules.percent_price_ask_multiplier_down == Decimal("0.8")
+    assert rules.maximum_open_orders == 25
+    assert rules.maximum_position == Decimal("2.5")
+    reference = await adapter._get_percent_price_reference(
+        pair,
+        rules,
+        MarketTicker(instrument=pair, last_price=Decimal("100"), observed_at=clock.now_utc()),
+    )
+    assert reference == Decimal("101.25")
+    await adapter.close()
+
+
+@pytest.mark.asyncio
+async def test_binance_dynamic_price_filter_blocks_unsupported_and_stale_averages() -> None:
+    clock = FakeClock()
+    pair = instrument()
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/api/v3/avgPrice":
+            return httpx.Response(
+                200,
+                json={"mins": 5, "price": "100", "closeTime": 1},
+            )
+        raise AssertionError(f"Unexpected mocked route: {request.url}")
+
+    adapter = make_adapter(httpx.MockTransport(handler), clock, pair)
+    unsupported = SymbolRules(
+        instrument=pair,
+        price_tick=None,
+        quantity_step=None,
+        minimum_quantity=None,
+        maximum_quantity=None,
+        minimum_notional=None,
+        percent_price_multiplier_up=Decimal("1.2"),
+        percent_price_multiplier_down=Decimal("0.8"),
+        percent_price_avg_minutes=1,
+    )
+    with pytest.raises(ExchangeAdapterError):
+        await adapter._get_percent_price_reference(
+            pair,
+            unsupported,
+            MarketTicker(instrument=pair, last_price=Decimal("100"), observed_at=clock.now_utc()),
+        )
+    stale = SymbolRules(
+        instrument=pair,
+        price_tick=None,
+        quantity_step=None,
+        minimum_quantity=None,
+        maximum_quantity=None,
+        minimum_notional=None,
+        percent_price_multiplier_up=Decimal("1.2"),
+        percent_price_multiplier_down=Decimal("0.8"),
+        percent_price_avg_minutes=5,
+    )
+    with pytest.raises(ExchangeAdapterError):
+        await adapter._get_percent_price_reference(
+            pair,
+            stale,
+            MarketTicker(instrument=pair, last_price=Decimal("100"), observed_at=clock.now_utc()),
+        )
+    await adapter.close()
+
+
+@pytest.mark.asyncio
+async def test_binance_account_max_asset_filters_are_loaded_from_signed_my_filters() -> None:
+    clock = FakeClock()
+    pair = instrument()
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/api/v3/time":
+            return httpx.Response(200, json={"serverTime": int(clock.now_utc().timestamp() * 1000)})
+        if request.url.path == "/api/v3/myFilters":
+            assert request.url.params["symbol"] == "BTCUSDT"
+            return httpx.Response(
+                200,
+                json={
+                    "exchangeFilters": [],
+                    "symbolFilters": [],
+                    "assetFilters": [
+                        {"filterType": "MAX_ASSET", "asset": "BTC", "limit": "0.5"},
+                        {"filterType": "MAX_ASSET", "asset": "USDT", "limit": "1000"},
+                    ],
+                    "rateLimits": [],
+                },
+            )
+        raise AssertionError(f"Unexpected mocked route: {request.method} {request.url}")
+
+    adapter = make_adapter(httpx.MockTransport(handler), clock, pair)
+    limits = await adapter._get_account_asset_limits(pair)
+    assert limits == (
+        AssetLimit("BTC", Decimal("0.5")),
+        AssetLimit("USDT", Decimal("1000")),
+    )
+    await adapter.close()
+
+
+@pytest.mark.asyncio
+async def test_binance_open_orders_retain_remaining_buy_quantity_for_max_position() -> None:
+    clock = FakeClock()
+    pair = instrument()
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/api/v3/time":
+            return httpx.Response(200, json={"serverTime": int(clock.now_utc().timestamp() * 1000)})
+        if request.url.path == "/api/v3/openOrders":
+            return httpx.Response(
+                200,
+                json=[{
+                    "clientOrderId": "existing-open-buy",
+                    "symbol": "BTCUSDT",
+                    "side": "BUY",
+                    "origQty": "2",
+                    "executedQty": "0.5",
+                    "price": "100",
+                    "cummulativeQuoteQty": "50",
+                    "status": "PARTIALLY_FILLED",
+                }],
+            )
+        raise AssertionError(f"Unexpected mocked route: {request.method} {request.url}")
+
+    adapter = make_adapter(httpx.MockTransport(handler), clock, pair)
+    orders = await adapter.list_open_orders()
+    assert len(orders) == 1
+    assert adapter._open_order_details["existing-open-buy"] == (
+        pair,
+        "BUY",
+        Decimal("1.5"),
+    )
+    assert sum(
+        (
+            remaining
+            for item, side, remaining in adapter._open_order_details.values()
+            if item.base_asset == "BTC" and side == "BUY"
+        ),
+        start=Decimal("0"),
+    ) == Decimal("1.5")
     await adapter.close()
 
 

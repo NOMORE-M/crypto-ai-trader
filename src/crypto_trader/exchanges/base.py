@@ -18,6 +18,7 @@ from ..foundation import (
     OrderExecutor,
     OrderRequest,
     OrderResult,
+    OrderSide,
 )
 from ..market_intelligence import MarketExchangeAdapter
 
@@ -119,6 +120,26 @@ class ExchangePosition:
 
 
 @dataclass(frozen=True, slots=True)
+class AssetLimit:
+    """Account-specific maximum value for one asset in one Spot order."""
+
+    asset: str
+    limit: Decimal
+
+    def __post_init__(self) -> None:
+        asset = self.asset.strip().upper()
+        if not asset:
+            raise ValueError("Asset filter code cannot be empty.")
+        if (
+            not isinstance(self.limit, Decimal)
+            or not self.limit.is_finite()
+            or self.limit <= _ZERO
+        ):
+            raise ValueError("Asset filter limit must be a positive finite Decimal.")
+        object.__setattr__(self, "asset", asset)
+
+
+@dataclass(frozen=True, slots=True)
 class SymbolRules:
     """Runtime exchange filters; values are sourced from current symbol metadata."""
 
@@ -137,6 +158,17 @@ class SymbolRules:
     market_maximum_quantity: Decimal | None = None
     minimum_notional_applies_to_market: bool = True
     maximum_notional_applies_to_market: bool = True
+    percent_price_multiplier_up: Decimal | None = None
+    percent_price_multiplier_down: Decimal | None = None
+    percent_price_avg_minutes: int | None = None
+    percent_price_bid_multiplier_up: Decimal | None = None
+    percent_price_bid_multiplier_down: Decimal | None = None
+    percent_price_ask_multiplier_up: Decimal | None = None
+    percent_price_ask_multiplier_down: Decimal | None = None
+    percent_price_by_side_avg_minutes: int | None = None
+    maximum_open_orders: int | None = None
+    maximum_position: Decimal | None = None
+    asset_limits: tuple[AssetLimit, ...] = ()
 
     def __post_init__(self) -> None:
         for name in (
@@ -151,6 +183,13 @@ class SymbolRules:
             "market_quantity_step",
             "market_minimum_quantity",
             "market_maximum_quantity",
+            "percent_price_multiplier_up",
+            "percent_price_multiplier_down",
+            "percent_price_bid_multiplier_up",
+            "percent_price_bid_multiplier_down",
+            "percent_price_ask_multiplier_up",
+            "percent_price_ask_multiplier_down",
+            "maximum_position",
         ):
             value = getattr(self, name)
             if value is not None and (
@@ -181,12 +220,61 @@ class SymbolRules:
             and self.minimum_price > self.maximum_price
         ):
             raise ValueError("Minimum price cannot exceed maximum price.")
+        for name in ("percent_price_avg_minutes", "percent_price_by_side_avg_minutes"):
+            value = getattr(self, name)
+            if value is not None and (
+                isinstance(value, bool) or not isinstance(value, int) or value < 0
+            ):
+                raise ValueError(f"{name} must be a non-negative integer.")
+        if self.maximum_open_orders is not None and (
+            isinstance(self.maximum_open_orders, bool)
+            or not isinstance(self.maximum_open_orders, int)
+            or self.maximum_open_orders < 1
+        ):
+            raise ValueError("maximum_open_orders must be a positive integer.")
+        if (self.percent_price_multiplier_up is None) != (
+            self.percent_price_multiplier_down is None
+        ):
+            raise ValueError("PERCENT_PRICE upper and lower multipliers must be supplied together.")
+        if (
+            self.percent_price_multiplier_up is not None
+            and self.percent_price_multiplier_down is not None
+            and self.percent_price_multiplier_down > self.percent_price_multiplier_up
+        ):
+            raise ValueError("PERCENT_PRICE lower multiplier cannot exceed upper multiplier.")
+        for label, upper, lower in (
+            ("bid", self.percent_price_bid_multiplier_up, self.percent_price_bid_multiplier_down),
+            ("ask", self.percent_price_ask_multiplier_up, self.percent_price_ask_multiplier_down),
+        ):
+            if (upper is None) != (lower is None):
+                raise ValueError(f"PERCENT_PRICE_BY_SIDE {label} multipliers must be supplied together.")
+            if upper is not None and lower is not None and lower > upper:
+                raise ValueError(f"PERCENT_PRICE_BY_SIDE {label} lower multiplier exceeds upper.")
+        if (self.percent_price_bid_multiplier_up is None) != (
+            self.percent_price_ask_multiplier_up is None
+        ):
+            raise ValueError("PERCENT_PRICE_BY_SIDE bid and ask multipliers must both be supplied.")
+        if (
+            self.percent_price_by_side_avg_minutes is not None
+            and self.percent_price_bid_multiplier_up is None
+        ):
+            raise ValueError("PERCENT_PRICE_BY_SIDE minutes require its multiplier fields.")
+        if (
+            self.percent_price_avg_minutes is not None
+            and self.percent_price_multiplier_up is None
+        ):
+            raise ValueError("PERCENT_PRICE minutes require its multiplier fields.")
+        if any(not isinstance(item, AssetLimit) for item in self.asset_limits):
+            raise ValueError("asset_limits must contain AssetLimit values.")
 
     def validate_order(
         self,
         order: OrderRequest,
         *,
         reference_price: Decimal | None,
+        percent_price_reference: Decimal | None = None,
+        open_order_count: int | None = None,
+        base_position_quantity: Decimal | None = None,
     ) -> tuple[str, ...]:
         """Return all filter violations; never rounds an order silently."""
         reasons: list[str] = []
@@ -245,6 +333,58 @@ class SymbolRules:
                 and notional > self.maximum_notional
             ):
                 reasons.append("maximum_notional_exceeded")
+            for asset_limit in self.asset_limits:
+                if asset_limit.asset == self.instrument.base_asset.upper():
+                    asset_amount = order.quantity
+                elif asset_limit.asset == self.instrument.quote_asset.upper():
+                    asset_amount = notional
+                else:
+                    continue
+                if asset_amount > asset_limit.limit:
+                    reasons.append(f"max_asset_exceeded:{asset_limit.asset}")
+        if order.limit_price is not None:
+            price_bands: list[tuple[str, Decimal, Decimal]] = []
+            if (
+                self.percent_price_multiplier_up is not None
+                and self.percent_price_multiplier_down is not None
+            ):
+                price_bands.append((
+                    "percent_price",
+                    self.percent_price_multiplier_down,
+                    self.percent_price_multiplier_up,
+                ))
+            if order.side is OrderSide.BUY:
+                side_lower = self.percent_price_bid_multiplier_down
+                side_upper = self.percent_price_bid_multiplier_up
+            else:
+                side_lower = self.percent_price_ask_multiplier_down
+                side_upper = self.percent_price_ask_multiplier_up
+            if side_lower is not None and side_upper is not None:
+                price_bands.append(("percent_price_by_side", side_lower, side_upper))
+            if price_bands:
+                if (
+                    percent_price_reference is None
+                    or not isinstance(percent_price_reference, Decimal)
+                    or not percent_price_reference.is_finite()
+                    or percent_price_reference <= _ZERO
+                ):
+                    reasons.append("percent_price_reference_unavailable")
+                else:
+                    for label, lower, upper in price_bands:
+                        if order.limit_price < percent_price_reference * lower:
+                            reasons.append(f"{label}_below_lower_bound")
+                        if order.limit_price > percent_price_reference * upper:
+                            reasons.append(f"{label}_above_upper_bound")
+        if self.maximum_open_orders is not None:
+            if open_order_count is None:
+                reasons.append("open_order_count_unavailable")
+            elif open_order_count >= self.maximum_open_orders:
+                reasons.append("maximum_open_orders_exceeded")
+        if self.maximum_position is not None and order.side is OrderSide.BUY:
+            if base_position_quantity is None:
+                reasons.append("base_position_quantity_unavailable")
+            elif base_position_quantity + order.quantity > self.maximum_position:
+                reasons.append("maximum_position_exceeded")
         return tuple(reasons)
 
 
@@ -394,6 +534,7 @@ class ExchangeAdapter(MarketExchangeAdapter, OrderExecutor, Protocol):
 
 
 __all__ = [
+    "AssetLimit",
     "ExchangeAccountSnapshot",
     "ExchangeAdapter",
     "ExchangeAdapterError",
