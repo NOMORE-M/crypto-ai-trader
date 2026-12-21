@@ -1992,10 +1992,20 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 
 ## PR #284 — docs: record owner quote-cadence audit and refresh issue #94 handover
 
-- **Merged (UTC):** pending.
-- **Merge commit:** pending.
+- **Merged (UTC):** 2026-12-21 23:37:15 UTC (22 December 2026, 10:37:15 Sydney).
+- **Merge commit:** [3c8eb1f](https://github.com/NOMORE-M/crypto-ai-trader/commit/3c8eb1f3d463568cc53c723b69c5ee3ae3fd2435).
 - **Pull request:** [#284](https://github.com/NOMORE-M/crypto-ai-trader/pull/284).
 - Records the owner's read-only 21 December UTC broad quote continuity/batch-cadence report supplied on 22 December: 1,166/1,653 aligned five-minute slots, 487 unobserved slots, 230 gap intervals and a 535-minute longest gap; distinguishes 540/540 stale-reference universe presence from selected-signal spread evidence.
 - Updates README Progress / Next, the audit inventory and next-session handover with the observed cadence, evidence limits and GET-only next checks for current quote-capture, training/model spread diagnostics and corporate-action catalogue path.
 - Finalizes the verified merge timestamp/SHA for documentation-only PR #283.
 - No production source, tests, SQLite stores, WAL/SHM, catalogue, runtime settings, credentials, model artifacts or paper ledger are changed. No training, backfill, promotion or Python behaviour tests are performed or claimed.
+
+
+## PR #285 — docs: finalize PR #284 quote-audit merge checkpoint
+
+- **Merged (UTC):** pending.
+- **Merge commit:** pending.
+- **Pull request:** pending.
+- Records PR #284's verified merge timestamp and commit in the change history.
+- Refreshes the README, audit inventory and next-session handover to identify PR #284 as the latest documentation-only merge while retaining PR #280 as the latest code-bearing merge.
+- No production source, tests, owner-local data, runtime settings, credentials, databases, WAL/SHM, catalogues, model artifacts, paper ledger or trading state are changed. No Python behaviour tests are claimed.
