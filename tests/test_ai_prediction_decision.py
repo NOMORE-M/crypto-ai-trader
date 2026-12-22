@@ -390,7 +390,6 @@ def test_upward_surge_without_after_cost_edge_abstains() -> None:
     )
     module = AIPredictionDecisionModule(
         FixedModel(forecast),
-        decision_policy=DecisionPolicy(signal_mode="surge_only"),
         clock=FixedClock(),
     )
     result = module.predict(
@@ -898,7 +897,6 @@ def test_surge_decision_does_not_require_direction_calibration() -> None:
     )
     module = AIPredictionDecisionModule(
         FixedModel(forecast),
-        decision_policy=DecisionPolicy(signal_mode="surge_only"),
         clock=FixedClock(),
     )
     result = module.predict(
