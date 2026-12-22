@@ -40,6 +40,7 @@ git push -u origin main >/dev/null 2>&1
 divergent_branch="w1-cleanup-divergent"
 remote_race_branch="w1-cleanup-remote-race"
 local_race_branch="w1-cleanup-local-race"
+linked_worktree_branch="w1-cleanup-linked-worktree"
 
 # This branch models H-W2-to-W1-002: local A is merged, remote C is not.
 git branch "$divergent_branch" "$expected_sha"
@@ -54,6 +55,11 @@ git branch -D "$remote_race_branch" >/dev/null
 # This local-only branch is initially at merged A. A racing writer will move
 # it to C after cleanup has checked A but before its atomic local deletion.
 git branch "$local_race_branch" "$expected_sha"
+
+# A separate merged branch is actively checked out in a linked worktree.
+# Cleanup must not remove a ref that another worktree is using.
+git branch "$linked_worktree_branch" "$expected_sha"
+git worktree add "$tmp_root/linked-worktree" "$linked_worktree_branch" >/dev/null
 
 # Build C as an unmerged child of A. Use it for the divergent and race refs.
 git switch -c cleanup-race-work "$expected_sha" >/dev/null
@@ -205,16 +211,23 @@ if [[ "$actual_local_race" != "$race_sha" ]]; then
     echo "FAIL: local ref moved during cleanup was deleted or has unexpected tip." >&2
     exit 1
 fi
+actual_linked_sha="$(git rev-parse "refs/heads/$linked_worktree_branch")"
+if [[ "$actual_linked_sha" != "$expected_sha" ]]; then
+    echo "FAIL: branch checked out in a linked worktree was changed or deleted." >&2
+    exit 1
+fi
 
 log="$home_dir/branch_cleanup.log"
 grep -Fq "SKIP: atomic remote delete rejected for origin/$remote_race_branch" "$log"
 grep -Fq "SKIP: atomic local delete rejected for $local_race_branch" "$log"
+grep -Fq "SKIP: local branch $linked_worktree_branch is checked out in a linked worktree." "$log"
 if grep -Fq "REMOTE: origin |" "$log"; then
     echo "FAIL: symbolic origin/HEAD was reported as a real remote branch." >&2
     exit 1
 fi
 
 echo "PASS: symbolic origin/HEAD is excluded from the branch audit."
+echo "PASS: branch checked out in a linked worktree is preserved."
 echo "PASS: merged local ref removed independently of unmerged same-name remote ref."
 echo "PASS: remote expected-SHA lease preserved a ref moved after validation."
 echo "PASS: local expected-OID delete preserved a ref moved after validation."
