@@ -2086,7 +2086,7 @@ Owner-supplied VMware acceptance for the initial Worker 2 branch head `20c460636
 - Merged (UTC): pending
 - Merge commit: pending
 - Summary: Publishes Worker 1's normalized exchange-adapter and paper Spot strategy/execution interface contracts, and records the current durable local-state protocol mismatch for follow-up rather than concealing it.
-- Pull request: [#296](https://github.com/NOMORE-M/crypto-ai-trader/pull/297), branch `w1/exchange-strategy-contracts`.
+- Pull request: [#297](https://github.com/NOMORE-M/crypto-ai-trader/pull/297), branch `w1/exchange-strategy-contracts`.
 - Added `docs/contracts/exchange_adapter.md`: protocol layering, account/order/error normalization, Decimal and UTC semantics, dynamic filter/fee/rate-limit expectations, reconciliation lifecycle, adapter inventory and conformance checklist.
 - Added `docs/contracts/strategy_api.md`: normalized strategy/execution boundary, operator-defined Spot accumulation/scale-out plan shapes from PR #294, residual protective-exit behavior, caller-owned regime decision and strict paper-only/evidence boundaries.
 - **Known mismatch documented:** `exchanges.base.LocalExchangeStateProvider` exposes `list_local_orders/list_local_positions`, while `BinanceSpotAdapter` currently injects a separate `LocalExchangeState.snapshot()` protocol. PR #293's SQLite implementation follows the snapshot contract. A source-level unification remains follow-up work; the documents do not claim these protocols are interchangeable.
