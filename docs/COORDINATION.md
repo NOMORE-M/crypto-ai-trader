@@ -1,7 +1,7 @@
 # Coordination
 
 Last checked: 23 December 2026 (Sydney). Default branch: `main`.
-Main head observed: `c38e03ee49f5629169b7cf8c5b201f8133889269`.
+Main head observed: `3a4c75ccb12568b37f3ff0d34d863af2fc99674f` (latest `AGENTS.md` branch-lifecycle update).
 Worker 2 per-writer task board and assumptions are in [docs/coordination/W2.md](coordination/W2.md); review verdicts are in `docs/coordination/reviews/`. This is a repository-side documentation update; no local VMware test is claimed.
 
 ## Task board
@@ -14,6 +14,7 @@ Worker 2 per-writer task board and assumptions are in [docs/coordination/W2.md](
 | [WORKER 1] Spot-first accumulation / scaled-exit execution contract | Worker 1 | `w1/spot-accumulation-execution`, [PR #294](https://github.com/NOMORE-M/crypto-ai-trader/pull/294) | Worker 2 approved current head `78ebb23789fb96b4a1597dea481deb0902f52751`; source/test code blobs match owner-tested SHA `166b1045613c0bfa969402373806b425be2ac663`. Fresh full suite on current tip pending; no cycle-low or profitability claim. |
 | [WORKER 1] Exchange adapter / Binance research and implementation | Worker 1; Worker 2 verifies official contracts | main + future task branch | Existing platform-neutral adapter, Binance Spot adapter, paper adapter and mock adapter are present. Runtime wiring and durable local-state source remain unfinished; account permissions remain unverified. |
 | [WORKER 2] Model/backtest contracts, code/calculation audit and money-path reviews | Worker 2 | `w2/worker2-audit-reviews-coordination-20261223`, [PR #296](https://github.com/NOMORE-M/crypto-ai-trader/pull/296) | Contracts and formal review verdicts for PR #293/#294 are published. PR #291 is merged; issue #94 owner-data gates still block new training/backtest metrics. |
+| [WORKER 2] bStocks timeline evidence | Worker 2 | `docs/bstocks-onchain-timeline-audit-20261222`, [PR #292](https://github.com/NOMORE-M/crypto-ai-trader/pull/292) | First resumed 5m candles verified at 14:30 UTC for all three reviewed pairs; production catalogue untouched. |
 | [WORKER 2] Independent baseline / long-cycle accumulation strategy evaluation | Worker 2 | Future evaluation branch | Research and source paths reviewed; no new OOS/backtest metrics. Issue #94 owner data still blocks evaluation; continue only after quote/corporate-action evidence is accepted. |
 | [WORKER 1] VMware test/merge helper | Worker 1 | `w1/vm-test-runner`, [PR #295](https://github.com/NOMORE-M/crypto-ai-trader/pull/295) | Added `run_tests.sh` and `vm_test.sh`; owner VM `bash -n` and `--no-merge` preflight still pending. Do not use merge mode before green. |
 | [BOTH] README and coordination upkeep; keep main green | BOTH | Per task | Ongoing |
@@ -22,7 +23,7 @@ Worker 2 per-writer task board and assumptions are in [docs/coordination/W2.md](
 
 | From | To | What | Repro |
 |---|---|---|---|
-| None | — | PR #293 and #294 findings were fixed by Worker 1 and are formally reviewed/approved on current PR heads. No additional W1-owned defect confirmed in this pass. | — |
+| Worker 2 | Worker 1 | [H-W2-to-W1-001](coordination/handoffs/H-W2-to-W1-001-branch-cleanup-helper.md): PR #295 helper branch lacks `scripts/cleanup_branches.sh` and does not invoke it after the VM branch loop, contrary to current `AGENTS.md`. Worker 1 owns the fix. | `git ls-tree -r --name-only origin/w1/vm-test-runner | grep -Fx 'scripts/cleanup_branches.sh'` returns no match. |
 
 ## Open questions for the human
 
