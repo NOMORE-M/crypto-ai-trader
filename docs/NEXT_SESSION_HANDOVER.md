@@ -6,7 +6,7 @@
 
 ### GitHub cleanup and branch audit
 
-- Worker 1 branches: `w1/durable-exchange-state-hardening` (PR #293, head `9d95cac4033158d6cd9281344f672d3c9c061edc`), `w1/spot-accumulation-execution` (PR #294, head `0c6d8696aef4b57ee18cfbd115b63a06c21b9227`), `w1/vm-test-runner` (PR #295, head `a3e5381234f85c295735a6b7fe567313cf9d10e2`) and `w1/exchange-strategy-contracts` (PR #297, head `90f781c27d5efa1dfdd36fa6b3c53c1ca15c2730`) are all active with open PRs.
+- Worker 1 branches: `w1/durable-exchange-state-hardening` (PR #293, head `9d95cac4033158d6cd9281344f672d3c9c061edc`), `w1/spot-accumulation-execution` (PR #294, head `0c6d8696aef4b57ee18cfbd115b63a06c21b9227`), `w1/vm-test-runner` (PR #295; read the live head SHA from GitHub immediately before the VM run) and `w1/exchange-strategy-contracts` (PR #297, head `90f781c27d5efa1dfdd36fa6b3c53c1ca15c2730`) are all active with open PRs.
 - Worker 2 branches: `docs/bstocks-onchain-timeline-audit-20261222` (PR #292, head `fa59a49202a41190b708e3cf481e5c7ea1cb7826`) and `w2/worker2-audit-reviews-coordination-20261223` (PR #296, head `84aa88ddc073d56fcdcc3c5150c7550a38a5d3eb`) are active with open PRs. PR #291 is merged and its former branch is absent.
 - No Worker 1 branch is merged, useless, stale or eligible for deletion at this checkpoint. Worker 1's `Branches to delete` list is empty; Worker 2's list is also empty. No branch was deleted and no PR was merged. Preserve all open task branches.
 - The open PRs are #292 through #297. PR #293 and #294 carry the `money-path` label; do not merge either until the required exact-tip VMware run is green and Worker 2's formal review records are on `main`.
