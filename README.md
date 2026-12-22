@@ -350,7 +350,7 @@ Review the local .env and retain these settings:
 - `PAPER_TRADING_MAX_DAILY_LOSS_FRACTION=0.05` blocks new exposure at a 5% equity loss from the persisted UTC-day opening baseline.
 - `PAPER_TRADING_MAX_DRAWDOWN_FRACTION=0.15` blocks new exposure at a 15% drawdown from peak equity.
 - `APP_MAX_ORDERS_PER_CYCLE=5` is a separate throughput cap on order submissions in one scheduler cycle. Raising it does not raise the open-position cap or risk limits.
-- Three consecutive stale/unavailable protective quotes for any open exit plan block new risk-increasing paper entries and cancel resting entry orders. Reduce-only exits remain permitted; one fresh valid quote resets that plan's failure streak and releases this monitor-specific entry gate.
+- Three consecutive stale/unavailable protective quotes for any open exit plan block new risk-increasing paper entries and cancel resting entry orders. Reduce-only exits remain permitted; a fresh, valid monitor pass resets that plan's failure streak and releases this monitor-specific entry gate.
 
 These settings are loaded from the process environment, local `.env`, or the validated dashboard overrides and require an application restart. The independent risk manager enforces the notional, per-instrument, total-exposure, daily-loss, drawdown and open-position caps for risk-increasing orders; reduce-only exits remain governed by signed-position and quantity checks. The fractions are quote-asset marked-notional limits relative to equity, not a fixed base-asset quantity cap.
 

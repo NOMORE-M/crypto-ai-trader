@@ -967,11 +967,12 @@ async def test_three_quote_failures_halt_new_entries_until_recovery(caplog) -> N
         "new risk-increasing entries are halted" in record.message
         for record in caplog.records
     ) == 1
-    cancelled = await module.process_open_orders()
-    assert any(
-        result.client_order_id == "unprotected-resting-entry"
-        and result.status is OrderStatus.CANCELLED
-        for result in cancelled
+    cancelled_entry = await module.get_order_details("unprotected-resting-entry")
+    assert cancelled_entry is not None
+    assert cancelled_entry.result.status is OrderStatus.CANCELLED
+    assert (
+        "protective_monitor_quote_unavailable_halt"
+        in cancelled_entry.rejection_reasons
     )
 
     # A fresh, valid quote resets the streak; the protected position is not

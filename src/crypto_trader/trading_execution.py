@@ -3190,6 +3190,17 @@ class TradingExecutionModule(OrderExecutor):
                 instrument,
                 self.clock.now_utc(),
             )
+            if failures == _PROTECTIVE_MONITOR_QUOTE_FAILURE_HALT_THRESHOLD:
+                now = _aware_utc(self.clock.now_utc(), "clock time")
+                for details in self.store.list_open_orders():
+                    if details.request.reduce_only:
+                        continue
+                    self.store.set_order_state(
+                        details.request.client_order_id,
+                        OrderStatus.CANCELLED,
+                        now,
+                        ("protective_monitor_quote_unavailable_halt",),
+                    )
         if failures is None:
             return
         _LOGGER.warning(
