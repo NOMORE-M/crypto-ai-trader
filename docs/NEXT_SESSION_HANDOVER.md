@@ -22,7 +22,7 @@ The single skip on each run was the optional read-only Binance public integratio
 ### Conflict repair and open PRs
 
 - The stale `docs/COORDINATION.md` table rows were the source of the conflict. Worker 1 copied the exact current-main file to both remaining PR branches; no application source or tests were changed by the repair.
-- PR #293 remains open at `7efd0a5c3a96e79290014c5a868e96b02bee0c40`; PR #294 remains open at `0b21c7876365ec34eb81bb4487457dc6d38eafb3`. GitHub reports both mergeable after the repair. These are new documentation-only descendants of the successfully tested heads, so a fresh exact-head VMware run is mandatory before either merge.
+- PRs #293 and #294 remain open at documentation-only tips; the helper re-fetches and pins each exact branch SHA before testing. GitHub reports both mergeable after the repair. These are new documentation-only descendants of the successfully tested heads, so a fresh exact-head VMware run is mandatory before either merge.
 - PR #296 (Worker 2 contracts/reviews), #295 (VMware helper) and #297 (exchange/strategy contracts) are merged. Their remote branches were deleted by the guarded helper after GitHub confirmed merge.
 - PR #292 remains Worker 2's separate active documentation task. Leave it untouched.
 
