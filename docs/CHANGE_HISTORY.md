@@ -2030,3 +2030,10 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 - **Validation:** first attempt: Ruff failed on import ordering only; mypy/pytest were not executed. Fix commit: `28f090e0a6e08b67038219f8ccee58490f643d3f`. Full Ruff, mypy and pytest validation is pending on the exact live PR head recorded immediately before the rerun; do not merge before a completely green rerun.
 - **Safety:** mock-only regressions; no authenticated account, API key, testnet, owner database or live order used. The adapter remains isolated from the application runtime.
 
+
+
+## PR #287 resilience regression follow-up — tests added, validation pending
+
+- Added HTTP-mock coverage for a 429 read response respecting `Retry-After` and retrying successfully after the specified delay.
+- Added HTTP-mock coverage for repeated 503 read failures tripping the configured persistent halt and preventing any subsequent order POST.
+- No production runtime code changed for these tests. They are pending the combined exact-head owner VMware run.

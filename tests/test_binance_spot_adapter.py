@@ -161,6 +161,8 @@ def make_adapter(
     allow_trading: bool = False,
     journal_path: str = ":memory:",
     local_state: LocalExchangeState | None = None,
+    max_read_retries: int = 0,
+    error_halt_threshold: int = 5,
 ) -> BinanceSpotAdapter:
     client = httpx.AsyncClient(
         base_url="https://api.binance.com",
@@ -178,7 +180,8 @@ def make_adapter(
         tracked_instruments=(instrument_value,),
         local_state=local_state,
         allow_trading=allow_trading,
-        max_read_retries=0,
+        max_read_retries=max_read_retries,
+        error_halt_threshold=error_halt_threshold,
     )
 
 
@@ -1556,3 +1559,86 @@ async def test_binance_fee_schedule_includes_side_components_and_keeps_discount_
     assert requests == ["/api/v3/time", "/api/v3/account/commission"]
     await adapter.close()
 
+
+
+@pytest.mark.asyncio
+async def test_binance_read_rate_limit_uses_retry_after_backoff(monkeypatch) -> None:
+    clock = FakeClock()
+    pair = instrument()
+    calls = 0
+    delays: list[float] = []
+
+    async def capture_sleep(delay: float) -> None:
+        delays.append(delay)
+
+    monkeypatch.setattr("crypto_trader.exchanges.binance.spot.asyncio.sleep", capture_sleep)
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal calls
+        assert request.method == "GET"
+        assert request.url.path == "/api/v3/exchangeInfo"
+        calls += 1
+        if calls == 1:
+            return httpx.Response(429, headers={"Retry-After": "0.25"})
+        return httpx.Response(
+            200,
+            json={
+                "rateLimits": [
+                    {
+                        "rateLimitType": "REQUEST_WEIGHT",
+                        "interval": "MINUTE",
+                        "intervalNum": 1,
+                        "limit": 6000,
+                    }
+                ]
+            },
+        )
+
+    adapter = make_adapter(
+        httpx.MockTransport(handler),
+        clock,
+        pair,
+        max_read_retries=1,
+    )
+    limits = await adapter.get_rate_limits()
+
+    assert calls == 2
+    assert delays == [0.25]
+    assert len(limits) == 1
+    assert limits[0].limit_type == "REQUEST_WEIGHT"
+    assert limits[0].capacity == 6000
+    await adapter.close()
+
+
+@pytest.mark.asyncio
+async def test_repeated_exchange_read_errors_trip_halt_before_order_submission() -> None:
+    clock = FakeClock()
+    pair = instrument()
+    requests: list[tuple[str, str]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requests.append((request.method, request.url.path))
+        return httpx.Response(503, json={"code": -1003, "msg": "temporarily unavailable"})
+
+    adapter = make_adapter(
+        httpx.MockTransport(handler),
+        clock,
+        pair,
+        allow_trading=True,
+        error_halt_threshold=2,
+    )
+
+    for _ in range(2):
+        with pytest.raises(ExchangeAdapterError) as failed:
+            await adapter.get_rate_limits()
+        assert failed.value.code is ExchangeErrorCode.UNAVAILABLE
+
+    with pytest.raises(ExchangeAdapterError) as halted:
+        await adapter.submit_order(order(clock, pair))
+
+    assert halted.value.code is ExchangeErrorCode.EXCHANGE_HALTED
+    assert requests == [
+        ("GET", "/api/v3/exchangeInfo"),
+        ("GET", "/api/v3/exchangeInfo"),
+    ]
+    await adapter.close()

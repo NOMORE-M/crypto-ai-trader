@@ -312,3 +312,11 @@ Keep `APP_MODEL_TRAINING_ENABLED=false`. Do not call POST `/api/training/run`, b
 - **Limitations:** the implementation supports only current MARKET/LIMIT order types and fallback windows of zero or five minutes. It does not establish account permissions/region, provide production application wiring or durable state, or resolve the existing live-readiness gaps.
 - **Validation:** the initial exact-head VMware attempt stopped at Ruff with an import-order error in `tests/test_binance_spot_adapter.py`; `mypy` and `pytest` were not reached. The import order was fixed in commit `28f090e0a6e08b67038219f8ccee58490f643d3f`. A complete rerun remains pending; no passing result is claimed for PR #287. No account, API key, testnet or live order was used.
 
+
+
+### PR #287 resilience test coverage added (22 December 2026)
+
+- `tests/test_binance_spot_adapter.py` now includes an HTTP-mock test proving a 429 read response honours `Retry-After` before a successful retry, with no network call.
+- A second HTTP-mock regression returns repeated 503 responses, crosses the configured consecutive-error threshold, then asserts a new order is blocked by the exchange halt before any order POST.
+- The test helper exposes retry and halt thresholds as explicit fixture parameters; no production source or runtime behavior changed for these tests.
+- Both regressions are part of the PR #287 branch and the stacked #288 test tree; execution is pending the exact-head owner VMware suite.
