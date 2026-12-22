@@ -1864,7 +1864,7 @@ PR [#285](https://github.com/NOMORE-M/crypto-ai-trader/pull/285) merged at **202
 
 ## Worker 2 continuation — 23 December 2026
 
-- Current main observed: `c38e03ee49f5629169b7cf8c5b201f8133889269`. Worker 2 documentation/review branch: `w2/worker2-audit-reviews-coordination-20261223`; see [Worker 2 coordination](coordination/W2.md).
+- Current main observed: `c38e03ee49f5629169b7cf8c5b201f8133889269`. Worker 2 documentation/review branch: `w2/worker2-audit-reviews-coordination-20261223`, [PR #296](https://github.com/NOMORE-M/crypto-ai-trader/pull/296); see [Worker 2 coordination](coordination/W2.md).
 - Published source-derived contracts: [model signal](contracts/model_signal.md) and [backtest API](contracts/backtest_api.md). No application source/tests changed. The evaluator cost note clarifies that the legacy `round_trip_fee_rate` argument is supplied as a per-side fee and doubled; the calculation is consistent with tests, but the name is misleading. Feature-time spread is a cost estimate, not exit-time execution evidence.
 - Worker 2 approved current PR #293 head `32a94da8d91c5da6e2ae256e10330ee8b3019e5a` and PR #294 head `78ebb23789fb96b4a1597dea481deb0902f52751`. Formal review files are `docs/coordination/reviews/w1-durable-exchange-state-hardening.md` and `docs/coordination/reviews/w1-spot-accumulation-execution.md`. The source/test blobs match their owner-VM-tested code/test ancestors, but exact current heads still need full VM validation.
 - PR #295 adds `scripts/run_tests.sh` and `scripts/vm_test.sh`. The first owner preflight must run `bash -n` on both scripts and execute `vm_test.sh --no-merge` before any merge-mode request. No run has been performed by Worker 2 in this repository-side session.
