@@ -669,6 +669,87 @@ async def test_binance_dynamic_price_filter_blocks_unsupported_and_stale_average
 
 
 @pytest.mark.asyncio
+async def test_binance_spot_algo_open_orders_are_parsed_for_order_and_position_preflight() -> None:
+    clock = FakeClock()
+    pair = instrument()
+    requests: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(request.url.path)
+        if request.url.path == "/api/v3/time":
+            return httpx.Response(200, json={"serverTime": int(clock.now_utc().timestamp() * 1000)})
+        if request.url.path == "/sapi/v1/algo/spot/openOrders":
+            return httpx.Response(
+                200,
+                json={
+                    "total": 2,
+                    "orders": [
+                        {
+                            "algoId": 14517,
+                            "symbol": "BTCUSDT",
+                            "side": "BUY",
+                            "totalQty": "2.000",
+                            "executedQty": "0.500",
+                            "algoStatus": "WORKING",
+                            "algoType": "TWAP",
+                        },
+                        {
+                            "algoId": 14518,
+                            "symbol": "ETHUSDT",
+                            "side": "SELL",
+                            "totalQty": "1.000",
+                            "executedQty": "0.250",
+                            "algoStatus": "WORKING",
+                            "algoType": "VP",
+                        },
+                    ],
+                },
+            )
+        raise AssertionError(f"Unexpected mocked route: {request.method} {request.url}")
+
+    adapter = make_adapter(httpx.MockTransport(handler), clock, pair)
+    orders = await adapter._get_open_spot_algo_orders()
+    assert orders == (
+        ("BTCUSDT", "BUY", Decimal("1.500")),
+        ("ETHUSDT", "SELL", Decimal("0.750")),
+    )
+    assert requests == ["/api/v3/time", "/sapi/v1/algo/spot/openOrders"]
+    await adapter.close()
+
+
+@pytest.mark.asyncio
+async def test_binance_spot_algo_open_orders_reject_malformed_count_or_quantities() -> None:
+    clock = FakeClock()
+    pair = instrument()
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/api/v3/time":
+            return httpx.Response(200, json={"serverTime": int(clock.now_utc().timestamp() * 1000)})
+        if request.url.path == "/sapi/v1/algo/spot/openOrders":
+            return httpx.Response(
+                200,
+                json={
+                    "total": 2,
+                    "orders": [{
+                        "algoId": 14517,
+                        "symbol": "BTCUSDT",
+                        "side": "BUY",
+                        "totalQty": "1",
+                        "executedQty": "2",
+                        "algoStatus": "WORKING",
+                        "algoType": "TWAP",
+                    }],
+                },
+            )
+        raise AssertionError(f"Unexpected mocked route: {request.method} {request.url}")
+
+    adapter = make_adapter(httpx.MockTransport(handler), clock, pair)
+    with pytest.raises(ExchangeAdapterError, match="count did not match"):
+        await adapter._get_open_spot_algo_orders()
+    await adapter.close()
+
+
+@pytest.mark.asyncio
 async def test_binance_account_max_asset_filters_are_loaded_from_signed_my_filters() -> None:
     clock = FakeClock()
     pair = instrument()
@@ -1033,11 +1114,15 @@ async def test_binance_spot_reduce_only_sell_uses_local_inventory_without_venue_
                     ]
                 },
             )
+        if path == "/sapi/v1/algo/spot/openOrders":
+            return httpx.Response(200, json={"total": 0, "orders": []})
         if path == "/api/v3/myFilters":
             return httpx.Response(
                 200,
                 json={"exchangeFilters": [], "symbolFilters": [], "assetFilters": [], "rateLimits": []},
             )
+        if path == "/sapi/v1/algo/spot/openOrders":
+            return httpx.Response(200, json={"total": 0, "orders": []})
         if path == "/api/v3/account/commission":
             return httpx.Response(
                 200,

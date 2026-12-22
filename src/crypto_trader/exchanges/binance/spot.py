@@ -563,6 +563,67 @@ class BinanceSpotAdapter:
             )
         return average
 
+    async def _get_open_spot_algo_orders(
+        self,
+    ) -> tuple[tuple[str, str, Decimal], ...]:
+        """Return open Spot TWAP/VP order symbol, side and remaining base quantity."""
+        payload = await self._signed_request(
+            "GET",
+            "/sapi/v1/algo/spot/openOrders",
+            {},
+        )
+        if not isinstance(payload, dict) or not isinstance(payload.get("orders"), list):
+            raise ExchangeAdapterError(
+                ExchangeErrorCode.UNKNOWN,
+                "Binance Spot algo open-orders response was malformed.",
+            )
+        total = payload.get("total")
+        if total is not None and (
+            isinstance(total, bool)
+            or not isinstance(total, int)
+            or total < 0
+            or total != len(payload["orders"])
+        ):
+            raise ExchangeAdapterError(
+                ExchangeErrorCode.UNKNOWN,
+                "Binance Spot algo open-orders count did not match its rows.",
+            )
+        orders: list[tuple[str, str, Decimal]] = []
+        for item in payload["orders"]:
+            if not isinstance(item, dict):
+                raise ExchangeAdapterError(
+                    ExchangeErrorCode.UNKNOWN,
+                    "Binance Spot algo open-order row was malformed.",
+                )
+            symbol = item.get("symbol")
+            side = str(item.get("side", "")).upper()
+            try:
+                total_quantity = Decimal(str(item.get("totalQty", "")))
+                executed_quantity = Decimal(str(item.get("executedQty", "")))
+            except Exception as exc:
+                raise ExchangeAdapterError(
+                    ExchangeErrorCode.UNKNOWN,
+                    "Binance Spot algo open-order quantities were malformed.",
+                ) from exc
+            if (
+                not isinstance(symbol, str)
+                or not symbol
+                or side not in {"BUY", "SELL"}
+                or not total_quantity.is_finite()
+                or not executed_quantity.is_finite()
+                or total_quantity <= _ZERO
+                or executed_quantity < _ZERO
+                or executed_quantity > total_quantity
+            ):
+                raise ExchangeAdapterError(
+                    ExchangeErrorCode.UNKNOWN,
+                    "Binance Spot algo open-order fields were outside valid bounds.",
+                )
+            remaining = total_quantity - executed_quantity
+            if remaining > _ZERO:
+                orders.append((symbol, side, remaining))
+        return tuple(orders)
+
     async def _get_account_filters(
         self,
         instrument: Instrument,
@@ -998,7 +1059,21 @@ class BinanceSpotAdapter:
             1 for item in open_orders
             if self._known_orders.get(item.client_order_id) == order.instrument
         )
-        exchange_open_order_count = len(open_orders)
+        spot_algo_orders = await self._get_open_spot_algo_orders()
+        resolved_algo_orders: list[tuple[Instrument, str, Decimal]] = []
+        for algo_symbol, algo_side, remaining in spot_algo_orders:
+            algo_instrument = await self._resolve_instrument(algo_symbol)
+            if algo_instrument is None:
+                raise ExchangeAdapterError(
+                    ExchangeErrorCode.INVALID_SYMBOL,
+                    "Cannot resolve a Binance Spot algo order to a normalized instrument.",
+                )
+            resolved_algo_orders.append((algo_instrument, algo_side, remaining))
+        open_order_count += sum(
+            1 for algo_instrument, _, _ in resolved_algo_orders
+            if algo_instrument == order.instrument
+        )
+        exchange_open_order_count = len(open_orders) + len(resolved_algo_orders)
         balances = {item.asset: item for item in await self.get_balances()}
         base_balance = balances.get(
             order.instrument.base_asset,
@@ -1008,6 +1083,13 @@ class BinanceSpotAdapter:
             (
                 remaining
                 for instrument, side, remaining in self._open_order_details.values()
+                if instrument.base_asset == order.instrument.base_asset and side == "BUY"
+            ),
+            start=_ZERO,
+        ) + sum(
+            (
+                remaining
+                for instrument, side, remaining in resolved_algo_orders
                 if instrument.base_asset == order.instrument.base_asset and side == "BUY"
             ),
             start=_ZERO,
