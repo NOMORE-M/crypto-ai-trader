@@ -10,7 +10,7 @@ The repository was fetched/read through the connected GitHub repository API; thi
 |---|---|---|---|
 | [BOTH] Initial repository inventory: README and linked docs, tracked tree, execution/data paths, branches, PRs, issues and recent commits | BOTH (Worker 1 performed initial pass; Worker 2 audit is in `docs/AUDIT_INVENTORY_2026-12-22.md`) | main | Complete; Worker 2 may amend |
 | [WORKER 1] Daily mark-to-market daily-loss gate | Worker 1 | historical `fix/daily-mark-to-market-loss-20261222` | Already integrated on current main: persisted UTC-day opening-equity baseline and unrealised-loss regression tests present. Historical branch diverges and is not being reused/deleted. |
-| [WORKER 1] Durable local exchange-state provider: resolve Worker 2 review findings (schema downgrade and stale write) | Worker 1 | `w1/durable-exchange-state` | Claimed by Worker 1; implementing transactional schema-version guard, revision CAS and monotonic snapshot-time validation. PR #290 remains open pending exact-head VM suite and Worker 2 review re-check. |
+| [WORKER 1] Durable local exchange-state provider: resolve Worker 2 review findings (schema downgrade and stale write) | Worker 1 | `w1/durable-exchange-state-hardening` | Implemented transactional schema-version guard, required revision CAS and monotonic snapshot-time validation; replacement PR #293 opened from current main. PR #290 is superseded and should close after PR #293 is verified. Awaiting exact-head VMware suite and Worker 2 review re-check. |
 | [WORKER 1] Spot-first accumulation / scaled-exit execution contract, constrained by the current evidence boundary | Worker 1 | Not yet claimed | Queued; no cycle-low thresholds or profitability claim without independent out-of-sample evidence |
 | [WORKER 1] Exchange adapter / Binance research and implementation | Worker 1; Worker 2 verifies official contracts | main + future task branch | Existing platform-neutral adapter, Binance Spot adapter, paper adapter and mock adapter are present. Runtime wiring and durable local-state source remain unfinished; account permissions remain unverified. |
 | [WORKER 2] Code/calculation audit of Worker 2-owned code, model/data/backtest path; research-note verification; handoffs for Worker 1-owned defects | Worker 2 | `w2/code-model-audit-20261222` (merged; deleted) | [PR #291](https://github.com/NOMORE-M/crypto-ai-trader/pull/291) merged 22 December 2026 at 05:00:16 UTC as `7e282c29e2ad59ca761f1a00995c4bc1fe2b63c3`. Exact PR head `8d91a03a7f079fa33e5616f81447cdb293cb49b8` passed owner VMware: Ruff and mypy passed; pytest 625 passed, 1 skipped, 0 failed; coverage 82%. Post-merge GitHub Python jobs failed without recorded steps/logs; cause unknown. |
@@ -21,7 +21,7 @@ The repository was fetched/read through the connected GitHub repository API; thi
 
 | From | To | What | Repro |
 |---|---|---|---|
-| None | — | No W1-owned code defect confirmed in this pass; all four fixes are within W2-owned modules. | — |
+| Worker 2 | Worker 1 | PR #290 review comments 5012130846 and 5012130854: `replace_snapshot` could downgrade an unsupported schema and a delayed writer could regress a newer snapshot. Fixed on `w1/durable-exchange-state-hardening` with transactional schema validation, compare-and-swap and timestamp checks; tests `test_unsupported_schema_cannot_be_overwritten_by_replacement`, `test_stale_snapshot_cannot_regress_newer_account_state`, and `test_stale_revision_cannot_overwrite_after_another_writer_commits`. Waiting for Worker 2 re-review. |
 
 ## Open questions for the human
 
@@ -30,8 +30,9 @@ The repository was fetched/read through the connected GitHub repository API; thi
 
 ## Pending VM test requests
 
+- Worker 1 branch `w1/durable-exchange-state-hardening` (replacement PR #293): run `ruff check src tests && mypy && pytest --cov=crypto_trader --cov-report=term-missing` on the exact branch head after pull. Paste the full output, Python version and `git rev-parse HEAD`; no remote test result is claimed. Money-path merge also requires Worker 2 re-review of schema downgrade and stale-writer protections. Preserve existing owner-local untracked files, DBs/WAL/SHM and credentials; do not use authenticated exchange access.
 - W2 branch `w2/code-model-audit-20261222`: complete. PR #291 merged as `7e282c29e2ad59ca761f1a00995c4bc1fe2b63c3` after exact-head owner VMware acceptance on `8d91a03a7f079fa33e5616f81447cdb293cb49b8`: Ruff passed, mypy passed on 20 source files, pytest **625 passed, 1 skipped, 0 failed in 44.56s**, 82% total coverage. The optional read-only Binance integration test was skipped. The Worker 2 branch was automatically deleted.
-- PR #290 remains a role-confusion artifact created before correction; current W2 session is not its independent reviewer. Keep it open/unmerged until Worker 1 confirms ownership and a separate review is performed.
+- PR #290 is superseded by replacement PR #293 after its Worker 2 review found two write-safety defects; keep #290 unmerged and close it once the replacement is confirmed.
 
 
 ### Worker 2 VMware validation and repair checkpoint — 22 December 2026
