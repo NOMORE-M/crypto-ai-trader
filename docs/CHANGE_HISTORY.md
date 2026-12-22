@@ -2085,8 +2085,8 @@ Owner-supplied VMware acceptance for the initial Worker 2 branch head `20c460636
 ## PR #296 — docs: publish Worker 2 model/backtest contracts and reviews
 - Summary: Publish source-derived `model_signal.md` and `backtest_api.md` contracts; add the Worker 2 task board, branch audit, formal reviews and cleanup handoffs. Record evaluator fee-input semantics and feature-time spread limitations. Sync README, shared coordination and handover. H-W2-to-W1-001/002/003 are resolved in PR #295 source. Worker 2 approved current PR #295 head `d27f5df39822f0fd552284627b543b6423affb91` (review `6463450374`); the owner no-merge VMware batch tested its unchanged runner/code/test tree at `799b27c5cce918f9b9c85ed46890386660c61f17`. The batch passed #295 (626 passed / 1 skipped), #293 (637 / 1 skipped) and #294 (639 / 1 skipped), all at 82% coverage with Ruff/mypy passing; targeted inherited-`REPO_ROOT` pytest and seven cleanup-fixture assertions also passed. Current #293/#294/#297 branch tips (`6d8d0c9ef487ec5120bb610d4774aaab70f9c578`, `e015e680704ac62ce938fc426bdd0bb136a529a6`, `9a5cdcb08ceedc0358a72caf524b1734573e7b45`) are documentation-only change-history descendants, separately reviewed by Worker 2; merge mode must test exact live heads. Detailed SHAs and safety state are archived in `docs/coordination/vm_results/2026-12-23-pr295-exact-head-batch.md`. Cleanup was dry-run; no branches were deleted. No Python behavior tests are claimed for this docs-only PR, and no new training/backtest was performed.
 
-- Merged (UTC): pending
-- Merge commit: pending
+- Merged (UTC): 2026-12-22 16:13:41 UTC
+- Merge commit: [0a59d4c](https://github.com/NOMORE-M/crypto-ai-trader/commit/0a59d4c4152f40d68bd9ab1f297ecb254de91605)
 - **Pull request:** [#296](https://github.com/NOMORE-M/crypto-ai-trader/pull/296).
 - Summary: Publish source-derived `model_signal.md` and `backtest_api.md` contracts; add the Worker 2 task board, branch audit, formal reviews and cleanup handoffs. Record evaluator fee-input semantics and feature-time spread limitations. Sync README, shared coordination and handover. H-W2-to-W1-001/002/003 are resolved in PR #295 source. Worker 2 approved current PR #295 head `07bc8e4a7d3a1c776ad2133b75ee7fa6846423df` (review `6463353980`); the owner no-merge VMware batch tested its unchanged code/test tree at `799b27c5cce918f9b9c85ed46890386660c61f17`. The batch passed #295 (626 passed / 1 skipped), #293 (637 / 1 skipped) and #294 (639 / 1 skipped), all at 82% coverage with Ruff/mypy passing; targeted inherited-`REPO_ROOT` pytest and seven cleanup-fixture assertions also passed. The current #295 tip is a docs-only descendant; merge mode must re-test its exact head. Detailed SHAs and safety state are archived in `docs/coordination/vm_results/2026-12-23-pr295-exact-head-batch.md`. Cleanup was dry-run; no branches were deleted. No Python behavior tests are claimed for this docs-only PR, and no new training/backtest was performed.
 
@@ -2119,8 +2119,8 @@ Owner-supplied VMware acceptance for the initial Worker 2 branch head `20c460636
 
 ## PR #295 — chore: add safe VMware test and merge helpers (23 December 2026)
 
-- Merged (UTC): pending
-- Merge commit: pending
+- Merged (UTC): 2026-12-22 16:14:43 UTC
+- Merge commit: [03bea41](https://github.com/NOMORE-M/crypto-ai-trader/commit/03bea41c61021702449cd27ede84df39180871f6)
 - Summary: Adds an owner-VMware test runner, an exact-HEAD PR merge helper and a branch cleanup tool with independent local/remote classification, expected-SHA conditional deletion and race-regression fixtures.
 - Pull request: [#295](https://github.com/NOMORE-M/crypto-ai-trader/pull/295), branch `w1/vm-test-runner`.
 - `scripts/run_tests.sh` runs Ruff, strict mypy and full pytest coverage using the existing environment without installing dependencies. `scripts/vm_test.sh` checks exact remote branch heads, validates an open PR targeting `main`, requires a Worker 2 review file for money-path PRs, and pins the squash merge to the exact tested SHA with `--match-head-commit`.
@@ -2138,8 +2138,8 @@ Owner-supplied VMware acceptance for the initial Worker 2 branch head `20c460636
 
 ## PR #297 — docs: define exchange adapter and strategy API contracts (23 December 2026)
 
-- Merged (UTC): pending
-- Merge commit: pending
+- Merged (UTC): 2026-12-22 16:17:26 UTC
+- Merge commit: [c44c13b](https://github.com/NOMORE-M/crypto-ai-trader/commit/c44c13b48269227676f9e68767603987231b2b7e)
 - Summary: Publishes Worker 1's normalized exchange-adapter and paper Spot strategy/execution interface contracts, and records the current durable local-state protocol mismatch for follow-up rather than concealing it.
 - Pull request: [#297](https://github.com/NOMORE-M/crypto-ai-trader/pull/297), branch `w1/exchange-strategy-contracts`.
 - Added `docs/contracts/exchange_adapter.md`: protocol layering, account/order/error normalization, Decimal and UTC semantics, dynamic filter/fee/rate-limit expectations, reconciliation lifecycle, adapter inventory and conformance checklist.
