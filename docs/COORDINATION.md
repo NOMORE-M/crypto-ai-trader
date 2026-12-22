@@ -1,8 +1,8 @@
 # Coordination
 
-Last checked: 22 December 2026 (Sydney). Default branch: `main`.
-Main head observed before this update: `4dc7ff0bb18ec1b109e4e7c8ae1f342dffd8e905`.
-The repository was fetched/read through the connected GitHub repository API; this session has no local checkout, so no local `git pull --rebase` or test run is claimed.
+Last checked: 23 December 2026 (Sydney). Default branch: `main`.
+Main head observed: `c38e03ee49f5629169b7cf8c5b201f8133889269`.
+Worker 2 per-writer task board and assumptions are in [docs/coordination/W2.md](coordination/W2.md); review verdicts are in `docs/coordination/reviews/`. This is a repository-side documentation update; no local VMware test is claimed.
 
 ## Task board
 
@@ -10,18 +10,18 @@ The repository was fetched/read through the connected GitHub repository API; thi
 |---|---|---|---|
 | [BOTH] Initial repository inventory: README and linked docs, tracked tree, execution/data paths, branches, PRs, issues and recent commits | BOTH (Worker 1 performed initial pass; Worker 2 audit is in `docs/AUDIT_INVENTORY_2026-12-22.md`) | main | Complete; Worker 2 may amend |
 | [WORKER 1] Daily mark-to-market daily-loss gate | Worker 1 | historical `fix/daily-mark-to-market-loss-20261222` | Already integrated on current main: persisted UTC-day opening-equity baseline and unrealised-loss regression tests present. Historical branch diverges and is not being reused/deleted. |
-| [WORKER 1] Durable local exchange-state provider: resolve Worker 2 review findings (schema downgrade and stale write) | Worker 1 | `w1/durable-exchange-state` | Claimed by Worker 1; implementing transactional schema-version guard, revision CAS and monotonic snapshot-time validation. PR #290 remains open pending exact-head VM suite and Worker 2 review re-check. |
-| [WORKER 1] Spot-first accumulation / scaled-exit execution contract, constrained by the current evidence boundary | Worker 1 | Not yet claimed | Queued; no cycle-low thresholds or profitability claim without independent out-of-sample evidence |
+| [WORKER 1] Durable local exchange-state provider | Worker 1 | `w1/durable-exchange-state-hardening`, [PR #293](https://github.com/NOMORE-M/crypto-ai-trader/pull/293) | Worker 2 approved current head `32a94da8d91c5da6e2ae256e10330ee8b3019e5a`; source/test code blobs match owner-tested SHA `d977e79c8d9f6dc8da055ce751de5f32d34cebc6`. Fresh full suite on current tip pending. |
+| [WORKER 1] Spot-first accumulation / scaled-exit execution contract | Worker 1 | `w1/spot-accumulation-execution`, [PR #294](https://github.com/NOMORE-M/crypto-ai-trader/pull/294) | Worker 2 approved current head `78ebb23789fb96b4a1597dea481deb0902f52751`; source/test code blobs match owner-tested SHA `166b1045613c0bfa969402373806b425be2ac663`. Fresh full suite on current tip pending; no cycle-low or profitability claim. |
 | [WORKER 1] Exchange adapter / Binance research and implementation | Worker 1; Worker 2 verifies official contracts | main + future task branch | Existing platform-neutral adapter, Binance Spot adapter, paper adapter and mock adapter are present. Runtime wiring and durable local-state source remain unfinished; account permissions remain unverified. |
-| [WORKER 2] Code/calculation audit of Worker 2-owned code, model/data/backtest path; research-note verification; handoffs for Worker 1-owned defects | Worker 2 | `w2/code-model-audit-20261222` (merged; deleted) | [PR #291](https://github.com/NOMORE-M/crypto-ai-trader/pull/291) merged 22 December 2026 at 05:00:16 UTC as `7e282c29e2ad59ca761f1a00995c4bc1fe2b63c3`. Exact PR head `8d91a03a7f079fa33e5616f81447cdb293cb49b8` passed owner VMware: Ruff and mypy passed; pytest 625 passed, 1 skipped, 0 failed; coverage 82%. Post-merge GitHub Python jobs failed without recorded steps/logs; cause unknown. |
-| [WORKER 2] Independent baseline / long-cycle accumulation strategy evaluation | Worker 2 | `w2/code-model-audit-20261222` | Source paths and paper evaluation gates reviewed. No new OOS/backtest metrics; issue #94 owner-data gates still block fresh training/evaluation. Continue only once complete spread/corporate-action evidence is available. |
+| [WORKER 2] Model/backtest contracts, code/calculation audit and money-path reviews | Worker 2 | `w2/worker2-audit-reviews-coordination-20261223` | Publishing source-derived contracts and formal review verdicts for PR #293/#294. PR #291 is merged; issue #94 owner-data gates still block new training/backtest metrics. |
+| [WORKER 2] Independent baseline / long-cycle accumulation strategy evaluation | Worker 2 | Future evaluation branch | Research and source paths reviewed; no new OOS/backtest metrics. Issue #94 owner data still blocks evaluation; continue only after quote/corporate-action evidence is accepted. |
 | [BOTH] README and coordination upkeep; keep main green | BOTH | Per task | Ongoing |
 
 ## Handoffs
 
 | From | To | What | Repro |
 |---|---|---|---|
-| None | — | No W1-owned code defect confirmed in this pass; all four fixes are within W2-owned modules. | — |
+| None | — | PR #293 and #294 findings were fixed by Worker 1 and are formally reviewed/approved on current PR heads. No additional W1-owned defect confirmed in this pass. | — |
 
 ## Open questions for the human
 
@@ -30,8 +30,8 @@ The repository was fetched/read through the connected GitHub repository API; thi
 
 ## Pending VM test requests
 
-- W2 branch `w2/code-model-audit-20261222`: complete. PR #291 merged as `7e282c29e2ad59ca761f1a00995c4bc1fe2b63c3` after exact-head owner VMware acceptance on `8d91a03a7f079fa33e5616f81447cdb293cb49b8`: Ruff passed, mypy passed on 20 source files, pytest **625 passed, 1 skipped, 0 failed in 44.56s**, 82% total coverage. The optional read-only Binance integration test was skipped. The Worker 2 branch was automatically deleted.
-- PR #290 remains a role-confusion artifact created before correction; current W2 session is not its independent reviewer. Keep it open/unmerged until Worker 1 confirms ownership and a separate review is performed.
+- PR #291 is complete and merged as `7e282c29e2ad59ca761f1a00995c4bc1fe2b63c3`; exact tested head `8d91a03a7f079fa33e5616f81447cdb293cb49b8` passed Ruff/mypy and pytest **625 passed, 1 skipped**, 82% coverage.
+- Current combined VM request: syntax-check and `--no-merge` test the helper branch `w1/vm-test-runner`, then validate W2 docs branch `w2/worker2-audit-reviews-coordination-20261223`, PR #293 branch `w1/durable-exchange-state-hardening` and PR #294 branch `w1/spot-accumulation-execution`. Full exact-head output is required for all four; do not use merge mode until the helper preflight passes.
 
 
 ### Worker 2 VMware validation and repair checkpoint — 22 December 2026
