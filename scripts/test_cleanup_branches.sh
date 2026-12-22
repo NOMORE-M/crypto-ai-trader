@@ -72,6 +72,8 @@ printf 'tracked on main only\n' > dry-run-collision.txt
 git add fixture.txt dry-run-collision.txt
 git commit -m "fixture: advance main" >/dev/null
 git push origin main >/dev/null 2>&1
+git fetch origin main >/dev/null 2>&1
+git remote set-head origin main >/dev/null
 
 # Verify exact branch fetch works in a single-branch clone whose configured
 # fetch refspec includes main only. The helper must explicitly map the task ref.
