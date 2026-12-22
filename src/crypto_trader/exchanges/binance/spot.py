@@ -16,6 +16,7 @@ import math
 import re
 import sqlite3
 from collections.abc import Mapping, Sequence
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from typing import Any, Protocol, cast
@@ -42,6 +43,7 @@ from ...market_intelligence import (
     OrderBookSnapshot,
 )
 from ..base import (
+    AssetLimit,
     ExchangeAccountSnapshot,
     ExchangeAdapterError,
     ExchangeBalance,
@@ -157,6 +159,10 @@ class BinanceSpotAdapter:
         self._halted = False
         self._closed = False
         self._known_orders: dict[str, Instrument] = {}
+        # MAX_POSITION adds outstanding BUY quantities to free + locked base.
+        self._open_order_details: dict[str, tuple[Instrument, str, Decimal]] = {}
+        self._symbol_metadata: dict[str, dict[str, Any]] = {}
+        self._symbol_metadata_loaded_at: datetime | None = None
         self._order_lock = asyncio.Lock()
         self._init_journal()
         self._halted = self._read_halt_state()
@@ -295,7 +301,12 @@ class BinanceSpotAdapter:
             observed_at=self._clock.now_utc(),
         )
 
-    async def get_symbol_rules(self, instrument: Instrument) -> SymbolRules:
+    async def get_symbol_rules(
+        self,
+        instrument: Instrument,
+        *,
+        account_symbol_filters: Sequence[Mapping[str, Any]] | None = None,
+    ) -> SymbolRules:
         self._validate_instrument(instrument)
         payload = await self._public_signed_host_get(
             "/api/v3/exchangeInfo",
@@ -313,12 +324,34 @@ class BinanceSpotAdapter:
                 ExchangeErrorCode.PERMISSION,
                 "Binance Spot symbol is not enabled for trading.",
             )
-        filters = {item.get("filterType"): item for item in symbol.get("filters", [])}
+        raw_filters = symbol.get("filters", [])
+        if not isinstance(raw_filters, list) or any(
+            not isinstance(item, dict) for item in raw_filters
+        ):
+            raise ExchangeAdapterError(
+                ExchangeErrorCode.INVALID_SYMBOL,
+                "Binance symbol filter metadata is malformed.",
+            )
+        filters = {item.get("filterType"): item for item in raw_filters}
+        if account_symbol_filters is not None:
+            for item in account_symbol_filters:
+                filter_type = item.get("filterType")
+                if not isinstance(filter_type, str) or not filter_type:
+                    raise ExchangeAdapterError(
+                        ExchangeErrorCode.UNKNOWN,
+                        "Binance account symbol-filter row had no filter type.",
+                    )
+                filters[filter_type] = {**filters.get(filter_type, {}), **item}
         price = filters.get("PRICE_FILTER", {})
         lot = filters.get("LOT_SIZE", {})
         market_lot = filters.get("MARKET_LOT_SIZE", {})
         notional = filters.get("NOTIONAL")
         min_notional = filters.get("MIN_NOTIONAL")
+        percent_price = filters.get("PERCENT_PRICE")
+        percent_price_by_side = filters.get("PERCENT_PRICE_BY_SIDE")
+        max_num_orders = filters.get("MAX_NUM_ORDERS")
+        exchange_max_num_orders = filters.get("EXCHANGE_MAX_NUM_ORDERS")
+        max_position = filters.get("MAX_POSITION")
         return SymbolRules(
             instrument=instrument,
             price_tick=self._positive_or_none(price.get("tickSize")),
@@ -355,7 +388,369 @@ class BinanceSpotAdapter:
             market_lot_size_present="MARKET_LOT_SIZE" in filters,
             market_minimum_quantity=self._positive_or_none(market_lot.get("minQty")),
             market_maximum_quantity=self._positive_or_none(market_lot.get("maxQty")),
+            percent_price_multiplier_up=(
+                self._required_positive_filter_value(percent_price, "multiplierUp")
+                if percent_price is not None else None
+            ),
+            percent_price_multiplier_down=(
+                self._required_positive_filter_value(percent_price, "multiplierDown")
+                if percent_price is not None else None
+            ),
+            percent_price_avg_minutes=(
+                self._required_nonnegative_integer_filter_value(percent_price, "avgPriceMins")
+                if percent_price is not None else None
+            ),
+            percent_price_bid_multiplier_up=(
+                self._required_positive_filter_value(percent_price_by_side, "bidMultiplierUp")
+                if percent_price_by_side is not None else None
+            ),
+            percent_price_bid_multiplier_down=(
+                self._required_positive_filter_value(percent_price_by_side, "bidMultiplierDown")
+                if percent_price_by_side is not None else None
+            ),
+            percent_price_ask_multiplier_up=(
+                self._required_positive_filter_value(percent_price_by_side, "askMultiplierUp")
+                if percent_price_by_side is not None else None
+            ),
+            percent_price_ask_multiplier_down=(
+                self._required_positive_filter_value(percent_price_by_side, "askMultiplierDown")
+                if percent_price_by_side is not None else None
+            ),
+            percent_price_by_side_avg_minutes=(
+                self._required_nonnegative_integer_filter_value(
+                    percent_price_by_side, "avgPriceMins"
+                )
+                if percent_price_by_side is not None else None
+            ),
+            minimum_notional_avg_minutes=(
+                self._required_nonnegative_integer_filter_value(
+                    notional if notional is not None else min_notional, "avgPriceMins"
+                )
+                if notional is not None or min_notional is not None else None
+            ),
+            maximum_notional_avg_minutes=(
+                self._required_nonnegative_integer_filter_value(notional, "avgPriceMins")
+                if (
+                    notional is not None
+                    and self._positive_or_none(notional.get("maxNotional")) is not None
+                )
+                else None
+            ),
+            maximum_open_orders=(
+                self._required_positive_integer_filter_value(max_num_orders, "maxNumOrders")
+                if max_num_orders is not None else None
+            ),
+            maximum_exchange_open_orders=(
+                self._required_positive_integer_filter_value(
+                    exchange_max_num_orders, "maxNumOrders"
+                )
+                if exchange_max_num_orders is not None else None
+            ),
+            maximum_position=(
+                self._required_positive_filter_value(max_position, "maxPosition")
+                if max_position is not None else None
+            ),
         )
+
+    async def _get_percent_price_reference(
+        self,
+        instrument: Instrument,
+        rules: SymbolRules,
+        ticker: MarketTicker,
+        *,
+        for_market_notional: bool = False,
+        for_limit_price: bool = True,
+    ) -> Decimal | None:
+        windows = {
+            value
+            for value in (
+                rules.percent_price_avg_minutes if for_limit_price else None,
+                rules.percent_price_by_side_avg_minutes if for_limit_price else None,
+                (
+                    rules.minimum_notional_avg_minutes
+                    if for_market_notional
+                    and rules.minimum_notional is not None
+                    and rules.minimum_notional_applies_to_market
+                    else None
+                ),
+                (
+                    rules.maximum_notional_avg_minutes
+                    if for_market_notional
+                    and rules.maximum_notional is not None
+                    and rules.maximum_notional_applies_to_market
+                    else None
+                ),
+            )
+            if value is not None
+        }
+        if not windows:
+            return None
+
+        # Binance applies a non-null symbol reference price before using the
+        # filter's VWAP fallback. A last-price/avgPrice approximation would be
+        # wrong for symbols that currently have a separate reference price.
+        reference_payload: Any | None
+        try:
+            reference_payload = await self._public_signed_host_get(
+                "/api/v3/referencePrice",
+                {"symbol": self._symbol(instrument)},
+            )
+        except ExchangeAdapterError as exc:
+            if exc.venue_code != "-2043":
+                raise
+            reference_payload = None
+
+        if reference_payload is not None:
+            if not isinstance(reference_payload, dict):
+                raise ExchangeAdapterError(
+                    ExchangeErrorCode.UNAVAILABLE,
+                    "Binance reference-price response was malformed.",
+                )
+            raw_reference = reference_payload.get("referencePrice")
+            if raw_reference is not None:
+                reference = self._positive_or_none(raw_reference)
+                timestamp = reference_payload.get("timestamp")
+                if (
+                    reference is None
+                    or isinstance(timestamp, bool)
+                    or not isinstance(timestamp, int)
+                    or timestamp <= 0
+                ):
+                    raise ExchangeAdapterError(
+                        ExchangeErrorCode.UNAVAILABLE,
+                        "Binance reference-price response was incomplete.",
+                    )
+                observed_at = datetime.fromtimestamp(timestamp / 1000, tz=UTC)
+                age = (self._clock.now_utc() - observed_at).total_seconds()
+                if age < -2.0 or age > self._max_market_data_age_seconds:
+                    raise ExchangeAdapterError(
+                        ExchangeErrorCode.UNAVAILABLE,
+                        (
+                            "Binance reference price is stale or future-dated; "
+                            "dynamic price filter gate is closed."
+                        ),
+                    )
+                return reference
+
+        # No reference price is currently set (or Binance returned -2043):
+        # fall back to last trade when avgPriceMins is zero, otherwise to the
+        # documented five-minute average endpoint.
+        if len(windows) != 1:
+            raise ExchangeAdapterError(
+                ExchangeErrorCode.INVALID_ORDER,
+                (
+                    "Binance price-band filters require different fallback windows; "
+                    "local validation is unavailable."
+                ),
+            )
+        minutes = next(iter(windows))
+        if minutes == 0:
+            return ticker.last_price
+        if minutes != 5:
+            raise ExchangeAdapterError(
+                ExchangeErrorCode.INVALID_ORDER,
+                "Binance average-price window is unsupported by the public avgPrice endpoint.",
+            )
+        payload = await self._public_signed_host_get(
+            "/api/v3/avgPrice",
+            {"symbol": self._symbol(instrument)},
+        )
+        if not isinstance(payload, dict) or payload.get("mins") != minutes:
+            raise ExchangeAdapterError(
+                ExchangeErrorCode.UNAVAILABLE,
+                "Binance average-price response does not match the symbol filter window.",
+            )
+        average = self._positive_or_none(payload.get("price"))
+        close_time = payload.get("closeTime")
+        if (
+            average is None
+            or isinstance(close_time, bool)
+            or not isinstance(close_time, int)
+            or close_time <= 0
+        ):
+            raise ExchangeAdapterError(
+                ExchangeErrorCode.UNAVAILABLE,
+                "Binance average-price response was incomplete.",
+            )
+        observed_at = datetime.fromtimestamp(close_time / 1000, tz=UTC)
+        age = (self._clock.now_utc() - observed_at).total_seconds()
+        if age < -2.0 or age > self._max_market_data_age_seconds:
+            raise ExchangeAdapterError(
+                ExchangeErrorCode.UNAVAILABLE,
+                (
+                    "Binance average price is stale or future-dated; "
+                    "dynamic price filter gate is closed."
+                ),
+            )
+        return average
+
+    async def _get_open_spot_algo_orders(
+        self,
+    ) -> tuple[tuple[str, str, Decimal], ...]:
+        """Return open Spot TWAP/VP order symbol, side and remaining base quantity."""
+        payload = await self._signed_request(
+            "GET",
+            "/sapi/v1/algo/spot/openOrders",
+            {},
+        )
+        if not isinstance(payload, dict):
+            raise ExchangeAdapterError(
+                ExchangeErrorCode.UNKNOWN,
+                "Binance Spot algo open-orders response was malformed.",
+            )
+        total = payload.get("total")
+        raw_orders = payload.get("orders")
+        if raw_orders is None and total == 0:
+            raw_orders = []
+        if not isinstance(raw_orders, list):
+            raise ExchangeAdapterError(
+                ExchangeErrorCode.UNKNOWN,
+                "Binance Spot algo open-orders response was malformed.",
+            )
+        if total is not None and (
+            isinstance(total, bool)
+            or not isinstance(total, int)
+            or total < 0
+            or total != len(raw_orders)
+        ):
+            raise ExchangeAdapterError(
+                ExchangeErrorCode.UNKNOWN,
+                "Binance Spot algo open-orders count did not match its rows.",
+            )
+        orders: list[tuple[str, str, Decimal]] = []
+        for item in raw_orders:
+            if not isinstance(item, dict):
+                raise ExchangeAdapterError(
+                    ExchangeErrorCode.UNKNOWN,
+                    "Binance Spot algo open-order row was malformed.",
+                )
+            symbol = item.get("symbol")
+            side = str(item.get("side", "")).upper()
+            try:
+                total_quantity = Decimal(str(item.get("totalQty", "")))
+                executed_quantity = Decimal(str(item.get("executedQty", "")))
+            except Exception as exc:
+                raise ExchangeAdapterError(
+                    ExchangeErrorCode.UNKNOWN,
+                    "Binance Spot algo open-order quantities were malformed.",
+                ) from exc
+            if (
+                not isinstance(symbol, str)
+                or not symbol
+                or side not in {"BUY", "SELL"}
+                or not total_quantity.is_finite()
+                or not executed_quantity.is_finite()
+                or total_quantity <= _ZERO
+                or executed_quantity < _ZERO
+                or executed_quantity > total_quantity
+            ):
+                raise ExchangeAdapterError(
+                    ExchangeErrorCode.UNKNOWN,
+                    "Binance Spot algo open-order fields were outside valid bounds.",
+                )
+            remaining = total_quantity - executed_quantity
+            if remaining > _ZERO:
+                orders.append((symbol, side, remaining))
+        return tuple(orders)
+
+    async def _get_account_filters(
+        self,
+        instrument: Instrument,
+    ) -> tuple[tuple[AssetLimit, ...], int | None, tuple[Mapping[str, Any], ...]]:
+        payload = await self._signed_request(
+            "GET",
+            "/api/v3/myFilters",
+            {"symbol": self._symbol(instrument)},
+        )
+        if (
+            not isinstance(payload, dict)
+            or not isinstance(payload.get("assetFilters"), list)
+            or not isinstance(payload.get("exchangeFilters"), list)
+            or not isinstance(payload.get("symbolFilters"), list)
+        ):
+            raise ExchangeAdapterError(
+                ExchangeErrorCode.UNKNOWN,
+                "Binance account-specific filters response was malformed.",
+            )
+        symbol_filters = payload["symbolFilters"]
+        if any(
+            not isinstance(item, dict)
+            or not isinstance(item.get("filterType"), str)
+            or not item.get("filterType")
+            for item in symbol_filters
+        ):
+            raise ExchangeAdapterError(
+                ExchangeErrorCode.UNKNOWN,
+                "Binance account symbol-filter row was malformed.",
+            )
+        limits: list[AssetLimit] = []
+        maximum_exchange_orders: int | None = None
+        for item in payload["exchangeFilters"]:
+            if not isinstance(item, dict):
+                raise ExchangeAdapterError(
+                    ExchangeErrorCode.UNKNOWN,
+                    "Binance exchange filter row was malformed.",
+                )
+            if item.get("filterType") == "EXCHANGE_MAX_NUM_ORDERS":
+                maximum_exchange_orders = self._required_positive_integer_filter_value(
+                    item, "maxNumOrders"
+                )
+        for item in payload["assetFilters"]:
+            if not isinstance(item, dict):
+                raise ExchangeAdapterError(
+                    ExchangeErrorCode.UNKNOWN,
+                    "Binance account asset-filter row was malformed.",
+                )
+            if item.get("filterType") != "MAX_ASSET":
+                continue
+            asset = item.get("asset")
+            limit = self._positive_or_none(item.get("limit"))
+            if not isinstance(asset, str) or not asset.strip() or limit is None:
+                raise ExchangeAdapterError(
+                    ExchangeErrorCode.UNKNOWN,
+                    "Binance MAX_ASSET filter was malformed.",
+                )
+            limits.append(AssetLimit(asset=asset, limit=limit))
+        return tuple(limits), maximum_exchange_orders, tuple(symbol_filters)
+
+    @staticmethod
+    def _required_positive_filter_value(
+        payload: dict[str, Any],
+        field: str,
+    ) -> Decimal:
+        value = BinanceSpotAdapter._positive_or_none(payload.get(field))
+        if value is None:
+            raise ExchangeAdapterError(
+                ExchangeErrorCode.INVALID_SYMBOL,
+                f"Binance filter field {field} must be a positive number.",
+            )
+        return value
+
+    @staticmethod
+    def _required_nonnegative_integer_filter_value(
+        payload: dict[str, Any],
+        field: str,
+    ) -> int:
+        value = payload.get(field)
+        if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+            raise ExchangeAdapterError(
+                ExchangeErrorCode.INVALID_SYMBOL,
+                f"Binance filter field {field} must be a non-negative integer.",
+            )
+        return value
+
+    @staticmethod
+    def _required_positive_integer_filter_value(
+        payload: dict[str, Any],
+        field: str,
+    ) -> int:
+        value = BinanceSpotAdapter._required_nonnegative_integer_filter_value(payload, field)
+        if value < 1:
+            raise ExchangeAdapterError(
+                ExchangeErrorCode.INVALID_SYMBOL,
+                f"Binance filter field {field} must be a positive integer.",
+            )
+        return value
 
     async def get_fee_schedule(self, instrument: Instrument) -> FeeSchedule:
         self._validate_instrument(instrument)
@@ -383,6 +778,7 @@ class BinanceSpotAdapter:
             observed_at=self._clock.now_utc(),
             source="binance_account_commission",
         )
+
 
     async def get_rate_limits(self) -> Sequence[RateLimit]:
         payload = await self._public_signed_host_get("/api/v3/exchangeInfo", {})
@@ -414,10 +810,33 @@ class BinanceSpotAdapter:
     ) -> Sequence[OrderResult]:
         params = {"symbol": self._symbol(instrument)} if instrument is not None else {}
         payload = await self._signed_request("GET", "/api/v3/openOrders", params)
+        if not isinstance(payload, list):
+            raise ExchangeAdapterError(
+                ExchangeErrorCode.UNKNOWN,
+                "Binance open-orders response was malformed.",
+            )
+        if instrument is None:
+            self._open_order_details.clear()
+        else:
+            self._open_order_details = {
+                client_id: details
+                for client_id, details in self._open_order_details.items()
+                if details[0] != instrument
+            }
         results: list[OrderResult] = []
         for item in payload:
+            if not isinstance(item, dict):
+                raise ExchangeAdapterError(
+                    ExchangeErrorCode.UNKNOWN,
+                    "Binance open-order row was malformed.",
+                )
             client_id = str(item.get("clientOrderId", ""))
             symbol = str(item.get("symbol", ""))
+            if not client_id or not symbol:
+                raise ExchangeAdapterError(
+                    ExchangeErrorCode.UNKNOWN,
+                    "Binance open-order identity fields were missing.",
+                )
             resolved = instrument or await self._resolve_instrument(symbol, client_id)
             if resolved is None:
                 raise ExchangeAdapterError(
@@ -426,8 +845,84 @@ class BinanceSpotAdapter:
                 )
             if client_id:
                 self._known_orders[client_id] = resolved
+                try:
+                    original = Decimal(str(item.get("origQty", "0")))
+                    executed = Decimal(str(item.get("executedQty", "0")))
+                except Exception as exc:
+                    raise ExchangeAdapterError(
+                        ExchangeErrorCode.UNKNOWN,
+                        "Binance open-order quantities were malformed.",
+                    ) from exc
+                if (
+                    not original.is_finite()
+                    or not executed.is_finite()
+                    or original <= _ZERO
+                    or executed < _ZERO
+                    or executed > original
+                ):
+                    raise ExchangeAdapterError(
+                        ExchangeErrorCode.UNKNOWN,
+                        "Binance open-order quantities were outside valid bounds.",
+                    )
+                side = str(item.get("side", "")).upper()
+                if side not in {"BUY", "SELL"}:
+                    raise ExchangeAdapterError(
+                        ExchangeErrorCode.UNKNOWN,
+                        "Binance open-order side was invalid.",
+                    )
+                self._open_order_details[client_id] = (
+                    resolved,
+                    side,
+                    original - executed,
+                )
             results.append(self._result_from_payload(item))
         return tuple(results)
+
+    async def _get_symbol_metadata(self) -> dict[str, dict[str, Any]]:
+        """Return a short-lived all-symbol map used to normalize existing open orders.
+
+        One exchangeInfo request covers all open-order rows. Per-symbol lookup in
+        this path would multiply request weight by the number of unrelated orders.
+        """
+        now = self._clock.now_utc()
+        if (
+            self._symbol_metadata
+            and self._symbol_metadata_loaded_at is not None
+            and (now - self._symbol_metadata_loaded_at).total_seconds() <= 60
+        ):
+            return self._symbol_metadata
+
+        payload = await self._public_signed_host_get("/api/v3/exchangeInfo", {})
+        if not isinstance(payload, dict) or not isinstance(payload.get("symbols"), list):
+            raise ExchangeAdapterError(
+                ExchangeErrorCode.UNAVAILABLE,
+                "Binance all-symbol metadata response was malformed.",
+            )
+        metadata: dict[str, dict[str, Any]] = {}
+        for item in payload["symbols"]:
+            if not isinstance(item, dict):
+                raise ExchangeAdapterError(
+                    ExchangeErrorCode.UNAVAILABLE,
+                    "Binance all-symbol metadata contains a malformed row.",
+                )
+            symbol = item.get("symbol")
+            base_asset = item.get("baseAsset")
+            quote_asset = item.get("quoteAsset")
+            if (
+                not isinstance(symbol, str)
+                or not symbol
+                or not isinstance(base_asset, str)
+                or not base_asset
+                or not isinstance(quote_asset, str)
+                or not quote_asset
+            ):
+                # Rows without a usable trading identity cannot be used to
+                # reconcile an open order and are omitted from this map.
+                continue
+            metadata[symbol] = item
+        self._symbol_metadata = metadata
+        self._symbol_metadata_loaded_at = now
+        return metadata
 
     async def _resolve_instrument(
         self,
@@ -441,13 +936,11 @@ class BinanceSpotAdapter:
             journal_instrument = self._journal_instrument(client_order_id)
             if journal_instrument is not None and self._symbol(journal_instrument) == symbol:
                 return journal_instrument
-        payload = await self._public_signed_host_get("/api/v3/exchangeInfo", {"symbol": symbol})
-        symbols = payload.get("symbols", []) if isinstance(payload, dict) else []
-        if len(symbols) != 1:
+        item = (await self._get_symbol_metadata()).get(symbol)
+        if item is None:
             return None
-        item = symbols[0]
-        if item.get("status") != "TRADING" or item.get("isSpotTradingAllowed") is False:
-            return None
+        # Existing orders still need to be queryable/cancellable when the pair is
+        # HALT/BREAK/CANCEL_ONLY or no longer accepts new Spot entries.
         return Instrument(
             exchange_id="binance",
             symbol=f"{item['baseAsset']}/{item['quoteAsset']}",
@@ -457,7 +950,10 @@ class BinanceSpotAdapter:
             product_type="spot",
             supports_long=True,
             supports_short=False,
-            is_active=True,
+            is_active=(
+                item.get("status") == "TRADING"
+                and item.get("isSpotTradingAllowed") is not False
+            ),
         )
 
     async def get_order(self, client_order_id: str) -> OrderResult | None:
@@ -589,17 +1085,105 @@ class BinanceSpotAdapter:
                 )
 
         ticker = await self.get_ticker(order.instrument)
-        rules = await self.get_symbol_rules(order.instrument)
         price = order.limit_price or (
             ticker.ask_price or ticker.last_price
             if order.side is OrderSide.BUY
             else ticker.bid_price or ticker.last_price
         )
-        violations = rules.validate_order(order, reference_price=price)
+        open_orders = await self.list_open_orders()
+        open_order_count = sum(
+            1 for item in open_orders
+            if self._known_orders.get(item.client_order_id) == order.instrument
+        )
+        spot_algo_orders = await self._get_open_spot_algo_orders()
+        resolved_algo_orders: list[tuple[Instrument, str, Decimal]] = []
+        for algo_symbol, algo_side, remaining in spot_algo_orders:
+            algo_instrument = await self._resolve_instrument(algo_symbol)
+            if algo_instrument is None:
+                raise ExchangeAdapterError(
+                    ExchangeErrorCode.INVALID_SYMBOL,
+                    "Cannot resolve a Binance Spot algo order to a normalized instrument.",
+                )
+            resolved_algo_orders.append((algo_instrument, algo_side, remaining))
+        open_order_count += sum(
+            1 for algo_instrument, _, _ in resolved_algo_orders
+            if algo_instrument == order.instrument
+        )
+        exchange_open_order_count = len(open_orders) + len(resolved_algo_orders)
+        balances = {item.asset: item for item in await self.get_balances()}
+        base_balance = balances.get(
+            order.instrument.base_asset,
+            ExchangeBalance(order.instrument.base_asset, _ZERO),
+        ).total
+        open_buy_quantity = sum(
+            (
+                remaining
+                for instrument, side, remaining in self._open_order_details.values()
+                if instrument.base_asset == order.instrument.base_asset and side == "BUY"
+            ),
+            start=_ZERO,
+        ) + sum(
+            (
+                remaining
+                for instrument, side, remaining in resolved_algo_orders
+                if instrument.base_asset == order.instrument.base_asset and side == "BUY"
+            ),
+            start=_ZERO,
+        )
+        account_asset_limits, account_exchange_order_limit, account_symbol_filters = (
+            await self._get_account_filters(order.instrument)
+        )
+        rules = await self.get_symbol_rules(
+            order.instrument,
+            account_symbol_filters=account_symbol_filters,
+        )
+        percent_price_reference = await self._get_percent_price_reference(
+            order.instrument, rules, ticker
+        ) if order.order_type is OrderType.LIMIT else None
+        market_notional_reference = await self._get_percent_price_reference(
+            order.instrument,
+            rules,
+            ticker,
+            for_market_notional=True,
+            for_limit_price=False,
+        ) if (
+            order.order_type is OrderType.MARKET
+            and (
+                rules.minimum_notional is not None
+                and rules.minimum_notional_applies_to_market
+                or rules.maximum_notional is not None
+                and rules.maximum_notional_applies_to_market
+            )
+        ) else None
+        exchange_order_limits = [
+            value for value in (
+                rules.maximum_exchange_open_orders,
+                account_exchange_order_limit,
+            ) if value is not None
+        ]
+        rules = replace(
+            rules,
+            asset_limits=account_asset_limits,
+            maximum_exchange_open_orders=(
+                min(exchange_order_limits) if exchange_order_limits else None
+            ),
+        )
+        validation_price = (
+            market_notional_reference
+            if order.order_type is OrderType.MARKET
+            else price
+        )
+        violations = rules.validate_order(
+            order,
+            reference_price=validation_price,
+            percent_price_reference=percent_price_reference,
+            open_order_count=open_order_count,
+            base_position_quantity=base_balance + open_buy_quantity,
+            exchange_open_order_count=exchange_open_order_count,
+        )
         if violations:
             raise ExchangeAdapterError(ExchangeErrorCode.INVALID_ORDER, ",".join(violations))
         fees = await self.get_fee_schedule(order.instrument)
-        balances = {item.asset: item for item in await self.get_balances()}
         if order.side is OrderSide.BUY:
             available = balances.get(
                 order.instrument.quote_asset,
@@ -1308,6 +1892,7 @@ class BinanceSpotAdapter:
             if isinstance(values, dict) and side in values:
                 total += Decimal(str(values[side]))
         return total
+
 
     @staticmethod
     def _retry_after(response: httpx.Response) -> float | None:

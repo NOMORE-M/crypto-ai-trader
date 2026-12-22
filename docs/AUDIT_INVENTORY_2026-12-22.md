@@ -256,15 +256,17 @@ No commented-out executable blocks or unexplained `pass` bodies were found by th
 
 ## Current 22 December post-merge addendum
 
-- **Current `main`:** contains code-bearing PR #280 plus documentation-only follow-ups #281–#285; PR #284 merged as `3c8eb1f3d463568cc53c723b69c5ee3ae3fd2435` at 23:37:15 UTC and PR #285 as `dafbfa66ce77143f79955a313b72da98c19e1646` at 23:38:32 UTC on 21 December 2026. At the PR #280 code-merge point, the tree SHA `0bf85c9bca58cd6e9bf055e0fc21ae9256aeea7d` was identical to the exact owner-tested integration tree at `7964281346b4e5c6736c7ddbbadac7859fde1a8c`. The later documentation merges changed only Markdown; all 37 `src/` and `tests/` blob SHAs remain identical to that tested tree.
-- **PR #279:** merged as `ccfd74713bda7a3edc3d4803751068d8c8903d37`. Adds read-only batch-cadence/receive-time/gap reporting and strict JSON-integer bucket timestamp handling in both quote-continuity and batch-cadence SQL queries.
+- **Current `main`:** PR #286 is the latest code-bearing merge, merged at 2026-12-22 02:09:42 UTC as `8183f98c8d0eac97a1ccc1b912e1344a828ff524`. Documentation-only PRs #281–#285 preceded it; PRs #279 and #280 remain the preceding code-bearing paper diagnostics/risk-limit changes.
+- **PR #279:** merged as `ccfd74713bda7a3edc3d4803751068d8c8903d37`. Adds read-only batch-cadence/receive-time/gap reporting and strict JSON-integer bucket timestamp handling.
 - **PR #280:** merged as `ec307f8b3ca442da8f332d747eafe5023efea4aa`. Exposes existing paper risk limits to validated environment/dashboard configuration and prevents bool-as-int/float coercion.
-- **Latest owner VMware validation (Python 3.12.3, exact tested head `7964281346b4e5c6736c7ddbbadac7859fde1a8c`):** Ruff all checks passed; mypy no issues in 20 source files; pytest **601 passed, 1 skipped, 0 failed in 55.61s**; coverage **82%** (12,633 statements; 2,312 missed). The optional read-only Binance public integration test was skipped because `BINANCE_PUBLIC_INTEGRATION=1` was not enabled.
-- The hosted Actions quality jobs triggered by the two merge pushes reported failure with no executed step details. They were not used as validation evidence; the exact owner VMware output above is the acceptance record.
-- **Issue #94 is the only open issue.** Its remaining work is owner-local quote continuity/freshness, selected-signal spread validity at each held-out feature cutoff, and exhaustive exact-instrument corporate-action eligibility. PR #279's batch report is a diagnostic, not proof that these gates pass.
+- **PR #286:** merged as `8183f98c8d0eac97a1ccc1b912e1344a828ff524`; exact owner-tested head `6e87642a97e59e44081d9e028c796c34678e0830`. Adds side-aware fee components and conservative undiscounted BUY funds preflight.
+- **Latest owner VMware validation (Python 3.12.3, exact tested PR #286 head):** Ruff all checks passed; mypy no issues in 20 source files; pytest **602 passed, 1 skipped, 0 failed in 43.12s**; coverage **82%** (12,643 statements; 2,312 missed). The optional read-only Binance public integration test was skipped because `BINANCE_PUBLIC_INTEGRATION=1` was not enabled.
+- The owner-supplied VMware output is the acceptance evidence. Hosted Actions results with no executed-step detail are not used as test evidence.
+- **Issue #94 remains open.** Remaining work is owner-local quote continuity/freshness, selected-signal spread validity at each held-out feature cutoff, and exhaustive exact-instrument corporate-action eligibility. The #279 batch report remains diagnostic, not proof that these gates pass.
 - **Model/strategy:** no new chronological walk-forward OOS metrics, entry-threshold precision/recall, confidence calibration, after-cost PnL, max drawdown, time-underwater, full-cycle bear/bull test, local-low/high detector, or DCA tranche results were measured. The checked-in 2026 sample is not multiple complete cycles and its holdout has been examined.
-- **Live readiness:** Spot only; no Margin/Futures path. No live order was sent. The adapter is isolated and not runtime-wired; durable local state, full dynamic/account filter coverage, account-specific fee treatment, absolute quantity cap and account permission confirmation remain outstanding. Keep paper mode and private keys blank.
-- **Branch hygiene:** the merged feature branches and documentation-only PR #281–#284 branches were automatically deleted. Three older non-main refs remain for review: `docs/2026-12-22-audit-research-inventory`, `feat/dashboard-log-tab-20261222`, and `fix/daily-mark-to-market-loss-20261222`. The owner also created local rescue branch `rescue/pre-switch-20261222` for detached commit `033b663e047da29d32fc067e8084d6437d97a690`; preserve it until separately reviewed.
+- **Live readiness:** Spot only; no Margin/Futures path. No live order was sent. The adapter is isolated and not runtime-wired; production durable local state, application wiring, BNB-discount/multi-asset commission handling, an absolute base-quantity cap and account/region permission confirmation remain outstanding. Draft PR #287 proposes the dynamic/account-specific filter work, but its final reconciled head is not yet VMware-validated.
+- **Branch hygiene:** PR #286's task branch was automatically deleted after merge. PRs #287 and #288 remain open; older non-main snapshots and the owner's rescue branch are preserved for separate review.
+
 
 ### Owner-local quote continuity and batch-cadence audit — 22 December 2026
 
@@ -290,11 +292,31 @@ done
 
 Keep `APP_MODEL_TRAINING_ENABLED=false`. Do not call POST `/api/training/run`, backfill, train, promote or modify the owner database/WAL/SHM, catalogue, settings, registry or paper ledger. Live trading remains disabled.
 
-## 2026-12-22 addendum — Binance commission calculation defect
+## 2026-12-22 addendum — Binance commission calculation defect (PR #286 merged)
 
 - **Files:** `src/crypto_trader/exchanges/base.py` (`FeeSchedule`); `src/crypto_trader/exchanges/binance/spot.py` (`get_fee_schedule`, BUY quote-balance precheck, commission-component summation); `tests/test_binance_spot_adapter.py` (mocked commission response regression).
 - **Cause:** the Binance account-commission response has separate `maker`, `taker`, `buyer` and `seller` components in `standardCommission`, `taxCommission` and `specialCommission`. The former parser summed only maker/taker. The BUY funds precheck also used only the taker total.
-- **Impact:** side-specific fee estimates and BUY quote-funds preflight could be understated when buyer/seller components are non-zero. No actual account commission rate was accessed.
-- **Change on `fix/binance-side-aware-commissions-20261222`:** the normalized fee schedule now records buyer/seller rates and exposes side-aware maker/taker totals; the BUY precheck uses taker + buyer. The optional BNB discount is deliberately not applied, so the precheck retains the full undiscounted rate.
-- **Regression:** `test_binance_fee_schedule_includes_side_components_and_keeps_discount_conservative` covers all three commission component groups and BNB discount flags. Full owner VMware validation is pending; no tests are claimed to pass on this branch.
+- **Impact:** side-specific fee estimates and BUY quote-funds preflight could be understated when buyer/seller components are non-zero.
+- **Fix:** merged PR #286 adds buyer/seller fractions and side-aware maker/taker methods; the BUY precheck uses taker + buyer. The optional BNB discount is deliberately not applied.
+- **Validation:** exact PR head `6e87642a97e59e44081d9e028c796c34678e0830`, Python 3.12.3: Ruff passed, mypy clean in 20 source files, pytest **602 passed, 1 skipped, 0 failed in 43.12s**, total coverage 82%. No authenticated account, API key, testnet or live order was used.
 - **Remaining fee limitation:** `OrderResult` still supports one commission asset per order. A fill sequence charging fees in multiple assets is not faithfully represented by that shape and needs a separate normalized multi-fee change before live use.
+
+## 13. Draft PR #287 — Binance dynamic and account-specific Spot filters (22 December 2026)
+
+- **Branch / PR:** `fix/binance-dynamic-spot-filters-20261222`, [draft PR #287](https://github.com/NOMORE-M/crypto-ai-trader/pull/287). This branch incorporates the already merged PR #286 side-aware fee change. After the initial VMware run found one Ruff import-order issue (mypy/pytest were not reached), the import order was corrected in commit `28f090e0a6e08b67038219f8ccee58490f643d3f`.
+- **Files:** `src/crypto_trader/exchanges/base.py` extends `SymbolRules` with dynamic price-band, order-count, average-price-window, maximum-position and account-asset-limit fields; `src/crypto_trader/exchanges/binance/spot.py` parses public and account filters, obtains reference/average price data, counts normal and Spot TWAP/VP orders, and batches symbol metadata resolution; `tests/test_binance_spot_adapter.py` adds HTTP-mock regressions for filters, account overrides, order parsing, malformed responses and request behavior.
+- **Dynamic reference:** a fresh non-null `/api/v3/referencePrice` is preferred. A null/never-set reference falls back only to the supported zero-minute ticker or five-minute `/api/v3/avgPrice` windows. Stale, malformed, unsupported or internally inconsistent values fail closed.
+- **Account limits:** `/api/v3/myFilters` symbol filters overlay public `exchangeInfo`; the adapter checks symbol/exchange normal open-order caps, includes normal and TWAP/VP outstanding BUY remainder in `MAX_POSITION`, and applies `MAX_ASSET` to base quantity or limit-order quote notional. Quote-asset `MAX_ASSET` blocks MARKET orders because eventual quote notional is unknown.
+- **Order resolution:** all-symbol `/api/v3/openOrders` is resolved through a 60-second cached `exchangeInfo` metadata map when an order is not already tracked. Unknown or malformed rows are not silently ignored. Spot TWAP/VP orders are read separately through signed `/sapi/v1/algo/spot/openOrders`; malformed responses fail closed.
+- **Research basis:** Binance-maintained `filters.md`, Spot REST reference, and Binance connector Algo SDK are linked in `docs/research/2026-12-22_binance_spot_order_safety.md`. Documented request weights total 141 for the baseline filter preflight, 143 with reference price, and 145 if a five-minute average fallback is also required, excluding other adapter requests; this is unsuitable for high-frequency use.
+- **Limitations:** the implementation supports only current MARKET/LIMIT order types and fallback windows of zero or five minutes. It does not establish account permissions/region, provide production application wiring or durable state, or resolve the existing live-readiness gaps.
+- **Validation:** the initial exact-head VMware attempt stopped at Ruff with an import-order error in `tests/test_binance_spot_adapter.py`; `mypy` and `pytest` were not reached. The import order was fixed in commit `28f090e0a6e08b67038219f8ccee58490f643d3f`. A complete rerun remains pending; no passing result is claimed for PR #287. No account, API key, testnet or live order was used.
+
+
+
+### PR #287 resilience test coverage added (22 December 2026)
+
+- `tests/test_binance_spot_adapter.py` now includes an HTTP-mock test proving a 429 read response honours `Retry-After` before a successful retry, with no network call.
+- A second HTTP-mock regression returns repeated 503 responses, crosses the configured consecutive-error threshold, then asserts a new order is blocked by the exchange halt before any order POST.
+- The test helper exposes retry and halt thresholds as explicit fixture parameters; no production source or runtime behavior changed for these tests.
+- Both regressions are part of the PR #287 branch and the stacked #288 test tree; execution is pending the exact-head owner VMware suite.

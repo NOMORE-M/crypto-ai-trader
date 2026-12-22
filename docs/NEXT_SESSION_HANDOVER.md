@@ -1753,15 +1753,31 @@ done
 - `/api/settings`: read the active `APP_CORPORATE_ACTION_CATALOGUE_PATH`. The application resolves a relative path from its own working directory, so a shell-relative path is conclusive only if that is the same directory. Inspect the real catalogue's path, metadata, validity and exact-instrument coverage read-only; the checked-in empty example is not owner-data evidence.
 - Keep `APP_MODEL_TRAINING_ENABLED=false`. Do not edit the catalogue, database/WAL/SHM, settings, registry, model artifacts or paper ledger; do not backfill, train, promote, request private exchange access or send live orders. Keep `TRADING_MODE=paper`, `LIVE_TRADING_ENABLED=false` and credentials blank.
 
-## Current open task — PR #286, 22 December 2026
+## Completed task — PR #286, 22 December 2026
 
-- Draft [PR #286 — Binance Spot side-aware commission preflight](https://github.com/NOMORE-M/crypto-ai-trader/pull/286), branch `fix/binance-side-aware-commissions-20261222`.
-- Current exact head at handover update: `b95d2984800b43f4b7ae44fcada7ef9d4eddfb81`. The branch updates the normalized `FeeSchedule` with buyer/seller components and includes the BUY surcharge in the conservative undiscounted quote-balance check. It adds a mocked account-commission regression test.
-- README, audit inventory, research note and change history are updated. VMware validation is **not yet performed** on the exact PR head; do not merge until the owner runs the complete quality suite and supplies the output.
-- No credentials/account, testnet or real order used. Paper-only mode unchanged. Remaining parallel gap: dynamic Binance filters and account-specific asset/order limits; production durable state/runtime wiring and account permission checks remain absent.
+- [PR #286 — Binance Spot side-aware commission preflight](https://github.com/NOMORE-M/crypto-ai-trader/pull/286) merged at **2026-12-22 02:09:42 UTC** as `8183f98c8d0eac97a1ccc1b912e1344a828ff524`.
+- Exact owner-tested PR head: `6e87642a97e59e44081d9e028c796c34678e0830`, Python 3.12.3. Ruff passed, mypy found no issues in 20 source files, pytest reported **602 passed, 1 skipped, 0 failed in 43.12s**, and total coverage was **82%** (12,643 statements; 2,312 missed). The one skip is the opt-in read-only Binance integration test.
+- The branch was automatically deleted after merge. The merged fix records standard/tax/special maker/taker plus buyer/seller commission, uses taker + buyer in the BUY funds preflight and does not assume a BNB discount. Multi-asset fill-fee attribution remains incomplete.
+- No authenticated account, API key, testnet or live order was used. Paper-only mode is unchanged; live adapter runtime wiring remains blocked.
 
-**Next:** run the README's single full quality command after syncing the exact PR branch. On green, update PR with the output, merge and remove its task branch. On red, diagnose the pasted traceback and fix on a new branch before rerunning. Then continue with the remaining exchange filter/account-safety gap and the owner-local issue #94 data acceptance; do not start training until its gates are met.
+## Current open task — PR #287, 22 December 2026
 
-## PR #285 merge metadata correction — 22 December 2026
+- Draft [PR #287 — dynamic and account-specific Binance Spot filters](https://github.com/NOMORE-M/crypto-ai-trader/pull/287), branch `fix/binance-dynamic-spot-filters-20261222`.
+- This branch adds `PERCENT_PRICE` / `PERCENT_PRICE_BY_SIDE` reference-price checks, account `myFilters` overlays, normal and Spot TWAP/VP open-order counts, `MAX_POSITION`, `MAX_ASSET` and cached symbol resolution. It fails closed for malformed, stale or unsupported filter reference data.
+- Reconciliation brings the exact merged PR #286 side-aware `FeeSchedule`, Binance buyer/seller commission parsing, conservative BUY quote precheck and its regression into this same branch. The first VMware run on `67e528a2cb351d517662d96d99469003ca5faab0` stopped at Ruff's import-order check; mypy and pytest were not reached. That import order is fixed in commit `28f090e0a6e08b67038219f8ccee58490f643d3f`.
+- **Validation pending:** the first attempt on code head `67e528a2cb351d517662d96d99469003ca5faab0` reported only the Ruff import-order error; `mypy` and `pytest` did not run. The import fix is in source commit `28f090e0a6e08b67038219f8ccee58490f643d3f`; subsequent docs-only follow-ups do not change Python code/tests. Record the live PR head using `git rev-parse HEAD`, then run the full README quality command on that exact SHA; do not merge on stale results.
+- Primary API contract research is documented in `docs/research/2026-12-22_binance_spot_order_safety.md`. The filter preflight request-weight estimate is 141 baseline / 143 with reference price / 145 with five-minute average fallback, before existing ticker, balances, commission and clock requests.
+- No authenticated account, private key, testnet, owner database, paper ledger or live order is used. Live mode remains disabled.
 
-GitHub reports PR [#285](https://github.com/NOMORE-M/crypto-ai-trader/pull/285) merged at **2026-12-21 23:38:32 UTC** as commit [`dafbfa66ce77143f79955a313b72da98c19e1646`](https://github.com/NOMORE-M/crypto-ai-trader/commit/dafbfa66ce77143f79955a313b72da98c19e1646). The current `main` SHA is that same commit. The stale pending metadata in `docs/CHANGE_HISTORY.md` is corrected in this branch; PR #280 remains the latest code-bearing main merge.
+**Next:** run the complete local VMware command on the reconciled PR #287 exact head. On green, merge only against that exact SHA; on red, diagnose and fix the failing branch before requesting another run. Then rebase/reconcile independent PR #288 against the resulting main and test its exact head. Continue issue #94 GET-only owner-data gates afterward; do not train, backfill, promote or change owner data.
+
+## Next independent draft — PR #288
+
+- Draft [PR #288 — fix stale quote metadata in deferred protective exits](https://github.com/NOMORE-M/crypto-ai-trader/pull/288), branch `fix/protective-exit-unavailable-quote-audit-20261222`.
+- The production-code change is separate from Binance filter/fee code: when a fresh quote fails after cancellation, it records `executable_quote_unavailable` and no executable price rather than deriving a price basis from a ticker variable left by another instrument's loop.
+- It has a two-instrument paper regression test. Its current branch base is stale; reconcile it with the resulting `main` after PR #287 is complete, refresh README/change-history/handover, then run the full exact-head quality suite. It is not validated or merged.
+
+
+## PR #285 historical merge metadata
+
+PR [#285](https://github.com/NOMORE-M/crypto-ai-trader/pull/285) merged at **2026-12-21 23:38:32 UTC** as `dafbfa66ce77143f79955a313b72da98c19e1646`. That was the main tip at the time; current `main` subsequently advanced when PR #286 merged as `8183f98c8d0eac97a1ccc1b912e1344a828ff524` on 22 December 2026. PR #286's validation/merge details are recorded above.
