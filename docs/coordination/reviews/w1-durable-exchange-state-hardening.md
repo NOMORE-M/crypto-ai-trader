@@ -1,0 +1,23 @@
+# Worker 2 review — durable exchange-state hardening
+
+- **PR:** [#293](https://github.com/NOMORE-M/crypto-ai-trader/pull/293)
+- **Branch:** `w1/durable-exchange-state-hardening`
+- **Reviewed PR head:** `32a94da8d91c5da6e2ae256e10330ee8b3019e5a`
+- **Source/test head with owner VMware evidence:** `d977e79c8d9f6dc8da055ce751de5f32d34cebc6`
+- **Exact-head relationship:** current `src/crypto_trader/exchanges/state.py` and `tests/test_exchange_state.py` blobs on PR head `32a94da8...` are unchanged from the owner-tested source/test head. The later successor commits are documentation-only.
+
+## Findings checked
+
+1. The persisted schema-version check is executed after `BEGIN IMMEDIATE` and before the write/upsert. A row from an unsupported newer schema is not silently overwritten as the current schema.
+2. Replacing already-initialised state requires `expected_revision`; revision comparison and replacement occur inside the same write transaction, preventing delayed concurrent writers from overwriting a newer revision.
+3. Snapshot time is parsed as timezone-aware and monotonicity is enforced; an older snapshot cannot replace a newer persisted snapshot.
+4. The normalised snapshot round trip includes balances, positions and open-order result details/timestamps. Decode/validation rejects malformed or non-finite numeric values, bad timestamps, invalid boolean values, unsupported schema versions and duplicate identities.
+5. Regression tests cover unsupported-schema overwrite without row mutation, stale snapshot timestamp rejection, and a delayed writer using two SQLite connections.
+
+## Evidence and scope
+
+The owner PR record reports Python 3.12.3 VMware validation on `d977e79c8d9f6dc8da055ce751de5f32d34cebc6`: Ruff passed; mypy passed in 21 source files; pytest 637 passed, 1 skipped; coverage 82%; command exit code 0. This is owner-supplied evidence, not a test run performed in this review session.
+
+This review does not establish production application wiring, an authoritative owner account-state projection, remote account bootstrap, credentials/permissions, exchange reconciliation against a real account, or live readiness. The current provider contract and PR are paper/local persistence components only. GitHub Actions has reported failed jobs with no recorded steps and unavailable logs; no infrastructure cause is inferred from those empty records. A fresh full VMware run is still required on current PR tip `32a94da8...`.
+
+VERDICT: APPROVED
