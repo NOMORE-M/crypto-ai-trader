@@ -67,4 +67,4 @@ The caller's entry/exit fee assumptions must be at least the configured paper fe
 
 ## Tests
 
-`tests/test_spot_accumulation.py` adds unit and paper-integration coverage for tick/lot rounding, fee budget reserve, fee-adjusted break-even, resting and idempotent DCA tranches, scaled limit exits, residual trailing protection and regime-exit cancellation/idempotency. No test result is claimed until the exact PR head passes the README's full VMware suite.
+`tests/test_spot_accumulation.py` adds unit and paper-integration coverage for tick/lot rounding, fee budget reserve, fee-adjusted break-even, resting and idempotent DCA tranches, scaled limit exits, residual trailing protection, a stop-loss firing while multiple take-profit orders remain open (cancelling the ladder and closing the residual position), and regime-exit cancellation/idempotency. No test result is claimed until the exact PR head passes the README's full VMware suite.
