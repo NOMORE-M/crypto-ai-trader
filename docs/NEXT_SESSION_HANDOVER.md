@@ -1,5 +1,16 @@
 # Next-session handover — Crypto AI Trader
 
+## Current Worker 1 continuation — exchange state and Spot accumulation (22 December 2026)
+
+- Current main at task start: `6edf1dc621431a37aff90a31b9315f9f7df07313`.
+- **PR #293** (`w1/durable-exchange-state-hardening`) is the replacement for closed PR #290. It adds schema-version protection inside the SQLite write transaction, mandatory revision compare-and-swap and a monotonic snapshot-time guard. Worker 2's review re-check is requested. Exact-head VMware tests have not been run.
+- **PR #294** (`w1/spot-accumulation-execution`) adds an operator-defined paper Spot execution contract: DCA limit-buy tranches, scaled reduce-only limit sells, residual stop/trailing protection and an idempotent regime-exit execution hook. It does not supply a cycle-low model or thresholds. Worker 2 review is required.
+- Full quality validation for each branch must run separately on the exact pulled head using `ruff check src tests && mypy && pytest --cov=crypto_trader --cov-report=term-missing`; record the actual HEAD, Python version and full output. This session has no Ruff/mypy/pytest result.
+- Keep `TRADING_MODE=paper`, `LIVE_TRADING_ENABLED=false`; never use credentials, private endpoints, testnet or live orders. Preserve the four owner-local untracked files and all databases/WAL/SHM; do not clean/reset/stash.
+- No cycle-low/high signal or after-cost multi-cycle strategy result is established. Worker 2 must evaluate independently after the issue #94 data gates are accepted.
+
+---
+
 
 ## CURRENT AUTHORITATIVE CHECKPOINT — 22 December 2026 (Sydney)
 
