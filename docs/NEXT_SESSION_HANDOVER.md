@@ -2012,7 +2012,7 @@ This section supersedes all earlier pending/no-merge instructions in the dated c
 - PR #294 `w1/spot-accumulation-execution` at `0c6d8696aef4b57ee18cfbd115b63a06c21b9227`: Ruff passed; mypy had no issues in 20 source files; pytest **639 passed, 1 skipped**, 82% coverage.
 - All three skips were the opt-in read-only Binance public integration test. The full batch ended `ALL_BRANCHES=PASS`; the post-run GitHub SHA still matched #295.
 - Cleanup was dry-run only. No PR or branch was merged/deleted. The checkout stayed on `w1/vm-test-runner`; the four protected untracked owner files remained present.
-- Detailed evidence: [`docs/coordination/vm_results/2026-12-23-pr295-exact-head-batch.md`](docs/coordination/vm_results/2026-12-23-pr295-exact-head-batch.md). Worker 2 approved the exact #295 head (review `6463286279`).
+- Detailed evidence: [`docs/coordination/vm_results/2026-12-23-pr295-exact-head-batch.md`](docs/coordination/vm_results/2026-12-23-pr295-exact-head-batch.md). Worker 2 approved the current #295 PR head `07bc8e4a7d3a1c776ad2133b75ee7fa6846423df` (review `6463353980`); the no-merge run tested code/test tree `799b27c5cce918f9b9c85ed46890386660c61f17`, and the live head is a docs-only descendant that must be re-tested in merge mode.
 
 ## Current dependency and next owner action
 
