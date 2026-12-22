@@ -607,7 +607,10 @@ async def test_binance_account_filters_reject_missing_symbol_filter_array() -> N
         raise AssertionError(f"Unexpected mocked route: {request.method} {request.url}")
 
     adapter = make_adapter(httpx.MockTransport(handler), clock, pair)
-    with pytest.raises(ExchangeAdapterError, match="account-specific filters response was malformed"):
+    with pytest.raises(
+        ExchangeAdapterError,
+        match="account-specific filters response was malformed",
+    ):
         await adapter._get_account_filters(pair)
     await adapter.close()
 
@@ -808,7 +811,8 @@ async def test_binance_account_max_asset_filters_are_loaded_from_signed_my_filte
 
 
 @pytest.mark.asyncio
-async def test_binance_open_orders_resolve_many_untracked_symbols_with_one_metadata_request() -> None:
+async def test_binance_open_orders_resolve_many_untracked_symbols_with_one_metadata_request(
+) -> None:
     clock = FakeClock()
     pair = instrument()
     metadata_requests = 0
@@ -1140,7 +1144,12 @@ async def test_binance_spot_reduce_only_sell_uses_local_inventory_without_venue_
         if path == "/api/v3/myFilters":
             return httpx.Response(
                 200,
-                json={"exchangeFilters": [], "symbolFilters": [], "assetFilters": [], "rateLimits": []},
+                json={
+                    "exchangeFilters": [],
+                    "symbolFilters": [],
+                    "assetFilters": [],
+                    "rateLimits": [],
+                },
             )
         if path == "/api/v3/account/commission":
             return httpx.Response(

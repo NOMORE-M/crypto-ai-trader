@@ -225,7 +225,12 @@ class SymbolRules:
             and self.minimum_price > self.maximum_price
         ):
             raise ValueError("Minimum price cannot exceed maximum price.")
-        for name in ("percent_price_avg_minutes", "percent_price_by_side_avg_minutes", "minimum_notional_avg_minutes", "maximum_notional_avg_minutes"):
+        for name in (
+            "percent_price_avg_minutes",
+            "percent_price_by_side_avg_minutes",
+            "minimum_notional_avg_minutes",
+            "maximum_notional_avg_minutes",
+        ):
             value = getattr(self, name)
             if value is not None and (
                 isinstance(value, bool) or not isinstance(value, int) or value < 0
@@ -258,7 +263,9 @@ class SymbolRules:
             ("ask", self.percent_price_ask_multiplier_up, self.percent_price_ask_multiplier_down),
         ):
             if (upper is None) != (lower is None):
-                raise ValueError(f"PERCENT_PRICE_BY_SIDE {label} multipliers must be supplied together.")
+                raise ValueError(
+                    f"PERCENT_PRICE_BY_SIDE {label} multipliers must be supplied together."
+                )
             if upper is not None and lower is not None and lower > upper:
                 raise ValueError(f"PERCENT_PRICE_BY_SIDE {label} lower multiplier exceeds upper.")
         if (self.percent_price_bid_multiplier_up is None) != (

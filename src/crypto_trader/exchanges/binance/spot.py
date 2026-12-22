@@ -325,7 +325,9 @@ class BinanceSpotAdapter:
                 "Binance Spot symbol is not enabled for trading.",
             )
         raw_filters = symbol.get("filters", [])
-        if not isinstance(raw_filters, list) or any(not isinstance(item, dict) for item in raw_filters):
+        if not isinstance(raw_filters, list) or any(
+            not isinstance(item, dict) for item in raw_filters
+        ):
             raise ExchangeAdapterError(
                 ExchangeErrorCode.INVALID_SYMBOL,
                 "Binance symbol filter metadata is malformed.",
@@ -415,7 +417,9 @@ class BinanceSpotAdapter:
                 if percent_price_by_side is not None else None
             ),
             percent_price_by_side_avg_minutes=(
-                self._required_nonnegative_integer_filter_value(percent_price_by_side, "avgPriceMins")
+                self._required_nonnegative_integer_filter_value(
+                    percent_price_by_side, "avgPriceMins"
+                )
                 if percent_price_by_side is not None else None
             ),
             minimum_notional_avg_minutes=(
@@ -426,7 +430,10 @@ class BinanceSpotAdapter:
             ),
             maximum_notional_avg_minutes=(
                 self._required_nonnegative_integer_filter_value(notional, "avgPriceMins")
-                if notional is not None and self._positive_or_none(notional.get("maxNotional")) is not None
+                if (
+                    notional is not None
+                    and self._positive_or_none(notional.get("maxNotional")) is not None
+                )
                 else None
             ),
             maximum_open_orders=(
@@ -518,7 +525,10 @@ class BinanceSpotAdapter:
                 if age < -2.0 or age > self._max_market_data_age_seconds:
                     raise ExchangeAdapterError(
                         ExchangeErrorCode.UNAVAILABLE,
-                        "Binance reference price is stale or future-dated; dynamic price filter gate is closed.",
+                        (
+                            "Binance reference price is stale or future-dated; "
+                            "dynamic price filter gate is closed."
+                        ),
                     )
                 return reference
 
@@ -528,7 +538,10 @@ class BinanceSpotAdapter:
         if len(windows) != 1:
             raise ExchangeAdapterError(
                 ExchangeErrorCode.INVALID_ORDER,
-                "Binance price-band filters require different fallback windows; local validation is unavailable.",
+                (
+                    "Binance price-band filters require different fallback windows; "
+                    "local validation is unavailable."
+                ),
             )
         minutes = next(iter(windows))
         if minutes == 0:
@@ -564,7 +577,10 @@ class BinanceSpotAdapter:
         if age < -2.0 or age > self._max_market_data_age_seconds:
             raise ExchangeAdapterError(
                 ExchangeErrorCode.UNAVAILABLE,
-                "Binance average price is stale or future-dated; dynamic price filter gate is closed.",
+                (
+                    "Binance average price is stale or future-dated; "
+                    "dynamic price filter gate is closed."
+                ),
             )
         return average
 
