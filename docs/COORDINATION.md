@@ -32,7 +32,7 @@ Worker 2 per-writer task board and assumptions are in [docs/coordination/W2.md](
 ## Pending VM test requests
 
 - PR #291 is complete and merged as `7e282c29e2ad59ca761f1a00995c4bc1fe2b63c3`; exact tested head `8d91a03a7f079fa33e5616f81447cdb293cb49b8` passed Ruff/mypy and pytest **625 passed, 1 skipped**, 82% coverage.
-- Current combined VM request: syntax-check and `--no-merge` test the helper branch `w1/vm-test-runner`, then validate W2 docs branch `w2/worker2-audit-reviews-coordination-20261223`, PR #293 branch `w1/durable-exchange-state-hardening` and PR #294 branch `w1/spot-accumulation-execution`. Full exact-head output is required for all four; do not use merge mode until the helper preflight passes.
+- Current combined VM request: syntax-check and `--no-merge` test the helper branch `w1/vm-test-runner`, then validate PR #293 branch `w1/durable-exchange-state-hardening` and PR #294 branch `w1/spot-accumulation-execution`. The Worker 2 PR #296 branch is documentation-only and does not need a Python behaviour-test run. Full exact-head output is required for the helper and both money-path PRs; do not use merge mode until the helper preflight passes.
 
 
 ### Worker 2 VMware validation and repair checkpoint — 22 December 2026
