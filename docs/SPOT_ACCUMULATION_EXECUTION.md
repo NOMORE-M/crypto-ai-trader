@@ -14,30 +14,28 @@ The implementation is in `src/crypto_trader/trading_execution.py`:
 
 ## Entry sizing
 
-For tranche (i), the planner computes:
+For tranche i, the planner computes:
 
-[
-B_i = B \times f_i
-]
+```text
+tranche_quote_budget = plan_quote_budget * budget_fraction
+quantity = floor_to_lot(
+    tranche_quote_budget / (rounded_limit_price * (1 + fee_reserve_fraction))
+)
+```
 
-[
-q_i = \operatorname{floor}_{step}
-\left(\frac{B_i}{p_i(1+r_f)}\right)
-]
-
-where (B) is the plan quote budget, (f_i) is that tranche's budget fraction, (p_i) is the limit price rounded **down** to the current price tick, and (r_f) is the explicitly configured quote-fee reserve. The fractions must be positive and sum to at most one. A limit price below one tick, a tranche that rounds to zero, an instrument minimum violation or a duplicate level after tick rounding rejects the plan rather than silently reallocating the tranche.
+The plan quote budget is multiplied by that tranche's budget fraction. Limit price is rounded **down** to the current price tick, and fee reserve is a quote-notional fraction. The fractions must be positive and sum to at most one. A limit price below one tick, a tranche that rounds to zero, an instrument minimum violation or a duplicate level after tick rounding rejects the plan rather than silently reallocating the tranche.
 
 The sum of configured tranches may be less than one; unused quote budget remains cash. This is not a martingale and does not increase a later tranche after an earlier one fails to fill.
 
 ## Profit-taking sizing and fee floor
 
-For tranche (j), quantity is rounded **down** to the lot increment:
+For tranche j, quantity is rounded **down** to the lot increment:
 
-[
-s_j = \operatorname{floor}_{step}(Q \times g_j)
-]
+```text
+sell_quantity = floor_to_lot(original_plan_position_quantity * position_fraction)
+```
 
-where (Q) is the original planned position quantity and (g_j) is the profit tranche fraction. The fractions sum to at most one. Each target is rounded **up** to the price tick and must exceed the fee-adjusted break-even price:
+The fraction is applied to the original planned position quantity, not the shrinking remainder at each fill. The fractions sum to at most one. Each target is rounded **up** to the price tick and must exceed the fee-adjusted break-even price:
 
 [
 p_{BE}=p_{entry}\frac{1+r_{entry}}{1-r_{exit}}
