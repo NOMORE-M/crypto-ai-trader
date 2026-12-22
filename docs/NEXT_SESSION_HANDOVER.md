@@ -1761,3 +1761,7 @@ done
 - No credentials/account, testnet or real order used. Paper-only mode unchanged. Remaining parallel gap: dynamic Binance filters and account-specific asset/order limits; production durable state/runtime wiring and account permission checks remain absent.
 
 **Next:** run the README's single full quality command after syncing the exact PR branch. On green, update PR with the output, merge and remove its task branch. On red, diagnose the pasted traceback and fix on a new branch before rerunning. Then continue with the remaining exchange filter/account-safety gap and the owner-local issue #94 data acceptance; do not start training until its gates are met.
+
+## PR #285 merge metadata correction — 22 December 2026
+
+GitHub reports PR [#285](https://github.com/NOMORE-M/crypto-ai-trader/pull/285) merged at **2026-12-21 23:38:32 UTC** as commit [`dafbfa66ce77143f79955a313b72da98c19e1646`](https://github.com/NOMORE-M/crypto-ai-trader/commit/dafbfa66ce77143f79955a313b72da98c19e1646). The current `main` SHA is that same commit. The stale pending metadata in `docs/CHANGE_HISTORY.md` is corrected in this branch; PR #280 remains the latest code-bearing main merge.
