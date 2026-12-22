@@ -19,6 +19,7 @@ from crypto_trader.trading_execution import (
     AccumulationTranche,
     DuplicateClientOrderIdError,
     PaperExecutionConfig,
+    PaperPortfolioError,
     ProfitTakingTranche,
     SpotAccumulationPlan,
     SpotAccumulationPlanner,
@@ -329,7 +330,8 @@ async def test_profit_taking_ladder_scales_out_and_trailing_stop_closes_remainde
 
 
 @pytest.mark.asyncio
-async def test_profit_plan_id_reuse_with_changed_levels_is_rejected_before_protection_changes() -> None:
+async def test_profit_plan_id_reuse_with_changed_levels_is_rejected_before_protection_changes(
+) -> None:
     instrument = make_instrument()
     module, _source = make_module(instrument)
     opened = await module.submit_order(make_market_buy(instrument, "open-for-plan-id-check"))
