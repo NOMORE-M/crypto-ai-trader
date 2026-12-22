@@ -86,7 +86,11 @@ class AccumulationTranche:
     budget_fraction: Decimal
 
     def __post_init__(self) -> None:
-        if not self.limit_price.is_finite() or self.limit_price <= _ZERO:
+        if (
+            not isinstance(self.limit_price, Decimal)
+            or not self.limit_price.is_finite()
+            or self.limit_price <= _ZERO
+        ):
             raise ValueError("Accumulation tranche limit_price must be positive and finite.")
         _validate_plan_fraction(self.budget_fraction, "budget_fraction")
 
@@ -104,9 +108,18 @@ class SpotAccumulationPlan:
     def __post_init__(self) -> None:
         _validate_plan_id(self.plan_id)
         _require_spot_plan_instrument(self.instrument)
-        if not self.quote_budget.is_finite() or self.quote_budget <= _ZERO:
+        if (
+            not isinstance(self.quote_budget, Decimal)
+            or not self.quote_budget.is_finite()
+            or self.quote_budget <= _ZERO
+        ):
             raise ValueError("Accumulation quote_budget must be positive and finite.")
-        _validate_plan_fraction(self.fee_reserve_fraction, "fee_reserve_fraction", allow_zero=True)
+        _validate_plan_fraction(
+            self.fee_reserve_fraction,
+            "fee_reserve_fraction",
+            allow_zero=True,
+            allow_one=False,
+        )
         if not self.tranches:
             raise ValueError("An accumulation plan requires at least one tranche.")
         if sum((item.budget_fraction for item in self.tranches), start=_ZERO) > _ONE:
@@ -146,10 +159,24 @@ class SpotProfitTakingPlan:
     def __post_init__(self) -> None:
         _validate_plan_id(self.plan_id)
         _require_spot_plan_instrument(self.instrument)
-        if not self.position_quantity.is_finite() or self.position_quantity <= _ZERO:
+        if (
+            not isinstance(self.position_quantity, Decimal)
+            or not self.position_quantity.is_finite()
+            or self.position_quantity <= _ZERO
+        ):
             raise ValueError("Profit-taking position_quantity must be positive and finite.")
-        _validate_plan_fraction(self.entry_fee_fraction, "entry_fee_fraction", allow_zero=True)
-        _validate_plan_fraction(self.exit_fee_fraction, "exit_fee_fraction", allow_zero=True)
+        _validate_plan_fraction(
+            self.entry_fee_fraction,
+            "entry_fee_fraction",
+            allow_zero=True,
+            allow_one=False,
+        )
+        _validate_plan_fraction(
+            self.exit_fee_fraction,
+            "exit_fee_fraction",
+            allow_zero=True,
+            allow_one=False,
+        )
         if not self.tranches:
             raise ValueError("A profit-taking plan requires at least one tranche.")
         if sum((item.position_fraction for item in self.tranches), start=_ZERO) > _ONE:
@@ -167,12 +194,17 @@ class SpotProfitTakingPlan:
             ("stop_loss_price", self.stop_loss_price),
             ("trailing_activation_price", self.trailing_activation_price),
         ):
-            if price is not None and (not price.is_finite() or price <= _ZERO):
+            if price is not None and (
+                not isinstance(price, Decimal)
+                or not price.is_finite()
+                or price <= _ZERO
+            ):
                 raise ValueError(f"{name} must be positive and finite.")
         if self.trailing_distance_fraction is not None:
             _validate_plan_fraction(
                 self.trailing_distance_fraction,
                 "trailing_distance_fraction",
+                allow_one=False,
             )
 
 
@@ -312,12 +344,14 @@ def _validate_plan_fraction(
     name: str,
     *,
     allow_zero: bool = False,
+    allow_one: bool = True,
 ) -> None:
+    if not isinstance(value, Decimal) or not value.is_finite():
+        raise ValueError(f"{name} must be a finite Decimal fraction.")
     lower_valid = value >= _ZERO if allow_zero else value > _ZERO
-    if not isinstance(value, Decimal) or not value.is_finite() or not lower_valid or value >= _ONE:
-        if allow_zero and value == _ONE:
-            return
-        raise ValueError(f"{name} must be a finite fraction in [0, 1) or (0, 1].")
+    upper_valid = value <= _ONE if allow_one else value < _ONE
+    if not lower_valid or not upper_valid:
+        raise ValueError(f"{name} is outside its permitted fraction range.")
 
 
 def _require_plan_increments(instrument: Instrument) -> tuple[Decimal, Decimal]:
@@ -3259,6 +3293,20 @@ class TradingExecutionModule(OrderExecutor):
             _aware_utc(self.clock.now_utc(), "clock time"),
             position.average_entry_price,
         )
+        existing_orders = [
+            self.store.get_order_details(order.client_order_id) for order in orders
+        ]
+        if position.quantity < plan.position_quantity and any(
+            item is None for item in existing_orders
+        ):
+            raise PaperPortfolioError(
+                "A reduced position can only resume an already-created profit-taking ladder."
+            )
+        await self._cancel_open_orders_for_instrument(
+            plan.instrument,
+            "profit_taking_plan_activated",
+            include_reduce_only=False,
+        )
         await self.set_exit_plan(
             plan.instrument,
             stop_loss_price=plan.stop_loss_price,
@@ -3301,7 +3349,12 @@ class TradingExecutionModule(OrderExecutor):
         if position.quantity <= _ZERO:
             raise PaperPortfolioError("A regime-change exit requires an open Spot long position.")
         exit_quantity = position.quantity if quantity is None else quantity
-        if not exit_quantity.is_finite() or exit_quantity <= _ZERO or exit_quantity > position.quantity:
+        if (
+            not isinstance(exit_quantity, Decimal)
+            or not exit_quantity.is_finite()
+            or exit_quantity <= _ZERO
+            or exit_quantity > position.quantity
+        ):
             raise ValueError("Regime-change exit quantity must be within the open Spot position.")
         if instrument.quantity_increment is not None and (
             exit_quantity % instrument.quantity_increment != _ZERO
