@@ -26,6 +26,7 @@ from crypto_trader.trading_execution import (
     SpotProfitTakingPlan,
     TradingExecutionModule,
 )
+
 NOW = datetime(2026, 12, 22, 12, 0, tzinfo=UTC)
 
 
