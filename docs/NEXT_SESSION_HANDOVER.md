@@ -1764,8 +1764,8 @@ done
 
 - Draft [PR #287 — dynamic and account-specific Binance Spot filters](https://github.com/NOMORE-M/crypto-ai-trader/pull/287), branch `fix/binance-dynamic-spot-filters-20261222`.
 - This branch adds `PERCENT_PRICE` / `PERCENT_PRICE_BY_SIDE` reference-price checks, account `myFilters` overlays, normal and Spot TWAP/VP open-order counts, `MAX_POSITION`, `MAX_ASSET` and cached symbol resolution. It fails closed for malformed, stale or unsupported filter reference data.
-- Reconciliation now brings the exact merged PR #286 side-aware `FeeSchedule`, Binance buyer/seller commission parsing, conservative BUY quote precheck and its regression into this same branch. Read the updated exact branch SHA from GitHub immediately before testing.
-- **Validation pending:** no Ruff, mypy or pytest result is claimed on the reconciled head. Run the full README quality command on its exact SHA; do not merge on a stale head.
+- Reconciliation brings the exact merged PR #286 side-aware `FeeSchedule`, Binance buyer/seller commission parsing, conservative BUY quote precheck and its regression into this same branch. The first VMware run on `67e528a2cb351d517662d96d99469003ca5faab0` stopped at Ruff's import-order check; mypy and pytest were not reached. That import order is fixed in commit `28f090e0a6e08b67038219f8ccee58490f643d3f`.
+- **Validation pending:** the current exact head is `28f090e0a6e08b67038219f8ccee58490f643d3f`. The first attempt reported only the Ruff import-order error, which is corrected in this commit; `mypy` and `pytest` have not yet run. Run the full README quality command on this exact SHA; do not merge on stale results.
 - Primary API contract research is documented in `docs/research/2026-12-22_binance_spot_order_safety.md`. The filter preflight request-weight estimate is 141 baseline / 143 with reference price / 145 with five-minute average fallback, before existing ticker, balances, commission and clock requests.
 - No authenticated account, private key, testnet, owner database, paper ledger or live order is used. Live mode remains disabled.
 
