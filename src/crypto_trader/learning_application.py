@@ -1112,8 +1112,7 @@ class TemporalDatasetSplitter:
                     "A walk-forward split must contain one prediction horizon."
                 )
             identity = (
-                example.features.instrument.exchange_id,
-                example.features.instrument.symbol,
+                _instrument_provenance_key(example.features.instrument),
                 example.features.timeframe,
                 example.features.as_of,
             )
