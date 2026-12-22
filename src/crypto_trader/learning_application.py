@@ -904,6 +904,15 @@ class HistoricalOutcomeLabeler:
         # Check continuity before classifying a non-aligned endpoint. If an
         # expected candle is missing, report the data gap rather than masking
         # it as a horizon that merely ends inside a candle.
+        outcome_quality = self.quality_validator.validate_candles(
+            features.instrument,
+            features.timeframe,
+            (anchor, *future_candles),
+        )
+        if outcome_quality.missing_intervals:
+            raise IncompleteOutcomeWindowError(
+                "Forward outcome window crosses one or more missing candle intervals."
+            )
         if candles[exit_index].close_time != target_time:
             raise IncompleteOutcomeWindowError(
                 "Requested forward horizon ends inside a candle; "
@@ -925,15 +934,6 @@ class HistoricalOutcomeLabeler:
             )
             raise CorporateActionWindowRejected(assessment)
 
-        outcome_quality = self.quality_validator.validate_candles(
-            features.instrument,
-            features.timeframe,
-            (anchor, *future_candles),
-        )
-        if outcome_quality.missing_intervals:
-            raise IncompleteOutcomeWindowError(
-                "Forward outcome window crosses one or more missing candle intervals."
-            )
         invalid_outcome_issues = tuple(
             issue for issue in outcome_quality.issues
             if issue.severity == "error" and issue.code != "missing_intervals"
