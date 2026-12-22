@@ -12,6 +12,7 @@ from crypto_trader.exchanges.base import (
     ExchangeAccountSnapshot,
     ExchangeBalance,
     ExchangePosition,
+    LocalExchangeStateProvider,
 )
 from crypto_trader.exchanges.binance.spot import LocalExchangeState
 from crypto_trader.exchanges.state import (
@@ -169,11 +170,13 @@ async def test_closed_state_store_rejects_snapshot_access(tmp_path) -> None:
 
 
 
-def test_sqlite_provider_satisfies_binance_local_state_protocol(tmp_path) -> None:
+def test_sqlite_provider_satisfies_shared_and_compatibility_protocols(tmp_path) -> None:
     store = SQLiteLocalExchangeState(tmp_path / "local-state.sqlite3")
-    local_state: LocalExchangeState = store
+    local_state: LocalExchangeStateProvider = store
+    legacy_local_state: LocalExchangeState = store
 
     assert local_state is store
+    assert legacy_local_state is store
     store.close()
 
 
