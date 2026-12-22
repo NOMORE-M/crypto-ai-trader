@@ -101,7 +101,10 @@ class SQLiteLocalExchangeState:
             )
         try:
             payload = _expect_mapping(json.loads(str(row["snapshot_json"])), "snapshot")
-            if payload.get("version") != self._SCHEMA_VERSION:
+            if (
+                isinstance(payload.get("version"), bool)
+                or payload.get("version") != self._SCHEMA_VERSION
+            ):
                 raise LocalExchangeStateCorruptError(
                     "Local exchange snapshot payload version is unsupported."
                 )
@@ -193,7 +196,15 @@ def _validate_unique_snapshot_rows(value: ExchangeAccountSnapshot) -> None:
     balance_assets = [item.asset for item in value.balances]
     if len(balance_assets) != len(set(balance_assets)):
         raise ValueError("Local exchange snapshot contains duplicate balance assets.")
-    position_instruments = [item.instrument for item in value.positions]
+    position_instruments = [
+        (
+            item.instrument.exchange_id,
+            item.instrument.market_type,
+            item.instrument.product_type,
+            item.instrument.symbol,
+        )
+        for item in value.positions
+    ]
     if len(position_instruments) != len(set(position_instruments)):
         raise ValueError("Local exchange snapshot contains duplicate positions.")
     order_ids = [item.client_order_id for item in value.open_orders]
@@ -334,7 +345,9 @@ def _instrument_from_payload(raw: object) -> Instrument:
         is_active=_expect_bool(value.get("is_active"), "instrument.is_active"),
         min_quantity=_optional_decimal(value.get("min_quantity"), "instrument.min_quantity"),
         min_notional=_optional_decimal(value.get("min_notional"), "instrument.min_notional"),
-        price_increment=_optional_decimal(value.get("price_increment"), "instrument.price_increment"),
+        price_increment=_optional_decimal(
+            value.get("price_increment"), "instrument.price_increment"
+        ),
         quantity_increment=_optional_decimal(
             value.get("quantity_increment"), "instrument.quantity_increment"
         ),
