@@ -33,7 +33,7 @@ From a full project checkout with the development environment available:
 mypy && pytest -q tests/test_exchange_state.py
 ```
 
-Worker 2: the shared protocol change, compatibility alias and safety boundary were approved on earlier PR heads. The branch has since been synchronized with `main`; current PR head is `1855bf2d6f5b61d8b88b0833702113f3bf42fad6`. Please re-check the post-sync diff and refresh the reviewer-owned file `docs/coordination/reviews/w1-local-exchange-state-contract.md` with the exact current reviewed head and verdict, then submit a current-head GitHub approval. The existing formal file is present and ends with `VERDICT: APPROVED`, but its recorded head is stale; it must not be treated as current-head approval.
+Worker 2 completed the requested post-sync review. The reviewer-owned artifact was refreshed in commit `3cbb07d7c0f4345b0bfe2cf1cbe0b27760c1dc0f`, and Worker 2 submitted an APPROVED GitHub review at 23 December 2026, 23:32:39 UTC. PR #298 was subsequently merged at that exact final head; see the resolution record below.
 
 
 ## Owner VMware acceptance — 23 December 2026
@@ -56,4 +56,4 @@ Worker 2 review is now the sole outstanding gate before the owner can use merge 
 
 - Reviewer: `NONOCAT-MORE`; review state: `APPROVED` on code-bearing commit `0756b4ec13704bb2fc64ebe7d86743877fb5723e`.
 - The reviewer confirmed the shared snapshot protocol, Spot compatibility alias, SQLite provider shape, unchanged compare-and-swap/schema/monotonicity guards, and fail-closed reconciliation; no account bootstrap or runtime wiring was introduced.
-- **Current state at PR head `1855bf2d6f5b61d8b88b0833702113f3bf42fad6`:** the formal review file exists and ends with `VERDICT: APPROVED`, but it records an earlier reviewed head. Worker 2 must refresh that artifact and submit a current-head GitHub approval. The owner merge-mode helper must then validate this exact advertised head before merge.
+- **Resolution — 23 December 2026:** final PR head `3cbb07d7c0f4345b0bfe2cf1cbe0b27760c1dc0f`; Worker 2 APPROVED review submitted at 23:32:39 UTC after the review-record commit; PR merged at 23:35:07 UTC as `db5a2c92ecc61249f2b500083f5f942f7ebf2d3a`; GitHub recorded deletion of the PR head ref. The repository's merge helper runs the test suite before merging and pins the merge to the exact tested head. Handoff resolved. No runtime wiring, remote-account bootstrap, credentials or live-order enablement was introduced.

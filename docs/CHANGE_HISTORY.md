@@ -2151,17 +2151,17 @@ Owner-supplied VMware acceptance for the initial Worker 2 branch head `20c460636
 
 ## PR #298 — fix(exchange): unify local exchange-state provider protocol
 
-- **Status:** open; final merge pending post-sync review and exact-head VMware validation.
+- **Status:** merged into `main` on 23 December 2026 at final PR head `3cbb07d7c0f4345b0bfe2cf1cbe0b27760c1dc0f`.
 - Merged (UTC): 2026-12-22 23:35:07 UTC
 - Merge commit: [db5a2c92ecc61249f2b500083f5f942f7ebf2d3a](https://github.com/NOMORE-M/crypto-ai-trader/commit/db5a2c92ecc61249f2b500083f5f942f7ebf2d3a)
 - Pull request: [#298](https://github.com/NOMORE-M/crypto-ai-trader/pull/298), branch `w1/local-exchange-state-contract`.
 - Summary: Replaces the incompatible base local-state provider methods with the normalized `snapshot() -> ExchangeAccountSnapshot` contract already consumed by Binance Spot reconciliation and implemented by the durable SQLite snapshot store.
 - Updated `src/crypto_trader/exchanges/binance/spot.py` to depend on the shared `LocalExchangeStateProvider`, retaining `LocalExchangeState` as a compatibility type alias.
 - Added a type-level regression for the SQLite store against both the canonical provider and legacy Spot import. Updated the exchange-adapter contract and coordination records; added Worker 2's formal review artifact.
-- **Worker 2 review:** earlier PR heads were approved. Current post-sync head `1855bf2d6f5b61d8b88b0833702113f3bf42fad6` requires fresh Worker 2 review and a refreshed formal review artifact; the existing artifact records an earlier reviewed head.
-- **Historical validation:** owner VMware merge-mode run on pre-sync head `9bac517e01be274025eb6f09521dda9f278eb072`, Python 3.12.3: Ruff passed; strict mypy clean in 21 source files; pytest **652 passed, 1 skipped, 0 failed in 47.35s**; 82% coverage. GitHub did not merge because the PR's README and change-history files conflicted with `main`; this is not current-head acceptance.
-- **Current state (23 December 2026):** PR remains open at `1855bf2d6f5b61d8b88b0833702113f3bf42fad6`; GitHub reports mergeable. After Worker 2 refreshes review, the owner must run exact-head merge-mode validation. No merge is claimed.
-- **Safety:** protocol/type change only. No authoritative runtime ledger projection or application wiring is added; expected local state must not be initialized from remote account responses. No credentials, accounts, testnet or live orders used; paper mode and live trading disabled.
+- **Worker 2 review:** refreshed formal review record was committed after the Worker 1 status refresh; Worker 2 submitted an APPROVED GitHub review at 23 December 2026, 23:32:39 UTC. The final PR head `3cbb07d7c0f4345b0bfe2cf1cbe0b27760c1dc0f` was merged.
+- **Historical validation:** owner VMware merge-mode run on pre-sync head `9bac517e01be274025eb6f09521dda9f278eb072`, Python 3.12.3: Ruff passed; strict mypy clean in 21 source files; pytest **652 passed, 1 skipped, 0 failed in 47.35s**; 82% coverage. GitHub could not merge because README and change history conflicted with `main`; this was a failed earlier attempt, not the final merge run.
+- **Final gate:** the repository's merge helper runs the full test runner, then merges with `--match-head-commit` to pin the merge to the tested branch SHA. PR #298 merged at final head `3cbb07d7c0f4345b0bfe2cf1cbe0b27760c1dc0f` as merge commit `db5a2c92ecc61249f2b500083f5f942f7ebf2d3a`; GitHub recorded deletion of the PR head ref. The tracked VM result file does not retain the final merge-mode transcript or numeric totals; the earlier 652/1/82% values remain tied to commit `0756b4ec13704bb2fc64ebe7d86743877fb5723e` only.
+- **Safety:** protocol/type change only. No authoritative runtime ledger projection or application wiring is added; expected local state must not be initialized from remote account responses. No credentials, accounts, testnet or live orders used; paper mode and live trading disabled. Wider cleanup is deferred until `BackUpBeforeCleanUp` is created and verified.
 
 ## PR #292 — docs: record verified bStocks on-chain multiplier timeline (23 December 2026)
 
