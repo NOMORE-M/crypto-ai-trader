@@ -120,8 +120,8 @@ class SpotAccumulationPlan:
             allow_zero=True,
             allow_one=False,
         )
-        if not self.tranches:
-            raise ValueError("An accumulation plan requires at least one tranche.")
+        if not self.tranches or len(self.tranches) > 99:
+            raise ValueError("An accumulation plan requires between one and 99 tranches.")
         if sum((item.budget_fraction for item in self.tranches), start=_ZERO) > _ONE:
             raise ValueError("Accumulation tranche budget fractions cannot exceed one.")
         prices = [item.limit_price for item in self.tranches]
@@ -177,8 +177,8 @@ class SpotProfitTakingPlan:
             allow_zero=True,
             allow_one=False,
         )
-        if not self.tranches:
-            raise ValueError("A profit-taking plan requires at least one tranche.")
+        if not self.tranches or len(self.tranches) > 99:
+            raise ValueError("A profit-taking plan requires between one and 99 tranches.")
         if sum((item.position_fraction for item in self.tranches), start=_ZERO) > _ONE:
             raise ValueError("Profit-taking position fractions cannot exceed one.")
         prices = [item.limit_price for item in self.tranches]
