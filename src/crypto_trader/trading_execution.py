@@ -658,7 +658,7 @@ class PaperOrderDetails:
 
 @dataclass(frozen=True, slots=True)
 class PaperExitPlan:
-    """Persistent exit instructions plus any latched, currently deferred trigger."""
+    """Persistent exit instructions, deferred trigger and monitor failure state."""
 
     instrument: Instrument
     quantity: Decimal
@@ -1116,7 +1116,7 @@ class SQLitePaperTradingStore:
         )
 
     def _ensure_exit_plan_trailing_columns(self) -> None:
-        """Add trailing/deferred state without dropping existing protective plans."""
+        """Add trailing, deferred and monitor state without dropping existing plans."""
         columns = {
             str(row["name"])
             for row in self._connection.execute("PRAGMA table_info(paper_exit_plans)")
@@ -3857,7 +3857,6 @@ class TradingExecutionModule(OrderExecutor):
                 # A stale/unavailable quote must never trigger a guessed exit price.
                 self._record_protective_quote_unavailable(plan.instrument, exc)
                 continue
-            self._reset_protective_quote_unavailable(plan.instrument)
             self.store.update_mark(
                 plan.instrument, ticker.last_price, ticker.observed_at
             )
@@ -3960,6 +3959,7 @@ class TradingExecutionModule(OrderExecutor):
                 if plan.deferred_side is not None:
                     exit_side = plan.deferred_side
             if trigger is None:
+                self._reset_protective_quote_unavailable(plan.instrument)
                 if plan_quantity != plan.quantity:
                     self.store.update_exit_plan_quantity(
                         plan.instrument, plan_quantity, self.clock.now_utc()

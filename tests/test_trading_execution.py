@@ -910,15 +910,34 @@ async def test_stale_protective_quote_at_trigger_is_deferred_and_counted(
 
 
 @pytest.mark.asyncio
-async def test_three_consecutive_protective_quote_failures_halt_new_entries_until_recovery(
-    caplog,
-) -> None:
+async def test_three_quote_failures_halt_new_entries_until_recovery(caplog) -> None:
     instrument = make_instrument()
     clock = FakeClock()
     module, source = make_module(instrument, clock)
     opened = await module.submit_order(make_order(instrument, clock, "quote-halt-open"))
     assert opened.status is OrderStatus.FILLED
     await module.set_exit_plan(instrument, stop_loss_price=Decimal("96"))
+    other_instrument = Instrument(
+        exchange_id="fixture",
+        symbol="ETH/USDT",
+        base_asset="ETH",
+        quote_asset="USDT",
+        market_type="crypto",
+        product_type="spot",
+        supports_long=True,
+        supports_short=False,
+    )
+    source.set_quote(other_instrument)
+    resting = await module.submit_order(
+        make_order(
+            other_instrument,
+            clock,
+            "unprotected-resting-entry",
+            order_type=OrderType.LIMIT,
+            limit_price="90",
+        )
+    )
+    assert resting.status is OrderStatus.OPEN
     caplog.set_level("WARNING", logger="crypto_trader.trading_execution")
 
     stale_at = clock.now_utc() - timedelta(seconds=11)
@@ -948,6 +967,12 @@ async def test_three_consecutive_protective_quote_failures_halt_new_entries_unti
         "new risk-increasing entries are halted" in record.message
         for record in caplog.records
     ) == 1
+    cancelled = await module.process_open_orders()
+    assert any(
+        result.client_order_id == "unprotected-resting-entry"
+        and result.status is OrderStatus.CANCELLED
+        for result in cancelled
+    )
 
     # A fresh, valid quote resets the streak; the protected position is not
     # triggered at this price, so new entries can safely resume.
@@ -964,6 +989,44 @@ async def test_three_consecutive_protective_quote_failures_halt_new_entries_unti
     await module.close()
 
 
+
+
+@pytest.mark.asyncio
+async def test_monitor_entry_halt_does_not_block_reduce_only_exits() -> None:
+    instrument = make_instrument()
+    clock = FakeClock()
+    module, source = make_module(instrument, clock)
+    opened = await module.submit_order(make_order(instrument, clock, "halt-reduce-open"))
+    assert opened.status is OrderStatus.FILLED
+    await module.set_exit_plan(instrument, stop_loss_price=Decimal("96"))
+
+    stale_at = clock.now_utc() - timedelta(seconds=11)
+    for _ in range(3):
+        source.set_quote(instrument, last="100", bid="99", ask="101", observed_at=stale_at)
+        assert await module.process_protective_exits(advance_open_orders=False) == tuple()
+
+    assert module.store.protective_monitor_entries_halted(3)
+    exit_order = make_order(
+        instrument,
+        clock,
+        "reduce-only-during-monitor-halt",
+        side=OrderSide.SELL,
+        reduce_only=True,
+    )
+    fresh_ticker = MarketTicker(
+        instrument=instrument,
+        observed_at=clock.now_utc(),
+        last_price=Decimal("100"),
+        bid_price=Decimal("99"),
+        ask_price=Decimal("101"),
+    )
+    result = await module.submit_order(exit_order, _ticker_override=fresh_ticker)
+
+    assert result.status is OrderStatus.FILLED
+    assert (await module.get_position(instrument)).quantity == Decimal("0")
+    await module.close()
+
+
 @pytest.mark.asyncio
 async def test_limit_execution_price_rejects_missing_limit_without_assertion() -> None:
     instrument = make_instrument()
@@ -974,7 +1037,10 @@ async def test_limit_execution_price_rejects_missing_limit_without_assertion() -
         clock,
         "missing-limit-price",
         order_type=OrderType.LIMIT,
+        limit_price="100",
     )
+    # Simulate corrupted in-memory state that the domain constructor normally rejects.
+    object.__setattr__(order, "limit_price", None)
 
     with pytest.raises(PaperPortfolioError, match="requires a limit price"):
         module._execution_price(order, source.tickers[instrument.symbol])
