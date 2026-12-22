@@ -34,3 +34,19 @@ mypy && pytest -q tests/test_exchange_state.py
 ```
 
 Worker 2: please review the shared protocol change, type alias and contract wording. Confirm that it does not weaken startup reconciliation, permit remote-account bootstrap, or imply that production runtime wiring is complete. Formal verdict should be recorded under `docs/coordination/reviews/` before the money-path PR is eligible for merge.
+
+
+## Owner VMware acceptance — 23 December 2026
+
+- Exact tested code-bearing commit: `0756b4ec13704bb2fc64ebe7d86743877fb5723e`; Python 3.12.3.
+- Ruff passed; mypy reported no issues in 21 source files; pytest **652 passed, 1 skipped, 0 failed in 44.14s**; total coverage **82%**; runner `ALL_BRANCHES=PASS`.
+- The sole skip was `tests/test_market_intelligence.py:3170`, the opt-in read-only Binance public integration test.
+- The cleanup stage was DRY-RUN. No PRs or branches were merged/deleted.
+- Current PR head at review handoff update: `8ad1af115b88f44774253d674e8d3d89b5721f91`. The three tested code/test files are unchanged from the owner-tested commit to this current tip:
+  - `src/crypto_trader/exchanges/base.py`: `422895e24dceb39f1ef0e21c7c2a3890a0761dfb`
+  - `src/crypto_trader/exchanges/binance/spot.py`: `0463cffcfe9f85295046b9fadf8150c5923ac176`
+  - `tests/test_exchange_state.py`: `d6b8059b67d16bc52b2bf5bb3b90e5f2981deced`
+- Subsequent commits after the tested code head updated README, Worker 1 coordination and this VM acceptance record. The owner merge-mode helper must still test the live advertised PR head before merging.
+- Complete acceptance summary: `docs/coordination/vm_results/2026-12-23-pr298-local-exchange-state-contract.md`.
+
+Worker 2 review is now the sole outstanding gate before the owner can use merge mode. Please record the formal verdict in `docs/coordination/reviews/`.
