@@ -1121,8 +1121,6 @@ async def test_binance_spot_reduce_only_sell_uses_local_inventory_without_venue_
                 200,
                 json={"exchangeFilters": [], "symbolFilters": [], "assetFilters": [], "rateLimits": []},
             )
-        if path == "/sapi/v1/algo/spot/openOrders":
-            return httpx.Response(200, json={"total": 0, "orders": []})
         if path == "/api/v3/account/commission":
             return httpx.Response(
                 200,
@@ -1359,6 +1357,13 @@ async def test_ambiguous_order_timeout_is_journalled_and_never_resent(tmp_path) 
             )
         if path == "/api/v3/openOrders":
             return httpx.Response(200, json=[])
+        if path == "/api/v3/myFilters":
+            return httpx.Response(
+                200,
+                json={"exchangeFilters": [], "symbolFilters": [], "assetFilters": [], "rateLimits": []},
+            )
+        if path == "/sapi/v1/algo/spot/openOrders":
+            return httpx.Response(200, json={"total": 0, "orders": []})
         if path == "/api/v3/exchangeInfo":
             return httpx.Response(
                 200,
