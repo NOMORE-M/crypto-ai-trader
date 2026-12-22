@@ -2009,3 +2009,14 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 - Records PR #284's verified merge timestamp and commit in the change history.
 - Refreshes the README, audit inventory and next-session handover to identify PR #284 as the latest documentation-only merge while retaining PR #280 as the latest code-bearing merge.
 - No production source, tests, owner-local data, runtime settings, credentials, databases, WAL/SHM, catalogues, model artifacts, paper ledger or trading state are changed. No Python behaviour tests are claimed.
+
+## PR #287 — feat: Binance Spot dynamic and account-specific filters (draft)
+
+- **PR:** [#287](https://github.com/NOMORE-M/crypto-ai-trader/pull/287).
+- **Branch:** `fix/binance-dynamic-spot-filters-20261222`.
+- **Change:** parses and validates `PERCENT_PRICE`, `PERCENT_PRICE_BY_SIDE`, `MAX_NUM_ORDERS`, `EXCHANGE_MAX_NUM_ORDERS`, `MAX_POSITION` and `MAX_ASSET`; merges account-specific symbol filters from `/api/v3/myFilters`; follows reference-price/VWAP/last-price precedence; includes all-symbol open BUY quantities in base position; and batches untracked symbol resolution with a 60-second metadata cache.
+- **Tests added:** mock-transport coverage for dynamic filters, reference precedence and stale/unsupported references, account filter overrides, position and order counts, MAX_ASSET units, unrelated open orders and malformed account/open-order responses.
+- **Primary sources:** Binance-maintained `filters.md` and `rest-api.md`, read 22 December 2026; detail and request-weight arithmetic are in `docs/research/2026-12-22_binance_spot_order_safety.md`.
+- **Operational cost:** the documented new preflight requests total 142–144 weight per order, plus 20 for a cold all-symbol metadata cache, excluding other adapter requests.
+- **Validation:** draft only. No Ruff, mypy or pytest output exists for this branch; do not merge before exact-head VMware results. PR #286 must merge first, then this branch must be reconciled to updated main before validation.
+- **Safety:** no API key, account, testnet, live order or authenticated owner data was used.

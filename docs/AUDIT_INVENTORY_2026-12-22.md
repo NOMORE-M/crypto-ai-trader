@@ -289,3 +289,19 @@ done
 ```
 
 Keep `APP_MODEL_TRAINING_ENABLED=false`. Do not call POST `/api/training/run`, backfill, train, promote or modify the owner database/WAL/SHM, catalogue, settings, registry or paper ledger. Live trading remains disabled.
+
+## 13. Draft PR #287 — Binance dynamic and account-specific filter coverage (22 December 2026)
+
+- **Branch / PR:** `fix/binance-dynamic-spot-filters-20261222`, [draft PR #287](https://github.com/NOMORE-M/crypto-ai-trader/pull/287). Current branch tip at this inventory update is recorded in the PR; VMware acceptance is pending.
+- **Files changed:** `src/crypto_trader/exchanges/base.py` adds `AssetLimit` and dynamic/account filter fields and checks to `SymbolRules`; `src/crypto_trader/exchanges/binance/spot.py` parses exchange and account filters, selects the documented dynamic reference, refreshes open orders, and resolves untracked open-order symbols through a 60-second all-symbol metadata cache; `tests/test_binance_spot_adapter.py` adds mocked filter, price-source, account-override, open-order and malformed-response cases.
+- **Research source:** Binance-maintained [filters.md](https://github.com/binance/binance-spot-api-docs/blob/master/filters.md) and [rest-api.md](https://github.com/binance/binance-spot-api-docs/blob/master/rest-api.md), both read 22 December 2026. Exact reference/average precedence, open-order and myFilters weights, MAX_POSITION composition and MAX_ASSET units are recorded in `docs/research/2026-12-22_binance_spot_order_safety.md`.
+- **Operational trade-off:** the documented request weight of the new mandatory preflight calls is 142 per order, or 144 when the five-minute average fallback is needed; one cold 60-second all-symbol metadata cache adds 20. This is not suitable for HFT. No request to a private user account was made.
+- **Fail-closed bounds:** only 0- and 5-minute average fallbacks are supported; differing fallback windows, missing/stale reference data and malformed account filters block the order; quote-asset MAX_ASSET blocks MARKET orders because the eventual notional is unknown.
+- **Regression coverage added:** dynamic price bands and reference precedence, unsupported/stale fallback handling, parsing/overrides of `myFilters`, per-symbol/exchange open-order counts, MAX_POSITION including another symbol with same base, MAX_ASSET unit handling, batched resolution of untracked symbols and invalid open-order response rows.
+- **Validation:** no Ruff, mypy or pytest was run in this session. PR #287 is draft and must not merge until the owner supplies the complete README quality-command output on its final head.
+- **Interaction with PR #286:** both draft branches started from current main and touch `base.py`. After PR #286 passes and merges, PR #287 must be reconciled with the new side-aware `FeeSchedule` on updated main before its own final validation; do not validate/merge a stale parent tree.
+
+## 14. Draft PR #286 — Binance side-aware commissions
+
+- Draft [PR #286](https://github.com/NOMORE-M/crypto-ai-trader/pull/286) adds side-specific buyer/seller commission components to the normalized fee schedule and uses taker + buyer for BUY quote-balance checks. Full undiscounted rates are retained rather than relying on BNB availability at fill time. The official commission source and regression are recorded in `docs/research/2026-12-22_model_strategy_exchange_audit.md`.
+- Exact VMware validation is also pending on the current PR #286 head. No passing result is claimed for either open PR.
