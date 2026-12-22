@@ -2,7 +2,8 @@
 
 - **PR:** [#293](https://github.com/NOMORE-M/crypto-ai-trader/pull/293)
 - **Branch:** `w1/durable-exchange-state-hardening`
-- **Reviewed PR head:** `32a94da8d91c5da6e2ae256e10330ee8b3019e5a`
+- **Reviewed current PR head:** `2a7fb32d1e8ec0cd434c881b77b445aa106cf7ba`
+- **Identical owner-VM-tested source/test head:** `d977e79c8d9f6dc8da055ce751de5f32d34cebc6` (current `state.py` blob `56ed3d09c448d5196d6d5dbd28afed8bf0c54035`; current `test_exchange_state.py` blob `3bcd35161799fa13a5258cb307b911b0347b791f`)
 - **Source/test head with owner VMware evidence:** `d977e79c8d9f6dc8da055ce751de5f32d34cebc6`
 - **Exact-head relationship:** current `src/crypto_trader/exchanges/state.py` and `tests/test_exchange_state.py` blobs on PR head `32a94da8...` are unchanged from the owner-tested source/test head. The later successor commits are documentation-only.
 
@@ -18,6 +19,6 @@
 
 The owner PR record reports Python 3.12.3 VMware validation on `d977e79c8d9f6dc8da055ce751de5f32d34cebc6`: Ruff passed; mypy passed in 21 source files; pytest 637 passed, 1 skipped; coverage 82%; command exit code 0. This is owner-supplied evidence, not a test run performed in this review session.
 
-This review does not establish production application wiring, an authoritative owner account-state projection, remote account bootstrap, credentials/permissions, exchange reconciliation against a real account, or live readiness. The current provider contract and PR are paper/local persistence components only. GitHub Actions has reported failed jobs with no recorded steps and unavailable logs; no infrastructure cause is inferred from those empty records. A fresh full VMware run is still required on current PR tip `32a94da8...`.
+This review does not establish production application wiring, an authoritative owner account-state projection, remote account bootstrap, credentials/permissions, exchange reconciliation against a real account, or live readiness. The current provider contract and PR are paper/local persistence components only. GitHub Actions has reported failed jobs with no recorded steps and unavailable logs; no infrastructure cause is inferred from those empty records. A fresh full VMware run is still required on current PR tip `2a7fb32d...`.
 
 VERDICT: APPROVED
