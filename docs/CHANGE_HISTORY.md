@@ -2082,9 +2082,9 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 Owner-supplied VMware acceptance for the initial Worker 2 branch head `20c460636f88173c36d5c183ad6ca451eb9fd831`: Ruff passed, mypy passed on 20 source files, pytest had 2 failures, 623 passes and 1 optional Binance integration skip. The failures were a malformed OHLC fixture in the trailing-stop regression and a diagnostic-ordering issue that masked a candle gap as a horizon-endpoint mismatch. Both were corrected on `w2/code-model-audit-20261222`. The corrected branch remains unmerged pending a new exact-head full Ruff/mypy/pytest run.
 
 
-## PR pending — Worker 2 model/backtest contracts and money-path review records (23 December 2026)
+## PR #296 — docs: publish Worker 2 model/backtest contracts and reviews
 
-- **Merged (UTC):** pending
-- **Merge commit:** pending
-- **Pull request:** pending creation from `w2/worker2-audit-reviews-coordination-20261223`.
-- **Summary:** Publish source-derived `model_signal.md` and `backtest_api.md` contracts; add per-writer Worker 2 task board and formal Worker 2 APPROVED review records for current PR #293 and #294 heads. Record evaluator fee-input semantics and feature-time spread limitations. Refresh README progress, shared coordination board and handover. No application source, tests, owner-local DB/catalogue/WAL/SHM/settings, models, training or trading state changed. No new VM test result is claimed.
+- Merged (UTC): pending
+- Merge commit: pending
+- **Pull request:** [#296](https://github.com/NOMORE-M/crypto-ai-trader/pull/296).
+- Summary: Publish source-derived `model_signal.md` and `backtest_api.md` contracts; add per-writer Worker 2 task board and formal Worker 2 APPROVED review records for current PR #293 and #294 heads. Record evaluator fee-input semantics and feature-time spread limitations. Refresh README progress, shared coordination board and handover. No application source, tests, owner-local DB/catalogue/WAL/SHM/settings, models, training or trading state changed. No new VM test result is claimed.
