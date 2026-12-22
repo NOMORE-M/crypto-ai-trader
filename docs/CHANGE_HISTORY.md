@@ -2152,8 +2152,8 @@ Owner-supplied VMware acceptance for the initial Worker 2 branch head `20c460636
 ## PR #298 — fix(exchange): unify local exchange-state provider protocol
 
 - **Status:** open; final merge pending post-sync review and exact-head VMware validation.
-- Merged (UTC): pending
-- Merge commit: pending
+- Merged (UTC): 2026-12-22 23:35:07 UTC
+- Merge commit: [db5a2c92ecc61249f2b500083f5f942f7ebf2d3a](https://github.com/NOMORE-M/crypto-ai-trader/commit/db5a2c92ecc61249f2b500083f5f942f7ebf2d3a)
 - Pull request: [#298](https://github.com/NOMORE-M/crypto-ai-trader/pull/298), branch `w1/local-exchange-state-contract`.
 - Summary: Replaces the incompatible base local-state provider methods with the normalized `snapshot() -> ExchangeAccountSnapshot` contract already consumed by Binance Spot reconciliation and implemented by the durable SQLite snapshot store.
 - Updated `src/crypto_trader/exchanges/binance/spot.py` to depend on the shared `LocalExchangeStateProvider`, retaining `LocalExchangeState` as a compatibility type alias.
