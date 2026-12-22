@@ -34,7 +34,7 @@ Worker 2 per-writer task board and assumptions are in [docs/coordination/W2.md](
 ## Pending VM test requests
 
 - PR #291 is complete and merged as `7e282c29e2ad59ca761f1a00995c4bc1fe2b63c3`; exact tested head `8d91a03a7f079fa33e5616f81447cdb293cb49b8` passed Ruff/mypy and pytest **625 passed, 1 skipped**, 82% coverage.
-- Current combined VM request: PRs #293–#295 are synced with current main and all cleanup handoffs are fixed in PR #295. Run `bash -n` on all three helper scripts, then `bash scripts/vm_test.sh --no-merge w1/vm-test-runner w1/durable-exchange-state-hardening w1/spot-accumulation-execution`. This is the owner-VM acceptance gate; no merge/cleanup-apply operation is part of the preflight.
+- Current combined VM request: PRs #293–#295 are synced with current main and all cleanup handoffs are fixed in PR #295. Run `bash -n` on `run_tests.sh`, `vm_test.sh`, `cleanup_branches.sh` and `test_cleanup_branches.sh`, then `bash scripts/vm_test.sh --no-merge w1/vm-test-runner w1/durable-exchange-state-hardening w1/spot-accumulation-execution`. This is the owner-VM acceptance gate; no merge/cleanup-apply operation is part of the preflight.
 
 
 ### Worker 2 VMware validation and repair checkpoint — 22 December 2026
