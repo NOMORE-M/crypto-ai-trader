@@ -1769,7 +1769,7 @@ done
 - Primary API contract research is documented in `docs/research/2026-12-22_binance_spot_order_safety.md`. The filter preflight request-weight estimate is 141 baseline / 143 with reference price / 145 with five-minute average fallback, before existing ticker, balances, commission and clock requests.
 - No authenticated account, private key, testnet, owner database, paper ledger or live order is used. Live mode remains disabled.
 
-**Next:** run the complete local VMware command on PR #288 branch `fix/protective-exit-unavailable-quote-audit-20261222`, expected exact head `f7d6315725870bd7c33587e6813b7df407036d4f`. Confirm `git rev-parse HEAD` matches that live PR #288 head before testing. If green, merge PR #287 first with a normal merge commit to preserve the tested ancestor; retarget PR #288 to main and merge its already-tested incremental change. If red, diagnose and rerun the full command. Only after both code PRs are merged, continue issue #94 GET-only owner-data gates; do not train, backfill, promote or change owner data.
+**Next:** run the complete local VMware command on PR #288 branch `fix/protective-exit-unavailable-quote-audit-20261222`, exact current head shown in the live PR #288 metadata. Confirm `git rev-parse HEAD` matches that live PR #288 head before testing. If green, merge PR #287 first with a normal merge commit to preserve the tested ancestor; retarget PR #288 to main and merge its already-tested incremental change. If red, diagnose and rerun the full command. Only after both code PRs are merged, continue issue #94 GET-only owner-data gates; do not train, backfill, promote or change owner data.
 
 ## Stacked validation task — PR #288 (22 December 2026)
 
