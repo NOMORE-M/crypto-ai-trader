@@ -3671,8 +3671,9 @@ class TradingExecutionModule(OrderExecutor):
         if self.store.is_halted():
             return tuple()
         # A protected position must not receive a resting entry fill on the same
-        # scheduler tick that evaluates its stop/target. Existing reduce-only
-        # exits remain eligible for processing and are deduplicated below.
+        # scheduler tick that evaluates its stop/target. Reduce-only take-profit
+        # limits may remain open, but must never suppress stop/trailing checks;
+        # a triggered protective exit cancels the remaining ladder before closing.
         for plan in self.store.list_exit_plans():
             await self._cancel_open_orders_for_instrument(
                 plan.instrument,
@@ -3697,11 +3698,6 @@ class TradingExecutionModule(OrderExecutor):
                 )
         if self.store.is_halted():
             return tuple(results)
-        open_reduce_keys = {
-            _instrument_key(details.request.instrument)
-            for details in self.store.list_open_orders()
-            if details.request.reduce_only
-        }
         for plan in self.store.list_exit_plans():
             position = self.store.get_position(plan.instrument)
             if position.quantity == _ZERO:
@@ -3710,8 +3706,6 @@ class TradingExecutionModule(OrderExecutor):
             plan_quantity = min(plan.quantity, abs(position.quantity))
             if plan_quantity <= _ZERO:
                 self.store.delete_exit_plan(plan.instrument)
-                continue
-            if _instrument_key(plan.instrument) in open_reduce_keys:
                 continue
             try:
                 ticker = await self._get_valid_ticker(plan.instrument)
