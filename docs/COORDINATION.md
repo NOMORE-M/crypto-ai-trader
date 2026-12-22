@@ -1,7 +1,7 @@
 # Coordination
 
 Last checked: 23 December 2026 (Sydney). Default branch: `main`.
-Main head observed: `c44c13b48269227676f9e68767603987231b2b7e` (after the 23 December VMware merge-mode batch).
+Main now includes the exact-head VMware-accepted squash merges of PRs #293 and #294; see `docs/CHANGE_HISTORY.md` for merge commits and owner test results.
 Worker 2 per-writer task board and assumptions are in [docs/coordination/W2.md](coordination/W2.md); review verdicts are in `docs/coordination/reviews/`. This is a repository-side documentation update; no local VMware test is claimed.
 
 ## Task board
@@ -10,8 +10,8 @@ Worker 2 per-writer task board and assumptions are in [docs/coordination/W2.md](
 |---|---|---|---|
 | [BOTH] Initial repository inventory: README and linked docs, tracked tree, execution/data paths, branches, PRs, issues and recent commits | BOTH (Worker 1 performed initial pass; Worker 2 audit is in `docs/AUDIT_INVENTORY_2026-12-22.md`) | main | Complete; Worker 2 may amend |
 | [WORKER 1] Daily mark-to-market daily-loss gate | Worker 1 | historical `fix/daily-mark-to-market-loss-20261222` | Already integrated on current main: persisted UTC-day opening-equity baseline and unrealised-loss regression tests present. Historical branch diverges and is not being reused/deleted. |
-| [WORKER 1] Durable local exchange-state provider | Worker 1 | `w1/durable-exchange-state-hardening`, [PR #293](https://github.com/NOMORE-M/crypto-ai-trader/pull/293) | OPEN; current PR head (exact SHA is re-fetched and pinned by the helper), mergeable after syncing `docs/COORDINATION.md` with main. Worker 2 formal review is on main from #296. The prior merge-mode exact head `05f113c9cca2d21ddc9310c37e0c01de637e652f` passed Ruff, mypy (21 files) and pytest 637 passed / 1 skipped (82%); the actual merge was blocked only by the shared-document conflict. The new exact head must be rerun.
-| [WORKER 1] Spot-first accumulation / scaled-exit execution contract | Worker 1 | `w1/spot-accumulation-execution`, [PR #294](https://github.com/NOMORE-M/crypto-ai-trader/pull/294) | OPEN; current PR head (exact SHA is re-fetched and pinned by the helper), mergeable after syncing `docs/COORDINATION.md` with main. Worker 2 formal review is on main from #296. The prior merge-mode exact head `8e85a8d70ef349e79e83d0407ff49bb0f3f95d3d` passed Ruff, mypy (20 files) and pytest 639 passed / 1 skipped (82%); the actual merge was blocked only by the shared-document conflict. The new exact head must be rerun. No cycle-low or profitability claim.
+| [WORKER 1] Durable local exchange-state provider | Worker 1 | merged [PR #293](https://github.com/NOMORE-M/crypto-ai-trader/pull/293) | MERGED at exact tested head `e725348de14c0da2aa67caf77d5004a5c22bfdf5` (merge commit `a6e539a1074ec609c729c6c7939f9d5faa13e1d4`). Owner VMware: Ruff passed, mypy 21 files clean, pytest 638 passed / 1 skipped, 82%.
+| [WORKER 1] Spot-first accumulation / scaled-exit execution contract | Worker 1 | merged [PR #294](https://github.com/NOMORE-M/crypto-ai-trader/pull/294) | MERGED at exact tested head `cb31133e9002593f4e8cfb623d135c978fe31d31` (merge commit `3741caf1f51b7b76b1564075584e879c153667f2`). Owner VMware: Ruff passed, mypy 20 files clean, pytest 640 passed / 1 skipped, 82%; operator-defined paper strategy only, no profitability claim.
 | [WORKER 1] Exchange adapter / Binance research and implementation | Worker 1; Worker 2 verifies official contracts | main + future task branch | Existing platform-neutral adapter, Binance Spot adapter, paper adapter and mock adapter are present. Runtime wiring and durable local-state source remain unfinished; account permissions remain unverified. |
 | [WORKER 2] Model/backtest contracts, code/calculation audit and money-path reviews | Worker 2 | merged [PR #296](https://github.com/NOMORE-M/crypto-ai-trader/pull/296) | MERGED at exact tested head `fcd11c53f8c4d5459f4d929fe5d039a3bcfdbe38` (merge commit `0a59d4c4152f40d68bd9ab1f297ecb254de91605`). Model/backtest contracts and formal Worker 2 review verdict files for #293/#294 are on main. Documentation-only PR; no runtime behaviour change.
 | [WORKER 2] bStocks timeline evidence | Worker 2 | `docs/bstocks-onchain-timeline-audit-20261222`, [PR #292](https://github.com/NOMORE-M/crypto-ai-trader/pull/292) | First resumed 5m candles verified at 14:30 UTC for all three reviewed pairs; production catalogue untouched. |
@@ -33,29 +33,7 @@ Worker 2 per-writer task board and assumptions are in [docs/coordination/W2.md](
 
 ## Pending VM test requests
 
-Only PRs #293 and #294 remain in the Worker 1 merge batch. The owner must run the helper from the current `main` checkout, in this order:
-
-```bash
-cd ~/GitHubTraderBot
-git status --short --branch
-git fetch origin
-git switch main
-git pull --ff-only origin main
-EXPECTED="$(git ls-remote origin refs/heads/main | awk 'NR == 1 {print $1}')"
-ACTUAL="$(git rev-parse HEAD)"
-printf 'EXPECTED=%s\\nACTUAL=%s\\n' "$EXPECTED" "$ACTUAL"
-test "$ACTUAL" = "$EXPECTED" || exit 1
-gh auth status
-bash scripts/vm_test.sh \\
-  w1/durable-exchange-state-hardening \\
-  w1/spot-accumulation-execution
-```
-
-The previous merge-mode run passed all tests on #293 head `05f113c9cca2d21ddc9310c37e0c01de637e652f` (637 passed / 1 skipped) and #294 head `8e85a8d70ef349e79e83d0407ff49bb0f3f95d3d` (639 passed / 1 skipped), but GitHub refused both merges because their shared `docs/COORDINATION.md` conflicted with main. Worker 1 synced that document to the exact main blob on both branches. The exact current heads are re-fetched and pinned by the helper before testing; GitHub reports both mergeable. This repair changed documentation only, but the exact new heads require a fresh full VMware run.
-
-PR #296 is already merged, so the formal Worker 2 review files are on main and the helper review gate can pass. PR #295 is merged, so the helper exists on main. PR #297 is also merged. Leave Worker 2's separate PR #292 untouched.
-
-The last owner merge-mode run ended `ALL_BRANCHES=FAIL` because of those two merge conflicts, not test failures. It did merge #296, #295 and #297. The checkout ended on `main...origin/main`, retaining the four owner untracked files: `.env.backup.20261212-035855`, `.env.backup.20261212-035902`, `resume-jun2026-nov2026.py`, and `src/crypto_trader/trading_execution.py.backup`. No database, WAL/SHM, settings, registry, model artifact or paper ledger was touched. Do not clean/reset/stash owner data.
+No Worker 1 VMware test or merge action is pending. PRs #293, #294, #295 and #297 are merged after exact-head owner validation; PR #296 is also merged. Worker 2's separate PR #292 remains open and out of scope for this Worker 1 task. The owner VM ended on `main...origin/main`; the four untracked owner files remain preserved. All final Worker 1 test results and cleanup details are recorded in `docs/coordination/W1.md`, `README.md` and `docs/NEXT_SESSION_HANDOVER.md`.
 
 ### Worker 2 VMware validation and repair checkpoint — 22 December 2026
 
