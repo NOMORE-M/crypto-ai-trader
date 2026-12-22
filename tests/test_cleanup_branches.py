@@ -41,3 +41,6 @@ def test_cleanup_deletes_merged_local_ref_without_deleting_unmerged_remote_ref()
         "PASS: dry-run from a non-main branch preserves colliding and "
         "unrelated untracked files."
     ) in result.stdout
+    assert (
+        "PASS: branch checked out in a linked worktree is preserved."
+    ) in result.stdout
