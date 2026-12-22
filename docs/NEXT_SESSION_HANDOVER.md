@@ -1,5 +1,6 @@
 # Next-session handover — Crypto AI Trader
 
+
 ## CURRENT AUTHORITATIVE CHECKPOINT — 23 December 2026 (Sydney)
 
 **Current main:** `3a4c75ccb12568b37f3ff0d34d863af2fc99674f`. This checkpoint supersedes the earlier 22 December checkpoints below; those entries are retained as historical audit records.
@@ -92,7 +93,6 @@ Paste the complete output including the exact helper SHA, shell checks, every fi
 ---
 
 # Next-session handover — Crypto AI Trader
-
 
 ## CURRENT AUTHORITATIVE CHECKPOINT — 22 December 2026 (Sydney)
 
@@ -1953,3 +1953,160 @@ done
 ## PR #285 historical merge metadata
 
 PR [#285](https://github.com/NOMORE-M/crypto-ai-trader/pull/285) merged at **2026-12-21 23:38:32 UTC** as `dafbfa66ce77143f79955a313b72da98c19e1646`. That was the main tip at the time; current `main` subsequently advanced when PR #286 merged as `8183f98c8d0eac97a1ccc1b912e1344a828ff524` on 22 December 2026. PR #286's validation/merge details are recorded above.
+
+
+## Worker 2 continuation — 23 December 2026
+
+- Current main observed: `c38e03ee49f5629169b7cf8c5b201f8133889269`. Worker 2 documentation/review branch: `w2/worker2-audit-reviews-coordination-20261223`, [PR #296](https://github.com/NOMORE-M/crypto-ai-trader/pull/296); see [Worker 2 coordination](coordination/W2.md).
+- Published source-derived contracts: [model signal](contracts/model_signal.md) and [backtest API](contracts/backtest_api.md). No application source/tests changed. The evaluator cost note clarifies that the legacy `round_trip_fee_rate` argument is supplied as a per-side fee and doubled; the calculation is consistent with tests, but the name is misleading. Feature-time spread is a cost estimate, not exit-time execution evidence.
+- Worker 2 approved current PR #293 head `32a94da8d91c5da6e2ae256e10330ee8b3019e5a` and PR #294 head `78ebb23789fb96b4a1597dea481deb0902f52751`. Formal review files are `docs/coordination/reviews/w1-durable-exchange-state-hardening.md` and `docs/coordination/reviews/w1-spot-accumulation-execution.md`. The source/test blobs match their owner-VM-tested code/test ancestors, but exact current heads still need full VM validation.
+- PR #295 adds `scripts/run_tests.sh` and `scripts/vm_test.sh`. The first owner preflight must run `bash -n` on both scripts and execute `vm_test.sh --no-merge` before any merge-mode request. No run has been performed by Worker 2 in this repository-side session.
+- Issue #94 remains blocked by owner-local corporate-action coverage and incomplete quote history. Latest supplied audit found 616,796 5m quote snapshots for all 542 manifest instruments, only 2,089/53,658 pre-split sampled grid points with a valid recent spread, and 414 missing 5m batch slots/218 gaps (maximum 535 minutes). This is not held-out selected-signal spread coverage. Inspect only GET endpoints on an already-running app; keep training disabled and do not mutate owner data.
+- Preserve the four untracked owner files, `.env`, databases/WAL/SHM, settings, registry, models and paper ledger. Paper mode only; live execution is not authorised.
+
+
+## Worker 2 continuation — current-main sync and branch-cleanup handoff (23 December 2026)
+
+- Latest `main` is `3a4c75ccb12568b37f3ff0d34d863af2fc99674f` (commit `Update AGENTS.md`). Worker 2 branch `w2/worker2-audit-reviews-coordination-20261223` now includes that exact AGENTS content and a two-parent merge commit. PR #296 remains open; compare it with current main before the final local pull.
+- Worker 2's own branch audit is recorded in `docs/coordination/W2.md`: active PR #292 branch `docs/bstocks-onchain-timeline-audit-20261222`; active PR #296 branch `w2/worker2-audit-reviews-coordination-20261223`; former PR #291 branch merged/deleted. No W2 branches are listed for deletion.
+- Historical H-W2-to-W1-001 finding: PR #295 originally lacked `scripts/cleanup_branches.sh` and a post-loop call. Worker 1 subsequently added both; the current #295 head is `d576edc4048e2953ca4c2bc4a21ec839310b2ae5`. H-W2-to-W1-001 is resolved at source level (VM validation pending). Worker 2 did not modify Worker 1 files.
+- PR #296 is documentation-only: contracts in `docs/contracts/`, Worker 2 board, source-derived fee/spread limitations and current Worker 2 reviews of #293/#294. No new source/test change, model fit, backtest, promotion or owner-data mutation was made. The hosted Actions jobs repeatedly show failure with no execution steps and unavailable logs; root cause unknown.
+- First human VM operation remains one combined non-merging validation: syntax-check PR #295 scripts, then run `vm_test.sh --no-merge` on `w1/vm-test-runner`, `w1/durable-exchange-state-hardening`, and `w1/spot-accumulation-execution`. Do not use merge mode until Worker 1 resolves the cleanup-helper handoff and the non-merging run is green. PR #296 itself does not require Python behaviour tests.
+- Keep issue #94 blocked pending owner-data GET diagnostics, complete per-instrument corporate-action coverage and selected-signal spread availability. Keep `APP_MODEL_TRAINING_ENABLED=false`, `TRADING_MODE=paper`, `LIVE_TRADING_ENABLED=false`, and credentials blank. Preserve all four owner untracked files, .env, database/WAL/SHM, settings, registry, model artifacts and paper ledger.
+
+
+## Worker 2 branch audit and cleanup-helper handoff — 23 December 2026
+
+- Latest main is `3a4c75ccb12568b37f3ff0d34d863af2fc99674f`; Worker 2 branch `w2/worker2-audit-reviews-coordination-20261223` includes this commit as a merge parent and contains the same current `AGENTS.md` blob. PR #296 remains open, documentation-only.
+- The W2 branch audit is in `docs/coordination/W2.md`: PR #292 branch and PR #296 branch are active; PR #291's former branch is merged/deleted; no W2 branch is listed for deletion.
+- H-W2-to-W1-001 (`docs/coordination/handoffs/H-W2-to-W1-001-branch-cleanup-helper.md`) was sent after the helper was initially absent; Worker 1 has since added `scripts/cleanup_branches.sh` and invokes it after the branch loop. The source-level correction is in PR #295 current head `d576edc4048e2953ca4c2bc4a21ec839310b2ae5`; owner VMware syntax/no-merge validation is pending. No W1 files were edited by Worker 2.
+- First VM operation: `bash -n scripts/run_tests.sh`, `bash -n scripts/vm_test.sh`, `bash -n scripts/cleanup_branches.sh`, then one `vm_test.sh --no-merge` batch for `w1/vm-test-runner`, `w1/durable-exchange-state-hardening` and `w1/spot-accumulation-execution`. This validates the helper and current exact tips without merge/delete. Do not use merge mode before this run passes and W1 resolves H-W2-to-W1-002.
+- PR #296's hosted GitHub Actions jobs have repeatedly failed with zero recorded steps and unavailable logs; cause unknown. This PR contains docs only, so no Python behaviour test was run or claimed. Current source/test-head approvals for PRs #293/#294 remain on their reviewed SHAs; the latest code/test ancestor results are not substituted for a fresh current-tip VMware run.
+- Issue #94 owner-data gates remain unchanged. No training, backfill, promotion, owner catalogue/database/WAL/SHM/settings/registry/model mutation or live order occurred. Keep paper mode, training disabled and credentials blank.
+
+
+## Worker 1 cleanup-helper follow-up — 23 December 2026
+
+- PR #295 current head is `d576edc4048e2953ca4c2bc4a21ec839310b2ae5`. Worker 1 added `scripts/cleanup_branches.sh`; `scripts/vm_test.sh` copies it before switching branches and invokes it after the loop (dry-run under `--no-merge`). This resolves H-W2-to-W1-001 at the implementation level. Owner VMware `bash -n` and combined preflight remain pending.
+- Worker 2 reviewed the cleanup implementation and reproduced one incomplete-cleanup edge case in [H-W2-to-W1-002](coordination/handoffs/H-W2-to-W1-002-cleanup-local-merged-branch.md): the remote loop sets `processed[branch]` before testing remote-tip ancestry, and the local loop skips processed names. If `origin/feature` is unmerged but the local `feature` tip is an ancestor of `origin/main`, that local ref is skipped. Worker 1 owns the correction.
+- Current PR #293 head `00c089f13b0a2619df1ef9f8c87ae8415109521f` retains the owner-tested `state.py` and `test_exchange_state.py` blobs from head `d977e79c8d9f6dc8da055ce751de5f32d34cebc6`; Worker 2 refreshed approval to the current exact head. Current PR #294 head `57e095843466967d25b818704fa0ebbf0d833225` retains the owner-tested `trading_execution.py` and `test_spot_accumulation.py` blobs from head `166b1045613c0bfa969402373806b425be2ac663`; Worker 2 refreshed approval to the current exact head. Fresh full VM suite on both tips remains mandatory.
+- The combined non-merging owner VM command is recorded in `docs/coordination/W2.md`. Run it only after fast-forwarding the local bStocks documentation branch to its current remote head if that branch is checked out; preserve the four untracked owner files. Do not use merge mode until the run is green and H-W2-to-W1-002 is resolved.
+- PR #292 branch has been synced with current main `3a4c75ccb12568b37f3ff0d34d863af2fc99674f`; it remains active/open. PR #296 also has current main as an ancestor and remains active/open.
+
+
+## Worker 2 latest review checkpoint — 23 December 2026
+
+- PR #293 current head `00c089f13b0a2619df1ef9f8c87ae8415109521f` remains source/test-identical to the owner-tested ancestor `d977e79c8d9f6dc8da055ce751de5f32d34cebc6`; current blobs are `56ed3d09c448d5196d6d5dbd28afed8bf0c54035` (`state.py`) and `3bcd35161799fa13a5258cb307b911b0347b791f` (`test_exchange_state.py`). Worker 2 refreshed APPROVE on the exact current head. Fresh full VMware result is still required.
+- PR #294 current head `57e095843466967d25b818704fa0ebbf0d833225` remains source/test-identical to owner-tested ancestor `166b1045613c0bfa969402373806b425be2ac663`; current blobs are `bf0bb4bdc9a35c271adb45d6e1f9d4844a7bb042` (`trading_execution.py`) and `2837fad619ac5e9eee55edf5e0428c6e5eb62394` (`test_spot_accumulation.py`). Worker 2 refreshed APPROVE on the exact current head. Fresh full VMware result is still required.
+- PR #295 current head is `d576edc4048e2953ca4c2bc4a21ec839310b2ae5`; the helper exists and is called after the VM branch loop. H-W2-to-W1-001 is resolved in source; H-W2-to-W1-002 remains open because the `processed` guard still skips an independently merged same-name local branch. Do not use merge mode until W1 fixes it and the no-merge VM preflight passes.
+- PR #297 current head `e8748ae3ee5578cee549223f26535760af30f239` documents the `LocalExchangeStateProvider` vs `LocalExchangeState.snapshot()` protocol mismatch correctly and the strategy plan matches PR #294. Worker 2 posted COMMENT review ID `6460952302`: correct the `Pull request` link under PR #297 in `CHANGE_HISTORY.md` (currently #296) and sync from current main `3a4c75ccb12568b37f3ff0d34d863af2fc99674f`.
+- PR #296 stays documentation-only, no Python behavior tests claimed. PR #292 and #296 are current-base branches at main `3a4c75...`; preserve their exact current remote heads when syncing. No new owner-local data or model work was performed.
+
+
+## PR #297 Worker 2 review — 23 December 2026
+
+- PR #297 head `e8748ae3ee5578cee549223f26535760af30f239` was reviewed. The adapter-state protocol mismatch is source-confirmed and correctly documented; the strategy API matches the operator-defined paper Spot surface in PR #294. Worker 2 submitted COMMENT review `6460952302` requesting correction of the #297 change-history `Pull request:` link (currently incorrectly `#296`) and syncing the branch from current main `3a4c75ccb12568b37f3ff0d34d863af2fc99674f`. No approval was submitted pending those corrections.
+
+## Cleanup handoff status — latest PR #295 head
+
+- H-W2-to-W1-002 remains unresolved at PR #295 head `d576edc4048e2953ca4c2bc4a21ec839310b2ae5`; `scripts/cleanup_branches.sh` still marks remote names as processed before checking remote ancestry and skips the local same-name ref. The isolated-bare-repository reproduction and requested fix are in `docs/coordination/handoffs/H-W2-to-W1-002-cleanup-local-merged-branch.md` and PR #295 comment. Keep merge mode blocked.
+
+
+## Worker 2 continuation — latest cleanup and adapter-contract review (23 December 2026)
+
+- Current main remains `3a4c75ccb12568b37f3ff0d34d863af2fc99674f`. PR #296 is a current-main descendant and remains open, documentation-only. Its body now records the latest #293/#294 approvals and H-W2-to-W1-001/002/003 status.
+- PR #293 latest observed head `00c089f13b0a2619df1ef9f8c87ae8415109521f` and PR #294 latest observed head `57e095843466967d25b818704fa0ebbf0d833225` remain source/test-identical to the owner-tested source/test ancestors. Worker 2 approvals are recorded on those exact heads. Fresh full VMware suites remain mandatory after Worker 1 fast-forwards each branch to current main.
+- PR #295 latest observed head `d5cd55986099a63843a706a0a667ea138c844c67` includes the cleanup helper and post-loop call. It also fixes H-W2-to-W1-002 with an isolated bare-repository regression fixture. H-W2-to-W1-003 remains open: the helper validates a branch SHA, then uses generic remote/local deletion commands without an atomic expected-SHA precondition. See `docs/coordination/handoffs/H-W2-to-W1-003-exact-sha-delete-race.md` and PR #295 comment `7953420195`. Do not use applying cleanup or merge mode until W1 fixes and tests this.
+- PR #297 latest observed head `6a4ce229669a948c471543736629e6497c945c1f`; its change-history line now correctly links #297. The exchange adapter/local-state protocol mismatch is accurately documented and the strategy plan matches PR #294 source. Worker 2 has COMMENTed and requested the one-commit current-main sync before approval. No Python behavior tests are required for this docs-only PR.
+- Current pending owner command is the three-branch non-merging VM preflight in `docs/coordination/W2.md`. It must wait until Worker 1 syncs #293–#295 with main and resolves H-W2-to-W1-003. The command is syntax checks for all three scripts followed by `vm_test.sh --no-merge` for `w1/vm-test-runner`, `w1/durable-exchange-state-hardening`, and `w1/spot-accumulation-execution`.
+- H-W2-to-W1-001 and H-W2-to-W1-002 are closed at source level. H-W2-to-W1-003 is the only outstanding W2→W1 cleanup handoff. The issue #94 owner-data blocker remains; do not train, backfill, promote or mutate owner-local state.
+- W2 branch audit: active PR #292 (`docs/bstocks-onchain-timeline-audit-20261222`) and PR #296 (`w2/worker2-audit-reviews-coordination-20261223`); PR #291 branch merged/deleted; no W2 branches requested for deletion.
+
+
+## Worker 2 latest branch/review checkpoint — 23 December 2026
+
+- Main remains `3a4c75ccb12568b37f3ff0d34d863af2fc99674f`. PR #296 branch is a current-main descendant; branch/PR remains open and documentation-only.
+- PR #293 current head `11fb4111e5127bd55d27288556201f4bc58d203f` has unchanged source/test blobs `56ed3d09c448d5196d6d5dbd28afed8bf0c54035` (`state.py`) and `3bcd35161799fa13a5258cb307b911b0347b791f` (`test_exchange_state.py`) matching owner-tested head `d977e79c8d9f6dc8da055ce751de5f32d34cebc6`. Worker 2 refreshed APPROVE on exact head `11fb...`. PR #294 current head `eeec489af497526fe4c425e1e487f1a3214df15f` has unchanged source/test blobs `bf0bb4bdc9a35c271adb45d6e1f9d4844a7bb042` (`trading_execution.py`) and `2837fad619ac5e9eee55edf5e0428c6e5eb62394` (`test_spot_accumulation.py`) matching owner-tested head `166b1045613c0bfa969402373806b425be2ac663`. Worker 2 refreshed APPROVE on exact head `eeec...`. Both branches remain based 2 commits behind current main; W1 must sync and run fresh exact-tip VMware suites.
+- PR #295 current head `b5bd25d9bb47f4f685bee74b282469407cffc220`. The cleanup script blob remains `b552fbc9689b5e74335c67d9b9ff7745ab5b6e0a`, unchanged from the reviewed version. H-W2-to-W1-001/002 are fixed at source level, with the isolated bare-repository regression fixture and pytest wrapper for #002. H-W2-to-W1-003 remains open: exact-SHA checks are not coupled atomically to `git push --delete` / `git branch -D`. Worker 2 COMMENT review `6461308013` is anchored to this exact head. Do not apply cleanup or use merge mode until W1 fixes this and adds a move-after-check fixture.
+- PR #297 current head `9b487eef9b14a0ef9d88e85680720135bbd82b40`. The PR #297 change-history link is corrected. The adapter-state protocol mismatch and strategy plan contract remain accurate. Worker 2 COMMENT review `6461290899` confirms content but asks W1 to sync its one-commit-behind branch from main before approval.
+- Sandbox validation attempt: `git clone --depth 1 --branch w1/vm-test-runner https://github.com/NOMORE-M/crypto-ai-trader.git` failed with `Could not resolve host: github.com`. No sandbox tests ran. The owner VMware is the only available test environment for the pending exact-head suite.
+- Final owner command is blocked until W1 syncs PRs #293–#295 with main and fixes H-W2-to-W1-003. Then use the command in `docs/coordination/W2.md`: syntax-check the three scripts and run `vm_test.sh --no-merge` for #295/#293/#294. No merge, deletion or cleanup-apply operation is authorised in this preflight.
+- Branch audit: W2 owns only active PR #292 and #296 branches; PR #291 is merged/deleted; `Branches to delete` remains `None`. Issue #94 remains blocked on owner-local GET-only runtime/capture and exact corporate-action coverage evidence. Do not train, backfill, promote or mutate owner data.
+
+
+## Final Worker 2 checkpoint — current-main sync completed (23 December 2026)
+
+- Current main: `3a4c75ccb12568b37f3ff0d34d863af2fc99674f`. All reviewed Worker 1 PR branches #293, #294, #295 and #297 are now based on current main (compare behind=0).
+- PR #293 current head `129f1fe3b5d9ead5d77073b14ec2190ec3f5ab72`: Worker 2 APPROVED review `6461361550`. Its `state.py` and `test_exchange_state.py` blobs remain identical to owner-tested ancestor `d977e79c8d9f6dc8da055ce751de5f32d34cebc6`. New exact-tip VMware suite still required.
+- PR #294 current head `6715864bf74ab885b9180e4eb8907d58bdace24f`: Worker 2 APPROVED review `6461362285`. Its `trading_execution.py` and `test_spot_accumulation.py` blobs remain identical to owner-tested ancestor `166b1045613c0bfa969402373806b425be2ac663`. New exact-tip VMware suite still required.
+- PR #297 current synced head `e439fd5e1ce5b3f9331651537888b3e610dab40c`: Worker 2 APPROVED documentation review `6461362864`. The change-history link correctly points to #297; the documented `LocalExchangeStateProvider` / Binance snapshot protocol mismatch is confirmed and remains an integration follow-up. No Python behavior tests required.
+- PR #295 current synced head `7be73ab5aec53ed7ffcea3ea68127748c4292581`: H-W2-to-W1-001 and H-W2-to-W1-002 are fixed in source; current script includes the isolated bare-repository fixture and pytest wrapper. H-W2-to-W1-003 remains open; cleanup script blob `b552fbc9689b5e74335c67d9b9ff7745ab5b6e0a` still uses non-conditional `git push --delete` and `git branch -D` after point-in-time SHA checks. Worker 2 COMMENT review `6461365048`. Do not use cleanup APPLY or merge mode until exact-SHA remote lease/local expected-OID deletion and move-after-check regression are implemented.
+- Sandbox validation was attempted by cloning the helper branch, but DNS resolution of `github.com` failed. No sandbox test ran. Owner VMware remains the only available acceptance environment.
+- Human stop reason: once W1 fixes H-W2-to-W1-003, run the single combined non-merging VM command in `docs/coordination/W2.md`: syntax checks for all three scripts, then `vm_test.sh --no-merge` for `w1/vm-test-runner`, `w1/durable-exchange-state-hardening`, `w1/spot-accumulation-execution`. It runs final cleanup in dry-run; no branches are deleted. Do not use merge mode until it returns PASS.
+- PR #296 is docs-only, current-main-based. W2 branch audit: active #292 and #296; PR #291 branch merged/deleted; no W2 branches listed for deletion. Issue #94 owner-data gate still blocks new model training/backtest; preserve all local data and paper-only settings.
+
+
+## Final Worker 2 stop checkpoint — cleanup handoffs resolved (23 December 2026)
+
+- PR #295 current synced head: `e7724de64dc74071d7cd896a8b5ae6f1f2382c2c`. H-W2-to-W1-001/002/003 are resolved at source level. The cleanup helper uses remote `--force-with-lease` tied to the observed old SHA and local `git update-ref -d` tied to the expected old OID; the automatic merged-branch pass carries the observed ancestry-check SHA through.
+- The new bare-repository fixture injects a remote ref update immediately before the lease delete and a local ref move immediately before the expected-OID delete; it asserts both new tips survive and both rejections are logged. It also tests the merged local/unmerged same-name remote case. `tests/test_cleanup_branches.py` wraps the fixture for pytest.
+- Worker 2 APPROVED PR #295 exact head (review `6461448287`). This is source/test review only; no script syntax or full test suite has run in this connector session. Current owner VMware validation is mandatory.
+- PR #293 exact synced head `129f1fe3b5d9ead5d77073b14ec2190ec3f5ab72` remains Worker 2 APPROVED (review `6461361550`), source/test blobs identical to owner-tested ancestor. PR #294 exact synced head `6715864bf74ab885b9180e4eb8907d58bdace24f` remains Worker 2 APPROVED (review `6461362285`), source/test blobs identical to owner-tested ancestor. Both need fresh exact-head full VMware suites.
+- PR #297 exact synced head `e439fd5e1ce5b3f9331651537888b3e610dab40c` is Worker 2 APPROVED (review `6461362864`), documentation-only.
+- All PR branches #293–#295 and #297 are now current-main descendants at `3a4c75ccb12568b37f3ff0d34d863af2fc99674f`. W2 PR #296 is documentation-only/current-main-based.
+- **Human stop reason:** run the combined no-merge owner VMware command in `docs/coordination/W2.md`. It syntax-checks `run_tests.sh`, `vm_test.sh`, `cleanup_branches.sh`, then runs exact current tips for `w1/vm-test-runner`, `w1/durable-exchange-state-hardening` and `w1/spot-accumulation-execution`. In `--no-merge` mode the cleanup script is invoked with `--dry-run`; it will not delete branches. Do not use merge mode until the whole command returns PASS.
+- Sandbox clone attempt previously failed because the environment could not resolve `github.com`; no local sandbox run is claimed. Preserve all four owner-local untracked files and all DB/WAL/SHM/settings/model/paper-ledger state. Issue #94 data acceptance remains a blocker for training/backtests; paper-only and live disabled.
+
+
+## Latest Worker 2 review checkpoint — final Worker 1 heads (23 December 2026)
+
+- Current main: `3a4c75ccb12568b37f3ff0d34d863af2fc99674f`. All four Worker 1 PR branches #293–#295/#297 are current-main descendants.
+- PR #293 latest observed head `8134d37c8ce4c7faf34ceff1d48f1f6df2e52ccd`; Worker 2 APPROVED exact head (review `6461526345`). `state.py` and `test_exchange_state.py` blobs remain unchanged from owner-tested ancestor `d977e79c8d9f6dc8da055ce751de5f32d34cebc6`. Fresh exact-head VMware suite remains required.
+- PR #294 latest observed head `791756f23105c3cf685df2662aa71a5a5577458a`; Worker 2 APPROVED exact head (review `6461527286`). `trading_execution.py` and `test_spot_accumulation.py` blobs remain unchanged from owner-tested ancestor `166b1045613c0bfa969402373806b425be2ac663`. Fresh exact-head VMware suite remains required.
+- PR #295 latest observed head `3eb6f182617af26b5db8a407c2bc044b5e323caf`; Worker 2 APPROVED exact head (review `6461528849`). H-W2-to-W1-001/002/003 are resolved in source: post-loop cleanup, independent local-ref scan, expected-SHA remote lease, expected-OID local delete, and a bare-repository race fixture that advances both refs between check and delete and asserts new tips survive. Owner VM syntax/fixture/full suite remain unrun.
+- PR #297 latest observed head `52a18de05b6e33c40cfde223755ab61b52286f79`; Worker 2 APPROVED exact docs head (review `6461528095`). The protocol mismatch is accurately recorded; the change-history link points to #297.
+- PR #296 current Worker 2 docs PR head is the latest commit from this handover update; branch remains based on current main. W2 active branches: #292 and #296; #291 is merged/deleted; `Branches to delete` remains `None`.
+- **Human stop reason:** on the Ubuntu VM, switch safely to `w1/vm-test-runner`, run `bash -n` for all three scripts, then the combined `vm_test.sh --no-merge` batch for `w1/vm-test-runner`, `w1/durable-exchange-state-hardening`, and `w1/spot-accumulation-execution`. It invokes cleanup with `--dry-run`; no branch deletion or PR merge occurs. Preserve the four owner untracked files and existing databases/settings/model/paper-ledger state. Do not use merge mode until the whole batch passes.
+- Issue #94 still blocks new training/backtests pending owner-local GET-only capture/model/settings/corporate-action evidence. Keep `APP_MODEL_TRAINING_ENABLED=false`, `TRADING_MODE=paper`, `LIVE_TRADING_ENABLED=false`, credentials blank.
+
+
+## Latest exact-head Worker 2 approvals — 23 December 2026
+
+- PR #293 latest observed head `9d95cac4033158d6cd9281344f672d3c9c061edc`; Worker 2 APPROVED review `6461593234`. Source/test hashes still match owner-tested head `d977e79c8d9f6dc8da055ce751de5f32d34cebc6`.
+- PR #294 latest observed head `0c6d8696aef4b57ee18cfbd115b63a06c21b9227`; Worker 2 APPROVED review `6461594040`. Source/test hashes still match owner-tested head `166b1045613c0bfa969402373806b425be2ac663`.
+- PR #295 latest observed head `7b22b32c38075fe88c27f0da4b7beca3dbaeb419`; Worker 2 APPROVED review `6461594823`. Cleanup script and race fixture are unchanged at `9a36bee22a7c6d4d57d9f706c4a5e91ad57cfee1` / `74c95b48186c44623a953d26edd30cd42cb6085b`. H001/002/003 are resolved at source level, including conditional remote lease, atomic local expected-OID delete and concurrent ref-move fixture.
+- PR #297 latest observed head `90f781c27d5efa1dfdd36fa6b3c53c1ca15c2730`; Worker 2 APPROVED review `6461595557`. Documentation content is unchanged and remains accurate.
+- **Only remaining acceptance:** owner VMware shell syntax and full `vm_test.sh --no-merge` batch for the three branches. Do not merge until complete run returns PASS. No local VM result exists yet; sandbox clone failed on DNS resolution of `github.com`.
+
+
+## Final VM command — four shell syntax checks
+
+Run from the repository root after safely switching/fast-forwarding to `w1/vm-test-runner`:
+
+```bash
+bash -n scripts/run_tests.sh
+bash -n scripts/vm_test.sh
+bash -n scripts/cleanup_branches.sh
+bash -n scripts/test_cleanup_branches.sh
+bash scripts/vm_test.sh --no-merge \
+  w1/vm-test-runner \
+  w1/durable-exchange-state-hardening \
+  w1/spot-accumulation-execution
+```
+
+This is validation-only; `vm_test.sh --no-merge` runs the cleanup helper with `--dry-run`. Preserve all four owner-local untracked files. Do not use merge mode until the complete run returns PASS.
+
+## Latest owner VMware acceptance — 23 December 2026
+
+This section supersedes all earlier pending/no-merge instructions in the dated chronology above. The owner completed the exact-head no-merge batch on Ubuntu VMware, Python 3.12.3:
+
+- PR #295 `w1/vm-test-runner` at `799b27c5cce918f9b9c85ed46890386660c61f17`: Ruff passed; all five shell syntax checks passed; `REPO_ROOT="$PWD" pytest -q tests/test_cleanup_branches.py` reported 1 passed; direct cleanup fixture passed all seven assertions; mypy had no issues in 20 source files; pytest **626 passed, 1 skipped**, 82% coverage.
+- PR #293 `w1/durable-exchange-state-hardening` at `9d95cac4033158d6cd9281344f672d3c9c061edc`: Ruff passed; mypy had no issues in 21 source files; pytest **637 passed, 1 skipped**, 82% coverage.
+- PR #294 `w1/spot-accumulation-execution` at `0c6d8696aef4b57ee18cfbd115b63a06c21b9227`: Ruff passed; mypy had no issues in 20 source files; pytest **639 passed, 1 skipped**, 82% coverage.
+- All three skips were the opt-in read-only Binance public integration test. The full batch ended `ALL_BRANCHES=PASS`; the post-run GitHub SHA still matched #295.
+- Cleanup was dry-run only. No PR or branch was merged/deleted. The checkout stayed on `w1/vm-test-runner`; the four protected untracked owner files remained present.
+- Detailed evidence: [`docs/coordination/vm_results/2026-12-23-pr295-exact-head-batch.md`](docs/coordination/vm_results/2026-12-23-pr295-exact-head-batch.md). Worker 2 approved the current #295 PR head `07bc8e4a7d3a1c776ad2133b75ee7fa6846423df` (review `6463353980`); the no-merge run tested code/test tree `799b27c5cce918f9b9c85ed46890386660c61f17`, and the live head is a docs-only descendant that must be re-tested in merge mode.
+
+## Current dependency and next owner action
+
+PR #296 is documentation-only and carries the formal Worker 2 approval records for money-path PRs #293 and #294. Merge PR #296 first so those files are available on `origin/main`. Then use the owner VMware helper in merge mode in dependency order #295, #293 and #294. The helper tests exact remote heads before each merge, checks the Worker 2 review files for money-path PRs, and applies the repository's branch cleanup only after the merge batch. No live trading, credentials, training, model promotion or profitability claims are authorised by these test results. Issue #94 owner-data acceptance remains open.
