@@ -3,66 +3,50 @@
 
 ## CURRENT AUTHORITATIVE CHECKPOINT — 23 December 2026 (Sydney)
 
-**Current main:** `c44c13b48269227676f9e68767603987231b2b7e`. This checkpoint records the owner VMware merge-mode run and supersedes the earlier 23 December pre-merge status immediately below. Older checkpoints remain as historical audit records.
+**Code-bearing main:** `3741caf1f51b7b76b1564075584e879c153667f2` (PR #294 squash merge). Documentation-only README, coordination, handover and history syncs followed; fetch `origin/main` for the exact current documentation tip.
 
-### Owner VMware merge-mode batch
+### Final owner VMware merge-mode batch
 
-The owner ran `scripts/vm_test.sh` from the VMware checkout on Python 3.12.3. The runner tested each exact advertised branch SHA in a detached temporary worktree. Ruff and mypy passed on each branch; pytest outcomes:
+The owner ran `scripts/vm_test.sh` on Python 3.12.3. Every PR was tested in a detached worktree at the exact advertised remote SHA. Ruff and mypy passed on all five PRs; each pytest run had one skip for the optional read-only Binance public integration test (`tests/test_market_intelligence.py:3170`, gated by `BINANCE_PUBLIC_INTEGRATION=1`).
 
-| PR | Exact tested head | mypy | pytest / coverage | Result |
+| PR | Exact tested head | mypy | pytest / coverage | Squash merge commit |
 |---|---|---:|---:|---|
-| #296 | `fcd11c53f8c4d5459f4d929fe5d039a3bcfdbe38` | 20 files clean | 625 passed / 1 skipped; 82% | Merged; merge commit `0a59d4c4152f40d68bd9ab1f297ecb254de91605` |
-| #295 | `a73d9e0516c8f6e3527ba7eb50a7590f79d57aed` | 20 files clean | 626 passed / 1 skipped; 82% | Merged; merge commit `03bea41c61021702449cd27ede84df39180871f6` |
-| #293 | `05f113c9cca2d21ddc9310c37e0c01de637e652f` | 21 files clean | 637 passed / 1 skipped; 82% | Tests passed; merge refused because the shared coordination document conflicted |
-| #294 | `8e85a8d70ef349e79e83d0407ff49bb0f3f95d3d` | 20 files clean | 639 passed / 1 skipped; 82% | Tests passed; merge refused because the shared coordination document conflicted |
-| #297 | `f11f1f7df740a2d80f082fcbd115b63c9c061edc` | 20 files clean | 625 passed / 1 skipped; 82% | Merged; merge commit `c44c13b48269227676f9e68767603987231b2b7e` |
+| #296 | `fcd11c53f8c4d5459f4d929fe5d039a3bcfdbe38` | 20 files clean | 625 passed / 1 skipped; 82% | `0a59d4c4152f40d68bd9ab1f297ecb254de91605` |
+| #295 | `a73d9e0516c8f6e3527ba7eb50a7590f79d57aed` | 20 files clean | 626 passed / 1 skipped; 82% | `03bea41c61021702449cd27ede84df39180871f6` |
+| #293 | `e725348de14c0da2aa67caf77d5004a5c22bfdf5` | 21 files clean | 638 passed / 1 skipped in 43.34s; 82% | `a6e539a1074ec609c729c6c7939f9d5faa13e1d4` |
+| #294 | `cb31133e9002593f4e8cfb623d135c978fe31d31` | 20 files clean | 640 passed / 1 skipped in 43.75s; 82% | `3741caf1f51b7b76b1564075584e879c153667f2` |
+| #297 | `f11f1f7df740a2d80f082fcbd115b63c9c061edc` | 20 files clean | 625 passed / 1 skipped; 82% | `c44c13b48269227676f9e68767603987231b2b7e` |
 
-The single skip on each run was the optional read-only Binance public integration test at `tests/test_market_intelligence.py:3170`, gated by `BINANCE_PUBLIC_INTEGRATION=1`. The runner's final `ALL_BRANCHES=FAIL` was due only to the #293/#294 merge conflicts, not test failures.
+All five exact-head suites passed and the runner ended `ALL_BRANCHES=PASS`. The earlier #293/#294 merge refusals were resolved by syncing each branch with main and rerunning the suite on the resulting merge heads above; the source/test blobs were unchanged by the sync.
 
-### Conflict repair and open PRs
+### Merged PRs and branch audit
 
-- The stale `docs/COORDINATION.md` table rows were the source of the conflict. Worker 1 copied the exact current-main file to both remaining PR branches; no application source or tests were changed by the repair.
-- PRs #293 and #294 remain open at documentation-only tips; the helper re-fetches and pins each exact branch SHA before testing. GitHub reports both mergeable after the repair. These are new documentation-only descendants of the successfully tested heads, so a fresh exact-head VMware run is mandatory before either merge.
-- PR #296 (Worker 2 contracts/reviews), #295 (VMware helper) and #297 (exchange/strategy contracts) are merged. Their remote branches were deleted by the guarded helper after GitHub confirmed merge.
-- PR #292 remains Worker 2's separate active documentation task. Leave it untouched.
+- Worker 1 PRs #293 (durable local exchange state), #294 (operator-specified paper accumulation and scaled exits), #295 (VMware validation/merge/cleanup helper) and #297 (exchange/strategy API contracts) are all merged.
+- Worker 2 PR #296 (model/backtest contracts and formal money-path review files) is merged. Its approved #293/#294 reviews are now part of main.
+- Worker 2 PR #292 remains a separate open documentation task; it was not part of this W1 batch.
+- The guarded APPLY cleanup deleted merged W1 task branches #293/#294/#295/#297 and the merged #296 branch. Local merged branches checked out in linked worktrees were skipped safely; unrelated local-only/stale branches were reported, not automatically deleted. No W1 task branch remains open; no further W1 deletion is requested.
+- The helper finished with `FINAL_STATUS: ## main...origin/main` and `ALL_BRANCHES=PASS`.
 
-### Required next owner VMware command
+### Owner-local preservation
 
-The helper is now on `main` because PR #295 is merged. From the owner's checkout, preserve all untracked files and local data. Do not run `git clean`, `git reset` or `git stash`.
+The final VMware status retained these four untracked files unchanged:
 
-```bash
-cd ~/GitHubTraderBot
-git status --short --branch
-git fetch origin
-git switch main
-git pull --ff-only origin main
-EXPECTED="$(git ls-remote origin refs/heads/main | awk 'NR == 1 {print $1}')"
-ACTUAL="$(git rev-parse HEAD)"
-printf 'EXPECTED=%s\\nACTUAL=%s\\n' "$EXPECTED" "$ACTUAL"
-test "$ACTUAL" = "$EXPECTED" || exit 1
-
-gh auth status
-
-bash scripts/vm_test.sh \\
-  w1/durable-exchange-state-hardening \\
-  w1/spot-accumulation-execution
+```text
+.env.backup.20261212-035855
+.env.backup.20261212-035902
+resume-jun2026-nov2026.py
+src/crypto_trader/trading_execution.py.backup
 ```
 
-Paste the full output, including current expected/actual SHAs, Ruff/mypy/pytest, coverage, merge outcomes, cleanup report and final `git status --short --branch`.
+No database, WAL/SHM, settings, registry, model artifact or paper ledger was modified. Do not stage, edit, delete, stash, clean or reset those files.
 
-### Owner-local files and cleanup
+### Research, safety and next work
 
-The VM transcript ended on `main...origin/main` and preserved these four untracked files unchanged: `.env.backup.20261212-035855`, `.env.backup.20261212-035902`, `resume-jun2026-nov2026.py`, and `src/crypto_trader/trading_execution.py.backup`. The applying cleanup removed only GitHub-confirmed merged W1 branches #295/#297 and the merged W2 #296 branch. Existing local merged branches checked out in linked worktrees were skipped. #293/#294 were retained after merge refusals. Do not modify local databases, WAL/SHM, settings, registry, model artifacts or paper ledger.
+No new model training, backtest or OOS result was produced. Issue #94's quote/spread coverage and exhaustive exact-instrument corporate-action gates remain blocking for new model evaluation. Keep `TRADING_MODE=paper`, `LIVE_TRADING_ENABLED=false`, and credentials blank. Runtime wiring and a production durable `LocalExchangeState` provider remain incomplete; account/region permissions, BNB discount eligibility and multi-asset fee attribution remain unresolved. PR #294 is an operator-defined paper execution surface and does not claim cycle-low detection or profitability.
 
-### Safety, research and readiness
+H-W2-to-W1-001/002/003 and H-W1-to-W2-001 are resolved. The helper, exact-ref fetch, detached-worktree tests and conditional branch cleanup are merged and owner-VM validated.
 
-No credentials, authenticated exchange account, testnet, private endpoint or live order was used. No new model training, backtest or OOS profitability result was produced. Issue #94's quote/spread coverage and exhaustive exact-instrument corporate-action gates remain blocking. Keep `TRADING_MODE=paper`, `LIVE_TRADING_ENABLED=false`, and credentials blank. Runtime wiring and a production durable `LocalExchangeState` provider remain incomplete; account/region permissions, BNB discount eligibility and multi-asset fee attribution remain unresolved.
-
-### Handoffs
-
-H-W2-to-W1-001 (VMware helper), H-W2-to-W1-002 (independent local/remote branch classification) and H-W2-to-W1-003 (conditional exact-SHA deletes) are resolved in merged PR #295. The helper's expanded seven-assertion fixture and owner VMware test suite passed before its merge. H-W1-to-W2-001 is resolved by Worker 2 approval of the helper and fixture. Worker 2's #293/#294 formal review files are on main through merged PR #296. None of these reviews implies live-trading readiness.
-
-**Stop reason for Worker 1:** A — the current #293/#294 heads still require the human-owned VMware exact-head merge-mode run. Worker 1 cannot run the human VM or merge PRs.
+**Stop reason for Worker 1:** the W1 merge batch is complete. No further W1 VMware action or PR merge is pending.
 
 ---
 
