@@ -6535,6 +6535,32 @@ def test_registry_rejects_model_without_missingness_feature_schema(tmp_path) -> 
     registry.close()
 
 
+def test_walk_forward_split_keeps_same_symbol_across_distinct_products() -> None:
+    spot = instrument()
+    margin = replace(spot, product_type="margin", supports_short=True)
+    examples: list[LabelledTrainingExample] = []
+    for selected in (spot, margin):
+        for index in range(5):
+            example = labelled_example(index, horizon=HORIZON_1M)
+            examples.append(
+                LabelledTrainingExample(
+                    features=replace(example.features, instrument=selected),
+                    outcome=replace(example.outcome, instrument=selected),
+                )
+            )
+
+    split = TemporalDatasetSplitter().split(examples)
+
+    assert set(split.held_out_instruments) == set()
+    assert {
+        _instrument_provenance_key_for_test(item.features.instrument)
+        for item in split.training
+    } == {
+        _instrument_provenance_key_for_test(spot),
+        _instrument_provenance_key_for_test(margin),
+    }
+
+
 def test_non_overlapping_outcome_sampler_keeps_cross_asset_rows() -> None:
     first_asset = instrument()
     second_asset = replace(first_asset, symbol="ETH/USDT", base_asset="ETH")
