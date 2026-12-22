@@ -3,7 +3,6 @@ from __future__ import annotations
 import os
 import subprocess
 
-
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 FIXTURE = os.path.join(REPO_ROOT, "scripts", "test_cleanup_branches.sh")
 
