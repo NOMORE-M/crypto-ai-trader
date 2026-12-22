@@ -7,6 +7,7 @@ from decimal import Decimal
 
 import pytest
 
+from crypto_trader.exchanges.binance.spot import LocalExchangeState
 from crypto_trader.exchanges.base import (
     ExchangeAccountSnapshot,
     ExchangeBalance,
@@ -164,3 +165,28 @@ async def test_closed_state_store_rejects_snapshot_access(tmp_path) -> None:
 
     with pytest.raises(LocalExchangeStateError, match="closed"):
         await store.snapshot()
+
+
+
+def test_sqlite_provider_satisfies_binance_local_state_protocol(tmp_path) -> None:
+    store = SQLiteLocalExchangeState(tmp_path / "local-state.sqlite3")
+    local_state: LocalExchangeState = store
+
+    assert local_state is store
+    store.close()
+
+
+@pytest.mark.asyncio
+async def test_unsupported_schema_version_fails_closed(tmp_path) -> None:
+    database = tmp_path / "local-state.sqlite3"
+    store = SQLiteLocalExchangeState(database)
+    store.replace_snapshot(snapshot())
+    with sqlite3.connect(database) as connection:
+        connection.execute(
+            "UPDATE local_exchange_snapshot SET schema_version = 99 WHERE singleton_id = 1"
+        )
+
+    with pytest.raises(LocalExchangeStateCorruptError, match="unsupported schema version"):
+        await store.snapshot()
+
+    store.close()
