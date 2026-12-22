@@ -1984,3 +1984,21 @@ PR [#285](https://github.com/NOMORE-M/crypto-ai-trader/pull/285) merged at **202
 - PR #295 latest observed head `7b22b32c38075fe88c27f0da4b7beca3dbaeb419`; Worker 2 APPROVED review `6461594823`. Cleanup script and race fixture are unchanged at `9a36bee22a7c6d4d57d9f706c4a5e91ad57cfee1` / `74c95b48186c44623a953d26edd30cd42cb6085b`. H001/002/003 are resolved at source level, including conditional remote lease, atomic local expected-OID delete and concurrent ref-move fixture.
 - PR #297 latest observed head `90f781c27d5efa1dfdd36fa6b3c53c1ca15c2730`; Worker 2 APPROVED review `6461595557`. Documentation content is unchanged and remains accurate.
 - **Only remaining acceptance:** owner VMware shell syntax and full `vm_test.sh --no-merge` batch for the three branches. Do not merge until complete run returns PASS. No local VM result exists yet; sandbox clone failed on DNS resolution of `github.com`.
+
+
+## Final VM command — four shell syntax checks
+
+Run from the repository root after safely switching/fast-forwarding to `w1/vm-test-runner`:
+
+```bash
+bash -n scripts/run_tests.sh
+bash -n scripts/vm_test.sh
+bash -n scripts/cleanup_branches.sh
+bash -n scripts/test_cleanup_branches.sh
+bash scripts/vm_test.sh --no-merge \
+  w1/vm-test-runner \
+  w1/durable-exchange-state-hardening \
+  w1/spot-accumulation-execution
+```
+
+This is validation-only; `vm_test.sh --no-merge` runs the cleanup helper with `--dry-run`. Preserve all four owner-local untracked files. Do not use merge mode until the complete run returns PASS.
