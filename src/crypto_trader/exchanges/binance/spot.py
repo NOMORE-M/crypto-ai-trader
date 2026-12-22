@@ -360,6 +360,7 @@ class BinanceSpotAdapter:
         max_num_orders = filters.get("MAX_NUM_ORDERS")
         exchange_max_num_orders = filters.get("EXCHANGE_MAX_NUM_ORDERS")
         max_position = filters.get("MAX_POSITION")
+        minimum_notional_filter = notional if notional is not None else min_notional
         return SymbolRules(
             instrument=instrument,
             price_tick=self._positive_or_none(price.get("tickSize")),
@@ -432,9 +433,9 @@ class BinanceSpotAdapter:
             ),
             minimum_notional_avg_minutes=(
                 self._required_nonnegative_integer_filter_value(
-                    notional if notional is not None else min_notional, "avgPriceMins"
+                    minimum_notional_filter, "avgPriceMins"
                 )
-                if notional is not None or min_notional is not None else None
+                if minimum_notional_filter is not None else None
             ),
             maximum_notional_avg_minutes=(
                 self._required_nonnegative_integer_filter_value(notional, "avgPriceMins")
