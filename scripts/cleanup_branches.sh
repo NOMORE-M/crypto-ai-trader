@@ -151,9 +151,12 @@ while IFS= read -r ref; do
     branch="${ref#origin/}"
     [[ "$branch" == "main" ]] && continue
     [[ -n "${processed[$branch]:-}" ]] && continue
-    processed["$branch"]=1
 
     if git merge-base --is-ancestor "$ref" origin/main; then
+        # Only suppress the local-ref pass after the remote tip itself is
+        # proven merged. An unmerged remote ref must not hide a merged local
+        # ref with the same name.
+        processed["$branch"]=1
         open_count="$(open_pr_count "$branch")"
         pr_states="$(all_pr_states "$branch")"
         echo "MERGED-CANDIDATE: $branch | tip=$(git rev-parse "$ref") | open_prs=$open_count | pr_states=$pr_states"
