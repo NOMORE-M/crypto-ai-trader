@@ -20,4 +20,6 @@ def test_cleanup_deletes_merged_local_ref_without_deleting_unmerged_remote_ref()
         f"cleanup regression fixture failed (exit {result.returncode})\n"
         f"stdout:\n{result.stdout}\nstderr:\n{result.stderr}"
     )
-    assert "PASS: merged local branch deleted; unmerged same-name remote branch preserved." in result.stdout
+    assert "PASS: merged local ref removed independently of unmerged same-name remote ref." in result.stdout
+    assert "PASS: remote expected-SHA lease preserved a ref moved after validation." in result.stdout
+    assert "PASS: local expected-OID delete preserved a ref moved after validation." in result.stdout
