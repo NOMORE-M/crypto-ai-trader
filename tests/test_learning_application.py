@@ -6725,6 +6725,25 @@ def test_strategy_return_uses_paper_trailing_exit_not_horizon_close() -> None:
     assert label.time_to_surge_seconds is not None
 
 
+def test_strategy_trailing_stop_does_not_use_ambiguous_same_bar_low_after_new_high() -> None:
+    horizon = PredictionHorizon("1m", timedelta(minutes=1))
+    rows = (
+        candle(0, "100", "101", "99"),
+        replace(
+            candle(1, "109", "110", "105"),
+            open=Decimal("100"),
+        ),
+    )
+    features = PredictionFeatures.from_analysis(analysis_for(rows[0]))
+
+    label = _test_labeler().label(features, rows, horizon)
+
+    # The candle's low could have occurred before its high. A stop raised by
+    # that high cannot be assumed to have been active at the earlier low.
+    assert label.strategy_exit_reason == "horizon-expiry"
+    assert label.strategy_realised_return == Decimal("0.09")
+
+
 def test_strategy_label_enters_at_next_candle_open_not_feature_close() -> None:
     rows = (
         candle(0, "100", "101", "99"),
