@@ -834,7 +834,7 @@ async def test_binance_open_orders_resolve_many_untracked_symbols_with_one_metad
                         "side": "BUY",
                         "origQty": "0.4",
                         "executedQty": "0.1",
-                        "cummulativeQuoteQty": "0",
+                        "cummulativeQuoteQty": "10",
                         "status": "NEW",
                     },
                     {

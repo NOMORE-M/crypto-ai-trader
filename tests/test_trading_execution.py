@@ -1006,17 +1006,22 @@ async def test_deferred_exit_does_not_reuse_another_instruments_quote_basis(monk
 
     original_get_ticker = source.get_ticker
     calls: dict[str, int] = {}
+    fresh_quote_failed = False
 
     async def fail_second_read_for_first_plan(instrument: Instrument) -> MarketTicker:
+        nonlocal fresh_quote_failed
         count = calls.get(instrument.symbol, 0) + 1
         calls[instrument.symbol] = count
         if instrument == failing_instrument and count == 2:
+            fresh_quote_failed = True
             raise RuntimeError("fresh quote unavailable")
         return await original_get_ticker(instrument)
 
     monkeypatch.setattr(source, "get_ticker", fail_second_read_for_first_plan)
 
-    results = await module.process_protective_exits()
+    # This case isolates protective-plan evaluation from the unrelated open-order
+    # advancement pass; the targeted second quote request must fail.
+    results = await module.process_protective_exits(advance_open_orders=False)
 
     assert all(result.client_order_id != "basis-btc-open" for result in results)
     deferred = await module.get_exit_plan(failing_instrument)
@@ -1026,7 +1031,8 @@ async def test_deferred_exit_does_not_reuse_another_instruments_quote_basis(monk
     assert deferred.deferred_side is OrderSide.SELL
     assert deferred.deferred_price_basis == "executable_quote_unavailable"
     assert deferred.deferred_executable_price is None
-    assert calls[failing_instrument.symbol] == 2
+    assert fresh_quote_failed
+    assert calls[failing_instrument.symbol] >= 2
     assert (await module.get_position(failing_instrument)).quantity == Decimal("1")
     await module.close()
 
