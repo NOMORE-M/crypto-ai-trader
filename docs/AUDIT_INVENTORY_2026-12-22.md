@@ -331,3 +331,13 @@ Keep `APP_MODEL_TRAINING_ENABLED=false`. Do not call POST `/api/training/run`, b
 - New HTTP-mock tests cover Retry-After backoff for a 429 GET and an automatic persistent halt after repeated 503 read errors.
 - The latter asserts that a later order submission is rejected before any order POST. No live account, key or network access is involved.
 - These tests are included in the combined PR #288 head and are not yet executed.
+
+## 16. Final acceptance and merge status — PR #287 / PR #288 (22 December 2026)
+
+- **Current main:** `df102f4285116461a7f9dfcd83e18210c6c10efc`.
+- **PR #287:** merged 2026-12-22 03:30:08 UTC as normal merge commit `b3864ee9808140a85dcb59501072146177e18000`.
+- **PR #288:** merged 2026-12-22 03:31:00 UTC as normal merge commit `df102f4285116461a7f9dfcd83e18210c6c10efc`. Exact tested head before merge: `5f51d78790af3f84f753bdc68b6df8227acb6380`; PR #287's merge is an ancestor.
+- **Owner VMware result on that exact combined head (Python 3.12.3):** Ruff passed; mypy reported no issues in 20 source files; pytest **620 passed, 1 skipped, 0 failed in 42.68s**; coverage **82%** (12,936 statements; 2,330 missed). The sole skip was the optional read-only Binance public integration test at `tests/test_market_intelligence.py:3170`, requiring `BINANCE_PUBLIC_INTEGRATION=1`.
+- **Merged findings:** the Binance Spot filter work adds dynamic price references and account filters/limits, with conservative TWAP/VP order estimates; the deferred protective-exit correction prevents cross-instrument stale ticker metadata from being written as an executable price basis when a fresh post-cancellation quote fails. The branch also contains typed filter parsing, metadata-variable renaming and corrected test fixture data.
+- **Limitations:** TWAP/VP inclusion in general order-count/pending-position estimates is not a confirmed Binance mapping and can cause false positives. The adapter is not runtime wired and lacks a production durable state provider; account/region permissions, BNB eligibility and multi-asset fill-fee support remain unverified/incomplete.
+- **Operational boundary:** no authenticated account, credentials, testnet or live order was used; no owner-local DB, paper ledger, settings or model artifacts were read or changed. Keep paper mode and live trading disabled. Older entries in sections 13 and 15 record the earlier draft/pending stages and are superseded for current status by this final acceptance section.
