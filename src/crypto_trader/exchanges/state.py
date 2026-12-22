@@ -184,7 +184,8 @@ class SQLiteLocalExchangeState:
                     current_revision = int(row["revision"])
                     if expected_revision is None or expected_revision != current_revision:
                         raise LocalExchangeStateConflictError(
-                            "Local exchange state revision changed; refresh the ledger before retrying."
+                            "Local exchange state revision changed; "
+                            "refresh the ledger before retrying."
                         )
                     stored_observed_at = _datetime(row["observed_at"], "observed_at")
                     if value.observed_at < stored_observed_at:
