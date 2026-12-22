@@ -3354,14 +3354,18 @@ async def test_market_observation_store_indexes_instrument_time_and_global_reads
                 SELECT * FROM market_observations
                 WHERE (
                     instrument_json IS NULL
-                    OR (exchange_id = ? AND symbol = ?)
+                    OR (
+                        exchange_id = ? AND symbol = ?
+                        AND json_extract(instrument_json, '$.market_type') = ?
+                        AND json_extract(instrument_json, '$.product_type') = ?
+                    )
                 )
                 AND observed_at_ms >= ?
                 AND observed_at_ms <= ?
                 ORDER BY observed_at_ms DESC
                 LIMIT ?
                 """,
-                ("binance", "BTC/USDT", 0, 2**63 - 1, 180000),
+                ("binance", "BTC/USDT", "crypto", "spot", 0, 2**63 - 1, 180000),
             ).fetchall()
         )
         assert any("MULTI-INDEX OR" in item for item in instrument_plan)
