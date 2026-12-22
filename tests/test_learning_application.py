@@ -6125,6 +6125,14 @@ def test_application_runtime_config_defaults_to_eight_prediction_horizons() -> N
     with pytest.raises(ValueError, match="APP_PREDICTION_HORIZONS"):
         ApplicationRuntimeConfig.from_env({"APP_PREDICTION_HORIZONS": "soon"})
 
+    with pytest.raises(ValueError, match="exact multiple"):
+        ApplicationRuntimeConfig.from_env(
+            {
+                "APP_TIMEFRAME": "5m",
+                "APP_PREDICTION_HORIZONS": "1m",
+            }
+        )
+
 
 def test_five_minute_runtime_uses_a_matching_feature_freshness_window() -> None:
     config = ApplicationRuntimeConfig.from_env(
