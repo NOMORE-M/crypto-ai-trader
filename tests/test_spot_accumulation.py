@@ -350,6 +350,18 @@ async def test_profit_plan_id_reuse_with_changed_levels_is_rejected_before_prote
     original_protection = await module.get_exit_plan(instrument)
     assert original_protection is not None
 
+    changed_protection_only = SpotProfitTakingPlan(
+        plan_id="stable-profit-plan",
+        instrument=instrument,
+        position_quantity=Decimal("1"),
+        entry_fee_fraction=Decimal("0"),
+        exit_fee_fraction=Decimal("0"),
+        tranches=(ProfitTakingTranche(Decimal("110"), Decimal("0.3")),),
+        stop_loss_price=Decimal("80"),
+    )
+    with pytest.raises(DuplicateClientOrderIdError, match="protective settings"):
+        await module.submit_profit_taking_plan(changed_protection_only)
+
     changed_plan = SpotProfitTakingPlan(
         plan_id="stable-profit-plan",
         instrument=instrument,
@@ -364,6 +376,43 @@ async def test_profit_plan_id_reuse_with_changed_levels_is_rejected_before_prote
 
     current_protection = await module.get_exit_plan(instrument)
     assert current_protection == original_protection
+    await module.close()
+
+
+@pytest.mark.asyncio
+async def test_new_profit_plan_cancels_previous_reduce_only_ladder() -> None:
+    instrument = make_instrument()
+    module, _source = make_module(instrument)
+    opened = await module.submit_order(make_market_buy(instrument, "open-for-ladder-replacement"))
+    assert opened.status is OrderStatus.FILLED
+
+    old_plan = SpotProfitTakingPlan(
+        plan_id="old-ladder",
+        instrument=instrument,
+        position_quantity=Decimal("1"),
+        entry_fee_fraction=Decimal("0"),
+        exit_fee_fraction=Decimal("0"),
+        tranches=(ProfitTakingTranche(Decimal("110"), Decimal("0.3")),),
+        stop_loss_price=Decimal("90"),
+    )
+    old_order = (await module.submit_profit_taking_plan(old_plan))[0]
+    assert old_order.status is OrderStatus.OPEN
+
+    new_plan = SpotProfitTakingPlan(
+        plan_id="replacement-ladder",
+        instrument=instrument,
+        position_quantity=Decimal("1"),
+        entry_fee_fraction=Decimal("0"),
+        exit_fee_fraction=Decimal("0"),
+        tranches=(ProfitTakingTranche(Decimal("120"), Decimal("0.3")),),
+        stop_loss_price=Decimal("85"),
+    )
+    new_order = (await module.submit_profit_taking_plan(new_plan))[0]
+
+    cancelled_old = await module.get_order(old_order.client_order_id)
+    assert cancelled_old is not None
+    assert cancelled_old.status is OrderStatus.CANCELLED
+    assert new_order.status is OrderStatus.OPEN
     await module.close()
 
 
