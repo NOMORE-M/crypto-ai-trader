@@ -8,6 +8,12 @@ if [[ ! -f "$CLEANUP_SOURCE" ]]; then
     exit 1
 fi
 
+GIT_HELPERS_SOURCE="$SCRIPT_DIR/vm_test_git_helpers.sh"
+if [[ ! -f "$GIT_HELPERS_SOURCE" ]]; then
+    echo "ERROR: vm_test_git_helpers.sh is missing beside this fixture." >&2
+    exit 1
+fi
+
 tmp_root="$(mktemp -d)"
 trap 'rm -rf "$tmp_root"' EXIT
 repo_dir="$tmp_root/repo"
@@ -58,12 +64,34 @@ race_sha="$(git rev-parse HEAD)"
 
 git push origin "$race_sha:refs/heads/$divergent_branch" >/dev/null 2>&1
 
-# Advance main to B, making A merged while C remains unmerged.
+# Advance main to B, making A merged while C remains unmerged. This
+# main-only path becomes an untracked collision when checked out on C.
 git switch main >/dev/null
 printf 'main advance\n' >> fixture.txt
-git add fixture.txt
+printf 'tracked on main only\n' > dry-run-collision.txt
+git add fixture.txt dry-run-collision.txt
 git commit -m "fixture: advance main" >/dev/null
 git push origin main >/dev/null 2>&1
+
+# Verify exact branch fetch works in a single-branch clone whose configured
+# fetch refspec includes main only. The helper must explicitly map the task ref.
+single_clone="$tmp_root/single-branch-clone"
+git clone --single-branch --branch main "$remote_dir" "$single_clone" >/dev/null 2>&1
+single_fetch_config="$(git -C "$single_clone" config --get-all remote.origin.fetch)"
+if [[ "$single_fetch_config" != "+refs/heads/main:refs/remotes/origin/main" ]]; then
+    echo "FAIL: single-branch fixture did not restrict its fetch refspec as expected." >&2
+    exit 1
+fi
+single_fetched_sha="$(cd "$single_clone" && source "$GIT_HELPERS_SOURCE" && fetch_exact_remote_branch "$divergent_branch")"
+if [[ "$single_fetched_sha" != "$race_sha" ]]; then
+    echo "FAIL: exact branch fetch returned $single_fetched_sha; expected $race_sha." >&2
+    exit 1
+fi
+if ! git -C "$single_clone" show-ref --verify --quiet "refs/remotes/origin/$divergent_branch"; then
+    echo "FAIL: exact branch fetch did not create its remote-tracking ref." >&2
+    exit 1
+fi
+echo "PASS: exact task-branch fetch works with a single-branch origin refspec."
 
 mkdir -p scripts
 cp "$CLEANUP_SOURCE" scripts/cleanup_branches.sh
@@ -118,6 +146,36 @@ else
 fi
 GH
 chmod +x "$bin_dir/gh"
+
+# Exercise dry-run from a non-main branch with both unrelated owner data and
+# an untracked path that is tracked by main. A dry-run must not switch/pull.
+git switch cleanup-race-work >/dev/null
+printf 'preserve this colliding file\n' > dry-run-collision.txt
+printf 'preserve unrelated owner file\n' > owner-untracked.txt
+dry_run_branch_before="$(git branch --show-current)"
+dry_run_race_before="$(git rev-parse "refs/heads/$local_race_branch")"
+dry_run_output="$(PATH="$bin_dir:$PATH" HOME="$home_dir" \
+    REAL_GIT="$real_git" EXPECTED_SHA="$expected_sha" RACE_SHA="$race_sha" \
+    REMOTE_RACE_BRANCH="$remote_race_branch" LOCAL_RACE_BRANCH="$local_race_branch" \
+    REMOTE_MARKER="$tmp_root/remote-race-injected" LOCAL_MARKER="$tmp_root/local-race-injected" \
+    bash scripts/cleanup_branches.sh --dry-run)"
+if [[ "$(git branch --show-current)" != "$dry_run_branch_before" ]]; then
+    echo "FAIL: cleanup dry-run changed the current branch." >&2
+    exit 1
+fi
+if [[ "$(cat dry-run-collision.txt)" != "preserve this colliding file" ]] ||
+   [[ "$(cat owner-untracked.txt)" != "preserve unrelated owner file" ]]; then
+    echo "FAIL: cleanup dry-run changed or removed untracked data." >&2
+    exit 1
+fi
+if [[ "$(git rev-parse "refs/heads/$local_race_branch")" != "$dry_run_race_before" ]]; then
+    echo "FAIL: cleanup dry-run changed a local branch ref." >&2
+    exit 1
+fi
+grep -Fq "Mode: DRY-RUN" <<< "$dry_run_output"
+echo "PASS: dry-run from a non-main branch preserves colliding and unrelated untracked files."
+rm -f dry-run-collision.txt owner-untracked.txt
+git switch main >/dev/null
 
 PATH="$bin_dir:$PATH" HOME="$home_dir" \
 REAL_GIT="$real_git" EXPECTED_SHA="$expected_sha" RACE_SHA="$race_sha" \
