@@ -500,3 +500,43 @@ def test_regime_exit_id_cannot_be_reused_with_different_quantity() -> None:
     assert order.side is OrderSide.SELL
     assert order.order_type is OrderType.MARKET
     assert order.reduce_only is True
+
+
+@pytest.mark.asyncio
+async def test_stop_loss_cancels_resting_profit_ladder_and_closes_residual_position() -> None:
+    instrument = make_instrument()
+    module, source = make_module(instrument)
+    opened = await module.submit_order(make_market_buy(instrument, "open-for-resting-stop"))
+    assert opened.status is OrderStatus.FILLED
+
+    plan = SpotProfitTakingPlan(
+        plan_id="btc-resting-ladder-stop",
+        instrument=instrument,
+        position_quantity=Decimal("1"),
+        entry_fee_fraction=Decimal("0"),
+        exit_fee_fraction=Decimal("0"),
+        tranches=(
+            ProfitTakingTranche(Decimal("110"), Decimal("0.3")),
+            ProfitTakingTranche(Decimal("120"), Decimal("0.3")),
+        ),
+        stop_loss_price=Decimal("90"),
+    )
+    target_orders = await module.submit_profit_taking_plan(plan)
+    assert len(target_orders) == 2
+    assert all(order.status is OrderStatus.OPEN for order in target_orders)
+
+    # The target sells are still resting when price crosses the protective stop.
+    source.set_quote(last="89", bid="88", ask="89")
+    exits = await module.process_protective_exits(advance_open_orders=False)
+
+    cancelled_targets = [
+        await module.get_order(order.client_order_id) for order in target_orders
+    ]
+    assert all(order is not None for order in cancelled_targets)
+    assert all(order.status is OrderStatus.CANCELLED for order in cancelled_targets)
+    assert len(exits) == 1
+    assert exits[0].client_order_id.startswith("protect-")
+    assert exits[0].status is OrderStatus.FILLED
+    assert (await module.get_position(instrument)).quantity == Decimal("0")
+    assert await module.get_exit_plan(instrument) is None
+    await module.close()
