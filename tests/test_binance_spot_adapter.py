@@ -706,6 +706,76 @@ async def test_binance_account_max_asset_filters_are_loaded_from_signed_my_filte
 
 
 @pytest.mark.asyncio
+async def test_binance_open_orders_resolve_many_untracked_symbols_with_one_metadata_request() -> None:
+    clock = FakeClock()
+    pair = instrument()
+    metadata_requests = 0
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal metadata_requests
+        if request.url.path == "/api/v3/time":
+            return httpx.Response(200, json={"serverTime": int(clock.now_utc().timestamp() * 1000)})
+        if request.url.path == "/api/v3/openOrders":
+            return httpx.Response(
+                200,
+                json=[
+                    {
+                        "clientOrderId": "other-btc-buy-1",
+                        "symbol": "BTCFDUSD",
+                        "side": "BUY",
+                        "origQty": "0.4",
+                        "executedQty": "0.1",
+                        "cummulativeQuoteQty": "0",
+                        "status": "NEW",
+                    },
+                    {
+                        "clientOrderId": "other-btc-buy-2",
+                        "symbol": "BTCEUR",
+                        "side": "BUY",
+                        "origQty": "0.3",
+                        "executedQty": "0",
+                        "cummulativeQuoteQty": "0",
+                        "status": "NEW",
+                    },
+                ],
+            )
+        if request.url.path == "/api/v3/exchangeInfo":
+            metadata_requests += 1
+            assert "symbol" not in request.url.params
+            return httpx.Response(
+                200,
+                json={
+                    "symbols": [
+                        {
+                            "symbol": "BTCFDUSD",
+                            "baseAsset": "BTC",
+                            "quoteAsset": "FDUSD",
+                            "status": "BREAK",
+                            "isSpotTradingAllowed": False,
+                        },
+                        {
+                            "symbol": "BTCEUR",
+                            "baseAsset": "BTC",
+                            "quoteAsset": "EUR",
+                            "status": "TRADING",
+                            "isSpotTradingAllowed": True,
+                        },
+                    ],
+                },
+            )
+        raise AssertionError(f"Unexpected mocked route: {request.method} {request.url}")
+
+    adapter = make_adapter(httpx.MockTransport(handler), clock, pair)
+    orders = await adapter.list_open_orders()
+    assert len(orders) == 2
+    assert metadata_requests == 1
+    assert adapter._open_order_details["other-btc-buy-1"][0].base_asset == "BTC"
+    assert adapter._open_order_details["other-btc-buy-2"][0].base_asset == "BTC"
+    assert adapter._open_order_details["other-btc-buy-1"][2] == Decimal("0.3")
+    await adapter.close()
+
+
+@pytest.mark.asyncio
 async def test_binance_open_orders_retain_remaining_buy_quantity_for_max_position() -> None:
     clock = FakeClock()
     pair = instrument()
