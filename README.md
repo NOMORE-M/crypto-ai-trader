@@ -472,6 +472,16 @@ The workflow files under `.github/workflows/` may remain as optional automation,
 - **Final VMware acceptance:** exact combined head `5f51d78790af3f84f753bdc68b6df8227acb6380`, Python 3.12.3; Ruff passed, mypy clean in 20 source files, pytest **620 passed, 1 skipped, 0 failed in 42.68s**, coverage **82%** (12,936 statements; 2,330 missed). The single skip is the opt-in read-only Binance public integration test.
 - **Owner-local files:** the final reported local status preserved `.env.backup.20261212-035855`, `.env.backup.20261212-035902`, `resume-jun2026-nov2026.py` and `src/crypto_trader/trading_execution.py.backup` as untracked files. Do not stage, edit, delete, clean or reset them. No local database or paper-ledger files were touched.
 - **Next:** fast-forward the local `main` checkout to `origin/main` without cleaning the working tree, then continue issue #94's GET-only owner-data gates: confirm fresh quote status, positive point-in-time spread coverage for each selected held-out signal, and exhaustive exact-instrument corporate-action eligibility. Do not train, backfill, promote models, mutate owner databases/catalogues/settings, or enable live execution.
+
+
+### Worker 2 status — code audit and evidence review (22 December 2026)
+
+- Branch: `w2/code-model-audit-20261222`. The audit and research verification note is [`docs/research/2026-12-22_worker2_audit_and_research_verification.md`](docs/research/2026-12-22_worker2_audit_and_research_verification.md); detailed findings are appended to [`docs/AUDIT_INVENTORY_2026-12-22.md`](docs/AUDIT_INVENTORY_2026-12-22.md).
+- Fixed two W2-owned defects with regression coverage: market-observation de-duplication/query scope now includes market and product type; historical trailing-stop labels no longer trigger a stop raised by the same ambiguous OHLC bar. The latter bumps outcome-sampling compatibility from version 5 to 6 so old artifacts cannot be silently treated as compatible.
+- **Tests not run in this session.** Both regressions and affected full suite need exact-head VMware validation; no local pass/fail result is claimed.
+- Primary-source review confirmed the Bybit V5 kline request/response assumptions and cross-checked Wilder RSI/ATR implementation. Research review found mixed evidence on crypto return predictability; no new model-accuracy or profitability result was produced.
+- **No new model training/backtest.** Issue #94's owner-data gates still block a defensible new evaluation: fresh quote cadence, selected-signal spread coverage and exhaustive exact-instrument corporate-action eligibility remain to be confirmed.
+- **Next:** complete remaining W2-owned audit and cross-venue review, request the full VMware suite on the final branch head, then publish the PR and await the VM result before any merge. Preserve paper-only mode and do not read/change owner-local databases, WAL/SHM, registries or training settings.
 - **Remaining live-readiness gaps:** no application runtime wiring or production durable `LocalExchangeState`; account/region permissions not established; BNB discounts and multi-asset fill fees incomplete; separate Spot TWAP/VP counting remains a conservative assumption; no Margin/Futures adapter.
 ## Roadmap position and next acceptance gates
 
