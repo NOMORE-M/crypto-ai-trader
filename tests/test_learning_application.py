@@ -1628,7 +1628,6 @@ def make_application_runtime(
             model=FixedApplicationPredictionModel(),
             config=PredictionConfig(maximum_feature_age_seconds=120),
             decision_policy=DecisionPolicy(
-                minimum_directional_probability=Decimal("0.65"),
                 surge_probability_threshold=Decimal("0.70"),
                 minimum_edge_after_costs=Decimal("0"),
             ),
