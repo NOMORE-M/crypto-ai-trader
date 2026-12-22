@@ -482,9 +482,10 @@ The workflow files under `.github/workflows/` may remain as optional automation,
 - **In progress — [PR #298](https://github.com/NOMORE-M/crypto-ai-trader/pull/298):** branch `w1/local-exchange-state-contract` consolidates the incompatible local-state provider protocols into the shared `snapshot() -> ExchangeAccountSnapshot` interface. The former Spot import remains a compatibility type alias.
 - **Regression coverage:** `tests/test_exchange_state.py` checks the SQLite store against both the canonical shared protocol and the compatibility alias.
 - **Scope boundary:** this is an interface/type integration fix only. It does not create an authoritative live ledger projection, wire the authenticated adapter into the application runtime, bootstrap from remote balances, or enable live orders. Keep paper mode and live trading disabled.
-- **Worker 2 review:** APPROVED at pre-sync PR head `9bac517e01be274025eb6f09521dda9f278eb072`. The documentation merge repair creates a new head, which Worker 2 must review before the final merge gate.
-- **Owner VMware acceptance — 23 December:** the owner merge-mode helper tested pre-sync head `9bac517e01be274025eb6f09521dda9f278eb072`: Ruff passed, strict mypy passed in 21 source files, and pytest reported **652 passed, 1 skipped, 0 failed in 47.35s**, with **82% coverage**. The branch test passed, but GitHub could not merge because README and change history conflicted with main. This was not a successful merge.
-- **Next acceptance:** Worker 2 re-reviews the repaired documentation head, then the owner reruns the exact-head VMware merge-mode helper.
+- **Worker 2 review:** earlier heads were approved; current post-sync PR head `1855bf2d6f5b61d8b88b0833702113f3bf42fad6` still needs a fresh review and refreshed formal artifact.
+- **Owner VMware acceptance — 23 December:** merge-mode tests passed at pre-sync head `9bac517e01be274025eb6f09521dda9f278eb072` (Ruff, strict mypy: 21 files, pytest 652 passed / 1 skipped, 82% coverage), but GitHub could not merge that head because README and change history conflicted with `main`. This is historical validation, not current-head acceptance.
+- **Current GitHub state:** PR remains open; GitHub reports `mergeable=true` at head `1855bf2d6f5b61d8b88b0833702113f3bf42fad6`.
+- **Next acceptance:** Worker 2 refreshes approval for the current head; then the owner runs exact-head VMware merge mode. No merge is claimed.
 
 ### Worker 2 status — research, corporate-action evidence and money-path review (23 December 2026)
 

@@ -33,7 +33,7 @@ From a full project checkout with the development environment available:
 mypy && pytest -q tests/test_exchange_state.py
 ```
 
-Worker 2: please review the shared protocol change, type alias and contract wording. Confirm that it does not weaken startup reconciliation, permit remote-account bootstrap, or imply that production runtime wiring is complete. Worker 2 has submitted a GitHub APPROVED review on the tested code-bearing commit `0756b4ec13704bb2fc64ebe7d86743877fb5723e`. The VM helper also requires the reviewer-owned file `docs/coordination/reviews/w1-local-exchange-state-contract.md` to exist on `main` or this PR branch and end exactly with `VERDICT: APPROVED`. Please add that review record to this PR branch (or `main`) so the owner helper can pass its gate.
+Worker 2: the shared protocol change, compatibility alias and safety boundary were approved on earlier PR heads. The branch has since been synchronized with `main`; current PR head is `1855bf2d6f5b61d8b88b0833702113f3bf42fad6`. Please re-check the post-sync diff and refresh the reviewer-owned file `docs/coordination/reviews/w1-local-exchange-state-contract.md` with the exact current reviewed head and verdict, then submit a current-head GitHub approval. The existing formal file is present and ends with `VERDICT: APPROVED`, but its recorded head is stale; it must not be treated as current-head approval.
 
 
 ## Owner VMware acceptance — 23 December 2026
@@ -56,5 +56,4 @@ Worker 2 review is now the sole outstanding gate before the owner can use merge 
 
 - Reviewer: `NONOCAT-MORE`; review state: `APPROVED` on code-bearing commit `0756b4ec13704bb2fc64ebe7d86743877fb5723e`.
 - The reviewer confirmed the shared snapshot protocol, Spot compatibility alias, SQLite provider shape, unchanged compare-and-swap/schema/monotonicity guards, and fail-closed reconciliation; no account bootstrap or runtime wiring was introduced.
-- **Outstanding helper gate:** add `docs/coordination/reviews/w1-local-exchange-state-contract.md` on `main` or the PR branch. Its last non-empty line must be exactly `VERDICT: APPROVED`. The GitHub review alone is not what the repository's VM helper checks.
-- The reviewed source/test blobs are unchanged at the live PR tip after subsequent documentation-only updates. The merge-mode helper will validate the exact current advertised head once the review record exists.
+- **Current state at PR head `1855bf2d6f5b61d8b88b0833702113f3bf42fad6`:** the formal review file exists and ends with `VERDICT: APPROVED`, but it records an earlier reviewed head. Worker 2 must refresh that artifact and submit a current-head GitHub approval. The owner merge-mode helper must then validate this exact advertised head before merge.
