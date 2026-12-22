@@ -4,7 +4,7 @@
 
 This is a read-only evidence reconciliation for the three issuer-disclosed Binance bStocks splits. It corrects an earlier conflation: the issuer-reported adjustment time is **not** the on-chain UI multiplier activation time. The multiplier state changes at Binance's 01:00 UTC eligibility snapshot for all three contracts. Binance separately states that Spot trading resumes at 14:30 UTC at the split-adjusted price.
 
-The Spot candle price-basis boundary is **not yet finally recorded**. The first post-resumption 5-minute Binance Spot kline still needs to be retrieved and checked. Do not substitute the issuer time or the multiplier activation time for that candle boundary.
+The first post-resumption 5-minute Binance Spot candles have now been retrieved for all three reviewed symbols. Each first returned candle opens at 14:30:00 UTC, matching the announced Spot reopening. Those observed candle open times establish the Spot price-basis `effective_at` boundaries for these three reviewed events; they remain separate from the 01:00 UTC multiplier activation and the later issuer adjustment times.
 
 ## Verified on-chain scan
 
@@ -42,49 +42,29 @@ Primary notices: [SNDKB](https://www.binance.com/en/support/announcement/detail/
 
 The events confirm the bStocks multiplier state, not the exchange's Spot candle construction. Binance's announcements explicitly describe the 14:30 reopening as occurring at the split-adjusted price. The 01:00 snapshot is an account-eligibility time; the on-chain multiplier is a holder-balance/UI mechanism; the issuer time is its separate disclosed adjustment time. None should be silently relabelled as the Spot candle boundary.
 
-## Next owner check — public Spot klines, read-only
+## Observed Spot candle boundary — public klines, read-only (23 December 2026)
 
-[Binance's Spot REST API documentation](https://developers.binance.com/en/docs/products/spot/rest-api) documents GET /api/v3/klines as its candlestick endpoint; klines are keyed by open time, returned chronologically, and use millisecond timestamps by default. The public market-data base endpoint is https://data-api.binance.vision. The runtime timeframe is 5m, so retrieve both the last traded bars before suspension and the first bars after reopening before assigning the Spot price-basis effective_at.
+The owner ran the six unauthenticated public GET requests from the VMware repository environment against Binance's public market-data endpoint, `https://data-api.binance.vision/api/v3/klines`, using `interval=5m`. The query windows covered the final bars before suspension and the first bars after the announced reopening. Each suspension window returned three candles; each reopening window returned seven candles.
 
-Run this from the VMware repository root. It makes six unauthenticated public GET requests (suspension and resumption windows for each symbol), prints the bars only, and writes nothing:
+| Symbol | Last pre-suspension candle open (UTC) | Last pre-suspension close | First post-resumption candle open / Spot `effective_at` (UTC) | First resumed candle OHLC (O / H / L / C) | Trades |
+|---|---|---:|---|---|---:|
+| SNDKB | 2026-11-20T00:25:00Z | 747.36 | **2026-11-20T14:30:00Z** | 88.00 / 90.80 / 86.70 / 86.96 | 299 |
+| SNXXB | 2026-12-07T23:55:00Z | 2.02 | **2026-12-08T14:30:00Z** | 16.80 / 17.37 / 16.56 / 16.94 | 645 |
+| CYPHB | 2026-12-10T23:55:00Z | 1.18 | **2026-12-11T14:30:00Z** | 11.80 / 11.80 / 10.90 / 11.10 | 265 |
 
-~~~bash
-./.venv/bin/python - <<'PY'
-import json
-from datetime import datetime, timezone
-from urllib.parse import urlencode
-from urllib.request import urlopen
+The first returned post-resumption 5m candle opens at exactly 14:30:00 UTC for all three pairs. Use those observed open times—not the issuer adjustment times or the 01:00 UTC eligibility/multiplier times—as the Spot candle price-basis boundaries for these reviewed events.
 
-cases = [
-    ("SNDKB", "2026-11-20T00:30:00+00:00", "2026-11-20T14:30:00+00:00"),
-    ("SNXXB", "2026-12-08T00:00:00+00:00", "2026-12-08T14:30:00+00:00"),
-    ("CYPHB", "2026-12-11T00:00:00+00:00", "2026-12-11T14:30:00+00:00"),
-]
-for symbol, suspended, resumed in cases:
-    for label, instant, after_minutes in (
-        ("SUSPENSION_WINDOW", suspended, 15),
-        ("RESUMPTION_WINDOW", resumed, 30),
-    ):
-        boundary = int(datetime.fromisoformat(instant).timestamp() * 1000)
-        query = urlencode({
-            "symbol": symbol + "USDT", "interval": "5m",
-            "startTime": boundary - 15 * 60_000,
-            "endTime": boundary + after_minutes * 60_000, "limit": 20,
-        })
-        url = "https://data-api.binance.vision/api/v3/klines?" + query
-        with urlopen(url, timeout=15) as response:
-            rows = json.load(response)
-        print(symbol, label, "rows=", len(rows) if isinstance(rows, list) else "API_ERROR")
-        if not isinstance(rows, list):
-            print(rows)
-            continue
-        for row in rows:
-            opened = datetime.fromtimestamp(row[0] / 1000, timezone.utc).isoformat()
-            print(opened, "OHLC=", row[1:5], "trades=", row[8])
-PY
-~~~
+A previous-close × price-factor comparison is a sanity check only, not an equality requirement:
 
-For each symbol, retain the last traded pre-suspension candle and the first returned post-resumption candle, including exact open_time, OHLC and trade count. Compare the pre-close to post-open against the expected factor (0.125 for SNDKB, 8 for SNXXB, 10 for CYPHB), allowing for normal market movement. Confirm whether the first resumed 5m candle opens at 14:30 UTC; if it is later, record that actual candle open time rather than manufacturing a candle. Paste the complete output for review before changing the catalogue event boundary.
+| Symbol | Previous close × pre-to-post price factor | First resumed candle open | Difference from simple adjusted close |
+|---|---:|---:|---:|
+| SNDKB | 747.36 × 0.125 = 93.42 | 88.00 | −5.80% |
+| SNXXB | 2.02 × 8 = 16.16 | 16.80 | +3.96% |
+| CYPHB | 1.18 × 10 = 11.80 | 11.80 | 0.00% |
+
+The SNDKB and SNXXB first opens are not identical to the simple adjusted previous close; CYPHB is. The prior candle close and first reopening trade are not a controlled test of the mechanical split factor. These observations establish the candle timestamp and provide a price-basis sanity check, but they do not isolate the split adjustment from reopening price discovery or prove that every corporate-action treatment is represented by the on-chain multiplier.
+
+The check was read-only and used six public requests. The returned candles are owner-supplied terminal output; no owner-local catalogue, manifest, database, settings, model, training state or trading state was changed. No application behaviour tests or training were run.
 
 ## Evidence files and limits
 
@@ -105,6 +85,6 @@ The log scan is bounded to these three exact contract addresses, from their know
 ## Operating decision
 
 - Keep the three split records as verified positive events, with issuer adjustment time, multiplier activation time, eligibility snapshot, suspension and resumption kept in separate provenance fields in the research record.
-- For the candle-window guard, wait for the read-only 5m kline output and set the Spot price-basis boundary to the confirmed first post-resumption candle open.
+- For these three reviewed events, use the observed first post-resumption 5m candle open as the Spot price-basis `effective_at`: 2026-11-20T14:30:00Z (SNDKB), 2026-12-08T14:30:00Z (SNXXB) and 2026-12-11T14:30:00Z (CYPHB).
 - Do not populate or mutate the owner-local catalogue from this remote documentation task; do not set complete=true.
 - Keep APP_MODEL_TRAINING_ENABLED=false, TRADING_MODE=paper, and LIVE_TRADING_ENABLED=false. No training, backfill, promotion, owner DB write or live order is authorised by this audit.
