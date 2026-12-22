@@ -2172,3 +2172,9 @@ Owner-supplied VMware acceptance for the initial Worker 2 branch head `20c460636
 - **Independent-source cross-check:** Binance's official split notices corroborate the announced timelines. The official bStocks FAQ lists wider corporate-action types and multiple issuer processing methods; these three scans are positive-event evidence only and do not establish exhaustive coverage.
 - **Owner VMware validation:** exact PR head `af705374bb2c90c0c2d11a1c5e314a8cf55fdcd8`, Ruff passed, mypy clean in 21 source files, pytest **652 passed, 1 skipped, 0 failed** in 41.71s, 82% coverage. No Python source or tests changed in PR #292.
 - **Safety:** do not set corporate-action coverage complete=true or train, backfill, promote, change paper state or enable live trading from these three positive events.
+
+## PR pending — refactor(decision): make the proposal policy surge-only
+- Merged (UTC): pending
+- Merge commit: pending
+- Pull request: pending
+- Summary: Remove the directional decision mode, SHORT proposal branch, minimum directional-probability setting and directional-calibration abstention reason. Keep the existing calibrated upward-surge LONG path and after-cost gate as the only proposal path; preserve forecast compatibility fields and independent risk-gate code for their separately staged cleanup.
