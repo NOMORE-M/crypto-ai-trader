@@ -47,6 +47,11 @@ class FakeMarketData:
             ask_price=Decimal("101"),
         )
 
+    async def list_instruments(self, market_type: str | None = None) -> tuple[Instrument, ...]:
+        if market_type is not None and market_type != self.instrument.market_type:
+            return tuple()
+        return (self.instrument,)
+
     async def get_ticker(self, instrument: Instrument) -> MarketTicker:
         assert instrument == self.instrument
         return self.ticker
