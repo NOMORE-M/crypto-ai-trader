@@ -169,8 +169,8 @@ delete_remote_branch() {
 echo
 echo "## Delete branches already fully merged into origin/main"
 while IFS= read -r ref; do
-    [[ -z "$ref" || "$ref" == "origin/HEAD" ]] && continue
-    branch="${ref#origin/}"
+    [[ -z "$ref" || "$ref" == "refs/remotes/origin/HEAD" ]] && continue
+    branch="${ref#refs/remotes/origin/}"
     [[ "$branch" == "main" ]] && continue
     remote_sha="$(git rev-parse "$ref")"
 
@@ -185,7 +185,7 @@ while IFS= read -r ref; do
             echo "SKIP: $branch has an open PR or its PR status is unknown."
         fi
     fi
-done < <(git for-each-ref --format='%(refname:short)' refs/remotes/origin)
+done < <(git for-each-ref --format='%(refname)' refs/remotes/origin)
 
 # Evaluate every local ref independently from its same-named remote ref.
 # A remote ref may be unmerged or may move after validation; neither case
@@ -311,8 +311,8 @@ echo
 echo "## Remaining branches"
 declare -A listed=()
 while IFS= read -r ref; do
-    [[ -z "$ref" || "$ref" == "origin/HEAD" ]] && continue
-    branch="${ref#origin/}"
+    [[ -z "$ref" || "$ref" == "refs/remotes/origin/HEAD" ]] && continue
+    branch="${ref#refs/remotes/origin/}"
     [[ "$branch" == "main" ]] && continue
     if [[ -n "${listed[$branch]:-}" ]]; then
         continue
