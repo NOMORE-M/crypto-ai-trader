@@ -532,8 +532,10 @@ async def test_stop_loss_cancels_resting_profit_ladder_and_closes_residual_posit
     cancelled_targets = [
         await module.get_order(order.client_order_id) for order in target_orders
     ]
-    assert all(order is not None for order in cancelled_targets)
-    assert all(order.status is OrderStatus.CANCELLED for order in cancelled_targets)
+    assert all(
+        order is not None and order.status is OrderStatus.CANCELLED
+        for order in cancelled_targets
+    )
     assert len(exits) == len(target_orders) + 1
     assert exits[-1].client_order_id.startswith("protect-")
     assert exits[-1].status is OrderStatus.FILLED
