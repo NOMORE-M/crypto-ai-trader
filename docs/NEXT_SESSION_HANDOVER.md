@@ -31,7 +31,7 @@ The latest Worker 1 branch contains follow-up hardening after the failed preflig
 - `scripts/cleanup_branches.sh --dry-run` fetches refs and reports candidates without switching/pulling, pruning, or deleting branch refs. Applying cleanup requires the active checkout to be `main` and local `main` exactly equal to `origin/main`; it does not switch branches.
 - Cleanup skips branches checked out in linked worktrees, excludes symbolic `refs/remotes/origin/HEAD`, processes local and remote refs independently, and keeps expected-SHA / expected-OID compare-and-delete guards.
 - The expanded bare-repository fixture now covers exact task fetch under a single-branch refspec, dry-run preservation of colliding and unrelated untracked files from a non-main branch, linked-worktree branch protection, symbolic remote HEAD exclusion, independent local/remote refs, and remote/local ref movement after the pre-check.
-- Worker 1 created [H-W1-to-W2-001](docs/coordination/handoffs/H-W1-to-W2-001-vm-worktree-and-cleanup-safety.md) requesting Worker 2 review of the follow-up worktree, fetch and cleanup-safety changes. This handoff is pending review. W2's earlier review on the old helper head requested changes; the previous `VERDICT: APPROVED` for the earlier cleanup source does not approve these new changes.
+- Worker 1 created [H-W1-to-W2-001](docs/coordination/handoffs/H-W1-to-W2-001-vm-worktree-and-cleanup-safety.md) requesting Worker 2 review of the follow-up worktree, fetch and cleanup-safety changes. Worker 2 subsequently **APPROVED** the helper and expanded fixture source at `35b5256316ca6c4f3f847044325713478c936c9a` (review `6462276149`). A tree comparison confirms the six helper/script/test files reviewed at that SHA are byte-for-byte unchanged on the current PR #295 head; only README, this handover and W1 coordination docs changed afterward. H-W1-to-W2-001 is resolved by this approval.
 - **No owner VMware validation exists yet for the new helper source or expanded fixture.** No current PR #295 test pass is claimed. Fetch the live PR #295 head before running.
 
 ### Required owner VMware command
@@ -68,7 +68,7 @@ Paste the complete output including the exact helper SHA, shell checks, every fi
 4. Issue #94 still blocks new training/backfill/promotion: use GET-only inspection of an already-running loopback runtime to establish fresh quote capture, positive point-in-time spread coverage for every selected held-out signal, and exhaustive exact-instrument corporate-action eligibility. Do not mutate owner DB/catalogue/WAL/SHM/settings/registry or paper ledger.
 5. Keep `TRADING_MODE=paper`, `LIVE_TRADING_ENABLED=false`, credentials blank. Runtime wiring and production durable local-state integration remain incomplete; account/region permissions, BNB discount eligibility and multi-asset fee attribution remain unresolved.
 
-**Stop reason for Worker 1:** A — the remaining exact-head validation must be run in the owner's VMware environment. No current test pass or merge is claimed.
+**Stop reason for Worker 1:** A — the current branch's exact-head VMware syntax/fixture/full-suite batch must be run in the owner's environment. Worker 2's source/fixture review is approved, but no current owner test pass or merge is claimed.
 
 
 ---
