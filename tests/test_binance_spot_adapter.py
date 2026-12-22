@@ -18,12 +18,12 @@ import pytest
 from crypto_trader.exchanges.base import (
     AssetLimit,
     ExchangeAccountSnapshot,
-    SymbolRules,
     ExchangeAdapter,
     ExchangeAdapterError,
     ExchangeBalance,
     ExchangeErrorCode,
     ExchangePosition,
+    SymbolRules,
 )
 from crypto_trader.exchanges.binance import BinanceSpotAdapter, LocalExchangeState
 from crypto_trader.foundation import (
