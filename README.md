@@ -468,7 +468,7 @@ The workflow files under `.github/workflows/` may remain as optional automation,
 
 ### Progress / Next — 23 December 2026
 
-- **Current main:** `3741caf1f51b7b76b1564075584e879c153667f2`. The owner VMware merge-mode batch is fully green and all four Worker 1 PRs #293–#295 and #297 are merged; Worker 2 PR #296 is also merged.
+- **Current code-bearing main:** `3741caf1f51b7b76b1564075584e879c153667f2` (PR #294 squash merge); later main commits synchronize documentation only. The owner VMware merge-mode batch is fully green and all four Worker 1 PRs #293–#295 and #297 are merged; Worker 2 PR #296 is also merged.
 - **PR #293 — durable local exchange state:** merged at exact tested head `e725348de14c0da2aa67caf77d5004a5c22bfdf5`, merge commit `a6e539a1074ec609c729c6c7939f9d5faa13e1d4`. Python 3.12.3; Ruff passed; mypy clean in 21 source files; pytest **638 passed / 1 skipped in 43.34s**; 82% coverage.
 - **PR #294 — paper Spot accumulation and scaled exits:** merged at exact tested head `cb31133e9002593f4e8cfb623d135c978fe31d31`, merge commit `3741caf1f51b7b76b1564075584e879c153667f2`. Python 3.12.3; Ruff passed; mypy clean in 20 source files; pytest **640 passed / 1 skipped in 43.75s**; 82% coverage. Caller-defined paper execution only; no cycle-low signal or profitability result.
 - **Earlier ordered merges:** PR #296 (model/backtest contracts and Worker 2 formal reviews) merged at `fcd11c53f8c4d5459f4d929fe5d039a3bcfdbe38`, merge commit `0a59d4c4152f40d68bd9ab1f297ecb254de91605`; PR #295 (VMware helper) at `a73d9e0516c8f6e3527ba7eb50a7590f79d57aed`, merge commit `03bea41c61021702449cd27ede84df39180871f6`; PR #297 (exchange/strategy contracts) at `f11f1f7df740a2d80f082fcbd115b63c9c061edc`, merge commit `c44c13b48269227676f9e68767603987231b2b7e`.
