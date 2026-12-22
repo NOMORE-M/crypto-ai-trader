@@ -1871,3 +1871,10 @@ done
 ## PR #285 historical merge metadata
 
 PR [#285](https://github.com/NOMORE-M/crypto-ai-trader/pull/285) merged at **2026-12-21 23:38:32 UTC** as `dafbfa66ce77143f79955a313b72da98c19e1646`. That was the main tip at the time; current `main` subsequently advanced when PR #286 merged as `8183f98c8d0eac97a1ccc1b912e1344a828ff524` on 22 December 2026. PR #286's validation/merge details are recorded above.
+
+## Worker 1 pending PR validation checkpoint — 22 December 2026
+
+- PR #293 (`w1/durable-exchange-state-hardening`): schema downgrade and stale-writer safeguards remain implemented; Worker 2 source review confirms both findings fixed. Owner VMware runs have stopped at Ruff I001 in `tests/test_exchange_state.py`, so no current-head mypy or pytest result exists. Worker 2 requests the exact local Ruff transformation from `ruff check --diff tests/test_exchange_state.py` before another import edit.
+- PR #294 (`w1/spot-accumulation-execution`): the resting-target versus stop-suppression defect is fixed; remaining target orders are cancelled before residual reduce-only exit sizing. Worker 2 asked for partial-fill coverage; `test_partial_take_profit_fill_then_stop_closes_only_residual_quantity` now exercises a partially filled target, cancellation of remaining ladder quantity and resumed protective fills. Owner VMware runs have stopped at Ruff I001 in `tests/test_spot_accumulation.py`, so no current-head mypy/pytest result exists. Obtain `ruff check --diff tests/test_spot_accumulation.py` before another import edit.
+- For both PRs, after applying the exact Ruff transformations, run `ruff check src tests && mypy && pytest --cov=crypto_trader --cov-report=term-missing` on each final exact PR head, and paste the complete output and Python version. Worker 2 must re-review both final heads; do not merge before full green results and review clearance.
+- Preserve the owner-local untracked files: `.env.backup.20261212-035855`, `.env.backup.20261212-035902`, `resume-jun2026-nov2026.py` and `src/crypto_trader/trading_execution.py.backup`. Do not clean/reset/stash or alter databases/WAL/SHM. Live trading remains disabled.
