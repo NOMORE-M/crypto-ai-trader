@@ -162,7 +162,7 @@ printf 'preserve this colliding file\n' > dry-run-collision.txt
 printf 'preserve unrelated owner file\n' > owner-untracked.txt
 dry_run_branch_before="$(git branch --show-current)"
 dry_run_race_before="$(git rev-parse "refs/heads/$local_race_branch")"
-dry_run_output="$(PATH="$bin_dir:$PATH" HOME="$home_dir" \
+dry_run_output="$(REPO_ROOT="$repo_dir" PATH="$bin_dir:$PATH" HOME="$home_dir" \
     REAL_GIT="$real_git" EXPECTED_SHA="$expected_sha" RACE_SHA="$race_sha" \
     REMOTE_RACE_BRANCH="$remote_race_branch" LOCAL_RACE_BRANCH="$local_race_branch" \
     REMOTE_MARKER="$tmp_root/remote-race-injected" LOCAL_MARKER="$tmp_root/local-race-injected" \
@@ -180,16 +180,28 @@ if [[ "$(git rev-parse "refs/heads/$local_race_branch")" != "$dry_run_race_befor
     echo "FAIL: cleanup dry-run changed a local branch ref." >&2
     exit 1
 fi
+if ! grep -Fq "Repository: $repo_dir" <<< "$dry_run_output"; then
+    echo "FAIL: cleanup dry-run did not target the isolated fixture repository." >&2
+    exit 1
+fi
 grep -Fq "Mode: DRY-RUN" <<< "$dry_run_output"
 echo "PASS: dry-run from a non-main branch preserves colliding and unrelated untracked files."
 rm -f dry-run-collision.txt owner-untracked.txt
 git switch main >/dev/null
 
-PATH="$bin_dir:$PATH" HOME="$home_dir" \
-REAL_GIT="$real_git" EXPECTED_SHA="$expected_sha" RACE_SHA="$race_sha" \
-REMOTE_RACE_BRANCH="$remote_race_branch" LOCAL_RACE_BRANCH="$local_race_branch" \
-REMOTE_MARKER="$tmp_root/remote-race-injected" LOCAL_MARKER="$tmp_root/local-race-injected" \
-bash scripts/cleanup_branches.sh
+apply_output="$(REPO_ROOT="$repo_dir" PATH="$bin_dir:$PATH" HOME="$home_dir" \
+    REAL_GIT="$real_git" EXPECTED_SHA="$expected_sha" RACE_SHA="$race_sha" \
+    REMOTE_RACE_BRANCH="$remote_race_branch" LOCAL_RACE_BRANCH="$local_race_branch" \
+    REMOTE_MARKER="$tmp_root/remote-race-injected" LOCAL_MARKER="$tmp_root/local-race-injected" \
+    bash scripts/cleanup_branches.sh)"
+if ! grep -Fq "Repository: $repo_dir" <<< "$apply_output"; then
+    echo "FAIL: cleanup APPLY did not target the isolated fixture repository." >&2
+    exit 1
+fi
+if ! grep -Fq "Mode: APPLY" <<< "$apply_output"; then
+    echo "FAIL: cleanup regression fixture did not exercise APPLY mode." >&2
+    exit 1
+fi
 
 actual_divergent_remote="$(git ls-remote --heads origin "refs/heads/$divergent_branch" | awk 'NR == 1 {print $1}')"
 if [[ "$actual_divergent_remote" != "$race_sha" ]]; then
