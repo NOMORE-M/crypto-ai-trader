@@ -2074,3 +2074,8 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 - Research: documented official Bybit V5 Spot kline contract, Wilder RSI/ATR cross-check and forecasting/backtest-overfitting primary sources in `docs/research/2026-12-22_worker2_audit_and_research_verification.md`.
 - Validation: no Ruff, mypy or pytest run has been performed in this session. The full owner VMware suite is required on the exact final PR head; no pass/fail count is claimed.
 - Safety: no model training, backfill, owner-local database/catalogue/settings access, credentials, testnet or live orders.
+
+
+## 22 December 2026 — Worker 2 exact-head validation follow-up
+
+Owner-supplied VMware acceptance for the initial Worker 2 branch head `20c460636f88173c36d5c183ad6ca451eb9fd831`: Ruff passed, mypy passed on 20 source files, pytest had 2 failures, 623 passes and 1 optional Binance integration skip. The failures were a malformed OHLC fixture in the trailing-stop regression and a diagnostic-ordering issue that masked a candle gap as a horizon-endpoint mismatch. Both were corrected on `w2/code-model-audit-20261222`. The corrected branch remains unmerged pending a new exact-head full Ruff/mypy/pytest run.
