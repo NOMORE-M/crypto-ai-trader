@@ -44,9 +44,19 @@ if ! git diff --quiet || ! git diff --cached --quiet; then
     exit 1
 fi
 
-if ! git fetch --prune origin; then
-    echo "ERROR: git fetch --prune origin failed."
-    exit 1
+# A dry run refreshes remote-tracking refs but never prunes, checks out,
+# pulls, or deletes branch refs. Apply mode is restricted to an already
+# checked-out, up-to-date main branch, so no checkout can collide with files.
+if [[ "$dry_run" -eq 1 ]]; then
+    if ! git fetch origin; then
+        echo "ERROR: git fetch origin failed."
+        exit 1
+    fi
+else
+    if ! git fetch --prune origin; then
+        echo "ERROR: git fetch --prune origin failed."
+        exit 1
+    fi
 fi
 
 if ! git show-ref --verify --quiet refs/remotes/origin/main; then
@@ -54,15 +64,23 @@ if ! git show-ref --verify --quiet refs/remotes/origin/main; then
     exit 1
 fi
 
-# Refresh main before ancestry checks and expected-ref compare-and-delete operations.
-if git show-ref --verify --quiet refs/heads/main; then
-    if [[ "$(git branch --show-current)" != "main" ]]; then
-        git switch main
+if [[ "$dry_run" -eq 0 ]]; then
+    current_branch="$(git branch --show-current)"
+    if [[ "$current_branch" != "main" ]]; then
+        echo "ERROR: apply mode must be run from main; current branch is $current_branch."
+        echo "No branch was switched and no branch ref was deleted."
+        exit 1
     fi
-else
-    git switch --track -c main origin/main
+
+    local_main="$(git rev-parse refs/heads/main)"
+    remote_main="$(git rev-parse refs/remotes/origin/main)"
+    if [[ "$local_main" != "$remote_main" ]]; then
+        echo "ERROR: local main is not exactly synchronized with origin/main."
+        echo "LOCAL=$local_main REMOTE=$remote_main"
+        echo "Update main separately after reviewing the working tree, then retry."
+        exit 1
+    fi
 fi
-git pull --ff-only origin main
 
 repo_slug=""
 origin_url="$(git remote get-url origin)"
@@ -96,18 +114,6 @@ all_pr_states() {
     gh pr list --repo "$repo_slug" --state all --head "$branch" --json state --jq 'if length == 0 then "none" else map(.state) | join(",") end' 2>/dev/null || printf 'unknown'
 }
 
-ensure_main_checkout() {
-    local current
-    current="$(git branch --show-current)"
-    if [[ "$current" != "main" ]]; then
-        if git show-ref --verify --quiet refs/heads/main; then
-            git switch main
-        else
-            git switch --track -c main origin/main
-        fi
-    fi
-    git pull --ff-only origin main
-}
 
 delete_local_branch() {
     local branch="$1"
@@ -115,7 +121,8 @@ delete_local_branch() {
     local current local_sha
     current="$(git branch --show-current)"
     if [[ "$current" == "$branch" ]]; then
-        ensure_main_checkout
+        echo "SKIP: refusing to delete currently checked-out branch $branch."
+        return
     fi
     if ! git show-ref --verify --quiet "refs/heads/$branch"; then
         return
@@ -288,11 +295,17 @@ process_delete_list "docs/coordination/W1.md"
 process_delete_list "docs/coordination/W2.md"
 
 # Refresh remote-tracking refs after the deletion passes before reporting.
-if ! git fetch --prune origin; then
-    echo "ERROR: final git fetch --prune origin failed."
-    exit 1
+if [[ "$dry_run" -eq 1 ]]; then
+    if ! git fetch origin; then
+        echo "ERROR: final git fetch origin failed."
+        exit 1
+    fi
+else
+    if ! git fetch --prune origin; then
+        echo "ERROR: final git fetch --prune origin failed."
+        exit 1
+    fi
 fi
-ensure_main_checkout
 
 echo
 echo "## Remaining branches"
