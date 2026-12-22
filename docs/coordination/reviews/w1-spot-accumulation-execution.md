@@ -2,10 +2,10 @@
 
 - **PR:** [#294](https://github.com/NOMORE-M/crypto-ai-trader/pull/294)
 - **Branch:** `w1/spot-accumulation-execution`
-- **Reviewed current PR head:** `eeec489af497526fe4c425e1e487f1a3214df15f`
+- **Reviewed current PR head:** `6715864bf74ab885b9180e4eb8907d58bdace24f`
 - **Identical owner-VM-tested source/test head:** `166b1045613c0bfa969402373806b425be2ac663` (current `trading_execution.py` blob `bf0bb4bdc9a35c271adb45d6e1f9d4844a7bb042`; current `test_spot_accumulation.py` blob `2837fad619ac5e9eee55edf5e0428c6e5eb62394`)
 - **Source/test head with owner VMware evidence:** `166b1045613c0bfa969402373806b425be2ac663`
-- **Exact-head relationship:** current `src/crypto_trader/trading_execution.py` and `tests/test_spot_accumulation.py` blobs on PR head `eeec489...` are unchanged from the owner-tested source/test head. The later successor commits are documentation-only.
+- **Exact-head relationship:** current `src/crypto_trader/trading_execution.py` and `tests/test_spot_accumulation.py` blobs on PR head `6715864...` are unchanged from the owner-tested source/test head. The later successor commits are documentation-only.
 
 ## Findings checked
 
@@ -18,6 +18,6 @@
 
 The owner PR record reports Python 3.12.3 VMware validation on `166b1045613c0bfa969402373806b425be2ac663`: Ruff passed; mypy passed in 20 source files; pytest 639 passed, 1 skipped; coverage 82%; command exit code 0. This is owner-supplied evidence, not a test run performed in this review session.
 
-This is an operator-defined paper Spot execution contract. It is not a validated cycle-low detector, model-derived accumulation strategy, multi-cycle backtest or profitability claim. The current PR tip `eeec489...` requires a fresh full VMware suite because its later commits changed the branch head. Hosted Actions jobs have failed with zero recorded steps and unavailable logs; the cause is not known. No live-readiness or live-trading approval is given.
+This is an operator-defined paper Spot execution contract. It is not a validated cycle-low detector, model-derived accumulation strategy, multi-cycle backtest or profitability claim. The current PR tip `6715864...` requires a fresh full VMware suite because its later commits changed the branch head. Hosted Actions jobs have failed with zero recorded steps and unavailable logs; the cause is not known. No live-readiness or live-trading approval is given.
 
 VERDICT: APPROVED
