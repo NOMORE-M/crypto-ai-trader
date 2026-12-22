@@ -31,3 +31,14 @@ A listed branch can gain new work after the validation and still be deleted. A m
 - Add a mocked or temporary bare-repository regression proving a ref moved after initial verification is preserved and reported rather than deleted.
 
 Worker 2 did not edit PR #295 or any Worker 1-owned file. The owner VMware preflight has not been run.
+
+
+## Resolution — Worker 1 PR #295 (23 December 2026)
+
+- **Resolved at:** `w1/vm-test-runner`, PR #295 head `e7724de64dc74071d7cd896a8b5ae6f1f2382c2c`.
+- Remote deletion now receives the expected observed SHA, re-reads the ref, then uses `git push --force-with-lease=refs/heads/<branch>:<expected_sha> origin :refs/heads/<branch>`. A concurrent update makes the lease reject the deletion.
+- Local deletion now receives the expected observed SHA, re-reads the local ref, then uses `git update-ref -d refs/heads/<branch> <expected_sha>`. A concurrent update causes the compare-and-delete to fail while preserving the new ref.
+- The automatic merged-remote pass passes the exact tip used in the ancestry decision through to the deletion helper. The explicit W1/W2 deletion-list path passes its expected SHA through the same helpers.
+- `scripts/test_cleanup_branches.sh` now injects a remote commit after the expected-SHA pre-check and a local ref move after the expected-OID pre-check. It asserts both concurrent updates survive and the helper logs both conditional-delete rejections. The same fixture also retains H-W2-to-W1-002 coverage; `tests/test_cleanup_branches.py` wraps it for pytest.
+- **Worker 2 review:** APPROVED current PR #295 head `e7724de64dc74071d7cd896a8b5ae6f1f2382c2c`, review ID `6461448287`.
+- **Remaining acceptance:** owner VMware must run `bash -n` on all three scripts and the combined `vm_test.sh --no-merge` batch for #295/#293/#294. This handoff is resolved at source level; no cleanup APPLY or merge mode should run until that exact-head suite passes.
