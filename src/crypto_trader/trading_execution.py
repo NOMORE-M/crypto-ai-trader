@@ -186,7 +186,7 @@ class SpotProfitTakingPlan:
         if sum((item.position_fraction for item in self.tranches), start=_ZERO) > _ONE:
             raise ValueError("Profit-taking position fractions cannot exceed one.")
         prices = [item.limit_price for item in self.tranches]
-        if any(left >= right for left, right in zip(prices, prices[1:])):
+        if any(left >= right for left, right in zip(prices, prices[1:], strict=False)):
             raise ValueError("Profit-taking limit prices must rise strictly.")
         if (self.trailing_activation_price is None) != (
             self.trailing_distance_fraction is None
