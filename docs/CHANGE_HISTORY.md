@@ -2063,11 +2063,11 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 - **Safety and limitations:** no authenticated account, private credentials, testnet or live order. No owner-local database, paper ledger, settings or model artifacts were read or changed. Adapter runtime wiring, a production durable `LocalExchangeState`, account/region permissions, BNB discount eligibility and multi-asset commission attribution remain open live-readiness work. The TWAP/VP contribution to general counters remains a conservative assumption that may cause false-positive rejection.
 
 
-## Pending PR — fix: preserve product identity and conservative future labels
+## PR #291 — fix: preserve product identity and conservative future labels
 
 - Merged (UTC): pending.
 - Merge commit: pending.
-- Pull request: pending creation.
+- Pull request: [#291](https://github.com/NOMORE-M/crypto-ai-trader/pull/291).
 - Summary: Correct four W2-owned code-audit findings. Include `market_type` and `product_type` in SQLite market-observation identity and instrument reads; defer newly raised OHLC trailing stops to the next candle; reject forward outcomes whose target time falls inside an OHLC candle and require runtime forecast horizons to align to the configured candle interval; and use the full market/product provenance key in temporal-split duplicate detection.
 - Compatibility: bumped outcome-sampling method version from 5 to 6 for the changed trailing-return and horizon-boundary labels. Version-5 model candidates are not compatible with the new outcome-generation semantics.
 - Tests added/updated: same-symbol Spot/Margin observation round trip; ambiguous intrabar trailing-stop; next-candle trailing stop gap behavior; 1m horizon on 5m candles is rejected; runtime rejects non-aligned horizons; same-symbol Spot/Margin walk-forward split; and version-5 candidate promotion rejection. Existing query-plan test was updated for product-scope predicates.
