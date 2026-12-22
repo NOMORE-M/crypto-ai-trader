@@ -143,6 +143,12 @@ class SQLiteLocalExchangeState:
         """
         if not isinstance(value, ExchangeAccountSnapshot):
             raise TypeError("value must be an ExchangeAccountSnapshot.")
+        if expected_revision is not None and (
+            not isinstance(expected_revision, int)
+            or isinstance(expected_revision, bool)
+            or expected_revision < 1
+        ):
+            raise ValueError("expected_revision must be a positive integer or None.")
         _validate_unique_snapshot_rows(value)
         encoded = json.dumps(
             {
