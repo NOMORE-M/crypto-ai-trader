@@ -196,11 +196,11 @@ process_delete_list() {
     local in_section=0
     local line raw_branch raw_sha raw_reason branch expected_sha reason
     while IFS= read -r line; do
-        if [[ "$line" == "## Branches to delete" ]]; then
+        if [[ "$line" == "## Branches to delete" || "$line" == "### Branches to delete" ]]; then
             in_section=1
             continue
         fi
-        if [[ "$line" == "## "* && "$line" != "## Branches to delete" ]]; then
+        if [[ "$line" == "## "* || "$line" == "### "* ]]; then
             in_section=0
         fi
         [[ "$in_section" -eq 1 ]] || continue
@@ -215,6 +215,10 @@ process_delete_list() {
         expected_sha="$(sed 's/^[[:space:]]*//;s/[[:space:]]*$//' <<< "$expected_sha")"
         reason="$(sed 's/^[[:space:]]*//;s/[[:space:]]*$//' <<< "$reason")"
 
+        if [[ "$branch" == "main" ]]; then
+            echo "SKIP: main is never eligible for deletion."
+            continue
+        fi
         if ! git check-ref-format --branch "$branch" >/dev/null 2>&1 ||
            [[ ! "$expected_sha" =~ ^[0-9a-f]{40}$ ]] ||
            [[ -z "$reason" ]]; then
