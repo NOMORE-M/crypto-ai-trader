@@ -2002,3 +2002,18 @@ bash scripts/vm_test.sh --no-merge \
 ```
 
 This is validation-only; `vm_test.sh --no-merge` runs the cleanup helper with `--dry-run`. Preserve all four owner-local untracked files. Do not use merge mode until the complete run returns PASS.
+
+## Latest owner VMware acceptance — 23 December 2026
+
+This section supersedes all earlier pending/no-merge instructions in the dated chronology above. The owner completed the exact-head no-merge batch on Ubuntu VMware, Python 3.12.3:
+
+- PR #295 `w1/vm-test-runner` at `799b27c5cce918f9b9c85ed46890386660c61f17`: Ruff passed; all five shell syntax checks passed; `REPO_ROOT="$PWD" pytest -q tests/test_cleanup_branches.py` reported 1 passed; direct cleanup fixture passed all seven assertions; mypy had no issues in 20 source files; pytest **626 passed, 1 skipped**, 82% coverage.
+- PR #293 `w1/durable-exchange-state-hardening` at `9d95cac4033158d6cd9281344f672d3c9c061edc`: Ruff passed; mypy had no issues in 21 source files; pytest **637 passed, 1 skipped**, 82% coverage.
+- PR #294 `w1/spot-accumulation-execution` at `0c6d8696aef4b57ee18cfbd115b63a06c21b9227`: Ruff passed; mypy had no issues in 20 source files; pytest **639 passed, 1 skipped**, 82% coverage.
+- All three skips were the opt-in read-only Binance public integration test. The full batch ended `ALL_BRANCHES=PASS`; the post-run GitHub SHA still matched #295.
+- Cleanup was dry-run only. No PR or branch was merged/deleted. The checkout stayed on `w1/vm-test-runner`; the four protected untracked owner files remained present.
+- Detailed evidence: [`docs/coordination/vm_results/2026-12-23-pr295-exact-head-batch.md`](docs/coordination/vm_results/2026-12-23-pr295-exact-head-batch.md). Worker 2 approved the exact #295 head (review `6463286279`).
+
+## Current dependency and next owner action
+
+PR #296 is documentation-only and carries the formal Worker 2 approval records for money-path PRs #293 and #294. Merge PR #296 first so those files are available on `origin/main`. Then use the owner VMware helper in merge mode in dependency order #295, #293 and #294. The helper tests exact remote heads before each merge, checks the Worker 2 review files for money-path PRs, and applies the repository's branch cleanup only after the merge batch. No live trading, credentials, training, model promotion or profitability claims are authorised by these test results. Issue #94 owner-data acceptance remains open.
