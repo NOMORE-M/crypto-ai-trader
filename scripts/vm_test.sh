@@ -35,6 +35,14 @@ fi
 REPO_ROOT="$(git rev-parse --show-toplevel)"
 cd "$REPO_ROOT"
 
+GIT_HELPERS="$REPO_ROOT/scripts/vm_test_git_helpers.sh"
+if [[ ! -f "$GIT_HELPERS" ]]; then
+    echo "ERROR: exact-ref Git helper is missing: $GIT_HELPERS" >&2
+    exit 1
+fi
+# shellcheck source=scripts/vm_test_git_helpers.sh
+source "$GIT_HELPERS"
+
 if ! git diff --quiet || ! git diff --cached --quiet; then
     echo "ERROR: tracked working-tree changes exist. Commit them through a PR or stop before validation." >&2
     echo "No reset, stash, clean or checkout overwrite was attempted." >&2
@@ -125,13 +133,12 @@ for branch in "$@"; do
         continue
     fi
 
-    if ! git fetch --no-tags origin "$branch"; then
-        echo "FAIL: could not fetch origin/$branch."
+    if ! remote_head="$(fetch_exact_remote_branch "$branch")"; then
+        echo "FAIL: could not fetch exact remote branch origin/$branch."
         failed=1
         continue
     fi
 
-    remote_head="$(git rev-parse FETCH_HEAD)"
     advertised_head="$(git ls-remote --heads origin "refs/heads/$branch" | awk 'NR == 1 {print $1}')"
     if [[ -z "$remote_head" || "$remote_head" != "$advertised_head" ]]; then
         echo "FAIL: origin/$branch moved during fetch (fetched=${remote_head:-absent} advertised=${advertised_head:-absent})."
