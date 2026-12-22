@@ -467,14 +467,25 @@ Do not clean/reset untracked files to make the checkout look tidy. Preserve the 
 
 The workflow files under `.github/workflows/` may remain as optional automation, but do not use failed or inaccessible hosted-job logs as local validation evidence. The owner VMware output is the required code-quality record.
 
-### Progress / Next — 22 December 2026
+### Progress / Next — 23 December 2026
 
-- **Current main:** `df102f4285116461a7f9dfcd83e18210c6c10efc`.
+- **Current main:** `3a4c75ccb12568b37f3ff0d34d863af2fc99674f` (latest update adds branch-lifecycle/cleanup rules to `AGENTS.md`).
 - **Merged PRs:** [#287](https://github.com/NOMORE-M/crypto-ai-trader/pull/287) at `b3864ee9808140a85dcb59501072146177e18000`, then [#288](https://github.com/NOMORE-M/crypto-ai-trader/pull/288) at `df102f4285116461a7f9dfcd83e18210c6c10efc`; both used normal merge commits.
 - **Final VMware acceptance:** exact combined head `5f51d78790af3f84f753bdc68b6df8227acb6380`, Python 3.12.3; Ruff passed, mypy clean in 20 source files, pytest **620 passed, 1 skipped, 0 failed in 42.68s**, coverage **82%** (12,936 statements; 2,330 missed). The single skip is the opt-in read-only Binance public integration test.
 - **Owner-local files:** the final reported local status preserved `.env.backup.20261212-035855`, `.env.backup.20261212-035902`, `resume-jun2026-nov2026.py` and `src/crypto_trader/trading_execution.py.backup` as untracked files. Do not stage, edit, delete, clean or reset them. No local database or paper-ledger files were touched.
 - **Next:** fast-forward the local `main` checkout to `origin/main` without cleaning the working tree, then continue issue #94's GET-only owner-data gates: confirm fresh quote status, positive point-in-time spread coverage for each selected held-out signal, and exhaustive exact-instrument corporate-action eligibility. Do not train, backfill, promote models, mutate owner databases/catalogues/settings, or enable live execution.
 
+
+### Worker 1 status — exchange execution, strategy contracts and VMware tooling (23 December 2026)
+
+- **PR #293:** [feat(exchange): harden durable local Spot state](https://github.com/NOMORE-M/crypto-ai-trader/pull/293), branch `w1/durable-exchange-state-hardening`. Source/test head `d977e79c8d9f6dc8da055ce751de5f32d34cebc6` passed owner VMware on Python 3.12.3: Ruff passed; mypy passed on 21 source files; pytest **637 passed, 1 skipped**, 82% coverage; chained command exit code 0. Worker 2 approved the source/test changes and reviewed a docs-only successor; current tip includes later docs/coordination-only commits and needs an exact-head rerun. The formal Worker 2 review file required by the merge helper is still absent.
+- **PR #294:** [feat(strategy): add explicit Spot accumulation and scaled-exit execution](https://github.com/NOMORE-M/crypto-ai-trader/pull/294), branch `w1/spot-accumulation-execution`. Source/test head `166b1045613c0bfa969402373806b425be2ac663` passed owner VMware on Python 3.12.3: Ruff passed; mypy passed on 20 source files; pytest **639 passed, 1 skipped**, 82% coverage; chained command exit code 0. Worker 2 approved the source/test changes and reviewed a docs-only successor; current tip includes later docs/coordination-only commits and needs an exact-head rerun. The formal Worker 2 review file required by the merge helper is still absent.
+- **PR #295:** [chore: add safe VMware test and merge helpers](https://github.com/NOMORE-M/crypto-ai-trader/pull/295), branch `w1/vm-test-runner`. Adds `scripts/run_tests.sh`, exact-HEAD `scripts/vm_test.sh`, and `scripts/cleanup_branches.sh`. The cleanup helper audits local/remote branches, requires exact-SHA matches for listed deletions, reports PR status, never deletes stale candidates automatically, and logs to `~/branch_cleanup.log`. Validation-only runs invoke cleanup with `--dry-run`; merge batches invoke the cleanup pass after the last branch. Shell syntax and owner VMware no-merge validation are pending.
+- **PR #297:** [docs: define exchange adapter and strategy API contracts](https://github.com/NOMORE-M/crypto-ai-trader/pull/297), branch `w1/exchange-strategy-contracts`. Adds the two contract-first documents from current code and records the existing mismatch between `LocalExchangeStateProvider` and Binance's injected snapshot protocol. Documentation-only; Worker 2 contract review is requested.
+- **Next VM gate:** on `w1/vm-test-runner`, run `bash -n scripts/run_tests.sh`, `bash -n scripts/vm_test.sh`, `bash -n scripts/cleanup_branches.sh`, then `bash scripts/vm_test.sh --no-merge w1/vm-test-runner w1/durable-exchange-state-hardening w1/spot-accumulation-execution`. This checks each exact fetched tip without merging or deleting branches; final cleanup is dry-run. Preserve the four owner-local untracked files and all owner databases/WAL/SHM/model/paper-ledger files.
+- **Hosted Actions:** runs report failures with empty step records and unavailable logs; the startup cause remains unknown. Owner VMware output is authoritative under repository policy.
+- **Current main:** `3a4c75ccb12568b37f3ff0d34d863af2fc99674f`; the latest main commit updates `AGENTS.md` branch-lifecycle and cleanup requirements. PRs #293/#294 target the earlier common base; recheck mergeability and documentation conflicts after exact-head validation.
+- **Branch audit:** `w1/durable-exchange-state-hardening` (#293), `w1/spot-accumulation-execution` (#294), `w1/vm-test-runner` (#295) and `w1/exchange-strategy-contracts` (#297) are all ACTIVE with open PRs. No Worker 1 branch is currently requested for deletion. Keep `TRADING_MODE=paper`, `LIVE_TRADING_ENABLED=false`, credentials blank and do not place live orders.
 
 ### Worker 2 status — code audit and evidence review (22 December 2026)
 
@@ -485,14 +496,6 @@ The workflow files under `.github/workflows/` may remain as optional automation,
 - **No new model training/backtest.** Issue #94's owner-data gates still block a defensible new evaluation: fresh quote cadence, selected-signal spread coverage and exhaustive exact-instrument corporate-action eligibility remain to be confirmed.
 - **Next:** run the full VMware suite on the exact current head of PR #291 and paste the complete output. Do not merge until the result is green. Preserve paper-only mode and do not read/change owner-local databases, WAL/SHM, registries or training settings.
 - **Remaining live-readiness gaps:** no application runtime wiring or production durable `LocalExchangeState`; account/region permissions not established; BNB discounts and multi-asset fill fees incomplete; separate Spot TWAP/VP counting remains a conservative assumption; no Margin/Futures adapter.
-### Worker 1 status — VMware test and merge helpers (22 December 2026)
-
-- Added `scripts/run_tests.sh` to run Ruff, strict mypy and the full pytest coverage suite in the existing owner VMware environment without installing or changing dependencies.
-- Added `scripts/vm_test.sh` to fetch/check out exact PR branches, verify the tested SHA, run the full suite, and optionally merge the PR using GitHub CLI `--squash --delete-branch --match-head-commit "$actual_head"` only after success, pinning the merge to the tested SHA and deleting the branch only after the merge. Money-path PRs require a Worker 2 review file with a final `VERDICT: APPROVED` line. `--no-merge` validates without merge/deletion.
-- The helper scripts are new and have not yet been executed in the owner's VM. Validate shell syntax with `bash -n scripts/run_tests.sh
-bash -n scripts/vm_test.sh`, then run `bash scripts/vm_test.sh --no-merge w1/vm-test-runner` from the helper branch. Do not use merge mode until the helper itself has been validated.
-- The four existing untracked owner files and all local databases/WAL/SHM/model/paper-ledger data must remain untouched.
-
 ## Roadmap position and next acceptance gates
 
 The project remains at **Stage 6 — paper validation and evidence-led improvement**. The integrated production learner remains the regularised linear model family. The long-term objective is to enter near cycle/local lows, accumulate in bounded tranches and exit into strength; no implementation or profitability claim is justified until point-in-time, after-cost validation across genuinely separate market cycles exists.
@@ -520,6 +523,8 @@ The project remains at **Stage 6 — paper validation and evidence-led improveme
 - [22 December repository audit inventory](docs/AUDIT_INVENTORY_2026-12-22.md) — complete tracked-file map, execution path, code-audit findings, unfinished work and continuation order.
 - [22 December model, strategy and exchange research](docs/research/2026-12-22_model_strategy_exchange_audit.md) — primary-source Binance API, market-prediction, Australian product-scope and methodology review.
 - [22 December Binance Spot order-safety research](docs/research/2026-12-22_binance_spot_order_safety.md) — official dynamic/account-filter rules and request-weight assumptions for draft PR #287.
+- [Exchange adapter contract](docs/contracts/exchange_adapter.md) — normalized market/account/order/risk interfaces, filter/fee semantics and reconciliation.
+- [Strategy API contract](docs/contracts/strategy_api.md) — operator-specified Spot plan boundary, normalized execution and protective-exit responsibilities.
 - [Change history](docs/CHANGE_HISTORY.md) — dated record of merged changes.
 - [Next-session handover](docs/NEXT_SESSION_HANDOVER.md) — current branch/PR state, safety boundaries, owner-PC evidence gaps and exact continuation steps.
 
