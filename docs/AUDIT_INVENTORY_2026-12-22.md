@@ -385,3 +385,13 @@ Keep `APP_MODEL_TRAINING_ENABLED=false`. Do not call POST `/api/training/run`, b
 - **Regression:** `tests/test_learning_application.py:6776` supplies a 1-minute horizon on 5-minute OHLC and requires rejection; the runtime config test at `:6128` rejects a 1m horizon with a 5m timeframe.
 - **Compatibility:** this outcome-label semantic change is covered by `_OUTCOME_SAMPLING_METHOD_VERSION = 6` (same version bump as the conservative trailing-stop correction); version-5 artifacts are incompatible.
 - **Validation:** test authored but not executed in this session; no failing or passing test output is claimed.
+
+
+### 1.4 Walk-forward split duplicate guard omitted product identity
+
+- **File:** `src/crypto_trader/learning_application.py:1110-1118` (the `TemporalDatasetSplitter.split` input identity guard; check exact final line numbers after formatting).
+- **Cause:** split holdouts and non-overlap purging already use `_instrument_provenance_key` (exchange + market type + product type + symbol), but the duplicate timestamp guard used only exchange + symbol + timeframe + feature time.
+- **Impact:** a same-symbol Spot and Margin/derivative row at the same time was treated as a duplicate and caused the whole dataset split to fail, despite the splitter otherwise modelling those as distinct instruments.
+- **Fix:** build the duplicate guard from `_instrument_provenance_key(instrument)`, timeframe and feature time, consistent with the rest of the splitter.
+- **Regression:** `tests/test_learning_application.py` adds a same-symbol/same-timestamp Spot + Margin split and checks both products remain in the training partition. No changes were made to holdout, chronological boundary or purging logic.
+- **Validation:** test authored but not executed in this session. The previous identity tuple directly caused the false duplicate for two product types; no test output is claimed.
