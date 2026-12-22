@@ -6433,7 +6433,7 @@ def test_application_runtime_defaults_to_six_percent_stop_and_profit_trail() -> 
         ApplicationRuntimeConfig(protective_exit_check_interval_seconds=0.5)
 
 
-@pytest.mark.parametrize("sampling_version", (1, 2))
+@pytest.mark.parametrize("sampling_version", (1, 2, 5))
 def test_registry_rejects_models_with_older_outcome_sampling_versions(
     tmp_path, sampling_version: int
 ) -> None:
