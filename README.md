@@ -477,6 +477,14 @@ The workflow files under `.github/workflows/` may remain as optional automation,
 - **Owner checkout / local data:** final status was `main...origin/main` plus four preserved untracked files: `.env.backup.20261212-035855`, `.env.backup.20261212-035902`, `resume-jun2026-nov2026.py`, and `src/crypto_trader/trading_execution.py.backup`. No databases, WAL/SHM, settings, registry, model artifacts or paper ledger were modified. Do not stage, edit, delete, stash, clean or reset those files.
 - **Research / readiness:** no new model training, backtest or OOS result was produced. Issue #94's quote/spread coverage and exhaustive exact-instrument corporate-action gates remain blocking. Keep paper mode, live trading disabled and credentials blank. Runtime wiring and a production durable `LocalExchangeState` provider remain incomplete; account/region permissions, BNB discount eligibility and multi-asset fee attribution remain unresolved.
 
+### Worker 1 status — unify durable local account-state contract (23 December 2026)
+
+- **In progress:** branch `w1/local-exchange-state-contract` consolidates the previously incompatible `LocalExchangeStateProvider` and Binance `LocalExchangeState` Protocols into the shared `snapshot() -> ExchangeAccountSnapshot` interface. The prior Spot import remains a type alias for compatibility; the SQLite durable snapshot store already implements this shape.
+- **Regression coverage:** `tests/test_exchange_state.py` now type-checks the SQLite store against both the canonical shared protocol and the compatibility alias. The VM suite has not yet been run for this branch.
+- **Scope boundary:** this is an interface/type integration fix only. It does not create an authoritative live ledger projection, wire the authenticated adapter into the application runtime, bootstrap from remote balances, access credentials/accounts, or enable live orders. Keep paper mode and live trading disabled.
+- **Worker 2 review:** requested through `docs/coordination/handoffs/H-W1-to-W2-002-local-exchange-state-provider-contract.md`; this exchange-adapter contract/code change is labelled `money-path` and requires Worker 2 approval before merge.
+- **Next acceptance:** run `bash scripts/vm_test.sh --no-merge w1/local-exchange-state-contract` on the owner VMware VM, paste the complete output, and obtain the formal Worker 2 review. Merge only through the owner VM helper after both gates pass.
+
 ### Worker 2 status — model/backtest contracts, audit and money-path review (23 December 2026)
 
 - **Completed:** PR #291 merged after exact-head VMware acceptance; its four fixes cover full market/product identity, conservative newly-raised trailing-stop labels, candle-aligned forward horizons and full-provenance temporal split duplicate checks. The audit/research note is [`docs/research/2026-12-22_worker2_audit_and_research_verification.md`](docs/research/2026-12-22_worker2_audit_and_research_verification.md).
