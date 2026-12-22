@@ -33,6 +33,14 @@ fi
 REPO_ROOT="$(git rev-parse --show-toplevel)"
 cd "$REPO_ROOT"
 
+GIT_HELPERS="$REPO_ROOT/scripts/vm_test_git_helpers.sh"
+if [[ ! -f "$GIT_HELPERS" ]]; then
+    echo "ERROR: exact-ref Git helper is missing: $GIT_HELPERS" >&2
+    exit 1
+fi
+# shellcheck source=scripts/vm_test_git_helpers.sh
+source "$GIT_HELPERS"
+
 if ! git diff --quiet || ! git diff --cached --quiet; then
     echo "ERROR: tracked working-tree changes exist. Commit them through a PR or stop before switching branches." >&2
     echo "No reset, stash, clean or checkout overwrite was attempted." >&2
@@ -92,15 +100,8 @@ for branch in "$@"; do
         continue
     fi
 
-    if ! git fetch origin; then
-        echo "FAIL: could not fetch origin."
-        failed=1
-        continue
-    fi
-
-    remote_head="$(git ls-remote --heads origin "refs/heads/$branch" | awk 'NR == 1 {print $1}')"
-    if [[ -z "$remote_head" ]]; then
-        echo "FAIL: remote branch origin/$branch does not exist."
+    if ! remote_head="$(fetch_exact_remote_branch "$branch")"; then
+        echo "FAIL: remote branch origin/$branch could not be fetched to its exact tracking ref."
         failed=1
         continue
     fi
@@ -147,15 +148,15 @@ for branch in "$@"; do
             continue
         fi
     else
-        if ! git switch --track -c "$branch" "origin/$branch"; then
+        if ! git switch --track -c "$branch" "refs/remotes/origin/$branch"; then
             echo "FAIL: could not create local tracking branch $branch; local files were not cleaned or reset."
             failed=1
             continue
         fi
     fi
 
-    if ! git pull --ff-only origin "$branch"; then
-        echo "FAIL: branch could not be fast-forwarded from origin/$branch."
+    if ! fast_forward_to_exact_remote_head "$remote_head"; then
+        echo "FAIL: branch could not be fast-forwarded to origin/$branch at $remote_head."
         failed=1
         continue
     fi
