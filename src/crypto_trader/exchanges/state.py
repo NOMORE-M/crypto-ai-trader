@@ -48,11 +48,14 @@ class SQLiteLocalExchangeState:
 
     def __init__(self, database_path: str | Path) -> None:
         raw_path = str(database_path)
-        self.database_path = raw_path
-        if raw_path != ":memory:":
-            Path(raw_path).expanduser().parent.mkdir(parents=True, exist_ok=True)
+        connection_path = (
+            raw_path if raw_path == ":memory:" else str(Path(raw_path).expanduser())
+        )
+        self.database_path = connection_path
+        if connection_path != ":memory:":
+            Path(connection_path).parent.mkdir(parents=True, exist_ok=True)
         self._connection = sqlite3.connect(
-            raw_path,
+            connection_path,
             check_same_thread=False,
             timeout=10.0,
         )
@@ -61,7 +64,7 @@ class SQLiteLocalExchangeState:
         self._closed = False
         self._connection.execute("PRAGMA foreign_keys = ON")
         self._connection.execute("PRAGMA busy_timeout = 10000")
-        if raw_path != ":memory:":
+        if connection_path != ":memory:":
             self._connection.execute("PRAGMA journal_mode = WAL")
         self._connection.execute(
             """
