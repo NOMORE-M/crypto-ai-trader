@@ -129,6 +129,11 @@ def test_training_summary_compatibility_marks_legacy_versions_outdated() -> None
             "actual": 12,
         },
         {
+            "field": "outcome_sampling_method_version",
+            "expected": 6,
+            "actual": 5,
+        },
+        {
             "field": "model_candidate_evaluation_version",
             "expected": 3,
             "actual": 2,
@@ -145,7 +150,7 @@ def test_training_summary_compatibility_requires_provenance_for_current_schema()
         "feature_schema_version": 3,
         "market_feature_definition_version": 13,
         "calibration_method_version": 3,
-        "outcome_sampling_method_version": 5,
+        "outcome_sampling_method_version": 6,
         "model_candidate_evaluation_version": 3,
         "corporate_action_catalogue": {
             "version": "unconfigured-no-verified-coverage",
@@ -2758,7 +2763,7 @@ async def test_training_retries_immediately_when_market_feature_definition_chang
         status = application.training_status()
         assert status is not None
         assert status["market_feature_definition_version"] == 13
-        assert status["outcome_sampling_method_version"] == 5
+        assert status["outcome_sampling_method_version"] == 6
         assert status["training_config_fingerprint"] != "0" * 64
     finally:
         await trading.close()
@@ -5499,7 +5504,7 @@ def test_registry_prediction_router_reports_per_horizon_model_coverage() -> None
             timeframe="1m",
             surge_label_version=5,
             calibration_method_version=3,
-            outcome_sampling_method_version=5,
+            outcome_sampling_method_version=6,
             feature_schema_version=3,
             market_feature_definition_version=13,
             surge_label_configuration_fingerprint=fingerprint,
