@@ -187,7 +187,7 @@ for branch in "$@"; do
         continue
     fi
 
-    if ! gh pr merge "$pr_number" --repo "$REPO_SLUG" --squash --match-head-commit "$actual_head"; then
+    if ! gh pr merge "$pr_number" --repo "$REPO_SLUG" --squash --delete-branch --match-head-commit "$actual_head"; then
         echo "FAIL: tests passed, but GitHub did not merge the exact tested head $actual_head for PR #$pr_number. The branch was not locally deleted."
         failed=1
         continue
