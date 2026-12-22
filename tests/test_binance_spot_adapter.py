@@ -442,12 +442,16 @@ async def test_binance_market_notional_uses_reference_price_or_vwap_fallback() -
         minimum_notional=Decimal("10"),
         minimum_notional_applies_to_market=True,
         minimum_notional_avg_minutes=5,
+        percent_price_multiplier_up=Decimal("1.2"),
+        percent_price_multiplier_down=Decimal("0.8"),
+        percent_price_avg_minutes=1,
     )
     reference = await adapter._get_percent_price_reference(
         pair,
         rules,
         MarketTicker(instrument=pair, last_price=Decimal("100"), observed_at=clock.now_utc()),
         for_market_notional=True,
+        for_limit_price=False,
     )
     assert reference == Decimal("98.75")
     assert requests == ["/api/v3/referencePrice", "/api/v3/avgPrice"]

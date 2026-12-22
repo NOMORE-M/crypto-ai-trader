@@ -452,21 +452,26 @@ class BinanceSpotAdapter:
         ticker: MarketTicker,
         *,
         for_market_notional: bool = False,
+        for_limit_price: bool = True,
     ) -> Decimal | None:
         windows = {
             value
             for value in (
-                rules.percent_price_avg_minutes,
-                rules.percent_price_by_side_avg_minutes,
+                rules.percent_price_avg_minutes if for_limit_price else None,
+                rules.percent_price_by_side_avg_minutes if for_limit_price else None,
                 (
                     rules.minimum_notional_avg_minutes
-                    if for_market_notional and rules.minimum_notional is not None
-                    and rules.minimum_notional_applies_to_market else None
+                    if for_market_notional
+                    and rules.minimum_notional is not None
+                    and rules.minimum_notional_applies_to_market
+                    else None
                 ),
                 (
                     rules.maximum_notional_avg_minutes
-                    if for_market_notional and rules.maximum_notional is not None
-                    and rules.maximum_notional_applies_to_market else None
+                    if for_market_notional
+                    and rules.maximum_notional is not None
+                    and rules.maximum_notional_applies_to_market
+                    else None
                 ),
             )
             if value is not None
@@ -1102,20 +1107,21 @@ class BinanceSpotAdapter:
             account_symbol_filters=account_symbol_filters,
         )
         percent_price_reference = await self._get_percent_price_reference(
+            order.instrument, rules, ticker
+        ) if order.order_type is OrderType.LIMIT else None
+        market_notional_reference = await self._get_percent_price_reference(
             order.instrument,
             rules,
             ticker,
-            for_market_notional=order.order_type is OrderType.MARKET,
+            for_market_notional=True,
+            for_limit_price=False,
         ) if (
-            order.order_type is OrderType.LIMIT
-            or (
-                order.order_type is OrderType.MARKET
-                and (
-                    rules.minimum_notional is not None
-                    and rules.minimum_notional_applies_to_market
-                    or rules.maximum_notional is not None
-                    and rules.maximum_notional_applies_to_market
-                )
+            order.order_type is OrderType.MARKET
+            and (
+                rules.minimum_notional is not None
+                and rules.minimum_notional_applies_to_market
+                or rules.maximum_notional is not None
+                and rules.maximum_notional_applies_to_market
             )
         ) else None
         exchange_order_limits = [
@@ -1132,9 +1138,8 @@ class BinanceSpotAdapter:
             ),
         )
         validation_price = (
-            percent_price_reference
+            market_notional_reference
             if order.order_type is OrderType.MARKET
-            and percent_price_reference is not None
             else price
         )
         violations = rules.validate_order(
