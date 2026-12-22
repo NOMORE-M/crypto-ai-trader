@@ -3353,6 +3353,13 @@ class TradingExecutionModule(OrderExecutor):
             raise PaperPortfolioError(
                 "A reduced position can only resume an already-created profit-taking ladder."
             )
+        for expected_order, stored_order in zip(orders, existing_orders):
+            if stored_order is None:
+                continue
+            if stored_order.request != expected_order:
+                raise DuplicateClientOrderIdError(
+                    "Profit-taking plan ID was reused for different order details."
+                )
         await self._cancel_open_orders_for_instrument(
             plan.instrument,
             "profit_taking_plan_activated",
