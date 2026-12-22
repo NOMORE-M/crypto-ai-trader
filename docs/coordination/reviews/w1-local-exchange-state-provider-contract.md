@@ -18,6 +18,6 @@
 
 This resolves the source-level interface mismatch only. It does not add an authoritative application-ledger projection, initialize the expected state, wire the adapter into the application runtime, verify account permissions, or establish live readiness. No profitability or runtime-execution claim follows.
 
-Owner VMware exact-head full-suite validation remains mandatory before merge. No Ruff, mypy or pytest run is claimed by this review. The project VM helper is the acceptance path.
+Worker 1 supplied a no-merge VMware full-suite run on the code-bearing commit 0756b4ec13704bb2fcf961759c398aa8101df59a6, Python 3.12.3: Ruff passed; mypy had no issues in 21 files; pytest 652 passed, 1 skipped, 0 failed in 44.14s; coverage 82%; ALL_BRANCHES=PASS. The sole skip was the opt-in read-only Binance public integration test. The base protocol, Spot adapter and exchange-state test blobs are unchanged at the live PR head. Owner merge-mode helper must still validate the exact live PR SHA before merge.
 
 VERDICT: APPROVED
