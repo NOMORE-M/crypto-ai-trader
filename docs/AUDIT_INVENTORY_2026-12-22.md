@@ -373,3 +373,15 @@ Keep `APP_MODEL_TRAINING_ENABLED=false`. Do not call POST `/api/training/run`, b
 - No new directional accuracy, threshold precision/recall, calibration, net PnL, maximum drawdown, time-underwater or full-cycle accumulation result.
 - No model training or data backfill. Issue #94 remains an owner-data acceptance blocker: freshness/cadence, selected-held-out-signal spreads and exact-instrument corporate-action completeness must be established before fresh training.
 - The W2 regression tests and full quality suite remain pending the final-head VMware run.
+
+
+
+### 1.3 Forward horizon could include a candle that closes after the target time
+
+- **Files:** `src/crypto_trader/learning_application.py:869-914` (label selection) and `:7215-7221` (runtime horizon validation).
+- **Cause:** the labeler selected the first candle with `close_time >= feature_as_of + horizon` and used that entire candle's high, low and close. Runtime config parsed arbitrary minute/hour/day horizons but did not require them to end on the base candle boundary.
+- **Impact:** for a 1-minute horizon on 5-minute candles, the selected 5-minute candle extends almost four minutes beyond the target. Its later high/low could change surge, stop or return labels using information unavailable at the requested horizon.
+- **Fix:** the labeler now requires an exact candle close at the target timestamp and raises `IncompleteOutcomeWindowError` when the target falls inside a candle. `ApplicationRuntimeConfig` also rejects any configured prediction horizon that is not an exact multiple of the candle interval.
+- **Regression:** `tests/test_learning_application.py:6776` supplies a 1-minute horizon on 5-minute OHLC and requires rejection; the runtime config test at `:6128` rejects a 1m horizon with a 5m timeframe.
+- **Compatibility:** this outcome-label semantic change is covered by `_OUTCOME_SAMPLING_METHOD_VERSION = 6` (same version bump as the conservative trailing-stop correction); version-5 artifacts are incompatible.
+- **Validation:** test authored but not executed in this session; no failing or passing test output is claimed.
