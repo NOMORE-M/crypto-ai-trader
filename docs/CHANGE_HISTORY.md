@@ -2063,7 +2063,7 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 - **Safety and limitations:** no authenticated account, private credentials, testnet or live order. No owner-local database, paper ledger, settings or model artifacts were read or changed. Adapter runtime wiring, a production durable `LocalExchangeState`, account/region permissions, BNB discount eligibility and multi-asset commission attribution remain open live-readiness work. The TWAP/VP contribution to general counters remains a conservative assumption that may cause false-positive rejection.
 
 
-## PR #290 — feat(exchange): add durable local Spot account snapshot state (draft)
+## PR #290 — feat(exchange): add durable local Spot account snapshot state
 
 - Merged (UTC): pending.
 - Merge commit: pending.
