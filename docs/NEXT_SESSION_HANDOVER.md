@@ -2,30 +2,52 @@
 
 ## CURRENT AUTHORITATIVE CHECKPOINT — 23 December 2026 (Sydney)
 
-**Current main:** `3a4c75ccb12568b37f3ff0d34d863af2fc99674f`. This checkpoint supersedes the older 22 December checkpoints below; their details remain as historical audit records.
+**Current main:** `3a4c75ccb12568b37f3ff0d34d863af2fc99674f`. This checkpoint supersedes the earlier 22 December checkpoints below; those entries are retained as historical audit records.
 
-### GitHub cleanup and branch audit
+### GitHub branch cleanup
 
-- Worker 1 branches: `w1/durable-exchange-state-hardening` (PR #293, head `9d95cac4033158d6cd9281344f672d3c9c061edc`), `w1/spot-accumulation-execution` (PR #294, head `0c6d8696aef4b57ee18cfbd115b63a06c21b9227`), `w1/vm-test-runner` (PR #295; read the live head SHA from GitHub immediately before the VM run) and `w1/exchange-strategy-contracts` (PR #297, head `90f781c27d5efa1dfdd36fa6b3c53c1ca15c2730`) are all active with open PRs.
-- Worker 2 branches: `docs/bstocks-onchain-timeline-audit-20261222` (PR #292, head `fa59a49202a41190b708e3cf481e5c7ea1cb7826`) and `w2/worker2-audit-reviews-coordination-20261223` (PR #296, head `84aa88ddc073d56fcdcc3c5150c7550a38a5d3eb`) are active with open PRs. PR #291 is merged and its former branch is absent.
-- No Worker 1 branch is merged, useless, stale or eligible for deletion at this checkpoint. Worker 1's `Branches to delete` list is empty; Worker 2's list is also empty. No branch was deleted and no PR was merged. Preserve all open task branches.
-- The open PRs are #292 through #297. PR #293 and #294 carry the `money-path` label; do not merge either until the required exact-tip VMware run is green and Worker 2's formal review records are on `main`.
+- Open PRs #292–#297 remain active. Worker 1's four branches (#293, #294, #295, #297) and Worker 2's branches (#292, #296) all have open PRs. PR #291 is merged and its branch is absent.
+- W1 and W2 `Branches to delete` lists are empty. No remote or local branch was deleted in this task; no PR was closed or merged. Preserve the six active task branches.
+- The no-merge owner cleanup run is dry-run only. It displayed local merged-branch candidates but did not apply any deletion. It reported a phantom remote `origin` due to symbolic `origin/HEAD`; current cleanup source excludes symbolic refs and uses full remote ref names.
+- Four owner untracked files were present and preserved: `.env.backup.20261212-035855`, `.env.backup.20261212-035902`, `resume-jun2026-nov2026.py` and `src/crypto_trader/trading_execution.py.backup`. Do not stage, edit, delete, stash, clean or reset them. Preserve databases, WAL/SHM, settings, models and paper-ledger data.
 
-### Active Worker 1 work
+### Owner VMware results received — 23 December
 
-- **PR #293 — durable local exchange state.** Worker 2 approved the current branch's source/test content. The reported prior owner test on source/test head `d977e79c8d9f6dc8da055ce751de5f32d34cebc6` passed Ruff/mypy and pytest `637 passed, 1 skipped`, 82% coverage. The source/test blobs are unchanged on current PR head `9d95cac4033158d6cd9281344f672d3c9c061edc`; a fresh exact-tip owner run is still required.
-- **PR #294 — operator-defined Spot accumulation and scaled exits.** Worker 2 approved the current branch's source/test content. The reported prior owner test on source/test head `166b1045613c0bfa969402373806b425be2ac663` passed Ruff/mypy and pytest `639 passed, 1 skipped`, 82% coverage. The source/test blobs are unchanged on current PR head `0c6d8696aef4b57ee18cfbd115b63a06c21b9227`; a fresh exact-tip owner run is still required. This is execution plumbing, not a cycle-low detector or profitability result.
-- **PR #295 — VMware validation/merge/cleanup helpers.** Handoffs H-W2-to-W1-001/002/003 are resolved in the helper source. The fix independently classifies local and remote refs; remote deletes use an expected-SHA lease on a delete-only refspec; local deletes use expected-old-OID `git update-ref -d`; the regression fixture injects concurrent ref movement after checks and verifies the new tips survive. Worker 2 reviewed/approved the helper source and fixture. The current branch head includes later documentation commits, so owner syntax, fixture and exact-tip full-suite validation remain pending.
-- **PR #297 — exchange adapter and strategy contracts.** Documentation-only; Worker 2 approved the current-main-synced content. It records the unresolved `LocalExchangeStateProvider` / `LocalExchangeState.snapshot()` protocol mismatch for follow-up before runtime wiring.
+The owner ran the previous helper implementation at `56e0b270ba550900a30ce200917ac4b26119a9a9` on Python 3.12.3:
 
-### Required owner VMware gate
+- The four then-current `bash -n` checks passed.
+- The then-current cleanup fixture passed its three race assertions: independently classify divergent local/remote refs; preserve a remote branch moved after validation; preserve a local branch moved after validation.
+- PR #295 stopped at Ruff I001 in `tests/test_cleanup_branches.py`; mypy and pytest were not reached on that helper head.
+- PR #293 did not run. The old in-place VM helper failed to fast-forward from #295 to #293 because branch-specific tracked docs and helper-only untracked script paths would be overwritten. This is a helper/branch-switching failure, not evidence of a #293 source or test failure.
+- PR #294 passed on exact head `0c6d8696aef4b57ee18cfbd115b63a06c21b9227`: Ruff passed; mypy reported no issues in 20 source files; pytest **639 passed, 1 skipped, 0 failed in 53.78s**; coverage **82%**. The skip was the optional read-only Binance integration test.
+- The old helper's cleanup report was dry-run; no real branches were deleted. The owner checkout ended on `main` and retained all four untracked files.
 
-From the owner checkout, preserve the four known untracked files (`.env.backup.20261212-035855`, `.env.backup.20261212-035902`, `resume-jun2026-nov2026.py`, `src/crypto_trader/trading_execution.py.backup`) and all databases, WAL/SHM, settings, model artifacts and paper-ledger state. Do not run `git clean`, `git reset`, `git stash`, training, backfill, promotion, or live execution.
+### Current PR #295 helper implementation — still needs owner validation
 
-On branch `w1/vm-test-runner`, run the following validation-only batch and paste its complete output, including expected/actual SHAs, Ruff/mypy/pytest results, dry-run branch audit and final `git status --short --branch`:
+The latest Worker 1 branch contains follow-up hardening after the failed preflight:
+
+- `scripts/vm_test_git_helpers.sh` explicitly fetches a named remote task branch using a refspec, so the VM runner also works in a single-branch clone.
+- `scripts/vm_test.sh` pins the fetched SHA to the advertised remote SHA, then tests that commit in a detached temporary Git worktree with a temporary HOME. It no longer switches the owner's main worktree between task branches; it does not copy owner .env, databases or local data into the temp worktree.
+- `scripts/cleanup_branches.sh --dry-run` fetches refs and reports candidates without switching/pulling, pruning, or deleting branch refs. Applying cleanup requires the active checkout to be `main` and local `main` exactly equal to `origin/main`; it does not switch branches.
+- Cleanup skips branches checked out in linked worktrees, excludes symbolic `refs/remotes/origin/HEAD`, processes local and remote refs independently, and keeps expected-SHA / expected-OID compare-and-delete guards.
+- The expanded bare-repository fixture now covers exact task fetch under a single-branch refspec, dry-run preservation of colliding and unrelated untracked files from a non-main branch, linked-worktree branch protection, symbolic remote HEAD exclusion, independent local/remote refs, and remote/local ref movement after the pre-check.
+- Worker 1 created [H-W1-to-W2-001](docs/coordination/handoffs/H-W1-to-W2-001-vm-worktree-and-cleanup-safety.md) requesting Worker 2 review of the follow-up worktree, fetch and cleanup-safety changes. This handoff is pending review. W2's earlier review on the old helper head requested changes; the previous `VERDICT: APPROVED` for the earlier cleanup source does not approve these new changes.
+- **No owner VMware validation exists yet for the new helper source or expanded fixture.** No current PR #295 test pass is claimed. Fetch the live PR #295 head before running.
+
+### Required owner VMware command
+
+From `~/GitHubTraderBot`, first preserve the four untracked files and all owner data. Switch only to the helper branch and fast-forward it; do not run `git clean`, `git reset` or `git stash`.
 
 ```bash
+cd ~/GitHubTraderBot
+git status --short --branch
+git fetch origin
+git switch w1/vm-test-runner
+git pull --ff-only origin w1/vm-test-runner
+git rev-parse HEAD
+
 bash -n scripts/run_tests.sh &&
+bash -n scripts/vm_test_git_helpers.sh &&
 bash -n scripts/vm_test.sh &&
 bash -n scripts/cleanup_branches.sh &&
 bash -n scripts/test_cleanup_branches.sh &&
@@ -36,14 +58,18 @@ bash scripts/vm_test.sh --no-merge \
   w1/spot-accumulation-execution
 ```
 
-This is a no-merge run; cleanup runs with `--dry-run`. The repository/VMware owner must run it. No test or VM result is claimed for this session. The prior passing source/test runs for #293/#294 are useful history but do not replace exact-tip validation; the race-safe #295 cleanup changes do not yet have owner VMware validation.
+Paste the complete output including the exact helper SHA, shell checks, every fixture PASS line, expected/actual SHAs for each detached worktree, Ruff/mypy/pytest counts and coverage, cleanup dry-run report, and final `git status --short --branch`. The new runner uses detached temp worktrees, and the no-merge cleanup is dry-run only. Expected: the owner's current branch remains the helper branch and its four untracked files remain untouched.
 
-### Merge dependency and next steps
+### Merge dependency / next steps
 
-1. Merge Worker 2 documentation/review PR #296 first so its formal APPROVED review records are present on `main`. PR #297 is also documentation-only and has a Worker 2 approval.
-2. After the entire validation-only batch returns PASS, merge PR #295, then the approved money-path PRs #293 and #294 through the helper's exact-head merge flow. Do not merge on partial, stale or failed results. Keep the reviewed code/test blobs unchanged.
-3. Preserve issue #94's owner-data gates: inspect only an already-running loopback app using GET requests; establish fresh quote capture, positive point-in-time spread coverage for every selected held-out signal, and exhaustive exact-instrument corporate-action eligibility. Do not train/backfill, mutate owner data/catalogues/settings, promote models or enable live execution.
-4. Paper-only remains mandatory: `TRADING_MODE=paper`, `LIVE_TRADING_ENABLED=false`, credentials blank. Application runtime wiring and production durable local-state integration remain incomplete; account/region permissions, BNB-discount eligibility and multi-asset fee attribution remain unresolved.
+1. Worker 2 must review the follow-up on #295 and publish a current `VERDICT: APPROVED` record if it approves. The prior review covered older code and does not approve the new worktree runner.
+2. PR #296 needs to merge first so the formal W2 money-path review files for #293/#294 are on `main`.
+3. Do not merge #295, #293 or #294 until the full exact-tip owner VMware batch and required reviews are green. Then use dependency order: #295, #293, #294. PR #297 is documentation-only and already has Worker 2 approval.
+4. Issue #94 still blocks new training/backfill/promotion: use GET-only inspection of an already-running loopback runtime to establish fresh quote capture, positive point-in-time spread coverage for every selected held-out signal, and exhaustive exact-instrument corporate-action eligibility. Do not mutate owner DB/catalogue/WAL/SHM/settings/registry or paper ledger.
+5. Keep `TRADING_MODE=paper`, `LIVE_TRADING_ENABLED=false`, credentials blank. Runtime wiring and production durable local-state integration remain incomplete; account/region permissions, BNB discount eligibility and multi-asset fee attribution remain unresolved.
+
+**Stop reason for Worker 1:** A — the remaining exact-head validation must be run in the owner's VMware environment. No current test pass or merge is claimed.
+
 
 ---
 
