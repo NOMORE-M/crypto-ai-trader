@@ -2,9 +2,9 @@
 
 - **PR:** [#298](https://github.com/NOMORE-M/crypto-ai-trader/pull/298)
 - **Branch:** `w1/local-exchange-state-contract`
-- **Reviewed PR head:** `5ee4ab276b1b85e3941a2c14d4ecb61873b6cc06`
+- **Reviewed PR head:** `3fc7ef6dedb2a2434f13179cc5a5edaccab67df9`
 - **Code-bearing commit tested by Worker 1:** `0756b4ec13704bb2fc64ebe7d86743877fb5723e`
-- **Formal GitHub review:** APPROVED at PR head `5ee4ab276b1b85e3941a2c14d4ecb61873b6cc06` (review ID `6464634259`)
+- **Formal GitHub review:** refreshed approval will be submitted against the post-record-update exact PR head.
 - **Related handoff:** `docs/coordination/handoffs/H-W1-to-W2-002-local-exchange-state-provider-contract.md`
 
 ## Findings checked
@@ -17,17 +17,17 @@
 
 ## Exact-head source/test identity
 
-At reviewed PR head `5ee4ab276b1b85e3941a2c14d4ecb61873b6cc06`, the implementation and regression-test blobs match the code-bearing commit that Worker 1 tested:
+At synchronized PR head `3fc7ef6dedb2a2434f13179cc5a5edaccab67df9`, the implementation and regression-test blobs still match the code-bearing commit that Worker 1 tested:
 
 - `src/crypto_trader/exchanges/base.py`: `422895e24dceb39f1ef0e21c7c2a3890a0761dfb`
 - `src/crypto_trader/exchanges/binance/spot.py`: `0463cffcfe9f85295046b9fadf8150c5923ac176`
 - `tests/test_exchange_state.py`: `d6b8059b67d16bc52b2bf5bb3b90e5f2981deced`
 
-The commits between the tested code-bearing commit and the reviewed PR head are documentation/acceptance-record changes; the three source/test blobs above are unchanged.
+The commits between the tested code-bearing commit and the synchronized PR head are documentation/acceptance-record changes; the three source/test blobs above are unchanged. The synchronization resolves the README and change-history conflicts against main, and the compare against main reports zero commits behind. PR #292 is recorded as merged at `3d33c0ec39e69669d1a6289abe9a0f388136ed25`. No application source or test file changed during this sync.
 
 ## Owner VMware validation evidence
 
-Worker 1's no-merge VMware full-suite run on exact code-bearing commit `0756b4ec13704bb2fc64ebe7d86743877fb5723e`, Python 3.12.3:
+Worker 1's no-merge VMware full-suite run on exact code-bearing commit `0756b4ec13704bb2fc64ebe7d86743877fb5723e`, Python 3.12.3 (historical code/test evidence; the owner must rerun the synchronized live head in merge mode):
 
 - Ruff: passed.
 - Strict mypy: no issues in 21 source files.
@@ -36,7 +36,7 @@ Worker 1's no-merge VMware full-suite run on exact code-bearing commit `0756b4ec
 - Runner: `ALL_BRANCHES=PASS`.
 - The only skip was the opt-in read-only Binance public integration test at `tests/test_market_intelligence.py:3170`.
 
-This is recorded owner-run evidence, not a claim that Worker 2 independently ran the VM suite. The human's merge-mode helper must still retest the exact live PR head before merge.
+This is recorded owner-run evidence, not a claim that Worker 2 independently ran the VM suite. The human's merge-mode helper must still retest the exact live PR head before merge. The synchronized PR head is documentation-only relative to the previously tested source/test blobs; this review does not substitute for the required exact-head VMware merge-mode run.
 
 ## Scope and remaining gates
 
