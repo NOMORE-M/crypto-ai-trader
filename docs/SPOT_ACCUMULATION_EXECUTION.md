@@ -37,9 +37,10 @@ sell_quantity = floor_to_lot(original_plan_position_quantity * position_fraction
 
 The fraction is applied to the original planned position quantity, not the shrinking remainder at each fill. The fractions sum to at most one. Each target is rounded **up** to the price tick and must exceed the fee-adjusted break-even price:
 
-[
-p_{BE}=p_{entry}\frac{1+r_{entry}}{1-r_{exit}}
-]
+```text
+fee_adjusted_break_even =
+    average_entry_price * (1 + entry_fee_fraction) / (1 - exit_fee_fraction)
+```
 
 The caller's entry/exit fee assumptions must be at least the configured paper fee rate. The remaining unallocated quantity stays under the protective stop/trailing plan. The engine still applies its independent risk checks and the paper ledger's actual configured fees to every fill.
 
