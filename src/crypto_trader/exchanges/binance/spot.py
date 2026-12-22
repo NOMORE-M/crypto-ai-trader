@@ -19,7 +19,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
-from typing import Any, Protocol, cast
+from typing import Any, TypeAlias, cast
 from urllib.parse import urlencode
 
 import httpx
@@ -51,6 +51,7 @@ from ..base import (
     ExchangePosition,
     ExchangeReconciliationReport,
     FeeSchedule,
+    LocalExchangeStateProvider,
     RateLimit,
     SymbolRules,
 )
@@ -68,11 +69,8 @@ _STATUS = {
 }
 
 
-class LocalExchangeState(Protocol):
-    """Durable local ledger projection used for exchange startup reconciliation."""
-
-    async def snapshot(self) -> ExchangeAccountSnapshot:
-        """Return local expected balances, holdings and open orders."""
+# Backward-compatible import path; the canonical protocol lives in exchanges.base.
+LocalExchangeState: TypeAlias = LocalExchangeStateProvider
 
 
 class BinanceSpotAdapter:
@@ -96,7 +94,7 @@ class BinanceSpotAdapter:
         clock: Clock | None = None,
         journal_path: str = "data/binance_spot_order_journal.sqlite3",
         tracked_instruments: Sequence[Instrument] = (),
-        local_state: LocalExchangeState | None = None,
+        local_state: LocalExchangeStateProvider | None = None,
         allow_trading: bool = False,
         recv_window_ms: int = 5000,
         max_read_retries: int = 3,

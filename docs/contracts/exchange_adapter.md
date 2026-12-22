@@ -82,7 +82,9 @@ The intended lifecycle is:
 4. Keep the adapter/order path fail-closed when local state is missing, corrupt, stale or inconsistent.
 5. After a locally acknowledged transaction, update the local projection from the authoritative application ledger using revision-aware persistence.
 
-**Known interface mismatch to resolve:** `exchanges.base.LocalExchangeStateProvider` currently exposes `list_local_orders()` and `list_local_positions()`, while `exchanges.binance.spot.BinanceSpotAdapter` injects a separate `LocalExchangeState` Protocol exposing `snapshot() -> ExchangeAccountSnapshot`. The Worker 1 durable `SQLiteLocalExchangeState` implementation in PR #293 follows the snapshot shape. Do not treat the two protocols as interchangeable until a separate source change unifies or explicitly scopes them.
+**Unified provider interface:** `exchanges.base.LocalExchangeStateProvider` exposes one read-only `snapshot() -> ExchangeAccountSnapshot` method. `BinanceSpotAdapter` consumes that shared protocol, and the durable `SQLiteLocalExchangeState` store structurally implements it. The previous `exchanges.binance.spot.LocalExchangeState` import remains a type alias for source compatibility. `LocalOrderState` remains a normalized helper type, not a separate provider interface.
+
+**Remaining integration gap:** the application still does not construct and maintain this provider from an authoritative live transaction/position ledger. The snapshot must be initialized and updated from that local ledger, never from remote Binance balances. Runtime wiring, owner-account bootstrap and live enablement remain separate work; this protocol consolidation does not supply them.
 
 The durable snapshot store is only a local projection. It must be initialized from the actual local ledger, never bootstrapped from remote Binance balances. First initialization is explicit; later updates use the exact expected revision and monotonically increasing observation time. Unsupported schema, corrupt payload, missing state or stale writers must raise and block reconciliation.
 

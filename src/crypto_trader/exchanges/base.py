@@ -509,13 +509,14 @@ class LocalOrderState:
 
 
 class LocalExchangeStateProvider(Protocol):
-    """Read-only bridge from an application ledger into exchange reconciliation."""
+    """Read-only source of the application's expected normalized account snapshot.
 
-    async def list_local_orders(self) -> Sequence[LocalOrderState]:
-        """Return persisted local order requests and their latest normalized states."""
+    Implementations must read from the application's own durable ledger. They
+    must not initialize expected state from a remote exchange account response.
+    """
 
-    async def list_local_positions(self) -> Sequence[ExchangePosition]:
-        """Return persisted local positions with quantities for the Spot universe."""
+    async def snapshot(self) -> ExchangeAccountSnapshot:
+        """Return expected balances, positions and open orders from the local ledger."""
 
 
 @dataclass(frozen=True, slots=True)
