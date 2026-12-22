@@ -1,0 +1,69 @@
+# Spot accumulation and scaled-exit execution contract — 22 December 2026
+
+## Status
+
+This is an execution contract for **operator-defined, paper-only Spot plans**. It does not define or promote a cycle-low detector, sentiment model, forecast threshold or profitability claim. Prices, budget fractions, profit levels and protective settings must be selected and frozen outside this planner. No historical or forward performance result is supplied by this implementation.
+
+The implementation is in `src/crypto_trader/trading_execution.py`:
+
+- `SpotAccumulationPlan` and `AccumulationTranche` describe an overall quote budget and a descending sequence of limit-buy prices with per-tranche budget fractions.
+- `TradingExecutionModule.submit_accumulation_plan` creates stable client order IDs and sends each limit BUY through the existing paper order validation, fee, stale-quote and independent risk path. Orders that are not marketable remain open; the existing order processor can fill them later.
+- `SpotProfitTakingPlan` and `ProfitTakingTranche` describe ascending limit-sell prices and position fractions. The sum of fractions may be below one; that unallocated remainder stays under the persisted stop/trailing protection.
+- `TradingExecutionModule.submit_profit_taking_plan` cancels resting entry orders, attaches the protective stop/trailing plan, then places reduce-only limit SELL tranches.
+- `TradingExecutionModule.submit_regime_change_exit` is an idempotent reduce-only market exit hook. The caller must supply the regime-invalidation decision. The method cancels outstanding orders for that instrument before it submits the exit.
+
+## Entry sizing
+
+For tranche (i), the planner computes:
+
+[
+B_i = B \times f_i
+]
+
+[
+q_i = \operatorname{floor}_{step}
+\left(\frac{B_i}{p_i(1+r_f)}\right)
+]
+
+where (B) is the plan quote budget, (f_i) is that tranche's budget fraction, (p_i) is the limit price rounded **down** to the current price tick, and (r_f) is the explicitly configured quote-fee reserve. The fractions must be positive and sum to at most one. A limit price below one tick, a tranche that rounds to zero, an instrument minimum violation or a duplicate level after tick rounding rejects the plan rather than silently reallocating the tranche.
+
+The sum of configured tranches may be less than one; unused quote budget remains cash. This is not a martingale and does not increase a later tranche after an earlier one fails to fill.
+
+## Profit-taking sizing and fee floor
+
+For tranche (j), quantity is rounded **down** to the lot increment:
+
+[
+s_j = \operatorname{floor}_{step}(Q \times g_j)
+]
+
+where (Q) is the original planned position quantity and (g_j) is the profit tranche fraction. The fractions sum to at most one. Each target is rounded **up** to the price tick and must exceed the fee-adjusted break-even price:
+
+[
+p_{BE}=p_{entry}\frac{1+r_{entry}}{1-r_{exit}}
+]
+
+The caller's entry/exit fee assumptions must be at least the configured paper fee rate. The remaining unallocated quantity stays under the protective stop/trailing plan. The engine still applies its independent risk checks and the paper ledger's actual configured fees to every fill.
+
+## Safety properties
+
+- Spot only: active crypto Spot instruments, long capability, no short support.
+- Requires current price and quantity increments for limit ladders; validates minimum quantity and minimum notional after rounding.
+- Uses Decimal arithmetic and stable hashed client IDs. Replaying the same plan returns existing paper orders; reusing an ID for different order details is rejected by the paper ledger.
+- Entry orders are limit BUYs. Profit orders are limit SELLs with `reduce_only=True`. Regime exits are market SELLs with `reduce_only=True`.
+- Every submission continues through the paper engine's ordinary stale-market-data checks, per-order/per-instrument/portfolio hard limits, halt switch and ledger accounting. The planner itself does not submit directly to a venue.
+- The application order processor retains responsibility for advancing open/partial orders. A never-marketable limit remains resting until it fills, is cancelled, hits its configured expiry or the global paper halt cancels it.
+
+## Assumptions and limits
+
+- Fee reserves and break-even fee assumptions are fractions of quote notional, matching the current paper engine's quote-denominated fee model. They do not model Binance BNB discount eligibility or multi-asset commissions.
+- Limit price/quantity increments and minimums are taken from the supplied `Instrument`; the caller must refresh symbol rules before planning. This is not a substitute for live adapter preflight.
+- The execution hook does not decide when a market regime changed. It receives that decision from a separately reviewed strategy/model caller.
+- The planner does not calculate entry levels from drawdown, RSI, volume, sentiment or multi-timeframe signals. Those thresholds are not justified by the current research or available out-of-sample results.
+- No futures, margin, leverage, funding, borrowing or short selling is supported.
+- No multi-cycle backtest, after-cost profitability, max-drawdown or time-underwater result is claimed. Worker 2's independent evaluation is still required; issue #94's spread/corporate-action owner-data gates remain open.
+- This does not enable live trading or wire an authenticated exchange account. Keep `TRADING_MODE=paper`, `LIVE_TRADING_ENABLED=false` and credentials blank.
+
+## Tests
+
+`tests/test_spot_accumulation.py` adds unit and paper-integration coverage for tick/lot rounding, fee budget reserve, fee-adjusted break-even, resting and idempotent DCA tranches, scaled limit exits, residual trailing protection and regime-exit cancellation/idempotency. No test result is claimed until the exact PR head passes the README's full VMware suite.
