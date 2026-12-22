@@ -1860,3 +1860,12 @@ done
 ## PR #285 historical merge metadata
 
 PR [#285](https://github.com/NOMORE-M/crypto-ai-trader/pull/285) merged at **2026-12-21 23:38:32 UTC** as `dafbfa66ce77143f79955a313b72da98c19e1646`. That was the main tip at the time; current `main` subsequently advanced when PR #286 merged as `8183f98c8d0eac97a1ccc1b912e1344a828ff524` on 22 December 2026. PR #286's validation/merge details are recorded above.
+
+## Current continuation — bStocks on-chain timeline and Spot candle boundary (22 December 2026)
+
+- Current main at this checkpoint: 6edf1dc621431a37aff90a31b9315f9f7df07313; PRs #287, #288 and #291 are merged. PR #291's exact tested source head passed the owner VMware suite (625 passed, 1 skipped, 82% coverage on Python 3.12.3).
+- The owner completed the BNB Chain scan for the three mapped split contracts: 768 contiguous ranges from contract deployment through block 140,814,149; six decoded logs, zero duplicates and zero malformed records. Historical state calls confirm multiplier state changes at 01:00 UTC for SNDKB, SNXXB and CYPHB, and no second change at the later issuer times.
+- Important correction: issuer adjustment time, Binance eligibility snapshot, on-chain multiplier activation and Spot resumption are different timeline fields. The chain event/state audit verifies the multiplier activation at 01:00 UTC, matching the eligibility snapshot; issuer-reported times are 02:59, 09:23 and 04:29 UTC; Spot resumes at 14:30 UTC.
+- **Next owner task:** run the unauthenticated read-only 5m /api/v3/klines check in docs/research/2026-12-22_bstocks_split_onchain_timeline.md. Paste the full output to establish the first actual post-resumption candle open time and price. Do not infer or backdate the Spot candle boundary from the other timestamps.
+- No catalogue/coverage change has been made. The crosswalk leaves all coverage decisions not_asserted; ordinary Spot assets and other bStocks actions remain unreviewed. Do not set complete=true.
+- Keep APP_MODEL_TRAINING_ENABLED=false, paper mode enabled, live trading disabled and credentials blank. Do not train, backfill, promote, mutate the owner catalogue, databases, WAL/SHM, settings or model artifacts. Preserve the four owner untracked VMware files; do not stage, clean or reset them.
