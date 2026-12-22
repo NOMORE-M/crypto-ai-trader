@@ -223,8 +223,14 @@ process_delete_list() {
             echo "SKIP: $branch no longer exists remotely or locally."
             continue
         fi
-        if [[ "$current_sha" != "$expected_sha" ]]; then
+        if [[ "$current_sha" != "$expected_sha" ]] ||
+           [[ -n "$remote_sha" && "$remote_sha" != "$expected_sha" ]] ||
+           [[ -n "$local_sha" && "$local_sha" != "$expected_sha" ]]; then
             echo "SKIP: $branch tip SHA changed; refresh the delete list before retrying."
+            continue
+        fi
+        if [[ "$open_count" == "unknown" ]]; then
+            echo "SKIP: cannot verify open-PR status for $branch (gh unavailable)."
             continue
         fi
 
