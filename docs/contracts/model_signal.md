@@ -85,13 +85,11 @@ Temporal invariants:
 
 ## 4. Decision semantics
 
-`DecisionPolicy` currently supports `directional` and `surge_only` modes. The defaults are minimum directional probability 0.65, upward-surge threshold 0.70 and zero additional edge above estimated costs. Thresholds are policy configuration, not empirical evidence that those values are profitable.
+`DecisionPolicy` has one decision path: calibrated upward-surge proposals for LONG Spot. The defaults are an upward-surge probability threshold of 0.70 and zero additional edge above estimated round-trip costs. These are policy defaults, not empirical evidence that the values are profitable.
 
-A directional decision is considered only when the instrument is active, the forecast is calibrated, directional calibration is independently valid, and a finite non-negative round-trip cost estimate is available. A LONG proposal additionally requires long capability, sufficient upward probability and expected return greater than estimated costs plus the configured minimum edge. SHORT requires short capability and a sufficiently negative expected return. If the instrument does not support that side, the engine returns `NO_TRADE`.
+A proposal is considered only when the instrument is active, the forecast is calibrated, a finite non-negative round-trip cost estimate is available, the surge probability reaches the threshold, the instrument supports LONG, and expected return exceeds estimated costs plus the configured minimum edge. Downward probability and directional-calibration metadata do not select a trade. This stage retains those forecast fields for the separate C4 compatibility change, but the decision engine does not use them.
 
-In `surge_only` mode, an upward-surge probability at/above threshold is not sufficient by itself: the instrument must support LONG and forecast expected return must exceed the required after-cost edge. The mode never converts a downward move into an upward-surge signal.
-
-Inactive instrument, uncalibrated forecast, missing cost, unsupported side, insufficient probability and insufficient after-cost edge are explicit abstention reasons. A surge-threshold reason may also be recorded independently of the ultimate direction.
+The engine never proposes SHORT. An inactive instrument, uncalibrated forecast, missing cost, below-threshold surge probability, unsupported LONG side or insufficient after-cost edge produces `NO_TRADE`. The surge-threshold-met reason is also recorded independently when the probability reaches threshold.
 
 ## 5. Model feature and compatibility semantics
 
