@@ -17,7 +17,6 @@ from crypto_trader.foundation import (
 )
 from crypto_trader.trading_execution import (
     AccumulationTranche,
-    DuplicateClientOrderIdError,
     PaperExecutionConfig,
     ProfitTakingTranche,
     SpotAccumulationPlan,
@@ -317,7 +316,7 @@ async def test_regime_change_exit_cancels_resting_entries_and_is_idempotent() ->
             instrument=instrument,
             side=OrderSide.BUY,
             order_type=OrderType.LIMIT,
-            quantity=Decimal("0.1"),
+            quantity=Decimal("0.2"),
             client_order_id="resting-dca-entry",
             created_at=NOW,
             limit_price=Decimal("90"),
