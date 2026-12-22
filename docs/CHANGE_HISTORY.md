@@ -2147,3 +2147,15 @@ Owner-supplied VMware acceptance for the initial Worker 2 branch head `20c460636
 - **Known mismatch documented:** `exchanges.base.LocalExchangeStateProvider` exposes `list_local_orders/list_local_positions`, while `BinanceSpotAdapter` currently injects a separate `LocalExchangeState.snapshot()` protocol. PR #293's SQLite implementation follows the snapshot contract. A source-level unification remains follow-up work; the documents do not claim these protocols are interchangeable.
 - Validation: documentation-only review. No Python behavior test is claimed or required for this PR.
 - Safety: no credentials, authenticated account, testnet, local database, WAL/SHM, model artifact, paper ledger or live order was accessed. Live trading remains disabled.
+
+
+## PR #298 — fix(exchange): unify local exchange-state provider protocol
+
+- Merged (UTC): pending
+- Merge commit: pending
+- Pull request: [#298](https://github.com/NOMORE-M/crypto-ai-trader/pull/298), branch `w1/local-exchange-state-contract`.
+- Summary: Replaces the incompatible base local-state provider methods with the normalized `snapshot() -> ExchangeAccountSnapshot` contract already consumed by Binance Spot reconciliation and implemented by the durable SQLite snapshot store.
+- Updated `src/crypto_trader/exchanges/binance/spot.py` to depend on the shared `LocalExchangeStateProvider`, retaining `LocalExchangeState` as a compatibility type alias.
+- Added a type-level regression for the SQLite store against both the canonical provider and legacy Spot import. Updated the exchange-adapter contract, README Worker 1 status and coordination record; added Worker 2 review handoff H-W1-to-W2-002.
+- Validation: no sandbox tests or mypy run are claimed because this connector workspace has no project checkout/environment. Owner VMware validation pending: `bash scripts/vm_test.sh --no-merge w1/local-exchange-state-contract`. Worker 2 review required before merge.
+- Safety: protocol/type change only. No authoritative runtime ledger projection or application wiring is added; expected local state must not be initialized from remote account responses. No credentials, accounts, testnet or live orders used; paper mode and live trading disabled.
