@@ -2081,11 +2081,12 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 
 Owner-supplied VMware acceptance for the initial Worker 2 branch head `20c460636f88173c36d5c183ad6ca451eb9fd831`: Ruff passed, mypy passed on 20 source files, pytest had 2 failures, 623 passes and 1 optional Binance integration skip. The failures were a malformed OHLC fixture in the trailing-stop regression and a diagnostic-ordering issue that masked a candle gap as a horizon-endpoint mismatch. Both were corrected on `w2/code-model-audit-20261222`. The corrected branch remains unmerged pending a new exact-head full Ruff/mypy/pytest run.
 
-## PR #295 — chore: add safe VMware test and merge helpers (22 December 2026)
+## PR #295 — chore: add safe VMware test and merge helpers (23 December 2026)
 
 - Merged (UTC): pending
 - Merge commit: pending
-- Summary: Adds a reusable owner-VMware test runner and a fail-closed PR validation/merge helper that preserves local untracked files and requires Worker 2 approval records for money-path PRs.
+- Summary: Adds an owner-VMware test runner, an exact-HEAD PR merge helper and an ownership-aware branch cleanup tool with dry-run validation.
 - Pull request: [#295](https://github.com/NOMORE-M/crypto-ai-trader/pull/295), branch `w1/vm-test-runner`.
-- `scripts/run_tests.sh` runs Ruff, strict mypy and full pytest coverage using the existing environment without installing dependencies. `scripts/vm_test.sh` checks exact remote branch heads, validates an open PR targeting `main`, requires the Worker 2 review record for money-path PRs, and uses `--delete-branch --match-head-commit` to pin the merge to the exact tested HEAD, and only deletes the local branch after green tests and GitHub's merged-state confirmation. `--no-merge` is validation-only.
-- Safety: the helper rejects tracked local changes and never runs `git clean`, `git reset` or `git stash`. It does not touch credentials, owner databases, WAL/SHM, model artifacts or the paper ledger. Its shell syntax and owner-VM behavior remain pending explicit VMware validation.
+- `scripts/run_tests.sh` runs Ruff, strict mypy and full pytest coverage using the existing environment without installing dependencies. `scripts/vm_test.sh` checks exact remote branch heads, validates an open PR targeting `main`, requires a Worker 2 review file for money-path PRs, and pins the squash merge to the exact tested SHA with `--match-head-commit`.
+- `scripts/cleanup_branches.sh` fetches/prunes, removes already-merged branches, and processes only exact-SHA deletion requests under the W1/W2 `Branches to delete` headings. It reports each tip/reason/PR state, lists remaining branch dates and stale candidates, never deletes stale candidates automatically, and logs to `~/branch_cleanup.log`. Validation-only `vm_test.sh --no-merge` invokes cleanup with `--dry-run`; merge mode invokes the applying cleanup pass after the branch batch.
+- Safety: tracked working-tree changes stop the helpers; no `git clean`, `git reset` or `git stash` is run. Untracked owner files, databases, WAL/SHM, model artifacts and paper ledger are not modified. Shell syntax and owner-VM behavior remain pending explicit VMware validation.
