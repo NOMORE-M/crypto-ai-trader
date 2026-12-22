@@ -7,6 +7,8 @@ Usage:
   bash scripts/vm_test.sh [--no-merge] <branch> [<branch> ...]
 
 Runs the repository's full VMware quality suite on each exact remote branch.
+Each branch is tested in a temporary detached Git worktree so the owner's
+checkout, untracked files, and active branch are not overwritten.
 By default, a green money-path PR is merged with --squash only when its
 Worker 2 review record ends with "VERDICT: APPROVED".
 
@@ -26,41 +28,60 @@ if [[ "$#" -eq 0 ]]; then
 fi
 
 if ! command -v git >/dev/null 2>&1; then
-    echo "ERROR: git is required." >&2
+    echo "ERROR: git is required."
     exit 127
 fi
 
 REPO_ROOT="$(git rev-parse --show-toplevel)"
 cd "$REPO_ROOT"
 
-GIT_HELPERS="$REPO_ROOT/scripts/vm_test_git_helpers.sh"
-if [[ ! -f "$GIT_HELPERS" ]]; then
-    echo "ERROR: exact-ref Git helper is missing: $GIT_HELPERS" >&2
-    exit 1
-fi
-# shellcheck source=scripts/vm_test_git_helpers.sh
-source "$GIT_HELPERS"
-
 if ! git diff --quiet || ! git diff --cached --quiet; then
-    echo "ERROR: tracked working-tree changes exist. Commit them through a PR or stop before switching branches." >&2
+    echo "ERROR: tracked working-tree changes exist. Commit them through a PR or stop before validation." >&2
     echo "No reset, stash, clean or checkout overwrite was attempted." >&2
     exit 1
 fi
 
-if [[ ! -f "$REPO_ROOT/scripts/run_tests.sh" ]]; then
-    echo "ERROR: scripts/run_tests.sh is missing from the invocation branch." >&2
+if [[ ! -f "$REPO_ROOT/scripts/run_tests.sh" || ! -f "$REPO_ROOT/scripts/cleanup_branches.sh" ]]; then
+    echo "ERROR: the test runner or cleanup helper is missing from the invocation branch." >&2
     exit 1
 fi
 
-# Preserve the test runner while switching among task branches that may not
-# yet contain this helper. Only this private temporary directory is removed.
+# Preserve the owner's existing interpreter and tools while tests run from
+# an isolated worktree that deliberately contains no .env or local data.
+TEST_PATH="$PATH"
+if [[ -x "$REPO_ROOT/.venv/bin/python" ]]; then
+    TEST_PATH="$REPO_ROOT/.venv/bin:$TEST_PATH"
+fi
+export TEST_PATH
+
 TEMP_DIR="$(mktemp -d "${TMPDIR:-/tmp}/crypto-ai-trader-vm-test.XXXXXX")"
-trap 'rm -rf "$TEMP_DIR"' EXIT
+WORKTREE_ROOT="$TEMP_DIR/worktrees"
+mkdir -p "$WORKTREE_ROOT"
 RUN_TESTS_COPY="$TEMP_DIR/run_tests.sh"
 CLEANUP_COPY="$TEMP_DIR/cleanup_branches.sh"
 cp "$REPO_ROOT/scripts/run_tests.sh" "$RUN_TESTS_COPY"
 cp "$REPO_ROOT/scripts/cleanup_branches.sh" "$CLEANUP_COPY"
 chmod u+x "$RUN_TESTS_COPY" "$CLEANUP_COPY"
+
+WORKTREES=()
+cleanup_temp() {
+    local worktree
+    for worktree in "${WORKTREES[@]}"; do
+        if [[ -d "$worktree" ]]; then
+            git -C "$REPO_ROOT" worktree remove --force "$worktree" >/dev/null 2>&1 || true
+        fi
+    done
+    git -C "$REPO_ROOT" worktree prune >/dev/null 2>&1 || true
+    rm -rf "$TEMP_DIR"
+}
+trap cleanup_temp EXIT
+
+remove_test_worktree() {
+    local worktree="$1"
+    if [[ -d "$worktree" ]]; then
+        git -C "$REPO_ROOT" worktree remove --force "$worktree"
+    fi
+}
 
 REPO_SLUG=""
 if [[ "$no_merge" -eq 0 ]]; then
@@ -100,8 +121,16 @@ for branch in "$@"; do
         continue
     fi
 
-    if ! remote_head="$(fetch_exact_remote_branch "$branch")"; then
-        echo "FAIL: remote branch origin/$branch could not be fetched to its exact tracking ref."
+    if ! git fetch --no-tags origin "$branch"; then
+        echo "FAIL: could not fetch origin/$branch."
+        failed=1
+        continue
+    fi
+
+    remote_head="$(git rev-parse FETCH_HEAD)"
+    advertised_head="$(git ls-remote --heads origin "refs/heads/$branch" | awk 'NR == 1 {print $1}')"
+    if [[ -z "$remote_head" || "$remote_head" != "$advertised_head" ]]; then
+        echo "FAIL: origin/$branch moved during fetch (fetched=${remote_head:-absent} advertised=${advertised_head:-absent})."
         failed=1
         continue
     fi
@@ -141,41 +170,35 @@ for branch in "$@"; do
         fi
     fi
 
-    if git show-ref --verify --quiet "refs/heads/$branch"; then
-        if ! git switch "$branch"; then
-            echo "FAIL: could not switch to local branch $branch; local files were not cleaned or reset."
-            failed=1
-            continue
-        fi
-    else
-        if ! git switch --track -c "$branch" "refs/remotes/origin/$branch"; then
-            echo "FAIL: could not create local tracking branch $branch; local files were not cleaned or reset."
-            failed=1
-            continue
-        fi
-    fi
-
-    if ! fast_forward_to_exact_remote_head "$remote_head"; then
-        echo "FAIL: branch could not be fast-forwarded to origin/$branch at $remote_head."
+    worktree_path="$WORKTREE_ROOT/${branch//\//--}"
+    if ! git worktree add --detach "$worktree_path" "$remote_head"; then
+        echo "FAIL: could not create isolated worktree for $branch at $remote_head."
         failed=1
         continue
     fi
+    WORKTREES+=("$worktree_path")
 
-    actual_head="$(git rev-parse HEAD)"
-    remote_head="$(git rev-parse "origin/$branch")"
+    actual_head="$(git -C "$worktree_path" rev-parse HEAD)"
     echo "EXPECTED=$remote_head"
     echo "ACTUAL=$actual_head"
     if [[ "$actual_head" != "$remote_head" ]]; then
-        echo "FAIL: checked-out head does not match the fetched remote branch."
+        echo "FAIL: isolated worktree HEAD does not match the fetched remote branch."
         failed=1
+        remove_test_worktree "$worktree_path" || true
         continue
     fi
 
     log_file="$TEMP_DIR/${branch//\//-}.log"
     set +e
-    REPO_ROOT="$REPO_ROOT" bash "$RUN_TESTS_COPY" 2>&1 | tee "$log_file"
+    REPO_ROOT="$worktree_path" PATH="$TEST_PATH" bash "$RUN_TESTS_COPY" 2>&1 | tee "$log_file"
     test_exit="${PIPESTATUS[0]}"
     set -e
+
+    if ! remove_test_worktree "$worktree_path"; then
+        echo "FAIL: could not remove temporary test worktree for $branch."
+        failed=1
+        continue
+    fi
 
     if [[ "$test_exit" -ne 0 ]]; then
         echo "FAIL: $branch at $actual_head (exit $test_exit). Last 30 output lines:"
@@ -191,18 +214,19 @@ for branch in "$@"; do
     fi
 
     if ! gh pr merge "$pr_number" --repo "$REPO_SLUG" --squash --delete-branch --match-head-commit "$actual_head"; then
-        echo "FAIL: tests passed, but GitHub did not merge the exact tested head $actual_head for PR #$pr_number. The branch was not locally deleted."
+        echo "FAIL: tests passed, but GitHub did not merge the exact tested head $actual_head for PR #$pr_number. No local task branch was deleted."
         failed=1
         continue
     fi
 
     pr_state="$(gh pr view "$pr_number" --repo "$REPO_SLUG" --json state --jq '.state')"
     if [[ "$pr_state" != "MERGED" ]]; then
-        echo "FAIL: GitHub did not report PR #$pr_number as MERGED. The local branch was not deleted."
+        echo "FAIL: GitHub did not report PR #$pr_number as MERGED. No local task branch was deleted."
         failed=1
         continue
     fi
 
+    git fetch origin main
     if git show-ref --verify --quiet refs/heads/main; then
         git switch main
     else
@@ -210,9 +234,15 @@ for branch in "$@"; do
     fi
     git pull --ff-only origin main
     if git show-ref --verify --quiet "refs/heads/$branch"; then
-        git branch -D "$branch"
+        if git branch -D "$branch"; then
+            echo "DELETED local branch $branch after GitHub confirmed PR #$pr_number merged."
+        else
+            echo "FAIL: GitHub merged PR #$pr_number, but local branch $branch could not be deleted."
+            failed=1
+            continue
+        fi
     fi
-    echo "MERGED: PR #$pr_number; local branch $branch deleted after GitHub confirmed merge."
+    echo "MERGED: PR #$pr_number at exact tested head $actual_head."
 done
 
 echo
@@ -233,7 +263,7 @@ fi
 
 echo
 echo "FINAL_STATUS:"
-git status --short --branch
+git -C "$REPO_ROOT" status --short --branch
 if [[ "$failed" -eq 0 ]]; then
     echo "ALL_BRANCHES=PASS"
 else
