@@ -324,3 +324,10 @@ Keep `APP_MODEL_TRAINING_ENABLED=false`. Do not call POST `/api/training/run`, b
 - **Fix:** store `executable_quote_unavailable` and `executable_price=None`; never infer an executable basis from a stale local ticker.
 - **Validation:** combined PR #287 + #288 exact-head VMware quality run pending. No Ruff, mypy or pytest pass is claimed for either draft.
 - **PR state:** [PR #288](https://github.com/NOMORE-M/crypto-ai-trader/pull/288) is stacked on [PR #287](https://github.com/NOMORE-M/crypto-ai-trader/pull/287) for one combined test run; merge #287 first and #288 second only after green.
+
+
+### PR #287 — resilience regression follow-up (22 December 2026)
+
+- New HTTP-mock tests cover Retry-After backoff for a 429 GET and an automatic persistent halt after repeated 503 read errors.
+- The latter asserts that a later order submission is rejected before any order POST. No live account, key or network access is involved.
+- These tests are included in the combined PR #288 head and are not yet executed.

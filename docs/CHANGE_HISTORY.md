@@ -2042,3 +2042,10 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 - **Safety:** no account, credentials, owner databases, paper ledger, testnet or live order used.
 
 - **Research/doc follow-up:** the linked Binance filter note explicitly records the conservative TWAP/VP order-count assumption (potential false-positive block, not a confirmed exchange mapping). The model research note adds the contrasting Deprez–Frömmel, Arain–Snudden, MDPI and Berger–Koubová OOS results; no model/strategy change or local accuracy result is claimed. README's stale 601/1 checkpoint is corrected to the verified PR #286 602/1 result, with scope explicitly limited to that PR.
+
+
+## PR #287 resilience regression follow-up — tests added, validation pending
+
+- Added HTTP-mock coverage for a 429 read response respecting Retry-After and retrying successfully after the specified delay.
+- Added HTTP-mock coverage for repeated 503 read errors tripping the configured persistent halt and preventing a later order POST.
+- No production runtime code changed for these tests. They are pending the combined exact-head owner VMware run.
