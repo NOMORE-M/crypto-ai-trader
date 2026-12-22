@@ -1863,7 +1863,7 @@ _BASE_MISSINGNESS_FEATURE_NAMES: tuple[str, ...] = tuple(
 _FEATURE_SCHEMA_VERSION = 3
 _MARKET_FEATURE_DEFINITION_VERSION = 13
 _CALIBRATION_METHOD_VERSION = 3
-_OUTCOME_SAMPLING_METHOD_VERSION = 5
+_OUTCOME_SAMPLING_METHOD_VERSION = 6
 # Bump when candidate forecast/evaluation behavior changes and prior runs must be retried.
 _MODEL_CANDIDATE_EVALUATION_VERSION = 3
 
@@ -2250,7 +2250,7 @@ class LinearModelArtifact:
             raise ValueError("Model artifact surge_label_version is unsupported.")
         if self.calibration_method_version not in {1, 2, 3}:
             raise ValueError("Model artifact calibration_method_version is unsupported.")
-        if self.outcome_sampling_method_version not in {1, 2, 3, 4, 5}:
+        if self.outcome_sampling_method_version not in {1, 2, 3, 4, 5, 6}:
             raise ValueError("Model artifact outcome_sampling_method_version is unsupported.")
         if self.market_feature_definition_version not in {
             1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13
