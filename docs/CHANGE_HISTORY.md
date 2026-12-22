@@ -2012,12 +2012,21 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 
 ## PR #286 — fix: include buyer and seller commission rates in Spot preflight
 
-- **Merged (UTC):** pending.
-- **Merge commit:** pending.
-- **Pull request:** [#286](https://github.com/NOMORE-M/crypto-ai-trader/pull/286) (draft; validation pending).
-- **Branch / exact PR head:** `fix/binance-side-aware-commissions-20261222` (use the current PR head SHA when validating).
-- **Finding:** the Binance adapter used maker/taker commission components only; the official response also supplies buyer/seller components. Omitting them could understate fee estimates and required quote balance.
-- **Change:** normalized `FeeSchedule` retains buyer/seller components and provides side-aware maker/taker rates. Binance BUY funds preflight uses taker + buyer. Optional BNB discounts are not assumed; the full undiscounted rate is retained conservatively.
-- **Regression coverage:** `test_binance_fee_schedule_includes_side_components_and_keeps_discount_conservative` covers the standard, tax, special, buyer, seller and BNB discount response fields and asserts side-specific rates.
-- **Research:** Binance-maintained [Spot Commission Rates FAQ](https://github.com/binance/binance-spot-api-docs/blob/master/faqs/commission_faq.md), read 22 December 2026; the documented formula adds buyer/seller surcharge to maker/taker.
-- **Validation:** exact-head VMware full suite pending; no tests are claimed to have passed. No authenticated account, API key, testnet or live order was used.
+- **Merged (UTC):** 2026-12-22 02:09:42 UTC (22 December 2026, 13:09:42 Sydney).
+- **Merge commit:** [8183f98](https://github.com/NOMORE-M/crypto-ai-trader/commit/8183f98c8d0eac97a1ccc1b912e1344a828ff524).
+- **Pull request:** [#286](https://github.com/NOMORE-M/crypto-ai-trader/pull/286).
+- **Branch / exact tested PR head:** `fix/binance-side-aware-commissions-20261222`, `6e87642a97e59e44081d9e028c796c34678e0830`; GitHub automatically deleted the branch after merge.
+- **Finding / change:** the Binance account-commission response exposes maker/taker plus buyer/seller rates across standard, tax and special commission groups. The normalized `FeeSchedule` now retains all four components and exposes side-aware maker/taker totals; the BUY quote-balance precheck uses taker + buyer. Optional BNB discount is not assumed, keeping the estimate undiscounted and conservative.
+- **Regression:** `test_binance_fee_schedule_includes_side_components_and_keeps_discount_conservative` covers all commission groups, both side additions and the BNB discount flags with an HTTP mock.
+- **Validation:** owner VMware/Linux, Python 3.12.3, exact tested head above: Ruff `All checks passed!`; mypy `Success: no issues found in 20 source files`; pytest **602 passed, 1 skipped, 0 failed in 43.12s**; total coverage **82%** (12,643 statements; 2,312 missed). The only skip is the opt-in read-only Binance public integration test. No account credentials, testnet or live order were used.
+- **Remaining limitation:** `OrderResult` still represents one commission asset per order; multi-asset commissions across fills remain unmodelled. This PR does not wire live trading into the application.
+
+## PR #287 — feat: add dynamic and account-specific Binance Spot filter checks (draft)
+
+- **PR:** [#287](https://github.com/NOMORE-M/crypto-ai-trader/pull/287); branch `fix/binance-dynamic-spot-filters-20261222`.
+- **Scope:** dynamic `PERCENT_PRICE` / `PERCENT_PRICE_BY_SIDE` references; account `myFilters` overlays; normal and Spot TWAP/VP open-order counts; `MAX_POSITION` / `MAX_ASSET`; cached all-symbol order metadata resolution; fail-closed handling of unsupported/stale reference-price data.
+- **Research:** Binance-maintained Spot filters, REST API and Algo SDK references are documented in `docs/research/2026-12-22_binance_spot_order_safety.md`. The baseline order-preflight weight is material (141, rising to 143/145 for dynamic reference/average-price fallbacks, before other adapter requests).
+- **Reconciliation:** the branch now incorporates PR #286's merged side-aware `FeeSchedule`, commission parsing, conservative BUY precheck and regression test. Its resulting exact head is to be recorded from GitHub before owner VMware testing.
+- **Validation:** pending on the final reconciled exact head; do not merge until the owner supplies green Ruff, mypy and complete pytest output.
+- **Safety:** mock-only regressions; no authenticated account, API key, testnet, owner database or live order used. The adapter remains isolated from the application runtime.
+
