@@ -1,5 +1,30 @@
 # Next-session handover — Crypto AI Trader
 
+
+## CURRENT AUTHORITATIVE CHECKPOINT — 22 December 2026 (Sydney)
+
+**Current `main`:** `df102f4285116461a7f9dfcd83e18210c6c10efc` (PR #288 merge commit). The following historical checkpoint entries are retained as an audit trail; this section supersedes their earlier “open”, “pending” and pre-acceptance status.
+
+### Merged changes
+- **PR #287** merged 2026-12-22 03:30:08 UTC as normal merge commit `b3864ee9808140a85dcb59501072146177e18000`. It adds dynamic/account-specific Binance Spot filters, price-band references, order/asset limits, cached symbol metadata, and HTTP-mock coverage for 429 Retry-After backoff and persistent halt after repeated 503 read errors.
+- **PR #288** merged 2026-12-22 03:31:00 UTC as normal merge commit `df102f4285116461a7f9dfcd83e18210c6c10efc`. It fixes the deferred protective-exit quote-basis bug and includes the type/fixture corrections required by the final combined validation. When the post-cancellation quote is unavailable, the journal records `executable_quote_unavailable` and `executable_price=None`; the stale ticker from another instrument is not reused.
+
+### Final VMware validation — exact combined head
+- Owner-confirmed branch: `fix/protective-exit-unavailable-quote-audit-20261222`; exact tested commit: `5f51d78790af3f84f753bdc68b6df8227acb6380`.
+- Python 3.12.3. Ruff: **All checks passed!** Mypy: **Success: no issues found in 20 source files**. Pytest: **620 passed, 1 skipped, 0 failed in 42.68s**. Coverage: **82%** (12,936 statements; 2,330 missed).
+- The only skip was `tests/test_market_intelligence.py:3170`, the optional read-only Binance public integration check gated by `BINANCE_PUBLIC_INTEGRATION=1`. It was not enabled; no live integration result is claimed.
+- PR #287 merged first with a normal merge commit; PR #288 merged second with a normal merge commit. The final passing run covered the exact PR #288 head before merge.
+
+### Owner-local preservation and safety
+- The owner's checkout was `/home/b/GitHubTraderBot`. The final reported `git status --short --branch` retained these four untracked files: `.env.backup.20261212-035855`, `.env.backup.20261212-035902`, `resume-jun2026-nov2026.py` and `src/crypto_trader/trading_execution.py.backup`. Do not stage, edit, delete, clean or reset them.
+- No owner database, WAL/SHM, paper ledger, model artifact or settings file was read or modified. No credentials, account, testnet or live order was used.
+- Live trading remains disabled. The Spot adapter is not wired into the application runtime, there is no production durable `LocalExchangeState`, account/region permissions were not established, and BNB discount / multi-asset commission handling remain incomplete. TWAP/VP inclusion in the general order-count estimate is conservative and may false-positive block.
+
+### Progress / Next
+1. Fast-forward the local `main` checkout to `origin/main` without cleaning the working tree. Preserve the four untracked files above; do not run `git clean`, reset or destructive cleanup.
+2. Resume issue [#94](https://github.com/NOMORE-M/crypto-ai-trader/issues/94) using GET-only owner-data review: establish fresh quote status, positive point-in-time spread coverage for every selected held-out signal, and exhaustive exact-instrument corporate-action eligibility.
+3. Do not train/backfill, promote models, mutate owner databases/catalogues/settings, or enable live execution.
+
 **Last updated:** Tuesday, 22 December 2026 (Sydney)  
 **Current main:** contains code-bearing PR #280 plus documentation-only follow-ups #281–#284; PR #284 is merge commit `3c8eb1f3d463568cc53c723b69c5ee3ae3fd2435` (merged 2026-12-21 23:37:15 UTC). The latest code-bearing merge remains PR #280.  
 **Purpose:** Continue issue #94 owner-data acceptance after the exact-head VMware validation and merge of PRs #279 and #280. Keep tracked repository changes GitHub-only, preserve local user files, do not run training/backfill during the data audit, and do not enable live trading.
