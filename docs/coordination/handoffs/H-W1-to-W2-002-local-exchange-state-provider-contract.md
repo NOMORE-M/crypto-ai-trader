@@ -42,7 +42,7 @@ Worker 2: please review the shared protocol change, type alias and contract word
 - Ruff passed; mypy reported no issues in 21 source files; pytest **652 passed, 1 skipped, 0 failed in 44.14s**; total coverage **82%**; runner `ALL_BRANCHES=PASS`.
 - The sole skip was `tests/test_market_intelligence.py:3170`, the opt-in read-only Binance public integration test.
 - The cleanup stage was DRY-RUN. No PRs or branches were merged/deleted.
-- Current PR head at review handoff update: `bf63c72013b4acc7fe615d33e92d09e0f59caa64`. The three tested code/test files are unchanged from the owner-tested commit to this current tip:
+- The subsequent commits after the tested code head update only documentation / acceptance records. The three tested code/test files remain unchanged at the live PR tip:
   - `src/crypto_trader/exchanges/base.py`: `422895e24dceb39f1ef0e21c7c2a3890a0761dfb`
   - `src/crypto_trader/exchanges/binance/spot.py`: `0463cffcfe9f85295046b9fadf8150c5923ac176`
   - `tests/test_exchange_state.py`: `d6b8059b67d16bc52b2bf5bb3b90e5f2981deced`
