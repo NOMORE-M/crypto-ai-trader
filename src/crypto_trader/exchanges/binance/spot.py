@@ -161,6 +161,8 @@ class BinanceSpotAdapter:
         self._known_orders: dict[str, Instrument] = {}
         # MAX_POSITION adds outstanding BUY quantities to free + locked base.
         self._open_order_details: dict[str, tuple[Instrument, str, Decimal]] = {}
+        self._symbol_metadata: dict[str, dict[str, Any]] = {}
+        self._symbol_metadata_loaded_at: datetime | None = None
         self._order_lock = asyncio.Lock()
         self._init_journal()
         self._halted = self._read_halt_state()
@@ -779,6 +781,52 @@ class BinanceSpotAdapter:
             results.append(self._result_from_payload(item))
         return tuple(results)
 
+    async def _get_symbol_metadata(self) -> dict[str, dict[str, Any]]:
+        """Return a short-lived all-symbol map used to normalize existing open orders.
+
+        One exchangeInfo request covers all open-order rows. Per-symbol lookup in
+        this path would multiply request weight by the number of unrelated orders.
+        """
+        now = self._clock.now_utc()
+        if (
+            self._symbol_metadata
+            and self._symbol_metadata_loaded_at is not None
+            and (now - self._symbol_metadata_loaded_at).total_seconds() <= 60
+        ):
+            return self._symbol_metadata
+
+        payload = await self._public_signed_host_get("/api/v3/exchangeInfo", {})
+        if not isinstance(payload, dict) or not isinstance(payload.get("symbols"), list):
+            raise ExchangeAdapterError(
+                ExchangeErrorCode.UNAVAILABLE,
+                "Binance all-symbol metadata response was malformed.",
+            )
+        metadata: dict[str, dict[str, Any]] = {}
+        for item in payload["symbols"]:
+            if not isinstance(item, dict):
+                raise ExchangeAdapterError(
+                    ExchangeErrorCode.UNAVAILABLE,
+                    "Binance all-symbol metadata contains a malformed row.",
+                )
+            symbol = item.get("symbol")
+            base_asset = item.get("baseAsset")
+            quote_asset = item.get("quoteAsset")
+            if (
+                not isinstance(symbol, str)
+                or not symbol
+                or not isinstance(base_asset, str)
+                or not base_asset
+                or not isinstance(quote_asset, str)
+                or not quote_asset
+            ):
+                # Rows without a usable trading identity cannot be used to
+                # reconcile an open order and are omitted from this map.
+                continue
+            metadata[symbol] = item
+        self._symbol_metadata = metadata
+        self._symbol_metadata_loaded_at = now
+        return metadata
+
     async def _resolve_instrument(
         self,
         symbol: str,
@@ -791,13 +839,11 @@ class BinanceSpotAdapter:
             journal_instrument = self._journal_instrument(client_order_id)
             if journal_instrument is not None and self._symbol(journal_instrument) == symbol:
                 return journal_instrument
-        payload = await self._public_signed_host_get("/api/v3/exchangeInfo", {"symbol": symbol})
-        symbols = payload.get("symbols", []) if isinstance(payload, dict) else []
-        if len(symbols) != 1:
+        item = (await self._get_symbol_metadata()).get(symbol)
+        if item is None:
             return None
-        item = symbols[0]
-        if item.get("status") != "TRADING" or item.get("isSpotTradingAllowed") is False:
-            return None
+        # Existing orders still need to be queryable/cancellable when the pair is
+        # HALT/BREAK/CANCEL_ONLY or no longer accepts new Spot entries.
         return Instrument(
             exchange_id="binance",
             symbol=f"{item['baseAsset']}/{item['quoteAsset']}",
@@ -807,7 +853,10 @@ class BinanceSpotAdapter:
             product_type="spot",
             supports_long=True,
             supports_short=False,
-            is_active=True,
+            is_active=(
+                item.get("status") == "TRADING"
+                and item.get("isSpotTradingAllowed") is not False
+            ),
         )
 
     async def get_order(self, client_order_id: str) -> OrderResult | None:
