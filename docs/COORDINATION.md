@@ -10,8 +10,8 @@ The repository was fetched/read through the connected GitHub repository API; thi
 |---|---|---|---|
 | [BOTH] Initial repository inventory: README and linked docs, tracked tree, execution/data paths, branches, PRs, issues and recent commits | BOTH (Worker 1 performed initial pass; Worker 2 audit is in `docs/AUDIT_INVENTORY_2026-12-22.md`) | main | Complete; Worker 2 may amend |
 | [WORKER 1] Daily mark-to-market daily-loss gate | Worker 1 | historical `fix/daily-mark-to-market-loss-20261222` | Already integrated on current main: persisted UTC-day opening-equity baseline and unrealised-loss regression tests present. Historical branch diverges and is not being reused/deleted. |
-| [WORKER 1] Durable local exchange-state provider: resolve Worker 2 review findings (schema downgrade and stale write) | Worker 1 | `w1/durable-exchange-state` | Claimed by Worker 1; implementing transactional schema-version guard, revision CAS and monotonic snapshot-time validation. PR #290 remains open pending exact-head VM suite and Worker 2 review re-check. |
-| [WORKER 1] Spot-first accumulation / scaled-exit execution contract, constrained by the current evidence boundary | Worker 1 | `w1/spot-accumulation-execution` | Claimed. Implement explicit limit-order DCA tranches, scaled reduce-only profit orders, trailing protection and an idempotent regime-exit hook. No signal thresholds or profitability claims without independent out-of-sample evidence. |
+| [WORKER 1] Durable local exchange-state provider: resolve Worker 2 review findings (schema downgrade and stale write) | Worker 1 | `w1/durable-exchange-state-hardening` | [PR #293](https://github.com/NOMORE-M/crypto-ai-trader/pull/293) is open from current main; transactional schema-version guard, required revision CAS and monotonic timestamp checks are implemented. PR #290 is closed as superseded. Worker 2 re-review requested; awaiting exact-head VMware suite. |
+| [WORKER 1] Spot-first accumulation / scaled-exit execution contract, constrained by the current evidence boundary | Worker 1 | `w1/spot-accumulation-execution` | Implemented operator-defined DCA limit tranches, scaled reduce-only take-profit orders, residual stop/trailing protection and idempotent regime-exit hook; PR #294 open, no signal thresholds or OOS profitability claim. Awaiting Worker 2 money-path review and exact-head VMware suite. |
 | [WORKER 1] Exchange adapter / Binance research and implementation | Worker 1; Worker 2 verifies official contracts | main + future task branch | Existing platform-neutral adapter, Binance Spot adapter, paper adapter and mock adapter are present. Runtime wiring and durable local-state source remain unfinished; account permissions remain unverified. |
 | [WORKER 2] Code/calculation audit of Worker 2-owned code, model/data/backtest path; research-note verification; handoffs for Worker 1-owned defects | Worker 2 | `w2/code-model-audit-20261222` (merged; deleted) | [PR #291](https://github.com/NOMORE-M/crypto-ai-trader/pull/291) merged 22 December 2026 at 05:00:16 UTC as `7e282c29e2ad59ca761f1a00995c4bc1fe2b63c3`. Exact PR head `8d91a03a7f079fa33e5616f81447cdb293cb49b8` passed owner VMware: Ruff and mypy passed; pytest 625 passed, 1 skipped, 0 failed; coverage 82%. Post-merge GitHub Python jobs failed without recorded steps/logs; cause unknown. |
 | [WORKER 2] Independent baseline / long-cycle accumulation strategy evaluation | Worker 2 | `w2/code-model-audit-20261222` | Source paths and paper evaluation gates reviewed. No new OOS/backtest metrics; issue #94 owner-data gates still block fresh training/evaluation. Continue only once complete spread/corporate-action evidence is available. |
@@ -21,7 +21,7 @@ The repository was fetched/read through the connected GitHub repository API; thi
 
 | From | To | What | Repro |
 |---|---|---|---|
-| None | — | No W1-owned code defect confirmed in this pass; all four fixes are within W2-owned modules. | — |
+| Worker 2 | Worker 1 | PR #290 review comments 5012130846 and 5012130854: `replace_snapshot` could downgrade an unsupported schema and a delayed writer could regress newer state. Fixed on `w1/durable-exchange-state-hardening` with transaction schema validation, revision compare-and-swap and timestamp checks; regressions `test_unsupported_schema_cannot_be_overwritten_by_replacement`, `test_stale_snapshot_cannot_regress_newer_account_state`, and `test_stale_revision_cannot_overwrite_after_another_writer_commits`. Worker 2 re-review requested on PR #293. |
 
 ## Open questions for the human
 
@@ -30,8 +30,10 @@ The repository was fetched/read through the connected GitHub repository API; thi
 
 ## Pending VM test requests
 
+- Worker 1 branch `w1/durable-exchange-state-hardening` / PR #293: fetch and checkout the branch, record `git rev-parse HEAD` and Python version, then run `ruff check src tests && mypy && pytest --cov=crypto_trader --cov-report=term-missing`. Paste full output. Merge requires Worker 2 re-review. No local result is claimed.
+- Worker 1 branch `w1/spot-accumulation-execution` / PR #294: fetch and checkout the branch, record `git rev-parse HEAD` and Python version, then run `ruff check src tests && mypy && pytest --cov=crypto_trader --cov-report=term-missing`. Paste full output. This is money-path code and requires Worker 2 review. No local result is claimed.
 - W2 branch `w2/code-model-audit-20261222`: complete. PR #291 merged as `7e282c29e2ad59ca761f1a00995c4bc1fe2b63c3` after exact-head owner VMware acceptance on `8d91a03a7f079fa33e5616f81447cdb293cb49b8`: Ruff passed, mypy passed on 20 source files, pytest **625 passed, 1 skipped, 0 failed in 44.56s**, 82% total coverage. The optional read-only Binance integration test was skipped. The Worker 2 branch was automatically deleted.
-- PR #290 remains a role-confusion artifact created before correction; current W2 session is not its independent reviewer. Keep it open/unmerged until Worker 1 confirms ownership and a separate review is performed.
+- PR #290 is closed as superseded by replacement PR #293 after Worker 2 review found two write-safety defects. PR #293 still requires exact-head VMware acceptance and Worker 2 re-review.
 
 
 ### Worker 2 VMware validation and repair checkpoint — 22 December 2026
