@@ -2081,3 +2081,10 @@ PR #296 is documentation-only and carries the formal Worker 2 approval records f
 - **Next VM gate:** run bash scripts/vm_test.sh --no-merge docs/bstocks-onchain-timeline-audit-20261222 w1/local-exchange-state-contract from the owner checkout after confirming the exact live branch heads. Merge #292 through the helper after a green result. Because #298 overlaps README / change history, Worker 1 should sync it to the resulting main and rerun the exact new head before merge.
 - **Issue #94:** keep APP_MODEL_TRAINING_ENABLED=false, TRADING_MODE=paper, LIVE_TRADING_ENABLED=false, credentials blank. No training/backtest/evaluation until quote cadence, selected-signal spread and exhaustive exact-instrument corporate-action gates are accepted. Do not touch owner DB/WAL/SHM/catalogue/settings/registry/models/paper ledger.
 - **Owner-local files:** preserve .env.backup.20261212-035855, .env.backup.20261212-035902, resume-jun2026-nov2026.py and src/crypto_trader/trading_execution.py.backup.
+
+
+## Owner VMware validation — W2 PR #292 and W1 PR #298 (23 December 2026)
+
+The owner ran `bash scripts/vm_test.sh --no-merge docs/bstocks-onchain-timeline-audit-20261222 w1/local-exchange-state-contract` from `~/GitHubTraderBot` on Python 3.12.3. Both exact expected SHAs matched and both full suites passed Ruff, mypy (21 source files) and pytest **652 passed / 1 skipped / 0 failed**, with 82% coverage. #292 head: `af705374bb2c90c0c2d11a1c5e314a8cf55fdcd8`, pytest 41.71s. #298 head: `5ee4ab276b1b85e3941a2c14d4ecb61873b6cc06`, pytest 41.90s. The one skip per suite was the opt-in read-only Binance public integration test. The runner returned `ALL_BRANCHES=PASS`; cleanup remained DRY-RUN. No branch was merged/deleted and four protected owner untracked files remained. Detailed summary: `docs/coordination/vm_results/2026-12-23-w2-bstocks-pr298-no-merge.md`.
+
+**Next:** merge PR #292 only through `bash scripts/vm_test.sh docs/bstocks-onchain-timeline-audit-20261222`, after rechecking expected main/head SHAs. Do not include W1 PR #298 in this batch; W1 must sync it to the new main and retest the exact resulting tip before its merge-mode run.

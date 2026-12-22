@@ -406,3 +406,8 @@ No code or tests changed. No owner-local catalogue, market/application DB, WAL/S
 
 
 The [Binance bStocks FAQ](https://www.binance.com/en/support/faq/detail/f0c03cd6509a4085b4cce1636f16be38), read 23 December 2026, lists dividends, splits, reverse splits, mergers, tender offers, rights offerings, warrants, spin-offs, delistings, ETF distributions, liquidations and similar corporate actions. It also permits different issuer processing methods, including multiplier changes, reinvestment, sale of property, cash-in-lieu, adjustment and suspension. The three-contract multiplier scan is positive-event evidence only; it cannot assert that all bStocks corporate actions emit a multiplier event or that no other action applies.
+
+
+## Owner VMware validation for W2 bStocks audit / W1 provider protocol — 23 December 2026
+
+The owner no-merge helper tested exact heads #292 `af705374bb2c90c0c2d11a1c5e314a8cf55fdcd8` and #298 `5ee4ab276b1b85e3941a2c14d4ecb61873b6cc06` on Python 3.12.3. Both passed Ruff, mypy (21 source files), pytest 652 passed / 1 skipped / 0 failed, and 82% coverage. The only skip was the optional read-only Binance public integration. This result is recorded in `docs/coordination/vm_results/2026-12-23-w2-bstocks-pr298-no-merge.md`. Cleanup was dry-run; no branches were deleted. PR #292 is ready for its guarded merge-mode rerun. PR #298 is still W1-owned; it must be synchronized and retested after #292 changes main.
