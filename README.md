@@ -456,10 +456,12 @@ python -m pip install -e ".[dev]"
 After syncing the exact proposed commit and confirming `git status --short`, run the complete local quality suite with **one command**:
 
 ~~~bash
-ruff check src tests && mypy && pytest --cov=crypto_trader --cov-report=term-missing
+bash scripts/run_tests.sh
 ~~~
 
-This single command stops at the first failure and runs Ruff over the repository-owned `src` and `tests` trees, strict mypy over the configured package, then the complete pytest suite with coverage. Record the exact commit, Python version, full command output, pass/fail/skip counts and coverage in the PR. The command must run in the owner's VMware environment; hosted Actions are not a substitute.
+The script uses the existing `.venv` when present and runs the same sequence: `ruff check src tests && mypy && pytest --cov=crypto_trader --cov-report=term-missing`. It does not install dependencies or alter project configuration. Record the exact commit, Python version, full command output, pass/fail/skip counts and coverage in the PR. The command must run in the owner's VMware environment; hosted Actions are not a substitute.
+
+For branch validation and the owner-controlled merge step, use `bash scripts/vm_test.sh --no-merge <branch>...` to test without merging, or `bash scripts/vm_test.sh <branch>...` to merge only after the exact branch tests pass. Merge mode requires an open PR targeting `main`; a `money-path` PR also requires its Worker 2 review file under `docs/coordination/reviews/` ending with `VERDICT: APPROVED`. The helper refuses tracked working-tree changes, never runs `clean`, `reset` or `stash`, and deletes a local branch only after GitHub confirms the PR is merged. Untracked owner files are preserved.
 
 Do not clean/reset untracked files to make the checkout look tidy. Preserve the owner's .env, backup/helper files, databases, WAL/SHM, model artifacts and local paper ledger. Tests must remain isolated from the active four SQLite stores and production data. If the command fails, do not merge the code PR: capture the full output, fix remotely on a new disposable GitHub branch/PR, then pull and rerun. Do not patch the local checkout. Record skipped optional integration tests separately from failures. Documentation-only PRs require document/link/content review and must not claim that Python behaviour tests ran.
 
@@ -483,6 +485,13 @@ The workflow files under `.github/workflows/` may remain as optional automation,
 - **No new model training/backtest.** Issue #94's owner-data gates still block a defensible new evaluation: fresh quote cadence, selected-signal spread coverage and exhaustive exact-instrument corporate-action eligibility remain to be confirmed.
 - **Next:** run the full VMware suite on the exact current head of PR #291 and paste the complete output. Do not merge until the result is green. Preserve paper-only mode and do not read/change owner-local databases, WAL/SHM, registries or training settings.
 - **Remaining live-readiness gaps:** no application runtime wiring or production durable `LocalExchangeState`; account/region permissions not established; BNB discounts and multi-asset fill fees incomplete; separate Spot TWAP/VP counting remains a conservative assumption; no Margin/Futures adapter.
+### Worker 1 status — VMware test and merge helpers (22 December 2026)
+
+- Added `scripts/run_tests.sh` to run Ruff, strict mypy and the full pytest coverage suite in the existing owner VMware environment without installing or changing dependencies.
+- Added `scripts/vm_test.sh` to fetch/check out exact PR branches, verify the tested SHA, run the full suite, and optionally merge the PR using GitHub CLI only after success. Money-path PRs require a Worker 2 review file with a final `VERDICT: APPROVED` line. `--no-merge` validates without merge/deletion.
+- The helper scripts are new and have not yet been executed in the owner's VM. Validate shell syntax with `bash -n scripts/run_tests.sh scripts/vm_test.sh`, then run `bash scripts/vm_test.sh --no-merge w1/vm-test-runner` from the helper branch. Do not use merge mode until the helper itself has been validated.
+- The four existing untracked owner files and all local databases/WAL/SHM/model/paper-ledger data must remain untouched.
+
 ## Roadmap position and next acceptance gates
 
 The project remains at **Stage 6 — paper validation and evidence-led improvement**. The integrated production learner remains the regularised linear model family. The long-term objective is to enter near cycle/local lows, accumulate in bounded tranches and exit into strength; no implementation or profitability claim is justified until point-in-time, after-cost validation across genuinely separate market cycles exists.
