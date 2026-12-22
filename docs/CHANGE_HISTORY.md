@@ -2040,3 +2040,5 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 - **Fix:** the following implementation commit persists `executable_quote_unavailable` and `executable_price=None` on that failure path.
 - **Validation:** pending full Ruff, strict mypy and pytest run on the combined exact PR #288 head. The earlier PR #286 green result and PR #287's pre-fix Ruff failure do not validate this combined head.
 - **Safety:** no account, credentials, owner databases, paper ledger, testnet or live order used.
+
+- **Research/doc follow-up:** the linked Binance filter note explicitly records the conservative TWAP/VP order-count assumption (potential false-positive block, not a confirmed exchange mapping). The model research note adds the contrasting Deprez–Frömmel, Arain–Snudden, MDPI and Berger–Koubová OOS results; no model/strategy change or local accuracy result is claimed. README's stale 601/1 checkpoint is corrected to the verified PR #286 602/1 result, with scope explicitly limited to that PR.

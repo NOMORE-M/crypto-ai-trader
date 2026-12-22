@@ -1776,7 +1776,7 @@ done
 - Draft [PR #288 — fix stale quote metadata in deferred protective exits](https://github.com/NOMORE-M/crypto-ai-trader/pull/288), branch `fix/protective-exit-unavailable-quote-audit-20261222`, stacked on PR #287 branch `fix/binance-dynamic-spot-filters-20261222`.
 - The first incremental commit is test-only: `test: reproduce cross-instrument stale quote basis in deferred exits`. It adds the regression while leaving the old `trading_execution.py` exception handler unchanged. Source inspection shows that the regression expects `executable_quote_unavailable` but the old handler selects `last_trade_after_slippage` from the other instrument's quote. The test was not executed here.
 - The following implementation commit changes the failing branch to record `executable_quote_unavailable` with `executable_price=None`. No order or PnL path changes.
-- PR #288 head includes PR #287's dynamic filter implementation/research/docs, then the test-only regression and fix. The complete VMware command on this exact head validates both code tasks in one run.
+- PR #288 head includes PR #287's dynamic filter implementation/research/docs, then the test-only regression and fix. The complete VMware command on the live PR #288 head validates both code tasks in one run; the README identifies the last successful #286 result separately and does not confuse it with this pending branch.
 - If green, merge PR #287 with a normal merge commit so its tested head remains an ancestor, then retarget PR #288 to main and merge its already-tested incremental changes. If red, diagnose and rerun; do not merge.
 - No credentials, account, private API, testnet, owner SQLite/WAL/SHM, paper ledger or live order is accessed. Keep paper mode; live remains disabled.
 
