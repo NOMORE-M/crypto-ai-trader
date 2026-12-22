@@ -2015,7 +2015,7 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 - **Merged (UTC):** pending.
 - **Merge commit:** pending.
 - **Pull request:** [#286](https://github.com/NOMORE-M/crypto-ai-trader/pull/286) (draft; validation pending).
-- **Branch / exact PR head:** `fix/binance-side-aware-commissions-20261222` / `c426e2afaec659530446e7329c906c326306fc92`.
+- **Branch / exact PR head:** `fix/binance-side-aware-commissions-20261222` / `09ea6db0e1fc319f69efa04c63ffab832c1b7933`.
 - **Finding:** the Binance adapter used maker/taker commission components only; the official response also supplies buyer/seller components. Omitting them could understate fee estimates and required quote balance.
 - **Change:** normalized `FeeSchedule` retains buyer/seller components and provides side-aware maker/taker rates. Binance BUY funds preflight uses taker + buyer. Optional BNB discounts are not assumed; the full undiscounted rate is retained conservatively.
 - **Regression coverage:** `test_binance_fee_schedule_includes_side_components_and_keeps_discount_conservative` covers the standard, tax, special, buyer, seller and BNB discount response fields and asserts side-specific rates.
