@@ -57,7 +57,7 @@ cp "$CLEANUP_SOURCE" scripts/cleanup_branches.sh
 real_git="$(command -v git)"
 cat > "$bin_dir/git" <<WRAPPER
 #!/usr/bin/env bash
-if [[ "${1:-}" == "remote" && "${2:-}" == "get-url" && "${3:-}" == "origin" ]]; then
+if [[ "\${1:-}" == "remote" && "\${2:-}" == "get-url" && "\${3:-}" == "origin" ]]; then
     printf '%s\\n' 'git@github.com:NOMORE-M/crypto-ai-trader.git'
 else
     exec "$real_git" "\$@"
