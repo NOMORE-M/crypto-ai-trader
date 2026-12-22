@@ -3705,3 +3705,36 @@ def test_multi_hour_features_require_complete_240_and_480_bar_windows() -> None:
     assert shorter["price_structure.range_fraction_480_bars"] is None
     assert shorter["spot_flow.quote_imbalance_480_bars"] is None
     assert shorter["volatility.realised_480_bars"] is None
+
+
+@pytest.mark.asyncio
+async def test_market_observation_store_preserves_market_product_identity() -> None:
+    store = SQLiteMarketDataStore(":memory:")
+    timestamp = candle(3).close_time
+    spot = instrument()
+    margin = replace(spot, product_type="margin", supports_short=True)
+    spot_observation = MarketObservation(
+        source_id="same-source",
+        dataset="funding_rates",
+        observed_at=timestamp,
+        payload={"rate": "0.0001", "product": "spot"},
+        instrument=spot,
+        external_id="same-bucket",
+    )
+    margin_observation = replace(
+        spot_observation,
+        payload={"rate": "0.0002", "product": "margin"},
+        instrument=margin,
+    )
+
+    await store.save_observations((spot_observation, margin_observation))
+
+    stored_spot = await store.get_observations(instrument=spot)
+    stored_margin = await store.get_observations(instrument=margin)
+    assert len(stored_spot) == 1
+    assert stored_spot[0].instrument == spot
+    assert stored_spot[0].payload["product"] == "spot"
+    assert len(stored_margin) == 1
+    assert stored_margin[0].instrument == margin
+    assert stored_margin[0].payload["product"] == "margin"
+    await store.close()
