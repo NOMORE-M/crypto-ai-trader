@@ -2149,26 +2149,25 @@ Owner-supplied VMware acceptance for the initial Worker 2 branch head `20c460636
 - Safety: no credentials, authenticated account, testnet, local database, WAL/SHM, model artifact, paper ledger or live order was accessed. Live trading remains disabled.
 
 
-<<<<<<< HEAD
 ## PR #298 — fix(exchange): unify local exchange-state provider protocol
 
+- **Status:** open; final merge pending post-sync review and exact-head VMware validation.
 - Merged (UTC): pending
 - Merge commit: pending
 - Pull request: [#298](https://github.com/NOMORE-M/crypto-ai-trader/pull/298), branch `w1/local-exchange-state-contract`.
 - Summary: Replaces the incompatible base local-state provider methods with the normalized `snapshot() -> ExchangeAccountSnapshot` contract already consumed by Binance Spot reconciliation and implemented by the durable SQLite snapshot store.
 - Updated `src/crypto_trader/exchanges/binance/spot.py` to depend on the shared `LocalExchangeStateProvider`, retaining `LocalExchangeState` as a compatibility type alias.
-- Added a type-level regression for the SQLite store against both the canonical provider and legacy Spot import. Updated the exchange-adapter contract, README Worker 1 status and coordination record; added Worker 2 review handoff H-W1-to-W2-002.
-- Validation: owner VMware exact-head run on 23 December 2026, Python 3.12.3, commit `0756b4ec13704bb2fc64ebe7d86743877fb5723e`: Ruff passed; strict mypy no issues in 21 source files; pytest **652 passed, 1 skipped, 0 failed in 44.14s**; 82% coverage; runner `ALL_BRANCHES=PASS`. The skip is the optional read-only Binance public integration test at `tests/test_market_intelligence.py:3170`. Owner VMware acceptance summary: `docs/coordination/vm_results/2026-12-23-pr298-local-exchange-state-contract.md`. No sandbox run is claimed. Worker 2 money-path approval remains required before merge.
-- Safety: protocol/type change only. No authoritative runtime ledger projection or application wiring is added; expected local state must not be initialized from remote account responses. No credentials, accounts, testnet or live orders used; paper mode and live trading disabled.
-=======
+- Added a type-level regression for the SQLite store against both the canonical provider and legacy Spot import. Updated the exchange-adapter contract and coordination records; added Worker 2's formal review artifact.
+- **Worker 2 review:** APPROVED on pre-sync PR head `9bac517e01be274025eb6f09521dda9f278eb072`. Worker 2 must re-review the repaired post-sync head before final merge.
+- **Validation:** owner VMware merge-mode run on pre-sync head `9bac517e01be274025eb6f09521dda9f278eb072`, Python 3.12.3: Ruff passed; strict mypy clean in 21 source files; pytest **652 passed, 1 skipped, 0 failed in 47.35s**; 82% coverage. GitHub did not merge because the PR's README and change-history files conflicted with main. Exact-head merge-mode validation remains mandatory after repair.
+- **Safety:** protocol/type change only. No authoritative runtime ledger projection or application wiring is added; expected local state must not be initialized from remote account responses. No credentials, accounts, testnet or live orders used; paper mode and live trading disabled.
+
 ## PR #292 — docs: record verified bStocks on-chain multiplier timeline (23 December 2026)
 
-- **Status:** open documentation-only pull request; merge metadata pending.
-- **Pull request:** [#292](https://github.com/NOMORE-M/crypto-ai-trader/pull/292), branch docs/bstocks-onchain-timeline-audit-20261222.
-- **Summary:** separate issuer-reported adjustment time, 01:00 UTC eligibility / multiplier activation and observed 14:30 UTC Spot candle price-basis boundaries for the three reviewed bStocks splits. Record the owner-supplied bounded BNB Chain scan, historical state checks and six public 5m kline observations; refresh the catalogue methodology, audit inventory, README and handover.
-- **Independent-source cross-check:** Binance's three official split notices corroborate eligibility and split-adjusted Spot reopening times. The official bStocks FAQ lists wider corporate-action types and multiple issuer processing methods; therefore the three multiplier scans are positive-event evidence only and do not establish exhaustive bStocks action coverage.
-- **Evidence provenance:** exact chain scan, historical state-call results and kline response values are owner-supplied terminal evidence, identified by hashes in the research note. Worker 2 did not independently replay those calls. No owner-local production catalogue, database, WAL/SHM, settings, model, training state or paper ledger was changed.
-- **Owner VMware validation:** Python 3.12.3, exact PR head `af705374bb2c90c0c2d11a1c5e314a8cf55fdcd8`, Ruff passed, mypy clean in 21 source files, pytest **652 passed / 1 skipped / 0 failed** in 41.71s, 82% coverage. This is a full-suite owner run even though the PR changes documentation only. One optional read-only Binance public integration test was skipped. Full summary: `docs/coordination/vm_results/2026-12-23-w2-bstocks-pr298-no-merge.md`. No Python source or tests changed in PR #292.
-- **Merge status:** no-merge test only; guarded merge-mode rerun remains. The branch is current-main-integrated and passed its exact advertised SHA.
-- **Safety:** do not set corporate-action coverage complete=true; do not train, backfill, promote, change paper state or enable live trading from these three positive events.
->>>>>>> origin/main
+- **Status:** merged into `main` on 23 December 2026.
+- **Merge commit:** [`3d33c0e`](https://github.com/NOMORE-M/crypto-ai-trader/commit/3d33c0ec39e69669d1a6289abe9a0f388136ed25).
+- **Pull request:** [#292](https://github.com/NOMORE-M/crypto-ai-trader/pull/292), branch `docs/bstocks-onchain-timeline-audit-20261222`.
+- **Summary:** separates issuer-reported adjustment time, 01:00 UTC eligibility / multiplier activation and observed 14:30 UTC Spot candle price-basis boundaries for the three reviewed bStocks splits. Records the bounded BNB Chain scan, historical state checks and six public 5m kline observations, with evidence provenance.
+- **Independent-source cross-check:** Binance's official split notices corroborate the announced timelines. The official bStocks FAQ lists wider corporate-action types and multiple issuer processing methods; these three scans are positive-event evidence only and do not establish exhaustive coverage.
+- **Owner VMware validation:** exact PR head `af705374bb2c90c0c2d11a1c5e314a8cf55fdcd8`, Ruff passed, mypy clean in 21 source files, pytest **652 passed, 1 skipped, 0 failed** in 41.71s, 82% coverage. No Python source or tests changed in PR #292.
+- **Safety:** do not set corporate-action coverage complete=true or train, backfill, promote, change paper state or enable live trading from these three positive events.
