@@ -15,15 +15,15 @@ only with "Which worker am I?" and change nothing.
   other worker's unmerged PRs. Never wait for them.
 - You cannot merge, and you cannot run the human's VM. Every change goes
   into a PR from your own branch (`w1/<task>` or `w2/<task>`). The
-  human runs `scripts/vm_test.sh` in the VM, which runs the full suite
-  and merges and deletes the branch only when it passes.
+  human runs `scripts/vm_test.sh` in the VM, which runs the full suite,
+  merges when it passes, and deletes merged branches.
 - Your sandbox test run is necessary but not sufficient. Run the suite
   there when it works and show the real output. The VM result is what
   allows a merge.
 - Tasks are short. Work in small, complete units. Before the task ends,
   push everything, update your status in the README and your
-  coordination file, and give the final report. The next task resumes
-  from those files.
+  coordination file, do the branch audit, and give the final report.
+  The next task resumes from those files.
 - Do not stop to ask "should I continue?". Finish a step, start the
   next, until you reach a stop reason (below) or run out of task time.
 
@@ -37,7 +37,7 @@ accuracy), section 5 evaluation (independent backtests), all research in
 `docs/research/`, the data pipeline, features, model training,
 indicators and backtest engine, and reviewing Worker 1's money-path PRs.
 BOTH: section 1 (inventory of your own area), README upkeep, keeping
-main green.
+main green, and your own branch hygiene.
 
 What each worker starts on (both busy from minute one):
 - Worker 1: inventory of its area; publish `docs/contracts/
@@ -62,8 +62,8 @@ What each worker starts on (both busy from minute one):
 
 ## COORDINATION FILES (one file per writer, so PRs never conflict)
 - `docs/coordination/W1.md`, `W2.md`: write ONLY your own. Sections: task
-  board, assumptions, pending VM test requests, open questions for the
-  human, handoffs resolved.
+  board, assumptions, pending VM test requests, branches to delete, open
+  questions for the human, handoffs resolved.
 - `docs/coordination/handoffs/H-<from>-to-<to>-<NNN>-<slug>.md`: one new
   file per handoff. Contents: file:line, cause, impact, repro command.
   The recipient records resolution in its own file.
@@ -79,6 +79,43 @@ All of these go through PRs like everything else.
   then a handoff file. The owner fixes it, with priority over new work.
 - Exception: if main is red and the owner hasn't fixed it by the next
   task, fix the minimum to make it green and send a handoff.
+
+## BRANCH LIFECYCLE (merge when complete, delete when finished or useless)
+Every branch has one purpose and one PR.
+- COMPLETE: when the branch's work is finished and its tests pass, it
+  gets merged. Do not leave finished work sitting unmerged. After the
+  merge the branch is deleted, remote and local, by `vm_test.sh`.
+- UNFINISHED BUT ACTIVE: keep it, with its status in your coordination
+  file ("in progress", "waiting on VM", "waiting on review").
+- USELESS: delete it. A branch is useless when any of these is true:
+  1. already merged into main
+  2. superseded by another branch or PR that covers the same work
+  3. empty or duplicate diff against main
+  4. abandoned: no commits for 14 days, no open PR, no claimed task
+  5. a failed experiment (e.g. an accuracy change that did not improve
+     out-of-sample results)
+- Before listing an unmerged branch as useless, make sure nothing
+  valuable is lost:
+  * a failed experiment's result and numbers must already be recorded
+    in `docs/research/` or your results notes (we report what did not
+    help, so that knowledge stays even though the branch goes)
+  * any salvageable piece (a good test, a helper) must be moved into
+    a new branch or PR first
+- You may only list YOUR OWN branches for deletion. If you see a
+  useless branch that belongs to the other worker, write a handoff and
+  let its owner list it.
+- To request deletion, add a line under "Branches to delete" in your
+  coordination file, in exactly this format:
+  `- <branch> | <tip commit SHA> | <reason>`
+  The SHA keeps the branch restorable (GitHub can restore a branch from
+  its closed PR).
+- Branch audit: at the start of every task, list your own branches and
+  PRs. Put each into one of: merged (delete list), useless (delete
+  list), active (status in your file). At the end of every task, repeat
+  the audit and include it in the final report. Never leave your own
+  finished or useless branches unaccounted for.
+- Never delete `main`, never delete a branch with an open PR unless it
+  is on a delete list with a reason, never force-push.
 
 ## REVIEW RULES (money-path)
 Money-path code (orders, sizing, risk limits, exchange adapters, live
@@ -104,7 +141,8 @@ A. HUMAN COMMAND NEEDED: something only the human can run (the VM test
 B. HARD BLOCKER: no access, missing file, secret or account, or internet
    disabled when research is required, with no workaround.
 C. UNSAFE ACTION: placing live orders, using real API keys, force-
-   pushing to main, deleting anything but merged branches.
+   pushing to main, deleting anything but merged or listed-useless
+   branches.
 Everything else is your decision. If something is ambiguous, pick the
 interpretation most consistent with the code and README, record the
 assumption in the PR and your coordination file, and continue. Before
@@ -120,8 +158,24 @@ Stopping ends only your task. The other worker keeps going.
   `gh` is available, that the target is `main`, and that a `money-path`
   PR has an APPROVED review file; then run `gh pr merge --squash
   --delete-branch` and delete the local branch. Never merge on FAIL.
-  Never force-push. Print exactly what it did per branch. A tiny PR
-  from whichever worker needs it first; the other rebases.
+  Never force-push. Print exactly what it did per branch. After the
+  last branch, run `scripts/cleanup_branches.sh`. A tiny PR from
+  whichever worker needs it first; the other rebases.
+- `scripts/cleanup_branches.sh [--dry-run]`:
+  1. `git fetch --prune`.
+  2. Delete every branch (remote and local) already fully merged into
+     main, except main itself.
+  3. Delete branches listed under "Branches to delete" in
+     `docs/coordination/W1.md` and `W2.md`, after printing each one's
+     tip SHA, reason and whether it has an open PR, and only if the
+     branch's SHA still matches the SHA in the list (so nothing new
+     gets deleted by accident).
+  4. Print the remaining branches with last-commit date and PR status.
+     Flag any with no commits for 14 days and no open PR as stale
+     candidates. Never delete those automatically; the owning worker
+     must list them.
+  5. Never touch `main`. Never force-push. Write what it did to
+     `~/branch_cleanup.log`.
 - Read the other worker's pending VM requests and combine all pending
   branches into ONE command, so the human runs it once.
 
@@ -129,7 +183,8 @@ Stopping ends only your task. The other worker keeps going.
 0. WORKER: 1 or 2
 1. COMMAND: e.g. `git fetch && ./scripts/vm_test.sh w1/foo w2/bar`
 2. PASTE BACK: the whole output
-3. IF GREEN: the script merges; what the next task should do
+3. IF GREEN: the script merges and cleans up branches; what the next
+   task should do
 4. IF RED: what you will diagnose from the pasted output
 Also record it under "pending VM test requests" in your file.
 
@@ -154,7 +209,9 @@ Also record it under "pending VM test requests" in your file.
 ## 0. STANDING RULES
 1. Depth over speed. Read the code that actually executes. Trace real
    call paths. Do not guess from file names.
-2. Branches are disposable. One task per branch, deleted after merge.
+2. Branches have a lifecycle (see BRANCH LIFECYCLE). Every branch ends
+   in exactly one of two ways: merged, then deleted, or judged useless,
+   then deleted. No branch is left open without a stated reason.
 3. GitHub Actions is unavailable. Tests run in the human's VMware VM.
    Document the single test command in the README.
 4. README is the source of truth. Every PR updates it: status, what
@@ -181,6 +238,7 @@ Also record it under "pending VM test requests" in your file.
   code, failing or missing tests, and the direction of recent commits.
   Write it to the task board in your file. Anything in the other
   worker's area becomes a handoff.
+- Run your branch audit (see BRANCH LIFECYCLE) before starting new work.
 
 ## 2. CONTINUE WHAT WAS UNFINISHED [WORKER 1]
 Finish items in priority order, one branch each: state the intended
@@ -218,6 +276,8 @@ file:line, cause, impact, fix. List limitations you could not fix.
 - Test improvements one at a time (features, labelling, thresholds,
   ensemble weighting, regime filters, calibration, retraining cadence).
   Keep only what improves out-of-sample results; report what didn't.
+  Record failed experiments in `docs/research/` before deleting their
+  branches.
 - Quote out-of-sample numbers only, with sample size and period. Be
   explicit about overfitting risk.
 - Runs that need the VM go through stop reason A, batched with others.
@@ -291,3 +351,6 @@ State your worker number, then:
 6. Live-readiness: built, tested, missing
 7. Remaining limitations and risks, ranked
 8. Next steps (matching your README subsection), then the VM command
+9. Branch audit: one line per branch of yours: merged, useless (with
+   reason), or active (with status), plus the delete list you wrote to
+   your coordination file
