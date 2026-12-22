@@ -7,12 +7,12 @@ from decimal import Decimal
 
 import pytest
 
-from crypto_trader.exchanges.binance.spot import LocalExchangeState
 from crypto_trader.exchanges.base import (
     ExchangeAccountSnapshot,
     ExchangeBalance,
     ExchangePosition,
 )
+from crypto_trader.exchanges.binance.spot import LocalExchangeState
 from crypto_trader.exchanges.state import (
     LocalExchangeStateCorruptError,
     LocalExchangeStateError,
