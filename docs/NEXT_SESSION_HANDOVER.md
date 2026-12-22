@@ -73,7 +73,7 @@ Paste the complete output including the exact helper SHA, shell checks, every fi
 
 ### Merge dependency / next steps
 
-1. Worker 2 must review the latest fixture `REPO_ROOT` isolation correction on #295 and publish/confirm a current approval if it approves. The earlier approval remains valid for the reviewed core helper code, but does not review this new fixture change.
+1. Worker 2 has APPROVED the latest fixture `REPO_ROOT` isolation correction at source head `76dd07fe47968eaf22a66958ed093ae7401251a4`. The only remaining #295 acceptance gate is the exact-head owner VMware rerun. PR #296 still needs to reach main before the formal review-file gate for #293/#294 is available.
 2. PR #296 needs to merge first so the formal W2 money-path review files for #293/#294 are on `main`.
 3. Do not merge #295, #293 or #294 until the full exact-tip owner VMware batch and required reviews are green. Then use dependency order: #295, #293, #294. PR #297 is documentation-only and already has Worker 2 approval.
 4. Issue #94 still blocks new training/backfill/promotion: use GET-only inspection of an already-running loopback runtime to establish fresh quote capture, positive point-in-time spread coverage for every selected held-out signal, and exhaustive exact-instrument corporate-action eligibility. Do not mutate owner DB/catalogue/WAL/SHM/settings/registry or paper ledger.
