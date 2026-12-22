@@ -2,7 +2,7 @@
 
 - **PR:** [#293](https://github.com/NOMORE-M/crypto-ai-trader/pull/293)
 - **Branch:** `w1/durable-exchange-state-hardening`
-- **Reviewed current PR head:** `0f07321df1d228c0fc861b2fe88b957917216191` (Worker 2 approval review `6463585851`; README-only descendant of the tested source/test tree)
+- **Reviewed current PR head:** `05f113c9cca2d21ddc9310c37e0c01de637e652f` (Worker 2 approval review `6463667395`; README-only descendant of the tested source/test tree)
 - **Owner VMware full-suite tested branch head:** `9d95cac4033158d6cd9281344f672d3c9c061edc` (current `state.py` blob `56ed3d09c448d5196d6d5dbd28afed8bf0c54035`; current `test_exchange_state.py` blob `3bcd35161799fa13a5258cb307b911b0347b791f`)
 - **Underlying source/test commit before docs-only tip updates:** `d977e79c8d9f6dc8da055ce751de5f32d34cebc6`
 - **Exact-head relationship:** current `src/crypto_trader/exchanges/state.py` and `tests/test_exchange_state.py` blobs on PR head `9d95cac...` are unchanged from the owner-tested source/test head. The later successor commits are documentation-only.
@@ -17,8 +17,8 @@
 
 ## Evidence and scope
 
-The owner VMware full suite ran on Python 3.12.3 at exact branch head `9d95cac4033158d6cd9281344f672d3c9c061edc`: Ruff passed; mypy passed in 21 source files; pytest 637 passed, 1 skipped; coverage 82%; command exit code 0. The current PR tip `0f07321df1d228c0fc861b2fe88b957917216191` and its intermediate successor `6d8d0c9ef487ec5120bb610d4774aaab70f9c578` change only README status text. This is owner-supplied evidence, not a test run performed in this review session. This is owner-supplied evidence, not a test run performed in this review session.
+The owner VMware full suite ran on Python 3.12.3 at exact branch head `9d95cac4033158d6cd9281344f672d3c9c061edc`: Ruff passed; mypy passed in 21 source files; pytest 637 passed, 1 skipped; coverage 82%; command exit code 0. The current PR tip `05f113c9cca2d21ddc9310c37e0c01de637e652f` and its intermediate successors are README-only status updates. This is owner-supplied evidence, not a test run performed in this review session. This is owner-supplied evidence, not a test run performed in this review session.
 
-This review does not establish production application wiring, an authoritative owner account-state projection, remote account bootstrap, credentials/permissions, exchange reconciliation against a real account, or live readiness. The current provider contract and PR are paper/local persistence components only. GitHub Actions has reported failed jobs with no recorded steps and unavailable logs; no infrastructure cause is inferred from those empty records. The owner merge-mode helper must still retest the exact current PR tip `0f07321df1d228c0fc861b2fe88b957917216191` before merging.
+This review does not establish production application wiring, an authoritative owner account-state projection, remote account bootstrap, credentials/permissions, exchange reconciliation against a real account, or live readiness. The current provider contract and PR are paper/local persistence components only. GitHub Actions has reported failed jobs with no recorded steps and unavailable logs; no infrastructure cause is inferred from those empty records. The owner merge-mode helper must still retest the exact current PR tip `05f113c9cca2d21ddc9310c37e0c01de637e652f` before merging.
 
 VERDICT: APPROVED
