@@ -190,3 +190,12 @@ async def test_unsupported_schema_version_fails_closed(tmp_path) -> None:
         await store.snapshot()
 
     store.close()
+
+
+def test_database_path_expands_home_directory(tmp_path, monkeypatch) -> None:
+    monkeypatch.setenv("HOME", str(tmp_path))
+    store = SQLiteLocalExchangeState("~/private/state.sqlite3")
+
+    assert store.database_path == str(tmp_path / "private" / "state.sqlite3")
+    store.close()
+    assert (tmp_path / "private" / "state.sqlite3").is_file()
