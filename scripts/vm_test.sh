@@ -217,7 +217,12 @@ done
 echo
 echo "===== Branch cleanup ====="
 set +e
-REPO_ROOT="$REPO_ROOT" bash "$CLEANUP_COPY"
+if [[ "$no_merge" -eq 1 ]]; then
+    echo "Validation-only mode: cleanup is dry-run; no branches will be deleted."
+    REPO_ROOT="$REPO_ROOT" bash "$CLEANUP_COPY" --dry-run
+else
+    REPO_ROOT="$REPO_ROOT" bash "$CLEANUP_COPY"
+fi
 cleanup_exit="$?"
 set -e
 if [[ "$cleanup_exit" -ne 0 ]]; then
