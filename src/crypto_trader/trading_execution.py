@@ -137,7 +137,11 @@ class ProfitTakingTranche:
     position_fraction: Decimal
 
     def __post_init__(self) -> None:
-        if not self.limit_price.is_finite() or self.limit_price <= _ZERO:
+        if (
+            not isinstance(self.limit_price, Decimal)
+            or not self.limit_price.is_finite()
+            or self.limit_price <= _ZERO
+        ):
             raise ValueError("Profit-taking tranche limit_price must be positive and finite.")
         _validate_plan_fraction(self.position_fraction, "position_fraction")
 
@@ -254,7 +258,11 @@ class SpotAccumulationPlanner:
     ) -> tuple[OrderRequest, ...]:
         instrument = plan.instrument
         price_step, quantity_step = _require_plan_increments(instrument)
-        if not average_entry_price.is_finite() or average_entry_price <= _ZERO:
+        if (
+            not isinstance(average_entry_price, Decimal)
+            or not average_entry_price.is_finite()
+            or average_entry_price <= _ZERO
+        ):
             raise ValueError("Average entry price must be positive and finite.")
         if (
             plan.stop_loss_price is not None
@@ -309,9 +317,14 @@ class SpotAccumulationPlanner:
     ) -> OrderRequest:
         _validate_plan_id(plan_id)
         _require_spot_plan_instrument(instrument)
-        if not quantity.is_finite() or quantity <= _ZERO:
+        if not isinstance(quantity, Decimal) or not quantity.is_finite() or quantity <= _ZERO:
             raise ValueError("Regime exit quantity must be positive and finite.")
-        _require_plan_increments(instrument)
+        if instrument.quantity_increment is None:
+            raise ValueError("Regime exit requires the current quantity increment.")
+        if quantity % instrument.quantity_increment != _ZERO:
+            raise ValueError("Regime exit quantity violates the instrument increment.")
+        if instrument.min_quantity is not None and quantity < instrument.min_quantity:
+            raise ValueError("Regime exit quantity is below the instrument minimum.")
         return OrderRequest(
             instrument=instrument,
             side=OrderSide.SELL,
@@ -3331,6 +3344,8 @@ class TradingExecutionModule(OrderExecutor):
         only provides the execution path and does not infer market regime.
         """
         self._ensure_open()
+        _validate_plan_id(plan_id)
+        _require_spot_plan_instrument(instrument)
         client_order_id = _plan_order_id("reg", plan_id, 1)
         existing = self.store.get_order_details(client_order_id)
         if existing is not None:
