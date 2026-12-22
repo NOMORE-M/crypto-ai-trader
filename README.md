@@ -467,11 +467,19 @@ The workflow files under `.github/workflows/` may remain as optional automation,
 
 ### Progress / Next — 22 December 2026
 
-- **Current main:** `df102f4285116461a7f9dfcd83e18210c6c10efc`.
+- **Current main at task-branch creation:** `898a451e417de392bf3293790499966ffd685060` (includes the shared Worker 1/Worker 2 coordination board).
 - **Merged PRs:** [#287](https://github.com/NOMORE-M/crypto-ai-trader/pull/287) at `b3864ee9808140a85dcb59501072146177e18000`, then [#288](https://github.com/NOMORE-M/crypto-ai-trader/pull/288) at `df102f4285116461a7f9dfcd83e18210c6c10efc`; both used normal merge commits.
 - **Final VMware acceptance:** exact combined head `5f51d78790af3f84f753bdc68b6df8227acb6380`, Python 3.12.3; Ruff passed, mypy clean in 20 source files, pytest **620 passed, 1 skipped, 0 failed in 42.68s**, coverage **82%** (12,936 statements; 2,330 missed). The single skip is the opt-in read-only Binance public integration test.
 - **Owner-local files:** the final reported local status preserved `.env.backup.20261212-035855`, `.env.backup.20261212-035902`, `resume-jun2026-nov2026.py` and `src/crypto_trader/trading_execution.py.backup` as untracked files. Do not stage, edit, delete, clean or reset them. No local database or paper-ledger files were touched.
 - **Next:** fast-forward the local `main` checkout to `origin/main` without cleaning the working tree, then continue issue #94's GET-only owner-data gates: confirm fresh quote status, positive point-in-time spread coverage for each selected held-out signal, and exhaustive exact-instrument corporate-action eligibility. Do not train, backfill, promote models, mutate owner databases/catalogues/settings, or enable live execution.
+### Worker 1 status — durable local exchange state (22 December 2026; PR pending)
+
+- Branch: `w1/durable-exchange-state`. Added `SQLiteLocalExchangeState`, a versioned SQLite-backed implementation of the `snapshot()` interface consumed by `BinanceSpotAdapter`.
+- The provider atomically replaces and reloads normalized balances, Spot positions, open-order results, Decimal values and timestamps. It rejects duplicate account rows; an uninitialized store and malformed/unsupported persisted state raise explicit errors rather than being treated as an empty, reconciled account.
+- The provider does **not** seed itself from Binance, store credentials, place orders or wire itself into the application runtime. The application must populate/update it from its own authoritative local ledger through `replace_snapshot()`; until that integration exists, live readiness remains blocked.
+- Added focused tests for fail-closed initialization, persistence across close/reopen, revisions, duplicate rows, corrupted payloads and closed-store behavior. They have not been run in this remote GitHub session; no pass is claimed.
+- **Next:** obtain Worker 2's money-path review, then request one exact-head VMware run of the full suite. Do not merge before both review and green output.
+
 - **Remaining live-readiness gaps:** no application runtime wiring or production durable `LocalExchangeState`; account/region permissions not established; BNB discounts and multi-asset fill fees incomplete; separate Spot TWAP/VP counting remains a conservative assumption; no Margin/Futures adapter.
 ## Roadmap position and next acceptance gates
 
