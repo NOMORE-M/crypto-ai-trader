@@ -2147,3 +2147,15 @@ Owner-supplied VMware acceptance for the initial Worker 2 branch head `20c460636
 - **Known mismatch documented:** `exchanges.base.LocalExchangeStateProvider` exposes `list_local_orders/list_local_positions`, while `BinanceSpotAdapter` currently injects a separate `LocalExchangeState.snapshot()` protocol. PR #293's SQLite implementation follows the snapshot contract. A source-level unification remains follow-up work; the documents do not claim these protocols are interchangeable.
 - Validation: documentation-only review. No Python behavior test is claimed or required for this PR.
 - Safety: no credentials, authenticated account, testnet, local database, WAL/SHM, model artifact, paper ledger or live order was accessed. Live trading remains disabled.
+
+
+## PR #292 — docs: record verified bStocks on-chain multiplier timeline (23 December 2026)
+
+- **Status:** open documentation-only pull request; merge metadata pending.
+- **Pull request:** [#292](https://github.com/NOMORE-M/crypto-ai-trader/pull/292), branch docs/bstocks-onchain-timeline-audit-20261222.
+- **Summary:** separate issuer-reported adjustment time, 01:00 UTC eligibility / multiplier activation and observed 14:30 UTC Spot candle price-basis boundaries for the three reviewed bStocks splits. Record the owner-supplied bounded BNB Chain scan, historical state checks and six public 5m kline observations; refresh the catalogue methodology, audit inventory, README and handover.
+- **Independent-source cross-check:** Binance's three official split notices corroborate eligibility and split-adjusted Spot reopening times. The official bStocks FAQ lists wider corporate-action types and multiple issuer processing methods; therefore the three multiplier scans are positive-event evidence only and do not establish exhaustive bStocks action coverage.
+- **Evidence provenance:** exact chain scan, historical state-call results and kline response values are owner-supplied terminal evidence, identified by hashes in the research note. Worker 2 did not independently replay those calls. No owner-local production catalogue, database, WAL/SHM, settings, model, training state or paper ledger was changed.
+- **Owner VMware validation:** Python 3.12.3, exact PR head `af705374bb2c90c0c2d11a1c5e314a8cf55fdcd8`, Ruff passed, mypy clean in 21 source files, pytest **652 passed / 1 skipped / 0 failed** in 41.71s, 82% coverage. This is a full-suite owner run even though the PR changes documentation only. One optional read-only Binance public integration test was skipped. Full summary: `docs/coordination/vm_results/2026-12-23-w2-bstocks-pr298-no-merge.md`. No Python source or tests changed in PR #292.
+- **Merge status:** no-merge test only; guarded merge-mode rerun remains. The branch is current-main-integrated and passed its exact advertised SHA.
+- **Safety:** do not set corporate-action coverage complete=true; do not train, backfill, promote, change paper state or enable live trading from these three positive events.
