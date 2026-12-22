@@ -286,6 +286,66 @@ async def test_binance_signed_account_request_uses_hmac_and_normalizes_balances(
 
 
 @pytest.mark.asyncio
+async def test_binance_fee_schedule_includes_side_components_and_keeps_discount_conservative(
+) -> None:
+    clock = FakeClock()
+    pair = instrument()
+    requests: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(request.url.path)
+        if request.url.path == "/api/v3/time":
+            return httpx.Response(200, json={"serverTime": int(clock.now_utc().timestamp() * 1000)})
+        if request.url.path == "/api/v3/account/commission":
+            return httpx.Response(
+                200,
+                json={
+                    "standardCommission": {
+                        "maker": "0.001",
+                        "taker": "0.0012",
+                        "buyer": "0.0003",
+                        "seller": "0.0004",
+                    },
+                    "taxCommission": {
+                        "maker": "0.00001",
+                        "taker": "0.00002",
+                        "buyer": "0.00003",
+                        "seller": "0.00004",
+                    },
+                    "specialCommission": {
+                        "maker": "0.0001",
+                        "taker": "0.0002",
+                        "buyer": "0.0003",
+                        "seller": "0.0004",
+                    },
+                    "discount": {
+                        "enabledForAccount": True,
+                        "enabledForSymbol": True,
+                        "discountAsset": "BNB",
+                        "discount": "0.25",
+                    },
+                },
+            )
+        raise AssertionError(f"Unexpected mocked route: {request.url}")
+
+    adapter = make_adapter(httpx.MockTransport(handler), clock, pair)
+    fees = await adapter.get_fee_schedule(pair)
+
+    assert fees.maker_fraction == Decimal("0.00111")
+    assert fees.taker_fraction == Decimal("0.00142")
+    assert fees.buyer_fraction == Decimal("0.00063")
+    assert fees.seller_fraction == Decimal("0.00084")
+    assert fees.maker_fraction_for(OrderSide.BUY) == Decimal("0.00174")
+    assert fees.maker_fraction_for(OrderSide.SELL) == Decimal("0.00195")
+    assert fees.taker_fraction_for(OrderSide.BUY) == Decimal("0.00205")
+    assert fees.taker_fraction_for(OrderSide.SELL) == Decimal("0.00226")
+    # Do not assume sufficient BNB exists when an eventual fill occurs.
+    assert fees.taker_fraction_for(OrderSide.BUY) > Decimal("0.001")
+    assert requests == ["/api/v3/time", "/api/v3/account/commission"]
+    await adapter.close()
+
+
+@pytest.mark.asyncio
 async def test_binance_exchange_info_filters_preserve_market_notional_flags() -> None:
     clock = FakeClock()
     pair = instrument()

@@ -1753,3 +1753,15 @@ done
 - `/api/settings`: read the active `APP_CORPORATE_ACTION_CATALOGUE_PATH`. The application resolves a relative path from its own working directory, so a shell-relative path is conclusive only if that is the same directory. Inspect the real catalogue's path, metadata, validity and exact-instrument coverage read-only; the checked-in empty example is not owner-data evidence.
 - Keep `APP_MODEL_TRAINING_ENABLED=false`. Do not edit the catalogue, database/WAL/SHM, settings, registry, model artifacts or paper ledger; do not backfill, train, promote, request private exchange access or send live orders. Keep `TRADING_MODE=paper`, `LIVE_TRADING_ENABLED=false` and credentials blank.
 
+## Current open task — PR #286, 22 December 2026
+
+- Draft [PR #286 — Binance Spot side-aware commission preflight](https://github.com/NOMORE-M/crypto-ai-trader/pull/286), branch `fix/binance-side-aware-commissions-20261222`.
+- Current exact head at handover update: `b95d2984800b43f4b7ae44fcada7ef9d4eddfb81`. The branch updates the normalized `FeeSchedule` with buyer/seller components and includes the BUY surcharge in the conservative undiscounted quote-balance check. It adds a mocked account-commission regression test.
+- README, audit inventory, research note and change history are updated. VMware validation is **not yet performed** on the exact PR head; do not merge until the owner runs the complete quality suite and supplies the output.
+- No credentials/account, testnet or real order used. Paper-only mode unchanged. Remaining parallel gap: dynamic Binance filters and account-specific asset/order limits; production durable state/runtime wiring and account permission checks remain absent.
+
+**Next:** run the README's single full quality command after syncing the exact PR branch. On green, update PR with the output, merge and remove its task branch. On red, diagnose the pasted traceback and fix on a new branch before rerunning. Then continue with the remaining exchange filter/account-safety gap and the owner-local issue #94 data acceptance; do not start training until its gates are met.
+
+## PR #285 merge metadata correction — 22 December 2026
+
+GitHub reports PR [#285](https://github.com/NOMORE-M/crypto-ai-trader/pull/285) merged at **2026-12-21 23:38:32 UTC** as commit [`dafbfa66ce77143f79955a313b72da98c19e1646`](https://github.com/NOMORE-M/crypto-ai-trader/commit/dafbfa66ce77143f79955a313b72da98c19e1646). The current `main` SHA is that same commit. The stale pending metadata in `docs/CHANGE_HISTORY.md` is corrected in this branch; PR #280 remains the latest code-bearing main merge.

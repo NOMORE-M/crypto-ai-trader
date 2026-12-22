@@ -370,10 +370,16 @@ class BinanceSpotAdapter:
             )
         maker = self._sum_commission_components(payload, "maker")
         taker = self._sum_commission_components(payload, "taker")
+        buyer = self._sum_commission_components(payload, "buyer")
+        seller = self._sum_commission_components(payload, "seller")
+        # Binance's optional BNB discount is intentionally not applied here:
+        # this preflight cannot guarantee that sufficient BNB will exist at fill.
         return FeeSchedule(
             instrument=instrument,
             maker_fraction=maker,
             taker_fraction=taker,
+            buyer_fraction=buyer,
+            seller_fraction=seller,
             observed_at=self._clock.now_utc(),
             source="binance_account_commission",
         )
@@ -599,7 +605,7 @@ class BinanceSpotAdapter:
                 order.instrument.quote_asset,
                 ExchangeBalance(order.instrument.quote_asset, _ZERO),
             ).free
-            required = order.quantity * price * (Decimal("1") + fees.taker_fraction)
+            required = order.quantity * price * (Decimal("1") + fees.taker_fraction_for(order.side))
             if required > available:
                 raise ExchangeAdapterError(
                     ExchangeErrorCode.INSUFFICIENT_BALANCE,
@@ -1299,7 +1305,7 @@ class BinanceSpotAdapter:
         total = _ZERO
         for group in ("standardCommission", "taxCommission", "specialCommission"):
             values = payload.get(group, {})
-            if side in values:
+            if isinstance(values, dict) and side in values:
                 total += Decimal(str(values[side]))
         return total
 

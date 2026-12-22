@@ -2003,9 +2003,21 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 
 ## PR #285 — docs: finalize PR #284 quote-audit merge checkpoint
 
+- **Merged (UTC):** 2026-12-21 23:38:32 UTC (22 December 2026, 10:38:32 Sydney).
+- **Merge commit:** [dafbfa6](https://github.com/NOMORE-M/crypto-ai-trader/commit/dafbfa66ce77143f79955a313b72da98c19e1646).
+- **Pull request:** [#285](https://github.com/NOMORE-M/crypto-ai-trader/pull/285).
+- Records PR #284's verified merge timestamp and commit in the change history.
+- Refreshes the README, audit inventory and next-session handover to identify PR #285 as the latest documentation-only merge while retaining PR #280 as the latest code-bearing merge.
+- No production source, tests, owner-local data, runtime settings, credentials, databases, WAL/SHM, catalogues, model artifacts, paper ledger or trading state are changed. No Python behaviour tests are claimed.
+
+## PR #286 — fix: include buyer and seller commission rates in Spot preflight
+
 - **Merged (UTC):** pending.
 - **Merge commit:** pending.
-- **Pull request:** pending.
-- Records PR #284's verified merge timestamp and commit in the change history.
-- Refreshes the README, audit inventory and next-session handover to identify PR #284 as the latest documentation-only merge while retaining PR #280 as the latest code-bearing merge.
-- No production source, tests, owner-local data, runtime settings, credentials, databases, WAL/SHM, catalogues, model artifacts, paper ledger or trading state are changed. No Python behaviour tests are claimed.
+- **Pull request:** [#286](https://github.com/NOMORE-M/crypto-ai-trader/pull/286) (draft; validation pending).
+- **Branch / exact PR head:** `fix/binance-side-aware-commissions-20261222` (use the current PR head SHA when validating).
+- **Finding:** the Binance adapter used maker/taker commission components only; the official response also supplies buyer/seller components. Omitting them could understate fee estimates and required quote balance.
+- **Change:** normalized `FeeSchedule` retains buyer/seller components and provides side-aware maker/taker rates. Binance BUY funds preflight uses taker + buyer. Optional BNB discounts are not assumed; the full undiscounted rate is retained conservatively.
+- **Regression coverage:** `test_binance_fee_schedule_includes_side_components_and_keeps_discount_conservative` covers the standard, tax, special, buyer, seller and BNB discount response fields and asserts side-specific rates.
+- **Research:** Binance-maintained [Spot Commission Rates FAQ](https://github.com/binance/binance-spot-api-docs/blob/master/faqs/commission_faq.md), read 22 December 2026; the documented formula adds buyer/seller surcharge to maker/taker.
+- **Validation:** exact-head VMware full suite pending; no tests are claimed to have passed. No authenticated account, API key, testnet or live order was used.

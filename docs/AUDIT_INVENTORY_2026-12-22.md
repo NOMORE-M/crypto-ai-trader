@@ -1,7 +1,7 @@
 # Repository audit inventory — 22 December 2026
 
 **Initial audited source:** `main` at `525e886b0dcd073f1e4b9399e8afab8f5e2cb9af` (21 December 2026 UTC; historical 53-file snapshot).
-**Current main refresh:** `main` after code merge PR #280 and documentation-only follow-ups #281/#282 (22 December 2026 UTC; 73 tree entries, 64 blobs and 9 directories).
+**Current main refresh:** `main` at `dafbfa66ce77143f79955a313b72da98c19e1646`, after code merge PR #280 and documentation-only follow-ups #281–#284 (22 December 2026 UTC; 73 tree entries, 64 blobs and 9 directories).
 **Scope:** the historical complete tree plus the current README and local document references, open GitHub issue/PR state, production call paths, associated tests, and same-day primary-source research.
 **Execution boundary:** repository source/docs and public references were reviewed remotely; the owner supplied the exact-head VMware validation transcript for PRs #279/#280. No owner-local database, WAL/SHM, active paper runtime, exchange account or credentials were accessed. No live order was sent.
 
@@ -256,7 +256,7 @@ No commented-out executable blocks or unexplained `pass` bodies were found by th
 
 ## Current 22 December post-merge addendum
 
-- **Current `main`:** contains code-bearing PR #280 plus documentation-only follow-ups #281–#284; PR #284 merged as `3c8eb1f3d463568cc53c723b69c5ee3ae3fd2435` at 2026-12-21 23:37:15 UTC. At the PR #280 code-merge point, the tree SHA `0bf85c9bca58cd6e9bf055e0fc21ae9256aeea7d` was identical to the exact owner-tested integration tree at `7964281346b4e5c6736c7ddbbadac7859fde1a8c`. The later documentation merges changed only Markdown; all 37 `src/` and `tests/` blob SHAs remain identical to that tested tree.
+- **Current `main`:** contains code-bearing PR #280 plus documentation-only follow-ups #281–#285; PR #284 merged as `3c8eb1f3d463568cc53c723b69c5ee3ae3fd2435` at 23:37:15 UTC and PR #285 as `dafbfa66ce77143f79955a313b72da98c19e1646` at 23:38:32 UTC on 21 December 2026. At the PR #280 code-merge point, the tree SHA `0bf85c9bca58cd6e9bf055e0fc21ae9256aeea7d` was identical to the exact owner-tested integration tree at `7964281346b4e5c6736c7ddbbadac7859fde1a8c`. The later documentation merges changed only Markdown; all 37 `src/` and `tests/` blob SHAs remain identical to that tested tree.
 - **PR #279:** merged as `ccfd74713bda7a3edc3d4803751068d8c8903d37`. Adds read-only batch-cadence/receive-time/gap reporting and strict JSON-integer bucket timestamp handling in both quote-continuity and batch-cadence SQL queries.
 - **PR #280:** merged as `ec307f8b3ca442da8f332d747eafe5023efea4aa`. Exposes existing paper risk limits to validated environment/dashboard configuration and prevents bool-as-int/float coercion.
 - **Latest owner VMware validation (Python 3.12.3, exact tested head `7964281346b4e5c6736c7ddbbadac7859fde1a8c`):** Ruff all checks passed; mypy no issues in 20 source files; pytest **601 passed, 1 skipped, 0 failed in 55.61s**; coverage **82%** (12,633 statements; 2,312 missed). The optional read-only Binance public integration test was skipped because `BINANCE_PUBLIC_INTEGRATION=1` was not enabled.
@@ -289,3 +289,12 @@ done
 ```
 
 Keep `APP_MODEL_TRAINING_ENABLED=false`. Do not call POST `/api/training/run`, backfill, train, promote or modify the owner database/WAL/SHM, catalogue, settings, registry or paper ledger. Live trading remains disabled.
+
+## 2026-12-22 addendum — Binance commission calculation defect
+
+- **Files:** `src/crypto_trader/exchanges/base.py` (`FeeSchedule`); `src/crypto_trader/exchanges/binance/spot.py` (`get_fee_schedule`, BUY quote-balance precheck, commission-component summation); `tests/test_binance_spot_adapter.py` (mocked commission response regression).
+- **Cause:** the Binance account-commission response has separate `maker`, `taker`, `buyer` and `seller` components in `standardCommission`, `taxCommission` and `specialCommission`. The former parser summed only maker/taker. The BUY funds precheck also used only the taker total.
+- **Impact:** side-specific fee estimates and BUY quote-funds preflight could be understated when buyer/seller components are non-zero. No actual account commission rate was accessed.
+- **Change on `fix/binance-side-aware-commissions-20261222`:** the normalized fee schedule now records buyer/seller rates and exposes side-aware maker/taker totals; the BUY precheck uses taker + buyer. The optional BNB discount is deliberately not applied, so the precheck retains the full undiscounted rate.
+- **Regression:** `test_binance_fee_schedule_includes_side_components_and_keeps_discount_conservative` covers all three commission component groups and BNB discount flags. Full owner VMware validation is pending; no tests are claimed to pass on this branch.
+- **Remaining fee limitation:** `OrderResult` still supports one commission asset per order. A fill sequence charging fees in multiple assets is not faithfully represented by that shape and needs a separate normalized multi-fee change before live use.
