@@ -149,7 +149,12 @@ fi
 log="$home_dir/branch_cleanup.log"
 grep -Fq "SKIP: atomic remote delete rejected for origin/$remote_race_branch" "$log"
 grep -Fq "SKIP: atomic local delete rejected for $local_race_branch" "$log"
+if grep -Fq "REMOTE: origin |" "$log"; then
+    echo "FAIL: symbolic origin/HEAD was reported as a real remote branch." >&2
+    exit 1
+fi
 
+echo "PASS: symbolic origin/HEAD is excluded from the branch audit."
 echo "PASS: merged local ref removed independently of unmerged same-name remote ref."
 echo "PASS: remote expected-SHA lease preserved a ref moved after validation."
 echo "PASS: local expected-OID delete preserved a ref moved after validation."
