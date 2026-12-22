@@ -23,7 +23,7 @@ Worker 2 per-writer task board and assumptions are in [docs/coordination/W2.md](
 
 | From | To | What | Repro |
 |---|---|---|---|
-| Worker 2 | Worker 1 | [H-W2-to-W1-001](coordination/handoffs/H-W2-to-W1-001-branch-cleanup-helper.md): PR #295 helper branch lacks `scripts/cleanup_branches.sh` and does not invoke it after the VM branch loop, contrary to current `AGENTS.md`. Worker 1 owns the fix. | `git ls-tree -r --name-only origin/w1/vm-test-runner | grep -Fx 'scripts/cleanup_branches.sh'` returns no match. |
+| Worker 2 | Worker 1 | [H-W2-to-W1-001](coordination/handoffs/H-W2-to-W1-001-branch-cleanup-helper.md) is resolved at PR #295's current source head: cleanup helper added and invoked after loop. [H-W2-to-W1-002](coordination/handoffs/H-W2-to-W1-002-cleanup-local-merged-branch.md) remains open: local branch deletion can be skipped when a same-name remote tip is unmerged. | Temporary bare-repository reproduction confirms local tip is merged but processed-set guard skips it. |
 
 ## Open questions for the human
 
