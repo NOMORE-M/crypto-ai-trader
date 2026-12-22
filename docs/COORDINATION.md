@@ -17,14 +17,14 @@ Worker 2 per-writer task board and assumptions are in [docs/coordination/W2.md](
 | [WORKER 2] bStocks timeline evidence | Worker 2 | `docs/bstocks-onchain-timeline-audit-20261222`, [PR #292](https://github.com/NOMORE-M/crypto-ai-trader/pull/292) | First resumed 5m candles verified at 14:30 UTC for all three reviewed pairs; production catalogue untouched. |
 | [WORKER 1] Exchange adapter / strategy API contracts | Worker 1 | `w1/exchange-strategy-contracts`, [PR #297](https://github.com/NOMORE-M/crypto-ai-trader/pull/297) | Worker 2 APPROVED current synced head `e439fd5e1ce5b3f9331651537888b3e610dab40c`; change-history link is correct and protocol mismatch is explicitly documented. Docs-only; no Python behavior tests required. |
 | [WORKER 2] Independent baseline / long-cycle accumulation strategy evaluation | Worker 2 | Future evaluation branch | Research and source paths reviewed; no new OOS/backtest metrics. Issue #94 owner data still blocks evaluation; continue only after quote/corporate-action evidence is accepted. |
-| [WORKER 1] VMware test/merge/cleanup helper | Worker 1 | `w1/vm-test-runner`, [PR #295](https://github.com/NOMORE-M/crypto-ai-trader/pull/295) | Current synced head `7be73ab5aec53ed7ffcea3ea68127748c4292581`; H001/H002 fixed; H003 exact-SHA deletion race remains open, COMMENT review `6461365048`. Do not merge/apply cleanup until conditional remote/local deletion is added and tested. |
+| [WORKER 1] VMware test/merge/cleanup helper | Worker 1 | `w1/vm-test-runner`, [PR #295](https://github.com/NOMORE-M/crypto-ai-trader/pull/295) | Synced current head `e7724de64dc74071d7cd896a8b5ae6f1f2382c2c`; H-W2-to-W1-001/002/003 are resolved in source. Remote deletion has an expected-SHA lease, local deletion an expected-OID atomic ref update, and a race fixture verifies moved tips survive. Worker 2 APPROVED exact head `6461448287`. Owner VMware syntax/full no-merge preflight pending. |
 | [BOTH] README and coordination upkeep; keep main green | BOTH | Per task | Ongoing |
 
 ## Handoffs
 
 | From | To | What | Repro |
 |---|---|---|---|
-| Worker 2 | Worker 1 | H-W2-to-W1-001 (missing cleanup helper) and H-W2-to-W1-002 (merged-local branch skip) are resolved in current PR #295 source. [H-W2-to-W1-003](coordination/handoffs/H-W2-to-W1-003-exact-sha-delete-race.md) remains open: generic remote/local deletion does not atomically bind to the checked SHA. | Ref may move after SHA pre-check but before `git push --delete` / `git branch -D`. |
+| Worker 2 | Worker 1 | H-W2-to-W1-001/002/003 are resolved in PR #295 source. The exact-SHA deletion race is closed by the expected-old-SHA remote lease, expected-old-OID local ref update, and move-after-check regression fixture. | The fixture advances both refs between validation and delete; both new tips survive. |
 
 ## Open questions for the human
 
@@ -34,7 +34,7 @@ Worker 2 per-writer task board and assumptions are in [docs/coordination/W2.md](
 ## Pending VM test requests
 
 - PR #291 is complete and merged as `7e282c29e2ad59ca761f1a00995c4bc1fe2b63c3`; exact tested head `8d91a03a7f079fa33e5616f81447cdb293cb49b8` passed Ruff/mypy and pytest **625 passed, 1 skipped**, 82% coverage.
-- Current combined VM request: PRs #293–#295 are synced with current main. After Worker 1 resolves H-W2-to-W1-003, syntax-check all three helper scripts and run `bash scripts/vm_test.sh --no-merge w1/vm-test-runner w1/durable-exchange-state-hardening w1/spot-accumulation-execution`. This is the owner-VM stop reason; no merge or cleanup-apply operation is part of the preflight.
+- Current combined VM request: all PRs #293–#295 are synced with current main and H-W2-to-W1-001/002/003 are fixed in PR #295. Run `bash -n` on all three helper scripts, then `bash scripts/vm_test.sh --no-merge w1/vm-test-runner w1/durable-exchange-state-hardening w1/spot-accumulation-execution`. Owner VMware is the remaining acceptance gate; no merge or cleanup-apply operation is part of this preflight.
 
 
 ### Worker 2 VMware validation and repair checkpoint — 22 December 2026
