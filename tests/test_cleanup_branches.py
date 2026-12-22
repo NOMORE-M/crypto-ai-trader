@@ -20,6 +20,7 @@ def test_cleanup_deletes_merged_local_ref_without_deleting_unmerged_remote_ref()
         f"cleanup regression fixture failed (exit {result.returncode})\n"
         f"stdout:\n{result.stdout}\nstderr:\n{result.stderr}"
     )
+    assert "PASS: symbolic origin/HEAD is excluded from the branch audit." in result.stdout
     assert (
         "PASS: merged local ref removed independently of unmerged "
         "same-name remote ref."
