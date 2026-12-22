@@ -2080,3 +2080,14 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 ## 22 December 2026 — Worker 2 exact-head validation follow-up
 
 Owner-supplied VMware acceptance for the initial Worker 2 branch head `20c460636f88173c36d5c183ad6ca451eb9fd831`: Ruff passed, mypy passed on 20 source files, pytest had 2 failures, 623 passes and 1 optional Binance integration skip. The failures were a malformed OHLC fixture in the trailing-stop regression and a diagnostic-ordering issue that masked a candle gap as a horizon-endpoint mismatch. Both were corrected on `w2/code-model-audit-20261222`. The corrected branch remains unmerged pending a new exact-head full Ruff/mypy/pytest run.
+
+
+## PR #294 — paper Spot accumulation execution (22 December 2026)
+
+- Pull request: [#294](https://github.com/NOMORE-M/crypto-ai-trader/pull/294), branch `w1/spot-accumulation-execution`.
+- Adds an operator-defined paper-only Spot execution contract in `trading_execution.py`: descending limit BUY DCA tranches sized from quote budget and fee reserve; ascending reduce-only limit SELL take-profit tranches; stop/trailing protection for the unallocated remainder; and an idempotent regime-change reduce-only market exit hook.
+- Uses Decimal sizing and supplied current instrument tick/lot/minimum fields; rejects fee assumptions below configured paper fee rates. Stable plan/tranche IDs prevent duplicate order creation on replay. Changed parameters under an existing profit-plan ID are rejected before protective state is altered.
+- It deliberately does not generate cycle-low signals, sentiment, entry/exit thresholds, price targets or regime classifications. It does not claim historical or forward profitability. Worker 2's independent multi-cycle, after-cost backtest remains necessary.
+- Adds `tests/test_spot_accumulation.py` for fee-aware limit sizing, tick/lot and minimum checks, collapsed price levels after tick rounding, DCA resting/retry behavior, scaled TP fills, residual trailing exit and regime-exit cancellation/idempotency.
+- Design/limits are documented in `docs/SPOT_ACCUMULATION_EXECUTION.md`. Keep Spot only, paper only, no leverage, no authenticated requests and no live orders.
+- **Validation pending:** this GitHub-only session did not run Ruff, mypy or pytest. Do not merge until the full exact-head VMware command in the README passes and Worker 2 has reviewed the money-path diff.
