@@ -26,7 +26,7 @@ A local-first cryptocurrency market-intelligence, upward-surge forecasting and p
 
 ### Latest merged-code checkpoint — 22 December 2026
 
-- **Latest code-bearing merge:** PR #280, merge commit `ec307f8b3ca442da8f332d747eafe5023efea4aa`. Documentation-only follow-ups #281–#284 were merged afterwards; PR #284 merged at 2026-12-21 23:37:15 UTC as `3c8eb1f3d463568cc53c723b69c5ee3ae3fd2435`. The current tree has 73 entries (64 blobs, 9 directories); all 37 `src/` and `tests/` blobs remain identical to the exact VMware-tested integration tree.
+- **Latest code-bearing merge:** PR #280, merge commit `ec307f8b3ca442da8f332d747eafe5023efea4aa`. Documentation-only follow-ups #281–#285 were merged afterwards; PR #284 merged at 23:37:15 UTC as `3c8eb1f3d463568cc53c723b69c5ee3ae3fd2435` and PR #285 at 23:38:32 UTC as `dafbfa66ce77143f79955a313b72da98c19e1646` on 21 December 2026. The current tree has 73 entries (64 blobs, 9 directories); all 37 `src/` and `tests/` blobs remain identical to the exact VMware-tested integration tree.
 - **PR #279 — quote-batch cadence diagnostics:** merged at 2026-12-21 22:56:22 UTC as merge commit `ccfd74713bda7a3edc3d4803751068d8c8903d37`. Adds a read-only cross-symbol snapshot batch/cadence report, receive-time summaries, expected/missing slots and inter-batch gaps; fractional JSON `bucket_start_ms` values remain invalid rather than being truncated.
 - **PR #280 — configurable paper hard-risk limits:** merged at 2026-12-21 22:56:41 UTC as merge commit `ec307f8b3ca442da8f332d747eafe5023efea4aa`. Existing order-notional, per-instrument exposure, portfolio exposure, daily-loss and drawdown defaults are exposed through validated environment/dashboard settings. Boolean-as-integer/float values are rejected.
 - **Owner VMware acceptance:** exact tested integration head `7964281346b4e5c6736c7ddbbadac7859fde1a8c`, Python 3.12.3. Ruff: **All checks passed**; strict mypy: **no issues in 20 source files**; pytest: **601 passed, 1 skipped, 0 failed in 55.61s**; total coverage **82%** (12,633 statements; 2,312 missed). The single skip is the optional read-only Binance public integration test gated by `BINANCE_PUBLIC_INTEGRATION=1`.
@@ -35,6 +35,7 @@ A local-first cryptocurrency market-intelligence, upward-surge forecasting and p
 - **Open owner-data gate:** issue [#94](https://github.com/NOMORE-M/crypto-ai-trader/issues/94) remains open. The batch report is diagnostic only; it does not establish selected-signal spread coverage, feature-cutoff validity or complete exact-instrument corporate-action eligibility.
 - **Open draft PR #286 — [Binance Spot side-aware commissions](https://github.com/NOMORE-M/crypto-ai-trader/pull/286):** parses maker/taker plus buyer/seller components and uses a conservative undiscounted BUY quote-balance precheck. VMware validation on the PR head is pending.
 - **Open draft PR #287 — [dynamic and account-specific Binance Spot filters](https://github.com/NOMORE-M/crypto-ai-trader/pull/287):** adds dynamic price bands, normal + Spot TWAP/VP open-order counts, `MAX_POSITION`, `MAX_ASSET`, `/myFilters` overrides and batched open-order symbol resolution. VMware validation on the PR head is pending.
+- **Open draft PR #288 — [protective-exit deferred quote audit](https://github.com/NOMORE-M/crypto-ai-trader/pull/288):** removes a stale cross-instrument ticker read from the deferred-exit journal path; exact-head VMware validation is pending.
 - These draft branches do **not** change the tested `main` commit above. No local Ruff, mypy or pytest run was possible in this session; no new passing result is claimed.
 - **Safety and model evidence:** remain paper-only with live trading disabled and private keys blank. No new walk-forward OOS performance, after-cost profitability, drawdown or complete multi-cycle/DCA evidence was produced by these code changes.
 
@@ -509,6 +510,7 @@ The project remains at **Stage 6 — paper validation and evidence-led improveme
 - [Multi-strategy research specification](docs/multi_strategy_research_specification.md) — research specification, not an approved strategy implementation.
 - [22 December repository audit inventory](docs/AUDIT_INVENTORY_2026-12-22.md) — complete tracked-file map, execution path, code-audit findings, unfinished work and continuation order.
 - [22 December model, strategy and exchange research](docs/research/2026-12-22_model_strategy_exchange_audit.md) — primary-source Binance API, market-prediction, Australian product-scope and methodology review.
+- [22 December Binance Spot order-safety research](docs/research/2026-12-22_binance_spot_order_safety.md) — official commission, dynamic/account filter, reference-price and TWAP/VP request-weight contracts for PRs #286/#287.
 - [Change history](docs/CHANGE_HISTORY.md) — dated record of merged changes.
 - [Next-session handover](docs/NEXT_SESSION_HANDOVER.md) — current branch/PR state, safety boundaries, owner-PC evidence gaps and exact continuation steps.
 
