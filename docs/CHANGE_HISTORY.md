@@ -2081,7 +2081,7 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 
 Owner-supplied VMware acceptance for the initial Worker 2 branch head `20c460636f88173c36d5c183ad6ca451eb9fd831`: Ruff passed, mypy passed on 20 source files, pytest had 2 failures, 623 passes and 1 optional Binance integration skip. The failures were a malformed OHLC fixture in the trailing-stop regression and a diagnostic-ordering issue that masked a candle gap as a horizon-endpoint mismatch. Both were corrected on `w2/code-model-audit-20261222`. The corrected branch remains unmerged pending a new exact-head full Ruff/mypy/pytest run.
 
-## PR #297 — docs: define exchange adapter and strategy API contracts (22 December 2026)
+## PR #297 — docs: define exchange adapter and strategy API contracts (23 December 2026)
 
 - Merged (UTC): pending
 - Merge commit: pending
