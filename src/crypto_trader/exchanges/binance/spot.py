@@ -8,7 +8,6 @@ the process environment.
 from __future__ import annotations
 
 import asyncio
-from dataclasses import replace
 import hashlib
 import hmac
 import json
@@ -17,6 +16,7 @@ import math
 import re
 import sqlite3
 from collections.abc import Mapping, Sequence
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from typing import Any, Protocol, cast
