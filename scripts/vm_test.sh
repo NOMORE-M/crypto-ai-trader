@@ -79,7 +79,8 @@ cleanup_temp() {
             git -C "$REPO_ROOT" worktree remove --force "$worktree" >/dev/null 2>&1 || true
         fi
     done
-    git -C "$REPO_ROOT" worktree prune >/dev/null 2>&1 || true
+    # Remove only worktrees created by this invocation; do not prune
+    # unrelated stale registrations belonging to the owner's other worktrees.
     rm -rf "$TEMP_DIR"
 }
 trap cleanup_temp EXIT
