@@ -17,7 +17,7 @@ Worker 2 per-writer task board and assumptions are in [docs/coordination/W2.md](
 | [WORKER 2] bStocks timeline evidence | Worker 2 | `docs/bstocks-onchain-timeline-audit-20261222`, [PR #292](https://github.com/NOMORE-M/crypto-ai-trader/pull/292) | First resumed 5m candles verified at 14:30 UTC for all three reviewed pairs; production catalogue untouched. |
 | [WORKER 1] Exchange adapter / strategy API contracts | Worker 1 | `w1/exchange-strategy-contracts`, [PR #297](https://github.com/NOMORE-M/crypto-ai-trader/pull/297) | Worker 2 APPROVED latest docs-only head `90f781c27d5efa1dfdd36fa6b3c53c1ca15c2730` (review `6461595557`); source-derived mismatch is explicit. |
 | [WORKER 2] Independent baseline / long-cycle accumulation strategy evaluation | Worker 2 | Future evaluation branch | Research and source paths reviewed; no new OOS/backtest metrics. Issue #94 owner data still blocks evaluation; continue only after quote/corporate-action evidence is accepted. |
-| [WORKER 1] VMware test/merge/cleanup helper | Worker 1 | `w1/vm-test-runner`, [PR #295](https://github.com/NOMORE-M/crypto-ai-trader/pull/295) | Worker 2 APPROVED latest head `7b22b32c38075fe88c27f0da4b7beca3dbaeb419` (review `6461594823`); exact-SHA remote lease, local expected-OID delete and race fixture present. Owner VMware validation pending. |
+| [WORKER 1] VMware test/merge/cleanup helper | Worker 1 | `w1/vm-test-runner`, [PR #295](https://github.com/NOMORE-M/crypto-ai-trader/pull/295) | Worker 2 APPROVED exact head `799b27c5cce918f9b9c85ed46890386660c61f17` (review `6463286279`); owner VMware exact-head batch passed Ruff, strict mypy (20 files), pytest 626 passed / 1 skipped, 82% coverage; REPO_ROOT isolation and all cleanup race assertions passed. Cleanup was dry-run only. |
 | [BOTH] README and coordination upkeep; keep main green | BOTH | Per task | Ongoing |
 
 ## Handoffs
@@ -34,7 +34,7 @@ Worker 2 per-writer task board and assumptions are in [docs/coordination/W2.md](
 ## Pending VM test requests
 
 - PR #291 is complete and merged as `7e282c29e2ad59ca761f1a00995c4bc1fe2b63c3`; exact tested head `8d91a03a7f079fa33e5616f81447cdb293cb49b8` passed Ruff/mypy and pytest **625 passed, 1 skipped**, 82% coverage.
-- Current combined VM request: PRs #293–#295 are synced with current main and all cleanup handoffs are fixed in PR #295. Run `bash -n` on `run_tests.sh`, `vm_test.sh`, `cleanup_branches.sh` and `test_cleanup_branches.sh`, then `bash scripts/vm_test.sh --no-merge w1/vm-test-runner w1/durable-exchange-state-hardening w1/spot-accumulation-execution`. This is the owner-VM acceptance gate; no merge/cleanup-apply operation is part of the preflight.
+- Owner VMware exact-head batch (23 Dec 2026) is green: #295 `799b27c5cce918f9b9c85ed46890386660c61f17` (626 passed / 1 skipped), #293 `9d95cac4033158d6cd9281344f672d3c9c061edc` (637 / 1 skipped) and #294 `0c6d8696aef4b57ee18cfbd115b63a06c21b9227` (639 / 1 skipped), each at 82% coverage with Ruff/mypy passing. Full record: `docs/coordination/vm_results/2026-12-23-pr295-exact-head-batch.md`. Next dependency: merge PR #296 to publish the formal #293/#294 Worker 2 review files, then merge #295, #293 and #294 via the owner VMware helper in that order. No new strategy profitability or live-trading claim.
 
 
 ### Worker 2 VMware validation and repair checkpoint — 22 December 2026
