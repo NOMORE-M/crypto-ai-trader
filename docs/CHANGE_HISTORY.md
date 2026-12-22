@@ -2065,8 +2065,8 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 
 ## PR #291 — fix: preserve product identity and conservative future labels
 
-- Merged (UTC): pending.
-- Merge commit: pending.
+- Merged (UTC): pending
+- Merge commit: pending
 - Pull request: [#291](https://github.com/NOMORE-M/crypto-ai-trader/pull/291).
 - Summary: Correct four W2-owned code-audit findings. Include `market_type` and `product_type` in SQLite market-observation identity and instrument reads; defer newly raised OHLC trailing stops to the next candle; reject forward outcomes whose target time falls inside an OHLC candle and require runtime forecast horizons to align to the configured candle interval; and use the full market/product provenance key in temporal-split duplicate detection.
 - Compatibility: bumped outcome-sampling method version from 5 to 6 for the changed trailing-return and horizon-boundary labels. Version-5 model candidates are not compatible with the new outcome-generation semantics.
