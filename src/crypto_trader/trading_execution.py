@@ -3179,16 +3179,17 @@ class TradingExecutionModule(OrderExecutor):
             raise PaperPortfolioError("Market ticker is stale.")
         return ticker
 
-    def _record_protective_quote_unavailable(
+    async def _record_protective_quote_unavailable(
         self,
         instrument: Instrument,
         error: Exception,
     ) -> None:
-        """Log a failed protective quote read and persist its per-plan streak."""
-        failures = self.store.record_protective_quote_unavailable(
-            instrument,
-            self.clock.now_utc(),
-        )
+        """Persist a quote failure while serializing against risk-increasing entries."""
+        async with self._order_lock:
+            failures = self.store.record_protective_quote_unavailable(
+                instrument,
+                self.clock.now_utc(),
+            )
         if failures is None:
             return
         _LOGGER.warning(
@@ -3205,12 +3206,13 @@ class TradingExecutionModule(OrderExecutor):
                 instrument.symbol,
             )
 
-    def _reset_protective_quote_unavailable(self, instrument: Instrument) -> None:
+    async def _reset_protective_quote_unavailable(self, instrument: Instrument) -> None:
         """Clear a plan's failure streak after a fresh, valid protective quote."""
-        self.store.reset_protective_quote_unavailable(
-            instrument,
-            self.clock.now_utc(),
-        )
+        async with self._order_lock:
+            self.store.reset_protective_quote_unavailable(
+                instrument,
+                self.clock.now_utc(),
+            )
 
     def _execution_price(
         self,
@@ -3855,7 +3857,7 @@ class TradingExecutionModule(OrderExecutor):
                 ticker = await self._get_valid_ticker(plan.instrument)
             except Exception as exc:
                 # A stale/unavailable quote must never trigger a guessed exit price.
-                self._record_protective_quote_unavailable(plan.instrument, exc)
+                await self._record_protective_quote_unavailable(plan.instrument, exc)
                 continue
             self.store.update_mark(
                 plan.instrument, ticker.last_price, ticker.observed_at
@@ -3959,7 +3961,7 @@ class TradingExecutionModule(OrderExecutor):
                 if plan.deferred_side is not None:
                     exit_side = plan.deferred_side
             if trigger is None:
-                self._reset_protective_quote_unavailable(plan.instrument)
+                await self._reset_protective_quote_unavailable(plan.instrument)
                 if plan_quantity != plan.quantity:
                     self.store.update_exit_plan_quantity(
                         plan.instrument, plan_quantity, self.clock.now_utc()
@@ -3985,7 +3987,7 @@ class TradingExecutionModule(OrderExecutor):
                 ticker = await self._get_valid_ticker(plan.instrument)
             except Exception as exc:
                 # The trigger has already fired; preserve it without guessing a price.
-                self._record_protective_quote_unavailable(plan.instrument, exc)
+                await self._record_protective_quote_unavailable(plan.instrument, exc)
                 self.store.defer_exit_plan(
                     plan.instrument,
                     reason="protective_exit_executable_price_unavailable",
@@ -3997,7 +3999,7 @@ class TradingExecutionModule(OrderExecutor):
                     checked_at=now,
                 )
                 continue
-            self._reset_protective_quote_unavailable(plan.instrument)
+            await self._reset_protective_quote_unavailable(plan.instrument)
             self.store.update_mark(
                 plan.instrument, ticker.last_price, ticker.observed_at
             )
