@@ -229,8 +229,16 @@ class SpotAccumulationPlanner:
         price_step, quantity_step = _require_plan_increments(instrument)
         fee_multiplier = _ONE + plan.fee_reserve_fraction
         orders: list[OrderRequest] = []
+        previous_limit: Decimal | None = None
         for index, tranche in enumerate(plan.tranches, start=1):
             limit_price = _round_down_to_increment(tranche.limit_price, price_step)
+            if limit_price <= _ZERO or (
+                previous_limit is not None and limit_price >= previous_limit
+            ):
+                raise ValueError(
+                    "Accumulation tranche prices must remain distinct after tick rounding."
+                )
+            previous_limit = limit_price
             tranche_budget = plan.quote_budget * tranche.budget_fraction
             quantity = _round_down_to_increment(
                 tranche_budget / (limit_price * fee_multiplier),
@@ -281,8 +289,14 @@ class SpotAccumulationPlanner:
             / (_ONE - plan.exit_fee_fraction)
         )
         orders: list[OrderRequest] = []
+        previous_limit: Decimal | None = None
         for index, tranche in enumerate(plan.tranches, start=1):
             limit_price = _round_up_to_increment(tranche.limit_price, price_step)
+            if previous_limit is not None and limit_price <= previous_limit:
+                raise ValueError(
+                    "Profit-taking tranche prices must remain distinct after tick rounding."
+                )
+            previous_limit = limit_price
             if limit_price <= breakeven_price:
                 raise ValueError(
                     "Profit-taking limit must exceed fee-adjusted average entry price."
@@ -383,8 +397,15 @@ def _validate_planned_order_size(
     quantity: Decimal,
     limit_price: Decimal,
 ) -> None:
+    if not limit_price.is_finite() or limit_price <= _ZERO:
+        raise ValueError("Planned order limit price must be positive and finite.")
     if quantity <= _ZERO or not quantity.is_finite():
         raise ValueError("Planned order is below one quantity increment.")
+    if (
+        instrument.quantity_increment is not None
+        and quantity % instrument.quantity_increment != _ZERO
+    ):
+        raise ValueError("Planned order quantity violates the instrument increment.")
     if instrument.min_quantity is not None and quantity < instrument.min_quantity:
         raise ValueError("Planned order is below the instrument minimum quantity.")
     if instrument.min_notional is not None and quantity * limit_price < instrument.min_notional:
