@@ -1,5 +1,16 @@
 # Next-session handover — Crypto AI Trader
 
+## Current Worker 1 continuation — durable exchange-state hardening (22 December 2026)
+
+- Current `main` at task start: `6edf1dc621431a37aff90a31b9315f9f7df07313`; replacement task branch: `w1/durable-exchange-state-hardening`.
+- PR #290's Worker 2 review identified two defects in `SQLiteLocalExchangeState.replace_snapshot`: replacement could rewrite an unsupported schema as version 1, and a delayed caller could overwrite newer balances/positions/orders. PR #293 carries the original provider/tests onto current main and fixes both.
+- Writes now validate schema under `BEGIN IMMEDIATE`, require `expected_revision` for replacement of an initialized row, compare-and-swap the revision and reject earlier snapshot timestamps. Three regression tests cover schema downgrade, stale timestamp and stale concurrent writer.
+- **No tests have been run in this session.** On the owner's VMware, fetch and checkout `w1/durable-exchange-state-hardening`, record the exact HEAD and Python version, and run the README full suite: `ruff check src tests && mypy && pytest --cov=crypto_trader --cov-report=term-missing`. Paste the full output. Preserve the four owner-local untracked files and all databases/WAL/SHM; never clean/reset or patch the local checkout.
+- Money-path merge requires Worker 2 re-review of both findings after the exact-head suite passes. PR #290 is superseded by #293 and must not merge.
+- No strategy thresholds were added: existing research does not establish a validated cycle-low/DCA rule or after-cost multi-cycle performance. Continue Spot-only, paper-only; do not use API keys, private account endpoints or place orders. Runtime wiring and account eligibility remain open.
+
+---
+
 
 ## CURRENT AUTHORITATIVE CHECKPOINT — 22 December 2026 (Sydney)
 
