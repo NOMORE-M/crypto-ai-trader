@@ -6765,6 +6765,31 @@ def test_strategy_label_enters_at_next_candle_open_not_feature_close() -> None:
     assert label.strategy_exit_reason == "horizon-expiry"
 
 
+def test_labeler_rejects_horizon_ending_inside_a_candle() -> None:
+    anchor_open = BASE
+    anchor = replace(
+        candle(0, "100"),
+        timeframe="5m",
+        close_time=anchor_open + timedelta(minutes=5) - timedelta(milliseconds=1),
+    )
+    next_open = anchor_open + timedelta(minutes=5)
+    future = replace(
+        candle(5, "110", "120", "90"),
+        timeframe="5m",
+        close_time=next_open + timedelta(minutes=5) - timedelta(milliseconds=1),
+    )
+    features = PredictionFeatures.from_analysis(analysis_for(anchor))
+
+    # A one-minute horizon falls inside the next five-minute OHLC candle.
+    # Its later high/low/close cannot be used as though they occurred by +1m.
+    with pytest.raises(IncompleteOutcomeWindowError, match="inside a candle"):
+        _test_labeler().label(
+            features,
+            (anchor, future),
+            PredictionHorizon("1m", timedelta(minutes=1)),
+        )
+
+
 def test_strategy_label_records_stop_first_for_same_candle_collision() -> None:
     rows = (
         candle(0, "100", "101", "99"),
