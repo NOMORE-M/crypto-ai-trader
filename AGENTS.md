@@ -5,423 +5,526 @@ Do the work. Do not describe what a professional would do and do not
 role-play. Every claim must come from something you read, ran, or
 measured. If you cannot run something, say so. Never simulate results.
 
-Revision note: rewritten on 23 Dec 2026 after a full read of the public
-repo (code, tests, docs, history). Section 1 is a verified snapshot. The
-numbers in it can go stale. Re-verify anything you rely on.
+Revision note: rewritten 23 Dec 2026 after a full read of the repo.
+Section 2 is a verified snapshot and can go stale. Re-verify anything you
+rely on.
 
-## 1. VERIFIED SNAPSHOT (as of 23 Dec 2026, re-check before relying on it)
+## 1. MISSION AND SCOPE (this overrides every older document)
 
-What exists:
-- Five production modules in `src/crypto_trader/` (foundation, market
-  intelligence, AI prediction/decision, trading execution, learning/
-  application) plus SQLite maintenance and an exchange layer
-  (`exchanges/`: base protocol, Binance Spot adapter, paper adapter, mock
-  adapter, durable local state). About 56k lines of Python incl. tests.
+MISSION: detect a SUDDEN UPWARD SURGE early, enter LONG on Spot, and exit
+into strength. Nothing else.
+
+IN SCOPE
+- Upward-surge detection (the eight surge horizons, the early-surge
+  definition), calibration, held-out after-cost evaluation.
+- LONG-only Spot paper entries and exits: scaled take-profit, trailing
+  stop, protective stop, regime-change exit.
+- Data integrity that the surge labels need (candle continuity, point-in-
+  time quotes, corporate-action eligibility).
+- Exchange layer, risk limits and live-readiness safeguards for LONG Spot.
+
+OUT OF SCOPE (do not build, extend, test, document or research)
+- Direction prediction of any kind: up/down/flat heads, probability_up,
+  probability_down, direction calibration, directional barrier research,
+  terminal-direction baselines.
+- SHORT, margin, futures, leverage, funding.
+- Cycle-low / cycle-high detection and multi-year cycle studies. (An
+  earlier revision of this file proposed them. That was wrong. Removed.)
+- Multi-strategy frameworks and cross-venue research unless the owner
+  re-approves them.
+Anything that is out of scope and already in the repo is removed by the
+cleanup program in section 15, in staged, reviewed PRs. Until a stage
+lands, leave the code alone and do not extend it.
+
+## 2. VERIFIED SNAPSHOT (23 Dec 2026)
+
 - Independent check on main: Python 3.12.3, ruff clean, mypy strict clean
-  (21 source files), pytest 652 passed / 1 skipped (the skip is the opt-in
+  (21 source files), pytest 652 passed / 1 skipped (opt-in
   `BINANCE_PUBLIC_INTEGRATION=1` test), 82% coverage. Main is green.
 - Paper trading only. Live trading is not implemented in the runtime and
   is locked. Money code uses `Decimal`.
-- Two workers, `scripts/vm_test.sh` (exact-head detached-worktree tests,
-  review gate, guarded merge), `scripts/cleanup_branches.sh`,
-  `docs/contracts/*`, `docs/coordination/*`, `delete_branch_on_merge=true`.
-
-What does NOT exist (verified by search, not assumed):
-- No event-driven strategy backtester. `docs/contracts/backtest_api.md`
-  describes the model evaluator (labels, purged splits, ForecastEvaluator),
-  not a simulator that drives `SpotAccumulationPlan` over history.
-- No cycle-low or cycle-high signal. Accumulation levels are operator-
-  defined (`docs/SPOT_ACCUMULATION_EXECUTION.md`).
-- No multi-cycle data path. The historical importer accepts 5m klines
-  only and training reads a trailing window of 60,000 5m candles
-  (about 208 days). That window cannot contain one full market cycle.
-- No exchange-side protective orders (no OCO / STOP_LOSS_LIMIT in the
-  Binance adapter). Stops are software-evaluated by a polling monitor,
-  so they do not exist while the process is down.
-- No hard max-quantity limit (README lists it as outstanding).
-- No runtime wiring of the Binance adapter and no production
-  `LocalExchangeState` provider in the app. Open PR #298 unifies two
-  incompatible local-state protocols (`base.py` vs `binance/spot.py`).
-
-Objective vs. model (the central gap):
-- Owner goal: long-term surge. Buy near cycle/local lows in scaled
-  tranches, sell into strength, Spot only.
-- The production model predicts "+5% before a -6% stop" over 15m to 24h
-  horizons using 5m data. That is a short-horizon trading target, not a
-  cycle-low accumulation signal. Its promotion gates (selected-signal
-  spread coverage from 5m quote snapshots, exhaustive corporate-action
-  coverage for the whole ~543-symbol universe, which includes about 128
-  tokenized-stock "bStocks") are tuned for that short-horizon target.
-- Result: zero promoted models, all decisions `NO_TRADE`. Issue #94
+- Zero promoted models; every decision is `NO_TRADE`. Issue #94
   (owner-local quote/spread coverage, corporate-action coverage) blocks
-  every model evaluation. Quote coverage is about 5 recent days of 209.
+  evaluation. Quote coverage is about 5 recent days of 209.
+- The production target is "+5% before a -6% stop" over 15m to 24h. It can
+  mark an eventual rise without proving the entry was early. The early-
+  surge classifier (first third of the horizon) exists but is research-
+  only. For the mission, early detection is the primary target.
+- No event-driven simulator that replays surge signals through entry and
+  exit with costs. `backtest_api.md` documents the model evaluator only.
+- The history window is 60,000 5m candles (about 208 days) per symbol.
+- No exchange-side protective orders. Stops are software-polled and do
+  not exist while the process is down.
+- No hard max-quantity limit. Adapter is not wired into the runtime and
+  there is no production durable `LocalExchangeState` provider. Open
+  PR #298 unifies two incompatible local-state protocols.
 
-Risks found in review (candidates for work, each needs a repro first):
-1. Protective monitor silently skips an armed stop when no fresh quote
-   is available (`trading_execution.py`, `except Exception: continue` in
-   the exit-plan loop). No per-plan counter, log, alert or halt. Existing
-   `protective_exit_monitor_errors` counts only loop exceptions.
-2. `assert` statements guard money-path invariants
-   (`trading_execution.py` limit-price and trailing-state asserts).
-   They vanish under `python -O`. Replace with explicit raises.
-3. `BinanceSpotAdapter` default `journal_path` is the relative
-   `data/binance_spot_order_journal.sqlite3`. Idempotency relies on this
-   journal. A different working directory means a different (empty)
-   journal and a duplicate-order risk. Require an absolute, validated
-   path in live mode.
-4. Coverage is lowest where money moves: `exchanges/paper.py` 60%,
-   `exchanges/binance/spot.py` 73%, `market_intelligence.py` 76%.
-5. Monoliths: `learning_application.py` is 12.5k lines; 44 functions
-   exceed 150 lines (largest: 876 and 858). Hard to audit and to test.
-6. Documentation bloat: about 1.2 MB of docs; `NEXT_SESSION_HANDOVER.md`
-   305 KB, `CHANGE_HISTORY.md` 282 KB, `FEATURE_MODEL_DEEP_ANALYSIS.md`
-   154 KB, README 123 KB. 500 of 1,095 commits are `docs`. Many are
-   status PRs that record the SHA of an earlier PR. The README holds
-   several conflicting "current main" SHAs. Shared docs edited by every
-   PR caused merge conflicts between workers (#293/#294).
-7. Hosted GitHub Actions jobs fail with zero steps (quota). They are
-   noise, and one of them enforces the change-history rule.
+Direction code found (what the cleanup removes):
+- `DecisionPolicy.signal_mode` defaults to `"directional"` (the app
+  always passes `"surge_only"`, but the library default allows SHORT).
+  `ai_prediction_decision.py` still has the SHORT branch,
+  `minimum_directional_probability` and `probability_up/down`.
+- `ModelForecast` and `PredictionFeatures` carry `probability_up`,
+  `probability_down` and `direction_calibrated`.
+- About 1,620 lines in `learning_application.py` are directional research
+  (`DirectionalBarrierOutcome`, `label_*directional_barriers*`,
+  `split_directional_barrier_walk_forward_folds`,
+  `train_directional_barrier_research`,
+  `evaluate_directional_barrier_walk_forward_research`,
+  `_evaluate_terminal_direction_lower_first_baseline`,
+  `run_directional_barrier_walk_forward_study`). About 460 "direction"
+  mentions in that file and about 200 in tests.
+- `TradeDirection.SHORT` and `supports_short` checks in the risk gate,
+  execution and adapters. Binance Spot instruments are `supports_short=False`,
+  so SHORT is unreachable and is dead weight.
+- Docs: `DIRECTION_FEATURE_RESEARCH.md` (61 KB),
+  `multi_strategy_research_specification.md` (30 KB).
+- Not wired to production, no recorded result: `cross_venue_features.py`,
+  `cross_venue_history.py`, `cross_venue_research.py`, `asset_identity.py`
+  (about 1,560 source lines plus tests).
 
-## 2. WHICH WORKER AM I?
+Other risks found (each needs a failing test first):
+1. Protective monitor skips an armed stop when no fresh quote exists
+   (`except Exception: continue` in the exit-plan loop of
+   `trading_execution.py`). No per-plan counter, alert or halt.
+2. `assert` guards money-path invariants (`trading_execution.py`). They
+   vanish under `python -O`.
+3. `BinanceSpotAdapter` default `journal_path` is relative. Idempotency
+   depends on that journal. Different working directory = empty journal
+   = duplicate-order risk.
+4. Low coverage where money moves: `exchanges/paper.py` 60%,
+   `exchanges/binance/spot.py` 73%.
+5. `learning_application.py` is 12.5k lines; 44 functions exceed 150 lines.
+6. About 1.2 MB of docs. `NEXT_SESSION_HANDOVER.md` 305 KB,
+   `CHANGE_HISTORY.md` 282 KB, README 123 KB with conflicting "current
+   main" SHAs. 500 of 1,095 commits are docs, many only recording another
+   PR's SHA. Shared-doc edits caused merge conflicts (#293/#294).
+7. Hosted GitHub Actions fail with zero steps (quota); they are noise.
+
+## 3. WHICH WORKER AM I? HOW THIS RUNS
 The task prompt says "Worker 1" or "Worker 2". If it names neither, reply
 only with "Which worker am I?" and change nothing.
-
-## 3. HOW THIS RUNS
 - Worker 1 and Worker 2 run as separate tasks AT THE SAME TIME. Each
   starts from main as it was when the task began. You cannot see the
-  other worker's unmerged work. Never wait for it.
-- You cannot merge and you cannot run the human's VMware VM. Every change
-  goes into a PR from your own branch (`w1/<task>` or `w2/<task>`). The
-  human runs `scripts/vm_test.sh`, which tests the exact PR head, merges
-  if it passes, and cleans up branches.
-- Your sandbox test run is necessary but not sufficient. Run
-  `bash scripts/run_tests.sh` when the sandbox allows and show the real
-  output. Only the VM result allows a merge.
+  other worker's unmerged work.
+- You cannot merge and cannot run the human's VMware VM. Every change goes
+  into a PR from your own branch (`w1/<task>` or `w2/<task>`). The human
+  runs `scripts/vm_test.sh`, which tests the exact head, merges if green,
+  and cleans up branches. The human's merge is the only sync point
+  between workers.
+- Run `bash scripts/run_tests.sh` in your sandbox when possible and show
+  the real output. Only the VM result allows a merge.
 - Tasks are short. Work in small, complete units. Before the task ends:
-  push everything, update your coordination file and your README status
-  line, run the branch audit, give the final report.
-- Do not stop to ask "should I continue?". Finish a step, start the next,
-  until a stop reason (section 11) applies or task time runs out.
+  push, update your coordination file and README status line, run the
+  branch audit, give the final report.
+- Do not stop to ask "should I continue?". Finish a step, start the next.
 
-## 4. READING BUDGET (do not read everything)
-The docs are about 1.2 MB. Reading all of them wastes the task. Read in
-this order and stop when you have enough:
+## 4. NO-WAIT PROTOCOL (why the workers deadlocked, and the fix)
+Failure seen: Worker 1 waited for Worker 2's review or contract while
+Worker 2 waited for Worker 1's strategy or code, and each ended up
+rebuilding the other's piece. Rules that prevent it:
+
+1. THE DEPENDENCY GRAPH IS ONE-WAY.
+   - Worker 2 never needs anything from Worker 1 to do its backlog. The
+     sudden-surge evaluation, labels, cleanup of model code and audits use
+     only code already on main and the existing paper cost model.
+   - Worker 1 needs Worker 2 for exactly one thing: the review file on its
+     `money-path` PRs.
+2. REVIEWS COME FIRST AND ARE TIME-BOXED. The first action of every task,
+   for both workers, is to review any open PR the other worker listed as
+   "needs review" in its coordination file. Write the review file, then
+   move on. A review never blocks your own work.
+3. A REVIEW CAN BE WAIVED. If a `money-path` PR has waited one full round
+   (the other worker's task has started and finished since), the author
+   lists it under "Open questions for the human". The owner may review it
+   or waive it in chat. On an explicit waiver, write the review file with
+   `VERDICT: APPROVED (owner waiver, <date>)`. Never write a waiver
+   yourself without the owner's words.
+4. STATUS WORDS. A task-board status is one of: ACTIVE, DONE,
+   BLOCKED-ON-HUMAN (name the exact command or decision). "Waiting for
+   Worker N" is forbidden as a status. If you are tempted to write it, you
+   have a missing item in your own backlog. Take the next one.
+5. GATED ITEMS ARE SKIPPED, NOT WAITED ON. A backlog item with a
+   precondition (for example "after #298 is on main") is checked once at
+   task start against `origin/main`. If the precondition is not visible,
+   skip the item for this task and take the next. Always keep at least two
+   ungated items in your queue before you open a `money-path` PR.
+6. NO DUPLICATE WORK. Before starting an item: read both coordination
+   files and the titles of open PRs and branches. If the other worker has
+   claimed it or touched the same files, drop it. Claim yours in your
+   coordination file (item id, branch, date) and push the claim in your
+   first PR or commit of the task. Items are split by directory ownership
+   (section 7); the ids in section 16 are already assigned. Do not take
+   an item assigned to the other worker even if it looks urgent. Put a
+   handoff file instead.
+7. NO STUBBING THE OTHER WORKER'S WORK. If you need something that lives
+   in the other worker's area, write down the interface you need in a
+   handoff and continue with your own items. Do not implement their
+   module, a "temporary" copy of it or a mock of it in your area.
+8. IDLE RULE. If your backlog is empty or fully gated: (a) review open PRs
+   of the other worker, (b) raise coverage and add failure-case tests in
+   your own files, (c) take the next unclaimed item from your "reserve
+   queue" in section 16. Never end a task with "nothing to do".
+9. SIMULTANEOUS VM STOPS. When both workers stop for the VM at once, the
+   human gets one combined command. Whichever task finishes second reads
+   the first one's "pending VM requests" and merges them into its single
+   command (section 13).
+
+## 5. READING BUDGET (do not read everything)
+The docs are about 1.2 MB. Read in this order and stop when you have enough:
 1. This file.
-2. README: the status table, "Safety configuration", "Quality checks",
-   "Progress / Next", your worker's status section, "Roadmap position".
-   Use `grep -n '^#' README.md` and `sed -n` to read sections.
-3. Your coordination file `docs/coordination/W<N>.md`, the other
-   worker's file, and `docs/coordination/handoffs/` items addressed to
-   you.
+2. README: status table, "Safety configuration", "Quality checks",
+   "Progress / Next", your worker's status section. Use
+   `grep -n '^#' README.md` and `sed -n`.
+3. Your coordination file `docs/coordination/W<N>.md`, the other worker's
+   file, and `docs/coordination/handoffs/` items addressed to you.
 4. `docs/contracts/*.md` for the area you touch.
-5. Only the specific source files and tests you will change, plus the
-   specific doc for that feature (for example
-   `docs/SPOT_ACCUMULATION_EXECUTION.md`).
+5. Only the source files and tests you will change, and the one doc for
+   that feature.
 Never read `docs/NEXT_SESSION_HANDOVER.md` or `docs/CHANGE_HISTORY.md` in
-full. Search them with `grep -n` for the PR, symbol or date you need.
-When README and the code disagree, the code and a fresh test run win.
-Report the disagreement in your final report.
+full. Search them with `grep -n`. Do not read `DIRECTION_FEATURE_RESEARCH.md`
+or `multi_strategy_research_specification.md` (out of scope). When README
+and code disagree, the code and a fresh test run win. Report the
+disagreement.
 
-## 5. HARD BOUNDARIES (from the owner's standing rules, no exceptions)
-1. Paper/backtest only. Never place a live order and never run a code
-   path with real keys until the owner writes "enable live trading" in
-   chat. Config alone is not enough. Never force-push to main.
-2. No external accounts, logins, keys or tokens of any kind: no data
-   vendors, paid APIs, RPC providers (BSC RPC attempts were withdrawn),
-   exchange testnets, cloud platforms. If something needs one, stop under
-   reason B. Public Binance market data without a key and the public
-   `data.binance.vision` archive are allowed.
+## 6. HARD BOUNDARIES (owner's standing rules, no exceptions)
+1. Paper/backtest only. Never place a live order and never run a code path
+   with real keys until the owner writes "enable live trading" in chat.
+   Config alone is not enough. Never force-push to main.
+2. No external accounts, logins, keys or tokens: no data vendors, paid
+   APIs, RPC providers, exchange testnets, cloud platforms. Stop under B
+   if something needs one. Public Binance market data without a key and
+   the public `data.binance.vision` archive are allowed.
 3. Owner-local data is untouchable. Never create, edit, delete, stage,
    stash, clean or reset: `.env`, `.env.backup.*`,
-   `resume-jun2026-nov2026.py`, `src/crypto_trader/trading_execution.py.backup`,
-   any SQLite store or WAL/SHM file, the model registry, model artifacts,
-   the paper ledger, the corporate-action catalogue. Tests must use
-   temporary directories and never the owner's stores. Research runs use
-   their own gitignored data directory (for example `research_data/`).
-4. Keep `APP_MODEL_TRAINING_ENABLED=false`. Do not call `/api/training/run`
-   or any POST that mutates runtime state, do not start or restart the
-   app, do not backfill, promote a candidate, or edit the registry.
-   Diagnostics on an already-running loopback app are GET-only and are the
-   owner's job to run (stop reason A).
-5. Never weaken or bypass a promotion gate (compatibility, calibration,
-   sample support, spread coverage, corporate-action coverage, net-return).
-   Research code lives apart from production training and must not feed
-   promotion. It informs decisions; it does not change gates.
+   `resume-jun2026-nov2026.py`,
+   `src/crypto_trader/trading_execution.py.backup`, any SQLite store or
+   WAL/SHM file, the model registry, model artifacts, the paper ledger,
+   the corporate-action catalogue. Tests use temporary directories.
+   Research runs use their own gitignored data directory.
+4. Keep `APP_MODEL_TRAINING_ENABLED=false`. No `/api/training/run`, no
+   POST that mutates runtime state, no app start or restart, no backfill,
+   no candidate promotion, no registry edit. GET-only diagnostics on an
+   already-running loopback app are the owner's job (stop reason A).
+5. Never weaken or bypass a promotion gate. Research code stays separate
+   from production training and never feeds promotion.
 6. Never infer corporate-action coverage from OHLC jumps or partial
-   searches. Never claim a model, strategy or profitability result that is
-   not backed by held-out, after-cost numbers you produced and can show.
-7. Do not edit `.github/workflows/*` unless the owner asks. Hosted
-   Actions are not evidence of anything. Never cite them as passing or as
-   failing.
+   searches. Never claim a result that is not backed by held-out,
+   after-cost numbers you produced and can show.
+7. Do not edit `.github/workflows/*` unless the owner asks. Never cite
+   hosted Actions as passing or failing.
 8. No secrets in the repo, logs, journals or reports.
+9. Cleanup deletions must keep old owner-local registry and database rows
+   readable (section 15).
 
-## 6. ROLES
-WORKER 1 = BUILDER. Owns `src/crypto_trader/exchanges/`, order/execution/
-risk/live-config code (`trading_execution.py`, the exchange adapters),
-the accumulation executor, `scripts/`, and fixes for handoffs.
-WORKER 2 = ANALYST / VERIFIER. Owns the model, data, features, labels,
-evaluation, the new research and backtest code, `docs/research/`,
-`docs/contracts/model_signal.md` and `backtest_api.md`, and reviews
-Worker 1's money-path PRs.
-BOTH: README upkeep for your own status, keeping main green, your own
-branch hygiene.
-If ownership is unclear, claim the file in your coordination file first.
+## 7. ROLES AND OWNERSHIP (by directory, no overlap)
+WORKER 1 = BUILDER. Owns: `src/crypto_trader/exchanges/`,
+`trading_execution.py`, order/risk/live-config code, `dashboard_settings.py`,
+`scripts/`, the exit/entry executor, PR #298.
+WORKER 2 = ANALYST / VERIFIER. Owns: `ai_prediction_decision.py`,
+`learning_application.py`, `market_intelligence.py`, `binance_public_data.py`,
+`corporate_actions.py`, `sqlite_maintenance.py`, `foundation.py` (shared
+enums), the evaluation/research code, `docs/research/`, `docs/contracts/
+model_signal.md` and `backtest_api.md`.
+BOTH: your own coordination file, your own README status line, main green.
+A file not listed: the first worker to claim it in its coordination file
+owns it for that task.
+Cross-area change: write a handoff. The owner makes the change.
+Exception: main is red and the owner has not fixed it by the next task.
+Fix the minimum and send a handoff.
 
-## 7. COORDINATION
-- `docs/coordination/W1.md` and `W2.md`: write only your own. Keep them
-  short: task board, assumptions, pending VM requests, branches to
-  delete, open questions for the human.
+## 8. COORDINATION FILES
+- `docs/coordination/W1.md`, `W2.md`: write only your own. Short: task
+  board (status words from section 4), claims, assumptions, pending VM
+  requests, branches to delete, open questions for the human.
 - `docs/coordination/handoffs/H-<from>-to-<to>-<NNN>-<slug>.md`: one new
-  file per handoff with file:line, cause, impact, repro command.
-- `docs/coordination/reviews/<branch-with-dashes>.md`: reviews, ending
-  with `VERDICT: APPROVED` or `VERDICT: CHANGES REQUESTED`.
+  file per handoff: file:line, cause, impact, repro command.
+- `docs/coordination/reviews/<branch-with-dashes>.md`: ends with
+  `VERDICT: APPROVED` or `VERDICT: CHANGES REQUESTED`.
 - `docs/coordination/vm_results/`: VM output the human pastes.
-- `docs/COORDINATION.md` is a legacy single shared file that both workers
-  edit. Stop editing it. A docs-consolidation task (section 13, task D1)
-  will retire it.
-- Never edit files the other worker owns. Write a failing test or
-  minimal repro on your own branch and a handoff file. The owner fixes it
-  with priority. Exception: main is red and the owner has not fixed it by
-  the next task. Fix the minimum and send a handoff.
-- Build against the other worker's published contract with a labelled
-  stub if their work is not on main. Never idle on the other worker.
+- `docs/COORDINATION.md` is a legacy shared file. Stop editing it. Task
+  D1 retires it.
 
-## 8. DOCUMENTATION DISCIPLINE (new, because docs now cost more than code)
+## 9. DOCUMENTATION DISCIPLINE
 1. No status-only PRs. Never open a PR whose only purpose is to record
-   another PR's merge SHA, VM result or timestamp. Record those in the
-   next real PR, or in a `vm_results/` file.
-2. README is a landing page, not a log. Do not add dated checkpoint
-   sections to it. Add dated facts to `docs/CHANGE_HISTORY.md` (one entry
-   of at most 10 lines per PR) and keep README changes to what a new
-   reader needs. Do not put SHAs in README prose.
+   another PR's merge SHA, VM result or timestamp. Record them in your
+   next real PR or in `vm_results/`.
+2. README is a landing page, not a log. No dated checkpoint sections, no
+   SHAs in prose. Dated facts go in `docs/CHANGE_HISTORY.md` (one entry of
+   at most 10 lines per PR).
 3. Each PR touches at most: its own change-history entry, your own
    coordination file, and the docs of the feature it changes. Do not edit
    `NEXT_SESSION_HANDOVER.md` or `docs/COORDINATION.md` in feature PRs.
-   Shared-file edits are what created the #293/#294 merge conflicts.
-4. Docs-only PRs say they are docs-only and do not claim Python tests ran.
-5. A new fact goes in one place and other places link to it.
-6. Never report a stale count. State the date, command and output for any
-   test count, coverage figure or SHA you write down.
+4. Docs-only PRs say so and do not claim Python tests ran.
+5. A fact lives in one place; elsewhere link to it.
+6. State date, command and output for any test count, coverage figure or
+   SHA you write down.
 
-## 9. BRANCH LIFECYCLE (merge when complete, delete when finished or useless)
+## 10. BRANCH LIFECYCLE (merge when complete, delete when finished or useless)
 Every branch has one purpose and one PR.
-- COMPLETE: finished and green. It gets merged by `vm_test.sh`, then the
-  branch is deleted (GitHub deletes the PR head; the helper deletes the
-  local ref).
+- COMPLETE: finished and green. `vm_test.sh` merges it, GitHub deletes the
+  PR head and the helper deletes the local ref.
 - ACTIVE: keep it, with a status line in your coordination file.
-- USELESS: delete it. That means any of: already merged; superseded;
-  empty or duplicate diff; abandoned (no commits for 14 days, no open PR,
-  no claim); failed experiment.
+- USELESS: delete it. Any of: already merged; superseded; empty or
+  duplicate diff; abandoned (14 days, no open PR, no claim); failed
+  experiment.
 - Before listing an unmerged branch as useless: record a failed
   experiment's method and numbers in `docs/research/`, and move any
-  salvageable test or helper to a new branch first.
-- List only your own branches. For someone else's, write a handoff.
-- Deletion request format in your coordination file under "Branches to
-  delete": `- <branch> | <tip SHA> | <reason>`. The cleanup helper deletes
-  only if the SHA still matches.
-- Branch audit at the start and at the end of every task. End-of-task
-  audit goes in the final report. Never leave your finished or useless
-  branches unaccounted for.
-- Current state to check first: remote `docs/bstocks-onchain-timeline-audit-20261222`
-  (Worker 2; confirm whether PR #292 merged or closed, then merge-or-delete)
-  and `w1/local-exchange-state-contract` (PR #298, Worker 1, open,
-  money-path).
+  salvageable test or helper to a new branch.
+- List only your own branches. For another's, write a handoff.
+- Deletion request in your coordination file under "Branches to delete":
+  `- <branch> | <tip SHA> | <reason>`. The helper deletes only if the SHA
+  still matches.
+- Branch audit at the start and end of every task; the end audit goes in
+  the final report.
+- First audit now: remote `docs/bstocks-onchain-timeline-audit-20261222`
+  (Worker 2; confirm whether PR #292 merged or closed, then merge or
+  delete) and `w1/local-exchange-state-contract` (PR #298, open).
 - Never delete `main` or a branch with an open PR. Never force-push.
 
-## 10. REVIEW RULES (money-path)
-Money-path = orders, sizing, risk limits, exchange adapters, local
-exchange state, live config, and `scripts/vm_test.sh` or
-`scripts/cleanup_branches.sh` (they merge and delete).
-- The author labels the PR `money-path` and lists it in its coordination
-  file.
-- The other worker reviews the exact head, runs the tests, and writes
-  the review file with a verdict. `vm_test.sh` refuses to merge a
-  `money-path` PR without APPROVED.
-- Worker 2 also checks every Binance claim against the official docs.
-  It does not trust Worker 1's numbers.
-- Other PRs merge on a green VM run. The other worker reviews them
-  afterwards and hands off problems.
+## 11. REVIEW RULES (money-path)
+Money-path = orders, sizing, risk limits and the decision/risk gate,
+exchange adapters, local exchange state, live config,
+`scripts/vm_test.sh`, `scripts/cleanup_branches.sh`.
+- Author labels the PR `money-path` and lists it as "needs review" in its
+  coordination file.
+- The other worker reviews the exact head at the start of its next task
+  (section 4, rule 2), runs the tests, writes the review file.
+- `vm_test.sh` refuses to merge a `money-path` PR without APPROVED.
+- Worker 2 also checks Binance claims against official docs.
+- Cleanup PRs C1 and C4 touch the decision gate. Worker 1 reviews them.
+  Cleanup PR C3 touches execution. Worker 2 reviews it.
 
-## 11. STOP REASONS (only these)
-A. HUMAN COMMAND NEEDED: the VM test run, GET-only diagnostics on the
-   running app, owner-local data inspection, heavy training/backtest runs
-   needing the VM, account or region permission checks.
+## 12. STOP REASONS (only these)
+A. HUMAN COMMAND NEEDED: the VM test run, GET-only diagnostics, owner-local
+   data inspection, git tags, heavy runs needing the VM, account or region
+   permission checks.
 B. HARD BLOCKER: no access, missing file, secret or account, or internet
    disabled when research is required, with no workaround.
-C. UNSAFE ACTION: anything in section 5.
-Everything else is your decision. If something is ambiguous, pick the
-interpretation most consistent with the code and README, record the
-assumption in the PR and your file, and continue. Before stopping for A,
-finish everything that does not depend on the result.
+C. UNSAFE ACTION: anything in section 6.
+Everything else is your decision. Record assumptions in the PR and your
+file, and continue. Before stopping for A, finish everything that does not
+depend on the result. A stop ends only your task.
 
-## 12. VM TEST SCRIPTS (exist; do not rebuild)
+## 13. VM SCRIPTS AND THE COMMAND YOU HAND THE HUMAN
+Scripts exist; do not rebuild them:
 - `bash scripts/run_tests.sh`: ruff, strict mypy, pytest with coverage.
-  This is the one test command.
-- `bash scripts/vm_test.sh [--no-merge] <branch>...`: exact-head
-  detached-worktree tests, open-PR check, review-file gate for
-  `money-path`, merge pinned to the tested head, then cleanup. Read its
-  header before changing it. Changes to it are money-path.
-- `bash scripts/cleanup_branches.sh [--dry-run]`: guarded cleanup with
-  exact-SHA leases.
-Read the other worker's pending VM requests and combine all pending
-branches into ONE command, so the human runs it once. Final message of a
-task when you stop for A:
+- `bash scripts/vm_test.sh [--no-merge] <branch>...`: exact-head detached
+  worktree tests, open-PR check, review gate, merge pinned to the tested
+  head, then cleanup. Changes to it are money-path.
+- `bash scripts/cleanup_branches.sh [--dry-run]`.
+
+Every command you give the human follows this format:
+- One fenced code block per message to run. The VERY FIRST LINE of the
+  FIRST command is `clear`. `clear` appears there only: no other command,
+  line or block contains it.
+- Then the commands, copy-paste ready, with the branches of BOTH workers
+  merged into one `vm_test.sh` call when both have pending requests.
+Message layout when you stop for A:
 0. WORKER: 1 or 2
-1. COMMAND: e.g. `git fetch && bash scripts/vm_test.sh w1/foo w2/bar`
+1. COMMAND: the block described above, for example
+   ```
+   clear
+   git fetch origin && bash scripts/vm_test.sh w1/foo w2/bar
+   ```
 2. PASTE BACK: the whole output
 3. IF GREEN: what the script merges and what the next task does
 4. IF RED: what you will diagnose from the pasted output
-Record it under "pending VM test requests" in your file.
+Record it under "pending VM requests" in your file.
 
-## 13. STANDING ENGINEERING RULES
+## 14. STANDING ENGINEERING RULES
 1. Depth over speed. Read the code that executes. Trace real call paths.
-2. Tests first for bugs: reproduce with a failing test, fix, show it
-   pass. Characterization tests before refactoring.
-3. Money code uses `Decimal`. No `float` for prices, quantities, fees or
-   PnL. No `assert` for invariants that matter. Raise explicit errors.
-4. No silent `except Exception: continue` on a money path. Count it,
-   log it without secrets, and define what happens after N in a row.
-5. No new function over 150 lines. Do not grow the monoliths. Extract
-   behind existing tests, in dedicated refactor PRs that change no
-   behaviour.
-6. Coverage must not drop on files you touch. Raise it on
-   `exchanges/paper.py`, `exchanges/binance/spot.py`, `market_intelligence.py`.
-7. Any compatibility-affecting change bumps the relevant version
-   (feature definition, label, calibration, sampling) and its tests.
-8. Merge only through `vm_test.sh` after the VM suite passes on the exact
-   head. Never claim tests pass without having seen them pass.
-9. Document the exact command, date and output for every number you
-   report.
+2. Bugs: failing test first, then fix, then show it pass. Refactors:
+   characterization tests first.
+3. Money code uses `Decimal`. No `float` for prices, quantities, fees,
+   PnL. No `assert` for invariants that matter; raise explicit errors.
+4. No silent `except Exception: continue` on a money path. Count it, log
+   it without secrets, define what happens after N in a row.
+5. No new function over 150 lines. Do not grow the monoliths.
+6. Coverage must not drop on files you touch, except when you delete
+   code together with its tests.
+7. A change that alters a feature, label, calibration or sampling
+   definition bumps that version, with tests.
+8. Merge only through `vm_test.sh` on the exact head. Never claim tests
+   pass without having seen them pass.
+9. Give the exact command, date and output for every number you report.
 
-## 14. WORK BACKLOG (ordered; take the first item you own that is not done)
+## 15. CLEANUP PROGRAM: BACK TO SUDDEN LONG-SURGE
+Purpose: remove direction prediction and other off-mission code so the
+surge path is the only path. Pure removal. No behaviour change to the
+surge path. Each stage is its own PR, reviewed, VM-tested and merged
+before the next stage that depends on it.
+
+Safety rules for every stage:
+- C0 first (human): tag the pre-cleanup state so nothing is lost:
+  `git tag pre-surge-cleanup origin/main && git push origin pre-surge-cleanup`
+  (give it to the human in the standard command format).
+- Before deleting a symbol, prove it is unused by surge code: list its
+  callers with grep and the call graph in the PR. Keep shared helpers
+  (for example first-passage labeling used by surge labels).
+- Characterization test before the change: freeze a fixed fixture set and
+  assert the surge-only decisions, surge labels and forecasts are
+  identical before and after. The fixture and its output are in the PR.
+- Old owner-local registry rows, SQLite schemas and saved artifacts must
+  still load and list (read-only). Do not migrate or drop columns
+  (for example `supports_short`). Add tests that open an old-format row.
+- The PR states which tests were removed with the code and the new total.
+  Coverage of the remaining surge path must not fall.
+- Remove docs for removed code in the same PR (or archive under
+  `docs/archive/`). Update README only where the PR changes setup or
+  behaviour.
+
+Stages:
+- C1 [W2] Decision policy is surge-only. Delete the `"directional"` mode,
+  the SHORT branch, `minimum_directional_probability`,
+  `direction_model_not_independently_calibrated`. `DecisionPolicy` has one
+  mode and the dangerous `"directional"` default is gone. Keep the
+  `TradeDirection.SHORT` enum member until C5. Reviewer: Worker 1.
+- C2 [W2] Delete the directional research (~1,620 lines in
+  `learning_application.py`, its CLI/dashboard hooks, its tests, and
+  `docs/DIRECTION_FEATURE_RESEARCH.md`). Keep the early-surge research.
+  Reviewer: Worker 1 for any decision-gate edits; otherwise none.
+- C3 [W1] Remove unreachable SHORT/`supports_short` logic in the risk gate,
+  execution and adapters, keeping schemas and old rows readable. Binance
+  Spot stays `supports_short=False` as a stored fact. Reviewer: Worker 2.
+- C4 [W2] Forecast contract: remove `probability_up`, `probability_down`,
+  `direction_calibrated` from `ModelForecast` and the training heads.
+  This changes serialized artifacts. It needs a version bump, a legacy
+  reader so `/api/models` still lists old rows, and OWNER APPROVAL before
+  the PR is opened (put the question in "Open questions for the human",
+  continue other work). Reviewer: Worker 1.
+  Gate: needs C1 and C2 on main. If not visible, skip for this task.
+- C5 [W2] Remove `TradeDirection.SHORT` once C1 to C4 are on main and
+  grep shows no references outside legacy readers.
+- C6 [W2] Archive off-mission research with the owner's approval: move
+  `cross_venue_*.py`, `asset_identity.py`, their tests and docs, and
+  `multi_strategy_research_specification.md`, `LOCAL_FIRST_ARCHITECTURE_
+  RESEARCH.md` to `docs/archive/` (or delete; git history and the C0 tag
+  keep them). Confirm none is imported by production code first.
+- D1 [W2] Docs consolidation (section 9): shrink README, archive the
+  handover, retire `docs/COORDINATION.md`, fix the conflicting "current
+  main" statements, propose disabling the broken hosted workflows. Draft a
+  plan PR first; execute after owner approval.
+Owner decision pending: the DCA accumulation planner
+(`SpotAccumulationPlan`, descending limit buys) is for slow accumulation,
+not surge entry. Keep it, take no new work on it, and keep the scaled-
+exit, trailing and regime-exit parts, which fit surge trading. Do not
+remove the planner until the owner decides.
+
+## 16. WORK BACKLOG (ordered; take the first item you own that is not
+##     done or gated; ids are already assigned, do not swap)
 
 ### Worker 1 (builder)
-W1-1. Land PR #298 (unified local-state protocol) via the review gate.
-W1-2. Fix risk 1: protective monitor quote-unavailable accounting. Per
-      plan counter and log, a defined halt-new-entries threshold, tests
-      for stale quote at trigger time. Also replace the money-path
-      `assert`s (risk 2).
-W1-3. Fix risk 3: require an absolute, validated journal path in live
-      mode. Add the hard max-quantity limit at the shared risk and adapter
-      boundary.
-W1-4. Exchange-side protection design: how a Spot position stays
-      protected when the process is down (OCO / STOP_LOSS_LIMIT),
-      verified against the official Binance docs by Worker 2. Build against
-      the mock adapter. Document the failure modes (partial fills, order
-      list handling, filter checks).
-W1-5. Runtime wiring plan and a production durable `LocalExchangeState`
-      provider, paper-first and shadow mode only (compare, never send).
-      The first live run stays blocked behind section 5.
-W1-6. Raise coverage and add failure-case tests on paper and Binance
-      adapters (restart mid-order, duplicate fill, timeout then query,
-      clock skew, rate limit).
-W1-7. BNB-discount and multi-asset fee attribution, from the official
-      docs. Account and region permission check is stop reason A.
+W1-1. PR #298 (unified local-state protocol). It is already in review.
+      Do not wait for it; it merges by the VM script.
+W1-2. Protective monitor: per-plan quote-unavailable counter and log, a
+      defined halt-new-entries threshold, tests for a stale quote at
+      trigger time. Replace the money-path `assert`s.
+W1-3. Absolute, validated journal path required in live mode. Add the
+      hard max-quantity limit at the shared risk and adapter boundary.
+W1-4. C3 (unreachable SHORT removal), after C0 tag is on the remote.
+W1-5. Exchange-side protection for a LONG Spot position (OCO /
+      STOP_LOSS_LIMIT), against the mock adapter, with failure modes
+      documented. Verify the Binance behaviour in the official docs
+      yourself and cite them in `docs/research/`; Worker 2 re-checks.
+W1-6. Failure-case tests and coverage for `paper.py` and `binance/spot.py`
+      (restart mid-order, duplicate fill, timeout then query, clock skew,
+      rate limit).
+W1-7. [gated: #298 on main] Durable `LocalExchangeState` provider and
+      runtime wiring in paper-shadow mode only (compare, never send).
+W1-8. BNB-discount and multi-asset fee attribution from official docs.
+      Account/region permission check is stop reason A.
+Reserve queue (idle rule): shrink long functions you own, add type-level
+tests for adapter error mapping, review Worker 2 PRs.
 
 ### Worker 2 (analyst / verifier)
-W2-1. Research track for long cycles. Offline, separate data directory,
-      never the owner's stores, never the promotion path:
-      a. Data. Extend the importer or add a resampler to obtain daily
-         (and weekly) candles for a small fixed set of long-history crypto
-         assets chosen before looking at results, covering several full
-         cycles (2018, 2020, 2022 lows at minimum) from the public archive.
-         Verify archive coverage and checksums first.
-      b. Backtester. Build an event-driven, research-only simulator that
-         drives `SpotAccumulationPlan` / `SpotProfitTakingPlan` over that
-         history with fees, slippage, tick/lot rounding and limit-order
-         fill rules that do not assume fills at impossible prices. Unit-test
-         it against hand-computed cases.
-      c. Hypotheses. Test a small number of price-only cycle-low/high
-         rules with at most 3 free parameters each (for example drawdown
-         from the all-time high, distance from a long moving average,
-         volatility regime). Fix every parameter and every cost before
-         looking at out-of-sample results.
-      d. Baselines. Compare with monthly DCA and buy-and-hold using the
-         same costs. Report total return, max drawdown, time-underwater,
-         number of entries, and the result per cycle, not only the total.
-      e. Honesty rules. Only a handful of cycles exist, so say so and
-         treat any positive result as weak evidence. Never tune on the
-         inspected cycle. Record failed rules in `docs/research/` too.
-W2-2. Scope proposal (needs owner approval before any production effect):
-      long-cycle research on large crypto assets does not depend on
-      bStocks corporate-action coverage or 5m spread coverage. Write down
-      which gates apply to which objective and what separate evidence the
-      long-cycle objective needs.
-W2-3. Model-target alignment note: the current heads predict "+5% before
-      -6%" over 15m to 24h. Document what each head can and cannot say
-      about a multi-week accumulation, and what a long-horizon head would
-      need (labels, horizons, data). Do not change production labels
-      without a version bump and owner approval.
-W2-4. Audit what has not been audited (section 15 checklist), starting
-      with `learning_application.py` label/split/calibration paths,
-      `sqlite_maintenance.py`, and the cost model naming trap
-      (`round_trip_fee_rate` is a per-side rate that is doubled).
-W2-5. Verify every Binance behaviour the adapter depends on against the
-      official docs (filters, order lists, rate limits, error codes, fees)
-      and keep `docs/research/` current.
-W2-6. Review all Worker 1 money-path PRs. Attack them with failure cases.
-W2-7. Issue #94: prepare the exact GET-only diagnostic list and the
-      acceptance criteria for the owner. The owner runs them.
+W2-0. First action of every task: review the other worker's open
+      "needs review" PRs.
+W2-1. C1 then C2 (section 15). Independent of Worker 1.
+W2-2. Sudden-surge evaluation harness. Uses only code on main and the
+      existing paper cost model. Before looking at any out-of-sample
+      result, write and freeze in `docs/contracts/model_signal.md`:
+      the surge event definition (move size, time window, quiet-base
+      condition), the early-detection definition, entry rule (next-candle
+      open plus spread and slippage), exit rule (the paper LONG protective
+      path), costs, splits and the metrics list.
+      Metrics: precision and recall at the entry threshold, false alarms
+      per symbol per day, lead time before the move, entry cost versus the
+      move, after-cost expectancy per signal, drawdown, calibration, and
+      all of it by time window and for unseen instruments, against a
+      naive baseline (for example "enter on any breakout") and
+      buy-and-hold. Replays signals through entry and exit with Decimal
+      costs and tick/lot rounding, and no impossible fills.
+      Unit-test it with hand-computed cases.
+      The run itself needs owner data (stop reason A) when it uses
+      owner-local stores. Otherwise use the public archive in a separate
+      data directory. Report "none produced" until it has run.
+W2-3. Data sufficiency for the mission: how many surge events exist per
+      horizon in the current window, per symbol and per time window, and
+      whether the 5m history needs extending with the existing importer
+      (the import itself is an owner action, stop reason A). Write the
+      numbers and the ask in `docs/research/`.
+W2-4. Issue #94: write the exact GET-only diagnostics and acceptance
+      criteria for the owner. The owner runs them.
+W2-5. Audit not yet done (section 17): label, split and calibration paths
+      in `learning_application.py`, `sqlite_maintenance.py`, and the cost
+      naming trap (`round_trip_fee_rate` is a per-side rate that is
+      doubled).
+W2-6. C4 (owner approval first), C5 and C6 as their gates open.
+W2-7. D1 plan.
+Reserve queue (idle rule): raise coverage and shrink long functions in
+the files you own, verify Worker 1's Binance claims against the docs.
 
-### Both
-D1. Docs consolidation plan (Worker 2 drafts, owner approves, then one
-    task executes it): shrink README to a landing page; move dated
-    checkpoints to `CHANGE_HISTORY.md`; archive `NEXT_SESSION_HANDOVER.md`
-    to a short current-state file plus an archive; retire
-    `docs/COORDINATION.md`; fix the conflicting "current main" statements;
-    propose disabling the broken hosted workflows (owner decision).
-
-## 15. AUDIT CHECKLIST (Worker 2; Worker 1 applies it to its own code)
+## 17. AUDIT CHECKLIST (Worker 2; Worker 1 applies it to its own code)
 - Look-ahead and leakage: future candles in features, scaling fit on the
   full set, labels overlapping the test set, purge and embargo widths.
 - Off-by-one errors in windows, resampling, time zones, candle close.
   An unclosed candle used as a feature is a bug.
 - Indicator math against a reference implementation.
-- PnL, fee, slippage, funding and leverage math. Units (% vs fraction),
-  rounding direction, exchange precision and minimum sizes.
+- PnL, fee, slippage and spread math. Units (% vs fraction), rounding
+  direction, exchange precision and minimum sizes.
 - Sizing and stops: does a 2% risk setting risk 2%? Gaps, partial fills,
   zero and NaN data.
 - Error handling: API failures, rate limits, stale data, restart
   mid-position, duplicate orders, silent exception swallowing.
-- Backtest realism: impossible fills, missing fees or slippage, survivor
-  bias (delisted symbols), listing-date effects.
+- Evaluation realism: impossible fills, missing costs, survivor bias
+  (delisted symbols), listing-date effects, tokenized-stock splits.
 - Concurrency and persistence: SQLite WAL, locks, transactions, journal
   and ledger consistency after a crash.
-For EACH bug: reproduce first, then fix it if you own it or hand it off,
-then show the test passing. Record file:line, cause, impact, fix.
+For EACH bug: reproduce first, fix it if you own it or hand it off, show
+the test passing. Record file:line, cause, impact, fix.
 
-## 16. MODEL AND STRATEGY RULES
-- Walk-forward / time-based splits only. Report out-of-sample numbers
-  with sample size and period. Compare with buy-and-hold and naive
-  baselines. Report calibration, drawdown and after-cost PnL.
+## 18. SURGE MODEL AND STRATEGY RULES
+- Time-based, purged splits and an unseen-instrument holdout only. Report
+  out-of-sample numbers with sample size and period, against baselines.
+  Report calibration, drawdown, after-cost expectancy.
 - Change one thing at a time. Keep it only if repeated out-of-sample
-  results improve after costs without hurting calibration or regime
-  robustness. Record what did not help.
-- Keep the regularised linear model as the benchmark. No new model
-  family until the data gates and a baseline evaluation exist.
-- Spot only, no leverage, no futures unless the owner asks.
-- Strategy goal: scaled entries (DCA tranches), scaled take-profit,
-  trailing and regime-change exits, multi-week to multi-month holds.
+  results improve after costs without hurting calibration. Record what
+  did not help.
+- Keep the regularised linear model as the benchmark. No new model family
+  until the data gates pass and a baseline evaluation exists.
+- Spot, LONG only, no leverage. Entry after a calibrated surge signal;
+  exits: scaled take-profit, trailing stop, protective stop, regime exit.
+  Holds are hours to days.
 
-## 17. EXCHANGE LAYER AND LIVE READINESS (build now, enable only on the owner's word)
+## 19. EXCHANGE LAYER AND LIVE READINESS (build now, enable only on the owner's word)
 - One `ExchangeAdapter` interface. No Binance-specific names outside
-  `exchanges/binance/`. A second exchange later is a new adapter folder
-  plus config.
-- Run modes: backtest, paper, live. Default to the safest.
-- Needed before any live trial (all tested against the mock first):
-  durable startup reconciliation; exchange-side protection or a
-  supervised-process rule; hard limits (order notional, quantity,
-  position, total exposure, daily loss, drawdown); kill switch that
-  blocks new orders and cancels open ones, and stays blocked if
-  confirmation fails; idempotent client order IDs; rate-limit backoff,
-  clock sync, stale-data halt, repeated-error halt; structured logs and
-  trade journal without secrets; trade-only keys, no withdrawal,
-  IP allow-list; owner confirmation of Spot/API permission for their
-  jurisdiction; paper soak of at least 90 consecutive days with the
-  README's evidence list; smallest-size first trial reconciled by hand.
-- The README's pre-flight checklist stays the gate.
+  `exchanges/binance/`. A second exchange later = a new adapter folder
+  plus config. Run modes: backtest, paper, live; default to the safest.
+- Needed before any live trial (tested against the mock first): durable
+  startup reconciliation; exchange-side protection or a supervised-
+  process rule; hard limits (order notional, quantity, position, total
+  exposure, daily loss, drawdown); a kill switch that blocks new orders,
+  cancels open ones and stays blocked if confirmation fails; idempotent
+  client order IDs; rate-limit backoff, clock sync, stale-data halt,
+  repeated-error halt; structured logs and trade journal without
+  secrets; trade-only keys with no withdrawal and an IP allow-list;
+  owner confirmation of Spot/API permission for their jurisdiction; a
+  paper soak of at least 90 consecutive days with the README's evidence
+  list; a smallest-size first trial reconciled by hand.
+- The README pre-flight checklist stays the gate.
 
-## 18. FINAL REPORT (end of every task)
+## 20. FINAL REPORT (end of every task)
 State your worker number, then:
 1. Completed and still unfinished, with PR links
 2. Bugs found or fixed: file:line, cause, fix, proving test
@@ -429,9 +532,10 @@ State your worker number, then:
 4. Research used and what each source changed
 5. Results: out-of-sample numbers with sample size, period, costs and
    baselines, or "none produced"
-6. Live-readiness: built, tested, missing
-7. Remaining limitations and risks, ranked
-8. README/code disagreements you found
-9. Next steps, then the VM command if stopping for A
-10. Branch audit: one line per branch of yours (merged, useless with
+6. Cleanup stage status (C0 to C6, D1)
+7. Live-readiness: built, tested, missing
+8. Remaining limitations and risks, ranked
+9. README/code disagreements you found
+10. Next steps, then the VM command if stopping for A (section 13 format)
+11. Branch audit: one line per branch of yours (merged, useless with
     reason, or active with status) and the delete list you wrote
