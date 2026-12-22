@@ -129,6 +129,11 @@ def test_training_summary_compatibility_marks_legacy_versions_outdated() -> None
             "actual": 12,
         },
         {
+            "field": "outcome_sampling_method_version",
+            "expected": 6,
+            "actual": 5,
+        },
+        {
             "field": "model_candidate_evaluation_version",
             "expected": 3,
             "actual": 2,
@@ -145,7 +150,7 @@ def test_training_summary_compatibility_requires_provenance_for_current_schema()
         "feature_schema_version": 3,
         "market_feature_definition_version": 13,
         "calibration_method_version": 3,
-        "outcome_sampling_method_version": 5,
+        "outcome_sampling_method_version": 6,
         "model_candidate_evaluation_version": 3,
         "corporate_action_catalogue": {
             "version": "unconfigured-no-verified-coverage",
@@ -2758,7 +2763,7 @@ async def test_training_retries_immediately_when_market_feature_definition_chang
         status = application.training_status()
         assert status is not None
         assert status["market_feature_definition_version"] == 13
-        assert status["outcome_sampling_method_version"] == 5
+        assert status["outcome_sampling_method_version"] == 6
         assert status["training_config_fingerprint"] != "0" * 64
     finally:
         await trading.close()
@@ -5499,7 +5504,7 @@ def test_registry_prediction_router_reports_per_horizon_model_coverage() -> None
             timeframe="1m",
             surge_label_version=5,
             calibration_method_version=3,
-            outcome_sampling_method_version=5,
+            outcome_sampling_method_version=6,
             feature_schema_version=3,
             market_feature_definition_version=13,
             surge_label_configuration_fingerprint=fingerprint,
@@ -6120,6 +6125,14 @@ def test_application_runtime_config_defaults_to_eight_prediction_horizons() -> N
     with pytest.raises(ValueError, match="APP_PREDICTION_HORIZONS"):
         ApplicationRuntimeConfig.from_env({"APP_PREDICTION_HORIZONS": "soon"})
 
+    with pytest.raises(ValueError, match="exact multiple"):
+        ApplicationRuntimeConfig.from_env(
+            {
+                "APP_TIMEFRAME": "5m",
+                "APP_PREDICTION_HORIZONS": "1m",
+            }
+        )
+
 
 def test_five_minute_runtime_uses_a_matching_feature_freshness_window() -> None:
     config = ApplicationRuntimeConfig.from_env(
@@ -6428,7 +6441,7 @@ def test_application_runtime_defaults_to_six_percent_stop_and_profit_trail() -> 
         ApplicationRuntimeConfig(protective_exit_check_interval_seconds=0.5)
 
 
-@pytest.mark.parametrize("sampling_version", (1, 2))
+@pytest.mark.parametrize("sampling_version", (1, 2, 5))
 def test_registry_rejects_models_with_older_outcome_sampling_versions(
     tmp_path, sampling_version: int
 ) -> None:
@@ -6520,6 +6533,30 @@ def test_registry_rejects_model_without_missingness_feature_schema(tmp_path) -> 
             ),
         )
     registry.close()
+
+
+def test_walk_forward_split_keeps_same_symbol_across_distinct_products() -> None:
+    spot = instrument()
+    margin = replace(spot, product_type="margin", supports_short=True)
+    examples: list[LabelledTrainingExample] = []
+    for selected in (spot, margin):
+        for index in range(5):
+            example = labelled_example(index, horizon=HORIZON_1M)
+            examples.append(
+                LabelledTrainingExample(
+                    features=replace(example.features, instrument=selected),
+                    outcome=replace(example.outcome, instrument=selected),
+                )
+            )
+
+    split = TemporalDatasetSplitter().split(examples)
+
+    assert split.held_out_instruments == ()
+    assert len(split.training) == 6
+    assert {
+        item.features.instrument.product_type for item in split.training
+    } == {"spot", "margin"}
+    assert all(item.features.instrument.symbol == spot.symbol for item in split.training)
 
 
 def test_non_overlapping_outcome_sampler_keeps_cross_asset_rows() -> None:
@@ -6697,7 +6734,7 @@ def test_training_sampler_never_exceeds_a_cap_smaller_than_asset_count() -> None
     )
     assert len(sampled) == 2
 
-def test_strategy_return_uses_paper_trailing_exit_not_horizon_close() -> None:
+def test_strategy_return_uses_confirmed_trailing_exit_on_next_candle() -> None:
     horizon = PredictionHorizon("2m", timedelta(minutes=2))
     rows = (
         candle(0, "100", "101", "99"),
@@ -6719,10 +6756,29 @@ def test_strategy_return_uses_paper_trailing_exit_not_horizon_close() -> None:
     assert label.is_surge is True
     assert label.strategy_exit_reason == "trailing-stop"
     assert label.strategy_realised_return is not None
-    assert label.strategy_realised_return == (
-        Decimal("106") * Decimal("0.98") / Decimal("100") - Decimal("1")
-    )
+    # The watermark formed in the preceding candle becomes active for
+    # this candle; the opening gap is filled at its open, not at the stop.
+    assert label.strategy_realised_return == Decimal("-0.02")
     assert label.time_to_surge_seconds is not None
+
+
+def test_strategy_trailing_stop_does_not_use_ambiguous_same_bar_low_after_new_high() -> None:
+    horizon = PredictionHorizon("1m", timedelta(minutes=1))
+    rows = (
+        candle(0, "100", "101", "99"),
+        replace(
+            candle(1, "109", "110", "99"),
+            open=Decimal("100"),
+        ),
+    )
+    features = PredictionFeatures.from_analysis(analysis_for(rows[0]))
+
+    label = _test_labeler().label(features, rows, horizon)
+
+    # The candle's low could have occurred before its high. A stop raised by
+    # that high cannot be assumed to have been active at the earlier low.
+    assert label.strategy_exit_reason == "horizon-expiry"
+    assert label.strategy_realised_return == Decimal("0.09")
 
 
 def test_strategy_label_enters_at_next_candle_open_not_feature_close() -> None:
@@ -6739,6 +6795,31 @@ def test_strategy_label_enters_at_next_candle_open_not_feature_close() -> None:
     assert label.entry_price == Decimal("101")
     assert label.realised_return == Decimal("102") / Decimal("101") - Decimal("1")
     assert label.strategy_exit_reason == "horizon-expiry"
+
+
+def test_labeler_rejects_horizon_ending_inside_a_candle() -> None:
+    anchor_open = BASE
+    anchor = replace(
+        candle(0, "100"),
+        timeframe="5m",
+        close_time=anchor_open + timedelta(minutes=5) - timedelta(milliseconds=1),
+    )
+    next_open = anchor_open + timedelta(minutes=5)
+    future = replace(
+        candle(5, "110", "120", "90"),
+        timeframe="5m",
+        close_time=next_open + timedelta(minutes=5) - timedelta(milliseconds=1),
+    )
+    features = PredictionFeatures.from_analysis(analysis_for(anchor))
+
+    # A one-minute horizon falls inside the next five-minute OHLC candle.
+    # Its later high/low/close cannot be used as though they occurred by +1m.
+    with pytest.raises(IncompleteOutcomeWindowError, match="inside a candle"):
+        _test_labeler().label(
+            features,
+            (anchor, future),
+            PredictionHorizon("1m", timedelta(minutes=1)),
+        )
 
 
 def test_strategy_label_records_stop_first_for_same_candle_collision() -> None:

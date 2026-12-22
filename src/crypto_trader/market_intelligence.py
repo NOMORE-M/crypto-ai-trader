@@ -2864,7 +2864,14 @@ class SQLiteMarketDataStore(HistoricalMarketDataRepository):
             instrument_key = "global"
             if inst is not None:
                 exchange_id, symbol = inst.exchange_id, inst.symbol
-                instrument_key = f"{exchange_id}|{symbol}"
+                # Product identity is part of the instrument key: one venue can
+                # expose the same symbol in Spot, Margin and derivatives markets.
+                instrument_key = "|".join((
+                    inst.exchange_id,
+                    inst.market_type,
+                    inst.product_type,
+                    inst.symbol,
+                ))
                 data = {
                     "exchange_id": inst.exchange_id, "symbol": inst.symbol,
                     "base_asset": inst.base_asset, "quote_asset": inst.quote_asset,
@@ -2950,8 +2957,17 @@ class SQLiteMarketDataStore(HistoricalMarketDataRepository):
         if instrument is None:
             clauses.append("instrument_json IS NULL")
         else:
-            clauses.append("(instrument_json IS NULL OR (exchange_id=? AND symbol=?))")
-            values.extend((instrument.exchange_id, instrument.symbol))
+            clauses.append(
+                "(instrument_json IS NULL OR (exchange_id=? AND symbol=? "
+                "AND json_extract(instrument_json, '$.market_type')=? "
+                "AND json_extract(instrument_json, '$.product_type')=?))"
+            )
+            values.extend((
+                instrument.exchange_id,
+                instrument.symbol,
+                instrument.market_type,
+                instrument.product_type,
+            ))
         if datasets is not None:
             if not datasets:
                 return ()

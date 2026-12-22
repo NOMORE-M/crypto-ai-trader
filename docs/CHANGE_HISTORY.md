@@ -2061,3 +2061,21 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 - **Combined change scope:** dynamic Binance Spot price-band/account filter checks and order/asset limits; cached metadata resolution; HTTP-mock 429/503 resilience tests; corrected typed filter handling and metadata variable naming; consistent partial-fill fixture; protective-exit journal metadata when a post-cancellation executable quote is unavailable; related research and audit records.
 - **Earlier attempts:** the red/incomplete runs at `d551240...` and `bc89ee...` remain historical. They are superseded for acceptance by the final green exact-head run above; they are not represented as passing runs.
 - **Safety and limitations:** no authenticated account, private credentials, testnet or live order. No owner-local database, paper ledger, settings or model artifacts were read or changed. Adapter runtime wiring, a production durable `LocalExchangeState`, account/region permissions, BNB discount eligibility and multi-asset commission attribution remain open live-readiness work. The TWAP/VP contribution to general counters remains a conservative assumption that may cause false-positive rejection.
+
+
+## PR #291 — fix: preserve product identity and conservative future labels
+
+- Merged (UTC): pending
+- Merge commit: pending
+- Pull request: [#291](https://github.com/NOMORE-M/crypto-ai-trader/pull/291).
+- Summary: Correct four W2-owned code-audit findings. Include `market_type` and `product_type` in SQLite market-observation identity and instrument reads; defer newly raised OHLC trailing stops to the next candle; reject forward outcomes whose target time falls inside an OHLC candle and require runtime forecast horizons to align to the configured candle interval; and use the full market/product provenance key in temporal-split duplicate detection.
+- Compatibility: bumped outcome-sampling method version from 5 to 6 for the changed trailing-return and horizon-boundary labels. Version-5 model candidates are not compatible with the new outcome-generation semantics.
+- Tests added/updated: same-symbol Spot/Margin observation round trip; ambiguous intrabar trailing-stop; next-candle trailing stop gap behavior; 1m horizon on 5m candles is rejected; runtime rejects non-aligned horizons; same-symbol Spot/Margin walk-forward split; and version-5 candidate promotion rejection. Existing query-plan test was updated for product-scope predicates.
+- Research: documented official Bybit V5 Spot kline contract, Wilder RSI/ATR cross-check and forecasting/backtest-overfitting primary sources in `docs/research/2026-12-22_worker2_audit_and_research_verification.md`.
+- Validation: no Ruff, mypy or pytest run has been performed in this session. The full owner VMware suite is required on the exact final PR head; no pass/fail count is claimed.
+- Safety: no model training, backfill, owner-local database/catalogue/settings access, credentials, testnet or live orders.
+
+
+## 22 December 2026 — Worker 2 exact-head validation follow-up
+
+Owner-supplied VMware acceptance for the initial Worker 2 branch head `20c460636f88173c36d5c183ad6ca451eb9fd831`: Ruff passed, mypy passed on 20 source files, pytest had 2 failures, 623 passes and 1 optional Binance integration skip. The failures were a malformed OHLC fixture in the trailing-stop regression and a diagnostic-ordering issue that masked a candle gap as a horizon-endpoint mismatch. Both were corrected on `w2/code-model-audit-20261222`. The corrected branch remains unmerged pending a new exact-head full Ruff/mypy/pytest run.

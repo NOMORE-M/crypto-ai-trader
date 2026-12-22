@@ -472,6 +472,16 @@ The workflow files under `.github/workflows/` may remain as optional automation,
 - **Final VMware acceptance:** exact combined head `5f51d78790af3f84f753bdc68b6df8227acb6380`, Python 3.12.3; Ruff passed, mypy clean in 20 source files, pytest **620 passed, 1 skipped, 0 failed in 42.68s**, coverage **82%** (12,936 statements; 2,330 missed). The single skip is the opt-in read-only Binance public integration test.
 - **Owner-local files:** the final reported local status preserved `.env.backup.20261212-035855`, `.env.backup.20261212-035902`, `resume-jun2026-nov2026.py` and `src/crypto_trader/trading_execution.py.backup` as untracked files. Do not stage, edit, delete, clean or reset them. No local database or paper-ledger files were touched.
 - **Next:** fast-forward the local `main` checkout to `origin/main` without cleaning the working tree, then continue issue #94's GET-only owner-data gates: confirm fresh quote status, positive point-in-time spread coverage for each selected held-out signal, and exhaustive exact-instrument corporate-action eligibility. Do not train, backfill, promote models, mutate owner databases/catalogues/settings, or enable live execution.
+
+
+### Worker 2 status — code audit and evidence review (22 December 2026)
+
+- **PR #291:** [fix(model): audit product identity and future outcome labels](https://github.com/NOMORE-M/crypto-ai-trader/pull/291); branch `w2/code-model-audit-20261222`. The audit and research verification note is [`docs/research/2026-12-22_worker2_audit_and_research_verification.md`](docs/research/2026-12-22_worker2_audit_and_research_verification.md); detailed findings are appended to [`docs/AUDIT_INVENTORY_2026-12-22.md`](docs/AUDIT_INVENTORY_2026-12-22.md).
+- Fixed four W2-owned defects with regression coverage: market-observation de-duplication/query scope now includes market/product type; trailing-stop labels no longer trigger a newly raised stop using the same ambiguous OHLC bar; forward outcome labels reject candles that extend past a non-aligned horizon; and temporal split duplicate checks now distinguish market/product identity. Outcome-sampling compatibility is version 6, so version-5 candidates cannot silently remain calibrated/promotable against the changed label semantics.
+- **Tests not run in this session.** All four fixes and the affected full suite need exact-head VMware validation; no local pass/fail result is claimed.
+- Primary-source review confirmed the Bybit V5 kline request/response assumptions and cross-checked Wilder RSI/ATR implementation. Research review found mixed evidence on crypto return predictability; no new model-accuracy or profitability result was produced.
+- **No new model training/backtest.** Issue #94's owner-data gates still block a defensible new evaluation: fresh quote cadence, selected-signal spread coverage and exhaustive exact-instrument corporate-action eligibility remain to be confirmed.
+- **Next:** run the full VMware suite on the exact current head of PR #291 and paste the complete output. Do not merge until the result is green. Preserve paper-only mode and do not read/change owner-local databases, WAL/SHM, registries or training settings.
 - **Remaining live-readiness gaps:** no application runtime wiring or production durable `LocalExchangeState`; account/region permissions not established; BNB discounts and multi-asset fill fees incomplete; separate Spot TWAP/VP counting remains a conservative assumption; no Margin/Futures adapter.
 ## Roadmap position and next acceptance gates
 
@@ -519,3 +529,15 @@ Do not add live trading, hosted databases or hosted AI dependencies as part of r
 - Merged PR #275 makes the observation envelope timestamp authoritative for broad snapshots and rejects a WebSocket quote timestamp later than the containing bucket's final receive time. Regression tests cover both invalid cases; valid collector output is unchanged.
 - Market-feature compatibility advanced from v12 to v13 so artifacts cannot silently reuse the prior behavior. The combined source/test tree passed the owner VMware suite: 599 passed, 1 skipped, 82% coverage. This is an input-integrity correction, not model-performance evidence.
 - The owner-local 21 December UTC quote audit confirms incomplete cadence: 1,166/1,653 five-minute slots, 487 unobserved slots, 230 gap intervals and a 535-minute longest gap. Its 540/540 universe-presence result uses a roughly 9.8-day-old ticker reference and is not selected-signal spread evidence. Current capture health, complete selected-signal spreads, exact-instrument corporate-action coverage and fresh multiplier-1 after-cost metrics remain unverified. Keep training disabled until the issue's owner-data gates pass.
+
+
+## Worker 2 exact-head test follow-up — 22 December 2026
+
+The owner supplied an exact-commit VMware run for the initial Worker 2 audit head `20c460636f88173c36d5c183ad6ca451eb9fd831`. Ruff passed and mypy passed; pytest reported 2 failures, 623 passes and 1 optional integration skip. One failure was an invalid OHLC regression fixture (its low exceeded its open); the other showed that a missing candle interval was being classified as a partial-horizon rejection. The fixture now uses valid OHLC, and the labeler checks continuity before deciding whether the selected endpoint is horizon-aligned. These corrections are on `w2/code-model-audit-20261222`; the corrected head still requires the same complete VMware suite before PR #291 can merge. No training, backfill, model promotion, or live trading was performed.
+
+
+### Worker 2 VMware validation — 22 December 2026
+
+The corrected source-bearing commit `5f4087fd7b2d4168502c4652d2532b9d25d02868` was tested by the owner in the Ubuntu VMware environment on Python 3.12.3. Ruff passed, mypy passed on 20 source files, and pytest reported **625 passed, 1 skipped, 0 failed in 56.75s**, with **82% total coverage**. The only skip is the optional read-only Binance public integration test gated by `BINANCE_PUBLIC_INTEGRATION=1`. All three commands returned exit code 0.
+
+A subsequent documentation-only commit `395941863b8ba3c31598293b4ee0cefb38434f91` removes trailing punctuation from the two pending metadata fields in PR #291's change-history entry to match the exact hosted validator. No Python source or tests changed in that commit. The PR's new exact head still needs the standard acceptance command before merge. The four untracked owner files remain preserved; no local files were edited or deleted.

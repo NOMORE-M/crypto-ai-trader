@@ -819,11 +819,12 @@ class HistoricalOutcomeLabeler:
     ) -> tuple[Decimal, str]:
         """Replay the paper LONG protection path with conservative OHLC ordering.
 
-        Entry is approximated by the first future candle open. Existing stops are
-        checked before a new high can ratchet the trailing stop. If a candle
-        reaches a new trailing watermark and also crosses that newly raised
-        stop, assume the adverse high-then-low path rather than inventing an
-        optimistic intrabar sequence from OHLC-only data.
+        Entry is approximated by the first future candle open. Stops that
+        were active before a candle are checked against that candle's open/low.
+        A watermark reached inside the current candle updates the trailing stop
+        only after that candle has completed; its low is not used to trigger a
+        stop that may not have been active yet. This deliberately avoids
+        assuming a favourable high-before-low path that OHLC data cannot prove.
         """
         stop_price = (
             entry_price * (_ONE - self.surge_stop_loss_fraction)
@@ -858,8 +859,9 @@ class HistoricalOutcomeLabeler:
                 )
                 if trailing_stop is not None:
                     candidate_stop = max(trailing_stop, candidate_stop)
-                if candle.low <= candidate_stop:
-                    return candidate_stop, "trailing-stop"
+                # The new watermark is known only after this candle closes.
+                # Test the raised stop from the next candle onward, not against
+                # this candle's low whose ordering relative to the high is unknown.
                 trailing_stop = candidate_stop
 
         return future_candles[-1].close, "horizon-expiry"
@@ -895,10 +897,27 @@ class HistoricalOutcomeLabeler:
             raise IncompleteOutcomeWindowError(
                 "Historical series does not cover the requested forward horizon."
             )
-
         future_candles = candles[anchor_index + 1 : exit_index + 1]
         if not future_candles:
             raise IncompleteOutcomeWindowError("No candles occur after the feature timestamp.")
+
+        # Check continuity before classifying a non-aligned endpoint. If an
+        # expected candle is missing, report the data gap rather than masking
+        # it as a horizon that merely ends inside a candle.
+        outcome_quality = self.quality_validator.validate_candles(
+            features.instrument,
+            features.timeframe,
+            (anchor, *future_candles),
+        )
+        if outcome_quality.missing_intervals:
+            raise IncompleteOutcomeWindowError(
+                "Forward outcome window crosses one or more missing candle intervals."
+            )
+        if candles[exit_index].close_time != target_time:
+            raise IncompleteOutcomeWindowError(
+                "Requested forward horizon ends inside a candle; "
+                "OHLC history cannot resolve that partial interval."
+            )
 
         outcome_end_time = future_candles[-1].close_time
         assessment = self.corporate_action_catalogue.assess_window(
@@ -915,15 +934,6 @@ class HistoricalOutcomeLabeler:
             )
             raise CorporateActionWindowRejected(assessment)
 
-        outcome_quality = self.quality_validator.validate_candles(
-            features.instrument,
-            features.timeframe,
-            (anchor, *future_candles),
-        )
-        if outcome_quality.missing_intervals:
-            raise IncompleteOutcomeWindowError(
-                "Forward outcome window crosses one or more missing candle intervals."
-            )
         invalid_outcome_issues = tuple(
             issue for issue in outcome_quality.issues
             if issue.severity == "error" and issue.code != "missing_intervals"
@@ -1098,15 +1108,14 @@ class TemporalDatasetSplitter:
 
         ordered = tuple(sorted(examples, key=lambda item: item.features.as_of))
         first_horizon = ordered[0].outcome.horizon
-        identities: set[tuple[str, str, str, object]] = set()
+        identities: set[tuple[str, str, datetime]] = set()
         for example in ordered:
             if example.outcome.horizon != first_horizon:
                 raise InvalidTrainingDataError(
                     "A walk-forward split must contain one prediction horizon."
                 )
             identity = (
-                example.features.instrument.exchange_id,
-                example.features.instrument.symbol,
+                _instrument_provenance_key(example.features.instrument),
                 example.features.timeframe,
                 example.features.as_of,
             )
@@ -1861,7 +1870,7 @@ _BASE_MISSINGNESS_FEATURE_NAMES: tuple[str, ...] = tuple(
 _FEATURE_SCHEMA_VERSION = 3
 _MARKET_FEATURE_DEFINITION_VERSION = 13
 _CALIBRATION_METHOD_VERSION = 3
-_OUTCOME_SAMPLING_METHOD_VERSION = 5
+_OUTCOME_SAMPLING_METHOD_VERSION = 6
 # Bump when candidate forecast/evaluation behavior changes and prior runs must be retried.
 _MODEL_CANDIDATE_EVALUATION_VERSION = 3
 
@@ -2248,7 +2257,7 @@ class LinearModelArtifact:
             raise ValueError("Model artifact surge_label_version is unsupported.")
         if self.calibration_method_version not in {1, 2, 3}:
             raise ValueError("Model artifact calibration_method_version is unsupported.")
-        if self.outcome_sampling_method_version not in {1, 2, 3, 4, 5}:
+        if self.outcome_sampling_method_version not in {1, 2, 3, 4, 5, 6}:
             raise ValueError("Model artifact outcome_sampling_method_version is unsupported.")
         if self.market_feature_definition_version not in {
             1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13
@@ -7204,7 +7213,14 @@ class ApplicationRuntimeConfig:
             object.__setattr__(self, "market_quote_assets", quote_assets)
         if not market:
             raise ValueError("application market_type cannot be empty.")
-        _timeframe_duration(timeframe)
+        timeframe_duration = _timeframe_duration(timeframe)
+        timeframe_seconds = timeframe_duration.total_seconds()
+        for horizon in self.prediction_horizons:
+            if horizon.duration.total_seconds() % timeframe_seconds != 0:
+                raise ValueError(
+                    f"Prediction horizon {horizon.name!r} must be an exact "
+                    f"multiple of the {timeframe} candle interval."
+                )
         if self.minimum_history_candles < 21:
             raise ValueError("application minimum history must be at least 21 candles.")
         if self.candle_history_limit < self.minimum_history_candles:
