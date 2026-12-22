@@ -534,3 +534,10 @@ Do not add live trading, hosted databases or hosted AI dependencies as part of r
 ## Worker 2 exact-head test follow-up — 22 December 2026
 
 The owner supplied an exact-commit VMware run for the initial Worker 2 audit head `20c460636f88173c36d5c183ad6ca451eb9fd831`. Ruff passed and mypy passed; pytest reported 2 failures, 623 passes and 1 optional integration skip. One failure was an invalid OHLC regression fixture (its low exceeded its open); the other showed that a missing candle interval was being classified as a partial-horizon rejection. The fixture now uses valid OHLC, and the labeler checks continuity before deciding whether the selected endpoint is horizon-aligned. These corrections are on `w2/code-model-audit-20261222`; the corrected head still requires the same complete VMware suite before PR #291 can merge. No training, backfill, model promotion, or live trading was performed.
+
+
+### Worker 2 VMware validation — 22 December 2026
+
+The corrected source-bearing commit `5f4087fd7b2d4168502c4652d2532b9d25d02868` was tested by the owner in the Ubuntu VMware environment on Python 3.12.3. Ruff passed, mypy passed on 20 source files, and pytest reported **625 passed, 1 skipped, 0 failed in 56.75s**, with **82% total coverage**. The only skip is the optional read-only Binance public integration test gated by `BINANCE_PUBLIC_INTEGRATION=1`. All three commands returned exit code 0.
+
+A subsequent documentation-only commit `395941863b8ba3c31598293b4ee0cefb38434f91` removes trailing punctuation from the two pending metadata fields in PR #291's change-history entry to match the exact hosted validator. No Python source or tests changed in that commit. The PR's new exact head still needs the standard acceptance command before merge. The four untracked owner files remain preserved; no local files were edited or deleted.
