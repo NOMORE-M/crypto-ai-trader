@@ -1771,11 +1771,14 @@ done
 
 **Next:** run the complete local VMware command on the reconciled PR #287 exact head. On green, merge only against that exact SHA; on red, diagnose and fix the failing branch before requesting another run. Then rebase/reconcile independent PR #288 against the resulting main and test its exact head. Continue issue #94 GET-only owner-data gates afterward; do not train, backfill, promote or change owner data.
 
-## Next independent draft — PR #288
+## Stacked validation task — PR #288 (22 December 2026)
 
-- Draft [PR #288 — fix stale quote metadata in deferred protective exits](https://github.com/NOMORE-M/crypto-ai-trader/pull/288), branch `fix/protective-exit-unavailable-quote-audit-20261222`.
-- The production-code change is separate from Binance filter/fee code: when a fresh quote fails after cancellation, it records `executable_quote_unavailable` and no executable price rather than deriving a price basis from a ticker variable left by another instrument's loop.
-- It has a two-instrument paper regression test. Its current branch base is stale; reconcile it with the resulting `main` after PR #287 is complete, refresh README/change-history/handover, then run the full exact-head quality suite. It is not validated or merged.
+- Draft [PR #288 — fix stale quote metadata in deferred protective exits](https://github.com/NOMORE-M/crypto-ai-trader/pull/288), branch `fix/protective-exit-unavailable-quote-audit-20261222`, stacked on PR #287 branch `fix/binance-dynamic-spot-filters-20261222`.
+- The first incremental commit is test-only: `test: reproduce cross-instrument stale quote basis in deferred exits`. It adds the regression while leaving the old `trading_execution.py` exception handler unchanged. Source inspection shows that the regression expects `executable_quote_unavailable` but the old handler selects `last_trade_after_slippage` from the other instrument's quote. The test was not executed here.
+- The following implementation commit changes the failing branch to record `executable_quote_unavailable` with `executable_price=None`. No order or PnL path changes.
+- PR #288 head includes PR #287's dynamic filter implementation/research/docs, then the test-only regression and fix. The complete VMware command on this exact head validates both code tasks in one run.
+- If green, merge PR #287 with a normal merge commit so its tested head remains an ancestor, then retarget PR #288 to main and merge its already-tested incremental changes. If red, diagnose and rerun; do not merge.
+- No credentials, account, private API, testnet, owner SQLite/WAL/SHM, paper ledger or live order is accessed. Keep paper mode; live remains disabled.
 
 
 ## PR #285 historical merge metadata

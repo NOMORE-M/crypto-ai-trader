@@ -312,3 +312,14 @@ Keep `APP_MODEL_TRAINING_ENABLED=false`. Do not call POST `/api/training/run`, b
 - **Limitations:** the implementation supports only current MARKET/LIMIT order types and fallback windows of zero or five minutes. It does not establish account permissions/region, provide production application wiring or durable state, or resolve the existing live-readiness gaps.
 - **Validation:** the initial exact-head VMware attempt stopped at Ruff with an import-order error in `tests/test_binance_spot_adapter.py`; `mypy` and `pytest` were not reached. The import order was fixed in commit `28f090e0a6e08b67038219f8ccee58490f643d3f`. A complete rerun remains pending; no passing result is claimed for PR #287. No account, API key, testnet or live order was used.
 
+
+
+## 15. Draft PR #288 — protective-exit deferred quote-basis audit defect (22 December 2026)
+
+- **Files:** `src/crypto_trader/trading_execution.py` (post-cancellation quote failure in `TradingExecutionModule.process_protective_exits`, around line 3328); `tests/test_trading_execution.py` (two-instrument regression).
+- **Cause:** after a protective trigger and cancellation, a fresh ticker fetch can raise. The exception handler previously used the local `ticker` variable from the previous iteration of the per-instrument plan loop. With multiple open plans, this could be another instrument's quote.
+- **Impact:** the failure path sends no order, but can persist the wrong quote-basis label in the paper trade journal. This corrupts execution audit metadata, not PnL or a fill.
+- **Test-first reproduction:** the branch history places `test_deferred_exit_does_not_reuse_another_instruments_quote_basis` in a test-only commit before the fix. Against the old source, the other instrument's ticker has no bid, so the stale-variable handler selects `last_trade_after_slippage`; the test expects `executable_quote_unavailable`. This expected failure is confirmed by source/test inspection, not by execution in this environment.
+- **Fix:** store `executable_quote_unavailable` and `executable_price=None`; never infer an executable basis from a stale local ticker.
+- **Validation:** combined PR #287 + #288 exact-head VMware quality run pending. No Ruff, mypy or pytest pass is claimed for either draft.
+- **PR state:** [PR #288](https://github.com/NOMORE-M/crypto-ai-trader/pull/288) is stacked on [PR #287](https://github.com/NOMORE-M/crypto-ai-trader/pull/287) for one combined test run; merge #287 first and #288 second only after green.

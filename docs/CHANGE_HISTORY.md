@@ -2030,3 +2030,13 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 - **Validation:** first attempt: Ruff failed on import ordering only; mypy/pytest were not executed. Fix commit: `28f090e0a6e08b67038219f8ccee58490f643d3f`. Full Ruff, mypy and pytest validation is pending on the exact live PR head recorded immediately before the rerun; do not merge before a completely green rerun.
 - **Safety:** mock-only regressions; no authenticated account, API key, testnet, owner database or live order used. The adapter remains isolated from the application runtime.
 
+
+
+## PR #288 — fix: avoid stale quote metadata on deferred protective exits (draft; stacked on PR #287)
+
+- **PR:** [#288](https://github.com/NOMORE-M/crypto-ai-trader/pull/288); branch `fix/protective-exit-unavailable-quote-audit-20261222`, based on `fix/binance-dynamic-spot-filters-20261222` for combined validation.
+- **Finding:** `TradingExecutionModule.process_protective_exits` used the `ticker` local left by a previous instrument's loop when the post-cancellation fresh-quote request failed. This could mislabel the deferred quote basis in the journal; the failure path does not place an order.
+- **Test-first reproduction:** commit `test: reproduce cross-instrument stale quote basis in deferred exits` adds the two-instrument regression against the unchanged defect source. Source inspection predicts the old handler writes `last_trade_after_slippage` where the test requires `executable_quote_unavailable`; the failure has not been executed in this environment.
+- **Fix:** the following implementation commit persists `executable_quote_unavailable` and `executable_price=None` on that failure path.
+- **Validation:** pending full Ruff, strict mypy and pytest run on the combined exact PR #288 head. The earlier PR #286 green result and PR #287's pre-fix Ruff failure do not validate this combined head.
+- **Safety:** no account, credentials, owner databases, paper ledger, testnet or live order used.
