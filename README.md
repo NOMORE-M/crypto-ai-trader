@@ -481,7 +481,7 @@ The workflow files under `.github/workflows/` may remain as optional automation,
 - **Tests not run in this session.** All four fixes and the affected full suite need exact-head VMware validation; no local pass/fail result is claimed.
 - Primary-source review confirmed the Bybit V5 kline request/response assumptions and cross-checked Wilder RSI/ATR implementation. Research review found mixed evidence on crypto return predictability; no new model-accuracy or profitability result was produced.
 - **No new model training/backtest.** Issue #94's owner-data gates still block a defensible new evaluation: fresh quote cadence, selected-signal spread coverage and exhaustive exact-instrument corporate-action eligibility remain to be confirmed.
-- **Next:** run the full VMware suite on exact PR head `cd0cccc9533eaa1789a81528d4f08fe5211a3a44` and paste the complete output. Do not merge until the result is green. Preserve paper-only mode and do not read/change owner-local databases, WAL/SHM, registries or training settings.
+- **Next:** run the full VMware suite on the exact current head of PR #291 and paste the complete output. Do not merge until the result is green. Preserve paper-only mode and do not read/change owner-local databases, WAL/SHM, registries or training settings.
 - **Remaining live-readiness gaps:** no application runtime wiring or production durable `LocalExchangeState`; account/region permissions not established; BNB discounts and multi-asset fill fees incomplete; separate Spot TWAP/VP counting remains a conservative assumption; no Margin/Futures adapter.
 ## Roadmap position and next acceptance gates
 
