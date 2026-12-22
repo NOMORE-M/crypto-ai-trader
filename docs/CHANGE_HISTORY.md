@@ -2085,5 +2085,5 @@ Owner-supplied VMware acceptance for the initial Worker 2 branch head `20c460636
 
 - **Merged (UTC):** pending
 - **Merge commit:** pending
-- **Pull request:** pending
+- **Pull request:** [#292](https://github.com/NOMORE-M/crypto-ai-trader/pull/292).
 - **Summary:** Correct corporate-action boundary guidance to separate issuer adjustment time, Binance eligibility snapshot, verified on-chain multiplier activation and Spot reopening. Record the owner-read BNB Chain scan/state checks for SNDKB, SNXXB and CYPHB, including six decoded logs, contiguous deployment-to-tip scan coverage and evidence hashes. Add a read-only Binance 5m kline follow-up before finalising the Spot price-basis effective_at. Refresh README, audit inventory and next-session handover. No source/tests, runtime settings, owner catalogue, DB/WAL/SHM, model or trading state changed. No Python behaviour tests are claimed.
