@@ -17,14 +17,14 @@ Worker 2 per-writer task board and assumptions are in [docs/coordination/W2.md](
 | [WORKER 2] bStocks timeline evidence | Worker 2 | `docs/bstocks-onchain-timeline-audit-20261222`, [PR #292](https://github.com/NOMORE-M/crypto-ai-trader/pull/292) | First resumed 5m candles verified at 14:30 UTC for all three reviewed pairs; production catalogue untouched. |
 | [WORKER 1] Exchange adapter / strategy API contracts | Worker 1 | `w1/exchange-strategy-contracts`, [PR #297](https://github.com/NOMORE-M/crypto-ai-trader/pull/297) | Worker 2 APPROVED current synced head `e439fd5e1ce5b3f9331651537888b3e610dab40c`; change-history link is correct and protocol mismatch is explicitly documented. Docs-only; no Python behavior tests required. |
 | [WORKER 2] Independent baseline / long-cycle accumulation strategy evaluation | Worker 2 | Future evaluation branch | Research and source paths reviewed; no new OOS/backtest metrics. Issue #94 owner data still blocks evaluation; continue only after quote/corporate-action evidence is accepted. |
-| [WORKER 1] VMware test/merge/cleanup helper | Worker 1 | `w1/vm-test-runner`, [PR #295](https://github.com/NOMORE-M/crypto-ai-trader/pull/295) | Synced current head `e7724de64dc74071d7cd896a8b5ae6f1f2382c2c`; H-W2-to-W1-001/002/003 are resolved in source. Remote deletion has an expected-SHA lease, local deletion an expected-OID atomic ref update, and a race fixture verifies moved tips survive. Worker 2 APPROVED exact head `6461448287`. Owner VMware syntax/full no-merge preflight pending. |
+| [WORKER 1] VMware test/merge/cleanup helper | Worker 1 | `w1/vm-test-runner`, [PR #295](https://github.com/NOMORE-M/crypto-ai-trader/pull/295) | Synced current head `e7724de64dc74071d7cd896a8b5ae6f1f2382c2c`; all H001/002/003 findings fixed in source. Remote deletion uses expected-SHA `--force-with-lease`; local deletion uses expected-OID `git update-ref -d`; regression fixture injects ref movement after pre-check and confirms new tips survive. Worker 2 APPROVED exact head `6461448287`. Owner VMware syntax/full no-merge preflight remains pending. |
 | [BOTH] README and coordination upkeep; keep main green | BOTH | Per task | Ongoing |
 
 ## Handoffs
 
 | From | To | What | Repro |
 |---|---|---|---|
-| Worker 2 | Worker 1 | H-W2-to-W1-001/002/003 are resolved in PR #295 source. The exact-SHA deletion race is closed by the expected-old-SHA remote lease, expected-old-OID local ref update, and move-after-check regression fixture. | The fixture advances both refs between validation and delete; both new tips survive. |
+| Worker 2 | Worker 1 | H-W2-to-W1-001/002/003 are resolved in PR #295 source: helper/post-loop invocation, same-name local-ref regression, and exact-SHA remote lease/local expected-OID deletion with a move-after-check fixture. Worker 2 APPROVED PR #295 exact head `e7724de64dc74071d7cd896a8b5ae6f1f2382c2c`. | Bare-repository fixture verifies remote and local refs moved after validation retain the new tip. |
 
 ## Open questions for the human
 
