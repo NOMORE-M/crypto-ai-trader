@@ -44,7 +44,7 @@ The events confirm the bStocks multiplier state, not the exchange's Spot candle 
 
 ## Next owner check — public Spot klines, read-only
 
-Binance documents GET /api/v3/klines as its Spot candlestick endpoint; klines are keyed by open time and are returned chronologically. The public market-data base endpoint is https://data-api.binance.vision. The runtime timeframe is 5m, so verify the actual 5-minute bars around each reopening before assigning the event's Spot price-basis effective_at.
+[Binance's Spot REST API documentation](https://developers.binance.com/en/docs/products/spot/rest-api) documents GET /api/v3/klines as its candlestick endpoint; klines are keyed by open time, returned chronologically, and use millisecond timestamps by default. The public market-data base endpoint is https://data-api.binance.vision. The runtime timeframe is 5m, so retrieve both the last traded bars before suspension and the first bars after reopening before assigning the Spot price-basis effective_at.
 
 Run this from the VMware repository root. It makes three unauthenticated public GET requests, prints the bars only, and writes nothing:
 
@@ -56,31 +56,35 @@ from urllib.parse import urlencode
 from urllib.request import urlopen
 
 cases = [
-    ("SNDKB", "2026-11-20T14:30:00+00:00"),
-    ("SNXXB", "2026-12-08T14:30:00+00:00"),
-    ("CYPHB", "2026-12-11T14:30:00+00:00"),
+    ("SNDKB", "2026-11-20T00:30:00+00:00", "2026-11-20T14:30:00+00:00"),
+    ("SNXXB", "2026-12-08T00:00:00+00:00", "2026-12-08T14:30:00+00:00"),
+    ("CYPHB", "2026-12-11T00:00:00+00:00", "2026-12-11T14:30:00+00:00"),
 ]
-for symbol, resumed in cases:
-    boundary = int(datetime.fromisoformat(resumed).timestamp() * 1000)
-    query = urlencode({
-        "symbol": symbol + "USDT", "interval": "5m",
-        "startTime": boundary - 15 * 60_000,
-        "endTime": boundary + 30 * 60_000, "limit": 20,
-    })
-    url = "https://data-api.binance.vision/api/v3/klines?" + query
-    with urlopen(url, timeout=15) as response:
-        rows = json.load(response)
-    print(symbol, "rows=", len(rows) if isinstance(rows, list) else "API_ERROR")
-    if not isinstance(rows, list):
-        print(rows)
-        continue
-    for row in rows:
-        opened = datetime.fromtimestamp(row[0] / 1000, timezone.utc).isoformat()
-        print(opened, "OHLC=", row[1:5], "trades=", row[8])
+for symbol, suspended, resumed in cases:
+    for label, instant, after_minutes in (
+        ("SUSPENSION_WINDOW", suspended, 15),
+        ("RESUMPTION_WINDOW", resumed, 30),
+    ):
+        boundary = int(datetime.fromisoformat(instant).timestamp() * 1000)
+        query = urlencode({
+            "symbol": symbol + "USDT", "interval": "5m",
+            "startTime": boundary - 15 * 60_000,
+            "endTime": boundary + after_minutes * 60_000, "limit": 20,
+        })
+        url = "https://data-api.binance.vision/api/v3/klines?" + query
+        with urlopen(url, timeout=15) as response:
+            rows = json.load(response)
+        print(symbol, label, "rows=", len(rows) if isinstance(rows, list) else "API_ERROR")
+        if not isinstance(rows, list):
+            print(rows)
+            continue
+        for row in rows:
+            opened = datetime.fromtimestamp(row[0] / 1000, timezone.utc).isoformat()
+            print(opened, "OHLC=", row[1:5], "trades=", row[8])
 PY
 ~~~
 
-For each symbol, retain the first returned post-resumption candle's exact open_time, OHLC, trade count, and the final pre-suspension traded candle. Confirm whether a candle opens exactly at 14:30 UTC and whether the open price reflects the published split factor. If the first returned bar is later than 14:30, record that actual open time rather than manufacturing a candle. Paste the complete output for review before changing the catalogue event boundary.
+For each symbol, retain the last traded pre-suspension candle and the first returned post-resumption candle, including exact open_time, OHLC and trade count. Compare the pre-close to post-open against the expected factor (0.125 for SNDKB, 8 for SNXXB, 10 for CYPHB), allowing for normal market movement. Confirm whether the first resumed 5m candle opens at 14:30 UTC; if it is later, record that actual candle open time rather than manufacturing a candle. Paste the complete output for review before changing the catalogue event boundary.
 
 ## Evidence files and limits
 
