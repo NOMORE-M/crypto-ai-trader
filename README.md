@@ -488,7 +488,7 @@ The workflow files under `.github/workflows/` may remain as optional automation,
 ### Worker 1 status — VMware test and merge helpers (22 December 2026)
 
 - Added `scripts/run_tests.sh` to run Ruff, strict mypy and the full pytest coverage suite in the existing owner VMware environment without installing or changing dependencies.
-- Added `scripts/vm_test.sh` to fetch/check out exact PR branches, verify the tested SHA, run the full suite, and optionally merge the PR using GitHub CLI only after success. Money-path PRs require a Worker 2 review file with a final `VERDICT: APPROVED` line. `--no-merge` validates without merge/deletion.
+- Added `scripts/vm_test.sh` to fetch/check out exact PR branches, verify the tested SHA, run the full suite, and optionally merge the PR using GitHub CLI `--squash --delete-branch --match-head-commit "$actual_head"` only after success, pinning the merge to the tested SHA and deleting the branch only after the merge. Money-path PRs require a Worker 2 review file with a final `VERDICT: APPROVED` line. `--no-merge` validates without merge/deletion.
 - The helper scripts are new and have not yet been executed in the owner's VM. Validate shell syntax with `bash -n scripts/run_tests.sh
 bash -n scripts/vm_test.sh`, then run `bash scripts/vm_test.sh --no-merge w1/vm-test-runner` from the helper branch. Do not use merge mode until the helper itself has been validated.
 - The four existing untracked owner files and all local databases/WAL/SHM/model/paper-ledger data must remain untouched.
