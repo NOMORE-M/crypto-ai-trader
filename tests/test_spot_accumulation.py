@@ -134,7 +134,8 @@ def test_entry_planner_rounds_down_and_reserves_quote_fees() -> None:
     assert second.limit_price == Decimal("80.00")
     assert first.quantity * first.limit_price * Decimal("1.001") <= Decimal("400")
     assert second.quantity * second.limit_price * Decimal("1.001") <= Decimal("600")
-    assert first.client_order_id == SpotAccumulationPlanner.build_entry_orders(plan, NOW)[0].client_order_id
+    repeated = SpotAccumulationPlanner.build_entry_orders(plan, NOW)
+    assert first.client_order_id == repeated[0].client_order_id
     assert first.client_order_id != second.client_order_id
 
 
