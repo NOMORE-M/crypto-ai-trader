@@ -534,9 +534,9 @@ async def test_stop_loss_cancels_resting_profit_ladder_and_closes_residual_posit
     ]
     assert all(order is not None for order in cancelled_targets)
     assert all(order.status is OrderStatus.CANCELLED for order in cancelled_targets)
-    assert len(exits) == 1
-    assert exits[0].client_order_id.startswith("protect-")
-    assert exits[0].status is OrderStatus.FILLED
+    assert len(exits) == len(target_orders) + 1
+    assert exits[-1].client_order_id.startswith("protect-")
+    assert exits[-1].status is OrderStatus.FILLED
     assert (await module.get_position(instrument)).quantity == Decimal("0")
     assert await module.get_exit_plan(instrument) is None
     await module.close()
