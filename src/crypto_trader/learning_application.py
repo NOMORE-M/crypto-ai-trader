@@ -897,6 +897,11 @@ class HistoricalOutcomeLabeler:
             raise IncompleteOutcomeWindowError(
                 "Historical series does not cover the requested forward horizon."
             )
+        if candles[exit_index].close_time != target_time:
+            raise IncompleteOutcomeWindowError(
+                "Requested forward horizon ends inside a candle; "
+                "OHLC history cannot resolve that partial interval."
+            )
 
         future_candles = candles[anchor_index + 1 : exit_index + 1]
         if not future_candles:
@@ -7206,7 +7211,14 @@ class ApplicationRuntimeConfig:
             object.__setattr__(self, "market_quote_assets", quote_assets)
         if not market:
             raise ValueError("application market_type cannot be empty.")
-        _timeframe_duration(timeframe)
+        timeframe_duration = _timeframe_duration(timeframe)
+        timeframe_seconds = timeframe_duration.total_seconds()
+        for horizon in self.prediction_horizons:
+            if horizon.duration.total_seconds() % timeframe_seconds != 0:
+                raise ValueError(
+                    f"Prediction horizon {horizon.name!r} must be an exact "
+                    f"multiple of the {timeframe} candle interval."
+                )
         if self.minimum_history_candles < 21:
             raise ValueError("application minimum history must be at least 21 candles.")
         if self.candle_history_limit < self.minimum_history_candles:
