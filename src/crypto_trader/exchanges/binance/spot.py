@@ -577,24 +577,32 @@ class BinanceSpotAdapter:
             "/sapi/v1/algo/spot/openOrders",
             {},
         )
-        if not isinstance(payload, dict) or not isinstance(payload.get("orders"), list):
+        if not isinstance(payload, dict):
             raise ExchangeAdapterError(
                 ExchangeErrorCode.UNKNOWN,
                 "Binance Spot algo open-orders response was malformed.",
             )
         total = payload.get("total")
+        raw_orders = payload.get("orders")
+        if raw_orders is None and total == 0:
+            raw_orders = []
+        if not isinstance(raw_orders, list):
+            raise ExchangeAdapterError(
+                ExchangeErrorCode.UNKNOWN,
+                "Binance Spot algo open-orders response was malformed.",
+            )
         if total is not None and (
             isinstance(total, bool)
             or not isinstance(total, int)
             or total < 0
-            or total != len(payload["orders"])
+            or total != len(raw_orders)
         ):
             raise ExchangeAdapterError(
                 ExchangeErrorCode.UNKNOWN,
                 "Binance Spot algo open-orders count did not match its rows.",
             )
         orders: list[tuple[str, str, Decimal]] = []
-        for item in payload["orders"]:
+        for item in raw_orders:
             if not isinstance(item, dict):
                 raise ExchangeAdapterError(
                     ExchangeErrorCode.UNKNOWN,

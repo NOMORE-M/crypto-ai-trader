@@ -722,6 +722,23 @@ async def test_binance_spot_algo_open_orders_are_parsed_for_order_and_position_p
 
 
 @pytest.mark.asyncio
+async def test_binance_spot_algo_open_orders_accept_omitted_rows_when_total_is_zero() -> None:
+    clock = FakeClock()
+    pair = instrument()
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/api/v3/time":
+            return httpx.Response(200, json={"serverTime": int(clock.now_utc().timestamp() * 1000)})
+        if request.url.path == "/sapi/v1/algo/spot/openOrders":
+            return httpx.Response(200, json={"total": 0})
+        raise AssertionError(f"Unexpected mocked route: {request.method} {request.url}")
+
+    adapter = make_adapter(httpx.MockTransport(handler), clock, pair)
+    assert await adapter._get_open_spot_algo_orders() == ()
+    await adapter.close()
+
+
+@pytest.mark.asyncio
 async def test_binance_spot_algo_open_orders_reject_malformed_count_or_quantities() -> None:
     clock = FakeClock()
     pair = instrument()
