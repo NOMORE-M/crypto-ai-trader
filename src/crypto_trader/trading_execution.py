@@ -125,7 +125,7 @@ class SpotAccumulationPlan:
         if sum((item.budget_fraction for item in self.tranches), start=_ZERO) > _ONE:
             raise ValueError("Accumulation tranche budget fractions cannot exceed one.")
         prices = [item.limit_price for item in self.tranches]
-        if any(left <= right for left, right in zip(prices, prices[1:])):
+        if any(left <= right for left, right in zip(prices, prices[1:], strict=False)):
             raise ValueError("Accumulation tranche limit prices must descend strictly.")
 
 
@@ -3354,7 +3354,7 @@ class TradingExecutionModule(OrderExecutor):
                 "A reduced position can only resume an already-created profit-taking ladder."
             )
         has_existing_plan_orders = any(item is not None for item in existing_orders)
-        for expected_order, stored_order in zip(orders, existing_orders):
+        for expected_order, stored_order in zip(orders, existing_orders, strict=True):
             if stored_order is None:
                 continue
             if not _same_order_payload(stored_order.request, expected_order):
