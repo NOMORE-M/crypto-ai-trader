@@ -1390,7 +1390,12 @@ async def test_ambiguous_order_timeout_is_journalled_and_never_resent(tmp_path) 
         if path == "/api/v3/myFilters":
             return httpx.Response(
                 200,
-                json={"exchangeFilters": [], "symbolFilters": [], "assetFilters": [], "rateLimits": []},
+                json={
+                    "exchangeFilters": [],
+                    "symbolFilters": [],
+                    "assetFilters": [],
+                    "rateLimits": [],
+                },
             )
         if path == "/sapi/v1/algo/spot/openOrders":
             return httpx.Response(200, json={"total": 0, "orders": []})
