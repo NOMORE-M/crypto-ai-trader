@@ -109,7 +109,9 @@ class SQLiteLocalExchangeState:
                     "Local exchange snapshot payload version is unsupported."
                 )
             data = _expect_mapping(payload.get("account"), "account")
-            return _snapshot_from_payload(data)
+            restored = _snapshot_from_payload(data)
+            _validate_unique_snapshot_rows(restored)
+            return restored
         except LocalExchangeStateError:
             raise
         except (ValueError, TypeError, KeyError, InvalidOperation, OverflowError) as exc:
