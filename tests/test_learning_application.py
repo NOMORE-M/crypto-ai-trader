@@ -6767,7 +6767,7 @@ def test_strategy_trailing_stop_does_not_use_ambiguous_same_bar_low_after_new_hi
     rows = (
         candle(0, "100", "101", "99"),
         replace(
-            candle(1, "109", "110", "105"),
+            candle(1, "109", "110", "99"),
             open=Decimal("100"),
         ),
     )
