@@ -2080,3 +2080,15 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 ## 22 December 2026 — Worker 2 exact-head validation follow-up
 
 Owner-supplied VMware acceptance for the initial Worker 2 branch head `20c460636f88173c36d5c183ad6ca451eb9fd831`: Ruff passed, mypy passed on 20 source files, pytest had 2 failures, 623 passes and 1 optional Binance integration skip. The failures were a malformed OHLC fixture in the trailing-stop regression and a diagnostic-ordering issue that masked a candle gap as a horizon-endpoint mismatch. Both were corrected on `w2/code-model-audit-20261222`. The corrected branch remains unmerged pending a new exact-head full Ruff/mypy/pytest run.
+
+## PR #296 — docs: define exchange adapter and strategy API contracts (22 December 2026)
+
+- Merged (UTC): pending
+- Merge commit: pending
+- Summary: Publishes Worker 1's normalized exchange-adapter and paper Spot strategy/execution interface contracts, and records the current durable local-state protocol mismatch for follow-up rather than concealing it.
+- Pull request: [#296](https://github.com/NOMORE-M/crypto-ai-trader/pull/296), branch `w1/exchange-strategy-contracts`.
+- Added `docs/contracts/exchange_adapter.md`: protocol layering, account/order/error normalization, Decimal and UTC semantics, dynamic filter/fee/rate-limit expectations, reconciliation lifecycle, adapter inventory and conformance checklist.
+- Added `docs/contracts/strategy_api.md`: normalized strategy/execution boundary, operator-defined Spot accumulation/scale-out plan shapes from PR #294, residual protective-exit behavior, caller-owned regime decision and strict paper-only/evidence boundaries.
+- **Known mismatch documented:** `exchanges.base.LocalExchangeStateProvider` exposes `list_local_orders/list_local_positions`, while `BinanceSpotAdapter` currently injects a separate `LocalExchangeState.snapshot()` protocol. PR #293's SQLite implementation follows the snapshot contract. A source-level unification remains follow-up work; the documents do not claim these protocols are interchangeable.
+- Validation: documentation-only review. No Python behavior test is claimed or required for this PR.
+- Safety: no credentials, authenticated account, testnet, local database, WAL/SHM, model artifact, paper ledger or live order was accessed. Live trading remains disabled.
