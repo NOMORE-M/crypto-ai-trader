@@ -112,73 +112,87 @@ ensure_main_checkout() {
 
 delete_local_branch() {
     local branch="$1"
-    local allow_unmerged="${2:-false}"
-    local current
+    local expected_sha="$2"
+    local current local_sha
     current="$(git branch --show-current)"
     if [[ "$current" == "$branch" ]]; then
         ensure_main_checkout
     fi
-    if git show-ref --verify --quiet "refs/heads/$branch"; then
-        if [[ "$dry_run" -eq 1 ]]; then
-            echo "DRY-RUN: would delete local branch $branch"
-        elif [[ "$allow_unmerged" == "true" ]]; then
-            git branch -D "$branch"
-            echo "DELETED listed-useless local branch $branch after exact-SHA verification"
-        else
-            git branch -d "$branch"
-            echo "DELETED merged local branch $branch"
-        fi
+    if ! git show-ref --verify --quiet "refs/heads/$branch"; then
+        return
+    fi
+
+    local_sha="$(git rev-parse "refs/heads/$branch")"
+    if [[ "$local_sha" != "$expected_sha" ]]; then
+        echo "SKIP: local branch $branch moved after validation; expected=$expected_sha actual=$local_sha"
+        return
+    fi
+    if [[ "$dry_run" -eq 1 ]]; then
+        echo "DRY-RUN: would delete local branch $branch at $expected_sha"
+    elif git update-ref -d "refs/heads/$branch" "$expected_sha"; then
+        echo "DELETED local branch $branch at expected SHA $expected_sha"
+    else
+        local_sha="$(git rev-parse "refs/heads/$branch" 2>/dev/null || printf 'absent')"
+        echo "SKIP: atomic local delete rejected for $branch; expected=$expected_sha actual=$local_sha"
     fi
 }
 
 delete_remote_branch() {
     local branch="$1"
-    if git ls-remote --exit-code --heads origin "refs/heads/$branch" >/dev/null 2>&1; then
-        if [[ "$dry_run" -eq 1 ]]; then
-            echo "DRY-RUN: would delete remote branch origin/$branch"
-        else
-            git push origin --delete "$branch"
-            echo "DELETED remote branch origin/$branch"
-        fi
+    local expected_sha="$2"
+    local remote_sha
+    remote_sha="$(git ls-remote --heads origin "refs/heads/$branch" | awk 'NR == 1 {print $1}')"
+    if [[ -z "$remote_sha" ]]; then
+        echo "SKIP: remote branch origin/$branch no longer exists."
+        return
+    fi
+    if [[ "$remote_sha" != "$expected_sha" ]]; then
+        echo "SKIP: remote branch origin/$branch moved after validation; expected=$expected_sha actual=$remote_sha"
+        return
+    fi
+    if [[ "$dry_run" -eq 1 ]]; then
+        echo "DRY-RUN: would delete remote branch origin/$branch at $expected_sha"
+    elif git push "--force-with-lease=refs/heads/$branch:$expected_sha" origin ":refs/heads/$branch"; then
+        echo "DELETED remote branch origin/$branch at expected SHA $expected_sha"
+    else
+        remote_sha="$(git ls-remote --heads origin "refs/heads/$branch" | awk 'NR == 1 {print $1}')"
+        echo "SKIP: atomic remote delete rejected for origin/$branch; expected=$expected_sha actual=${remote_sha:-absent}"
     fi
 }
 
 echo
 echo "## Delete branches already fully merged into origin/main"
-declare -A processed=()
 while IFS= read -r ref; do
     [[ -z "$ref" || "$ref" == "origin/HEAD" ]] && continue
     branch="${ref#origin/}"
     [[ "$branch" == "main" ]] && continue
-    [[ -n "${processed[$branch]:-}" ]] && continue
+    remote_sha="$(git rev-parse "$ref")"
 
-    if git merge-base --is-ancestor "$ref" origin/main; then
-        # Only suppress the local-ref pass after the remote tip itself is
-        # proven merged. An unmerged remote ref must not hide a merged local
-        # ref with the same name.
-        processed["$branch"]=1
+    if git merge-base --is-ancestor "$remote_sha" origin/main; then
         open_count="$(open_pr_count "$branch")"
         pr_states="$(all_pr_states "$branch")"
-        echo "MERGED-CANDIDATE: $branch | tip=$(git rev-parse "$ref") | open_prs=$open_count | pr_states=$pr_states"
+        echo "MERGED-CANDIDATE: $branch | tip=$remote_sha | open_prs=$open_count | pr_states=$pr_states"
         if [[ "$open_count" == "0" ]]; then
-            delete_remote_branch "$branch"
-            delete_local_branch "$branch"
+            # The delete helper uses this exact tip as its remote lease.
+            delete_remote_branch "$branch" "$remote_sha"
         else
             echo "SKIP: $branch has an open PR or its PR status is unknown."
         fi
     fi
 done < <(git for-each-ref --format='%(refname:short)' refs/remotes/origin)
 
-# Also remove local-only branches whose tips are ancestors of main.
+# Evaluate every local ref independently from its same-named remote ref.
+# A remote ref may be unmerged or may move after validation; neither case
+# suppresses or authorizes deletion of the local ref.
 while IFS= read -r branch; do
     [[ -z "$branch" || "$branch" == "main" ]] && continue
-    [[ -n "${processed[$branch]:-}" ]] && continue
-    if git merge-base --is-ancestor "refs/heads/$branch" origin/main; then
+    local_sha="$(git rev-parse "refs/heads/$branch")"
+    if git merge-base --is-ancestor "$local_sha" origin/main; then
         open_count="$(open_pr_count "$branch")"
         pr_states="$(all_pr_states "$branch")"
-        echo "LOCAL-MERGED-CANDIDATE: $branch | tip=$(git rev-parse "refs/heads/$branch") | open_prs=$open_count | pr_states=$pr_states"
+        echo "LOCAL-MERGED-CANDIDATE: $branch | tip=$local_sha | open_prs=$open_count | pr_states=$pr_states"
         if [[ "$open_count" == "0" ]]; then
-            delete_local_branch "$branch"
+            delete_local_branch "$branch" "$local_sha"
         else
             echo "SKIP: $branch has an open PR or its PR status is unknown."
         fi
@@ -263,10 +277,10 @@ process_delete_list() {
         # A listed branch is an explicit owner deletion request. The exact
         # SHA lease prevents deleting a branch that received new work.
         if [[ -n "$remote_sha" ]]; then
-            delete_remote_branch "$branch"
+            delete_remote_branch "$branch" "$expected_sha"
         fi
         if [[ -n "$local_sha" ]]; then
-            delete_local_branch "$branch" true
+            delete_local_branch "$branch" "$expected_sha"
         fi
     done <<< "$content"
 }
