@@ -1,10 +1,10 @@
 from __future__ import annotations
 
+import pathlib
 import subprocess
-from pathlib import Path
 
 
-REPO_ROOT = Path(__file__).resolve().parents[1]
+REPO_ROOT = pathlib.Path(__file__).resolve().parents[1]
 FIXTURE = REPO_ROOT / "scripts" / "test_cleanup_branches.sh"
 
 
