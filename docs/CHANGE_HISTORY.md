@@ -2085,7 +2085,7 @@ Owner-supplied VMware acceptance for the initial Worker 2 branch head `20c460636
 
 - Merged (UTC): pending
 - Merge commit: pending
-- Summary: Adds an owner-VMware test runner, an exact-HEAD PR merge helper and an ownership-aware branch cleanup tool with dry-run validation, including a regression test for a merged local ref paired with an unmerged same-name remote ref.
+- Summary: Adds an owner-VMware test runner, an exact-HEAD PR merge helper and a branch cleanup tool with independent local/remote classification, expected-SHA conditional deletion and race-regression fixtures.
 - Pull request: [#295](https://github.com/NOMORE-M/crypto-ai-trader/pull/295), branch `w1/vm-test-runner`.
 - `scripts/run_tests.sh` runs Ruff, strict mypy and full pytest coverage using the existing environment without installing dependencies. `scripts/vm_test.sh` checks exact remote branch heads, validates an open PR targeting `main`, requires a Worker 2 review file for money-path PRs, and pins the squash merge to the exact tested SHA with `--match-head-commit`.
 - `scripts/cleanup_branches.sh` fetches/prunes, removes already-merged branches, and processes only exact-SHA deletion requests under the W1/W2 `Branches to delete` headings. It reports each tip/reason/PR state, lists remaining branch dates and stale candidates, never deletes stale candidates automatically, and logs to `~/branch_cleanup.log`. Validation-only `vm_test.sh --no-merge` invokes cleanup with `--dry-run`; merge mode invokes the applying cleanup pass after the branch batch.
