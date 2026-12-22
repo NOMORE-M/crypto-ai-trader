@@ -3356,7 +3356,7 @@ class TradingExecutionModule(OrderExecutor):
         for expected_order, stored_order in zip(orders, existing_orders):
             if stored_order is None:
                 continue
-            if stored_order.request != expected_order:
+            if not _same_order_payload(stored_order.request, expected_order):
                 raise DuplicateClientOrderIdError(
                     "Profit-taking plan ID was reused for different order details."
                 )
