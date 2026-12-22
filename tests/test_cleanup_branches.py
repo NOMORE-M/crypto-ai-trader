@@ -1,16 +1,16 @@
 from __future__ import annotations
 
-import pathlib
+import os
 import subprocess
 
 
-REPO_ROOT = pathlib.Path(__file__).resolve().parents[1]
-FIXTURE = REPO_ROOT / "scripts" / "test_cleanup_branches.sh"
+REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+FIXTURE = os.path.join(REPO_ROOT, "scripts", "test_cleanup_branches.sh")
 
 
 def test_cleanup_deletes_merged_local_ref_without_deleting_unmerged_remote_ref() -> None:
     result = subprocess.run(
-        ["bash", str(FIXTURE)],
+        ["bash", FIXTURE],
         cwd=REPO_ROOT,
         check=False,
         capture_output=True,
