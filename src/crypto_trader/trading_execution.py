@@ -3274,7 +3274,13 @@ class TradingExecutionModule(OrderExecutor):
         """
         self._ensure_open()
         if plan.instrument.quote_asset != self.config.quote_asset:
-            raise PaperPortfolioError("Accumulation plan quote asset does not match the paper account.")
+            raise PaperPortfolioError(
+                "Accumulation plan quote asset does not match the paper account."
+            )
+        if plan.fee_reserve_fraction < self.config.fee_rate:
+            raise PaperPortfolioError(
+                "Accumulation fee reserve is below the configured paper fee rate."
+            )
         requests = SpotAccumulationPlanner.build_entry_orders(
             plan,
             _aware_utc(self.clock.now_utc(), "clock time"),
@@ -3295,12 +3301,23 @@ class TradingExecutionModule(OrderExecutor):
         """
         self._ensure_open()
         if plan.instrument.quote_asset != self.config.quote_asset:
-            raise PaperPortfolioError("Profit-taking plan quote asset does not match the paper account.")
+            raise PaperPortfolioError(
+                "Profit-taking plan quote asset does not match the paper account."
+            )
         position = self.store.get_position(plan.instrument)
         if position.quantity <= _ZERO:
             raise PaperPortfolioError("A Spot profit-taking plan requires an open long position.")
         if plan.position_quantity < position.quantity:
-            raise PaperPortfolioError("Profit-taking plan quantity cannot be below the open position.")
+            raise PaperPortfolioError(
+                "Profit-taking plan quantity cannot be below the open position."
+            )
+        if (
+            plan.entry_fee_fraction < self.config.fee_rate
+            or plan.exit_fee_fraction < self.config.fee_rate
+        ):
+            raise PaperPortfolioError(
+                "Profit-taking fee assumptions are below the configured paper fee rate."
+            )
         orders = SpotAccumulationPlanner.build_profit_taking_orders(
             plan,
             _aware_utc(self.clock.now_utc(), "clock time"),
@@ -3350,7 +3367,11 @@ class TradingExecutionModule(OrderExecutor):
         existing = self.store.get_order_details(client_order_id)
         if existing is not None:
             request = existing.request
-            if request.instrument != instrument or request.side is not OrderSide.SELL or not request.reduce_only:
+            if (
+                request.instrument != instrument
+                or request.side is not OrderSide.SELL
+                or not request.reduce_only
+            ):
                 raise DuplicateClientOrderIdError(
                     "Regime-exit plan ID was reused for different order details."
                 )
@@ -3990,6 +4011,11 @@ __all__ = [
     "DuplicateClientOrderIdError",
     "PaperOrderNotFoundError",
     "PaperPortfolioError",
+    "AccumulationTranche",
+    "SpotAccumulationPlan",
+    "ProfitTakingTranche",
+    "SpotProfitTakingPlan",
+    "SpotAccumulationPlanner",
     "PaperExecutionConfig",
     "PaperFill",
     "PaperPosition",
