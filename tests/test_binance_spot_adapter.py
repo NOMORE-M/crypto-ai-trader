@@ -286,7 +286,8 @@ async def test_binance_signed_account_request_uses_hmac_and_normalizes_balances(
 
 
 @pytest.mark.asyncio
-async def test_binance_fee_schedule_includes_side_components_and_keeps_discount_conservative() -> None:
+async def test_binance_fee_schedule_includes_side_components_and_keeps_discount_conservative(
+) -> None:
     clock = FakeClock()
     pair = instrument()
     requests: list[str] = []
