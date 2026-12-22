@@ -1,9 +1,9 @@
 """Regression tests for durable, fail-closed exchange account state."""
 from __future__ import annotations
 
+import sqlite3
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
-import sqlite3
 
 import pytest
 
@@ -14,6 +14,7 @@ from crypto_trader.exchanges.base import (
 )
 from crypto_trader.exchanges.state import (
     LocalExchangeStateCorruptError,
+    LocalExchangeStateError,
     LocalExchangeStateUnavailableError,
     SQLiteLocalExchangeState,
 )
@@ -161,5 +162,5 @@ async def test_closed_state_store_rejects_snapshot_access(tmp_path) -> None:
     store = SQLiteLocalExchangeState(tmp_path / "local-state.sqlite3")
     store.close()
 
-    with pytest.raises(Exception, match="closed"):
+    with pytest.raises(LocalExchangeStateError, match="closed"):
         await store.snapshot()
