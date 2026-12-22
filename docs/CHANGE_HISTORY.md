@@ -2080,3 +2080,13 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 ## 22 December 2026 — Worker 2 exact-head validation follow-up
 
 Owner-supplied VMware acceptance for the initial Worker 2 branch head `20c460636f88173c36d5c183ad6ca451eb9fd831`: Ruff passed, mypy passed on 20 source files, pytest had 2 failures, 623 passes and 1 optional Binance integration skip. The failures were a malformed OHLC fixture in the trailing-stop regression and a diagnostic-ordering issue that masked a candle gap as a horizon-endpoint mismatch. Both were corrected on `w2/code-model-audit-20261222`. The corrected branch remains unmerged pending a new exact-head full Ruff/mypy/pytest run.
+
+
+## PR #293 — feat(exchange): harden durable local Spot state (22 December 2026)
+
+- Pull request: [#293](https://github.com/NOMORE-M/crypto-ai-trader/pull/293), branch `w1/durable-exchange-state-hardening`; replacement for superseded PR #290 after Worker 2's money-path review.
+- **Worker 2 review findings resolved in source:** (1) `replace_snapshot` now reads and checks the existing schema version inside the same `BEGIN IMMEDIATE` transaction before writing, so an older runtime cannot downgrade a newer/unsupported row; (2) initialized-state replacement requires the exact `expected_revision` read with the local ledger snapshot, performs compare-and-swap, and rejects an older `observed_at` so delayed writers cannot regress state.
+- New tests: `test_unsupported_schema_cannot_be_overwritten_by_replacement` verifies schema/revision/timestamp/payload stay unchanged on rejection; `test_stale_snapshot_cannot_regress_newer_account_state` verifies older timestamps are rejected; `test_stale_revision_cannot_overwrite_after_another_writer_commits` uses two store connections and rejects the delayed writer's stale revision.
+- Initial state must still be written explicitly with `expected_revision=None`; all subsequent writes pass the revision from the snapshot they were built against. No Binance account bootstrap, private API request, runtime wiring or order execution is added.
+- **Validation pending:** this GitHub-only session did not run Ruff, mypy or pytest. Do not merge until the exact branch head passes the single README VMware command and Worker 2 re-reviews the two resolved cases.
+- Safety: no credentials, authenticated account, testnet, live order, owner-local DB, paper ledger, settings or model artifact was accessed.
