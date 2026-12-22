@@ -395,3 +395,11 @@ Keep `APP_MODEL_TRAINING_ENABLED=false`. Do not call POST `/api/training/run`, b
 - **Fix:** build the duplicate guard from `_instrument_provenance_key(instrument)`, timeframe and feature time, consistent with the rest of the splitter.
 - **Regression:** `tests/test_learning_application.py` adds a same-symbol/same-timestamp Spot + Margin split and checks both products remain in the training partition. No changes were made to holdout, chronological boundary or purging logic.
 - **Validation:** test authored but not executed in this session. The previous identity tuple directly caused the false duplicate for two product types; no test output is claimed.
+
+## Corporate-action evidence update — bStocks multiplier timeline (22 December 2026)
+
+The owner has completed a bounded read-only BNB Chain event/state review for SNDKB, SNXXB and CYPHB. Exact contract addresses were matched from the current Binance type-3 crosswalk. The log scan covered each contract from its deployment block through 140,814,149 using 768 contiguous ranges; six logs decoded, with zero duplicates or malformed logs. Historical eth_call boundary checks verified 1→8, 1→0.125 and 1→0.1 state transitions exactly at each 01:00 UTC bStocks eligibility snapshot; the contracts were already at the new multiplier at the subsequent issuer adjustment times (02:59, 09:23 and 04:29 UTC).
+
+This resolves the **multiplier-state** timeline only. Binance Spot trading for each pair resumed at 14:30 UTC at the split-adjusted price. The first post-resumption 5m Spot candle has not yet been read from the public kline API, so the exact candle-window effective_at is pending. The detailed event blocks, transaction IDs, report hashes, boundaries and read-only follow-up command are in [the research note](research/2026-12-22_bstocks_split_onchain_timeline.md).
+
+No code or tests changed. No owner-local catalogue, market/application DB, WAL/SHM, manifest, settings, registry, model or paper ledger was modified. No training/backfill/promotion/live order occurred. This positive-event audit does not prove coverage completeness, address migration history or absence of other bStocks/ordinary crypto Spot corporate actions.
