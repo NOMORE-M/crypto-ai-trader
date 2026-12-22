@@ -2092,28 +2092,28 @@ Owner-supplied VMware acceptance for the initial Worker 2 branch head `20c460636
 
 ## PR #293 — feat(exchange): harden durable local Spot state (22 December 2026)
 
-- Merged (UTC): pending
-- Merge commit: pending
+- Merged (UTC): 2026-12-22 16:38:56 UTC
+- Merge commit: [a6e539a](https://github.com/NOMORE-M/crypto-ai-trader/commit/a6e539a1074ec609c729c6c7939f9d5faa13e1d4)
 - Summary: Adds transactional schema-version protection, revision compare-and-swap and monotonic timestamp checks to durable local Spot account snapshots, with regression coverage for unsupported schemas and stale writers.
 - Pull request: [#293](https://github.com/NOMORE-M/crypto-ai-trader/pull/293), branch `w1/durable-exchange-state-hardening`; replacement for superseded PR #290 after Worker 2's money-path review.
 - **Worker 2 review:** approved exact head `d977e79c8d9f6dc8da055ce751de5f32d34cebc6`. The review confirms schema-version validation occurs after `BEGIN IMMEDIATE` and before UPSERT; initialized replacements require expected-revision CAS and reject older `observed_at` values.
 - New tests cover unsupported-schema overwrite rejection without mutating the stored row, stale timestamp rejection, and delayed stale-revision rejection using two SQLite store connections.
-- **Owner VMware exact-head validation:** Python 3.12.3; head `d977e79c8d9f6dc8da055ce751de5f32d34cebc6`; Ruff passed; mypy passed (21 source files); pytest **637 passed, 1 skipped**, 82% total coverage; chained command exit code 0. The sole skip is the opt-in read-only Binance public integration check requiring `BINANCE_PUBLIC_INTEGRATION=1`.
+- **Owner VMware exact-head validation and merge:** Python 3.12.3; exact tested head `e725348de14c0da2aa67caf77d5004a5c22bfdf5`; Ruff passed; mypy passed, no issues in 21 source files; pytest **638 passed, 1 skipped, 0 failed in 43.34s**; 82% coverage; chained command exit code 0. GitHub squashed and merged the exact tested head as `a6e539a1074ec609c729c6c7939f9d5faa13e1d4` at 2026-12-22 16:38:56 UTC; the guarded helper deleted the remote and local PR branch.
 - **Hosted Actions:** Python quality workflow reported failed jobs for Python 3.11, Python 3.12 and the change-history check. The workflow-run API returned no step details and the job-log download returned BlobNotFound, so the Python runner failure cause is unverified. The change-history metadata fields required by the workflow are now present in this entry and the workflow is being retried.
 - Initial state must still be written explicitly with `expected_revision=None`; all subsequent writes pass the revision from the snapshot they were built against. No Binance account bootstrap, private API request, runtime wiring or order execution is added.
 - Safety: no credentials, authenticated account, testnet, live order, owner-local DB, paper ledger, settings or model artifact was accessed.
 
 ## PR #294 — paper Spot accumulation execution (22 December 2026)
 
-- Merged (UTC): pending
-- Merge commit: pending
+- Merged (UTC): 2026-12-22 16:39:58 UTC
+- Merge commit: [3741caf](https://github.com/NOMORE-M/crypto-ai-trader/commit/3741caf1f51b7b76b1564075584e879c153667f2)
 - Summary: Adds an operator-defined paper-only Spot accumulation and scaled-exit execution contract, including fee-aware DCA limit tranches, reduce-only take-profit ladders and residual stop/trailing protection.
 - Pull request: [#294](https://github.com/NOMORE-M/crypto-ai-trader/pull/294), branch `w1/spot-accumulation-execution`.
 - Adds descending limit BUY DCA tranches sized from quote budget and fee reserve; ascending reduce-only limit SELL take-profit tranches; stop/trailing protection for the unallocated remainder; and an idempotent regime-change reduce-only market-exit hook. Sizing uses Decimal and supplied current instrument tick/lot/minimum fields.
 - It deliberately does not generate cycle-low signals, sentiment, entry/exit thresholds, price targets or regime classifications. It does not claim historical or forward profitability. Worker 2's independent multi-cycle, after-cost backtest remains necessary.
 - **Worker 2 money-path review:** approved exact head `166b1045613c0bfa969402373806b425be2ac663`. The original protective-order suppression defect is fixed: resting reduce-only targets no longer skip stop/trailing/horizon evaluation; on trigger, open instrument orders are cancelled and the refreshed residual position is exited.
 - Regression coverage includes a stop firing with multiple targets resting and a partial target fill followed by protective exit of exactly the remaining 0.8 position over repeated partial fills, ending flat with consistent paper reconciliation.
-- **Owner VMware exact-head validation:** Python 3.12.3; head `166b1045613c0bfa969402373806b425be2ac663`; Ruff passed; mypy passed (20 source files); pytest **639 passed, 1 skipped**, 82% total coverage; chained command exit code 0. The sole skip is the opt-in read-only Binance public integration check requiring `BINANCE_PUBLIC_INTEGRATION=1`.
+- **Owner VMware exact-head validation and merge:** Python 3.12.3; exact tested head `cb31133e9002593f4e8cfb623d135c978fe31d31`; Ruff passed; mypy passed, no issues in 20 source files; pytest **640 passed, 1 skipped, 0 failed in 43.75s**; 82% coverage; chained command exit code 0. GitHub squashed and merged the exact tested head as `3741caf1f51b7b76b1564075584e879c153667f2` at 2026-12-22 16:39:58 UTC; the guarded helper deleted the remote and local PR branch.
 - **Hosted Actions:** Python quality workflow reported failed jobs for Python 3.11, Python 3.12 and the change-history check. The workflow-run API returned no step details and the job-log download returned BlobNotFound, so the Python runner failure cause is unverified. The change-history metadata fields required by the workflow are now present in this entry and the workflow is being retried.
 - Safety: paper Spot only; no borrowing, leverage, margin, futures or shorts. No authenticated account, API credentials, private endpoint, testnet or order was used. Live trading remains unimplemented and disabled.
 
