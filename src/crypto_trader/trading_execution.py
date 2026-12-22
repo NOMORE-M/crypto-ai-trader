@@ -79,6 +79,345 @@ class PaperPortfolioError(TradingExecutionError):
 
 
 @dataclass(frozen=True, slots=True)
+class AccumulationTranche:
+    """One predeclared limit-buy tranche in a Spot accumulation plan."""
+
+    limit_price: Decimal
+    budget_fraction: Decimal
+
+    def __post_init__(self) -> None:
+        if (
+            not isinstance(self.limit_price, Decimal)
+            or not self.limit_price.is_finite()
+            or self.limit_price <= _ZERO
+        ):
+            raise ValueError("Accumulation tranche limit_price must be positive and finite.")
+        _validate_plan_fraction(self.budget_fraction, "budget_fraction")
+
+
+@dataclass(frozen=True, slots=True)
+class SpotAccumulationPlan:
+    """Operator-frozen Spot DCA schedule; contains no model or cycle-low signal."""
+
+    plan_id: str
+    instrument: Instrument
+    quote_budget: Decimal
+    fee_reserve_fraction: Decimal
+    tranches: tuple[AccumulationTranche, ...]
+
+    def __post_init__(self) -> None:
+        _validate_plan_id(self.plan_id)
+        _require_spot_plan_instrument(self.instrument)
+        if (
+            not isinstance(self.quote_budget, Decimal)
+            or not self.quote_budget.is_finite()
+            or self.quote_budget <= _ZERO
+        ):
+            raise ValueError("Accumulation quote_budget must be positive and finite.")
+        _validate_plan_fraction(
+            self.fee_reserve_fraction,
+            "fee_reserve_fraction",
+            allow_zero=True,
+            allow_one=False,
+        )
+        if not self.tranches or len(self.tranches) > 99:
+            raise ValueError("An accumulation plan requires between one and 99 tranches.")
+        if sum((item.budget_fraction for item in self.tranches), start=_ZERO) > _ONE:
+            raise ValueError("Accumulation tranche budget fractions cannot exceed one.")
+        prices = [item.limit_price for item in self.tranches]
+        if any(left <= right for left, right in zip(prices, prices[1:], strict=False)):
+            raise ValueError("Accumulation tranche limit prices must descend strictly.")
+
+
+@dataclass(frozen=True, slots=True)
+class ProfitTakingTranche:
+    """One predeclared limit-sell tranche expressed as a position fraction."""
+
+    limit_price: Decimal
+    position_fraction: Decimal
+
+    def __post_init__(self) -> None:
+        if (
+            not isinstance(self.limit_price, Decimal)
+            or not self.limit_price.is_finite()
+            or self.limit_price <= _ZERO
+        ):
+            raise ValueError("Profit-taking tranche limit_price must be positive and finite.")
+        _validate_plan_fraction(self.position_fraction, "position_fraction")
+
+
+@dataclass(frozen=True, slots=True)
+class SpotProfitTakingPlan:
+    """Operator-frozen scale-out ladder plus protection for its unsold remainder."""
+
+    plan_id: str
+    instrument: Instrument
+    position_quantity: Decimal
+    entry_fee_fraction: Decimal
+    exit_fee_fraction: Decimal
+    tranches: tuple[ProfitTakingTranche, ...]
+    stop_loss_price: Decimal | None = None
+    trailing_activation_price: Decimal | None = None
+    trailing_distance_fraction: Decimal | None = None
+
+    def __post_init__(self) -> None:
+        _validate_plan_id(self.plan_id)
+        _require_spot_plan_instrument(self.instrument)
+        if (
+            not isinstance(self.position_quantity, Decimal)
+            or not self.position_quantity.is_finite()
+            or self.position_quantity <= _ZERO
+        ):
+            raise ValueError("Profit-taking position_quantity must be positive and finite.")
+        _validate_plan_fraction(
+            self.entry_fee_fraction,
+            "entry_fee_fraction",
+            allow_zero=True,
+            allow_one=False,
+        )
+        _validate_plan_fraction(
+            self.exit_fee_fraction,
+            "exit_fee_fraction",
+            allow_zero=True,
+            allow_one=False,
+        )
+        if not self.tranches or len(self.tranches) > 99:
+            raise ValueError("A profit-taking plan requires between one and 99 tranches.")
+        if sum((item.position_fraction for item in self.tranches), start=_ZERO) > _ONE:
+            raise ValueError("Profit-taking position fractions cannot exceed one.")
+        prices = [item.limit_price for item in self.tranches]
+        if any(left >= right for left, right in zip(prices, prices[1:], strict=False)):
+            raise ValueError("Profit-taking limit prices must rise strictly.")
+        if (self.trailing_activation_price is None) != (
+            self.trailing_distance_fraction is None
+        ):
+            raise ValueError("Trailing activation and distance must be configured together.")
+        if self.stop_loss_price is None and self.trailing_activation_price is None:
+            raise ValueError("A profit-taking ladder requires a stop-loss or trailing stop.")
+        for name, price in (
+            ("stop_loss_price", self.stop_loss_price),
+            ("trailing_activation_price", self.trailing_activation_price),
+        ):
+            if price is not None and (
+                not isinstance(price, Decimal)
+                or not price.is_finite()
+                or price <= _ZERO
+            ):
+                raise ValueError(f"{name} must be positive and finite.")
+        if self.trailing_distance_fraction is not None:
+            _validate_plan_fraction(
+                self.trailing_distance_fraction,
+                "trailing_distance_fraction",
+                allow_one=False,
+            )
+
+
+class SpotAccumulationPlanner:
+    """Build exchange-neutral, filter-rounded Spot DCA and scale-out orders.
+
+    The caller supplies every price/fraction and must still send each request
+    through the normal execution/risk adapter. Nothing in this planner predicts
+    lows, submits authenticated requests, or bypasses portfolio limits.
+    """
+
+    @staticmethod
+    def build_entry_orders(
+        plan: SpotAccumulationPlan,
+        created_at: datetime,
+    ) -> tuple[OrderRequest, ...]:
+        instrument = plan.instrument
+        price_step, quantity_step = _require_plan_increments(instrument)
+        fee_multiplier = _ONE + plan.fee_reserve_fraction
+        orders: list[OrderRequest] = []
+        previous_limit: Decimal | None = None
+        for index, tranche in enumerate(plan.tranches, start=1):
+            limit_price = _round_down_to_increment(tranche.limit_price, price_step)
+            if limit_price <= _ZERO or (
+                previous_limit is not None and limit_price >= previous_limit
+            ):
+                raise ValueError(
+                    "Accumulation tranche prices must remain distinct after tick rounding."
+                )
+            previous_limit = limit_price
+            tranche_budget = plan.quote_budget * tranche.budget_fraction
+            quantity = _round_down_to_increment(
+                tranche_budget / (limit_price * fee_multiplier),
+                quantity_step,
+            )
+            _validate_planned_order_size(instrument, quantity, limit_price)
+            orders.append(
+                OrderRequest(
+                    instrument=instrument,
+                    side=OrderSide.BUY,
+                    order_type=OrderType.LIMIT,
+                    quantity=quantity,
+                    client_order_id=_plan_order_id("acc", plan.plan_id, index),
+                    created_at=created_at,
+                    limit_price=limit_price,
+                )
+            )
+        return tuple(orders)
+
+    @staticmethod
+    def build_profit_taking_orders(
+        plan: SpotProfitTakingPlan,
+        created_at: datetime,
+        average_entry_price: Decimal,
+    ) -> tuple[OrderRequest, ...]:
+        instrument = plan.instrument
+        price_step, quantity_step = _require_plan_increments(instrument)
+        if (
+            not isinstance(average_entry_price, Decimal)
+            or not average_entry_price.is_finite()
+            or average_entry_price <= _ZERO
+        ):
+            raise ValueError("Average entry price must be positive and finite.")
+        if (
+            plan.stop_loss_price is not None
+            and plan.stop_loss_price >= average_entry_price
+        ):
+            raise ValueError("A Spot stop-loss must be below average entry.")
+        if (
+            plan.trailing_activation_price is not None
+            and plan.trailing_activation_price <= average_entry_price
+        ):
+            raise ValueError("A Spot trailing stop must activate above average entry.")
+
+        breakeven_price = (
+            average_entry_price
+            * (_ONE + plan.entry_fee_fraction)
+            / (_ONE - plan.exit_fee_fraction)
+        )
+        orders: list[OrderRequest] = []
+        previous_limit: Decimal | None = None
+        for index, tranche in enumerate(plan.tranches, start=1):
+            limit_price = _round_up_to_increment(tranche.limit_price, price_step)
+            if previous_limit is not None and limit_price <= previous_limit:
+                raise ValueError(
+                    "Profit-taking tranche prices must remain distinct after tick rounding."
+                )
+            previous_limit = limit_price
+            if limit_price <= breakeven_price:
+                raise ValueError(
+                    "Profit-taking limit must exceed fee-adjusted average entry price."
+                )
+            quantity = _round_down_to_increment(
+                plan.position_quantity * tranche.position_fraction,
+                quantity_step,
+            )
+            _validate_planned_order_size(instrument, quantity, limit_price)
+            orders.append(
+                OrderRequest(
+                    instrument=instrument,
+                    side=OrderSide.SELL,
+                    order_type=OrderType.LIMIT,
+                    quantity=quantity,
+                    client_order_id=_plan_order_id("tp", plan.plan_id, index),
+                    created_at=created_at,
+                    limit_price=limit_price,
+                    reduce_only=True,
+                )
+            )
+        if sum((item.quantity for item in orders), start=_ZERO) > plan.position_quantity:
+            raise ValueError("Profit-taking orders exceed the planned Spot position.")
+        return tuple(orders)
+
+    @staticmethod
+    def build_regime_change_exit_order(
+        plan_id: str,
+        instrument: Instrument,
+        quantity: Decimal,
+        created_at: datetime,
+    ) -> OrderRequest:
+        _validate_plan_id(plan_id)
+        _require_spot_plan_instrument(instrument)
+        if not isinstance(quantity, Decimal) or not quantity.is_finite() or quantity <= _ZERO:
+            raise ValueError("Regime exit quantity must be positive and finite.")
+        if instrument.quantity_increment is None:
+            raise ValueError("Regime exit requires the current quantity increment.")
+        if quantity % instrument.quantity_increment != _ZERO:
+            raise ValueError("Regime exit quantity violates the instrument increment.")
+        if instrument.min_quantity is not None and quantity < instrument.min_quantity:
+            raise ValueError("Regime exit quantity is below the instrument minimum.")
+        return OrderRequest(
+            instrument=instrument,
+            side=OrderSide.SELL,
+            order_type=OrderType.MARKET,
+            quantity=quantity,
+            client_order_id=_plan_order_id("reg", plan_id, 1),
+            created_at=created_at,
+            reduce_only=True,
+        )
+
+
+def _validate_plan_id(value: str) -> None:
+    if not isinstance(value, str) or not value.strip():
+        raise ValueError("Plan ID cannot be empty.")
+
+
+def _require_spot_plan_instrument(instrument: Instrument) -> None:
+    if (
+        instrument.market_type != "crypto"
+        or instrument.product_type != "spot"
+        or not instrument.supports_long
+        or instrument.supports_short
+        or not instrument.is_active
+    ):
+        raise ValueError("Accumulation plans require an active long-only crypto Spot instrument.")
+
+
+def _validate_plan_fraction(
+    value: Decimal,
+    name: str,
+    *,
+    allow_zero: bool = False,
+    allow_one: bool = True,
+) -> None:
+    if not isinstance(value, Decimal) or not value.is_finite():
+        raise ValueError(f"{name} must be a finite Decimal fraction.")
+    lower_valid = value >= _ZERO if allow_zero else value > _ZERO
+    upper_valid = value <= _ONE if allow_one else value < _ONE
+    if not lower_valid or not upper_valid:
+        raise ValueError(f"{name} is outside its permitted fraction range.")
+
+
+def _require_plan_increments(instrument: Instrument) -> tuple[Decimal, Decimal]:
+    if instrument.price_increment is None or instrument.quantity_increment is None:
+        raise ValueError("Spot plans require current price and quantity increments.")
+    return instrument.price_increment, instrument.quantity_increment
+
+
+def _round_up_to_increment(value: Decimal, increment: Decimal) -> Decimal:
+    rounded_down = _round_down_to_increment(value, increment)
+    return rounded_down if rounded_down == value else rounded_down + increment
+
+
+def _validate_planned_order_size(
+    instrument: Instrument,
+    quantity: Decimal,
+    limit_price: Decimal,
+) -> None:
+    if not limit_price.is_finite() or limit_price <= _ZERO:
+        raise ValueError("Planned order limit price must be positive and finite.")
+    if quantity <= _ZERO or not quantity.is_finite():
+        raise ValueError("Planned order is below one quantity increment.")
+    if (
+        instrument.quantity_increment is not None
+        and quantity % instrument.quantity_increment != _ZERO
+    ):
+        raise ValueError("Planned order quantity violates the instrument increment.")
+    if instrument.min_quantity is not None and quantity < instrument.min_quantity:
+        raise ValueError("Planned order is below the instrument minimum quantity.")
+    if instrument.min_notional is not None and quantity * limit_price < instrument.min_notional:
+        raise ValueError("Planned order is below the instrument minimum notional.")
+
+
+def _plan_order_id(prefix: str, plan_id: str, tranche_index: int) -> str:
+    digest = hashlib.sha256(plan_id.encode("utf-8")).hexdigest()[:12]
+    return f"{prefix}-{digest}-{tranche_index:02d}"
+
+
+@dataclass(frozen=True, slots=True)
 class PaperExecutionConfig:
     """Paper execution assumptions and local persistence settings.
 
@@ -2945,6 +3284,182 @@ class TradingExecutionModule(OrderExecutor):
                 results.append(await self._match_order(order, ticker))
         return tuple(results)
 
+    async def submit_accumulation_plan(
+        self,
+        plan: SpotAccumulationPlan,
+    ) -> tuple[OrderResult, ...]:
+        """Submit each predeclared DCA limit through the ordinary paper risk gate.
+
+        Client IDs are stable per plan/tranche, so retries return stored order
+        results rather than creating duplicate accumulation orders.
+        """
+        self._ensure_open()
+        if plan.instrument.quote_asset != self.config.quote_asset:
+            raise PaperPortfolioError(
+                "Accumulation plan quote asset does not match the paper account."
+            )
+        if plan.fee_reserve_fraction < self.config.fee_rate:
+            raise PaperPortfolioError(
+                "Accumulation fee reserve is below the configured paper fee rate."
+            )
+        requests = SpotAccumulationPlanner.build_entry_orders(
+            plan,
+            _aware_utc(self.clock.now_utc(), "clock time"),
+        )
+        results: list[OrderResult] = []
+        for request in requests:
+            results.append(await self.submit_order(request))
+        return tuple(results)
+
+    async def submit_profit_taking_plan(
+        self,
+        plan: SpotProfitTakingPlan,
+    ) -> tuple[OrderResult, ...]:
+        """Install stop/trailing protection and submit a reduce-only limit ladder.
+
+        Any quantity left after the configured take-profit fractions remains
+        covered by the persisted stop/trailing exit plan.
+        """
+        self._ensure_open()
+        if plan.instrument.quote_asset != self.config.quote_asset:
+            raise PaperPortfolioError(
+                "Profit-taking plan quote asset does not match the paper account."
+            )
+        position = self.store.get_position(plan.instrument)
+        if position.quantity <= _ZERO:
+            raise PaperPortfolioError("A Spot profit-taking plan requires an open long position.")
+        if plan.position_quantity < position.quantity:
+            raise PaperPortfolioError(
+                "Profit-taking plan quantity cannot be below the open position."
+            )
+        if (
+            plan.entry_fee_fraction < self.config.fee_rate
+            or plan.exit_fee_fraction < self.config.fee_rate
+        ):
+            raise PaperPortfolioError(
+                "Profit-taking fee assumptions are below the configured paper fee rate."
+            )
+        orders = SpotAccumulationPlanner.build_profit_taking_orders(
+            plan,
+            _aware_utc(self.clock.now_utc(), "clock time"),
+            position.average_entry_price,
+        )
+        existing_orders = [
+            self.store.get_order_details(order.client_order_id) for order in orders
+        ]
+        if position.quantity < plan.position_quantity and any(
+            item is None for item in existing_orders
+        ):
+            raise PaperPortfolioError(
+                "A reduced position can only resume an already-created profit-taking ladder."
+            )
+        has_existing_plan_orders = any(item is not None for item in existing_orders)
+        for expected_order, stored_order in zip(orders, existing_orders, strict=True):
+            if stored_order is None:
+                continue
+            if not _same_order_payload(stored_order.request, expected_order):
+                raise DuplicateClientOrderIdError(
+                    "Profit-taking plan ID was reused for different order details."
+                )
+        if has_existing_plan_orders:
+            previous_protection = self.store.get_exit_plan(plan.instrument)
+            if (
+                previous_protection is None
+                or previous_protection.stop_loss_price != plan.stop_loss_price
+                or previous_protection.trailing_activation_price
+                != plan.trailing_activation_price
+                or previous_protection.trailing_distance_fraction
+                != plan.trailing_distance_fraction
+            ):
+                raise DuplicateClientOrderIdError(
+                    "Profit-taking plan ID was reused with different protective settings."
+                )
+        await self._cancel_open_orders_for_instrument(
+            plan.instrument,
+            "profit_taking_plan_activated",
+            include_reduce_only=False,
+        )
+        expected_client_ids = {order.client_order_id for order in orders}
+        # Cancel old reduce-only ladders from different plans, but preserve
+        # the current plan's stable order IDs when this call is a retry.
+        for open_order in self.store.list_open_orders():
+            if (
+                open_order.request.instrument == plan.instrument
+                and open_order.request.reduce_only
+                and open_order.request.client_order_id not in expected_client_ids
+            ):
+                await self.cancel_order(open_order.request.client_order_id)
+        await self.set_exit_plan(
+            plan.instrument,
+            stop_loss_price=plan.stop_loss_price,
+            quantity=position.quantity,
+            trailing_activation_price=plan.trailing_activation_price,
+            trailing_distance_fraction=plan.trailing_distance_fraction,
+        )
+        results: list[OrderResult] = []
+        for order in orders:
+            results.append(await self.submit_order(order))
+        return tuple(results)
+
+    async def submit_regime_change_exit(
+        self,
+        plan_id: str,
+        instrument: Instrument,
+        quantity: Decimal | None = None,
+    ) -> OrderResult:
+        """Cancel resting orders and submit an idempotent reduce-only Spot exit.
+
+        The caller must decide that a regime invalidation occurred; this method
+        only provides the execution path and does not infer market regime.
+        """
+        self._ensure_open()
+        _validate_plan_id(plan_id)
+        _require_spot_plan_instrument(instrument)
+        client_order_id = _plan_order_id("reg", plan_id, 1)
+        existing = self.store.get_order_details(client_order_id)
+        if existing is not None:
+            request = existing.request
+            if (
+                request.instrument != instrument
+                or request.side is not OrderSide.SELL
+                or not request.reduce_only
+            ):
+                raise DuplicateClientOrderIdError(
+                    "Regime-exit plan ID was reused for different order details."
+                )
+            if quantity is not None and quantity != request.quantity:
+                raise DuplicateClientOrderIdError(
+                    "Regime-exit plan ID was reused with a different quantity."
+                )
+            return existing.result
+
+        position = self.store.get_position(instrument)
+        if position.quantity <= _ZERO:
+            raise PaperPortfolioError("A regime-change exit requires an open Spot long position.")
+        exit_quantity = position.quantity if quantity is None else quantity
+        if (
+            not isinstance(exit_quantity, Decimal)
+            or not exit_quantity.is_finite()
+            or exit_quantity <= _ZERO
+            or exit_quantity > position.quantity
+        ):
+            raise ValueError("Regime-change exit quantity must be within the open Spot position.")
+        if instrument.quantity_increment is not None and (
+            exit_quantity % instrument.quantity_increment != _ZERO
+        ):
+            raise ValueError("Regime-change exit quantity violates the instrument increment.")
+        await self._cancel_open_orders_for_instrument(
+            instrument,
+            "regime_change_exit_requested",
+        )
+        order = SpotAccumulationPlanner.build_regime_change_exit_order(
+            plan_id,
+            instrument,
+            exit_quantity,
+            _aware_utc(self.clock.now_utc(), "clock time"),
+        )
+        return await self.submit_order(order)
+
     async def get_order(self, client_order_id: str) -> OrderResult | None:
         self._ensure_open()
         details = self.store.get_order_details(client_order_id)
@@ -3156,8 +3671,9 @@ class TradingExecutionModule(OrderExecutor):
         if self.store.is_halted():
             return tuple()
         # A protected position must not receive a resting entry fill on the same
-        # scheduler tick that evaluates its stop/target. Existing reduce-only
-        # exits remain eligible for processing and are deduplicated below.
+        # scheduler tick that evaluates its stop/target. Reduce-only take-profit
+        # limits may remain open, but must never suppress stop/trailing checks;
+        # a triggered protective exit cancels the remaining ladder before closing.
         for plan in self.store.list_exit_plans():
             await self._cancel_open_orders_for_instrument(
                 plan.instrument,
@@ -3182,11 +3698,6 @@ class TradingExecutionModule(OrderExecutor):
                 )
         if self.store.is_halted():
             return tuple(results)
-        open_reduce_keys = {
-            _instrument_key(details.request.instrument)
-            for details in self.store.list_open_orders()
-            if details.request.reduce_only
-        }
         for plan in self.store.list_exit_plans():
             position = self.store.get_position(plan.instrument)
             if position.quantity == _ZERO:
@@ -3195,8 +3706,6 @@ class TradingExecutionModule(OrderExecutor):
             plan_quantity = min(plan.quantity, abs(position.quantity))
             if plan_quantity <= _ZERO:
                 self.store.delete_exit_plan(plan.instrument)
-                continue
-            if _instrument_key(plan.instrument) in open_reduce_keys:
                 continue
             try:
                 ticker = await self._get_valid_ticker(plan.instrument)
@@ -3548,6 +4057,11 @@ __all__ = [
     "DuplicateClientOrderIdError",
     "PaperOrderNotFoundError",
     "PaperPortfolioError",
+    "AccumulationTranche",
+    "SpotAccumulationPlan",
+    "ProfitTakingTranche",
+    "SpotProfitTakingPlan",
+    "SpotAccumulationPlanner",
     "PaperExecutionConfig",
     "PaperFill",
     "PaperPosition",
