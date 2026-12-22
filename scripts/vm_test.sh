@@ -49,8 +49,10 @@ fi
 TEMP_DIR="$(mktemp -d "${TMPDIR:-/tmp}/crypto-ai-trader-vm-test.XXXXXX")"
 trap 'rm -rf "$TEMP_DIR"' EXIT
 RUN_TESTS_COPY="$TEMP_DIR/run_tests.sh"
+CLEANUP_COPY="$TEMP_DIR/cleanup_branches.sh"
 cp "$REPO_ROOT/scripts/run_tests.sh" "$RUN_TESTS_COPY"
-chmod u+x "$RUN_TESTS_COPY"
+cp "$REPO_ROOT/scripts/cleanup_branches.sh" "$CLEANUP_COPY"
+chmod u+x "$RUN_TESTS_COPY" "$CLEANUP_COPY"
 
 REPO_SLUG=""
 if [[ "$no_merge" -eq 0 ]]; then
@@ -211,6 +213,17 @@ for branch in "$@"; do
     fi
     echo "MERGED: PR #$pr_number; local branch $branch deleted after GitHub confirmed merge."
 done
+
+echo
+echo "===== Branch cleanup ====="
+set +e
+REPO_ROOT="$REPO_ROOT" bash "$CLEANUP_COPY"
+cleanup_exit="$?"
+set -e
+if [[ "$cleanup_exit" -ne 0 ]]; then
+    echo "FAIL: branch cleanup exited with status $cleanup_exit."
+    failed=1
+fi
 
 echo
 echo "FINAL_STATUS:"
