@@ -1975,3 +1975,12 @@ PR [#285](https://github.com/NOMORE-M/crypto-ai-trader/pull/285) merged at **202
 - PR #296 current Worker 2 docs PR head is the latest commit from this handover update; branch remains based on current main. W2 active branches: #292 and #296; #291 is merged/deleted; `Branches to delete` remains `None`.
 - **Human stop reason:** on the Ubuntu VM, switch safely to `w1/vm-test-runner`, run `bash -n` for all three scripts, then the combined `vm_test.sh --no-merge` batch for `w1/vm-test-runner`, `w1/durable-exchange-state-hardening`, and `w1/spot-accumulation-execution`. It invokes cleanup with `--dry-run`; no branch deletion or PR merge occurs. Preserve the four owner untracked files and existing databases/settings/model/paper-ledger state. Do not use merge mode until the whole batch passes.
 - Issue #94 still blocks new training/backtests pending owner-local GET-only capture/model/settings/corporate-action evidence. Keep `APP_MODEL_TRAINING_ENABLED=false`, `TRADING_MODE=paper`, `LIVE_TRADING_ENABLED=false`, credentials blank.
+
+
+## Latest exact-head Worker 2 approvals — 23 December 2026
+
+- PR #293 latest observed head `9d95cac4033158d6cd9281344f672d3c9c061edc`; Worker 2 APPROVED review `6461593234`. Source/test hashes still match owner-tested head `d977e79c8d9f6dc8da055ce751de5f32d34cebc6`.
+- PR #294 latest observed head `0c6d8696aef4b57ee18cfbd115b63a06c21b9227`; Worker 2 APPROVED review `6461594040`. Source/test hashes still match owner-tested head `166b1045613c0bfa969402373806b425be2ac663`.
+- PR #295 latest observed head `7b22b32c38075fe88c27f0da4b7beca3dbaeb419`; Worker 2 APPROVED review `6461594823`. Cleanup script and race fixture are unchanged at `9a36bee22a7c6d4d57d9f706c4a5e91ad57cfee1` / `74c95b48186c44623a953d26edd30cd42cb6085b`. H001/002/003 are resolved at source level, including conditional remote lease, atomic local expected-OID delete and concurrent ref-move fixture.
+- PR #297 latest observed head `90f781c27d5efa1dfdd36fa6b3c53c1ca15c2730`; Worker 2 APPROVED review `6461595557`. Documentation content is unchanged and remains accurate.
+- **Only remaining acceptance:** owner VMware shell syntax and full `vm_test.sh --no-merge` batch for the three branches. Do not merge until complete run returns PASS. No local VM result exists yet; sandbox clone failed on DNS resolution of `github.com`.
