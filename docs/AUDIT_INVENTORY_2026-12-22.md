@@ -341,3 +341,35 @@ Keep `APP_MODEL_TRAINING_ENABLED=false`. Do not call POST `/api/training/run`, b
 - **Merged findings:** the Binance Spot filter work adds dynamic price references and account filters/limits, with conservative TWAP/VP order estimates; the deferred protective-exit correction prevents cross-instrument stale ticker metadata from being written as an executable price basis when a fresh post-cancellation quote fails. The branch also contains typed filter parsing, metadata-variable renaming and corrected test fixture data.
 - **Limitations:** TWAP/VP inclusion in general order-count/pending-position estimates is not a confirmed Binance mapping and can cause false positives. The adapter is not runtime wired and lacks a production durable state provider; account/region permissions, BNB eligibility and multi-asset fill-fee support remain unverified/incomplete.
 - **Operational boundary:** no authenticated account, credentials, testnet or live order was used; no owner-local DB, paper ledger, settings or model artifacts were read or changed. Keep paper mode and live trading disabled. Older entries in sections 13 and 15 record the earlier draft/pending stages and are superseded for current status by this final acceptance section.
+
+
+## Worker 2 follow-up audit — 22 December 2026
+
+### Reproduced-by-test design and corrected in W2 branch (runtime execution pending)
+
+1. **SQLite market-observation identity omitted market/product scope**
+   - Files: `src/crypto_trader/market_intelligence.py:2858-2896` and `:2949-2971`.
+   - Root cause: the observation hash used exchange + symbol but not `market_type`/`product_type`; `INSERT OR REPLACE` can overwrite an otherwise identical Spot/Margin row. The instrument-filtered SELECT also lacked the two scope filters.
+   - Fix in `w2/code-model-audit-20261222`: include the full instrument scope in the hashed ID; enforce market/product scope in the SQL query while preserving global observations.
+   - Regression: `tests/test_market_intelligence.py:3715`, same timestamp/source/dataset/external ID across Spot and Margin, asserting distinct round trips. Query-plan test `:3337` updated to retain index expectations.
+   - Runtime status: unexecuted in this session. The old-code failure is inferred from its key expression + replace semantics; no failing output is claimed.
+
+2. **Trailing-stop OHLC sequencing could overstate strategy exit labels**
+   - File: `src/crypto_trader/learning_application.py:815-868`.
+   - Root cause: the high of a candle raised the trailing stop, then the same candle's low was allowed to trigger the new stop. OHLC does not establish whether the low predated the high; an ambiguous low-before-high path therefore received a favourable high-before-low fill.
+   - Fix: validate only stops active before the candle; apply a new trailing watermark after bar completion, for the next candle. Next-candle opening gaps still fill at the open.
+   - Regression: `tests/test_learning_application.py:6705` updates the two-bar gap case; `:6733` adds a one-bar ambiguous high/low case. Same-bar original-stop priority remains covered at `:6768`.
+   - Compatibility: `_OUTCOME_SAMPLING_METHOD_VERSION` bumped from 5 to 6; version-5 artifacts are no longer calibration-compatible with the changed outcome semantics. Current versioned model candidates would require a new, gated training run; no training was run.
+   - Runtime status: unexecuted in this session. No before/after backtest statistics are claimed.
+
+### Audit checks without a new defect claim
+
+- RSI and ATR implementations follow Wilder's seed-and-smoothing form; existing fixed-value regression at `tests/test_market_intelligence.py:912` asserts reference values. Current TA-Lib reference source also uses neutral RSI 50 when total gain and loss are both zero.
+- Historical features use bounded past-only candle slices and observation timestamps no later than the candle close. Outcome labels use the next candle open and reject incomplete/missing/invalid forward windows. Train/test partitions are chronological and forward outcome windows are purged; feature standardization is fit on training rows only. These are source-review findings, not new runtime test evidence.
+- The dated primary-source cross-check, limitations and exact research takeaways are recorded in [`docs/research/2026-12-22_worker2_audit_and_research_verification.md`](research/2026-12-22_worker2_audit_and_research_verification.md).
+
+### Not measured in this session
+
+- No new directional accuracy, threshold precision/recall, calibration, net PnL, maximum drawdown, time-underwater or full-cycle accumulation result.
+- No model training or data backfill. Issue #94 remains an owner-data acceptance blocker: freshness/cadence, selected-held-out-signal spreads and exact-instrument corporate-action completeness must be established before fresh training.
+- The W2 regression tests and full quality suite remain pending the final-head VMware run.
