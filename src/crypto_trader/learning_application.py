@@ -819,11 +819,12 @@ class HistoricalOutcomeLabeler:
     ) -> tuple[Decimal, str]:
         """Replay the paper LONG protection path with conservative OHLC ordering.
 
-        Entry is approximated by the first future candle open. Existing stops are
-        checked before a new high can ratchet the trailing stop. If a candle
-        reaches a new trailing watermark and also crosses that newly raised
-        stop, assume the adverse high-then-low path rather than inventing an
-        optimistic intrabar sequence from OHLC-only data.
+        Entry is approximated by the first future candle open. Stops that
+        were active before a candle are checked against that candle's open/low.
+        A watermark reached inside the current candle updates the trailing stop
+        only after that candle has completed; its low is not used to trigger a
+        stop that may not have been active yet. This deliberately avoids
+        assuming a favourable high-before-low path that OHLC data cannot prove.
         """
         stop_price = (
             entry_price * (_ONE - self.surge_stop_loss_fraction)
@@ -858,8 +859,9 @@ class HistoricalOutcomeLabeler:
                 )
                 if trailing_stop is not None:
                     candidate_stop = max(trailing_stop, candidate_stop)
-                if candle.low <= candidate_stop:
-                    return candidate_stop, "trailing-stop"
+                # The new watermark is known only after this candle closes.
+                # Test the raised stop from the next candle onward, not against
+                # this candle's low whose ordering relative to the high is unknown.
                 trailing_stop = candidate_stop
 
         return future_candles[-1].close, "horizon-expiry"
