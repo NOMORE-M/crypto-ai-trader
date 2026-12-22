@@ -15,16 +15,16 @@ Worker 2 per-writer task board and assumptions are in [docs/coordination/W2.md](
 | [WORKER 1] Exchange adapter / Binance research and implementation | Worker 1; Worker 2 verifies official contracts | main + future task branch | Existing platform-neutral adapter, Binance Spot adapter, paper adapter and mock adapter are present. Runtime wiring and durable local-state source remain unfinished; account permissions remain unverified. |
 | [WORKER 2] Model/backtest contracts, code/calculation audit and money-path reviews | Worker 2 | `w2/worker2-audit-reviews-coordination-20261223`, [PR #296](https://github.com/NOMORE-M/crypto-ai-trader/pull/296) | Contracts and formal review verdicts for PR #293/#294 are published. PR #291 is merged; issue #94 owner-data gates still block new training/backtest metrics. |
 | [WORKER 2] bStocks timeline evidence | Worker 2 | `docs/bstocks-onchain-timeline-audit-20261222`, [PR #292](https://github.com/NOMORE-M/crypto-ai-trader/pull/292) | First resumed 5m candles verified at 14:30 UTC for all three reviewed pairs; production catalogue untouched. |
-| [WORKER 1] Exchange adapter / strategy API contracts | Worker 1 | `w1/exchange-strategy-contracts`, [PR #297](https://github.com/NOMORE-M/crypto-ai-trader/pull/297) | Worker 2 COMMENT: source mismatch correctly documented; CHANGE_HISTORY PR link needs #297 not #296 and branch is 1 commit behind current main (AGENTS.md-only). W1 asked to correct and sync before approval. |
+| [WORKER 1] Exchange adapter / strategy API contracts | Worker 1 | `w1/exchange-strategy-contracts`, [PR #297](https://github.com/NOMORE-M/crypto-ai-trader/pull/297) | Worker 2 COMMENT: source mismatch is accurately documented and PR #297 change-history link now correctly links #297. Branch remains 1 commit behind current main; W1 asked to sync before approval. |
 | [WORKER 2] Independent baseline / long-cycle accumulation strategy evaluation | Worker 2 | Future evaluation branch | Research and source paths reviewed; no new OOS/backtest metrics. Issue #94 owner data still blocks evaluation; continue only after quote/corporate-action evidence is accepted. |
-| [WORKER 1] VMware test/merge/cleanup helper | Worker 1 | `w1/vm-test-runner`, [PR #295](https://github.com/NOMORE-M/crypto-ai-trader/pull/295) | Latest head `d576edc4048e2953ca4c2bc4a21ec839310b2ae5`; helper exists/post-loop call works, but H-W2-to-W1-002 cleanup edge remains. Branch is 1 commit behind current main (AGENTS.md-only); W1 asked to sync and fix before no-merge validation/merge. |
+| [WORKER 1] VMware test/merge/cleanup helper | Worker 1 | `w1/vm-test-runner`, [PR #295](https://github.com/NOMORE-M/crypto-ai-trader/pull/295) | Current head `d5cd55986099a63843a706a0a667ea138c844c67`; cleanup helper is invoked after loop and H-W2-to-W1-002 is fixed with a bare-repository regression fixture. H-W2-to-W1-003 exact-SHA deletion race remains open. Branch is 1 commit behind current main; sync and fix H003 before VM/merge. |
 | [BOTH] README and coordination upkeep; keep main green | BOTH | Per task | Ongoing |
 
 ## Handoffs
 
 | From | To | What | Repro |
 |---|---|---|---|
-| Worker 2 | Worker 1 | [H-W2-to-W1-001](coordination/handoffs/H-W2-to-W1-001-branch-cleanup-helper.md) is resolved at PR #295's current source head: cleanup helper added and invoked after loop. [H-W2-to-W1-002](coordination/handoffs/H-W2-to-W1-002-cleanup-local-merged-branch.md) remains open: local branch deletion can be skipped when a same-name remote tip is unmerged. | Temporary bare-repository reproduction confirms local tip is merged but processed-set guard skips it. |
+| Worker 2 | Worker 1 | [H-W2-to-W1-001](coordination/handoffs/H-W2-to-W1-001-branch-cleanup-helper.md) and [H-W2-to-W1-002](coordination/handoffs/H-W2-to-W1-002-cleanup-local-merged-branch.md) are resolved at current PR #295 source. [H-W2-to-W1-003](coordination/handoffs/H-W2-to-W1-003-exact-sha-delete-race.md) remains open: deletion commands do not atomically bind to the checked SHA. | Remote/local refs can move after pre-check but before `git push --delete` / `git branch -D`. |
 
 ## Open questions for the human
 
@@ -34,7 +34,7 @@ Worker 2 per-writer task board and assumptions are in [docs/coordination/W2.md](
 ## Pending VM test requests
 
 - PR #291 is complete and merged as `7e282c29e2ad59ca761f1a00995c4bc1fe2b63c3`; exact tested head `8d91a03a7f079fa33e5616f81447cdb293cb49b8` passed Ruff/mypy and pytest **625 passed, 1 skipped**, 82% coverage.
-- Current combined VM request: syntax-check and `--no-merge` test the helper branch `w1/vm-test-runner`, then validate PR #293 branch `w1/durable-exchange-state-hardening` and PR #294 branch `w1/spot-accumulation-execution`. The Worker 2 PR #296 branch is documentation-only and does not need a Python behaviour-test run. Full exact-head output is required for the helper and both money-path PRs; do not use merge mode until the helper preflight passes.
+- Current combined VM request: after Worker 1 syncs #293–#295 with current main and resolves H-W2-to-W1-003, syntax-check all three helper scripts and run `bash scripts/vm_test.sh --no-merge w1/vm-test-runner w1/durable-exchange-state-hardening w1/spot-accumulation-execution`. This is the owner-VM stop reason; no merge or cleanup-apply operation is part of the preflight.
 
 
 ### Worker 2 VMware validation and repair checkpoint — 22 December 2026
