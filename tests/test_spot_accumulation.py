@@ -17,6 +17,7 @@ from crypto_trader.foundation import (
 )
 from crypto_trader.trading_execution import (
     AccumulationTranche,
+    DuplicateClientOrderIdError,
     PaperExecutionConfig,
     ProfitTakingTranche,
     SpotAccumulationPlan,
@@ -324,6 +325,73 @@ async def test_profit_taking_ladder_scales_out_and_trailing_stop_closes_remainde
     assert trail_exit[-1].status is OrderStatus.FILLED
     assert (await module.get_position(instrument)).quantity == Decimal("0")
     assert await module.get_exit_plan(instrument) is None
+    await module.close()
+
+
+@pytest.mark.asyncio
+async def test_profit_plan_id_reuse_with_changed_levels_is_rejected_before_protection_changes() -> None:
+    instrument = make_instrument()
+    module, _source = make_module(instrument)
+    opened = await module.submit_order(make_market_buy(instrument, "open-for-plan-id-check"))
+    assert opened.status is OrderStatus.FILLED
+
+    first_plan = SpotProfitTakingPlan(
+        plan_id="stable-profit-plan",
+        instrument=instrument,
+        position_quantity=Decimal("1"),
+        entry_fee_fraction=Decimal("0"),
+        exit_fee_fraction=Decimal("0"),
+        tranches=(ProfitTakingTranche(Decimal("110"), Decimal("0.3")),),
+        stop_loss_price=Decimal("90"),
+    )
+    await module.submit_profit_taking_plan(first_plan)
+    original_protection = await module.get_exit_plan(instrument)
+    assert original_protection is not None
+
+    changed_plan = SpotProfitTakingPlan(
+        plan_id="stable-profit-plan",
+        instrument=instrument,
+        position_quantity=Decimal("1"),
+        entry_fee_fraction=Decimal("0"),
+        exit_fee_fraction=Decimal("0"),
+        tranches=(ProfitTakingTranche(Decimal("115"), Decimal("0.3")),),
+        stop_loss_price=Decimal("80"),
+    )
+    with pytest.raises(DuplicateClientOrderIdError, match="different order details"):
+        await module.submit_profit_taking_plan(changed_plan)
+
+    current_protection = await module.get_exit_plan(instrument)
+    assert current_protection == original_protection
+    await module.close()
+
+
+@pytest.mark.asyncio
+async def test_profit_plan_rejects_fee_assumptions_below_paper_fee_rate() -> None:
+    instrument = make_instrument()
+    source = FakeMarketData(instrument)
+    module = TradingExecutionModule(
+        market_data_source=source,
+        config=PaperExecutionConfig(
+            database_path=":memory:",
+            starting_cash=Decimal("10000"),
+            fee_rate=Decimal("0.002"),
+            maximum_ticker_age_seconds=10,
+        ),
+        clock=FakeClock(),
+    )
+    opened = await module.submit_order(make_market_buy(instrument, "open-for-fee-validation"))
+    assert opened.status is OrderStatus.FILLED
+    plan = SpotProfitTakingPlan(
+        plan_id="low-fee-plan",
+        instrument=instrument,
+        position_quantity=Decimal("1"),
+        entry_fee_fraction=Decimal("0.001"),
+        exit_fee_fraction=Decimal("0.002"),
+        tranches=(ProfitTakingTranche(Decimal("112"), Decimal("0.25")),),
+        stop_loss_price=Decimal("90"),
+    )
+    with pytest.raises(PaperPortfolioError, match="below the configured paper fee rate"):
+        await module.submit_profit_taking_plan(plan)
     await module.close()
 
 
