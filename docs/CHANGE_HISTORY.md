@@ -2063,10 +2063,10 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 - **Safety and limitations:** no authenticated account, private credentials, testnet or live order. No owner-local database, paper ledger, settings or model artifacts were read or changed. Adapter runtime wiring, a production durable `LocalExchangeState`, account/region permissions, BNB discount eligibility and multi-asset commission attribution remain open live-readiness work. The TWAP/VP contribution to general counters remains a conservative assumption that may cause false-positive rejection.
 
 
-## Pending PR — feat(exchange): add durable local Spot account snapshot state
+## PR #290 — feat(exchange): add durable local Spot account snapshot state (draft)
 
 - Merged (UTC): pending.
 - Merge commit: pending.
-- Pull request: pending creation.
+- Pull request: [#290](https://github.com/NOMORE-M/crypto-ai-trader/pull/290).
 - Summary: Add a versioned SQLite-backed `SQLiteLocalExchangeState` implementing the snapshot interface used by the Binance Spot adapter. It atomically persists normalized balances, positions and open-order results; preserves Decimal precision/timestamps; rejects duplicate rows; and fails closed for uninitialized, corrupted or unsupported-version state. The provider is populated explicitly from the local authoritative ledger and is not automatically seeded from Binance. No runtime wiring, credentials, private API requests or live orders are added.
 - Tests added: uninitialized-state rejection; restart-safe snapshot round trip; atomic replacement/revision; duplicate-row rejection; corrupted-payload rejection; and closed-store rejection. Remote session did not execute Ruff, mypy or pytest; exact-head VMware validation is pending.
