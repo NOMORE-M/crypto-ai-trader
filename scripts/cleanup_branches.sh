@@ -89,19 +89,19 @@ all_pr_states() {
 ensure_main_checkout() {
     local current
     current="$(git branch --show-current)"
-    if [[ "$current" == "main" ]]; then
-        return 0
-    fi
-    if git show-ref --verify --quiet refs/heads/main; then
-        git switch main
-    else
-        git switch --track -c main origin/main
+    if [[ "$current" != "main" ]]; then
+        if git show-ref --verify --quiet refs/heads/main; then
+            git switch main
+        else
+            git switch --track -c main origin/main
+        fi
     fi
     git pull --ff-only origin main
 }
 
 delete_local_branch() {
     local branch="$1"
+    local allow_unmerged="${2:-false}"
     local current
     current="$(git branch --show-current)"
     if [[ "$current" == "$branch" ]]; then
@@ -110,9 +110,12 @@ delete_local_branch() {
     if git show-ref --verify --quiet "refs/heads/$branch"; then
         if [[ "$dry_run" -eq 1 ]]; then
             echo "DRY-RUN: would delete local branch $branch"
+        elif [[ "$allow_unmerged" == "true" ]]; then
+            git branch -D "$branch"
+            echo "DELETED listed-useless local branch $branch after exact-SHA verification"
         else
             git branch -d "$branch"
-            echo "DELETED local branch $branch"
+            echo "DELETED merged local branch $branch"
         fi
     fi
 }
@@ -245,13 +248,20 @@ process_delete_list() {
             delete_remote_branch "$branch"
         fi
         if [[ -n "$local_sha" ]]; then
-            delete_local_branch "$branch"
+            delete_local_branch "$branch" true
         fi
     done <<< "$content"
 }
 
 process_delete_list "docs/coordination/W1.md"
 process_delete_list "docs/coordination/W2.md"
+
+# Refresh remote-tracking refs after the deletion passes before reporting.
+if ! git fetch --prune origin; then
+    echo "ERROR: final git fetch --prune origin failed."
+    exit 1
+fi
+ensure_main_checkout
 
 echo
 echo "## Remaining branches"
