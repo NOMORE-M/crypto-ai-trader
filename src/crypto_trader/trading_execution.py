@@ -3326,24 +3326,15 @@ class TradingExecutionModule(OrderExecutor):
             try:
                 ticker = await self._get_valid_ticker(plan.instrument)
             except Exception:
-                # The trigger has already fired. Latch it while waiting for a
-                # fresh executable quote rather than allowing a rebound to
-                # silently clear the protective instruction.
-                price_basis = (
-                    "best_ask_after_slippage"
-                    if exit_side is OrderSide.BUY and ticker.ask_price is not None
-                    else (
-                        "best_bid_after_slippage"
-                        if exit_side is OrderSide.SELL and ticker.bid_price is not None
-                        else "last_trade_after_slippage"
-                    )
-                )
+                # The trigger has already fired. The fresh quote did not arrive,
+                # so no executable-price basis can be asserted. In particular,
+                # never reuse ticker from a different plan's earlier loop.
                 self.store.defer_exit_plan(
                     plan.instrument,
                     reason="protective_exit_executable_price_unavailable",
                     trigger=trigger,
                     side=exit_side,
-                    price_basis=price_basis,
+                    price_basis="executable_quote_unavailable",
                     executable_price=None,
                     minimum_notional=plan.instrument.min_notional,
                     checked_at=now,

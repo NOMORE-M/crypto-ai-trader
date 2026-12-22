@@ -4,6 +4,56 @@
 **Current main:** contains code-bearing PR #280 plus documentation-only follow-ups #281–#284; PR #284 is merge commit `3c8eb1f3d463568cc53c723b69c5ee3ae3fd2435` (merged 2026-12-21 23:37:15 UTC). The latest code-bearing merge remains PR #280.  
 **Purpose:** Continue issue #94 owner-data acceptance after the exact-head VMware validation and merge of PRs #279 and #280. Keep tracked repository changes GitHub-only, preserve local user files, do not run training/backfill during the data audit, and do not enable live trading.
 
+# Next-session handover — Crypto AI Trader
+
+**Last updated:** Tuesday, 22 December 2026 (Sydney)  
+**Current main:** PR #286 merge commit `8183f98c8d0eac97a1ccc1b912e1344a828ff524`. Draft PR #287 and stacked PR #288 remain open; no merge of either is authorized yet.  
+**Active VMware validation branch:** `fix/protective-exit-unavailable-quote-audit-20261222`; latest correction commit `353721b76361c1c7754d305c9d3474076a5c5f65`.  
+**Purpose:** Complete exact-head quality acceptance of the combined Binance adapter and protective-exit changes, preserve owner-local files, then resume issue #94 GET-only owner-data acceptance. Do not train, backfill, promote models or enable live trading.
+
+## Current VMware validation checkpoint — combined PR #287/#288
+
+- The owner's checkout is `/home/b/GitHubTraderBot`, remote `git@github.com:NOMORE-M/crypto-ai-trader.git`. The owner confirmed the branch `fix/protective-exit-unavailable-quote-audit-20261222` and exact head `d551240830f12c4114802d20009ceafffd2c13b7`.
+- The full suite was run with the repository `.venv` on Python 3.12.3. Ruff passed. Mypy reported seven errors in `src/crypto_trader/exchanges/binance/spot.py`. Pytest reported **618 passed, 2 failed, 1 skipped in 40.39s**; coverage was **82%** (12,930 statements; 2,330 missed). The optional read-only Binance public integration test was the one skip.
+- The two pytest failures were: (1) `test_binance_open_orders_resolve_many_untracked_symbols_with_one_metadata_request`, whose mock represented 0.1 filled units with cumulative quote quantity zero; (2) `test_deferred_exit_does_not_reuse_another_instruments_quote_basis`, whose total ticker-call count assertion expected exactly two but observed three while the substantive deferred-state assertions succeeded.
+- Correction commit `353721b76361c1c7754d305c9d3474076a5c5f65` updates the filter map to an explicitly validated `dict[str, dict[str, Any]]`, renames the shadowed tracked-instrument/metadata local variables, corrects the inconsistent partial-fill fixture to cumulative quote amount 10, and makes the protective-exit test assert that the intended second-read exception was actually injected. The protective-exit test now disables unrelated open-order advancement and continues to verify the exact deferred reason, trigger, side, quote basis, absent executable price and retained position.
+- **No validation result exists yet for commit `353721b76361c1c7754d305c9d3474076a5c5f65`.** The red result on `d551240...` must not be reported as green. Do not merge PR #287 or #288 until the full suite passes on the exact current PR #288 head.
+- The four owner-local untracked files observed in `git status` remain: `.env.backup.20261212-035855`, `.env.backup.20261212-035902`, `resume-jun2026-nov2026.py` and `src/crypto_trader/trading_execution.py.backup`. Do not stage, edit, delete, clean or reset them. No local databases, WAL/SHM files, model artifacts or paper ledger were read or changed.
+
+### Progress / Next
+
+1. In `/home/b/GitHubTraderBot`, fetch and fast-forward the existing PR #288 branch; confirm `git rev-parse HEAD` equals `353721b76361c1c7754d305c9d3474076a5c5f65`.
+2. Use `./.venv/bin/ruff check src tests`, `./.venv/bin/mypy` and `./.venv/bin/pytest --cov=crypto_trader --cov-report=term-missing`. Capture each stage and the final Git status; no early-exit shell wrapper is required.
+3. If all three stages pass on the exact head, merge PR #287 first with a normal merge commit (not squash/rebase), retarget PR #288 to `main`, verify its remaining diff is only the intended incremental fix/docs, and merge only after confirming ancestry and unchanged tested code. If red, diagnose and rerun; do not merge.
+4. After both code PRs are merged, continue issue #94 with GET-only review of owner quote-cadence/spread and exact-instrument corporate-action evidence. Do not run training or backfill, mutate databases/catalogues/settings, or enable live execution.
+
+---
+
+# Next-session handover — Crypto AI Trader
+
+**Last updated:** Tuesday, 22 December 2026 (Sydney)  
+**Current main:** PR #286 merge commit `8183f98c8d0eac97a1ccc1b912e1344a828ff524`. Draft PR #287 and stacked PR #288 remain open; neither is ready to merge.  
+**Active VMware validation branch:** `fix/protective-exit-unavailable-quote-audit-20261222`; latest source correction `44dff84184dae369a1564a0a6cc161939d5d0e91`.  
+**Purpose:** Complete exact-head quality acceptance of the combined Binance adapter and protective-exit changes, preserve owner-local files, then resume issue #94 GET-only owner-data acceptance. Do not train, backfill, promote models or enable live trading.
+
+## Current VMware validation checkpoint — combined PR #287/#288
+
+- The owner's checkout is `/home/b/GitHubTraderBot`, remote `git@github.com:NOMORE-M/crypto-ai-trader.git`. The owner confirmed the active branch `fix/protective-exit-unavailable-quote-audit-20261222`.
+- First combined run on `d551240830f12c4114802d20009ceafffd2c13b7` (Python 3.12.3): Ruff passed; mypy reported seven errors; pytest reported **618 passed, 2 failed, 1 skipped in 40.39s**; coverage 82%. Those two tests were corrected on the PR branch.
+- Second combined run on exact head `bc89ee672d3eee0a70458c9abc705778e1248ed9` (Python 3.12.3): Ruff passed; mypy reported one remaining error at `spot.py:435` because the conditional expression supplied an optional mapping to a non-optional helper; pytest reported **620 passed, 1 skipped, 0 failed in 40.14s** and **82% coverage** (12,935 statements; 2,330 missed). The one skip was the optional read-only Binance public integration test gated by `BINANCE_PUBLIC_INTEGRATION=1`.
+- Source fix `44dff84184dae369a1564a0a6cc161939d5d0e91` introduces the selected NOTIONAL/MIN_NOTIONAL filter as a local optional mapping and calls the required-integer parser only after an explicit non-None check. This is a typing/narrowing correction; no trade behavior change is intended.
+- **No full validation result exists yet for the current commit after the docs-only checkpoint that follows `44dff...`.** Verify the live PR #288 head before running; no merge until Ruff, mypy and pytest all pass on the exact head.
+- The four owner-local untracked files observed in `git status` remain: `.env.backup.20261212-035855`, `.env.backup.20261212-035902`, `resume-jun2026-nov2026.py` and `src/crypto_trader/trading_execution.py.backup`. Do not stage, edit, delete, clean or reset them. No local databases, WAL/SHM files, model artifacts or paper ledger were read or changed.
+
+### Progress / Next
+
+1. In `/home/b/GitHubTraderBot`, fetch and fast-forward the existing PR #288 branch; verify the exact live PR head given in the next-session status.
+2. Use `./.venv/bin/ruff check src tests`, `./.venv/bin/mypy` and `./.venv/bin/pytest --cov=crypto_trader --cov-report=term-missing`. Capture each stage and the final Git status; do not use a shell early-exit wrapper.
+3. If all three stages pass on the exact current head, merge PR #287 first with a normal merge commit (not squash/rebase), retarget PR #288 to `main`, verify its remaining diff is only the intended incremental fix/docs and preserve the tested code tree. If red, diagnose and rerun; do not merge.
+4. After both code PRs are merged, continue issue #94 with GET-only review of owner quote-cadence/spread and exact-instrument corporate-action evidence. Do not run training or backfill, mutate databases/catalogues/settings, or enable live execution.
+
+---
+
 ## Latest continuation checkpoint — 22 December 2026 (Sydney; PRs #279/#280 merged)
 
 ### Merged changes
@@ -1769,13 +1819,17 @@ done
 - Primary API contract research is documented in `docs/research/2026-12-22_binance_spot_order_safety.md`. The filter preflight request-weight estimate is 141 baseline / 143 with reference price / 145 with five-minute average fallback, before existing ticker, balances, commission and clock requests.
 - No authenticated account, private key, testnet, owner database, paper ledger or live order is used. Live mode remains disabled.
 
-**Next:** run the complete local VMware command on the reconciled PR #287 exact head. On green, merge only against that exact SHA; on red, diagnose and fix the failing branch before requesting another run. Then rebase/reconcile independent PR #288 against the resulting main and test its exact head. Continue issue #94 GET-only owner-data gates afterward; do not train, backfill, promote or change owner data.
+**Next:** rerun the full local VMware quality suite on the new live PR #288 head after fast-forwarding branch `fix/protective-exit-unavailable-quote-audit-20261222`. Do not merge either code PR until Ruff, mypy and pytest all pass on that exact combined head. If green, merge PR #287 first with a normal merge commit to preserve the tested ancestor; retarget PR #288 to main and merge only its tested incremental change. If red, diagnose and rerun. Only after both code PRs are merged, continue issue #94 GET-only owner-data gates; do not train, backfill, promote or change owner data.
 
-## Next independent draft — PR #288
+## Stacked validation task — PR #288 (22 December 2026)
 
-- Draft [PR #288 — fix stale quote metadata in deferred protective exits](https://github.com/NOMORE-M/crypto-ai-trader/pull/288), branch `fix/protective-exit-unavailable-quote-audit-20261222`.
-- The production-code change is separate from Binance filter/fee code: when a fresh quote fails after cancellation, it records `executable_quote_unavailable` and no executable price rather than deriving a price basis from a ticker variable left by another instrument's loop.
-- It has a two-instrument paper regression test. Its current branch base is stale; reconcile it with the resulting `main` after PR #287 is complete, refresh README/change-history/handover, then run the full exact-head quality suite. It is not validated or merged.
+- Draft [PR #288 — fix stale quote metadata in deferred protective exits](https://github.com/NOMORE-M/crypto-ai-trader/pull/288), branch `fix/protective-exit-unavailable-quote-audit-20261222`, stacked on PR #287 branch `fix/binance-dynamic-spot-filters-20261222`.
+- The first incremental commit is test-only: `test: reproduce cross-instrument stale quote basis in deferred exits`. It adds the regression while leaving the old `trading_execution.py` exception handler unchanged. Source inspection shows that the regression expects `executable_quote_unavailable` but the old handler selects `last_trade_after_slippage` from the other instrument's quote. The test was not executed here.
+- The following implementation commit changes the failing branch to record `executable_quote_unavailable` with `executable_price=None`. No order or PnL path changes.
+- PR #287 also adds two mock-only resilience regressions for 429 Retry-After backoff and an automatic persistent halt after repeated 503 read failures; no production adapter runtime behavior changed for these tests.
+- PR #288 head includes PR #287's dynamic/account-specific filter implementation, the 429 backoff and repeated-503 halt regressions, then the test-first two-instrument protective-exit regression and fix. The complete VMware command on the live PR #288 head validates both code tasks and the adapter resilience tests in one run; the README identifies the last successful #286 result separately and does not confuse it with this pending branch.
+- If green, merge PR #287 with a normal merge commit so its tested head remains an ancestor, then retarget PR #288 to main and merge its already-tested incremental changes. If red, diagnose and rerun; do not merge.
+- No credentials, account, private API, testnet, owner SQLite/WAL/SHM, paper ledger or live order is accessed. Keep paper mode; live remains disabled.
 
 
 ## PR #285 historical merge metadata

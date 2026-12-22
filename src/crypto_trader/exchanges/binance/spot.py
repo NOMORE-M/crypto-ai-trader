@@ -332,7 +332,15 @@ class BinanceSpotAdapter:
                 ExchangeErrorCode.INVALID_SYMBOL,
                 "Binance symbol filter metadata is malformed.",
             )
-        filters = {item.get("filterType"): item for item in raw_filters}
+        filters: dict[str, dict[str, Any]] = {}
+        for filter_item in raw_filters:
+            filter_type = filter_item.get("filterType")
+            if not isinstance(filter_type, str) or not filter_type:
+                raise ExchangeAdapterError(
+                    ExchangeErrorCode.INVALID_SYMBOL,
+                    "Binance symbol filter row had no filter type.",
+                )
+            filters[filter_type] = filter_item
         if account_symbol_filters is not None:
             for item in account_symbol_filters:
                 filter_type = item.get("filterType")
@@ -352,6 +360,7 @@ class BinanceSpotAdapter:
         max_num_orders = filters.get("MAX_NUM_ORDERS")
         exchange_max_num_orders = filters.get("EXCHANGE_MAX_NUM_ORDERS")
         max_position = filters.get("MAX_POSITION")
+        minimum_notional_filter = notional if notional is not None else min_notional
         return SymbolRules(
             instrument=instrument,
             price_tick=self._positive_or_none(price.get("tickSize")),
@@ -424,9 +433,9 @@ class BinanceSpotAdapter:
             ),
             minimum_notional_avg_minutes=(
                 self._required_nonnegative_integer_filter_value(
-                    notional if notional is not None else min_notional, "avgPriceMins"
+                    minimum_notional_filter, "avgPriceMins"
                 )
-                if notional is not None or min_notional is not None else None
+                if minimum_notional_filter is not None else None
             ),
             maximum_notional_avg_minutes=(
                 self._required_nonnegative_integer_filter_value(notional, "avgPriceMins")
@@ -929,30 +938,30 @@ class BinanceSpotAdapter:
         symbol: str,
         client_order_id: str | None = None,
     ) -> Instrument | None:
-        for item in self._tracked:
-            if self._symbol(item) == symbol:
-                return item
+        for tracked_instrument in self._tracked:
+            if self._symbol(tracked_instrument) == symbol:
+                return tracked_instrument
         if client_order_id:
             journal_instrument = self._journal_instrument(client_order_id)
             if journal_instrument is not None and self._symbol(journal_instrument) == symbol:
                 return journal_instrument
-        item = (await self._get_symbol_metadata()).get(symbol)
-        if item is None:
+        symbol_metadata = (await self._get_symbol_metadata()).get(symbol)
+        if symbol_metadata is None:
             return None
         # Existing orders still need to be queryable/cancellable when the pair is
         # HALT/BREAK/CANCEL_ONLY or no longer accepts new Spot entries.
         return Instrument(
             exchange_id="binance",
-            symbol=f"{item['baseAsset']}/{item['quoteAsset']}",
-            base_asset=str(item["baseAsset"]),
-            quote_asset=str(item["quoteAsset"]),
+            symbol=f"{symbol_metadata['baseAsset']}/{symbol_metadata['quoteAsset']}",
+            base_asset=str(symbol_metadata["baseAsset"]),
+            quote_asset=str(symbol_metadata["quoteAsset"]),
             market_type="crypto",
             product_type="spot",
             supports_long=True,
             supports_short=False,
             is_active=(
-                item.get("status") == "TRADING"
-                and item.get("isSpotTradingAllowed") is not False
+                symbol_metadata.get("status") == "TRADING"
+                and symbol_metadata.get("isSpotTradingAllowed") is not False
             ),
         )
 

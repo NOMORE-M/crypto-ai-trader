@@ -2027,13 +2027,28 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 - **Scope:** dynamic `PERCENT_PRICE` / `PERCENT_PRICE_BY_SIDE` references; account `myFilters` overlays; normal and Spot TWAP/VP open-order counts; `MAX_POSITION` / `MAX_ASSET`; cached all-symbol order metadata resolution; fail-closed handling of unsupported/stale reference-price data.
 - **Research:** Binance-maintained Spot filters, REST API and Algo SDK references are documented in `docs/research/2026-12-22_binance_spot_order_safety.md`. The baseline order-preflight weight is material (141, rising to 143/145 for dynamic reference/average-price fallbacks, before other adapter requests).
 - **Reconciliation:** the branch now incorporates PR #286's merged side-aware `FeeSchedule`, commission parsing, conservative BUY precheck and regression test. The reconciled branch head `67e528a2cb351d517662d96d99469003ca5faab0` was first tested in VMware; Ruff found a single import-order violation, so the chained `mypy` and `pytest` commands did not run. The import order was fixed in commit `28f090e0a6e08b67038219f8ccee58490f643d3f`; subsequent docs-only commits changed no Python source/test files. Record the live PR head using `git rev-parse HEAD` immediately before the full test run.
-- **Validation:** first attempt: Ruff failed on import ordering only; mypy/pytest were not executed. Fix commit: `28f090e0a6e08b67038219f8ccee58490f643d3f`. Full Ruff, mypy and pytest validation is pending on the exact live PR head recorded immediately before the rerun; do not merge before a completely green rerun.
+- **Validation:** the first earlier attempt on pre-import-fix head `67e528a2cb351d517662d96d99469003ca5faab0` stopped at Ruff; mypy/pytest were not reached. The combined PR #288 tree was then tested on exact head `d551240830f12c4114802d20009ceafffd2c13b7` (Python 3.12.3): Ruff passed, mypy reported seven errors in `spot.py`, and pytest reported **618 passed, 2 failed, 1 skipped in 40.39s** with **82% coverage**. The combined run's errors/failures and subsequent correction are recorded under PR #288 below; no merge is permitted until the new combined head passes.
 - **Safety:** mock-only regressions; no authenticated account, API key, testnet, owner database or live order used. The adapter remains isolated from the application runtime.
 
 
 
+## PR #288 — fix: avoid stale quote metadata on deferred protective exits (draft; stacked on PR #287)
+
+- **PR:** [#288](https://github.com/NOMORE-M/crypto-ai-trader/pull/288); branch `fix/protective-exit-unavailable-quote-audit-20261222`, based on `fix/binance-dynamic-spot-filters-20261222` for combined validation.
+- **Finding:** `TradingExecutionModule.process_protective_exits` used the `ticker` local left by a previous instrument's loop when the post-cancellation fresh-quote request failed. This could mislabel the deferred quote basis in the journal; the failure path does not place an order.
+- **Test-first reproduction:** commit `test: reproduce cross-instrument stale quote basis in deferred exits` adds the two-instrument regression against the unchanged defect source. Source inspection predicts the old handler writes `last_trade_after_slippage` where the test requires `executable_quote_unavailable`; the failure has not been executed in this environment.
+- **Fix:** the following implementation commit persists `executable_quote_unavailable` and `executable_price=None` on that failure path.
+- **First owner VMware combined attempt:** exact head `d551240830f12c4114802d20009ceafffd2c13b7`, Python 3.12.3. Ruff passed; mypy reported seven type errors in `spot.py`; pytest reported **618 passed, 2 failed, 1 skipped in 40.39s**, with **82% coverage** (12,930 statements; 2,330 missed). One failure was an inconsistent partial-fill mock; the other was an overly exact ticker-call-count assertion. This is a failed acceptance run.
+- **First correction:** `353721b76361c1c7754d305c9d3474076a5c5f65` validates/types the filter map, renames shadowed locals, corrects the partial-fill mock and isolates the injected protective-exit quote failure.
+- **Second owner VMware combined attempt:** exact head `bc89ee672d3eee0a70458c9abc705778e1248ed9`, Python 3.12.3. Ruff passed; mypy reported one error at `spot.py:435` (optional filter mapping passed to a non-optional helper); pytest reported **620 passed, 1 skipped, 0 failed in 40.14s**, with **82% coverage** (12,935 statements; 2,330 missed). The one skip was the optional read-only Binance public integration test.
+- **Current source correction:** `44dff84184dae369a1564a0a6cc161939d5d0e91` stores the chosen NOTIONAL/MIN_NOTIONAL mapping in a local optional variable and passes it to the helper only in an explicit non-None branch. This is a typing/narrowing correction, not a trading-behavior change. Final exact-head validation remains pending.
+- **Safety:** no account, credentials, owner databases, paper ledger, testnet or live order used.
+
+- **Research/doc follow-up:** the linked Binance filter note explicitly records the conservative TWAP/VP order-count assumption (potential false-positive block, not a confirmed exchange mapping). The model research note adds the contrasting Deprez–Frömmel, Arain–Snudden, MDPI and Berger–Koubová OOS results; no model/strategy change or local accuracy result is claimed. README's stale 601/1 checkpoint is corrected to the verified PR #286 602/1 result, with scope explicitly limited to that PR.
+
+
 ## PR #287 resilience regression follow-up — tests added, validation pending
 
-- Added HTTP-mock coverage for a 429 read response respecting `Retry-After` and retrying successfully after the specified delay.
-- Added HTTP-mock coverage for repeated 503 read failures tripping the configured persistent halt and preventing any subsequent order POST.
+- Added HTTP-mock coverage for a 429 read response respecting Retry-After and retrying successfully after the specified delay.
+- Added HTTP-mock coverage for repeated 503 read errors tripping the configured persistent halt and preventing a later order POST.
 - No production runtime code changed for these tests. They are pending the combined exact-head owner VMware run.

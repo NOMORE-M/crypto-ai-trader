@@ -307,6 +307,7 @@ Keep `APP_MODEL_TRAINING_ENABLED=false`. Do not call POST `/api/training/run`, b
 - **Files:** `src/crypto_trader/exchanges/base.py` extends `SymbolRules` with dynamic price-band, order-count, average-price-window, maximum-position and account-asset-limit fields; `src/crypto_trader/exchanges/binance/spot.py` parses public and account filters, obtains reference/average price data, counts normal and Spot TWAP/VP orders, and batches symbol metadata resolution; `tests/test_binance_spot_adapter.py` adds HTTP-mock regressions for filters, account overrides, order parsing, malformed responses and request behavior.
 - **Dynamic reference:** a fresh non-null `/api/v3/referencePrice` is preferred. A null/never-set reference falls back only to the supported zero-minute ticker or five-minute `/api/v3/avgPrice` windows. Stale, malformed, unsupported or internally inconsistent values fail closed.
 - **Account limits:** `/api/v3/myFilters` symbol filters overlay public `exchangeInfo`; the adapter checks symbol/exchange normal open-order caps, includes normal and TWAP/VP outstanding BUY remainder in `MAX_POSITION`, and applies `MAX_ASSET` to base quantity or limit-order quote notional. Quote-asset `MAX_ASSET` blocks MARKET orders because eventual quote notional is unknown.
+- **TWAP/VP order-count assumption:** these separate Spot Algo order rows are included conservatively in the normal symbol/exchange counters and pending-BUY position estimate. Binance documentation explicitly includes normal and algo orders in `MAX_NUM_ORDERS`, but it defines the `MAX_NUM_ALGO_ORDERS` types as stop/take-profit; the public contract does not expressly explain whether separate TWAP/VP SAPI orders enter the general order counters. Record this as a conservative fail-closed assumption with potential false-positive rejection, not as a verified exchange rule.
 - **Order resolution:** all-symbol `/api/v3/openOrders` is resolved through a 60-second cached `exchangeInfo` metadata map when an order is not already tracked. Unknown or malformed rows are not silently ignored. Spot TWAP/VP orders are read separately through signed `/sapi/v1/algo/spot/openOrders`; malformed responses fail closed.
 - **Research basis:** Binance-maintained `filters.md`, Spot REST reference, and Binance connector Algo SDK are linked in `docs/research/2026-12-22_binance_spot_order_safety.md`. Documented request weights total 141 for the baseline filter preflight, 143 with reference price, and 145 if a five-minute average fallback is also required, excluding other adapter requests; this is unsuitable for high-frequency use.
 - **Limitations:** the implementation supports only current MARKET/LIMIT order types and fallback windows of zero or five minutes. It does not establish account permissions/region, provide production application wiring or durable state, or resolve the existing live-readiness gaps.
@@ -314,9 +315,19 @@ Keep `APP_MODEL_TRAINING_ENABLED=false`. Do not call POST `/api/training/run`, b
 
 
 
-### PR #287 resilience test coverage added (22 December 2026)
+## 15. Draft PR #288 — protective-exit deferred quote-basis audit defect (22 December 2026)
 
-- `tests/test_binance_spot_adapter.py` now includes an HTTP-mock test proving a 429 read response honours `Retry-After` before a successful retry, with no network call.
-- A second HTTP-mock regression returns repeated 503 responses, crosses the configured consecutive-error threshold, then asserts a new order is blocked by the exchange halt before any order POST.
-- The test helper exposes retry and halt thresholds as explicit fixture parameters; no production source or runtime behavior changed for these tests.
-- Both regressions are part of the PR #287 branch and the stacked #288 test tree; execution is pending the exact-head owner VMware suite.
+- **Files:** `src/crypto_trader/trading_execution.py` (post-cancellation quote failure in `TradingExecutionModule.process_protective_exits`, around line 3328); `tests/test_trading_execution.py` (two-instrument regression).
+- **Cause:** after a protective trigger and cancellation, a fresh ticker fetch can raise. The exception handler previously used the local `ticker` variable from the previous iteration of the per-instrument plan loop. With multiple open plans, this could be another instrument's quote.
+- **Impact:** the failure path sends no order, but can persist the wrong quote-basis label in the paper trade journal. This corrupts execution audit metadata, not PnL or a fill.
+- **Test-first reproduction:** the branch history places `test_deferred_exit_does_not_reuse_another_instruments_quote_basis` in a test-only commit before the fix. Against the old source, the other instrument's ticker has no bid, so the stale-variable handler selects `last_trade_after_slippage`; the test expects `executable_quote_unavailable`. This expected failure is confirmed by source/test inspection, not by execution in this environment.
+- **Fix:** store `executable_quote_unavailable` and `executable_price=None`; never infer an executable basis from a stale local ticker.
+- **Validation:** combined PR #287 + #288 exact-head VMware quality run pending. No Ruff, mypy or pytest pass is claimed for either draft.
+- **PR state:** [PR #288](https://github.com/NOMORE-M/crypto-ai-trader/pull/288) is stacked on [PR #287](https://github.com/NOMORE-M/crypto-ai-trader/pull/287) for one combined test run; merge #287 first and #288 second only after green.
+
+
+### PR #287 — resilience regression follow-up (22 December 2026)
+
+- New HTTP-mock tests cover Retry-After backoff for a 429 GET and an automatic persistent halt after repeated 503 read errors.
+- The latter asserts that a later order submission is rejected before any order POST. No live account, key or network access is involved.
+- These tests are included in the combined PR #288 head and are not yet executed.

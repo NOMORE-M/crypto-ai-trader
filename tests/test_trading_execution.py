@@ -960,6 +960,84 @@ async def test_protective_exit_waits_for_trigger_and_validates_direction() -> No
 
 
 @pytest.mark.asyncio
+async def test_deferred_exit_does_not_reuse_another_instruments_quote_basis(monkeypatch) -> None:
+    btc = make_instrument()
+    eth = Instrument(
+        exchange_id="fixture",
+        symbol="ETH/USDT",
+        base_asset="ETH",
+        quote_asset="USDT",
+        market_type="crypto",
+        product_type="spot",
+        supports_long=True,
+        supports_short=False,
+    )
+    clock = FakeClock()
+    module, source = make_module(btc, clock)
+    source.set_quote(eth, last="100", bid="99", ask="101")
+
+    btc_open = await module.submit_order(make_order(btc, clock, "basis-btc-open"))
+    assert btc_open.status is OrderStatus.FILLED
+    eth_open = await module.submit_order(make_order(eth, clock, "basis-eth-open"))
+    assert eth_open.status is OrderStatus.FILLED
+    await module.set_exit_plan(btc, stop_loss_price=Decimal("96"))
+    await module.set_exit_plan(eth, stop_loss_price=Decimal("96"))
+
+    # Plans are visited in instrument_key order. The first (BTC) fresh quote
+    # will fail on the post-cancellation read. The last (ETH) initial quote has
+    # no bid, so stale variable reuse would mislabel BTC as last-trade based.
+    plans = module.store.list_exit_plans()
+    assert len(plans) == 2
+    failing_instrument = plans[0].instrument
+    stale_instrument = plans[-1].instrument
+    source.set_quote(
+        failing_instrument,
+        last="95",
+        bid="94",
+        ask="96",
+    )
+    source.tickers[stale_instrument.symbol] = MarketTicker(
+        instrument=stale_instrument,
+        observed_at=clock.now_utc(),
+        last_price=Decimal("95"),
+        bid_price=None,
+        ask_price=Decimal("96"),
+    )
+
+    original_get_ticker = source.get_ticker
+    calls: dict[str, int] = {}
+    fresh_quote_failed = False
+
+    async def fail_second_read_for_first_plan(instrument: Instrument) -> MarketTicker:
+        nonlocal fresh_quote_failed
+        count = calls.get(instrument.symbol, 0) + 1
+        calls[instrument.symbol] = count
+        if instrument == failing_instrument and count == 2:
+            fresh_quote_failed = True
+            raise RuntimeError("fresh quote unavailable")
+        return await original_get_ticker(instrument)
+
+    monkeypatch.setattr(source, "get_ticker", fail_second_read_for_first_plan)
+
+    # This case isolates protective-plan evaluation from the unrelated open-order
+    # advancement pass; the targeted second quote request must fail.
+    results = await module.process_protective_exits(advance_open_orders=False)
+
+    assert all(result.client_order_id != "basis-btc-open" for result in results)
+    deferred = await module.get_exit_plan(failing_instrument)
+    assert deferred is not None
+    assert deferred.deferred_reason == "protective_exit_executable_price_unavailable"
+    assert deferred.deferred_trigger == "stop-loss"
+    assert deferred.deferred_side is OrderSide.SELL
+    assert deferred.deferred_price_basis == "executable_quote_unavailable"
+    assert deferred.deferred_executable_price is None
+    assert fresh_quote_failed
+    assert calls[failing_instrument.symbol] >= 2
+    assert (await module.get_position(failing_instrument)).quantity == Decimal("1")
+    await module.close()
+
+
+@pytest.mark.asyncio
 async def test_protective_exit_below_minimum_is_deferred_persisted_and_resumed(
     tmp_path,
 ) -> None:
