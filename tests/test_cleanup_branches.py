@@ -8,12 +8,15 @@ FIXTURE = os.path.join(REPO_ROOT, "scripts", "test_cleanup_branches.sh")
 
 
 def test_cleanup_deletes_merged_local_ref_without_deleting_unmerged_remote_ref() -> None:
+    env = os.environ.copy()
+    env.pop("REPO_ROOT", None)
     result = subprocess.run(
         ["bash", FIXTURE],
         cwd=REPO_ROOT,
         check=False,
         capture_output=True,
         text=True,
+        env=env,
     )
     assert result.returncode == 0, (
         f"cleanup regression fixture failed (exit {result.returncode})\n"
