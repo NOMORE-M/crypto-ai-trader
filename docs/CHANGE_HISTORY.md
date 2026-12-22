@@ -2172,3 +2172,13 @@ Owner-supplied VMware acceptance for the initial Worker 2 branch head `20c460636
 - **Independent-source cross-check:** Binance's official split notices corroborate the announced timelines. The official bStocks FAQ lists wider corporate-action types and multiple issuer processing methods; these three scans are positive-event evidence only and do not establish exhaustive coverage.
 - **Owner VMware validation:** exact PR head `af705374bb2c90c0c2d11a1c5e314a8cf55fdcd8`, Ruff passed, mypy clean in 21 source files, pytest **652 passed, 1 skipped, 0 failed** in 41.71s, 82% coverage. No Python source or tests changed in PR #292.
 - **Safety:** do not set corporate-action coverage complete=true or train, backfill, promote, change paper state or enable live trading from these three positive events.
+
+## PR PENDING — fix(execution): fail safe on repeated protective quote failures
+- **Status:** open; Worker 1 W1-2 task on `w1/protective-monitor-fail-safe`.
+- **Base:** `main` at `986fd839014b5fab6f40b895945603d0ffe4ce22`; merge metadata pending.
+- **Summary:** Persist per-plan consecutive unavailable-quote counts, log quote failures, and block new risk-increasing paper entries after three failures.
+- **Execution safety:** retain reduce-only exits, reset the streak on a fresh valid quote, and preserve deferred protective triggers when executable quotes are stale.
+- **Compatibility:** add the counter non-destructively to existing paper exit-plan schemas; no owner-local database is opened or changed by this patch.
+- **Tests:** cover stale trigger revalidation, threshold block/recovery, schema upgrade, and missing LIMIT-price invariant; replace money-path `assert` guards.
+- **Validation:** pending exact-head owner VMware run; no test or coverage result claimed.
+- **Safety:** paper-only; no training, backfill, promotion, credentials, live APIs or orders.
