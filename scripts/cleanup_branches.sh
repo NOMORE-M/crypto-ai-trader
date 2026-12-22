@@ -54,6 +54,17 @@ if ! git show-ref --verify --quiet refs/remotes/origin/main; then
     exit 1
 fi
 
+# Refresh the local main tip before using ordinary (non-force) deletion for
+# branches proven to be ancestors of origin/main.
+if git show-ref --verify --quiet refs/heads/main; then
+    if [[ "$(git branch --show-current)" != "main" ]]; then
+        git switch main
+    fi
+else
+    git switch --track -c main origin/main
+fi
+git pull --ff-only origin main
+
 repo_slug=""
 origin_url="$(git remote get-url origin)"
 case "$origin_url" in
