@@ -56,7 +56,7 @@ export TEST_PATH
 
 TEMP_DIR="$(mktemp -d "${TMPDIR:-/tmp}/crypto-ai-trader-vm-test.XXXXXX")"
 WORKTREE_ROOT="$TEMP_DIR/worktrees"
-mkdir -p "$WORKTREE_ROOT"
+mkdir -p "$WORKTREE_ROOT" "$TEMP_DIR/home"
 RUN_TESTS_COPY="$TEMP_DIR/run_tests.sh"
 CLEANUP_COPY="$TEMP_DIR/cleanup_branches.sh"
 cp "$REPO_ROOT/scripts/run_tests.sh" "$RUN_TESTS_COPY"
@@ -85,6 +85,10 @@ remove_test_worktree() {
 
 REPO_SLUG=""
 if [[ "$no_merge" -eq 0 ]]; then
+    if ! git fetch origin main; then
+        echo "ERROR: could not refresh origin/main before checking merge/review gates." >&2
+        exit 1
+    fi
     if ! command -v gh >/dev/null 2>&1; then
         echo "ERROR: gh (GitHub CLI) is required for merge mode. Use --no-merge to validate only." >&2
         exit 127
@@ -190,7 +194,7 @@ for branch in "$@"; do
 
     log_file="$TEMP_DIR/${branch//\//-}.log"
     set +e
-    REPO_ROOT="$worktree_path" PATH="$TEST_PATH" bash "$RUN_TESTS_COPY" 2>&1 | tee "$log_file"
+    HOME="$TEMP_DIR/home" REPO_ROOT="$worktree_path" PATH="$TEST_PATH" bash "$RUN_TESTS_COPY" 2>&1 | tee "$log_file"
     test_exit="${PIPESTATUS[0]}"
     set -e
 
