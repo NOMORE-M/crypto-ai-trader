@@ -1,6 +1,6 @@
 # Exchange adapter contract
 
-Status: Worker 1 interface contract, aligned to the current `main` protocol as of 22 December 2026. This is a design contract, not a claim that a live exchange is wired into the application runtime.
+Status: Worker 1 interface contract, aligned to the current `main` protocol as of 23 December 2026. This is a design contract, not a claim that a live exchange is wired into the application runtime.
 
 ## Goals and boundaries
 
