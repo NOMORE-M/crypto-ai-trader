@@ -78,3 +78,20 @@ These are source-level observations, not a fresh whole-suite audit proof. No hel
 - Issue #94 still blocks a valid new training/evaluation cycle until fresh quote cadence, selected-signal spread coverage and exact-instrument corporate-action eligibility are proven on the owner's data.
 - The new regression tests and affected full suite remain pending VMware execution on the final W2 PR head.
 - Cross-venue Bybit source review confirms the request/response assumptions above, but this session did not run a live public endpoint test or inspect current Bybit service rate counters beyond the official contract page.
+
+
+### 1.4 Walk-forward split duplicate guard omitted product identity
+
+- **File:** `src/crypto_trader/learning_application.py:1110-1118` (the `TemporalDatasetSplitter.split` input identity guard; check exact final line numbers after formatting).
+- **Cause:** split holdouts and non-overlap purging already use `_instrument_provenance_key` (exchange + market type + product type + symbol), but the duplicate timestamp guard used only exchange + symbol + timeframe + feature time.
+- **Impact:** a same-symbol Spot and Margin/derivative row at the same time was treated as a duplicate and caused the whole dataset split to fail, despite the splitter otherwise modelling those as distinct instruments.
+- **Fix:** build the duplicate guard from `_instrument_provenance_key(instrument)`, timeframe and feature time, consistent with the rest of the splitter.
+- **Regression:** `tests/test_learning_application.py` adds a same-symbol/same-timestamp Spot + Margin split and checks both products remain in the training partition. No changes were made to holdout, chronological boundary or purging logic.
+- **Validation:** test authored but not executed in this session. The previous identity tuple directly caused the false duplicate for two product types; no test output is claimed.
+
+
+### Split identity and after-cost unit checks
+
+- The duplicate-snapshot key in the temporal splitter is now aligned with the full market/product identity already used by its holdout and overlap-purge paths; regression coverage is authored for identical symbol/time across Spot and Margin.
+- Source review of `ForecastEvaluator` confirms the current unit conventions: fee rate is a decimal fraction applied on each side; slippage basis points are divided by 10,000 per side; feature spread is stored as a percentage (0.20 means 0.20%) and divided by 100 to obtain a return fraction. Existing test coverage expects 0.5% total cost for 0.1% one-way fee, 5 bps one-way slippage and a 0.20% spread.
+- Limitation: the spread comes from the feature-time quote. It is not a reconstructed spread at each future fill/exit time; the current evaluator therefore does not fully model time-varying bid/ask, depth, partial fills or exit spread. Do not describe its net mean as a complete exchange-fill simulation.
