@@ -124,6 +124,10 @@ delete_local_branch() {
         echo "SKIP: refusing to delete currently checked-out branch $branch."
         return
     fi
+    if git worktree list --porcelain | grep -Fqx "branch refs/heads/$branch"; then
+        echo "SKIP: local branch $branch is checked out in a linked worktree."
+        return
+    fi
     if ! git show-ref --verify --quiet "refs/heads/$branch"; then
         return
     fi
