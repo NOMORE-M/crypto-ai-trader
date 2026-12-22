@@ -46,7 +46,7 @@ The events confirm the bStocks multiplier state, not the exchange's Spot candle 
 
 [Binance's Spot REST API documentation](https://developers.binance.com/en/docs/products/spot/rest-api) documents GET /api/v3/klines as its candlestick endpoint; klines are keyed by open time, returned chronologically, and use millisecond timestamps by default. The public market-data base endpoint is https://data-api.binance.vision. The runtime timeframe is 5m, so retrieve both the last traded bars before suspension and the first bars after reopening before assigning the Spot price-basis effective_at.
 
-Run this from the VMware repository root. It makes three unauthenticated public GET requests, prints the bars only, and writes nothing:
+Run this from the VMware repository root. It makes six unauthenticated public GET requests (suspension and resumption windows for each symbol), prints the bars only, and writes nothing:
 
 ~~~bash
 ./.venv/bin/python - <<'PY'
