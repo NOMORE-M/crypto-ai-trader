@@ -328,7 +328,7 @@ while IFS= read -r ref; do
     if [[ "$age_days" -ge 14 && "$open_count" == "0" ]]; then
         echo "STALE-CANDIDATE (not deleted): $branch"
     fi
-done < <(git for-each-ref --format='%(refname:short)' refs/remotes/origin)
+done < <(git for-each-ref --format='%(refname)' refs/remotes/origin)
 
 while IFS= read -r branch; do
     [[ -z "$branch" || "$branch" == "main" ]] && continue
