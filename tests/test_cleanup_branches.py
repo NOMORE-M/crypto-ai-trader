@@ -32,3 +32,11 @@ def test_cleanup_deletes_merged_local_ref_without_deleting_unmerged_remote_ref()
         "PASS: local expected-OID delete preserved a ref moved after "
         "validation."
     ) in result.stdout
+    assert (
+        "PASS: exact task-branch fetch works with a single-branch origin "
+        "refspec."
+    ) in result.stdout
+    assert (
+        "PASS: dry-run from a non-main branch preserves colliding and "
+        "unrelated untracked files."
+    ) in result.stdout
