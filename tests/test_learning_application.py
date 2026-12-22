@@ -6697,7 +6697,7 @@ def test_training_sampler_never_exceeds_a_cap_smaller_than_asset_count() -> None
     )
     assert len(sampled) == 2
 
-def test_strategy_return_uses_paper_trailing_exit_not_horizon_close() -> None:
+def test_strategy_return_uses_confirmed_trailing_exit_on_next_candle() -> None:
     horizon = PredictionHorizon("2m", timedelta(minutes=2))
     rows = (
         candle(0, "100", "101", "99"),
@@ -6719,9 +6719,9 @@ def test_strategy_return_uses_paper_trailing_exit_not_horizon_close() -> None:
     assert label.is_surge is True
     assert label.strategy_exit_reason == "trailing-stop"
     assert label.strategy_realised_return is not None
-    assert label.strategy_realised_return == (
-        Decimal("106") * Decimal("0.98") / Decimal("100") - Decimal("1")
-    )
+    # The watermark formed in the preceding candle becomes active for
+    # this candle; the opening gap is filled at its open, not at the stop.
+    assert label.strategy_realised_return == Decimal("-0.02")
     assert label.time_to_surge_seconds is not None
 
 
