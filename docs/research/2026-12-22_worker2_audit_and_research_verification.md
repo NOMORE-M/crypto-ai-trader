@@ -41,7 +41,7 @@ Source inspection found:
 - `TemporalDatasetSplitter` keeps one horizon per split, removes overlapping outcome windows, creates chronological train/validation/test periods and can retain disjoint unseen instruments for test.
 - `LinearModelTrainer` computes feature means/scales from training rows only. Validation calibration is split chronologically into a fit half and a later audit half, with fitting rows purged when their outcomes reach the audit period. The test partition is not used to choose model temperature.
 
-These are source-level observations, not a fresh whole-suite audit proof. No held-out data was run by this session.
+These are source-level observations, not a fresh whole-suite audit proof. No held-out data was run by this session. The outcome labeler now additionally requires the requested horizon to end exactly on a completed candle close; non-aligned horizon/candle combinations are rejected rather than consuming a whole candle that extends beyond the horizon.
 
 ## 3. Research verification (primary sources; read 22 December 2026)
 
