@@ -476,7 +476,7 @@ The workflow files under `.github/workflows/` may remain as optional automation,
 
 ### Worker 1 status — durable local exchange state (22 December 2026)
 
-- **PR #290:** [feat(exchange): add durable local Spot account snapshot state](https://github.com/NOMORE-M/crypto-ai-trader/pull/290), draft; branch `w1/durable-exchange-state`. Added `SQLiteLocalExchangeState`, a versioned SQLite-backed implementation of the `snapshot()` interface consumed by `BinanceSpotAdapter`.
+- **PR #290:** [feat(exchange): add durable local Spot account snapshot state](https://github.com/NOMORE-M/crypto-ai-trader/pull/290), open for review; branch `w1/durable-exchange-state`. Added `SQLiteLocalExchangeState`, a versioned SQLite-backed implementation of the `snapshot()` interface consumed by `BinanceSpotAdapter`.
 - The provider atomically replaces and reloads normalized balances, Spot positions, open-order results, Decimal values and timestamps. It rejects duplicate account rows; an uninitialized store and malformed/unsupported persisted state raise explicit errors rather than being treated as an empty, reconciled account.
 - The provider does **not** seed itself from Binance, store credentials, place orders or wire itself into the application runtime. The application must populate/update it from its own authoritative local ledger through `replace_snapshot()`; until that integration exists, live readiness remains blocked.
 - Added nine focused tests for fail-closed initialization, persistence across close/reopen, revisions, duplicate rows, corrupted/unsupported persisted state, closed-store behavior and static conformance to Binance's provider protocol. They have not been run in this remote GitHub session; no pass is claimed.
