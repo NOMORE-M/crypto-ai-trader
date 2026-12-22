@@ -22,6 +22,7 @@ from crypto_trader.exchanges.state import (
     SQLiteLocalExchangeState,
 )
 from crypto_trader.foundation import Instrument, OrderResult, OrderStatus
+
 NOW = datetime(2026, 12, 22, 12, 0, tzinfo=UTC)
 
 
