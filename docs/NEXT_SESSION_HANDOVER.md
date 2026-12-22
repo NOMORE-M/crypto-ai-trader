@@ -22,13 +22,13 @@ The owner ran the previous helper implementation at `56e0b270ba550900a30ce200917
 - PR #294 passed on exact head `0c6d8696aef4b57ee18cfbd115b63a06c21b9227`: Ruff passed; mypy reported no issues in 20 source files; pytest **639 passed, 1 skipped, 0 failed in 53.78s**; coverage **82%**. The skip was the optional read-only Binance integration test.
 - The old helper's cleanup report was dry-run; no real branches were deleted. The owner checkout ended on `main` and retained all four untracked files.
 
-### Latest owner VMware batch — 23 December (helper head `d93b2a2e9670d86645f3e33629b34b1fd18f8702`)
+### Latest owner VMware batch — 23 December (helper head `530769759d8b9fd152a651e239d052d4be106d2a`)
 
-- Python 3.12.3; all five shell `bash -n` checks passed.
-- The expanded cleanup fixture passed all seven PASS assertions, including restricted single-branch fetch, preservation of colliding and unrelated untracked files from a non-main branch, linked-worktree guard, symbolic remote HEAD exclusion, divergent same-name local/remote refs and both stale compare-and-delete race rejections. The fixture's branch deletions and APPLY mode were confined to its isolated temporary bare repository.
-- In the exact-head detached-worktree batch, PR #295 failed at Ruff I001 in `tests/test_cleanup_branches.py`; mypy and pytest therefore did not run for #295. PR #293 passed Ruff, mypy (21 source files), and pytest **637 passed / 1 skipped in 40.94s**, 82% coverage. PR #294 passed Ruff, mypy (20 source files), and pytest **639 passed / 1 skipped in 41.18s**, 82% coverage. Each skip was the opt-in read-only Binance public integration test.
-- The final cleanup stage was explicitly dry-run. It made no owner branch deletion; final checkout remained `w1/vm-test-runner`, and the same four untracked owner files remained present.
-- Worker 1 then committed `e841f23399e09b554660d84b8ed225ff94fadd4c`, changing only the pytest wrapper from `pathlib` to `os.path` for path construction and retaining `subprocess.run`. Worker 2 authored follow-up commit `2d39d769a7aeba997c33f19bbbfa4d52e0457bed`, removing the surplus blank line after imports; the current wrapper blob is `3be49cc14d54d0f04ef8c74b472513e0cbb004f9`. This current wrapper has not yet been run under Ruff/pytest. Worker 2's formal re-review is pending; do not treat the earlier core-helper approval as approval of the current wrapper blob.
+- Python 3.12.3. All five shell `bash -n` checks passed. The standalone `bash scripts/test_cleanup_branches.sh` run passed all seven assertions, including exact-ref fetch, untracked-file preservation, linked-worktree protection, symbolic remote HEAD exclusion, independent local/remote handling and both expected-SHA race guards.
+- In the detached-worktree batch, PR #295 Ruff passed and mypy reported no issues in 20 source files. Pytest collected 627 items and returned **625 passed, 1 failed, 1 skipped in 49.51s**, 82% coverage. The sole failure was the cleanup regression pytest wrapper: `vm_test.sh` exports `REPO_ROOT` as its detached test worktree, and the shell fixture inadvertently inherited it for its cleanup subprocesses. Instead of operating on its own `$tmp_root/repo`, the cleanup helper changed directory to the detached test worktree and correctly rejected APPLY with `current branch is .`. This is a test-fixture environment leak; it does not show a defect in the production cleanup guard.
+- PR #293 passed Ruff, mypy (21 files), and pytest **637 passed / 1 skipped in 40.94s**, 82% coverage. PR #294 passed Ruff, mypy (20 files), and pytest **639 passed / 1 skipped in 42.14s**, 82% coverage. Their skips were the optional read-only Binance public integration test.
+- Final owner status remained `w1/vm-test-runner` and preserved all four untracked files. The real cleanup stage was dry-run; no owner branches were deleted.
+- Worker 1 corrected the fixture at commit `76dd07fe47968eaf22a66958ed093ae7401251a4`: both dry-run and APPLY subprocesses explicitly receive `REPO_ROOT="$repo_dir"`, and the fixture asserts that each invocation reports that repository path. This fixture correction is not yet VMware-tested or Worker 2-reviewed. No full-suite PASS for PR #295 is claimed.
 
 ### Current PR #295 helper implementation — still needs owner validation
 
@@ -38,9 +38,9 @@ The latest Worker 1 branch contains follow-up hardening after the failed preflig
 - `scripts/vm_test.sh` pins the fetched SHA to the advertised remote SHA, then tests that commit in a detached temporary Git worktree with a temporary HOME. It no longer switches the owner's main worktree between task branches; it does not copy owner .env, databases or local data into the temp worktree.
 - `scripts/cleanup_branches.sh --dry-run` fetches refs and reports candidates without switching/pulling, pruning, or deleting branch refs. Applying cleanup requires the active checkout to be `main` and local `main` exactly equal to `origin/main`; it does not switch branches.
 - Cleanup skips branches checked out in linked worktrees, excludes symbolic `refs/remotes/origin/HEAD`, processes local and remote refs independently, and keeps expected-SHA / expected-OID compare-and-delete guards.
-- The expanded bare-repository fixture covers exact task fetch under a single-branch refspec, dry-run preservation of colliding and unrelated untracked files from a non-main branch, linked-worktree branch protection, symbolic remote HEAD exclusion, independent local/remote refs, and remote/local ref movement after the pre-check. The owner ran that fixture successfully on `d93b2a2...` (seven PASS assertions); the runner validated #293 and #294 successfully but stopped on Ruff I001 for #295. The pytest wrapper was simplified in follow-up commit `e841f23399e09b554660d84b8ed225ff94fadd4c`; this new exact head needs fresh owner validation and Worker 2 re-review.
+- The expanded bare-repository fixture covers exact task fetch under a single-branch refspec, dry-run preservation of colliding and unrelated untracked files from a non-main branch, linked-worktree branch protection, symbolic remote HEAD exclusion, independent local/remote refs, and remote/local ref movement after the pre-check. The standalone fixture passed seven assertions. In pytest under the detached runner, however, its cleanup subprocess inherited the outer worktree's `REPO_ROOT` and rejected APPLY because that worktree is detached. Commit `76dd07fe47968eaf22a66958ed093ae7401251a4` explicitly sets `REPO_ROOT` to the fixture's own temporary repo for dry-run and APPLY and asserts the reported path. This fixture fix needs Worker 2 review and a new exact-head owner VMware run.
 - Worker 1 created [H-W1-to-W2-001](docs/coordination/handoffs/H-W1-to-W2-001-vm-worktree-and-cleanup-safety.md) requesting Worker 2 review of the follow-up worktree, fetch and cleanup-safety changes. Worker 2 subsequently **APPROVED** the helper and expanded fixture source at `35b5256316ca6c4f3f847044325713478c936c9a` (review `6462276149`). A tree comparison confirms the six helper/script/test files reviewed at that SHA are byte-for-byte unchanged on the current PR #295 head; only README, this handover and W1 coordination docs changed afterward. H-W1-to-W2-001 is resolved by this approval.
-- **No owner VMware validation exists yet for the new helper source or expanded fixture.** No current PR #295 test pass is claimed. Fetch the live PR #295 head before running.
+- The helper runner and expanded fixture were owner-run as described above. The latest fixture isolation correction `76dd07fe47968eaf22a66958ed093ae7401251a4` has not yet been tested. No full current PR #295 pass is claimed. Worker 2 re-review of the fixture correction is pending; fetch the live PR #295 head before the next run.
 
 ### Required owner VMware command
 
@@ -52,7 +52,10 @@ git status --short --branch
 git fetch origin
 git switch w1/vm-test-runner
 git pull --ff-only origin w1/vm-test-runner
-git rev-parse HEAD
+EXPECTED="$(git ls-remote origin refs/heads/w1/vm-test-runner | awk 'NR == 1 {print $1}')"
+ACTUAL="$(git rev-parse HEAD)"
+printf 'EXPECTED=%s\nACTUAL=%s\n' "$EXPECTED" "$ACTUAL"
+test "$ACTUAL" = "$EXPECTED" || exit 1
 
 bash -n scripts/run_tests.sh &&
 bash -n scripts/vm_test_git_helpers.sh &&
@@ -70,7 +73,7 @@ Paste the complete output including the exact helper SHA, shell checks, every fi
 
 ### Merge dependency / next steps
 
-1. Worker 2 must review the follow-up on #295 and publish a current `VERDICT: APPROVED` record if it approves. The prior review covered older code and does not approve the new worktree runner.
+1. Worker 2 must review the latest fixture `REPO_ROOT` isolation correction on #295 and publish/confirm a current approval if it approves. The earlier approval remains valid for the reviewed core helper code, but does not review this new fixture change.
 2. PR #296 needs to merge first so the formal W2 money-path review files for #293/#294 are on `main`.
 3. Do not merge #295, #293 or #294 until the full exact-tip owner VMware batch and required reviews are green. Then use dependency order: #295, #293, #294. PR #297 is documentation-only and already has Worker 2 approval.
 4. Issue #94 still blocks new training/backfill/promotion: use GET-only inspection of an already-running loopback runtime to establish fresh quote capture, positive point-in-time spread coverage for every selected held-out signal, and exhaustive exact-instrument corporate-action eligibility. Do not mutate owner DB/catalogue/WAL/SHM/settings/registry or paper ledger.
