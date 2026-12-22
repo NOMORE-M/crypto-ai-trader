@@ -1,5 +1,54 @@
 # Next-session handover — Crypto AI Trader
 
+## CURRENT AUTHORITATIVE CHECKPOINT — 23 December 2026 (Sydney)
+
+**Current main:** `3a4c75ccb12568b37f3ff0d34d863af2fc99674f`. This checkpoint supersedes the older 22 December checkpoints below; their details remain as historical audit records.
+
+### GitHub cleanup and branch audit
+
+- Worker 1 branches: `w1/durable-exchange-state-hardening` (PR #293, head `9d95cac4033158d6cd9281344f672d3c9c061edc`), `w1/spot-accumulation-execution` (PR #294, head `0c6d8696aef4b57ee18cfbd115b63a06c21b9227`), `w1/vm-test-runner` (PR #295, head `a3e5381234f85c295735a6b7fe567313cf9d10e2`) and `w1/exchange-strategy-contracts` (PR #297, head `90f781c27d5efa1dfdd36fa6b3c53c1ca15c2730`) are all active with open PRs.
+- Worker 2 branches: `docs/bstocks-onchain-timeline-audit-20261222` (PR #292, head `fa59a49202a41190b708e3cf481e5c7ea1cb7826`) and `w2/worker2-audit-reviews-coordination-20261223` (PR #296, head `84aa88ddc073d56fcdcc3c5150c7550a38a5d3eb`) are active with open PRs. PR #291 is merged and its former branch is absent.
+- No Worker 1 branch is merged, useless, stale or eligible for deletion at this checkpoint. Worker 1's `Branches to delete` list is empty; Worker 2's list is also empty. No branch was deleted and no PR was merged. Preserve all open task branches.
+- The open PRs are #292 through #297. PR #293 and #294 carry the `money-path` label; do not merge either until the required exact-tip VMware run is green and Worker 2's formal review records are on `main`.
+
+### Active Worker 1 work
+
+- **PR #293 — durable local exchange state.** Worker 2 approved the current branch's source/test content. The reported prior owner test on source/test head `d977e79c8d9f6dc8da055ce751de5f32d34cebc6` passed Ruff/mypy and pytest `637 passed, 1 skipped`, 82% coverage. The source/test blobs are unchanged on current PR head `9d95cac4033158d6cd9281344f672d3c9c061edc`; a fresh exact-tip owner run is still required.
+- **PR #294 — operator-defined Spot accumulation and scaled exits.** Worker 2 approved the current branch's source/test content. The reported prior owner test on source/test head `166b1045613c0bfa969402373806b425be2ac663` passed Ruff/mypy and pytest `639 passed, 1 skipped`, 82% coverage. The source/test blobs are unchanged on current PR head `0c6d8696aef4b57ee18cfbd115b63a06c21b9227`; a fresh exact-tip owner run is still required. This is execution plumbing, not a cycle-low detector or profitability result.
+- **PR #295 — VMware validation/merge/cleanup helpers.** Handoffs H-W2-to-W1-001/002/003 are resolved in the helper source. The fix independently classifies local and remote refs; remote deletes use an expected-SHA lease on a delete-only refspec; local deletes use expected-old-OID `git update-ref -d`; the regression fixture injects concurrent ref movement after checks and verifies the new tips survive. Worker 2 reviewed/approved the helper source and fixture. The current branch head includes later documentation commits, so owner syntax, fixture and exact-tip full-suite validation remain pending.
+- **PR #297 — exchange adapter and strategy contracts.** Documentation-only; Worker 2 approved the current-main-synced content. It records the unresolved `LocalExchangeStateProvider` / `LocalExchangeState.snapshot()` protocol mismatch for follow-up before runtime wiring.
+
+### Required owner VMware gate
+
+From the owner checkout, preserve the four known untracked files (`.env.backup.20261212-035855`, `.env.backup.20261212-035902`, `resume-jun2026-nov2026.py`, `src/crypto_trader/trading_execution.py.backup`) and all databases, WAL/SHM, settings, model artifacts and paper-ledger state. Do not run `git clean`, `git reset`, `git stash`, training, backfill, promotion, or live execution.
+
+On branch `w1/vm-test-runner`, run the following validation-only batch and paste its complete output, including expected/actual SHAs, Ruff/mypy/pytest results, dry-run branch audit and final `git status --short --branch`:
+
+```bash
+bash -n scripts/run_tests.sh &&
+bash -n scripts/vm_test.sh &&
+bash -n scripts/cleanup_branches.sh &&
+bash -n scripts/test_cleanup_branches.sh &&
+bash scripts/test_cleanup_branches.sh &&
+bash scripts/vm_test.sh --no-merge \
+  w1/vm-test-runner \
+  w1/durable-exchange-state-hardening \
+  w1/spot-accumulation-execution
+```
+
+This is a no-merge run; cleanup runs with `--dry-run`. The repository/VMware owner must run it. No test or VM result is claimed for this session. The prior passing source/test runs for #293/#294 are useful history but do not replace exact-tip validation; the race-safe #295 cleanup changes do not yet have owner VMware validation.
+
+### Merge dependency and next steps
+
+1. Merge Worker 2 documentation/review PR #296 first so its formal APPROVED review records are present on `main`. PR #297 is also documentation-only and has a Worker 2 approval.
+2. After the entire validation-only batch returns PASS, merge PR #295, then the approved money-path PRs #293 and #294 through the helper's exact-head merge flow. Do not merge on partial, stale or failed results. Keep the reviewed code/test blobs unchanged.
+3. Preserve issue #94's owner-data gates: inspect only an already-running loopback app using GET requests; establish fresh quote capture, positive point-in-time spread coverage for every selected held-out signal, and exhaustive exact-instrument corporate-action eligibility. Do not train/backfill, mutate owner data/catalogues/settings, promote models or enable live execution.
+4. Paper-only remains mandatory: `TRADING_MODE=paper`, `LIVE_TRADING_ENABLED=false`, credentials blank. Application runtime wiring and production durable local-state integration remain incomplete; account/region permissions, BNB-discount eligibility and multi-asset fee attribution remain unresolved.
+
+---
+
+# Next-session handover — Crypto AI Trader
+
 
 ## CURRENT AUTHORITATIVE CHECKPOINT — 22 December 2026 (Sydney)
 
