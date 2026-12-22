@@ -897,15 +897,18 @@ class HistoricalOutcomeLabeler:
             raise IncompleteOutcomeWindowError(
                 "Historical series does not cover the requested forward horizon."
             )
+        future_candles = candles[anchor_index + 1 : exit_index + 1]
+        if not future_candles:
+            raise IncompleteOutcomeWindowError("No candles occur after the feature timestamp.")
+
+        # Check continuity before classifying a non-aligned endpoint. If an
+        # expected candle is missing, report the data gap rather than masking
+        # it as a horizon that merely ends inside a candle.
         if candles[exit_index].close_time != target_time:
             raise IncompleteOutcomeWindowError(
                 "Requested forward horizon ends inside a candle; "
                 "OHLC history cannot resolve that partial interval."
             )
-
-        future_candles = candles[anchor_index + 1 : exit_index + 1]
-        if not future_candles:
-            raise IncompleteOutcomeWindowError("No candles occur after the feature timestamp.")
 
         outcome_end_time = future_candles[-1].close_time
         assessment = self.corporate_action_catalogue.assess_window(
