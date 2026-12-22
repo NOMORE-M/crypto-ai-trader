@@ -85,6 +85,8 @@ def make_instrument() -> Instrument:
 
 def make_module(
     instrument: Instrument,
+    *,
+    maximum_fill_quantity_per_tick: Decimal | None = None,
 ) -> tuple[TradingExecutionModule, FakeMarketData]:
     source = FakeMarketData(instrument)
     module = TradingExecutionModule(
@@ -95,6 +97,7 @@ def make_module(
             starting_cash=Decimal("10000"),
             fee_rate=Decimal("0"),
             slippage_basis_points=Decimal("0"),
+            maximum_fill_quantity_per_tick=maximum_fill_quantity_per_tick,
             maximum_ticker_age_seconds=10,
         ),
         clock=FakeClock(),
@@ -539,4 +542,74 @@ async def test_stop_loss_cancels_resting_profit_ladder_and_closes_residual_posit
     assert exits[-1].status is OrderStatus.FILLED
     assert (await module.get_position(instrument)).quantity == Decimal("0")
     assert await module.get_exit_plan(instrument) is None
+    await module.close()
+
+
+@pytest.mark.asyncio
+async def test_partial_take_profit_fill_then_stop_closes_only_residual_quantity() -> None:
+    instrument = make_instrument()
+    module, source = make_module(
+        instrument,
+        maximum_fill_quantity_per_tick=Decimal("0.2"),
+    )
+    opening = await module.submit_order(make_market_buy(instrument, "open-for-partial-ladder-stop"))
+    while opening.status is OrderStatus.PARTIALLY_FILLED:
+        opening = (await module.process_open_orders())[0]
+    assert opening.status is OrderStatus.FILLED
+    assert (await module.get_position(instrument)).quantity == Decimal("1")
+
+    plan = SpotProfitTakingPlan(
+        plan_id="btc-partial-ladder-stop",
+        instrument=instrument,
+        position_quantity=Decimal("1"),
+        entry_fee_fraction=Decimal("0"),
+        exit_fee_fraction=Decimal("0"),
+        tranches=(
+            ProfitTakingTranche(Decimal("110"), Decimal("0.4")),
+            ProfitTakingTranche(Decimal("120"), Decimal("0.3")),
+        ),
+        stop_loss_price=Decimal("90"),
+    )
+    targets = await module.submit_profit_taking_plan(plan)
+    assert len(targets) == 2
+    assert all(order.status is OrderStatus.OPEN for order in targets)
+
+    # The first target fills only part of its tranche; the second stays open.
+    source.set_quote(last="111", bid="110", ask="111")
+    partial_target_results = await module.process_open_orders()
+    assert partial_target_results[0].status is OrderStatus.PARTIALLY_FILLED
+    assert partial_target_results[0].filled_quantity == Decimal("0.2")
+    assert partial_target_results[1].status is OrderStatus.OPEN
+    assert (await module.get_position(instrument)).quantity == Decimal("0.8")
+
+    # The stop must cancel both remaining target quantities and protect only
+    # the refreshed 0.8 residual; the market exit itself may fill in 0.2 slices.
+    source.set_quote(last="89", bid="88", ask="89")
+    first_stop_results = await module.process_protective_exits(advance_open_orders=False)
+    first_target = await module.get_order(targets[0].client_order_id)
+    second_target = await module.get_order(targets[1].client_order_id)
+    assert first_target is not None and first_target.status is OrderStatus.CANCELLED
+    assert second_target is not None and second_target.status is OrderStatus.CANCELLED
+    assert first_stop_results[-1].status is OrderStatus.PARTIALLY_FILLED
+    assert first_stop_results[-1].filled_quantity == Decimal("0.2")
+    assert (await module.get_position(instrument)).quantity == Decimal("0.6")
+
+    # Repeated monitor ticks resume the residual protective fill without
+    # allowing either cancelled take-profit order to sell the same quantity.
+    for _ in range(5):
+        if (await module.get_position(instrument)).quantity == Decimal("0"):
+            break
+        await module.process_protective_exits(advance_open_orders=False)
+
+    assert (await module.get_position(instrument)).quantity == Decimal("0")
+    assert await module.get_exit_plan(instrument) is None
+    protective_orders = [
+        item for item in module.store.list_orders()
+        if item.request.client_order_id.startswith("protect-")
+    ]
+    assert sum(
+        (item.result.filled_quantity for item in protective_orders),
+        start=Decimal("0"),
+    ) == Decimal("0.8")
+    assert (await module.reconcile()).consistent
     await module.close()
