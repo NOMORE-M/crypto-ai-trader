@@ -42,7 +42,7 @@ fee_adjusted_break_even =
     average_entry_price * (1 + entry_fee_fraction) / (1 - exit_fee_fraction)
 ```
 
-The caller's entry/exit fee assumptions must be at least the configured paper fee rate. The remaining unallocated quantity stays under the protective stop/trailing plan. The engine still applies its independent risk checks and the paper ledger's actual configured fees to every fill.
+The caller's entry/exit fee assumptions must be at least the configured paper fee rate. The remaining unallocated quantity stays under the protective stop/trailing plan, and that protection is evaluated even while take-profit limits remain resting. When a stop/trailing/horizon trigger fires, remaining open orders for the instrument (including unfilled take-profit limits) are cancelled before a reduce-only exit is sized from the then-current position. The engine still applies its independent risk checks and the paper ledger's actual configured fees to every fill.
 
 ## Safety properties
 
@@ -53,6 +53,7 @@ The caller's entry/exit fee assumptions must be at least the configured paper fe
 - Every submission continues through the paper engine's ordinary stale-market-data checks, per-order/per-instrument/portfolio hard limits, halt switch and ledger accounting. The planner itself does not submit directly to a venue.
 - Activating a new take-profit plan cancels prior open reduce-only orders for that instrument that belong to other plan IDs. Replaying the same plan preserves its own stable order IDs and compares both the order payload and stop/trailing settings before changing state.
 - The application order processor retains responsibility for advancing open/partial orders. A never-marketable limit remains resting until it fills, is cancelled, hits its configured expiry or the global paper halt cancels it.
+- Resting reduce-only take-profit limits never suppress static stop, trailing-stop or horizon-exit evaluation. If a protective trigger fires, the remaining ladder is cancelled and the exit quantity is recalculated from the current position before submission, preventing the old ladder and protective market exit from selling the same units.
 
 ## Assumptions and limits
 
