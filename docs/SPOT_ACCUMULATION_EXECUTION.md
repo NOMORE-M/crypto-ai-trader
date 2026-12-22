@@ -51,6 +51,7 @@ The caller's entry/exit fee assumptions must be at least the configured paper fe
 - Uses Decimal arithmetic and stable hashed client IDs. Replaying the same plan returns existing paper orders; reusing an ID for different order details is rejected by the paper ledger.
 - Entry orders are limit BUYs. Profit orders are limit SELLs with `reduce_only=True`. Regime exits are market SELLs with `reduce_only=True`.
 - Every submission continues through the paper engine's ordinary stale-market-data checks, per-order/per-instrument/portfolio hard limits, halt switch and ledger accounting. The planner itself does not submit directly to a venue.
+- Activating a new take-profit plan cancels prior open reduce-only orders for that instrument that belong to other plan IDs. Replaying the same plan preserves its own stable order IDs and compares both the order payload and stop/trailing settings before changing state.
 - The application order processor retains responsibility for advancing open/partial orders. A never-marketable limit remains resting until it fills, is cancelled, hits its configured expiry or the global paper halt cancels it.
 
 ## Assumptions and limits
