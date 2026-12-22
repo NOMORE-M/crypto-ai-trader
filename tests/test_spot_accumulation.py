@@ -204,6 +204,22 @@ def test_profit_taking_planner_builds_fee_aware_reduce_only_sell_ladder() -> Non
     assert first.quantity + second.quantity < plan.position_quantity
 
 
+def test_entry_planner_rejects_levels_collapsed_by_price_tick_rounding() -> None:
+    plan = SpotAccumulationPlan(
+        plan_id="collapsed-buy-levels",
+        instrument=make_instrument(),
+        quote_budget=Decimal("1000"),
+        fee_reserve_fraction=Decimal("0"),
+        tranches=(
+            AccumulationTranche(Decimal("90.009"), Decimal("0.5")),
+            AccumulationTranche(Decimal("90.001"), Decimal("0.5")),
+        ),
+    )
+
+    with pytest.raises(ValueError, match="distinct after tick rounding"):
+        SpotAccumulationPlanner.build_entry_orders(plan, NOW)
+
+
 def test_profit_taking_planner_rejects_targets_that_do_not_cover_both_fees() -> None:
     plan = SpotProfitTakingPlan(
         plan_id="not-profitable-after-fees",
