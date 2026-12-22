@@ -1,7 +1,7 @@
 # Repository audit inventory — 22 December 2026
 
 **Initial audited source:** `main` at `525e886b0dcd073f1e4b9399e8afab8f5e2cb9af` (21 December 2026 UTC; historical 53-file snapshot).
-**Current main refresh:** `main` at `dafbfa66ce77143f79955a313b72da98c19e1646`, after code merge PR #280 and documentation-only follow-ups #281–#284 (22 December 2026 UTC; 73 tree entries, 64 blobs and 9 directories).
+**Current main refresh:** `main` at `df102f4285116461a7f9dfcd83e18210c6c10efc`, after PR #287 and PR #288 merged on 22 December 2026 UTC. The deeper audit sections retain the earlier source snapshot and task-time findings; section 16 records the final merged state and exact-head acceptance.
 **Scope:** the historical complete tree plus the current README and local document references, open GitHub issue/PR state, production call paths, associated tests, and same-day primary-source research.
 **Execution boundary:** repository source/docs and public references were reviewed remotely; the owner supplied the exact-head VMware validation transcript for PRs #279/#280. No owner-local database, WAL/SHM, active paper runtime, exchange account or credentials were accessed. No live order was sent.
 
