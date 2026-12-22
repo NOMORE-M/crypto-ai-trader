@@ -3353,6 +3353,7 @@ class TradingExecutionModule(OrderExecutor):
             raise PaperPortfolioError(
                 "A reduced position can only resume an already-created profit-taking ladder."
             )
+        has_existing_plan_orders = any(item is not None for item in existing_orders)
         for expected_order, stored_order in zip(orders, existing_orders):
             if stored_order is None:
                 continue
@@ -3360,11 +3361,34 @@ class TradingExecutionModule(OrderExecutor):
                 raise DuplicateClientOrderIdError(
                     "Profit-taking plan ID was reused for different order details."
                 )
+        if has_existing_plan_orders:
+            previous_protection = self.store.get_exit_plan(plan.instrument)
+            if (
+                previous_protection is None
+                or previous_protection.stop_loss_price != plan.stop_loss_price
+                or previous_protection.trailing_activation_price
+                != plan.trailing_activation_price
+                or previous_protection.trailing_distance_fraction
+                != plan.trailing_distance_fraction
+            ):
+                raise DuplicateClientOrderIdError(
+                    "Profit-taking plan ID was reused with different protective settings."
+                )
         await self._cancel_open_orders_for_instrument(
             plan.instrument,
             "profit_taking_plan_activated",
             include_reduce_only=False,
         )
+        expected_client_ids = {order.client_order_id for order in orders}
+        # Cancel old reduce-only ladders from different plans, but preserve
+        # the current plan's stable order IDs when this call is a retry.
+        for open_order in self.store.list_open_orders():
+            if (
+                open_order.request.instrument == plan.instrument
+                and open_order.request.reduce_only
+                and open_order.request.client_order_id not in expected_client_ids
+            ):
+                await self.cancel_order(open_order.request.client_order_id)
         await self.set_exit_plan(
             plan.instrument,
             stop_loss_price=plan.stop_loss_price,
