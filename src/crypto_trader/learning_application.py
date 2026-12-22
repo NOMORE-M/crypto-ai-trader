@@ -1105,7 +1105,7 @@ class TemporalDatasetSplitter:
 
         ordered = tuple(sorted(examples, key=lambda item: item.features.as_of))
         first_horizon = ordered[0].outcome.horizon
-        identities: set[tuple[str, str, str, object]] = set()
+        identities: set[tuple[str, str, datetime]] = set()
         for example in ordered:
             if example.outcome.horizon != first_horizon:
                 raise InvalidTrainingDataError(
