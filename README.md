@@ -479,11 +479,11 @@ The workflow files under `.github/workflows/` may remain as optional automation,
 
 ### Worker 1 status — unify durable local account-state contract (23 December 2026)
 
-- **In progress:** branch `w1/local-exchange-state-contract` consolidates the previously incompatible `LocalExchangeStateProvider` and Binance `LocalExchangeState` Protocols into the shared `snapshot() -> ExchangeAccountSnapshot` interface. The prior Spot import remains a type alias for compatibility; the SQLite durable snapshot store already implements this shape.
+- **In progress — [PR #298](https://github.com/NOMORE-M/crypto-ai-trader/pull/298):** branch `w1/local-exchange-state-contract` consolidates the previously incompatible `LocalExchangeStateProvider` and Binance `LocalExchangeState` Protocols into the shared `snapshot() -> ExchangeAccountSnapshot` interface. The prior Spot import remains a type alias for compatibility; the SQLite durable snapshot store already implements this shape.
 - **Regression coverage:** `tests/test_exchange_state.py` now type-checks the SQLite store against both the canonical shared protocol and the compatibility alias. The VM suite has not yet been run for this branch.
 - **Scope boundary:** this is an interface/type integration fix only. It does not create an authoritative live ledger projection, wire the authenticated adapter into the application runtime, bootstrap from remote balances, access credentials/accounts, or enable live orders. Keep paper mode and live trading disabled.
-- **Worker 2 review:** requested through `docs/coordination/handoffs/H-W1-to-W2-002-local-exchange-state-provider-contract.md`; this exchange-adapter contract/code change is labelled `money-path` and requires Worker 2 approval before merge.
-- **Next acceptance:** run `bash scripts/vm_test.sh --no-merge w1/local-exchange-state-contract` on the owner VMware VM, paste the complete output, and obtain the formal Worker 2 review. Merge only through the owner VM helper after both gates pass.
+- **Worker 2 review:** requested through `docs/coordination/handoffs/H-W1-to-W2-002-local-exchange-state-provider-contract.md`; this exchange-adapter contract/code change is labelled `money-path` and requires Worker 2 approval before merge. The current PR head is awaiting the exact-head review and owner VMware test.
+- **Next acceptance:** run `clear && git fetch origin && bash scripts/vm_test.sh --no-merge w1/local-exchange-state-contract` on the owner VMware VM, paste the complete output, and obtain the formal Worker 2 review. Merge only through the owner VM helper after both gates pass.
 
 ### Worker 2 status — model/backtest contracts, audit and money-path review (23 December 2026)
 
