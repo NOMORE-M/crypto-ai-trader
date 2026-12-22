@@ -54,8 +54,7 @@ if ! git show-ref --verify --quiet refs/remotes/origin/main; then
     exit 1
 fi
 
-# Refresh the local main tip before using ordinary (non-force) deletion for
-# branches proven to be ancestors of origin/main.
+# Refresh main before ancestry checks and expected-ref compare-and-delete operations.
 if git show-ref --verify --quiet refs/heads/main; then
     if [[ "$(git branch --show-current)" != "main" ]]; then
         git switch main
