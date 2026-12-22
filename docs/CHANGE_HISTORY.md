@@ -2065,15 +2065,16 @@ New entries are appended after the existing entries. Do not rewrite or remove ea
 
 ## PR #291 — fix: preserve product identity and conservative future labels
 
-- Merged (UTC): pending
-- Merge commit: pending
+- Merged (UTC): 2026-12-22 05:00:16 UTC
+- Merge commit: [7e282c2](https://github.com/NOMORE-M/crypto-ai-trader/commit/7e282c29e2ad59ca761f1a00995c4bc1fe2b63c3)
 - Pull request: [#291](https://github.com/NOMORE-M/crypto-ai-trader/pull/291).
 - Summary: Correct four W2-owned code-audit findings. Include `market_type` and `product_type` in SQLite market-observation identity and instrument reads; defer newly raised OHLC trailing stops to the next candle; reject forward outcomes whose target time falls inside an OHLC candle and require runtime forecast horizons to align to the configured candle interval; and use the full market/product provenance key in temporal-split duplicate detection.
 - Compatibility: bumped outcome-sampling method version from 5 to 6 for the changed trailing-return and horizon-boundary labels. Version-5 model candidates are not compatible with the new outcome-generation semantics.
 - Tests added/updated: same-symbol Spot/Margin observation round trip; ambiguous intrabar trailing-stop; next-candle trailing stop gap behavior; 1m horizon on 5m candles is rejected; runtime rejects non-aligned horizons; same-symbol Spot/Margin walk-forward split; and version-5 candidate promotion rejection. Existing query-plan test was updated for product-scope predicates.
 - Research: documented official Bybit V5 Spot kline contract, Wilder RSI/ATR cross-check and forecasting/backtest-overfitting primary sources in `docs/research/2026-12-22_worker2_audit_and_research_verification.md`.
-- Validation: no Ruff, mypy or pytest run has been performed in this session. The full owner VMware suite is required on the exact final PR head; no pass/fail count is claimed.
+- Validation: owner VMware, exact PR head `8d91a03a7f079fa33e5616f81447cdb293cb49b8`, Python 3.12.3: Ruff passed; mypy passed with no issues in 20 source files; pytest reported 625 passed, 1 skipped, 0 failed in 44.56s; total coverage 82%; all command exit codes were 0. The only skip is the optional read-only Binance integration test.
 - Safety: no model training, backfill, owner-local database/catalogue/settings access, credentials, testnet or live orders.
+- Hosted CI note: the post-merge GitHub Actions run recorded Python 3.11 and 3.12 quality jobs as failed with no job steps and no retrievable logs; this is not a contrary test result, but its runner/startup cause was not established. The history-check job was skipped on the push event.
 
 
 ## 22 December 2026 — Worker 2 exact-head validation follow-up
