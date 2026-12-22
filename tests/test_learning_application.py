@@ -6551,14 +6551,12 @@ def test_walk_forward_split_keeps_same_symbol_across_distinct_products() -> None
 
     split = TemporalDatasetSplitter().split(examples)
 
-    assert set(split.held_out_instruments) == set()
+    assert split.held_out_instruments == ()
+    assert len(split.training) == 6
     assert {
-        _instrument_provenance_key_for_test(item.features.instrument)
-        for item in split.training
-    } == {
-        _instrument_provenance_key_for_test(spot),
-        _instrument_provenance_key_for_test(margin),
-    }
+        item.features.instrument.product_type for item in split.training
+    } == {"spot", "margin"}
+    assert all(item.features.instrument.symbol == spot.symbol for item in split.training)
 
 
 def test_non_overlapping_outcome_sampler_keeps_cross_asset_rows() -> None:
