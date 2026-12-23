@@ -1924,6 +1924,54 @@ class SQLitePaperTradingStore:
                 (str(peak_equity), _timestamp(now)),
             )
 
+    @staticmethod
+    def _update_protective_plan_after_fill(
+        connection: sqlite3.Connection,
+        order: OrderRequest,
+        instrument_key: str,
+        filled_quantity: Decimal,
+        remaining_position_quantity: Decimal,
+        now: datetime,
+    ) -> None:
+        """Keep a protective plan bounded to its remaining protected inventory."""
+        plan_row = connection.execute(
+            "SELECT quantity FROM paper_exit_plans WHERE instrument_key = ?",
+            (instrument_key,),
+        ).fetchone()
+        if plan_row is None:
+            return
+        stored_plan_quantity = Decimal(plan_row["quantity"])
+        if order.reduce_only and order.client_order_id.startswith("protect-"):
+            # A protective order owns only the plan's protected tranche.
+            # Consume each fill atomically, including later fills when an
+            # already-open partial order is advanced by the monitor.
+            adjusted_plan_quantity = max(
+                _ZERO,
+                stored_plan_quantity - filled_quantity,
+            )
+        else:
+            # Manual partial closes and non-protective fills retain the
+            # remaining plan, bounded by the net position.
+            adjusted_plan_quantity = stored_plan_quantity
+        adjusted_plan_quantity = min(
+            adjusted_plan_quantity,
+            abs(remaining_position_quantity),
+        )
+        if adjusted_plan_quantity <= _ZERO:
+            connection.execute(
+                "DELETE FROM paper_exit_plans WHERE instrument_key = ?",
+                (instrument_key,),
+            )
+        else:
+            connection.execute(
+                """
+                UPDATE paper_exit_plans
+                SET quantity = ?, updated_at = ?
+                WHERE instrument_key = ?
+                """,
+                (str(adjusted_plan_quantity), _timestamp(now), instrument_key),
+            )
+
     def apply_fill(
         self,
         order: OrderRequest,
@@ -2095,44 +2143,14 @@ class SQLitePaperTradingStore:
                     order.instrument.quote_asset,
                 ),
             )
-            # Keep an attached protective exit bounded by the remaining position.
-            # The adjustment is atomic with the fill, position and account updates.
-            plan_row = connection.execute(
-                "SELECT quantity FROM paper_exit_plans WHERE instrument_key = ?",
-                (key,),
-            ).fetchone()
-            if plan_row is not None:
-                stored_plan_quantity = Decimal(plan_row["quantity"])
-                if order.reduce_only and order.client_order_id.startswith("protect-"):
-                    # A protective order owns only the plan's protected tranche.
-                    # Consume each fill atomically, including later fills when an
-                    # already-open partial order is advanced by the monitor.
-                    adjusted_plan_quantity = max(
-                        _ZERO,
-                        stored_plan_quantity - quantity,
-                    )
-                else:
-                    # Manual partial closes and non-protective fills retain the
-                    # remaining plan, bounded by the net position.
-                    adjusted_plan_quantity = stored_plan_quantity
-                adjusted_plan_quantity = min(
-                    adjusted_plan_quantity,
-                    abs(new_quantity),
-                )
-                if adjusted_plan_quantity <= _ZERO:
-                    connection.execute(
-                        "DELETE FROM paper_exit_plans WHERE instrument_key = ?",
-                        (key,),
-                    )
-                else:
-                    connection.execute(
-                        """
-                        UPDATE paper_exit_plans
-                        SET quantity = ?, updated_at = ?
-                        WHERE instrument_key = ?
-                        """,
-                        (str(adjusted_plan_quantity), _timestamp(now), key),
-                    )
+            self._update_protective_plan_after_fill(
+                connection,
+                order,
+                key,
+                quantity,
+                new_quantity,
+                now,
+            )
             utc_day = now.date().isoformat()
             daily_row = connection.execute(
                 """
