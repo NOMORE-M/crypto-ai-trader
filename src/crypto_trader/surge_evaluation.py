@@ -412,13 +412,27 @@ def _build_observation(
     base = series.candles[
         anchor_index - config.base_lookback_bars : anchor_index
     ]
+    feature_candle = series.candles[anchor_index]
+    selected_window = (*base, feature_candle, *future)
+    expected_candle_duration = bar_duration - timedelta(milliseconds=1)
+    for previous, current in zip(selected_window, selected_window[1:], strict=False):
+        if current.open_time - previous.open_time != bar_duration:
+            return None, "missing_candle_interval"
+    if any(
+        candle.close_time - candle.open_time != expected_candle_duration
+        for candle in selected_window
+    ):
+        return None, "invalid_candle_duration"
+    if feature_candle.close != point.features.latest_close:
+        return None, "feature_close_does_not_match_anchor_candle"
+    if future[-1].close_time != feature_time + point.forecast.horizon.duration:
+        return None, "forward_horizon_endpoint_mismatch"
     base_low_candle = min(base, key=lambda candle: candle.low)
     base_low = base_low_candle.low
     base_high = max(candle.high for candle in base)
     base_width = (base_high - base_low) / base_low
     if base_width > config.quiet_base_max_range_fraction:
         return None, "quiet_base_range_exceeded"
-    feature_candle = series.candles[anchor_index]
     late_limit = base_low * (
         _ONE + config.surge_target_fraction * config.late_entry_fraction_of_target
     )
@@ -768,17 +782,20 @@ def evaluate_surge_universe(
     observations: list[SurgeEvaluationObservation] = []
     exclusions: dict[str, int] = defaultdict(int)
     scan_times_by_horizon: dict[str, list[set[datetime]]] = defaultdict(list)
+    frozen_horizons = dict(DEFAULT_SURGE_HORIZONS)
     universe_horizons = {
         point.forecast.horizon.name
         for item in series
         for point in item.forecasts
+        if frozen_horizons.get(point.forecast.horizon.name) == point.forecast.horizon.duration
     }
     for item in series:
-        bar_duration = _timeframe_duration(item.timeframe)
-        for previous, current in zip(item.candles, item.candles[1:], strict=False):
-            if current.open_time - previous.open_time != bar_duration:
-                raise ValueError("Candle series must be contiguous with no missing intervals.")
         candle_index: dict[datetime, int] = {}
+        previous_open_time: datetime | None = None
+        for candle in item.candles:
+            if previous_open_time is not None and candle.open_time <= previous_open_time:
+                raise ValueError("Candle open timestamps must be strictly increasing.")
+            previous_open_time = candle.open_time
         for index, candle in enumerate(item.candles):
             if candle.close_time in candle_index:
                 raise ValueError("Candle close timestamps must be unique.")
