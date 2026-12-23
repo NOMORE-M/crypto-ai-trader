@@ -23,8 +23,8 @@ from crypto_trader.exchanges.base import (
     ExchangeAdapterError,
     ExchangeBalance,
     ExchangeErrorCode,
-    FeeSchedule,
     ExchangePosition,
+    FeeSchedule,
     SymbolRules,
 )
 from crypto_trader.exchanges.binance import BinanceSpotAdapter, LocalExchangeState
