@@ -258,6 +258,30 @@ class _ExecutionResult:
     net_return: Decimal
 
 
+@dataclass(frozen=True, slots=True)
+class _SurgeWindow:
+    feature_time: datetime
+    feature_candle: Candle
+    future: tuple[Candle, ...]
+    horizon_name: str
+    base_low: Decimal
+    base_high: Decimal
+    base_low_time: datetime
+
+
+@dataclass(frozen=True, slots=True)
+class _ExecutionMetrics:
+    execution: _ExecutionResult | None
+    buy_hold: _ExecutionResult | None
+    unavailable_reason: str | None
+    entry_low_quality: Decimal | None
+    capture_ratio: Decimal | None
+    exit_giveback: Decimal | None
+    maximum_adverse_excursion: Decimal | None
+    lead_time_seconds: Decimal
+    entry_cost_fraction_of_move: Decimal | None
+
+
 def _duration_seconds(value: timedelta) -> Decimal:
     return (
         Decimal(value.days * 86400 + value.seconds)
@@ -381,13 +405,12 @@ def _execution_result(
     )
 
 
-def _build_observation(
+def _resolve_surge_window(
     series: SurgeSymbolSeries,
     point: SurgeForecastObservation,
     candle_index: Mapping[datetime, int],
     config: SurgeEvaluationConfig,
-) -> tuple[SurgeEvaluationObservation | None, str | None]:
-    """Build one eligible row; invalid context is excluded with an explicit reason."""
+) -> tuple[_SurgeWindow | None, str | None]:
     feature_time = point.features.as_of.astimezone(UTC)
     anchor_index = candle_index.get(feature_time)
     if anchor_index is None:
@@ -395,23 +418,19 @@ def _build_observation(
     if anchor_index < config.base_lookback_bars:
         return None, "insufficient_quiet_base_history"
     bar_duration = _timeframe_duration(series.timeframe)
-    if point.forecast.horizon.duration == timedelta(minutes=5):
+    horizon_duration = point.forecast.horizon.duration
+    if horizon_duration == timedelta(minutes=5):
         return None, "one_bar_5m_horizon_excluded_from_primary_evaluation"
-    frozen_horizons = dict(DEFAULT_SURGE_HORIZONS)
-    if frozen_horizons.get(point.forecast.horizon.name) != point.forecast.horizon.duration:
+    if dict(DEFAULT_SURGE_HORIZONS).get(point.forecast.horizon.name) != horizon_duration:
         return None, "horizon_not_in_frozen_eight"
-    horizon_seconds = _duration_seconds(point.forecast.horizon.duration)
-    bar_seconds = _duration_seconds(bar_duration)
-    horizon_bars = horizon_seconds / bar_seconds
+    horizon_bars = _duration_seconds(horizon_duration) / _duration_seconds(bar_duration)
     if horizon_bars != horizon_bars.to_integral_value() or horizon_bars <= 0:
         return None, "horizon_not_aligned_to_timeframe"
     future_count = int(horizon_bars)
     future = series.candles[anchor_index + 1 : anchor_index + future_count + 1]
     if len(future) != future_count:
         return None, "incomplete_forward_horizon"
-    base = series.candles[
-        anchor_index - config.base_lookback_bars : anchor_index
-    ]
+    base = series.candles[anchor_index - config.base_lookback_bars : anchor_index]
     feature_candle = series.candles[anchor_index]
     selected_window = (*base, feature_candle, *future)
     expected_candle_duration = bar_duration - timedelta(milliseconds=1)
@@ -425,93 +444,145 @@ def _build_observation(
         return None, "invalid_candle_duration"
     if feature_candle.close != point.features.latest_close:
         return None, "feature_close_does_not_match_anchor_candle"
-    if future[-1].close_time != feature_time + point.forecast.horizon.duration:
+    if future[-1].close_time != feature_time + horizon_duration:
         return None, "forward_horizon_endpoint_mismatch"
     base_low_candle = min(base, key=lambda candle: candle.low)
     base_low = base_low_candle.low
     base_high = max(candle.high for candle in base)
-    base_width = (base_high - base_low) / base_low
-    if base_width > config.quiet_base_max_range_fraction:
+    if (base_high - base_low) / base_low > config.quiet_base_max_range_fraction:
         return None, "quiet_base_range_exceeded"
     late_limit = base_low * (
         _ONE + config.surge_target_fraction * config.late_entry_fraction_of_target
     )
     if feature_candle.close > late_limit:
         return None, "late_entry_refused"
+    return (
+        _SurgeWindow(
+            feature_time=feature_time,
+            feature_candle=feature_candle,
+            future=tuple(future),
+            horizon_name=point.forecast.horizon.name,
+            base_low=base_low,
+            base_high=base_high,
+            base_low_time=base_low_candle.close_time,
+        ),
+        None,
+    )
 
-    raw_entry = future[0].open
-    actual_surge, target_index = _is_successful_surge(future, raw_entry, config)
+
+def _replay_surge_outcome(
+    window: _SurgeWindow,
+    point: SurgeForecastObservation,
+    config: SurgeEvaluationConfig,
+) -> tuple[Decimal, bool, bool, Decimal, Decimal]:
+    raw_entry = window.future[0].open
+    actual_surge, target_index = _is_successful_surge(window.future, raw_entry, config)
     is_early = False
     if target_index is not None:
-        target_time = future[target_index].close_time
+        target_time = window.future[target_index].close_time
         resolution_seconds = max(
             _ZERO,
-            _duration_seconds(target_time - future[0].open_time),
+            _duration_seconds(target_time - window.future[0].open_time),
         )
         is_early = (
             resolution_seconds
-            <= Decimal(str(point.forecast.horizon.duration.total_seconds())) / Decimal("3")
+            <= _duration_seconds(point.forecast.horizon.duration) / Decimal("3")
         )
-    event_high = max(candle.high for candle in future)
-    raw_exit = _simulate_long_exit(future, raw_entry, config)
+    event_high = max(candle.high for candle in window.future)
+    raw_exit = _simulate_long_exit(window.future, raw_entry, config)
+    return raw_entry, actual_surge, is_early, event_high, raw_exit
+
+
+def _execution_metrics(
+    series: SurgeSymbolSeries,
+    point: SurgeForecastObservation,
+    window: _SurgeWindow,
+    raw_entry: Decimal,
+    actual_surge: bool,
+    event_high: Decimal,
+    raw_exit: Decimal,
+    config: SurgeEvaluationConfig,
+) -> _ExecutionMetrics:
     execution, unavailable_reason = _execution_result(
-        series.instrument,
-        raw_entry,
-        raw_exit,
-        point.spread_percent,
-        config,
+        series.instrument, raw_entry, raw_exit, point.spread_percent, config
     )
     buy_hold, buy_hold_reason = _execution_result(
-        series.instrument,
-        raw_entry,
-        future[-1].close,
-        point.spread_percent,
-        config,
+        series.instrument, raw_entry, window.future[-1].close, point.spread_percent, config
     )
     if unavailable_reason is None:
         unavailable_reason = buy_hold_reason
     effective_entry = execution.effective_entry_price if execution else None
     effective_exit = execution.effective_exit_price if execution else None
     entry_low_quality = (
-        (effective_entry - base_low) / (event_high - base_low)
-        if execution is not None and event_high > base_low
+        (effective_entry - window.base_low) / (event_high - window.base_low)
+        if execution is not None and event_high > window.base_low
         else None
     )
     capture_ratio = (
         (effective_exit - effective_entry) / (event_high - effective_entry)
-        if actual_surge
-        and execution is not None
-        and effective_entry is not None
-        and effective_exit is not None
+        if actual_surge and execution is not None
+        and effective_entry is not None and effective_exit is not None
         and event_high > effective_entry
         else None
     )
     exit_giveback = (
-        (event_high - effective_exit) / (event_high - base_low)
-        if actual_surge
-        and execution is not None
-        and effective_exit is not None
-        and event_high > base_low
+        (event_high - effective_exit) / (event_high - window.base_low)
+        if actual_surge and execution is not None
+        and effective_exit is not None and event_high > window.base_low
         else None
     )
     adverse_excursion = (
-        max(_ZERO, (effective_entry - min(candle.low for candle in future)) / effective_entry)
+        max(
+            _ZERO,
+            (effective_entry - min(candle.low for candle in window.future)) / effective_entry,
+        )
         if execution is not None and effective_entry is not None
         else None
     )
-    lead_time = _duration_seconds(feature_time - base_low_candle.close_time)
+    lead_time = _duration_seconds(window.feature_time - window.base_low_time)
     entry_cost_fraction = (
-        (effective_entry - raw_entry) / (event_high - base_low)
-        if execution is not None and effective_entry is not None and event_high > base_low
+        (effective_entry - raw_entry) / (event_high - window.base_low)
+        if execution is not None and effective_entry is not None
+        and event_high > window.base_low
         else None
     )
+    return _ExecutionMetrics(
+        execution=execution,
+        buy_hold=buy_hold,
+        unavailable_reason=unavailable_reason,
+        entry_low_quality=entry_low_quality,
+        capture_ratio=capture_ratio,
+        exit_giveback=exit_giveback,
+        maximum_adverse_excursion=adverse_excursion,
+        lead_time_seconds=lead_time,
+        entry_cost_fraction_of_move=entry_cost_fraction,
+    )
+
+
+def _build_observation(
+    series: SurgeSymbolSeries,
+    point: SurgeForecastObservation,
+    candle_index: Mapping[datetime, int],
+    config: SurgeEvaluationConfig,
+) -> tuple[SurgeEvaluationObservation | None, str | None]:
+    """Build one eligible row; invalid context is excluded with an explicit reason."""
+    window, exclusion = _resolve_surge_window(series, point, candle_index, config)
+    if window is None:
+        return None, exclusion
+    raw_entry, actual_surge, is_early, event_high, raw_exit = _replay_surge_outcome(
+        window, point, config
+    )
+    metrics = _execution_metrics(
+        series, point, window, raw_entry, actual_surge, event_high, raw_exit, config
+    )
+    execution = metrics.execution
     return (
         SurgeEvaluationObservation(
             instrument_key=_instrument_key(series.instrument),
             symbol=series.instrument.symbol,
             timeframe=series.timeframe,
-            horizon=point.forecast.horizon.name,
-            feature_as_of=feature_time,
+            horizon=window.horizon_name,
+            feature_as_of=window.feature_time,
             surge_probability=point.forecast.surge_probability,
             calibrated=point.forecast.calibrated,
             unseen_instrument=series.unseen_instrument,
@@ -521,23 +592,31 @@ def _build_observation(
                 point.forecast.calibrated
                 and point.forecast.surge_probability >= config.surge_probability_threshold
             ),
-            naive_breakout=feature_candle.close > base_high,
-            base_low=base_low,
-            base_high=base_high,
+            naive_breakout=window.feature_candle.close > window.base_high,
+            base_low=window.base_low,
+            base_high=window.base_high,
             event_high=event_high,
             raw_entry_open=raw_entry,
             raw_exit_price=raw_exit,
-            effective_entry_price=effective_entry,
-            effective_exit_price=effective_exit,
+            effective_entry_price=(
+                execution.effective_entry_price if execution else None
+            ),
+            effective_exit_price=(
+                execution.effective_exit_price if execution else None
+            ),
             net_return=execution.net_return if execution else None,
-            buy_hold_net_return=buy_hold.net_return if buy_hold else None,
-            entry_low_quality=entry_low_quality,
-            capture_ratio=capture_ratio,
-            exit_giveback=exit_giveback,
-            maximum_adverse_excursion=adverse_excursion,
-            lead_time_seconds=lead_time if actual_surge else None,
-            entry_cost_fraction_of_move=entry_cost_fraction,
-            execution_unavailable_reason=unavailable_reason,
+            buy_hold_net_return=(
+                metrics.buy_hold.net_return if metrics.buy_hold else None
+            ),
+            entry_low_quality=metrics.entry_low_quality,
+            capture_ratio=metrics.capture_ratio,
+            exit_giveback=metrics.exit_giveback,
+            maximum_adverse_excursion=metrics.maximum_adverse_excursion,
+            lead_time_seconds=(
+                metrics.lead_time_seconds if actual_surge else None
+            ),
+            entry_cost_fraction_of_move=metrics.entry_cost_fraction_of_move,
+            execution_unavailable_reason=metrics.unavailable_reason,
         ),
         None,
     )
