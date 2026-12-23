@@ -192,6 +192,38 @@ def make_mock() -> tuple[MockExchangeAdapter, Instrument, FakeClock]:
     return adapter, instrument, clock
 
 
+
+def make_paper_adapter(
+    instrument: Instrument,
+    clock: FakeClock,
+    database_path: str,
+    *,
+    maximum_fill_quantity_per_tick: Decimal | None = None,
+) -> tuple[PaperExchangeAdapter, TradingExecutionModule]:
+    market = FakeMarketData(instrument, clock)
+    limits = RiskLimits(
+        maximum_order_notional=Decimal("5000"),
+        maximum_instrument_exposure_fraction=Decimal("0.9"),
+        maximum_portfolio_exposure_fraction=Decimal("0.9"),
+        maximum_daily_loss_fraction=Decimal("0.5"),
+        maximum_drawdown_fraction=Decimal("0.75"),
+        maximum_open_positions=10,
+        maximum_market_price_age_seconds=10,
+    )
+    execution = TradingExecutionModule(
+        market_data_source=market,
+        risk_limits=limits,
+        config=PaperExecutionConfig(
+            database_path=database_path,
+            quote_asset="USDT",
+            fee_rate=Decimal("0.001"),
+            maximum_fill_quantity_per_tick=maximum_fill_quantity_per_tick,
+        ),
+        clock=clock,
+    )
+    return PaperExchangeAdapter(market, execution, clock), execution
+
+
 def require_exchange_contract(adapter: ExchangeAdapter) -> ExchangeAdapter:
     """Static structural check: both adapters satisfy the complete protocol."""
     return adapter
@@ -289,6 +321,87 @@ async def test_mock_adapter_validates_filters_and_kill_switch() -> None:
         await adapter.submit_order(make_order(instrument, clock, "after-halt"))
     assert halted.value.code is ExchangeErrorCode.EXCHANGE_HALTED
     await adapter.close()
+
+
+@pytest.mark.asyncio
+async def test_paper_adapter_restores_partial_order_after_process_restart(tmp_path) -> None:
+    clock = FakeClock()
+    instrument = make_instrument()
+    database = str(tmp_path / "paper-restart.sqlite3")
+    request = make_order(instrument, clock, "restart-mid-order", quantity="2")
+    adapter, execution = make_paper_adapter(
+        instrument,
+        clock,
+        database,
+        maximum_fill_quantity_per_tick=Decimal("1"),
+    )
+
+    first = await adapter.submit_order(request)
+    assert first.status is OrderStatus.PARTIALLY_FILLED
+    assert first.filled_quantity == Decimal("1")
+    initial_details = await execution.get_order_details(request.client_order_id)
+    assert initial_details is not None
+    assert len(initial_details.fills) == 1
+    await adapter.close()
+    await execution.close()
+
+    restarted, restarted_execution = make_paper_adapter(
+        instrument,
+        clock,
+        database,
+        maximum_fill_quantity_per_tick=Decimal("1"),
+    )
+    restored = await restarted.get_order(request.client_order_id)
+    assert restored is not None
+    assert restored.status is OrderStatus.PARTIALLY_FILLED
+    assert restored.filled_quantity == Decimal("1")
+    open_orders = await restarted.list_open_orders()
+    assert [item.client_order_id for item in open_orders] == [request.client_order_id]
+
+    # Replaying the submit request returns the stored partial state. Matching
+    # the remaining quantity afterwards creates only the second fill.
+    retry = await restarted.submit_order(request)
+    assert retry == restored
+    still_one_fill = await restarted_execution.get_order_details(request.client_order_id)
+    assert still_one_fill is not None
+    assert len(still_one_fill.fills) == 1
+
+    progressed = await restarted_execution.process_open_orders()
+    assert len(progressed) == 1
+    assert progressed[0].status is OrderStatus.FILLED
+    assert progressed[0].filled_quantity == Decimal("2")
+    final_details = await restarted_execution.get_order_details(request.client_order_id)
+    assert final_details is not None
+    assert len(final_details.fills) == 2
+    position = await restarted_execution.get_position(instrument)
+    assert position.quantity == Decimal("2")
+    await restarted.close()
+    await restarted_execution.close()
+
+
+@pytest.mark.asyncio
+async def test_paper_adapter_duplicate_submit_does_not_duplicate_fill() -> None:
+    clock = FakeClock()
+    instrument = make_instrument()
+    adapter, execution = make_paper_adapter(instrument, clock, ":memory:")
+    request = make_order(instrument, clock, "duplicate-paper-submit", quantity="2")
+
+    first = await adapter.submit_order(request)
+    cash_after_first = (await execution.get_portfolio_snapshot()).available_cash
+    retry = await adapter.submit_order(request)
+    cash_after_retry = (await execution.get_portfolio_snapshot()).available_cash
+    details = await execution.get_order_details(request.client_order_id)
+    position = await execution.get_position(instrument)
+
+    assert first.status is OrderStatus.FILLED
+    assert retry == first
+    assert details is not None
+    assert len(details.fills) == 1
+    assert details.result.filled_quantity == Decimal("2")
+    assert position.quantity == Decimal("2")
+    assert cash_after_retry == cash_after_first
+    await adapter.close()
+    await execution.close()
 
 
 @pytest.mark.asyncio
