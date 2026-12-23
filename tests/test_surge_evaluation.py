@@ -275,11 +275,14 @@ def test_incomplete_universe_scan_is_not_used_as_a_zero_false_alarm_denominator(
 def test_missing_candle_interval_excludes_only_that_sample() -> None:
     original = make_series("GAP/USDT")
     rows = list(original.candles)
-    rows[13] = replace(
-        rows[13],
-        open_time=rows[13].open_time + timedelta(minutes=5),
-        close_time=rows[13].close_time + timedelta(minutes=5),
-    )
+    rows[13:] = [
+        replace(
+            candle,
+            open_time=candle.open_time + timedelta(minutes=5),
+            close_time=candle.close_time + timedelta(minutes=5),
+        )
+        for candle in rows[13:]
+    ]
     gapped = replace(original, candles=tuple(rows))
 
     report = evaluate_surge_universe((gapped,))
