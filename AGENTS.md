@@ -581,3 +581,305 @@ State your worker number, then:
 11. Branch audit: one line per branch of yours (merged, useless with
     reason, or active with status)
 12. The owner's test command (section 5), and nothing else for the owner
+## 18. AUTHORITATIVE SURGE-ONLY CLARIFICATIONS (23 Dec 2026)
+
+This section is a current, explicit clarification of the mission and
+supersedes stale implementation-status and queue statements above where
+they conflict. It does not relax any paper-only, data-safety, or live gate.
+
+### The one prediction target
+
+Predict a sudden, material UPWARD price surge early enough to enter while
+the asset is still near its quiet base/low. The desired event is a large
+positive excursion within a defined forward horizon, not merely a positive
+close-to-close return. The system must predict the event before the price
+expansion, not recognize it after the move.
+
+- A falling price, oversold indicator, cheap asset, ordinary positive drift,
+  generic uptrend, or breakout already in progress is not a buy signal.
+- A downward move is never a target event. No SHORT entries, no short
+  predictions, no down-direction model, no "trade either direction" mode.
+- The only entry proposal is LONG Spot. If evidence is missing, stale,
+  uncalibrated, late, too costly, or below the frozen surge threshold, the
+  result is NO_TRADE.
+- The eight existing time horizons are alternative windows for the same
+  upward-surge event, not eight different trading missions.
+- Do not add a second strategy, dip-buying, DCA entry, market-making,
+  trend-following, or generic direction strategy.
+
+### Signal-to-fill timing is part of the prediction
+
+The feature timestamp, signal timestamp, order submission, and executable
+fill are different times. The current policy's lower-third guard is based
+on the completed feature-candle close relative to the quiet-base low, while
+the paper market order is sized from the later ticker ask and filled by the
+execution path. Therefore the close-time guard alone does NOT prove that
+the actual fill was early.
+
+Before any surge-only signal can be counted as an eligible entry, enforce
+the frozen late-entry limit again against the executable entry quote/fill
+used by the paper simulator. If the next-candle open, ask, spread, slippage,
+or gap has carried price beyond the allowed fraction of the base-to-surge
+move, reject it as NO_TRADE. Never assume a next-candle fill at a price
+that was not available. Record both signal-time and fill-time EQ, and test
+gap-up, spread widening, delayed execution, partial fill, and stale quote
+cases. Use Decimal throughout. The threshold and event definition must be
+frozen in the model-signal contract before evaluating held-out results.
+
+### Required proof, not just a plausible architecture
+
+Do not claim the bot predicts surges successfully because it has a model,
+high confidence, passing unit tests, or a surge-only decision gate. Success
+requires repeatable, point-in-time, held-out event replay with:
+- calibrated surge probabilities and a declared probability threshold;
+- event precision/recall and false alarms per symbol/day and per full scan;
+- first eligible signal time, signal price, executable entry price, and
+  lead time relative to the base low and surge expansion;
+- entry-low quality (EQ), maximum adverse excursion, after-cost expectancy;
+- exit capture ratio (CR), exit giveback (GB), drawdown and exposure time;
+- spread, fees, slippage, tick/lot rounding, gaps, partial fills and rejected
+  late fills represented realistically;
+- chronological purged/embargoed splits and unseen-instrument holdout;
+- naive breakout and buy-and-hold baselines, sample sizes and date ranges;
+- stability by horizon, instrument, volatility/liquidity regime and period.
+
+Use a full-universe scan. A good result on one hand-picked symbol is not
+evidence of a working predictor. The TOWNS/USDT owner observation is a
+reference case to investigate, never a symbol-specific rule or proof by
+itself. Do not tune thresholds or labels to make that anecdote pass.
+
+### Scope and code hygiene
+
+Keep the production path minimal: validated market data -> point-in-time
+surge features -> calibrated upward-surge forecast -> quiet-base and
+late-entry eligibility -> cost-aware LONG-only decision -> independent
+risk gate -> paper execution -> protective exit -> immutable evaluation
+record.
+
+Keep research-only code out of production training, promotion and order
+paths. Cross-venue or other auxiliary research is not a production feature
+unless it has point-in-time coverage, unseen-instrument evidence and a
+measured after-cost improvement. Remove unused research and duplicate
+abstractions only after proving there are no production callers and keeping
+legacy persisted data readable. Prefer deleting dead code over maintaining
+large, unvalidated frameworks. Do not delete a helper that the upward-surge
+label or evaluation path actually uses.
+
+The current decision path is surge-led and requires a calibrated surge
+forecast, cost estimate and quiet-base context before proposing LONG. That
+is directionally aligned with this mission, but it is not proof of predictive
+performance. Preserve the fail-closed NO_TRADE behaviour.
+
+### Immediate priorities
+
+1. Close the signal-to-fill late-entry gap described above. Add regression
+   tests for a next-candle gap/ask that crosses the frozen late-entry limit.
+2. Finish the event-driven, after-cost, full-universe surge evaluation and
+   report real held-out results. Do not report fabricated or synthetic
+   metrics as market evidence; synthetic fixtures are for correctness tests.
+3. Audit surge label construction and feature timing for look-ahead,
+   overlapping labels, unclosed candles, survivorship/listing bias and
+   corporate-action contamination. Freeze label/feature versions.
+4. Validate the exit path against CR, GB and maximum adverse excursion.
+   Send concrete exit-path defects to the execution lane with file:line,
+   impact and a reproducible case.
+5. Remove remaining off-mission directional/SHORT/cross-venue research and
+   dead code in small, tested PRs. Keep legacy database and model-registry
+   reads compatible. No new architecture or model family until the baseline
+   has credible held-out evidence.
+6. Keep all runtime activity paper-only. Never enable live trading, use real
+   exchange credentials, mutate owner-local stores, or bypass promotion gates.
+
+### Status correction
+
+Merged work already visible in the inspected main history includes:
+- PR #299: surge-only decision proposal policy.
+- PR #302: removal of off-mission first-passage research.
+- PR #303: removal of unreachable SHORT support from Spot execution.
+
+Do not re-run these as if they are still pending. Re-check main and the
+current coordination files before assigning remaining cleanup. The older
+"VERIFIED SNAPSHOT" and queue entries above are historical notes, not
+evidence of current state; re-verify them against main before acting.
+
+
+## 19. RESEARCH LEAD, WORKER ROLES AND ACTIVE ASSIGNMENTS
+
+### Role split
+
+The research lead is the strategy analyst and planner. The research lead:
+- owns mission clarity, source research, architecture decisions, prioritisation,
+  cross-lane task design, acceptance criteria and review of worker evidence;
+- inspects repository code, contracts, tests, issues, PRs and worker reports;
+- does NOT run local commands, Python tests, builds, training, backtests,
+  historical-data jobs, quote capture, owner-store diagnostics or data
+  collection. It must not claim tests or data results it did not run;
+- writes actionable task packets and handoffs. Workers implement and validate.
+
+Worker 1 is the execution engineer. Owns exchange adapters, paper matching,
+order lifecycle, execution pricing, protective exits, portfolio risk,
+persistence of execution state and execution tests.
+
+Worker 2 is the AI/research engineer. Owns features, point-in-time market
+context, labels, forecast/model contracts, model training/evaluation code,
+calibration, decision policy, application orchestration, research contracts
+and model tests.
+
+Workers must respect the source/test lanes in section 3. A task packet must
+state: objective, why it matters to the surge mission, exact scope/files,
+implementation requirements, dependencies/handoffs, acceptance tests,
+compatibility requirements and exclusions. One purpose per branch/PR.
+Workers run their own permitted code validation; the research lead does not.
+
+### Active assignments — start from current main, not stale queue text
+
+The current main observed by the research lead is
+`c81c7ef4713621f54b2a71a993247a218692dcca`. Re-fetch main and PR heads at
+task start; this SHA is a planning checkpoint, not a permanent pin.
+
+#### WORKER 1 — execution lane
+
+**W1-ACTIVE: finish C10 order-preflight extraction**
+- Continue the existing branch
+  `w1/c10-binance-order-preflight-extraction-20261224`, PR #326.
+- Keep the change to the characterization-led extraction of
+  `BinanceSpotAdapter._submit_order_locked()` account-order-eligibility
+  checks. Do not mix surge-entry policy into this extraction.
+- Sync to current main, preserve the existing rejection order and journal /
+  mutation boundaries, then obtain exact-head validation before merge.
+- Do not claim validation until the actual worker/owner result is supplied.
+
+**W1-NEXT: enforce the maximum executable entry cost in paper execution**
+- Priority: P0, because the existing late-entry check is evaluated on the
+  completed feature close, but the application later submits a market BUY
+  using a new ticker ask. A gap, spread widening or delay can therefore
+  turn an eligible signal into a late fill.
+- Start after #326 is closed cleanly and Worker 2's order-constraint
+  contract is available on main. Until then, finish independent W1 work
+  and prepare the precise fill-path handoff; do not invent a parallel
+  order-field contract.
+- Implement in the W1-owned paper/execution path, primarily
+  `trading_execution.py` and `exchanges/paper.py`, with focused tests.
+- Every new model-generated LONG entry carrying the maximum-entry-cost
+  constraint must be checked at the actual simulated fill, after the same
+  quote selection, price rounding, spread/slippage and fee treatment used
+  by the paper matcher. Never rely only on the earlier candle-close check.
+- Compare each proposed fill's all-in quote cost per base unit with the
+  constraint. Reject/decline an over-limit fill before balance, position,
+  fee, fill or ledger mutation. Do not chase a rising price by resubmitting
+  above the cap.
+- For partial fills, a later over-limit slice must not fill. Preserve prior
+  valid partial fills, cancel or leave the remaining quantity unfilled
+  according to the existing order lifecycle, and persist the reason.
+- Persist and restore the constraint across restart and idempotent replay.
+  Do not apply this entry cap to reduce-only SELL exits.
+- Characterization/regression cases: next-candle gap above cap, ask above
+  cap while close passes, widened spread, configured slippage, tick
+  rounding, fee treatment, missing/stale quote, partial fill followed by
+  price breach, restart, duplicate matching, and reduce-only exit unaffected.
+- Paper-only. Do not enable or implement live order submission as part of
+  this task. If a live market order cannot guarantee a hard price ceiling,
+  record that as a live-readiness blocker rather than claiming equivalence.
+
+**W1-NEXT AFTER P0: complete execution-path safety and maintainability**
+- Continue C10 only where the current main audit proves a remaining
+  production function exceeds 150 lines; one behavior-preserving extraction
+  per PR with characterization first.
+- Then review paper fill/exit error paths, stale quotes, cancel/replace,
+  partial fills, restart reconciliation and kill-switch behavior.
+- Do not spend time extending DCA accumulation or non-surge entry behavior.
+
+#### WORKER 2 — AI and research lane
+
+**W2-ACTIVE: finish C4 surge-only forecast contract**
+- Continue existing branch
+  `w2/c4-surge-only-forecast-contract-20261224`, PR #324.
+- Remove directional forecast/training/calibration heads as described in
+  the PR, keeping only upward-surge probability and LONG protective-path
+  expected return.
+- Preserve explicit schema-v1 legacy reads without treating v1 artifacts as
+  calibrated for current inference or promotion. Never rewrite old stored
+  payloads merely by reading them.
+- Sync to current main, obtain exact-head validation, and merge only the
+  tested head. Do not add unrelated features to C4.
+
+**W2-NEXT: define and propagate the maximum executable entry cost**
+- Priority: P0; this is the model/application half of W1's execution guard.
+- Add one canonical, Decimal-valued order constraint named
+  `maximum_entry_unit_cost` (or document a better single name before
+  implementation). Define it as the maximum all-in quote cost per unit of
+  base asset for a LONG entry, using the same cost basis as entry-low quality.
+- Derive the frozen ceiling from the decision-only quiet-base low L:
+  `L * (1 + 0.05 / 3)`. Do not change the frozen target, late-entry
+  fraction or threshold in response to observed test outcomes.
+- Propagate the value from validated quiet-base context to
+  `TradeDecision`, then to the model-generated BUY `OrderRequest` created
+  by application orchestration. Put the field in the shared domain contract
+  owned by W2; Worker 1 consumes the exact field and enforces it in the
+  paper fill path.
+- The cap is decision/execution metadata only. Never feed it back into the
+  learned feature vector. Missing base context, invalid values, or a
+  missing cap on a new model-generated surge BUY must fail closed to
+  NO_TRADE / no order.
+- Keep unrelated operator/manual or legacy records readable. Existing
+  persisted orders with no cap remain readable; do not silently invent a
+  historical cap. Document whether legacy records are read-only and ensure
+  the new model-generated path cannot bypass the cap.
+- Version the decision/order contract if required, add compatibility
+  readers/defaults, and provide a handoff to Worker 1 with the exact field
+  name, units, fill-price semantics and persistence requirements.
+- Tests: exact boundary, just-over boundary, missing/gapped/non-quiet base,
+  non-5m fail-closed behavior, field propagation from decision to order,
+  cap excluded from model features, legacy decision/order deserialization,
+  and no cap on reduce-only SELL exits.
+- Do not implement the paper matcher itself; that belongs to Worker 1.
+
+**W2-NEXT AFTER P0: audit whether the model predicts the right time window**
+- Trace the entire source-to-target path:
+  `HistoricalOutcomeLabeler` -> `OutcomeLabel.is_surge` and
+  `time_to_surge_seconds` -> training target construction -> model
+  `surge_probability` -> decision threshold -> evaluation metrics.
+- Specifically verify whether production `surge_probability` predicts a
+  +5% event anywhere in the full horizon while "early surge" (first third
+  of the horizon) is only a research diagnostic. If so, explain whether
+  that target can distinguish an imminent sudden surge from a much later
+  event.
+- Deliver a source-backed research note with exact definitions, file/line
+  references, target leakage risks, and a recommended target definition
+  that best matches "enter before the sudden surge". Separate event
+  detection from timing/entry eligibility.
+- Do not change label semantics or train a new candidate until the note
+  defines the proposed event/timing target, all affected version bumps,
+  legacy compatibility and synthetic boundary tests. The research lead
+  will review the design first.
+- No owner-data run, archive backtest, quote capture, retraining or
+  promotion. Issue #94 remains open; its data-acceptance gate is unchanged.
+
+### Shared P0 contract between workers
+
+Worker 2 owns the definition and propagation of
+`maximum_entry_unit_cost`; Worker 1 owns enforcement at simulated fill.
+The cap is based on the twelve completed contiguous 5m quiet-base candles
+and the frozen formula above. The decision-time completed candle close
+must still satisfy the current gate, but that check is not a substitute
+for the fill-time check. An order with the cap must never receive a fill
+whose all-in unit cost exceeds the cap. Worker 2 sends a handoff with
+file/line, exact units and serialization semantics; Worker 1 adds the
+execution integration and persistence. Neither worker changes the other's
+source lane.
+
+### Research lead review gates
+
+The research lead checks each worker deliverable against the mission:
+- Does it predict an upward surge, rather than generic direction or cheapness?
+- Does it prevent late execution after a gap or spread change?
+- Are point-in-time inputs, timestamps, candle continuity and label horizons
+  correct, with no look-ahead?
+- Are missing data, costs and incomplete evidence handled fail-closed?
+- Are legacy artifacts and records still readable?
+- Are claims backed by exact PR diffs and worker/VM test outputs?
+- Is the output still paper-only?
+
+Synthetic tests establish code correctness only. They are not market
+evidence. Real held-out performance remains unproven until the #94 data
+acceptance gate is satisfied and a permitted evaluation is actually run.
