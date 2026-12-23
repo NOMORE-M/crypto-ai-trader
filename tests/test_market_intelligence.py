@@ -93,7 +93,6 @@ def candle(index: int, close: str | None = None) -> Candle:
     )
 
 
-
 def _live_analysis_catalogue(
     selected: Instrument,
     effective_at: datetime,
@@ -3656,7 +3655,6 @@ def test_prebreakout_features_measure_price_structure_and_quote_flow() -> None:
         altered.additional_features["price_structure.breakout_distance_5_bars"]
         == extra["price_structure.breakout_distance_5_bars"]
     )
-
 
 
 def test_feature_engine_emits_quiet_base_low_from_twelve_prior_five_minute_bars() -> None:
