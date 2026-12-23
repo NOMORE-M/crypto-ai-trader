@@ -388,7 +388,7 @@ def _build_observation(
     config: SurgeEvaluationConfig,
 ) -> tuple[SurgeEvaluationObservation | None, str | None]:
     """Build one eligible row; invalid context is excluded with an explicit reason."""
-    feature_time = point.features.as_of
+    feature_time = point.features.as_of.astimezone(UTC)
     anchor_index = candle_index.get(feature_time)
     if anchor_index is None:
         return None, "feature_time_not_a_completed_candle"
@@ -573,40 +573,44 @@ def _sequential_drawdown(returns: Sequence[tuple[datetime, str, Decimal]]) -> De
     return maximum
 
 
+def _empty_metrics() -> SurgeEvaluationMetrics:
+    return SurgeEvaluationMetrics(
+        sample_count=0,
+        actual_surge_count=0,
+        early_surge_count=0,
+        model_signal_count=0,
+        true_positives=0,
+        false_positives=0,
+        false_negatives=0,
+        precision=None,
+        recall=None,
+        false_alarms_per_full_universe_scan=None,
+        false_alarms_per_symbol_day=None,
+        brier_score=None,
+        expected_calibration_error=None,
+        selected_signal_spread_coverage=None,
+        after_cost_expectancy_per_signal=None,
+        sequential_signal_max_drawdown=None,
+        mean_entry_low_quality=None,
+        mean_capture_ratio=None,
+        mean_exit_giveback=None,
+        mean_maximum_adverse_excursion=None,
+        median_lead_time_seconds=None,
+        mean_entry_cost_fraction_of_move=None,
+        naive_breakout_count=0,
+        naive_breakout_precision=None,
+        naive_breakout_recall=None,
+        naive_breakout_after_cost_expectancy=None,
+        buy_and_hold_after_cost_mean_return=None,
+    )
+
+
 def _summarise(
     rows: Sequence[SurgeEvaluationObservation],
     complete_scans: int,
 ) -> SurgeEvaluationMetrics:
     if not rows:
-        return SurgeEvaluationMetrics(
-            sample_count=0,
-            actual_surge_count=0,
-            early_surge_count=0,
-            model_signal_count=0,
-            true_positives=0,
-            false_positives=0,
-            false_negatives=0,
-            precision=None,
-            recall=None,
-            false_alarms_per_full_universe_scan=None,
-            false_alarms_per_symbol_day=None,
-            brier_score=None,
-            expected_calibration_error=None,
-            selected_signal_spread_coverage=None,
-            after_cost_expectancy_per_signal=None,
-            sequential_signal_max_drawdown=None,
-            mean_entry_low_quality=None,
-            mean_capture_ratio=None,
-            mean_exit_giveback=None,
-            mean_maximum_adverse_excursion=None,
-            median_lead_time_seconds=None,
-            mean_entry_cost_fraction_of_move=None,
-            naive_breakout_count=0,
-            naive_breakout_precision=None,
-            naive_breakout_recall=None,
-            naive_breakout_after_cost_expectancy=None,
-            buy_and_hold_after_cost_mean_return=None,
-        )
+        return _empty_metrics()
     model_signals = [row for row in rows if row.model_signal]
     true_positives = sum(row.actual_surge for row in model_signals)
     false_positives = len(model_signals) - true_positives
@@ -645,7 +649,11 @@ def _summarise(
         if naive and len(naive_net) == len(naive)
         else None
     )
-    buy_hold_values = [row.buy_hold_net_return for row in rows if row.buy_hold_net_return is not None]
+    buy_hold_values = [
+        row.buy_hold_net_return
+        for row in rows
+        if row.buy_hold_net_return is not None
+    ]
     buy_hold_mean = (
         _mean(buy_hold_values)
         if len(buy_hold_values) == len(rows)
@@ -692,7 +700,11 @@ def _summarise(
         after_cost_expectancy_per_signal=net_expectancy,
         sequential_signal_max_drawdown=drawdown,
         mean_entry_low_quality=_mean(
-            [row.entry_low_quality for row in true_positive_rows if row.entry_low_quality is not None]
+            [
+                row.entry_low_quality
+                for row in true_positive_rows
+                if row.entry_low_quality is not None
+            ]
         ),
         mean_capture_ratio=_mean(
             [row.capture_ratio for row in true_positive_rows if row.capture_ratio is not None]
@@ -708,7 +720,11 @@ def _summarise(
             ]
         ),
         median_lead_time_seconds=_median(
-            [row.lead_time_seconds for row in true_positive_rows if row.lead_time_seconds is not None]
+            [
+                row.lead_time_seconds
+                for row in true_positive_rows
+                if row.lead_time_seconds is not None
+            ]
         ),
         mean_entry_cost_fraction_of_move=_mean(
             [
