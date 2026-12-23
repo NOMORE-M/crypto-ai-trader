@@ -211,6 +211,35 @@ async def test_binance_adapter_is_read_only_by_default() -> None:
 
 
 @pytest.mark.asyncio
+async def test_signed_request_rechecks_credentials_before_constructing_signature(
+    monkeypatch,
+) -> None:
+    clock = FakeClock()
+    pair = instrument()
+    requests: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        return httpx.Response(200, json={})
+
+    adapter = make_adapter(httpx.MockTransport(handler), clock, pair)
+    adapter._api_secret = None
+    monkeypatch.setattr(adapter, "_ensure_credentials", lambda: None)
+
+    with pytest.raises(ExchangeAdapterError) as missing:
+        await adapter._request_json(
+            "GET",
+            "/api/v3/account",
+            {},
+            signed=True,
+        )
+
+    assert missing.value.code is ExchangeErrorCode.AUTHENTICATION
+    assert requests == []
+    await adapter.close()
+
+
+@pytest.mark.asyncio
 async def test_legacy_short_flag_does_not_reclassify_binance_spot_instrument() -> None:
     clock = FakeClock()
     legacy_pair = instrument(legacy_supports_short=True)

@@ -1736,7 +1736,11 @@ class BinanceSpotAdapter:
             self._ensure_credentials()
             api_key = self._api_key
             api_secret = self._api_secret
-            assert api_key is not None and api_secret is not None
+            if api_key is None or api_secret is None:
+                raise ExchangeAdapterError(
+                    ExchangeErrorCode.AUTHENTICATION,
+                    "Binance credentials are not configured.",
+                )
             now = self._clock.now_utc()
             sync_age = (
                 (now - self._last_clock_sync).total_seconds()
