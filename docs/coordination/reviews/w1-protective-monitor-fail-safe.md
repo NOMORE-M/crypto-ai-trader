@@ -2,40 +2,30 @@
 
 - **PR:** [#300](https://github.com/NOMORE-M/crypto-ai-trader/pull/300)
 - **Branch:** `w1/protective-monitor-fail-safe`
-- **Reviewed code/test head:** `df43c3c0e5a862025f58d4f5c7bf3d6a51ac3b90`
-- **Production source review:** the implementation in `src/crypto_trader/trading_execution.py` is unchanged from the previously reviewed source-bearing commit `77dcc3795fd7fd84697bf27c298402052f88c0ad`.
+- **Reviewed code/test head:** `235bfd2ae54568ce41714130b768d7341c74dd03`
 - **Base:** `986fd839014b5fab6f40b895945603d0ffe4ce22`
-- **Scope:** money-path implementation and regression-test review, including the two VMware-exposed fixture corrections.
+- **Scope:** money-path implementation and regression-test review, including the corrected partial reduce-only fixture.
 
 ## Findings checked
 
-1. The consecutive quote-unavailable count is stored per exit plan in SQLite. The schema includes a zero default, the additive migration preserves existing rows, and the row mapper restores the count.
-2. Both the first protective quote read and the post-trigger executable-quote recheck record stale/unavailable failures. A triggered exit is retained as deferred when its executable quote cannot be validated; the implementation does not substitute a prior or other-instrument quote.
-3. The threshold is three consecutive failures. Counter increments, threshold-transition cancellation and order submission are serialized by the same order lock. New non-reduce-only submissions are rejected once any plan reaches the persisted threshold. Open-order processing checks the gate before advancing pending orders and cancels non-reduce-only orders; reduce-only exits are excluded from cancellation and the submission gate.
-4. A fresh valid monitor pass resets the plan's failure streak. A successful trigger-detection read alone does not reset a streak when the subsequent executable-quote recheck fails.
-5. All `assert` statements were removed from `src/crypto_trader/trading_execution.py`; the missing LIMIT price and incomplete trailing-state guards now raise explicit `PaperPortfolioError` exceptions.
-6. The original VMware run found that the reduce-only test supplied an execution ticker override while leaving the underlying source stale. Worker 1 corrected this by refreshing the underlying source, and the next run confirmed the reduce-only order filled.
-7. The latest VMware run then exposed a remaining assertion defect in that same test: its reduce-only order closes the entire one-unit position. `apply_fill` deletes a paper exit plan when the remaining position quantity is zero. Consequently, `protective_monitor_entries_halted(3)`, which queries persisted exit plans, correctly returns false after a full close. This is a test expectation problem, not evidence that the entry gate blocks reduce-only orders.
-
-## Required regression-test correction
-
-Change the test's manual reduce-only order to a partial close (for example, `quantity="0.5"`). Then assert:
-- the reduce-only order fills the requested half quantity;
-- the position and attached exit plan both remain at 0.5;
-- `protective_monitor_entries_halted(3)` remains true after the fill.
-
-This preserves an exit plan for the halt query to inspect and verifies that a reduce-only exit can execute while the monitor-specific halt remains latched. A separate full-close test already verifies that the exit plan is deleted when the position is fully closed.
+1. The production implementation in `src/crypto_trader/trading_execution.py` is unchanged from the previously reviewed source-bearing commit. The three commits added after the previously tested head `df43c3c0e5a862025f58d4f5c7bf3d6a51ac3b90` modify only Worker 1 coordination, this reviewer record, and `tests/test_trading_execution.py`; no execution source file changed.
+2. The consecutive quote-unavailable count is stored per exit plan in SQLite. The schema has a zero default, additive migration preserves existing rows, and the row mapper restores the count.
+3. Both the initial protective quote read and post-trigger executable-quote recheck record stale/unavailable failures. A triggered exit is retained as deferred if the executable quote cannot be validated; no prior or other-instrument quote is substituted.
+4. The threshold is three consecutive failures. Counter updates, threshold-transition cancellation and order submission share the order lock. New non-reduce-only submissions are rejected at threshold. Open-order processing checks the gate and cancels non-reduce-only entries; reduce-only exits are excluded.
+5. A fresh valid monitor pass resets the plan's streak. A successful trigger-detection read does not reset the streak if the subsequent executable-quote recheck fails.
+6. All `assert` statements were removed from `trading_execution.py`; missing LIMIT price and incomplete trailing-state guards now raise explicit `PaperPortfolioError` exceptions.
+7. The corrected regression test now requests a partial reduce-only fill (`quantity="0.5"`), refreshes the underlying quote source for the independent portfolio-risk snapshot without running the monitor, and checks that the order fills, the remaining position and exit plan are both 0.5, and the three-failure halt remains latched after the fill. This addresses the prior test defect: a full close deletes the exit plan, so the plan-derived halt query no longer reports true after the close.
 
 ## Validation boundary
 
-The corrected PR #300 head `df43c3c0e5a862025f58d4f5c7bf3d6a51ac3b90` was run in owner VMware on Python 3.12.3. Ruff passed and strict mypy reported no issues in 21 source files. Pytest reported **655 passed, 1 failed, 1 skipped**, 82% total coverage. The sole failure was `test_monitor_entry_halt_does_not_block_reduce_only_exits` at its final post-fill halt assertion, for the reason described above. Therefore PR #300 is **not green** and must not be merged yet.
+The earlier owner VMware run at `df43c3c0e5a862025f58d4f5c7bf3d6a51ac3b90` reported Ruff and strict mypy clean, but pytest had one failure in the now-corrected reduce-only fixture (655 passed, 1 failed, 1 skipped; 82% coverage). That result is historical and is not attributed to the current head.
 
-PR #299 at exact head `9146e8a3850bef006801e8c74595057f94c17998` passed its independent run: Ruff passed, strict mypy clean in 21 source files, **650 passed, 1 skipped, 0 failed**, 82% coverage. The optional skip was the read-only Binance public integration test.
+The current reviewed head `235bfd2ae54568ce41714130b768d7341c74dd03` still requires owner VMware exact-head validation with the combined W1/W2 no-merge helper. No new Ruff, mypy, pytest or coverage pass is claimed here. A subsequent merge-mode helper run remains the only permitted merge path.
 
-No Binance-specific behaviour claim is introduced by this PR, so no Binance documentation recheck was applicable. No live order, authenticated endpoint, owner-local database, WAL/SHM, registry, model artifact, paper ledger, credentials or runtime setting was accessed or changed.
+No Binance-specific behaviour claim is introduced, so no Binance documentation recheck was applicable. No live order, authenticated endpoint, owner-local database, WAL/SHM, registry, model artifact, paper ledger, credential or runtime setting was accessed or changed.
 
 ## Review disposition
 
-The source implementation remains approved at source level, but the PR's required regression suite is not yet green. Changes are requested solely for the reduce-only test's post-fill expectation; the production source does not need to be changed for this finding. Re-run the exact final PR #300 head in VMware after the fixture correction.
+The production source review remains valid; the requested test-only correction now matches the remaining-position semantics and verifies reduce-only operation while a plan remains under the monitor halt. **Source/test review approved at the exact head above, conditional on the mandatory owner VMware run passing.**
 
-VERDICT: CHANGES REQUESTED
+VERDICT: APPROVED
