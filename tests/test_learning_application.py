@@ -1872,7 +1872,7 @@ async def test_application_fails_closed_for_non_five_minute_feature_timeframe() 
 
 
 @pytest.mark.asyncio
-async def test_application_excludes_unfinished_candle_from_live_analysis() ->
+async def test_application_excludes_unfinished_candle_from_live_analysis() -> None:
     application, trading, selected = make_application_runtime(
         with_model=True,
         timeframe="5m",
