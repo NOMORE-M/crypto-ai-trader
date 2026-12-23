@@ -72,6 +72,37 @@ A complete adapter exposes:
 
 A cancel request is not a cancellation until the adapter returns a confirmed normalized state. Network timeouts and unknown submit outcomes must be queried by the original client ID; never automatically create a replacement order.
 
+## Optional LONG Spot protective OCO capability
+
+`SpotProtectionAdapter` is a separate optional Protocol, not a requirement added
+to the complete `ExchangeAdapter`. A venue may expose it only when that venue
+supports atomic one-cancels-the-other order lists. The request carries one long
+Spot instrument, one quantity, a stable list ID, a take-profit limit, a stop
+trigger and a stop-limit price. Both SELL legs protect the same held base
+quantity; the adapter must reserve that inventory once, not twice.
+
+For a SELL OCO, validate the take-profit above the latest last-traded price
+and the stop trigger below it, then validate both limit legs against current
+quantity, price, notional and order-count filters. Activation of one OCO leg cancels its sibling. In particular, a stop trigger
+can cancel the take-profit while the stop-limit itself remains open and
+unfilled. A fill of the take-profit also leaves no active stop leg. Cancelling
+either child is a request to cancel the whole list. Unknown cancellation outcomes must remain unresolved and must not
+be treated as confirmed cancellation.
+
+A `STOP_LOSS_LIMIT` is not a guaranteed market exit. After its stop trigger is
+reached, its limit price still constrains execution. If the market gaps below
+the sell limit, the stop order may remain unfilled and the position remains at
+risk. An open stop-limit therefore requires continued supervision and a
+separately designed failure response; do not silently replace it with a
+market order or claim that exchange-side placement guarantees liquidation.
+
+Current scope: `MockExchangeAdapter` implements this optional capability for
+deterministic tests, including single reservation, sibling cancellation,
+stop-trigger activation and a non-fill below the stop limit. Its fill hook
+models full fills only; it is not a matching engine or evidence of venue
+execution. `BinanceSpotAdapter` does not yet implement the capability, and no
+application runtime or live order path is wired to it.
+
 ## Local durable state and reconciliation
 
 The expected local ledger is not the remote account response. It is populated from the application's own durable transaction/position ledger and compared with a fresh exchange account snapshot before new orders are permitted.
@@ -96,7 +127,7 @@ The durable snapshot store is only a local projection. It must be initialized fr
 |---|---|---|
 | `BinanceSpotAdapter` in `exchanges/binance/spot.py` | Authenticated Spot adapter with signed account/order methods, dynamic filters, order journal and reconciliation gate | Constructor defaults to `allow_trading=False`; runtime wiring, durable local-state projection integration and account permission verification remain outstanding |
 | `PaperExchangeAdapter` | Adapts the local paper ledger plus a market-data source to the normalized exchange shape | It never calls private endpoints and does not own its injected dependencies |
-| `MockExchangeAdapter` | In-memory deterministic adapter for tests | Not an exchange simulator or performance model |
+| `MockExchangeAdapter` | In-memory deterministic adapter for tests; implements optional `SpotProtectionAdapter` | Protective fills are deterministic full-fill test hooks, not an exchange simulator or performance model |
 | Binance market-data adapter in `market_intelligence.py` | Public market data | It is distinct from the authenticated Spot adapter |
 
 The Binance adapter receives redacted `SecretValue` credentials through explicit injection; it does not load keys from arbitrary files. Real order placement remains locked by default. Keep `TRADING_MODE=paper`, `LIVE_TRADING_ENABLED=false`, credentials blank and no live orders until the owner explicitly authorizes a separately reviewed live-readiness task.
