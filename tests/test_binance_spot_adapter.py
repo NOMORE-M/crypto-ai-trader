@@ -2327,6 +2327,11 @@ async def test_binance_signed_request_copies_params_before_adding_signature() ->
 
     def handler(request: httpx.Request) -> httpx.Response:
         requests.append(request)
+        if request.url.path == "/api/v3/time":
+            return httpx.Response(
+                200,
+                json={"serverTime": int(clock.now_utc().timestamp() * 1000)},
+            )
         if request.url.path == "/api/v3/account":
             return httpx.Response(200, json={"canTrade": True, "permissions": ["SPOT"]})
         raise AssertionError(f"Unexpected request: {request.method} {request.url}")
@@ -2342,7 +2347,7 @@ async def test_binance_signed_request_copies_params_before_adding_signature() ->
 
     assert payload["canTrade"] is True
     assert params == {"symbol": "BTCUSDT"}
-    signed = requests[0]
+    signed = next(item for item in requests if item.url.path == "/api/v3/account")
     assert signed.headers["X-MBX-APIKEY"] == TEST_KEY
     signed_params = dict(signed.url.params)
     signature = signed_params.pop("signature")
