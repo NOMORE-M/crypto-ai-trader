@@ -19,6 +19,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
+from pathlib import Path
 from typing import Any, TypeAlias, cast
 from urllib.parse import urlencode
 
@@ -43,6 +44,7 @@ from ...market_intelligence import (
     OrderBookSnapshot,
 )
 from ..base import (
+    HARD_MAXIMUM_ORDER_QUANTITY,
     AssetLimit,
     ExchangeAccountSnapshot,
     ExchangeAdapterError,
@@ -69,6 +71,25 @@ _STATUS = {
 }
 
 
+def _validated_live_journal_path(value: str | Path) -> str:
+    """Require a persistent absolute SQLite file before enabling order placement."""
+    if not isinstance(value, (str, Path)):
+        raise ValueError("Live trading requires an absolute journal_path.")
+    path_text = str(value).strip()
+    if not path_text or path_text == ":memory:":
+        raise ValueError("Live trading requires a persistent journal_path file.")
+    try:
+        path = Path(path_text).expanduser()
+        if not path.is_absolute():
+            raise ValueError("Live trading requires an absolute journal_path.")
+        path = path.resolve(strict=False)
+    except (OSError, RuntimeError) as exc:
+        raise ValueError("Live trading journal_path cannot be resolved safely.") from exc
+    if path.exists() and not path.is_file():
+        raise ValueError("Live trading journal_path must name a regular file.")
+    return str(path)
+
+
 # Backward-compatible import path; the canonical protocol lives in exchanges.base.
 LocalExchangeState: TypeAlias = LocalExchangeStateProvider
 
@@ -92,7 +113,7 @@ class BinanceSpotAdapter:
         api_secret: SecretValue | None = None,
         client: httpx.AsyncClient | None = None,
         clock: Clock | None = None,
-        journal_path: str = "data/binance_spot_order_journal.sqlite3",
+        journal_path: str | Path = "data/binance_spot_order_journal.sqlite3",
         tracked_instruments: Sequence[Instrument] = (),
         local_state: LocalExchangeStateProvider | None = None,
         allow_trading: bool = False,
@@ -100,6 +121,7 @@ class BinanceSpotAdapter:
         max_read_retries: int = 3,
         max_market_data_age_seconds: float = 5.0,
         error_halt_threshold: int = 5,
+        maximum_order_quantity: Decimal = HARD_MAXIMUM_ORDER_QUANTITY,
         logger: logging.Logger | None = None,
     ) -> None:
         if public_market_data.exchange_id != "binance":
@@ -114,6 +136,15 @@ class BinanceSpotAdapter:
             raise ValueError("max_market_data_age_seconds must be positive.")
         if error_halt_threshold < 1:
             raise ValueError("error_halt_threshold must be positive.")
+        if (
+            not isinstance(maximum_order_quantity, Decimal)
+            or not maximum_order_quantity.is_finite()
+            or maximum_order_quantity <= _ZERO
+            or maximum_order_quantity > HARD_MAXIMUM_ORDER_QUANTITY
+        ):
+            raise ValueError(
+                "maximum_order_quantity must be positive and at most the hard maximum."
+            )
         if allow_trading and (api_key is None or api_secret is None):
             raise ValueError("Trading requires API credentials.")
         tracked = tuple(tracked_instruments)
@@ -131,7 +162,12 @@ class BinanceSpotAdapter:
         self._api_key = api_key
         self._api_secret = api_secret
         self._clock = clock or SystemClock()
-        self._journal_path = journal_path
+        self._journal_path = (
+            _validated_live_journal_path(journal_path)
+            if allow_trading
+            else str(journal_path)
+        )
+        self._maximum_order_quantity = maximum_order_quantity
         self._tracked = tracked
         self._local_state = local_state
         # A new process must reconcile its local ledger against the account before
@@ -996,6 +1032,11 @@ class BinanceSpotAdapter:
                 "Binance adapter kill switch is active.",
             )
         self._validate_instrument(order.instrument)
+        if order.quantity > self._maximum_order_quantity:
+            raise ExchangeAdapterError(
+                ExchangeErrorCode.INVALID_ORDER,
+                "Binance Spot order quantity exceeds the configured hard maximum.",
+            )
         if not re.fullmatch(r"[A-Za-z0-9._:/-]{1,36}", order.client_order_id):
             raise ExchangeAdapterError(
                 ExchangeErrorCode.INVALID_ORDER,
@@ -1645,7 +1686,6 @@ class BinanceSpotAdapter:
 
     def _init_journal(self) -> None:
         if self._journal_path != ":memory:":
-            from pathlib import Path
             Path(self._journal_path).expanduser().parent.mkdir(parents=True, exist_ok=True)
         self._journal = sqlite3.connect(self._journal_path, check_same_thread=False)
         self._journal.row_factory = sqlite3.Row
