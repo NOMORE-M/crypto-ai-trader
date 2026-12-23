@@ -16,9 +16,9 @@ import math
 import re
 import sqlite3
 from collections.abc import Mapping, Sequence
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Any, TypeAlias, cast
 from urllib.parse import urlencode
@@ -94,6 +94,52 @@ def _validated_live_journal_path(value: str | Path) -> str:
 
 # Backward-compatible import path; the canonical protocol lives in exchanges.base.
 LocalExchangeState: TypeAlias = LocalExchangeStateProvider
+
+
+@dataclass(frozen=True, slots=True)
+class BinanceAssetCommission:
+    """One asset-specific commission total reconstructed from unique fills."""
+
+    asset: str
+    amount: Decimal
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.asset, str) or not self.asset.strip():
+            raise ValueError("Commission asset must be a non-empty string.")
+        if (
+            not isinstance(self.amount, Decimal)
+            or not self.amount.is_finite()
+            or self.amount <= _ZERO
+        ):
+            raise ValueError("Commission amount must be a positive finite Decimal.")
+        object.__setattr__(self, "asset", self.asset.strip().upper())
+
+
+@dataclass(frozen=True, slots=True)
+class BinanceOrderFeeAttribution:
+    """Actual order commissions grouped by asset, never added across currencies."""
+
+    instrument: Instrument
+    exchange_order_id: str
+    commissions: tuple[BinanceAssetCommission, ...]
+    trade_count: int
+    observed_at: datetime
+
+    def __post_init__(self) -> None:
+        if not self.exchange_order_id.isdigit() or int(self.exchange_order_id) <= 0:
+            raise ValueError("Exchange order ID must contain a positive numeric ID.")
+        if (
+            isinstance(self.trade_count, bool)
+            or not isinstance(self.trade_count, int)
+            or self.trade_count < 0
+        ):
+            raise ValueError("trade_count must be a non-negative integer.")
+        assets = [item.asset for item in self.commissions]
+        if len(assets) != len(set(assets)):
+            raise ValueError("Commission attribution cannot repeat an asset.")
+        if self.observed_at.tzinfo is None or self.observed_at.utcoffset() is None:
+            raise ValueError("Commission attribution timestamp must be timezone-aware.")
+        object.__setattr__(self, "observed_at", self.observed_at.astimezone(UTC))
 
 
 class BinanceSpotAdapter:
@@ -798,6 +844,8 @@ class BinanceSpotAdapter:
         return value
 
     async def get_fee_schedule(self, instrument: Instrument) -> FeeSchedule:
+        """Read gross commission groups and the symbol's optional BNB metadata."""
+        self._ensure_open()
         self._validate_instrument(instrument)
         payload = await self._signed_request(
             "GET", "/api/v3/account/commission", {"symbol": self._symbol(instrument)}
@@ -808,20 +856,125 @@ class BinanceSpotAdapter:
                 ExchangeErrorCode.UNKNOWN,
                 "Binance did not return a complete account commission schedule.",
             )
+        discount = payload.get("discount")
+        if discount is None:
+            discount = {}
+        if not isinstance(discount, dict):
+            raise ExchangeAdapterError(
+                ExchangeErrorCode.UNKNOWN,
+                "Binance returned an invalid commission discount object.",
+            )
+        enabled_for_account = discount.get("enabledForAccount", False)
+        enabled_for_symbol = discount.get("enabledForSymbol", False)
+        if not isinstance(enabled_for_account, bool) or not isinstance(enabled_for_symbol, bool):
+            raise ExchangeAdapterError(
+                ExchangeErrorCode.UNKNOWN,
+                "Binance returned invalid commission discount flags.",
+            )
+        raw_discount_asset = discount.get("discountAsset")
+        if raw_discount_asset is not None and not isinstance(raw_discount_asset, str):
+            raise ExchangeAdapterError(
+                ExchangeErrorCode.UNKNOWN,
+                "Binance returned an invalid commission discount asset.",
+            )
+        raw_multiplier = discount.get("discount")
+        try:
+            multiplier = None if raw_multiplier is None else Decimal(str(raw_multiplier))
+            standard_maker = Decimal(str(standard.get("maker", "0")))
+            standard_taker = Decimal(str(standard.get("taker", "0")))
+            standard_buyer = Decimal(str(standard.get("buyer", "0")))
+            standard_seller = Decimal(str(standard.get("seller", "0")))
+        except (InvalidOperation, ValueError, TypeError) as exc:
+            raise ExchangeAdapterError(
+                ExchangeErrorCode.UNKNOWN,
+                "Binance returned an invalid commission rate.",
+            ) from exc
         maker = self._sum_commission_components(payload, "maker")
         taker = self._sum_commission_components(payload, "taker")
         buyer = self._sum_commission_components(payload, "buyer")
         seller = self._sum_commission_components(payload, "seller")
-        # Binance's optional BNB discount is intentionally not applied here:
-        # this preflight cannot guarantee that sufficient BNB will exist at fill.
         return FeeSchedule(
             instrument=instrument,
             maker_fraction=maker,
             taker_fraction=taker,
             buyer_fraction=buyer,
             seller_fraction=seller,
+            standard_maker_fraction=standard_maker,
+            standard_taker_fraction=standard_taker,
+            standard_buyer_fraction=standard_buyer,
+            standard_seller_fraction=standard_seller,
+            discount_asset=raw_discount_asset,
+            discount_enabled_for_account=enabled_for_account,
+            discount_enabled_for_symbol=enabled_for_symbol,
+            standard_discount_multiplier=multiplier,
             observed_at=self._clock.now_utc(),
             source="binance_account_commission",
+        )
+
+    async def get_order_fee_attribution(
+        self,
+        instrument: Instrument,
+        exchange_order_id: str | int,
+    ) -> BinanceOrderFeeAttribution:
+        """Return deduplicated fill commissions grouped independently by asset."""
+        self._ensure_open()
+        self._validate_instrument(instrument)
+        if isinstance(exchange_order_id, bool):
+            raise ExchangeAdapterError(
+                ExchangeErrorCode.INVALID_ORDER,
+                "Exchange order ID must be a positive numeric identifier.",
+            )
+        order_id = str(exchange_order_id).strip()
+        if not order_id.isascii() or not order_id.isdigit() or int(order_id) <= 0:
+            raise ExchangeAdapterError(
+                ExchangeErrorCode.INVALID_ORDER,
+                "Exchange order ID must be a positive numeric identifier.",
+            )
+        trades = await self._signed_request(
+            "GET",
+            "/api/v3/myTrades",
+            {"symbol": self._symbol(instrument), "orderId": int(order_id)},
+        )
+        if not isinstance(trades, list) or any(not isinstance(item, Mapping) for item in trades):
+            raise ExchangeAdapterError(
+                ExchangeErrorCode.UNKNOWN,
+                "Binance returned an invalid order trade list for fee attribution.",
+            )
+        unique_trades = self._unique_trade_rows(trades)
+        totals: dict[str, Decimal] = {}
+        for trade in unique_trades:
+            try:
+                amount = Decimal(str(trade.get("commission", "0")))
+            except (InvalidOperation, ValueError, TypeError) as exc:
+                raise ExchangeAdapterError(
+                    ExchangeErrorCode.UNKNOWN,
+                    "Binance returned an invalid trade commission amount.",
+                ) from exc
+            if not amount.is_finite() or amount < _ZERO:
+                raise ExchangeAdapterError(
+                    ExchangeErrorCode.UNKNOWN,
+                    "Binance returned a non-finite or negative trade commission.",
+                )
+            if amount == _ZERO:
+                continue
+            raw_asset = trade.get("commissionAsset")
+            if not isinstance(raw_asset, str) or not raw_asset.strip():
+                raise ExchangeAdapterError(
+                    ExchangeErrorCode.UNKNOWN,
+                    "Binance returned a positive commission without an asset.",
+                )
+            asset = raw_asset.strip().upper()
+            totals[asset] = totals.get(asset, _ZERO) + amount
+        commissions = tuple(
+            BinanceAssetCommission(asset=asset, amount=amount)
+            for asset, amount in sorted(totals.items())
+        )
+        return BinanceOrderFeeAttribution(
+            instrument=instrument,
+            exchange_order_id=order_id,
+            commissions=commissions,
+            trade_count=len(unique_trades),
+            observed_at=self._clock.now_utc(),
         )
 
 
@@ -1488,33 +1641,21 @@ class BinanceSpotAdapter:
     ) -> OrderResult:
         if result.exchange_order_id is None or result.filled_quantity <= _ZERO:
             return result
-        trades = await self._signed_request(
-            "GET",
-            "/api/v3/myTrades",
-            {
-                "symbol": self._symbol(instrument),
-                "orderId": int(result.exchange_order_id),
-            },
+        attribution = await self.get_order_fee_attribution(
+            instrument,
+            result.exchange_order_id,
         )
-        commissions = [
-            item for item in self._unique_trade_rows(trades)
-            if Decimal(str(item.get("commission", "0"))) > _ZERO
-        ]
-        currencies = {str(item.get("commissionAsset")) for item in commissions}
-        if len(currencies) != 1:
+        if not attribution.commissions:
             return result
-        return OrderResult(
-            client_order_id=result.client_order_id,
-            status=result.status,
-            updated_at=result.updated_at,
-            exchange_order_id=result.exchange_order_id,
-            filled_quantity=result.filled_quantity,
-            average_fill_price=result.average_fill_price,
-            fee_amount=sum(
-                (Decimal(str(item["commission"])) for item in commissions),
-                start=_ZERO,
-            ),
-            fee_currency=next(iter(currencies)),
+        if len(attribution.commissions) != 1:
+            # OrderResult has one fee amount/currency pair. Never collapse or
+            # misrepresent fees paid in more than one asset.
+            return replace(result, fee_amount=None, fee_currency=None)
+        commission = attribution.commissions[0]
+        return replace(
+            result,
+            fee_amount=commission.amount,
+            fee_currency=commission.asset,
         )
 
     async def _signed_request(
@@ -2065,4 +2206,4 @@ class BinanceSpotAdapter:
         return row is not None and str(row["state_value"]) == "true"
 
 
-__all__ = ["BinanceSpotAdapter", "LocalExchangeState"]
+__all__ = ["BinanceAssetCommission", "BinanceOrderFeeAttribution", "BinanceSpotAdapter", "LocalExchangeState"]

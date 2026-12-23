@@ -424,7 +424,9 @@ class FeeSchedule:
     """Per-symbol commission fractions, not percentage points.
 
     Maker/taker describe liquidity; buyer/seller are additive side components.
-    Venue-specific discounts are not silently assumed by this normalized model.
+    Gross rates remain the default. Binance's optional BNB estimate discounts
+    only its standard component and is never a promise about the asset charged
+    when an order actually fills.
     """
 
     instrument: Instrument
@@ -434,6 +436,14 @@ class FeeSchedule:
     source: str
     buyer_fraction: Decimal = _ZERO
     seller_fraction: Decimal = _ZERO
+    standard_maker_fraction: Decimal | None = None
+    standard_taker_fraction: Decimal | None = None
+    standard_buyer_fraction: Decimal | None = None
+    standard_seller_fraction: Decimal | None = None
+    discount_asset: str | None = None
+    discount_enabled_for_account: bool = False
+    discount_enabled_for_symbol: bool = False
+    standard_discount_multiplier: Decimal | None = None
 
     def __post_init__(self) -> None:
         for name in (
@@ -445,22 +455,113 @@ class FeeSchedule:
             value = getattr(self, name)
             if not isinstance(value, Decimal) or not value.is_finite() or value < _ZERO:
                 raise ValueError(f"{name} must be a finite non-negative Decimal.")
+        for name in (
+            "standard_maker_fraction",
+            "standard_taker_fraction",
+            "standard_buyer_fraction",
+            "standard_seller_fraction",
+        ):
+            value = getattr(self, name)
+            if value is not None and (
+                not isinstance(value, Decimal) or not value.is_finite() or value < _ZERO
+            ):
+                raise ValueError(f"{name} must be a finite non-negative Decimal or None.")
+        if not isinstance(self.discount_enabled_for_account, bool):
+            raise ValueError("discount_enabled_for_account must be a boolean.")
+        if not isinstance(self.discount_enabled_for_symbol, bool):
+            raise ValueError("discount_enabled_for_symbol must be a boolean.")
+        if self.discount_asset is not None:
+            if not isinstance(self.discount_asset, str) or not self.discount_asset.strip():
+                raise ValueError("discount_asset must be a non-empty string or None.")
+            object.__setattr__(self, "discount_asset", self.discount_asset.strip().upper())
+        if self.standard_discount_multiplier is not None and (
+            not isinstance(self.standard_discount_multiplier, Decimal)
+            or not self.standard_discount_multiplier.is_finite()
+            or not _ZERO <= self.standard_discount_multiplier <= Decimal("1")
+        ):
+            raise ValueError("standard_discount_multiplier must be a Decimal in [0, 1].")
         if self.observed_at.tzinfo is None or self.observed_at.utcoffset() is None:
             raise ValueError("Fee schedule timestamp must be timezone-aware.")
         if not self.source.strip():
             raise ValueError("Fee schedule source cannot be empty.")
         object.__setattr__(self, "observed_at", self.observed_at.astimezone(UTC))
 
-    def maker_fraction_for(self, side: OrderSide) -> Decimal:
-        """Return maker liquidity rate plus the applicable buyer/seller rate."""
-        side_fraction = self.buyer_fraction if side is OrderSide.BUY else self.seller_fraction
-        return self.maker_fraction + side_fraction
+    def _apply_bnb_discount(
+        self,
+        gross_fraction: Decimal,
+        standard_fraction: Decimal | None,
+        *,
+        apply_bnb_discount: bool,
+    ) -> Decimal:
+        if (
+            not apply_bnb_discount
+            or self.discount_asset != "BNB"
+            or not self.discount_enabled_for_account
+            or not self.discount_enabled_for_symbol
+            or self.standard_discount_multiplier is None
+            or standard_fraction is None
+        ):
+            return gross_fraction
+        return (
+            gross_fraction
+            - standard_fraction
+            + standard_fraction * self.standard_discount_multiplier
+        )
 
-    def taker_fraction_for(self, side: OrderSide) -> Decimal:
-        """Return taker liquidity rate plus the applicable buyer/seller rate."""
-        side_fraction = self.buyer_fraction if side is OrderSide.BUY else self.seller_fraction
-        return self.taker_fraction + side_fraction
+    def maker_fraction_for(
+        self,
+        side: OrderSide,
+        *,
+        apply_bnb_discount: bool = False,
+    ) -> Decimal:
+        """Return the gross maker rate, or an explicitly requested BNB estimate.
 
+        The BNB estimate discounts only standard commission. Tax and special
+        components remain at their gross rates. It does not verify BNB balance;
+        actual per-fill commission attribution is authoritative.
+        """
+        side_fraction = self.buyer_fraction if side is OrderSide.BUY else self.seller_fraction
+        standard_liquidity = self.standard_maker_fraction
+        standard_side = (
+            self.standard_buyer_fraction
+            if side is OrderSide.BUY
+            else self.standard_seller_fraction
+        )
+        standard_fraction = (
+            standard_liquidity + standard_side
+            if standard_liquidity is not None and standard_side is not None
+            else None
+        )
+        return self._apply_bnb_discount(
+            self.maker_fraction + side_fraction,
+            standard_fraction,
+            apply_bnb_discount=apply_bnb_discount,
+        )
+
+    def taker_fraction_for(
+        self,
+        side: OrderSide,
+        *,
+        apply_bnb_discount: bool = False,
+    ) -> Decimal:
+        """Return the gross taker rate, or an explicitly requested BNB estimate."""
+        side_fraction = self.buyer_fraction if side is OrderSide.BUY else self.seller_fraction
+        standard_liquidity = self.standard_taker_fraction
+        standard_side = (
+            self.standard_buyer_fraction
+            if side is OrderSide.BUY
+            else self.standard_seller_fraction
+        )
+        standard_fraction = (
+            standard_liquidity + standard_side
+            if standard_liquidity is not None and standard_side is not None
+            else None
+        )
+        return self._apply_bnb_discount(
+            self.taker_fraction + side_fraction,
+            standard_fraction,
+            apply_bnb_discount=apply_bnb_discount,
+        )
 
 
 @dataclass(frozen=True, slots=True)
