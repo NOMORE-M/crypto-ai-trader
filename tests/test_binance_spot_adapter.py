@@ -32,6 +32,7 @@ from crypto_trader.foundation import (
     MarketTicker,
     OrderRequest,
     OrderSide,
+    OrderStatus,
     OrderType,
     SecretValue,
 )
