@@ -2536,3 +2536,39 @@ def test_closed_position_history_characterizes_partial_closes_and_fee_allocation
     assert position.model_registry_status == "active"
     assert realised_total == Decimal("27")
     assert open_entry_fees == Decimal("0")
+
+
+@pytest.mark.asyncio
+async def test_protective_partial_fill_consumes_only_the_filled_exit_plan_tranche() -> None:
+    instrument = make_instrument()
+    clock = FakeClock()
+    module, source = make_module(
+        instrument,
+        clock,
+        maximum_fill_quantity_per_tick=Decimal("0.5"),
+    )
+    opened = await module.submit_order(
+        make_order(instrument, clock, "protect-plan-tranche-open", quantity="2")
+    )
+    while opened.status is OrderStatus.PARTIALLY_FILLED:
+        opened = (await module.process_open_orders())[0]
+    assert opened.status is OrderStatus.FILLED
+    await module.set_exit_plan(
+        instrument,
+        quantity=Decimal("1"),
+        stop_loss_price=Decimal("96"),
+    )
+
+    source.set_quote(instrument, last="95", bid="94", ask="96")
+    first_exit = (await module.process_protective_exits())[0]
+
+    assert first_exit.status is OrderStatus.PARTIALLY_FILLED
+    position = await module.get_position(instrument)
+    plan = await module.get_exit_plan(instrument)
+    assert position.quantity == Decimal("1.5")
+    assert plan is not None
+    assert plan.quantity == Decimal("0.5")
+    report = await module.reconcile()
+    assert report.consistent
+    assert report.issues == ()
+    await module.close()
