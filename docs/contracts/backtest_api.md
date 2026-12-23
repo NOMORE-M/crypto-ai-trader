@@ -2,7 +2,7 @@
 
 **Status:** source-derived research/evaluation contract; not a strategy approval.  
 **Owner:** Worker 2. Worker 1 owns execution and risk implementation.  
-**Source checked:** `src/crypto_trader/market_intelligence.py`, `ai_prediction_decision.py`, and `learning_application.py` on main `c38e03ee49f5629169b7cf8c5b201f8133889269` (23 December 2026).
+**Source checked:** `market_intelligence.py`, `ai_prediction_decision.py`, and `learning_application.py` on main `986fd839014b5fab6f40b895945603d0ffe4ce22` (23 December 2026); the direct-builder overlap correction is in Worker 2 PR #301.
 
 This describes the implemented historical labelling, walk-forward splitting, candidate training and forecast-evaluation interfaces. It does not authorise training against owner data, lower promotion gates or claim that a historical candle simulation reproduces exchange execution.
 
