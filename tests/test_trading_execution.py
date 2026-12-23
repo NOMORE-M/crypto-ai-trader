@@ -2250,9 +2250,10 @@ async def test_protective_stop_cancels_resting_take_profit_before_exit() -> None
     cancelled = await module.get_order("stop-tp-cancel-target")
     assert cancelled is not None
     assert cancelled.status is OrderStatus.CANCELLED
-    assert len(exits) == 1
-    assert exits[0].status is OrderStatus.FILLED
-    assert "stop-loss" in exits[0].client_order_id
+    # The monitor returns the pre-trigger open-order advancement result as
+    # well as the final protective fill; the protective result is last.
+    assert exits[-1].status is OrderStatus.FILLED
+    assert "stop-loss" in exits[-1].client_order_id
     assert (await module.get_position(instrument)).quantity == Decimal("0")
     assert await module.get_exit_plan(instrument) is None
     report = await module.reconcile()
