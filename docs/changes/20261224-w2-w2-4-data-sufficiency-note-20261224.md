@@ -1,5 +1,4 @@
 # W2-4 — data sufficiency note
-
 - Snapshot: `4ebc5ac27b74ea0c4fa53ed46291bdbda13d575f`.
 - Inventory committed surge-label, synthetic-evaluation and mocked archive-import fixtures only.
 - Primary synthetic universe: 6 observations, 1 event, one 15m horizon, one UTC date.
