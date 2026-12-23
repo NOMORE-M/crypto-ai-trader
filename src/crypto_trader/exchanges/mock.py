@@ -22,6 +22,7 @@ from ..market_intelligence import (
     OrderBookSnapshot,
 )
 from .base import (
+    HARD_MAXIMUM_ORDER_QUANTITY,
     ExchangeAccountSnapshot,
     ExchangeAdapterError,
     ExchangeBalance,
@@ -29,7 +30,6 @@ from .base import (
     ExchangePosition,
     ExchangeReconciliationReport,
     FeeSchedule,
-    HARD_MAXIMUM_ORDER_QUANTITY,
     RateLimit,
     SpotProtectiveOcoRequest,
     SpotProtectiveOcoResult,
