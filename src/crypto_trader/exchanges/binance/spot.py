@@ -121,7 +121,6 @@ class BinanceSpotAdapter:
             item.exchange_id != "binance"
             or item.market_type != "crypto"
             or item.product_type != "spot"
-            or item.supports_short
             for item in tracked
         ):
             raise ValueError("Binance adapter accepts Spot-only long instruments.")
@@ -1937,7 +1936,6 @@ class BinanceSpotAdapter:
             instrument.exchange_id != self.exchange_id
             or instrument.market_type != "crypto"
             or instrument.product_type != "spot"
-            or instrument.supports_short
             or not instrument.supports_long
             or not instrument.is_active
         ):
@@ -1957,7 +1955,6 @@ class BinanceSpotAdapter:
             instrument.exchange_id != "binance"
             or instrument.market_type != "crypto"
             or instrument.product_type != "spot"
-            or instrument.supports_short
             or not instrument.supports_long
             or not instrument.is_active
         ):

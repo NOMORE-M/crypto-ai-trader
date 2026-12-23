@@ -124,7 +124,7 @@ class FakeMarketData:
         return None
 
 
-def instrument() -> Instrument:
+def instrument(*, legacy_supports_short: bool = False) -> Instrument:
     return Instrument(
         exchange_id="binance",
         symbol="BTC/USDT",
@@ -133,7 +133,7 @@ def instrument() -> Instrument:
         market_type="crypto",
         product_type="spot",
         supports_long=True,
-        supports_short=False,
+        supports_short=legacy_supports_short,
     )
 
 
@@ -202,6 +202,23 @@ async def test_binance_adapter_is_read_only_by_default() -> None:
         await adapter.submit_order(order(clock, pair))
     assert locked.value.code is ExchangeErrorCode.PERMISSION
     assert requests == []
+    await adapter.close()
+
+
+@pytest.mark.asyncio
+async def test_legacy_short_flag_does_not_reclassify_binance_spot_instrument() -> None:
+    clock = FakeClock()
+    legacy_pair = instrument(legacy_supports_short=True)
+    adapter = make_adapter(
+        httpx.MockTransport(lambda request: httpx.Response(200, json={})),
+        clock,
+        legacy_pair,
+    )
+
+    assert adapter.capabilities.product_types == ("spot",)
+    adapter._validate_instrument(legacy_pair)
+    assert adapter._symbol(legacy_pair) == "BTCUSDT"
+    assert legacy_pair.supports_short is True
     await adapter.close()
 
 
