@@ -1905,7 +1905,9 @@ class BinanceSpotAdapter:
         seen_trade_ids: set[str] = set()
         unique_rows: list[Mapping[str, Any]] = []
         for row in rows:
-            raw_trade_id = row.get("id", row.get("tradeId"))
+            raw_trade_id = row.get("id")
+            if raw_trade_id is None:
+                raw_trade_id = row.get("tradeId")
             if raw_trade_id is not None:
                 trade_id = str(raw_trade_id)
                 if trade_id in seen_trade_ids:
