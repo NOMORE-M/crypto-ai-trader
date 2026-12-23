@@ -461,7 +461,7 @@ def test_prediction_features_reject_non_positive_quiet_base_low() -> None:
         ),
     )
 
-    with pytest.raises(PredictionInputError, match="quiet base low must be positive"):
+    with pytest.raises(PredictionInputError, match="(?i)quiet base low must be positive"):
         PredictionFeatures.from_analysis(enriched)
 
 def test_upward_surge_without_after_cost_edge_abstains() -> None:
