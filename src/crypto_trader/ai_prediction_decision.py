@@ -37,6 +37,12 @@ from .market_intelligence import MarketAnalysis, TrendRegime, VolatilityRegime
 MODULE_ID = "03"
 MODULE_NAME = "AI PREDICTION & DECISION-MAKING"
 
+# Version 2 adds the frozen one-third-of-target late-entry eligibility guard.
+# TradeDecision defaults to v1 so persisted/manual legacy decisions remain readable.
+DECISION_POLICY_VERSION = 2
+_SURGE_TARGET_RETURN = Decimal("0.05")
+_SURGE_ENTRY_LIMIT_FRACTION = _SURGE_TARGET_RETURN / Decimal("3")
+
 _ZERO = Decimal("0")
 _ONE = Decimal("1")
 _DEFAULT_FUTURE_TOLERANCE = timedelta(seconds=5)
@@ -97,8 +103,16 @@ class PredictionFeatures:
     context_confidence: Decimal
     data_quality_score: Decimal
     additional_features: Mapping[str, Decimal | None] = field(default_factory=dict)
+    quiet_base_low_12_bars: Decimal | None = None
 
     def __post_init__(self) -> None:
+        if self.quiet_base_low_12_bars is not None:
+            if (
+                not isinstance(self.quiet_base_low_12_bars, Decimal)
+                or not self.quiet_base_low_12_bars.is_finite()
+                or self.quiet_base_low_12_bars <= _ZERO
+            ):
+                raise PredictionInputError("Quiet base low must be positive and finite.")
         values: dict[str, Decimal | None] = {}
         for name, value in self.additional_features.items():
             if not re.fullmatch(r"[a-z][a-z0-9_.-]{0,127}", name):
@@ -140,6 +154,21 @@ class PredictionFeatures:
         if features.latest_close <= _ZERO:
             raise PredictionInputError("Latest close must be positive.")
 
+        quiet_base_low = features.additional_features.get(
+            "surge.quiet_base_low_12_bars"
+        )
+        if quiet_base_low is not None:
+            if analysis.timeframe.strip().lower() != "5m":
+                raise PredictionInputError(
+                    "Quiet base low decision context requires a 5m feature timeframe."
+                )
+            if (
+                not isinstance(quiet_base_low, Decimal)
+                or not quiet_base_low.is_finite()
+                or quiet_base_low <= _ZERO
+            ):
+                raise PredictionInputError("Quiet base low must be positive and finite.")
+
         optional_values = (
             ("return_1", features.return_1),
             ("return_3", features.return_3),
@@ -177,7 +206,12 @@ class PredictionFeatures:
             trend_strength=context.trend_strength,
             context_confidence=context.confidence,
             data_quality_score=normalised_quality_score,
-            additional_features=features.additional_features,
+            additional_features={
+                name: value
+                for name, value in features.additional_features.items()
+                if name != "surge.quiet_base_low_12_bars"
+            },
+            quiet_base_low_12_bars=quiet_base_low,
         )
 
 
@@ -267,7 +301,7 @@ class PredictionConfig:
 
 @dataclass(frozen=True, slots=True)
 class DecisionPolicy:
-    """Configure the upward-surge probability and after-cost edge thresholds."""
+    """Configure the versioned upward-surge probability and after-cost edge policy."""
 
     surge_probability_threshold: Decimal = Decimal("0.70")
     minimum_edge_after_costs: Decimal = _ZERO
@@ -298,9 +332,16 @@ class TradeDecision:
     model_version: str
     reasons: tuple[str, ...]
     requires_risk_approval: bool = True
+    decision_policy_version: int = 1
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "assessed_at", _aware_utc(self.assessed_at, "assessed_at"))
+        if (
+            isinstance(self.decision_policy_version, bool)
+            or not isinstance(self.decision_policy_version, int)
+            or self.decision_policy_version <= 0
+        ):
+            raise ValueError("Decision policy version must be a positive integer.")
         _probability(self.confidence, "decision confidence")
         _probability(self.probability_up, "probability_up")
         _probability(self.probability_down, "probability_down")
@@ -328,6 +369,9 @@ class TradeDecisionEngine:
         forecast: ModelForecast,
         estimated_round_trip_cost: Decimal | None,
         assessed_at: datetime,
+        *,
+        latest_close: Decimal | None = None,
+        quiet_base_low_12_bars: Decimal | None = None,
     ) -> TradeDecision:
         if estimated_round_trip_cost is not None:
             _finite_decimal(estimated_round_trip_cost, "estimated round-trip cost")
@@ -349,13 +393,27 @@ class TradeDecisionEngine:
             required_edge = estimated_round_trip_cost + self.policy.minimum_edge_after_costs
             if not is_surge:
                 reasons.append("upward_surge_probability_below_threshold")
-            elif not instrument.supports_long:
-                reasons.append("long_not_supported_by_instrument")
-            elif forecast.expected_return <= required_edge:
-                reasons.append("upward_surge_expected_return_does_not_cover_costs")
+            elif latest_close is None or quiet_base_low_12_bars is None:
+                reasons.append("quiet_base_low_12_bars_unavailable")
             else:
-                direction = TradeDirection.LONG
-                reasons.append("calibrated_upward_surge_and_after_cost_edge_met")
+                _finite_decimal(latest_close, "latest close for late-entry guard")
+                _finite_decimal(quiet_base_low_12_bars, "quiet base low for late-entry guard")
+                if latest_close <= _ZERO or quiet_base_low_12_bars <= _ZERO:
+                    raise PredictionInputError(
+                        "Late-entry guard prices must be positive."
+                    )
+                maximum_entry_close = quiet_base_low_12_bars * (
+                    _ONE + _SURGE_ENTRY_LIMIT_FRACTION
+                )
+                if latest_close > maximum_entry_close:
+                    reasons.append("late_entry_guard_exceeded")
+                elif not instrument.supports_long:
+                    reasons.append("long_not_supported_by_instrument")
+                elif forecast.expected_return <= required_edge:
+                    reasons.append("upward_surge_expected_return_does_not_cover_costs")
+                else:
+                    direction = TradeDirection.LONG
+                    reasons.append("calibrated_upward_surge_and_after_cost_edge_met")
 
         if is_surge:
             reasons.append("upward_surge_probability_threshold_met")
@@ -374,6 +432,7 @@ class TradeDecisionEngine:
             model_id=forecast.model_id,
             model_version=forecast.model_version,
             reasons=tuple(reasons),
+            decision_policy_version=DECISION_POLICY_VERSION,
         )
 
 
@@ -435,6 +494,8 @@ class AIPredictionDecisionModule:
             forecast=forecast,
             estimated_round_trip_cost=estimated_round_trip_cost,
             assessed_at=now,
+            latest_close=features.latest_close,
+            quiet_base_low_12_bars=features.quiet_base_low_12_bars,
         )
         return PredictionAssessment(
             features=features,
@@ -729,6 +790,7 @@ class IndependentRiskManager:
 __all__ = [
     "MODULE_ID",
     "MODULE_NAME",
+    "DECISION_POLICY_VERSION",
     "PredictionError",
     "PredictionInputError",
     "ModelForecastError",
