@@ -26,6 +26,7 @@ from .ai_prediction_decision import (
     PortfolioRiskSnapshot,
     RiskLimits,
 )
+from .exchanges.base import HARD_MAXIMUM_ORDER_QUANTITY
 from .foundation import (
     AppSettings,
     Clock,
@@ -441,6 +442,7 @@ class PaperExecutionConfig:
     maximum_open_positions: int = 5
     # Hard portfolio/order caps, expressed in the configured quote asset.
     maximum_order_notional: Decimal = Decimal("1000")
+    maximum_order_quantity: Decimal = HARD_MAXIMUM_ORDER_QUANTITY
     maximum_instrument_exposure_fraction: Decimal = Decimal("0.25")
     maximum_portfolio_exposure_fraction: Decimal = Decimal("0.60")
     maximum_daily_loss_fraction: Decimal = Decimal("0.05")
@@ -471,6 +473,15 @@ class PaperExecutionConfig:
             or self.slippage_basis_points >= _TEN_THOUSAND
         ):
             raise ValueError("slippage_basis_points must be in [0, 10000).")
+        if (
+            not isinstance(self.maximum_order_quantity, Decimal)
+            or not self.maximum_order_quantity.is_finite()
+            or self.maximum_order_quantity <= _ZERO
+            or self.maximum_order_quantity > HARD_MAXIMUM_ORDER_QUANTITY
+        ):
+            raise ValueError(
+                "maximum_order_quantity must be positive and at most the hard maximum."
+            )
         if self.maximum_fill_quantity_per_tick is not None:
             if (
                 not isinstance(self.maximum_fill_quantity_per_tick, Decimal)
@@ -541,6 +552,12 @@ class PaperExecutionConfig:
             maximum_order_notional = Decimal(
                 source.get("PAPER_TRADING_MAX_ORDER_NOTIONAL", "1000")
             )
+            maximum_order_quantity = Decimal(
+                source.get(
+                    "PAPER_TRADING_MAX_ORDER_QUANTITY",
+                    format(HARD_MAXIMUM_ORDER_QUANTITY, "f"),
+                )
+            )
             maximum_instrument_exposure_fraction = Decimal(
                 source.get("PAPER_TRADING_MAX_INSTRUMENT_EXPOSURE_FRACTION", "0.25")
             )
@@ -589,6 +606,7 @@ class PaperExecutionConfig:
             order_expiry_seconds=order_expiry,
             maximum_open_positions=maximum_open_positions,
             maximum_order_notional=maximum_order_notional,
+            maximum_order_quantity=maximum_order_quantity,
             maximum_instrument_exposure_fraction=maximum_instrument_exposure_fraction,
             maximum_portfolio_exposure_fraction=maximum_portfolio_exposure_fraction,
             maximum_daily_loss_fraction=maximum_daily_loss_fraction,
@@ -3052,6 +3070,14 @@ class TradingExecutionModule(OrderExecutor):
                     ("paper_short_covers_not_supported",),
                 )
                 return self._require_result(order.client_order_id)
+            if order.quantity > self.config.maximum_order_quantity:
+                self.store.set_order_state(
+                    order.client_order_id,
+                    OrderStatus.REJECTED,
+                    now,
+                    ("maximum_order_quantity_exceeded",),
+                )
+                return self._require_result(order.client_order_id)
 
             if _ticker_override is None:
                 try:
@@ -3335,6 +3361,15 @@ class TradingExecutionModule(OrderExecutor):
                         OrderStatus.CANCELLED,
                         self.clock.now_utc(),
                         ("paper_short_covers_not_supported",),
+                    )
+                    results.append(self._require_result(order.client_order_id))
+                    continue
+                if order.quantity > self.config.maximum_order_quantity:
+                    self.store.set_order_state(
+                        order.client_order_id,
+                        OrderStatus.CANCELLED,
+                        self.clock.now_utc(),
+                        ("maximum_order_quantity_exceeded",),
                     )
                     results.append(self._require_result(order.client_order_id))
                     continue
