@@ -916,8 +916,8 @@ def evaluate_surge_universe(
         by_symbol_rows[row.instrument_key].append(row)
         by_day_rows[row.feature_as_of.date().isoformat()].append(row)
     by_horizon = {
-        name: _summarise(rows, complete_scans.get(name, 0))
-        for name, rows in by_horizon_rows.items()
+        name: _summarise(by_horizon_rows.get(name, ()), complete_scans.get(name, 0))
+        for name, _duration in DEFAULT_SURGE_HORIZONS
     }
     by_symbol = {
         name: _summarise(rows, all_complete_scans)
