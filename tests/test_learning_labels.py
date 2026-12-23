@@ -10,9 +10,18 @@ def test_learning_application_reexports_historical_label_contracts() -> None:
     assert learning_application.LabelledTrainingExample is learning_labels.LabelledTrainingExample
     assert learning_application.LearningApplicationError is learning_labels.LearningApplicationError
     assert learning_application.InvalidTrainingDataError is learning_labels.InvalidTrainingDataError
-    assert learning_application.InsufficientLiveCandleHistoryError is learning_labels.InsufficientLiveCandleHistoryError
-    assert learning_application.IncompleteOutcomeWindowError is learning_labels.IncompleteOutcomeWindowError
-    assert learning_application.InvalidEvaluationDataError is learning_labels.InvalidEvaluationDataError
+    assert (
+        learning_application.InsufficientLiveCandleHistoryError
+        is learning_labels.InsufficientLiveCandleHistoryError
+    )
+    assert (
+        learning_application.IncompleteOutcomeWindowError
+        is learning_labels.IncompleteOutcomeWindowError
+    )
+    assert (
+        learning_application.InvalidEvaluationDataError
+        is learning_labels.InvalidEvaluationDataError
+    )
     assert learning_application._has_partial_candles is learning_labels._has_partial_candles
     assert (
         learning_application._DEFAULT_SURGE_LABEL_CONFIGURATION_FINGERPRINT

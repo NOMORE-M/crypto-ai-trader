@@ -73,6 +73,21 @@ from .foundation import _require_finite_decimal as _finite_decimal
 from .foundation import _require_probability as _probability
 from .foundation import _round_down_to_increment as _application_round_down
 from .foundation import _to_milliseconds as _application_milliseconds
+from .learning_labels import (
+    HistoricalOutcomeLabeler,
+    IncompleteOutcomeWindowError,
+    InsufficientLiveCandleHistoryError,
+    InvalidEvaluationDataError,
+    InvalidTrainingDataError,
+    LabelledTrainingExample,
+    LearningApplicationError,
+    OutcomeLabel,
+    _DEFAULT_DIRECTIONAL_DEADBAND,
+    _DEFAULT_SURGE_LABEL_CONFIGURATION_FINGERPRINT,
+    _DEFAULT_SURGE_THRESHOLD,
+    _has_partial_candles,
+)
+
 from .market_intelligence import (
     Candle,
     CandleBackfillResult,
@@ -91,21 +106,6 @@ from .market_intelligence import (
     _timeframe_duration,
 )
 from .trading_execution import PaperExecutionConfig, TradingExecutionModule
-
-from .learning_labels import (
-    HistoricalOutcomeLabeler,
-    IncompleteOutcomeWindowError,
-    InsufficientLiveCandleHistoryError,
-    InvalidEvaluationDataError,
-    InvalidTrainingDataError,
-    LabelledTrainingExample,
-    LearningApplicationError,
-    OutcomeLabel,
-    _DEFAULT_DIRECTIONAL_DEADBAND,
-    _DEFAULT_SURGE_LABEL_CONFIGURATION_FINGERPRINT,
-    _DEFAULT_SURGE_THRESHOLD,
-    _has_partial_candles,
-)
 
 MODULE_ID = "05"
 MODULE_NAME = "LEARNING & APPLICATION"
