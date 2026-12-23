@@ -1289,50 +1289,11 @@ class BinanceSpotAdapter:
             outcome_unknown=True,
         )
 
-    async def _submit_order_locked(self, order: OrderRequest) -> OrderResult:
-        self._ensure_open()
-        self._ensure_credentials()
-        if not self._allow_trading:
-            raise ExchangeAdapterError(
-                ExchangeErrorCode.PERMISSION,
-                "Binance order placement is locked.",
-            )
-        if self._halted or self._read_halt_state():
-            self._halted = True
-            raise ExchangeAdapterError(
-                ExchangeErrorCode.EXCHANGE_HALTED,
-                "Binance adapter kill switch is active.",
-            )
-        self._validate_instrument(order.instrument)
-        if order.quantity > self._maximum_order_quantity:
-            raise ExchangeAdapterError(
-                ExchangeErrorCode.INVALID_ORDER,
-                "Binance Spot order quantity exceeds the configured hard maximum.",
-            )
-        if not re.fullmatch(r"[A-Za-z0-9._:/-]{1,36}", order.client_order_id):
-            raise ExchangeAdapterError(
-                ExchangeErrorCode.INVALID_ORDER,
-                "Client order ID must be 1-36 safe ASCII characters.",
-            )
-        # Spot has no venue-level reduceOnly parameter. Preserve the shared
-        # order contract by validating local long inventory and free base balance,
-        # then submit a normal SELL with no unsupported Binance parameter.
-        if order.side is OrderSide.SELL and not order.reduce_only:
-            raise ExchangeAdapterError(
-                ExchangeErrorCode.INVALID_ORDER,
-                "Binance Spot sells must be marked reduce_only.",
-            )
-        if order.reduce_only and order.side is not OrderSide.SELL:
-            raise ExchangeAdapterError(
-                ExchangeErrorCode.INVALID_ORDER,
-                "Binance Spot reduce_only orders must sell an existing long position.",
-            )
-        symbol = self._symbol(order.instrument)
-        fingerprint = self._fingerprint(order)
-        recovered = await self._recover_existing_order(order, symbol, fingerprint)
-        if recovered is not None:
-            return recovered
-
+    async def _validate_account_order_eligibility(
+        self,
+        order: OrderRequest,
+    ) -> None:
+        """Require Spot permission, a reconciled account and valid local inventory."""
         account = await self._account()
         permissions = account.get("permissions")
         if (
@@ -1381,6 +1342,53 @@ class BinanceSpotAdapter:
                     ExchangeErrorCode.INVALID_ORDER,
                     "Spot reduce-only sell exceeds the locally tracked position quantity.",
                 )
+
+
+    async def _submit_order_locked(self, order: OrderRequest) -> OrderResult:
+        self._ensure_open()
+        self._ensure_credentials()
+        if not self._allow_trading:
+            raise ExchangeAdapterError(
+                ExchangeErrorCode.PERMISSION,
+                "Binance order placement is locked.",
+            )
+        if self._halted or self._read_halt_state():
+            self._halted = True
+            raise ExchangeAdapterError(
+                ExchangeErrorCode.EXCHANGE_HALTED,
+                "Binance adapter kill switch is active.",
+            )
+        self._validate_instrument(order.instrument)
+        if order.quantity > self._maximum_order_quantity:
+            raise ExchangeAdapterError(
+                ExchangeErrorCode.INVALID_ORDER,
+                "Binance Spot order quantity exceeds the configured hard maximum.",
+            )
+        if not re.fullmatch(r"[A-Za-z0-9._:/-]{1,36}", order.client_order_id):
+            raise ExchangeAdapterError(
+                ExchangeErrorCode.INVALID_ORDER,
+                "Client order ID must be 1-36 safe ASCII characters.",
+            )
+        # Spot has no venue-level reduceOnly parameter. Preserve the shared
+        # order contract by validating local long inventory and free base balance,
+        # then submit a normal SELL with no unsupported Binance parameter.
+        if order.side is OrderSide.SELL and not order.reduce_only:
+            raise ExchangeAdapterError(
+                ExchangeErrorCode.INVALID_ORDER,
+                "Binance Spot sells must be marked reduce_only.",
+            )
+        if order.reduce_only and order.side is not OrderSide.SELL:
+            raise ExchangeAdapterError(
+                ExchangeErrorCode.INVALID_ORDER,
+                "Binance Spot reduce_only orders must sell an existing long position.",
+            )
+        symbol = self._symbol(order.instrument)
+        fingerprint = self._fingerprint(order)
+        recovered = await self._recover_existing_order(order, symbol, fingerprint)
+        if recovered is not None:
+            return recovered
+
+        await self._validate_account_order_eligibility(order)
 
         ticker = await self.get_ticker(order.instrument)
         price = order.limit_price or (
