@@ -6601,6 +6601,62 @@ def test_non_overlapping_outcome_sampler_rejects_duplicate_instrument_timestamps
         TemporalDatasetSplitter.purge_overlapping_outcomes((example, duplicate))
 
 
+def test_build_and_train_candidate_purges_overlapping_horizon_examples(
+    monkeypatch,
+) -> None:
+    learning = _test_learning_module()
+    analyses = tuple(analysis_for(candle(index)) for index in range(12))
+    labelled = tuple(
+        labelled_example(index, horizon=HORIZON_90M)
+        for index in range(10)
+    )
+    captured_splits: list[WalkForwardSplit] = []
+    candidate_marker = object()
+
+    def build_analysis(*args: Any, **kwargs: Any) -> tuple[MarketAnalysis, ...]:
+        return analyses
+
+    def label_examples(
+        selected_analyses: tuple[MarketAnalysis, ...],
+        candles: tuple[Candle, ...],
+        horizon: PredictionHorizon,
+    ) -> tuple[LabelledTrainingExample, ...]:
+        return labelled
+
+    def capture_candidate(
+        split: WalkForwardSplit,
+        *,
+        model_id: str,
+        model_version: str,
+    ) -> object:
+        captured_splits.append(split)
+        return candidate_marker
+
+    monkeypatch.setattr(learning, "build_historical_analysis", build_analysis)
+    monkeypatch.setattr(learning, "label_historical_examples", label_examples)
+    monkeypatch.setattr(learning, "train_candidate", capture_candidate)
+
+    result = learning.build_and_train_candidate(
+        instrument(),
+        "1m",
+        tuple(candle(index) for index in range(12)),
+        HORIZON_90M,
+        model_id="non-overlapping-helper",
+        model_version="test",
+        training_fraction=0.6,
+        validation_fraction=0.2,
+    )
+
+    assert result is candidate_marker
+    assert len(captured_splits) == 1
+    split = captured_splits[0]
+    for partition in (split.training, split.validation, split.test):
+        assert all(
+            right.features.as_of >= left.outcome.outcome_end_time
+            for left, right in zip(partition, partition[1:], strict=False)
+        )
+
+
 def test_old_model_artifact_sampling_method_defaults_to_legacy() -> None:
     candidate = LinearModelTrainer(
         LinearModelTrainingConfig(

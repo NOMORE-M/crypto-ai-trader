@@ -1087,6 +1087,12 @@ class TemporalDatasetSplitter:
         instrument_holdout_fraction: float = 0.0,
         minimum_training_instruments: int = 1,
     ) -> WalkForwardSplit:
+        """Split pre-sampled rows and purge forward outcomes at time boundaries.
+
+        Dense same-instrument horizon samples must first pass through
+        purge_overlapping_outcomes(); this method does not thin rows inside a
+        partition.
+        """
         if not math.isfinite(training_fraction) or not math.isfinite(validation_fraction):
             raise ValueError("Split fractions must be finite.")
         if training_fraction <= 0 or validation_fraction <= 0:
@@ -6860,6 +6866,7 @@ class LearningApplicationModule:
         instrument_holdout_fraction: float = 0.0,
         minimum_training_instruments: int = 1,
     ) -> WalkForwardSplit:
+        """Split already non-overlapping examples into chronological partitions."""
         return self.dataset_splitter.split(
             examples,
             training_fraction=training_fraction,
@@ -7137,7 +7144,7 @@ class LearningApplicationModule:
         validation_fraction: float = 0.15,
         embargo: timedelta = timedelta(0),
     ) -> ModelTrainingCandidate:
-        """Run point-in-time features, future-only labels and a purged model split."""
+        """Build a candidate after removing overlapping outcomes before splitting."""
         analyses = self.build_historical_analysis(
             instrument,
             timeframe,
@@ -7146,8 +7153,13 @@ class LearningApplicationModule:
             maximum_feature_lookback_candles=maximum_feature_lookback_candles,
         )
         labelled = self.label_historical_examples(analyses, candles, horizon)
+        # Match the scheduled trainer: one market's forward outcome candle path
+        # must not be counted repeatedly across fit, calibration or held-out rows.
+        non_overlapping, _ = TemporalDatasetSplitter.purge_overlapping_outcomes(
+            labelled
+        )
         split = self.create_walk_forward_split(
-            labelled,
+            non_overlapping,
             training_fraction=training_fraction,
             validation_fraction=validation_fraction,
             embargo=embargo,

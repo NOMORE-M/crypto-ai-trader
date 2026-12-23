@@ -2,7 +2,7 @@
 
 **Status:** source-derived research/evaluation contract; not a strategy approval.  
 **Owner:** Worker 2. Worker 1 owns execution and risk implementation.  
-**Source checked:** `src/crypto_trader/market_intelligence.py`, `ai_prediction_decision.py`, and `learning_application.py` on main `c38e03ee49f5629169b7cf8c5b201f8133889269` (23 December 2026).
+**Source checked:** `market_intelligence.py`, `ai_prediction_decision.py`, and `learning_application.py` on main `986fd839014b5fab6f40b895945603d0ffe4ce22` (23 December 2026); the direct-builder overlap correction is in Worker 2 PR #301.
 
 This describes the implemented historical labelling, walk-forward splitting, candidate training and forecast-evaluation interfaces. It does not authorise training against owner data, lower promotion gates or claim that a historical candle simulation reproduces exchange execution.
 
@@ -33,7 +33,7 @@ The standard split accepts one horizon and unique feature-time rows. Its duplica
 
 Defaults are 70% training, 15% validation and the remaining 15% test by unique chronological feature timestamps. Optional instrument holdout is deterministic: full provenance keys are SHA-256 ordered and the chosen holdout markets are excluded from fitting and reserved for the later test partition. When no holdout fraction is configured, the test partition is the later chronological partition for the fitted instruments.
 
-Forward outcomes are purged across boundaries: training outcomes must end strictly before validation start minus embargo; validation outcomes must end strictly before test start minus embargo. The splitter's non-overlap sampler groups by full instrument provenance and timeframe and retains a next feature only when it does not overlap the previous retained outcome interval. It requires one horizon and rejects duplicate/unordered feature times inside a group.
+Forward outcomes are purged across boundaries: training outcomes must end strictly before validation start minus embargo; validation outcomes must end strictly before test start minus embargo. Dense same-instrument horizon rows must also be made non-overlapping before the chronological split: `purge_overlapping_outcomes()` groups by full instrument provenance and timeframe and retains a next feature only when it does not overlap the previous retained outcome interval. It requires one horizon and rejects duplicate/unordered feature times inside a group. `TemporalDatasetSplitter.split()` and `create_walk_forward_split()` apply boundary purging but assume this per-instrument non-overlap preprocessing has already happened. The convenience `build_and_train_candidate()` applies the non-overlap purge automatically.
 
 The research-only directional-barrier fold builder adds expanding chronological windows crossed with rotating, hash-stable unseen-instrument groups. It checks instrument disjointness and purges outcomes at every train/validation/test boundary. It is an analysis tool, not an automatic promotion gate.
 
