@@ -3856,6 +3856,112 @@ class TradingExecutionModule(OrderExecutor):
         self._ensure_open()
         self.store.delete_exit_plan(instrument)
 
+    async def _execute_triggered_protective_exit(
+        self,
+        plan: PaperExitPlan,
+        trigger: str,
+        exit_side: OrderSide,
+    ) -> OrderResult | None:
+        """Revalidate, preflight and submit an already-triggered protective exit."""
+        await self._cancel_open_orders_for_instrument(
+            plan.instrument,
+            "protective_exit_triggered",
+        )
+        position = self.store.get_position(plan.instrument)
+        if position.quantity == _ZERO:
+            self.store.delete_exit_plan(plan.instrument)
+            return None
+        plan_quantity = min(plan.quantity, abs(position.quantity))
+        if plan_quantity <= _ZERO:
+            self.store.delete_exit_plan(plan.instrument)
+            return None
+        # Revalidate after order cancellation. The same quote snapshot is
+        # then used for both the minimum-notional preflight and the fill.
+        now = _aware_utc(self.clock.now_utc(), "clock time")
+        try:
+            ticker = await self._get_valid_ticker(plan.instrument)
+        except Exception as exc:
+            # The trigger has already fired; preserve it without guessing a price.
+            await self._record_protective_quote_unavailable(plan.instrument, exc)
+            self.store.defer_exit_plan(
+                plan.instrument,
+                reason="protective_exit_executable_price_unavailable",
+                trigger=trigger,
+                side=exit_side,
+                price_basis="executable_quote_unavailable",
+                executable_price=None,
+                minimum_notional=plan.instrument.min_notional,
+                checked_at=now,
+            )
+            return None
+        await self._reset_protective_quote_unavailable(plan.instrument)
+        self.store.update_mark(
+            plan.instrument, ticker.last_price, ticker.observed_at
+        )
+        digest = hashlib.sha256(
+            _instrument_key(plan.instrument).encode("utf-8")
+        ).hexdigest()[:16]
+        quantity_token = format(plan_quantity.normalize(), "f")
+        quantity_hash = hashlib.sha256(
+            quantity_token.encode("ascii")
+        ).hexdigest()[:8]
+        client_order_id = (
+            f"protect-{digest}-{quantity_hash}-"
+            f"{int(now.timestamp() * 1000)}-{trigger}"
+        )
+        exit_order = OrderRequest(
+            instrument=plan.instrument,
+            side=exit_side,
+            order_type=OrderType.MARKET,
+            quantity=plan_quantity,
+            client_order_id=client_order_id,
+            created_at=now,
+            reduce_only=True,
+        )
+        execution_price = self._execution_price(exit_order, ticker)
+        price_basis = (
+            "best_bid_after_slippage"
+            if ticker.bid_price is not None
+            else "last_trade_after_slippage"
+        )
+        minimum_notional = plan.instrument.min_notional
+        if execution_price is None:
+            self.store.defer_exit_plan(
+                plan.instrument,
+                reason="protective_exit_executable_price_unavailable",
+                trigger=trigger,
+                side=exit_side,
+                price_basis=price_basis,
+                executable_price=None,
+                minimum_notional=minimum_notional,
+                checked_at=now,
+            )
+            return None
+        if (
+            minimum_notional is not None
+            and plan_quantity * execution_price < minimum_notional
+        ):
+            self.store.defer_exit_plan(
+                plan.instrument,
+                reason="minimum_order_notional_not_met",
+                trigger=trigger,
+                side=exit_side,
+                price_basis=price_basis,
+                executable_price=execution_price,
+                minimum_notional=minimum_notional,
+                checked_at=now,
+            )
+            return None
+
+        if plan.deferred_reason is not None:
+            self.store.clear_deferred_exit_plan(plan.instrument, now)
+        result = await self.submit_order(
+            exit_order,
+            _ticker_override=ticker,
+        )
+        return result
+
+
     async def process_protective_exits(
         self,
         *,
@@ -3989,103 +4095,13 @@ class TradingExecutionModule(OrderExecutor):
                     )
                 continue
 
-            await self._cancel_open_orders_for_instrument(
-                plan.instrument,
-                "protective_exit_triggered",
+            result = await self._execute_triggered_protective_exit(
+                plan,
+                trigger,
+                exit_side,
             )
-            position = self.store.get_position(plan.instrument)
-            if position.quantity == _ZERO:
-                self.store.delete_exit_plan(plan.instrument)
-                continue
-            plan_quantity = min(plan.quantity, abs(position.quantity))
-            if plan_quantity <= _ZERO:
-                self.store.delete_exit_plan(plan.instrument)
-                continue
-            # Revalidate after order cancellation. The same quote snapshot is
-            # then used for both the minimum-notional preflight and the fill.
-            now = _aware_utc(self.clock.now_utc(), "clock time")
-            try:
-                ticker = await self._get_valid_ticker(plan.instrument)
-            except Exception as exc:
-                # The trigger has already fired; preserve it without guessing a price.
-                await self._record_protective_quote_unavailable(plan.instrument, exc)
-                self.store.defer_exit_plan(
-                    plan.instrument,
-                    reason="protective_exit_executable_price_unavailable",
-                    trigger=trigger,
-                    side=exit_side,
-                    price_basis="executable_quote_unavailable",
-                    executable_price=None,
-                    minimum_notional=plan.instrument.min_notional,
-                    checked_at=now,
-                )
-                continue
-            await self._reset_protective_quote_unavailable(plan.instrument)
-            self.store.update_mark(
-                plan.instrument, ticker.last_price, ticker.observed_at
-            )
-            digest = hashlib.sha256(
-                _instrument_key(plan.instrument).encode("utf-8")
-            ).hexdigest()[:16]
-            quantity_token = format(plan_quantity.normalize(), "f")
-            quantity_hash = hashlib.sha256(
-                quantity_token.encode("ascii")
-            ).hexdigest()[:8]
-            client_order_id = (
-                f"protect-{digest}-{quantity_hash}-"
-                f"{int(now.timestamp() * 1000)}-{trigger}"
-            )
-            exit_order = OrderRequest(
-                instrument=plan.instrument,
-                side=exit_side,
-                order_type=OrderType.MARKET,
-                quantity=plan_quantity,
-                client_order_id=client_order_id,
-                created_at=now,
-                reduce_only=True,
-            )
-            execution_price = self._execution_price(exit_order, ticker)
-            price_basis = (
-                "best_bid_after_slippage"
-                if ticker.bid_price is not None
-                else "last_trade_after_slippage"
-            )
-            minimum_notional = plan.instrument.min_notional
-            if execution_price is None:
-                self.store.defer_exit_plan(
-                    plan.instrument,
-                    reason="protective_exit_executable_price_unavailable",
-                    trigger=trigger,
-                    side=exit_side,
-                    price_basis=price_basis,
-                    executable_price=None,
-                    minimum_notional=minimum_notional,
-                    checked_at=now,
-                )
-                continue
-            if (
-                minimum_notional is not None
-                and plan_quantity * execution_price < minimum_notional
-            ):
-                self.store.defer_exit_plan(
-                    plan.instrument,
-                    reason="minimum_order_notional_not_met",
-                    trigger=trigger,
-                    side=exit_side,
-                    price_basis=price_basis,
-                    executable_price=execution_price,
-                    minimum_notional=minimum_notional,
-                    checked_at=now,
-                )
-                continue
-
-            if plan.deferred_reason is not None:
-                self.store.clear_deferred_exit_plan(plan.instrument, now)
-            result = await self.submit_order(
-                exit_order,
-                _ticker_override=ticker,
-            )
-            results.append(result)
+            if result is not None:
+                results.append(result)
         return tuple(results)
 
     async def close_position(

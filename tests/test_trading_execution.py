@@ -2218,6 +2218,50 @@ async def test_manual_close_cancels_resting_entry_orders_before_exit() -> None:
 
 
 @pytest.mark.asyncio
+async def test_protective_stop_cancels_resting_take_profit_before_exit() -> None:
+    instrument = make_instrument()
+    clock = FakeClock()
+    module, source = make_module(instrument, clock)
+    opened = await module.submit_order(
+        make_order(instrument, clock, "stop-tp-cancel-open")
+    )
+    assert opened.status is OrderStatus.FILLED
+    await module.set_exit_plan(
+        instrument,
+        stop_loss_price=Decimal("96"),
+        take_profit_price=Decimal("110"),
+    )
+    resting_take_profit = await module.submit_order(
+        make_order(
+            instrument,
+            clock,
+            "stop-tp-cancel-target",
+            side=OrderSide.SELL,
+            order_type=OrderType.LIMIT,
+            limit_price="110",
+            reduce_only=True,
+        )
+    )
+    assert resting_take_profit.status is OrderStatus.OPEN
+
+    source.set_quote(instrument, last="95", bid="94", ask="96")
+    exits = await module.process_protective_exits()
+
+    cancelled = await module.get_order("stop-tp-cancel-target")
+    assert cancelled is not None
+    assert cancelled.status is OrderStatus.CANCELLED
+    # The monitor returns the pre-trigger open-order advancement result as
+    # well as the final protective fill; the protective result is last.
+    assert exits[-1].status is OrderStatus.FILLED
+    assert "stop-loss" in exits[-1].client_order_id
+    assert (await module.get_position(instrument)).quantity == Decimal("0")
+    assert await module.get_exit_plan(instrument) is None
+    report = await module.reconcile()
+    assert report.consistent
+    await module.close()
+
+
+@pytest.mark.asyncio
 async def test_protective_exit_cancels_resting_entry_orders_before_closing() -> None:
     instrument = make_instrument()
     clock = FakeClock()
