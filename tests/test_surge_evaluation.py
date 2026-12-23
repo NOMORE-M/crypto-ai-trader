@@ -29,6 +29,7 @@ def make_instrument(
     symbol: str,
     *,
     increments: bool = True,
+    minimum_quantity: Decimal | None = None,
 ) -> Instrument:
     return Instrument(
         exchange_id="binance",
@@ -38,6 +39,7 @@ def make_instrument(
         product_type="spot",
         supports_long=True,
         supports_short=False,
+        min_quantity=minimum_quantity,
         min_notional=Decimal("1"),
         price_increment=Decimal("0.1") if increments else None,
         quantity_increment=Decimal("0.01") if increments else None,
@@ -77,8 +79,13 @@ def make_series(
     increments: bool = True,
     unseen: bool = False,
     forecasts: bool = True,
+    minimum_quantity: Decimal | None = None,
 ) -> SurgeSymbolSeries:
-    selected = make_instrument(symbol, increments=increments)
+    selected = make_instrument(
+        symbol,
+        increments=increments,
+        minimum_quantity=minimum_quantity,
+    )
     rows = [
         make_candle(selected, index, "100", "100.4", "99.6", "100.2")
         for index in range(12)
@@ -259,6 +266,25 @@ def test_missing_spread_or_exchange_increments_withholds_after_cost_metrics() ->
     assert no_filters.overall.after_cost_expectancy_per_signal is None
 
 
+def test_minimum_quantity_filter_and_zero_spread_fail_closed() -> None:
+    below_minimum = evaluate_surge_universe(
+        (make_series("MINQ/USDT", minimum_quantity=Decimal("2")),)
+    )
+    locked_spread = evaluate_surge_universe(
+        (make_series("LOCKED/USDT", spread=Decimal("0")),)
+    )
+
+    assert below_minimum.observations[0].net_return is None
+    assert below_minimum.observations[0].execution_unavailable_reason == (
+        "rounded_quantity_below_minimum"
+    )
+    assert below_minimum.overall.after_cost_expectancy_per_signal is None
+    assert locked_spread.observations[0].net_return is None
+    assert locked_spread.observations[0].execution_unavailable_reason == (
+        "positive_feature_time_spread_unavailable"
+    )
+
+
 def test_incomplete_universe_scan_is_not_used_as_a_zero_false_alarm_denominator() -> None:
     report = evaluate_surge_universe(
         (
@@ -351,3 +377,7 @@ def test_one_bar_five_minute_horizon_is_excluded_from_primary_metrics() -> None:
 
     assert report.observations == ()
     assert report.exclusions["one_bar_5m_horizon_excluded_from_primary_evaluation"] == 1
+    assert set(report.by_horizon) == {
+        "15m", "30m", "1h", "4h", "8h", "12h", "18h", "24h"
+    }
+    assert report.by_horizon["15m"].sample_count == 0
