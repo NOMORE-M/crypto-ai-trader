@@ -480,10 +480,11 @@ The workflow files under `.github/workflows/` may remain as optional automation,
 
 ### Worker 1 status — protective-monitor quote fail-safe (23 December 2026)
 
-- **Active — W1-2 — [PR #300](https://github.com/NOMORE-M/crypto-ai-trader/pull/300):** branch `w1/protective-monitor-fail-safe`, based on main `986fd839014b5fab6f40b895945603d0ffe4ce22`; `money-path` review and exact-head VMware validation are pending.
+- **Complete — W1-2 — [PR #300](https://github.com/NOMORE-M/crypto-ai-trader/pull/300):** branch `w1/protective-monitor-fail-safe`; implementation and regression tests are complete. Worker 2 review is approved.
 - **Change:** persistent per-exit-plan stale/unavailable quote streak, warning/error logging, and a three-consecutive-failure gate that blocks new risk-increasing entries while preserving reduce-only exits. A fresh valid quote resets that plan's streak.
-- **Regression coverage:** stale quote at protective-trigger revalidation, threshold entry block/recovery, old-schema counter migration, and explicit limit-price invariant; all money-path `assert` guards in `trading_execution.py` are replaced with explicit errors.
-- **Validation:** exact-head owner VMware run pending. No Ruff, mypy, pytest or coverage result is claimed until the owner runs the guarded helper.
+- **Regression coverage:** stale quote at protective-trigger revalidation, threshold entry block/recovery, partial reduce-only exit while halted, old-schema counter migration, and explicit limit-price invariant; all money-path `assert` guards in `trading_execution.py` are replaced with explicit errors.
+- **VM validation:** 23 December 2026, `bash scripts/vm_test.sh --no-merge w1/protective-monitor-fail-safe w2/c1-surge-only-decision-policy-20261223`; tested W1 code/test head `235bfd2ae54568ce41714130b768d7341c74dd03`, Ruff passed, strict mypy clean in 21 files, pytest **656 passed / 1 skipped**, 82% coverage. Worker 2's later `10fa4b5` commit changed only the approval record; the guarded merge-mode helper will re-test its exact current head before merging.
+- **Next gate:** owner-run `bash scripts/vm_test.sh w1/protective-monitor-fail-safe`; PR #300 is currently mergeable. PR #299 is excluded from this merge batch because current main has advanced and GitHub reports that branch unmergeable.
 - **Prior completion:** [PR #298](https://github.com/NOMORE-M/crypto-ai-trader/pull/298) unified the `snapshot() -> ExchangeAccountSnapshot` provider protocol and retained `spot.LocalExchangeState` as a compatibility alias; it is merged at `db5a2c92ecc61249f2b500083f5f942f7ebf2d3a`.
 - **Safety:** paper-only. The monitor gate does not enable live trading or modify owner-local databases, registries, model artifacts or the paper ledger.
 
