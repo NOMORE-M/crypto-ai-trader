@@ -791,19 +791,19 @@ task start; this SHA is a planning checkpoint, not a permanent pin.
 
 #### WORKER 2 — AI and research lane
 
-**W2-ACTIVE: finish C4 surge-only forecast contract**
-- Continue existing branch
-  `w2/c4-surge-only-forecast-contract-20261224`, PR #324.
-- Remove directional forecast/training/calibration heads as described in
-  the PR, keeping only upward-surge probability and LONG protective-path
-  expected return.
-- Preserve explicit schema-v1 legacy reads without treating v1 artifacts as
-  calibrated for current inference or promotion. Never rewrite old stored
-  payloads merely by reading them.
-- Sync to current main, obtain exact-head validation, and merge only the
-  tested head. Do not add unrelated features to C4.
+**W2-COMPLETE: C4 surge-only forecast contract**
+- PR #324 merged at `4ebc5ac27b74ea0c4fa53ed46291bdbda13d575f`.
+- Exact-head VMware result recorded in the merged PR: main
+  `d9398383f5ddc322a9c54a26963a62a78cfa2013` passed Ruff, strict mypy
+  (18 source files), pytest 641 passed / 1 skipped, 82%; C4 head
+  `fb0962f4b4a2a283f6c503d6c073f638b3506b56` passed Ruff, strict mypy
+  (18 source files), pytest 640 passed / 1 skipped, 82%.
+- Directional forecast/training/calibration heads were removed. Forecasts
+  now retain the upward-surge and expected-return heads; schema-v1 legacy
+  registry rows remain readable but uncalibrated for current inference and
+  promotion. Existing stored payloads are not rewritten by reads.
 
-**W2-NEXT: define and propagate the maximum executable entry cost**
+**W2-ACTIVE P0: define and propagate the maximum executable entry cost**
 - Priority: P0; this is the model/application half of W1's execution guard.
 - Add one canonical, Decimal-valued order constraint named
   `maximum_entry_unit_cost` (or document a better single name before
