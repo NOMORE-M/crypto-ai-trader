@@ -568,6 +568,20 @@ async def test_paper_execution_rejects_sell_entries_even_with_legacy_short_flag(
     details = await module.get_order_details("unsupported-short")
     assert details is not None
     assert details.rejection_reasons == ("paper_short_entries_not_supported",)
+
+    cover_attempt = await module.submit_order(
+        make_order(
+            instrument,
+            clock,
+            "unsupported-short-cover",
+            side=OrderSide.BUY,
+            reduce_only=True,
+        )
+    )
+    assert cover_attempt.status is OrderStatus.REJECTED
+    cover_details = await module.get_order_details("unsupported-short-cover")
+    assert cover_details is not None
+    assert cover_details.rejection_reasons == ("paper_short_covers_not_supported",)
     assert (await module.get_position(instrument)).quantity == Decimal("0")
     # The enum remains parseable for legacy records, but this execution path
     # cannot create a SHORT direction or a negative paper position.
@@ -632,15 +646,28 @@ async def test_process_open_orders_cancels_legacy_non_reduce_only_sell_entries()
         order_type=OrderType.LIMIT,
         limit_price="105",
     )
+    legacy_cover = make_order(
+        instrument,
+        clock,
+        "legacy-resting-short-cover",
+        side=OrderSide.BUY,
+        reduce_only=True,
+    )
     assert module.store.create_order(legacy_order, clock.now_utc()) is True
+    assert module.store.create_order(legacy_cover, clock.now_utc()) is True
 
     results = await module.process_open_orders()
+    by_id = {result.client_order_id: result for result in results}
 
-    assert len(results) == 1
-    assert results[0].status is OrderStatus.CANCELLED
+    assert set(by_id) == {"legacy-resting-short", "legacy-resting-short-cover"}
+    assert by_id["legacy-resting-short"].status is OrderStatus.CANCELLED
+    assert by_id["legacy-resting-short-cover"].status is OrderStatus.CANCELLED
     details = await module.get_order_details("legacy-resting-short")
     assert details is not None
     assert details.rejection_reasons == ("paper_short_entries_not_supported",)
+    cover_details = await module.get_order_details("legacy-resting-short-cover")
+    assert cover_details is not None
+    assert cover_details.rejection_reasons == ("paper_short_covers_not_supported",)
     assert (await module.get_position(instrument)).quantity == Decimal("0")
     await module.close()
 
