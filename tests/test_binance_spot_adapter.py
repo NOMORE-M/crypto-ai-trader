@@ -2317,3 +2317,46 @@ async def test_binance_account_symbol_filter_partial_override_preserves_exchange
     assert rules.minimum_price == Decimal("1")
     assert rules.maximum_price == Decimal("10000")
     await adapter.close()
+
+
+@pytest.mark.asyncio
+async def test_binance_signed_request_copies_params_before_adding_signature() -> None:
+    clock = FakeClock()
+    pair = instrument()
+    requests: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        if request.url.path == "/api/v3/time":
+            return httpx.Response(
+                200,
+                json={"serverTime": int(clock.now_utc().timestamp() * 1000)},
+            )
+        if request.url.path == "/api/v3/account":
+            return httpx.Response(200, json={"canTrade": True, "permissions": ["SPOT"]})
+        raise AssertionError(f"Unexpected request: {request.method} {request.url}")
+
+    adapter = make_adapter(httpx.MockTransport(handler), clock, pair)
+    params = {"symbol": "BTCUSDT"}
+    payload = await adapter._request_json(
+        "GET",
+        "/api/v3/account",
+        params,
+        signed=True,
+    )
+
+    assert payload["canTrade"] is True
+    assert params == {"symbol": "BTCUSDT"}
+    signed = next(item for item in requests if item.url.path == "/api/v3/account")
+    assert signed.headers["X-MBX-APIKEY"] == TEST_KEY
+    signed_params = dict(signed.url.params)
+    signature = signed_params.pop("signature")
+    expected = hmac.new(
+        TEST_SECRET.encode(),
+        urlencode(signed_params).encode(),
+        hashlib.sha256,
+    ).hexdigest()
+    assert signature == expected
+    assert signed_params["symbol"] == "BTCUSDT"
+    assert signed_params["recvWindow"] == "5000"
+    await adapter.close()

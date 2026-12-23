@@ -1751,6 +1751,39 @@ class BinanceSpotAdapter:
     ) -> Any:
         return await self._request_json("GET", path, params, signed=False)
 
+    async def _prepare_signed_request(
+        self,
+        values: dict[str, str | int],
+    ) -> SecretValue:
+        self._ensure_credentials()
+        api_key = self._api_key
+        api_secret = self._api_secret
+        if api_key is None or api_secret is None:
+            raise ExchangeAdapterError(
+                ExchangeErrorCode.AUTHENTICATION,
+                "Binance credentials are not configured.",
+            )
+        now = self._clock.now_utc()
+        sync_age = (
+            (now - self._last_clock_sync).total_seconds()
+            if self._last_clock_sync is not None else float("inf")
+        )
+        if not self._clock_synchronised or sync_age > 60:
+            await self.synchronize_clock()
+        values["timestamp"] = (
+            int(self._clock.now_utc().timestamp() * 1000)
+            + self._clock_offset_ms
+        )
+        values["recvWindow"] = self._recv_window_ms
+        payload = urlencode(values)
+        secret = api_secret.reveal()
+        values["signature"] = hmac.new(
+            secret.encode(),
+            payload.encode(),
+            hashlib.sha256,
+        ).hexdigest()
+        return api_key
+
     async def _request_json(
         self,
         method: str,
@@ -1763,36 +1796,7 @@ class BinanceSpotAdapter:
     ) -> Any:
         self._ensure_open()
         values = dict(params or {})
-        api_key: SecretValue | None = None
-        api_secret: SecretValue | None = None
-        if signed:
-            self._ensure_credentials()
-            api_key = self._api_key
-            api_secret = self._api_secret
-            if api_key is None or api_secret is None:
-                raise ExchangeAdapterError(
-                    ExchangeErrorCode.AUTHENTICATION,
-                    "Binance credentials are not configured.",
-                )
-            now = self._clock.now_utc()
-            sync_age = (
-                (now - self._last_clock_sync).total_seconds()
-                if self._last_clock_sync is not None else float("inf")
-            )
-            if not self._clock_synchronised or sync_age > 60:
-                await self.synchronize_clock()
-            values["timestamp"] = (
-                int(self._clock.now_utc().timestamp() * 1000)
-                + self._clock_offset_ms
-            )
-            values["recvWindow"] = self._recv_window_ms
-            payload = urlencode(values)
-            secret = api_secret.reveal()
-            values["signature"] = hmac.new(
-                secret.encode(),
-                payload.encode(),
-                hashlib.sha256,
-            ).hexdigest()
+        api_key = await self._prepare_signed_request(values) if signed else None
         attempts = 1 if mutation else self._max_read_retries + 1
         for attempt in range(attempts):
             try:
