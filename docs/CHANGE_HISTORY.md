@@ -2186,9 +2186,9 @@ Owner-supplied VMware acceptance for the initial Worker 2 branch head `20c460636
 - **Safety:** no owner-local database, WAL/SHM, registry, model artifact, paper ledger, credentials or runtime settings were accessed or changed. Training remains disabled, paper mode retained and live trading disabled.
 
 ## PR #299 — refactor(decision): make the proposal policy surge-only
-- Merged (UTC): pending
+- Merged (UTC): pending (guarded merge-mode run pending)
 - Merge commit: pending
 - Pull request: [#299](https://github.com/NOMORE-M/crypto-ai-trader/pull/299)
 - Summary: Remove the directional decision mode, SHORT proposal branch, minimum directional-probability setting and directional-calibration abstention reason. Keep the existing calibrated upward-surge LONG path and after-cost gate as the only proposal path; preserve forecast compatibility fields and independent risk-gate code for their separately staged cleanup.
 - **Worker 1 review:** source review APPROVED at code head `9146e8a3850bef006801e8c74595057f94c17998`; reviewer record `docs/coordination/reviews/w2-c1-surge-only-decision-policy-20261223.md`.
-- **Earlier owner validation:** exact original head `9146e8a3850bef006801e8c74595057f94c17998`, Ruff and strict mypy passed, pytest 650 passed / 1 skipped, 82% coverage. The branch is now being synchronized with the later PR #301 merge; final exact-head VMware rerun is pending.
+- **Owner VMware validation (23 December 2026):** combined command `bash scripts/vm_test.sh --no-merge w1/protective-monitor-fail-safe w2/c1-surge-only-decision-policy-20261223`; exact C1 head `cc0738ab3e209def862232180be93dc88c6f8b7c`; Ruff passed; strict mypy clean in 21 source files; pytest **651 passed, 1 skipped, 0 failed in 46.60s**; coverage **82%**. The single skip was the opt-in read-only Binance public integration test. The run completed `ALL_BRANCHES=PASS` with cleanup DRY-RUN. Earlier C1 validation at `9146e8a...` is superseded by this later exact-head run.
