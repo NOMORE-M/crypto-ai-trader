@@ -734,9 +734,9 @@ Workers run their own permitted code validation; the research lead does not.
 ### Active assignments — start from current main, not stale queue text
 
 The current main observed by the research lead is
-`4ebc5ac27b74ea0c4fa53ed46291bdbda13d575f`, which includes merged C4 PR
-#324. Re-fetch main and PR heads at task start; this SHA is a planning
-checkpoint, not a permanent pin.
+`25462895b821da2a31128e56f27c5b7496fb2d07`, which includes merged C4 PR
+#324 and the W2-4 fixture inventory PR #328. Re-fetch main and PR heads at
+task start; this SHA is a planning checkpoint, not a permanent pin.
 
 #### WORKER 1 — execution lane
 
@@ -792,6 +792,12 @@ checkpoint, not a permanent pin.
 
 #### WORKER 2 — AI and research lane
 
+**W2-ACTIVE: finish H-W1-to-W2-004 independent maximum order quantity gate**
+- Continue branch `w2/max-order-quantity-risk-gate-20261224`, PR #329.
+- The current diff adds `RiskLimits.maximum_order_quantity`, defaults to the shared `HARD_MAXIMUM_ORDER_QUANTITY`, permits only stricter finite positive Decimals, and rejects oversized BUY and reduce-only SELL requests before portfolio snapshot lookup.
+- Preserve the shared constant and existing positional constructor compatibility. Keep this a bounded independent risk-limit task; do not combine it with the entry-cost cap.
+- Exact-head owner VMware validation for `61926ea17b23c107be3a30a9fb2f2b743039bb68` is pending. Do not claim merge readiness until the exact current PR head has passed.
+
 **W2-COMPLETE: C4 surge-only forecast contract**
 - PR #324 merged at `4ebc5ac27b74ea0c4fa53ed46291bdbda13d575f`.
 - Exact-head VMware result recorded in the merged PR: main
@@ -804,8 +810,8 @@ checkpoint, not a permanent pin.
   registry rows remain readable but uncalibrated for current inference and
   promotion. Existing stored payloads are not rewritten by reads.
 
-**W2-NEXT P0 after PR #328: define and propagate the maximum executable entry cost** (GitHub task: issue [#330](https://github.com/NOMORE-M/crypto-ai-trader/issues/330))
-- Priority: P0; this is the model/application half of W1's execution guard.
+**W2-NEXT P0 after PR #329: define and propagate the maximum executable entry cost** (GitHub task: issue [#330](https://github.com/NOMORE-M/crypto-ai-trader/issues/330))
+- Priority: P0; this is the model/application half of W1's execution guard. PR #328's repository-only fixture inventory is complete and merged; W2 is finishing PR #329 first because that independent risk-limit task was already active.
 - Add one canonical, Decimal-valued order constraint named
   `maximum_entry_unit_cost` (or document a better single name before
   implementation). Define it as the maximum all-in quote cost per unit of
@@ -856,6 +862,9 @@ checkpoint, not a permanent pin.
 - No owner-data run, archive backtest, quote capture, retraining or
   promotion. Issue #94 remains open; its data-acceptance gate is unchanged.
 
+**W2-NEXT AFTER TIMING AUDIT: specify realistic point-in-time entry/exit replay** (GitHub task: issue [#333](https://github.com/NOMORE-M/crypto-ai-trader/issues/333))
+- After the timing audit in issue #332 and research-lead approval, deliver a bounded design and then research-only implementation plan for timestamped executable entry/exit quotes, partial fills, missing quotes, fees, slippage, tick/lot rounding and no look-ahead. Use synthetic fixtures only while issue #94 remains open. Do not create a collector or run real-data evaluation.
+
 ### Shared P0 contract between workers
 
 Execution follow-on is tracked in Worker 1 issue [#331](https://github.com/NOMORE-M/crypto-ai-trader/issues/331); the model/domain contract is tracked in Worker 2 issue [#330](https://github.com/NOMORE-M/crypto-ai-trader/issues/330).
@@ -874,7 +883,9 @@ source lane.
 ### GitHub task register
 
 - **Current W1:** PR [#326](https://github.com/NOMORE-M/crypto-ai-trader/pull/326), exact synchronized-head validation pending.
-- **Current W2:** PR [#328](https://github.com/NOMORE-M/crypto-ai-trader/pull/328), repository-only synthetic/mocked fixture inventory; exact-head validation pending.
+- **Current W1:** PR [#326](https://github.com/NOMORE-M/crypto-ai-trader/pull/326), exact synchronized-head validation pending.
+- **Current W2:** PR [#329](https://github.com/NOMORE-M/crypto-ai-trader/pull/329), independent maximum-order-quantity risk gate; exact-head VMware validation pending.
+- **Completed W2-4:** PR [#328](https://github.com/NOMORE-M/crypto-ai-trader/pull/328) merged to main as `25462895b821da2a31128e56f27c5b7496fb2d07`; the note proves only the limits of committed synthetic/mocked fixtures.
 - **Next shared P0:** W2 issue [#330](https://github.com/NOMORE-M/crypto-ai-trader/issues/330) defines/propagates the cap; W1 issue [#331](https://github.com/NOMORE-M/crypto-ai-trader/issues/331) consumes and enforces it at simulated BUY fill.
 - **Next research:** W2 issue [#332](https://github.com/NOMORE-M/crypto-ai-trader/issues/332) audits production surge timing; issue [#333](https://github.com/NOMORE-M/crypto-ai-trader/issues/333) specifies a more execution-realistic point-in-time replay after research-lead design review.
 - **Evidence hold:** issue [#94](https://github.com/NOMORE-M/crypto-ai-trader/issues/94) remains open; no owner-data training, replay, archive scan, quote capture or promotion until its acceptance gate is met.
