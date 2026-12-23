@@ -10,7 +10,7 @@ from collections import defaultdict
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from decimal import Decimal, ROUND_CEILING, ROUND_DOWN
+from decimal import ROUND_CEILING, ROUND_DOWN, Decimal
 from types import MappingProxyType
 
 from .ai_prediction_decision import ModelForecast, PredictionFeatures
@@ -739,7 +739,6 @@ def _summarise(
     true_positive_rows = [row for row in model_signals if row.actual_surge]
     naive = [row for row in rows if row.naive_breakout]
     naive_tp = sum(row.actual_surge for row in naive)
-    naive_fp = len(naive) - naive_tp
     naive_net = [row.net_return for row in naive if row.net_return is not None]
     naive_expectancy = (
         _mean(naive_net)
