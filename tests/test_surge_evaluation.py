@@ -194,8 +194,11 @@ def test_synthetic_universe_flags_only_the_surge_symbol_and_beats_breakout_alert
     assert report.overall.buy_and_hold_after_cost_mean_return is not None
     assert report.unseen_instruments.sample_count == 1
     assert report.by_horizon["15m"].early_surge_count == 1
-    assert set(report.complete_scans_by_horizon) == {"15m"}
+    assert set(report.complete_scans_by_horizon) == {
+        "15m", "30m", "1h", "4h", "8h", "12h", "18h", "24h"
+    }
     assert report.complete_scans_by_horizon["15m"] == 1
+    assert sum(report.complete_scans_by_horizon.values()) == 1
 
 
 def test_entry_metrics_are_decimal_tick_and_lot_rounded_and_hand_calculable() -> None:
@@ -377,7 +380,8 @@ def test_one_bar_five_minute_horizon_is_excluded_from_primary_metrics() -> None:
 
     assert report.observations == ()
     assert report.exclusions["one_bar_5m_horizon_excluded_from_primary_evaluation"] == 1
-    assert set(report.by_horizon) == {
-        "15m", "30m", "1h", "4h", "8h", "12h", "18h", "24h"
-    }
+    expected_horizons = {"15m", "30m", "1h", "4h", "8h", "12h", "18h", "24h"}
+    assert set(report.by_horizon) == expected_horizons
+    assert set(report.complete_scans_by_horizon) == expected_horizons
     assert report.by_horizon["15m"].sample_count == 0
+    assert all(value == 0 for value in report.complete_scans_by_horizon.values())
