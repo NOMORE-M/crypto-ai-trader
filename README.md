@@ -505,7 +505,7 @@ The workflow files under `.github/workflows/` may remain as optional automation,
 
 - **C1 and C2 complete:** PRs #299 and #302 make calibrated upward-surge LONG proposals the sole decision path and remove the separate first-passage/barrier research path. Production surge/early-surge labels and legacy forecast compatibility remain intact.
 - **Independent risk gate:** [PR #305](https://github.com/NOMORE-M/crypto-ai-trader/pull/305) rejects new SHORT-capable risk paths. It passed exact-head VMware validation at `d2ab3b320d09b3f6ef16bab442c8bf24472ed8ce` (Ruff, strict mypy; pytest 636 passed / 1 skipped, 82% coverage) and merged at `4ce8adc0bcd2c0c78f5f3339ae9650ab1b72468c`.
-- **W2-2 — [sudden-surge evaluation harness](https://github.com/NOMORE-M/crypto-ai-trader/pull/306):** research-only Decimal event/exit/cost simulation with frozen rules in `docs/contracts/model_signal.md` section 8, per-horizon/time/symbol/unseen-instrument metrics and synthetic regression cases. A nullable-entry mypy correction is committed; exact-head VMware retest is pending.
+- **W2-2 — [sudden-surge evaluation harness](https://github.com/NOMORE-M/crypto-ai-trader/pull/306):** research-only Decimal event/exit/cost simulation with frozen rules in `docs/contracts/model_signal.md` section 8. The latest VM run passed Ruff and strict mypy but failed 9 synthetic tests because a shared fixture built an impossible OHLC candle (open `104`, low `104.5`). The fixture low is corrected to `103.5`; exact-head retest is pending.
 - **Evidence boundary:** issue #94 blocks training, backfills and owner-data evaluation. No real-data replay or OOS metrics have been produced; a public reference replay needs an explicitly authorised `EVIDENCE: ON` task.
 <!-- /W2-STATUS -->
 
