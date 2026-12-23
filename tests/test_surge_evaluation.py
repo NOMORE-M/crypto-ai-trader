@@ -87,7 +87,7 @@ def make_series(
         make_candle(
             selected,
             12,
-            "100.2",
+            "101.9" if late else "100.2",
             "102.2" if late else "100.7",
             "100.0" if not late else "101.8",
             feature_close,
