@@ -70,10 +70,12 @@ The method is synchronous and inference-only. A model implementation must not fi
 `ModelForecast` is one model output for one instrument/horizon, with:
 
 - `generated_at` and `training_data_cutoff`, both time-aware and normalised to UTC.
-- `probability_up`, `probability_down`, and `surge_probability`, each in [0, 1].
-- `probability_up + probability_down <= 1`; the remaining mass is neutral/NO_TRADE probability.
+- `surge_probability`, the upward-surge probability in [0, 1].
+- `forecast_schema_version=2`, identifying the surge-only forecast contract.
 - Signed decimal `expected_return`, `lower_return_bound` and `upper_return_bound`; lower cannot exceed upper.
-- Non-empty model ID/version plus calibration and registry-state metadata.
+- Non-empty model ID/version plus surge-calibration and registry-state metadata.
+
+Schema-v2 forecasts expose no upward/downward directional probabilities or directional-calibration flag. The remaining probability mass is not a model output and must not be inferred as a neutral direction.
 
 The expected return and interval are documented as gross returns from the configured LONG protective-exit path, before the evaluator deducts its estimated fees, slippage and spread. They are not a promise of executable fill price or realised account PnL.
 
@@ -89,7 +91,7 @@ Temporal invariants:
 
 `DecisionPolicy` version 2 has one decision path: calibrated upward-surge proposals for LONG Spot. The defaults remain an upward-surge probability threshold of 0.70 and zero additional edge above estimated round-trip costs. These are policy defaults, not empirical evidence that the values are profitable. A proposal must also have the decision-only quiet-base low `L` from twelve completed, contiguous 5m candles, and the feature-candle close must satisfy `latest_close <= L * (1 + 0.05 / 3)`. A wider-than-1% base, incomplete/gapped 5m window or unavailable base low yields no usable context and therefore `NO_TRADE`.
 
-A proposal is considered only when the instrument is active, the forecast is calibrated, a finite non-negative round-trip cost estimate is available, the surge probability reaches the threshold, the instrument supports LONG, and expected return exceeds estimated costs plus the configured minimum edge. Downward probability and directional-calibration metadata do not select a trade. This stage retains those forecast fields for the separate C4 compatibility change, but the decision engine does not use them.
+A proposal is considered only when the instrument is active, the forecast is surge-calibrated, a finite non-negative round-trip cost estimate is available, the surge probability reaches the threshold, the instrument supports LONG, and expected return exceeds estimated costs plus the configured minimum edge. The forecast and decision contracts contain no directional-probability or directional-calibration fields; they cannot select or veto a surge proposal.
 
 The engine never proposes SHORT. An inactive instrument, uncalibrated forecast, missing cost, below-threshold surge probability, missing base context, late feature close, unsupported LONG side or insufficient after-cost edge produces `NO_TRADE`. The surge-threshold-met reason is also recorded independently when the probability reaches threshold. The entry guard is evaluated against the completed feature-candle close; it does not assume an intrabar fill or change the next-candle-open execution rule in section 8.
 
@@ -97,12 +99,14 @@ New `TradeDecision` values carry `decision_policy_version=2`. The dataclass defa
 
 ## 5. Model feature and compatibility semantics
 
-The current deterministic linear baseline is the benchmark. It uses training-partition means/scales for normalisation and fits directional, surge and return heads; calibration parameters are fitted on validation data, while the held-out test partition is used for evaluation only.
+The current deterministic linear baseline is the benchmark. It uses training-partition means/scales for normalisation and fits only upward-surge and expected-return heads. Surge calibration parameters are fitted on validation data, while the held-out test partition is used for evaluation only.
 
 Current model-artifact source constants on the checked main head:
 
 | Contract | Current version |
 |---|---:|
+| Model-artifact schema | 2 |
+| Forecast schema | 2 |
 | Feature schema | 3 |
 | Market-feature definition | 13 |
 | Surge-label policy | 5 |
@@ -110,13 +114,15 @@ Current model-artifact source constants on the checked main head:
 | Calibration method | 3 |
 | Candidate evaluation | 3 |
 
-The W2-2b decision-policy version is 2 (proposed in PR #310); it is runtime decision metadata, not a model-artifact compatibility version. Artifacts with incompatible feature/label/sampling/calibration definitions must not be silently routed or promoted. The registry and runtime compatibility gates are authoritative; do not infer compatibility from a model name or a successful JSON decode.
+The W2-2b decision-policy version is 2 (merged in PR #310); it is runtime decision metadata, not a model-artifact compatibility version. Model-artifact schema 2 and forecast schema 2 are the surge-only contracts introduced by C4. The explicit legacy reader treats registry JSON without `model_schema_version` as schema 1, ignores the old directional weights/calibration fields, and keeps the row listable and decodable. A schema-v1 artifact is not calibrated for current inference, candidate fallback or promotion. Reading it does not rewrite the registry row, mutate the saved JSON or migrate/drop SQLite columns. Artifacts with incompatible feature/label/sampling/calibration definitions must not be silently routed or promoted. The registry and runtime compatibility gates are authoritative; do not infer compatibility from a model name or a successful JSON decode.
+
+The application-decision SQLite table retains its historical `probability_up` and `probability_down` columns so existing rows remain readable. New schema-v2 decisions leave those legacy columns NULL; the columns are not dropped or backfilled.
 
 Missing-feature semantics are part of the feature contract. The linear baseline records missingness indicators for base and selected additional features; a missing feature must not be fabricated as a numeric zero. Feature-family selection is based on training-available inputs and must not use test outcomes to select the family.
 
 ## 6. Evaluation and safety limits
 
-The model signal contract does not establish profitable entry/exit timing. Forecast calibration, directional accuracy, surge discrimination, gross protective-path returns, and after-cost execution evidence are separate results.
+The model signal contract does not establish profitable entry/exit timing. Surge calibration, surge discrimination, gross protective-path returns, and after-cost execution evidence are separate results.
 
 The current evaluator estimates spread from the feature-time quote joined to the feature row. It does not reconstruct bid/ask at each later fill or exit time, market depth, queue priority, market impact, partial-fill sequencing or actual historical exchange fees. A non-null feature-time spread must be strictly positive; locked or missing quotes are unavailable, not zero-cost fills. After-cost metrics remain unavailable unless every selected signal has a valid spread.
 

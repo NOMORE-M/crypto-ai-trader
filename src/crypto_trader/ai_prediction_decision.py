@@ -210,21 +210,14 @@ class PredictionFeatures:
 class ModelForecast:
     """One model's forecast for one instrument and forward horizon.
 
-    probability_up and probability_down are mutually exclusive directional
-    probabilities and may sum to less than one, leaving a neutral probability.
-    surge_probability estimates an upward-only surge: a large positive price
-    excursion within the requested horizon. Downward drops are not surges.
-    expected_return and interval bounds are signed decimal gross returns from
-    the configured LONG protective-exit path, before the separately estimated
-    fees and slippage are deducted by the decision policy. Directional calibration
-    is reported independently from upward-surge calibration.
+    The upward-only surge probability is independent from expected return.
+    Downward moves are not a prediction head and never contribute to a trade
+    proposal. Return bounds describe the configured LONG protective-exit path.
     """
 
     horizon: PredictionHorizon
     generated_at: datetime
     training_data_cutoff: datetime
-    probability_up: Decimal
-    probability_down: Decimal
     surge_probability: Decimal
     expected_return: Decimal
     lower_return_bound: Decimal
@@ -232,8 +225,8 @@ class ModelForecast:
     model_id: str
     model_version: str
     calibrated: bool
-    direction_calibrated: bool = False
     model_registry_status: str = "unregistered"
+    forecast_schema_version: int = 2
 
     def __post_init__(self) -> None:
         generated_at = _aware_utc(self.generated_at, "generated_at")
@@ -241,15 +234,15 @@ class ModelForecast:
         object.__setattr__(self, "generated_at", generated_at)
         object.__setattr__(self, "training_data_cutoff", training_cutoff)
 
-        _probability(self.probability_up, "probability_up")
-        _probability(self.probability_down, "probability_down")
         _probability(self.surge_probability, "surge_probability")
-        if self.probability_up + self.probability_down > _ONE:
-            raise ValueError("Directional probabilities cannot sum to more than one.")
-        if not isinstance(self.calibrated, bool) or not isinstance(
-            self.direction_calibrated, bool
+        if not isinstance(self.calibrated, bool):
+            raise ValueError("Forecast calibration flag must be boolean.")
+        if (
+            isinstance(self.forecast_schema_version, bool)
+            or not isinstance(self.forecast_schema_version, int)
+            or self.forecast_schema_version != 2
         ):
-            raise ValueError("Forecast calibration flags must be boolean.")
+            raise ValueError("Forecast schema version is unsupported.")
         if self.model_registry_status not in {"unregistered", "active", "candidate"}:
             raise ValueError("Forecast model registry status is unsupported.")
 
@@ -313,8 +306,6 @@ class TradeDecision:
     direction: TradeDirection
     confidence: Decimal
     expected_return: Decimal
-    probability_up: Decimal
-    probability_down: Decimal
     surge_probability: Decimal
     is_surge: bool
     estimated_round_trip_cost: Decimal | None
@@ -334,8 +325,6 @@ class TradeDecision:
         ):
             raise ValueError("Decision policy version must be a positive integer.")
         _probability(self.confidence, "decision confidence")
-        _probability(self.probability_up, "probability_up")
-        _probability(self.probability_down, "probability_down")
         _probability(self.surge_probability, "surge_probability")
         _finite_decimal(self.expected_return, "expected_return")
         if self.estimated_round_trip_cost is not None:
@@ -414,8 +403,6 @@ class TradeDecisionEngine:
             direction=direction,
             confidence=confidence,
             expected_return=forecast.expected_return,
-            probability_up=forecast.probability_up,
-            probability_down=forecast.probability_down,
             surge_probability=forecast.surge_probability,
             is_surge=is_surge,
             estimated_round_trip_cost=estimated_round_trip_cost,

@@ -149,8 +149,7 @@ def make_series(
             horizon=HORIZON_15M,
             generated_at=feature_candle.close_time,
             training_data_cutoff=feature_candle.close_time - timedelta(days=1),
-            probability_up=Decimal("0.50"),
-            probability_down=Decimal("0.10"),
+
             surge_probability=Decimal(probability),
             expected_return=Decimal("0.05"),
             lower_return_bound=Decimal("-0.02"),
@@ -363,8 +362,7 @@ def test_one_bar_five_minute_horizon_is_excluded_from_primary_metrics() -> None:
         horizon=PredictionHorizon("5m", timedelta(minutes=5)),
         generated_at=rows[12].close_time,
         training_data_cutoff=rows[12].close_time - timedelta(days=1),
-        probability_up=Decimal("0.5"),
-        probability_down=Decimal("0.1"),
+
         surge_probability=Decimal("0.9"),
         expected_return=Decimal("0.05"),
         lower_return_bound=Decimal("-0.02"),
