@@ -888,6 +888,7 @@ source lane.
 - **Completed W2-4:** PR [#328](https://github.com/NOMORE-M/crypto-ai-trader/pull/328) merged to main as `25462895b821da2a31128e56f27c5b7496fb2d07`; the note proves only the limits of committed synthetic/mocked fixtures.
 - **Next shared P0:** W2 issue [#330](https://github.com/NOMORE-M/crypto-ai-trader/issues/330) defines/propagates the cap; W1 issue [#331](https://github.com/NOMORE-M/crypto-ai-trader/issues/331) consumes and enforces it at simulated BUY fill.
 - **Next research:** W2 issue [#332](https://github.com/NOMORE-M/crypto-ai-trader/issues/332) audits production surge timing; issue [#333](https://github.com/NOMORE-M/crypto-ai-trader/issues/333) specifies a more execution-realistic point-in-time replay after research-lead design review.
+- **Master board:** issue [#334](https://github.com/NOMORE-M/crypto-ai-trader/issues/334) is the canonical cross-worker mission/task register.
 - **Evidence hold:** issue [#94](https://github.com/NOMORE-M/crypto-ai-trader/issues/94) remains open; no owner-data training, replay, archive scan, quote capture or promotion until its acceptance gate is met.
 
 ### Research lead review gates
