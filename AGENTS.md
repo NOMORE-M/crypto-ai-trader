@@ -750,7 +750,7 @@ checkpoint, not a permanent pin.
   mutation boundaries, then obtain exact-head validation before merge.
 - Do not claim validation until the actual worker/owner result is supplied.
 
-**W1-NEXT: enforce the maximum executable entry cost in paper execution**
+**W1-NEXT: enforce the maximum executable entry cost in paper execution** (GitHub task: issue [#331](https://github.com/NOMORE-M/crypto-ai-trader/issues/331); contract dependency: issue [#330](https://github.com/NOMORE-M/crypto-ai-trader/issues/330))
 - Priority: P0, because the existing late-entry check is evaluated on the
   completed feature close, but the application later submits a market BUY
   using a new ticker ask. A gap, spread widening or delay can therefore
@@ -804,7 +804,7 @@ checkpoint, not a permanent pin.
   registry rows remain readable but uncalibrated for current inference and
   promotion. Existing stored payloads are not rewritten by reads.
 
-**W2-ACTIVE P0: define and propagate the maximum executable entry cost**
+**W2-NEXT P0 after PR #328: define and propagate the maximum executable entry cost** (GitHub task: issue [#330](https://github.com/NOMORE-M/crypto-ai-trader/issues/330))
 - Priority: P0; this is the model/application half of W1's execution guard.
 - Add one canonical, Decimal-valued order constraint named
   `maximum_entry_unit_cost` (or document a better single name before
@@ -835,7 +835,7 @@ checkpoint, not a permanent pin.
   and no cap on reduce-only SELL exits.
 - Do not implement the paper matcher itself; that belongs to Worker 1.
 
-**W2-NEXT AFTER P0: audit whether the model predicts the right time window**
+**W2-NEXT AFTER P0: audit whether the model predicts the right time window** (GitHub task: issue [#332](https://github.com/NOMORE-M/crypto-ai-trader/issues/332))
 - Trace the entire source-to-target path:
   `HistoricalOutcomeLabeler` -> `OutcomeLabel.is_surge` and
   `time_to_surge_seconds` -> training target construction -> model
@@ -858,6 +858,8 @@ checkpoint, not a permanent pin.
 
 ### Shared P0 contract between workers
 
+Execution follow-on is tracked in Worker 1 issue [#331](https://github.com/NOMORE-M/crypto-ai-trader/issues/331); the model/domain contract is tracked in Worker 2 issue [#330](https://github.com/NOMORE-M/crypto-ai-trader/issues/330).
+
 Worker 2 owns the definition and propagation of
 `maximum_entry_unit_cost`; Worker 1 owns enforcement at simulated fill.
 The cap is based on the twelve completed contiguous 5m quiet-base candles
@@ -868,6 +870,14 @@ whose all-in unit cost exceeds the cap. Worker 2 sends a handoff with
 file/line, exact units and serialization semantics; Worker 1 adds the
 execution integration and persistence. Neither worker changes the other's
 source lane.
+
+### GitHub task register
+
+- **Current W1:** PR [#326](https://github.com/NOMORE-M/crypto-ai-trader/pull/326), exact synchronized-head validation pending.
+- **Current W2:** PR [#328](https://github.com/NOMORE-M/crypto-ai-trader/pull/328), repository-only synthetic/mocked fixture inventory; exact-head validation pending.
+- **Next shared P0:** W2 issue [#330](https://github.com/NOMORE-M/crypto-ai-trader/issues/330) defines/propagates the cap; W1 issue [#331](https://github.com/NOMORE-M/crypto-ai-trader/issues/331) consumes and enforces it at simulated BUY fill.
+- **Next research:** W2 issue [#332](https://github.com/NOMORE-M/crypto-ai-trader/issues/332) audits production surge timing; issue [#333](https://github.com/NOMORE-M/crypto-ai-trader/issues/333) specifies a more execution-realistic point-in-time replay after research-lead design review.
+- **Evidence hold:** issue [#94](https://github.com/NOMORE-M/crypto-ai-trader/issues/94) remains open; no owner-data training, replay, archive scan, quote capture or promotion until its acceptance gate is met.
 
 ### Research lead review gates
 
