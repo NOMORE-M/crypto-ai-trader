@@ -1489,17 +1489,23 @@ async def test_binance_persistent_kill_switch_blocks_orders_after_restart(tmp_pa
 
 
 @pytest.mark.asyncio
-async def test_ambiguous_order_timeout_is_journalled_and_never_resent(tmp_path) -> None:
+async def test_ambiguous_order_timeout_is_resolved_by_query_after_restart(
+    tmp_path,
+) -> None:
     clock = FakeClock()
     pair = instrument()
     post_calls = 0
     query_calls = 0
+    trade_calls = 0
 
     def handler(request: httpx.Request) -> httpx.Response:
-        nonlocal post_calls, query_calls
+        nonlocal post_calls, query_calls, trade_calls
         path = request.url.path
         if path == "/api/v3/time":
-            return httpx.Response(200, json={"serverTime": int(clock.now_utc().timestamp() * 1000)})
+            return httpx.Response(
+                200,
+                json={"serverTime": int(clock.now_utc().timestamp() * 1000)},
+            )
         if path == "/api/v3/account":
             return httpx.Response(
                 200,
@@ -1575,7 +1581,57 @@ async def test_ambiguous_order_timeout_is_journalled_and_never_resent(tmp_path) 
             raise httpx.ReadTimeout("simulated timeout", request=request)
         if path == "/api/v3/order" and request.method == "GET":
             query_calls += 1
-            return httpx.Response(400, json={"code": -2013, "msg": "Order does not exist."})
+            duplicate_fills = [
+                {
+                    "id": 7,
+                    "price": "100",
+                    "qty": "0.1",
+                    "commission": "0.01",
+                    "commissionAsset": "USDT",
+                },
+                {
+                    "id": 7,
+                    "price": "100",
+                    "qty": "0.1",
+                    "commission": "0.01",
+                    "commissionAsset": "USDT",
+                },
+            ]
+            return httpx.Response(
+                200,
+                json={
+                    "orderId": 4242,
+                    "clientOrderId": "unit-test-order-1",
+                    "status": "FILLED",
+                    "executedQty": "0.1",
+                    "cummulativeQuoteQty": "10",
+                    "updateTime": int(clock.now_utc().timestamp() * 1000),
+                    "fills": duplicate_fills,
+                },
+            )
+        if path == "/api/v3/myTrades":
+            trade_calls += 1
+            return httpx.Response(
+                200,
+                json=[
+                    {
+                        "id": 7,
+                        "orderId": 4242,
+                        "price": "100",
+                        "qty": "0.1",
+                        "commission": "0.01",
+                        "commissionAsset": "USDT",
+                    },
+                    {
+                        "id": 7,
+                        "orderId": 4242,
+                        "price": "100",
+                        "qty": "0.1",
+                        "commission": "0.01",
+                        "commissionAsset": "USDT",
+                    },
+                ],
+            )
         raise AssertionError(f"Unexpected mocked route: {request.method} {request.url}")
 
     journal = str(tmp_path / "binance-journal.sqlite3")
@@ -1602,9 +1658,8 @@ async def test_ambiguous_order_timeout_is_journalled_and_never_resent(tmp_path) 
     assert post_calls == 1
     await adapter.close()
 
-    # The same journal is reopened after a process-style restart. An absent
-    # query result does not trigger a second POST because matching-engine state
-    # can still be ambiguous.
+    # After restart, querying the exchange resolves the journalled intent.
+    # Duplicate trade rows must not inflate the reconstructed commission.
     restarted = make_adapter(
         httpx.MockTransport(handler),
         clock,
@@ -1613,11 +1668,16 @@ async def test_ambiguous_order_timeout_is_journalled_and_never_resent(tmp_path) 
         journal_path=journal,
         local_state=local,
     )
-    with pytest.raises(ExchangeAdapterError) as second:
-        await restarted.submit_order(order(clock, pair))
-    assert second.value.outcome_unknown
+    resolved = await restarted.submit_order(order(clock, pair))
+
+    assert resolved.status is OrderStatus.FILLED
+    assert resolved.filled_quantity == Decimal("0.1")
+    assert resolved.average_fill_price == Decimal("100")
+    assert resolved.fee_amount == Decimal("0.01")
+    assert resolved.fee_currency == "USDT"
     assert post_calls == 1
     assert query_calls == 1
+    assert trade_calls == 1
     await restarted.close()
 
 
