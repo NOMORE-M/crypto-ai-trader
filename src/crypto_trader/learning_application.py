@@ -1,12 +1,11 @@
 """05 — LEARNING & APPLICATION.
 
-Owns historical outcome labelling, temporally safe dataset splitting, forecast
-evaluation, model registry, orchestration, and application operations.
+Coordinates temporally safe dataset splitting, forecast evaluation, model
+training, registry, orchestration, and local application operations. Historical
+outcome label records and forward-path simulation live in learning_labels.py.
 
-This module implements deterministic historical labelling, temporal splitting,
-CPU model training and calibration, held-out evaluation, model promotion, and
-the local paper-application runtime. Promotion is gated by data provenance and
-held-out skill; it is not a profitability guarantee.
+Promotion is gated by data provenance and held-out skill; it is not a
+profitability guarantee.
 """
 
 from __future__ import annotations

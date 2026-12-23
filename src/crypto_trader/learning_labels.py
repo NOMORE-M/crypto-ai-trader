@@ -26,7 +26,11 @@ from .foundation import (
     _normalise_timestamp as _aware,
     _require_finite_decimal as _finite_decimal,
 )
-from .market_intelligence import Candle, MarketDataQualityValidator, _timeframe_duration
+from .market_intelligence import (
+    Candle,
+    MarketDataQualityValidator,
+    _timeframe_duration,
+)
 
 _ZERO = Decimal("0")
 _ONE = Decimal("1")
