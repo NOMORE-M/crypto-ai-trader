@@ -179,6 +179,8 @@ class SurgeEvaluationObservation:
     timeframe: str
     horizon: str
     feature_as_of: datetime
+    signal_price: Decimal
+    base_low_time: datetime
     surge_probability: Decimal
     calibrated: bool
     unseen_instrument: bool
@@ -583,6 +585,8 @@ def _build_observation(
             timeframe=series.timeframe,
             horizon=window.horizon_name,
             feature_as_of=window.feature_time,
+            signal_price=window.feature_candle.close,
+            base_low_time=window.base_low_time,
             surge_probability=point.forecast.surge_probability,
             calibrated=point.forecast.calibrated,
             unseen_instrument=series.unseen_instrument,
