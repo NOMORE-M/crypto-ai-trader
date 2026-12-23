@@ -395,7 +395,6 @@ def test_calibrated_upward_surge_produces_long_without_direction_vote() -> None:
     assert "calibrated_upward_surge_and_after_cost_edge_met" in result.decision.reasons
 
 
-
 def test_surge_policy_fails_closed_without_a_quiet_base_low() -> None:
     module = AIPredictionDecisionModule(FixedModel(make_forecast()), clock=FixedClock())
     result = module.predict(
@@ -939,8 +938,6 @@ def test_risk_limits_reject_boolean_integer_and_age_values() -> None:
         make_limits(maximum_open_positions=True)  # type: ignore[arg-type]
     with pytest.raises(ValueError, match="Maximum market-price age"):
         make_limits(maximum_market_price_age_seconds=True)  # type: ignore[arg-type]
-
-
 
 
 def test_legacy_trade_decision_without_policy_version_defaults_to_version_one() -> None:
