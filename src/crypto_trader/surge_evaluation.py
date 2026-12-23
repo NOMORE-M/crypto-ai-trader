@@ -112,8 +112,12 @@ class SurgeForecastObservation:
     forecast: ModelForecast
 
     def __post_init__(self) -> None:
+        if self.features.as_of.tzinfo is None or self.features.as_of.utcoffset() is None:
+            raise ValueError("Feature timestamp must be timezone-aware.")
         if self.forecast.generated_at < self.features.as_of:
             raise ValueError("Forecast cannot precede its feature timestamp.")
+        if self.forecast.training_data_cutoff >= self.features.as_of:
+            raise ValueError("Training cutoff must precede the evaluated feature timestamp.")
         if self.forecast.surge_probability < _ZERO or self.forecast.surge_probability > _ONE:
             raise ValueError("surge_probability must be in [0, 1].")
 
@@ -206,6 +210,7 @@ class SurgeEvaluationMetrics:
 
     sample_count: int
     actual_surge_count: int
+    early_surge_count: int
     model_signal_count: int
     true_positives: int
     false_positives: int
@@ -251,6 +256,13 @@ class _ExecutionResult:
     effective_entry_price: Decimal
     effective_exit_price: Decimal
     net_return: Decimal
+
+
+def _duration_seconds(value: timedelta) -> Decimal:
+    return (
+        Decimal(value.days * 86400 + value.seconds)
+        + Decimal(value.microseconds) / Decimal("1000000")
+    )
 
 
 def _instrument_key(instrument: Instrument) -> str:
@@ -383,8 +395,13 @@ def _build_observation(
     if anchor_index < config.base_lookback_bars:
         return None, "insufficient_quiet_base_history"
     bar_duration = _timeframe_duration(series.timeframe)
-    horizon_seconds = Decimal(str(point.forecast.horizon.duration.total_seconds()))
-    bar_seconds = Decimal(str(bar_duration.total_seconds()))
+    if point.forecast.horizon.duration == timedelta(minutes=5):
+        return None, "one_bar_5m_horizon_excluded_from_primary_evaluation"
+    frozen_horizons = dict(DEFAULT_SURGE_HORIZONS)
+    if frozen_horizons.get(point.forecast.horizon.name) != point.forecast.horizon.duration:
+        return None, "horizon_not_in_frozen_eight"
+    horizon_seconds = _duration_seconds(point.forecast.horizon.duration)
+    bar_seconds = _duration_seconds(bar_duration)
     horizon_bars = horizon_seconds / bar_seconds
     if horizon_bars != horizon_bars.to_integral_value() or horizon_bars <= 0:
         return None, "horizon_not_aligned_to_timeframe"
@@ -413,8 +430,9 @@ def _build_observation(
     is_early = False
     if target_index is not None:
         target_time = future[target_index].close_time
-        resolution_seconds = Decimal(
-            str(max(0.0, (target_time - future[0].open_time).total_seconds()))
+        resolution_seconds = max(
+            _ZERO,
+            _duration_seconds(target_time - future[0].open_time),
         )
         is_early = (
             resolution_seconds
@@ -467,7 +485,7 @@ def _build_observation(
         if execution is not None and effective_entry is not None
         else None
     )
-    lead_time = Decimal(str((feature_time - base_low_candle.close_time).total_seconds()))
+    lead_time = _duration_seconds(feature_time - base_low_candle.close_time)
     entry_cost_fraction = (
         (effective_entry - raw_entry) / (event_high - base_low)
         if execution is not None and effective_entry is not None and event_high > base_low
@@ -563,6 +581,7 @@ def _summarise(
         return SurgeEvaluationMetrics(
             sample_count=0,
             actual_surge_count=0,
+            early_surge_count=0,
             model_signal_count=0,
             true_positives=0,
             false_positives=0,
@@ -635,6 +654,7 @@ def _summarise(
     return SurgeEvaluationMetrics(
         sample_count=len(rows),
         actual_surge_count=actual_surge_count,
+        early_surge_count=sum(row.early_surge for row in rows),
         model_signal_count=len(model_signals),
         true_positives=true_positives,
         false_positives=false_positives,
@@ -662,7 +682,7 @@ def _summarise(
         brier_score=(
             _mean(
                 [
-                    (row.surge_probability - ( _ONE if row.actual_surge else _ZERO)) ** 2
+                    (row.surge_probability - (_ONE if row.actual_surge else _ZERO)) ** 2
                     for row in rows
                 ]
             )
@@ -732,6 +752,11 @@ def evaluate_surge_universe(
     observations: list[SurgeEvaluationObservation] = []
     exclusions: dict[str, int] = defaultdict(int)
     scan_times_by_horizon: dict[str, list[set[datetime]]] = defaultdict(list)
+    universe_horizons = {
+        point.forecast.horizon.name
+        for item in series
+        for point in item.forecasts
+    }
     for item in series:
         bar_duration = _timeframe_duration(item.timeframe)
         for previous, current in zip(item.candles, item.candles[1:], strict=False):
@@ -760,8 +785,8 @@ def evaluate_surge_universe(
                 exclusions[exclusion or "ineligible"] += 1
             else:
                 observations.append(row)
-        for horizon_name, times in times_by_horizon.items():
-            scan_times_by_horizon[horizon_name].append(times)
+        for horizon_name in universe_horizons:
+            scan_times_by_horizon[horizon_name].append(times_by_horizon.get(horizon_name, set()))
 
     complete_scan_times = {
         name: set.intersection(*time_sets) if time_sets else set()
