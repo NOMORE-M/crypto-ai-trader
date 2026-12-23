@@ -127,9 +127,9 @@ Keep the regularised linear model as the measured benchmark. No accuracy, profit
 - `src/crypto_trader/ai_prediction_decision.py`: `PredictionHorizon`, `PredictionFeatures`, `ModelForecast`, `PredictionModel`, `DecisionPolicy`, `TradeDecision`, `TradeDecisionEngine`, `AIPredictionDecisionModule`.
 - `src/crypto_trader/market_intelligence.py`: `MarketAnalysis`, `MarketFeatureSet`, `MarketContext`, validated candle/quote feature sources.
 - `src/crypto_trader/learning_application.py`: `LinearModelArtifact`, `LinearPredictionModel`, `LinearModelTrainer`, `ForecastEvaluator`, compatibility gates.
-- `tests/test_ai_prediction_decision.py` and `tests/test_learning_application.py`: input/output validation, temporal checks, abstention and model compatibility regressions.
+- `tests/test_ai_prediction_decision.py`, `tests/test_market_intelligence.py` and `tests/test_learning_application.py`: input/output validation, temporal checks, quiet-base construction, abstention and model compatibility regressions.
 
-No application source or tests were changed for this contract publication.
+W2-2b's separate implementation and regressions are proposed in PR #310; those changes affect decision eligibility only and do not alter the learned model feature schema or execution code.
 
 ## 8. Frozen sudden-surge evaluation protocol (W2-2)
 
