@@ -1472,7 +1472,7 @@ class SQLitePaperTradingStore:
     def _closed_position_history(
         fills: Sequence[PaperFill],
     ) -> tuple[tuple[PaperClosedPosition, ...], Decimal, Decimal]:
-        """Rebuild completed position cycles and fee-aware realised P&L from fills."""
+        """Rebuild fill history, including legacy signed cycles, without trading them."""
         states: dict[str, dict[str, object]] = {}
         completed: list[PaperClosedPosition] = []
         realised_total = _ZERO
@@ -1947,15 +1947,12 @@ class SQLitePaperTradingStore:
             new_position_reserved = position_reserved
             realised_pnl = _ZERO
             cash_delta = _ZERO
-            reserved_delta = _ZERO
             daily_delta = _ZERO
             base_delta = _ZERO
 
             if order.reduce_only:
                 if order.side is not OrderSide.SELL:
-                    raise TradingExecutionError(
-                        "Paper execution does not support legacy short-position cover orders."
-                    )
+                    raise TradingExecutionError("paper_short_covers_not_supported")
                 if old_quantity <= _ZERO or quantity > old_quantity:
                     raise TradingExecutionError(
                         "Reduce-only SELL must not exceed an existing long position."
@@ -1984,7 +1981,7 @@ class SQLitePaperTradingStore:
                 raise TradingExecutionError("paper_short_entries_not_supported")
 
             new_cash = cash + cash_delta
-            new_total_reserved = total_reserved + reserved_delta
+            new_total_reserved = total_reserved
             if new_cash < new_total_reserved:
                 raise TradingExecutionError(
                     "Paper cash cannot fall below reserved balances."
@@ -2166,24 +2163,6 @@ class SQLitePaperTradingStore:
                             _timestamp(now),
                         ),
                     )
-            if reserved_delta != _ZERO:
-                connection.execute(
-                    """
-                    INSERT INTO paper_ledger (
-                        client_order_id, instrument_key, asset, amount,
-                        entry_type, created_at
-                    ) VALUES (?, ?, ?, ?, ?, ?)
-                    """,
-                    (
-                        order.client_order_id,
-                        key,
-                        order.instrument.quote_asset,
-                        str(reserved_delta),
-                        "short_collateral_reservation",
-                        _timestamp(now),
-                    ),
-                )
-
             previous_filled = Decimal(order_row["filled_quantity"])
             previous_fill_rows = connection.execute(
                 """
@@ -3065,6 +3044,14 @@ class TradingExecutionModule(OrderExecutor):
                     ("paper_short_entries_not_supported",),
                 )
                 return self._require_result(order.client_order_id)
+            if order.side is OrderSide.BUY and order.reduce_only:
+                self.store.set_order_state(
+                    order.client_order_id,
+                    OrderStatus.REJECTED,
+                    now,
+                    ("paper_short_covers_not_supported",),
+                )
+                return self._require_result(order.client_order_id)
 
             if _ticker_override is None:
                 try:
@@ -3339,6 +3326,15 @@ class TradingExecutionModule(OrderExecutor):
                         OrderStatus.CANCELLED,
                         self.clock.now_utc(),
                         ("paper_short_entries_not_supported",),
+                    )
+                    results.append(self._require_result(order.client_order_id))
+                    continue
+                if order.side is OrderSide.BUY and order.reduce_only:
+                    self.store.set_order_state(
+                        order.client_order_id,
+                        OrderStatus.CANCELLED,
+                        self.clock.now_utc(),
+                        ("paper_short_covers_not_supported",),
                     )
                     results.append(self._require_result(order.client_order_id))
                     continue
@@ -3657,11 +3653,11 @@ class TradingExecutionModule(OrderExecutor):
         trailing_distance_fraction: Decimal | None = None,
         horizon_exit_at: datetime | None = None,
     ) -> PaperExitPlan:
-        """Persist static/trailing protection and an optional forecast-horizon exit.
+        """Persist long-Spot protection and an optional forecast-horizon exit.
 
         A long trail activates above entry and follows the highest observed
-        price; a short trail activates below entry and follows the lowest.
-        The trail may tighten but never widen. Execution remains paper-only.
+        price. The trail may tighten but never widen. Execution remains paper-only.
+        Legacy negative position rows are not managed by this method.
         """
         self._ensure_open()
         if instrument.quote_asset != self.config.quote_asset:
@@ -3895,11 +3891,10 @@ class TradingExecutionModule(OrderExecutor):
                 trigger = "horizon-expiry"
             exit_side = OrderSide.SELL
             # Once a trigger is latched as deferred, a temporary price rebound
-            # must not silently cancel the protective instruction.
+            # must not silently cancel the protective instruction. The exit
+            # side is always SELL in the long-only Spot execution model.
             if plan.deferred_trigger is not None:
                 trigger = plan.deferred_trigger
-                if plan.deferred_side is not None:
-                    exit_side = plan.deferred_side
             if trigger is None:
                 await self._reset_protective_quote_unavailable(plan.instrument)
                 if plan_quantity != plan.quantity:
@@ -3965,13 +3960,9 @@ class TradingExecutionModule(OrderExecutor):
             )
             execution_price = self._execution_price(exit_order, ticker)
             price_basis = (
-                "best_ask_after_slippage"
-                if exit_side is OrderSide.BUY and ticker.ask_price is not None
-                else (
-                    "best_bid_after_slippage"
-                    if exit_side is OrderSide.SELL and ticker.bid_price is not None
-                    else "last_trade_after_slippage"
-                )
+                "best_bid_after_slippage"
+                if ticker.bid_price is not None
+                else "last_trade_after_slippage"
             )
             minimum_notional = plan.instrument.min_notional
             if execution_price is None:
