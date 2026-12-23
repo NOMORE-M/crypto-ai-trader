@@ -8400,40 +8400,6 @@ class LocalApplicationOrchestrator:
                                 {"horizon_name": horizon.name, **item}
                                 for item in ablation_rows
                             )
-                            if config.directional_barrier_walk_forward_enabled:
-                                try:
-                                    walk_forward_result = await asyncio.to_thread(
-                                        learning_module.run_directional_barrier_walk_forward_study,
-                                        selected_examples,
-                                        time_fold_count=(
-                                            config.directional_barrier_walk_forward_time_folds
-                                        ),
-                                        instrument_group_count=(
-                                            config.directional_barrier_walk_forward_instrument_groups
-                                        ),
-                                        minimum_training_instruments=(
-                                            config.promotion_policy.minimum_training_instruments
-                                        ),
-                                        maximum_training_examples_per_fold=(
-                                            config.directional_barrier_walk_forward_max_training_examples
-                                        ),
-                                        compare_terminal_direction_baseline=(
-                                            config.directional_barrier_compare_terminal_direction
-                                        ),
-                                    )
-                                except Exception as exc:
-                                    walk_forward_result = {
-                                        "experiment": (
-                                            "directional_barrier_walk_forward_research"
-                                        ),
-                                        "status": "failed",
-                                        "calibrated": False,
-                                        "error_type": type(exc).__name__,
-                                    }
-                                feature_ablation_results.append({
-                                    "horizon_name": horizon.name,
-                                    **walk_forward_result,
-                                })
                             feature_ablation_horizons_run += 1
                         candidate = await asyncio.to_thread(
                             learning_module.train_candidate,
