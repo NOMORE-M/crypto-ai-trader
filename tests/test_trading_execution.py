@@ -1014,17 +1014,16 @@ async def test_monitor_entry_halt_does_not_block_reduce_only_exits() -> None:
         side=OrderSide.SELL,
         reduce_only=True,
     )
-    fresh_ticker = MarketTicker(
-        instrument=instrument,
-        observed_at=clock.now_utc(),
-        last_price=Decimal("100"),
-        bid_price=Decimal("99"),
-        ask_price=Decimal("101"),
-    )
-    result = await module.submit_order(exit_order, _ticker_override=fresh_ticker)
+    # Refresh the underlying source for the independent portfolio-risk snapshot.
+    # Do not run the monitor: its persisted failure streak must remain at threshold.
+    source.set_quote(instrument, last="100", bid="99", ask="101")
+    assert module.store.protective_monitor_entries_halted(3)
+
+    result = await module.submit_order(exit_order)
 
     assert result.status is OrderStatus.FILLED
     assert (await module.get_position(instrument)).quantity == Decimal("0")
+    assert module.store.protective_monitor_entries_halted(3)
     await module.close()
 
 
