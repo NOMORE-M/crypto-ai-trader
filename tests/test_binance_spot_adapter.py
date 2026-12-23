@@ -2281,7 +2281,6 @@ async def test_repeated_exchange_read_errors_trip_halt_before_order_submission(t
     await adapter.close()
 
 
-
 @pytest.mark.asyncio
 async def test_binance_account_symbol_filter_partial_override_preserves_exchange_fields() -> None:
     clock = FakeClock()
