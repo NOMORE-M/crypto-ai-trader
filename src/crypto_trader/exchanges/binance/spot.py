@@ -1497,7 +1497,7 @@ class BinanceSpotAdapter:
             },
         )
         commissions = [
-            item for item in trades
+            item for item in self._unique_trade_rows(trades)
             if Decimal(str(item.get("commission", "0"))) > _ZERO
         ]
         currencies = {str(item.get("commissionAsset")) for item in commissions}
@@ -1543,6 +1543,7 @@ class BinanceSpotAdapter:
         *,
         signed: bool,
         mutation: bool = False,
+        _clock_skew_retried: bool = False,
     ) -> Any:
         self._ensure_open()
         values = dict(params or {})
@@ -1659,12 +1660,24 @@ class BinanceSpotAdapter:
                 and "code" in data
                 and int(data["code"]) < 0
             ):
-                self._record_failure()
                 code = (
                     str(data.get("code", response.status_code))
                     if isinstance(data, dict)
                     else str(response.status_code)
                 )
+                if signed and not mutation and code == "-1021" and not _clock_skew_retried:
+                    # A timestamp rejection is definitive and a signed read is
+                    # safe to replay after refreshing the exchange clock offset.
+                    await self.synchronize_clock()
+                    return await self._request_json(
+                        method,
+                        path,
+                        params,
+                        signed=True,
+                        mutation=False,
+                        _clock_skew_retried=True,
+                    )
+                self._record_failure()
                 category = self._error_category(response.status_code, code)
                 raise ExchangeAdapterError(
                     category,
@@ -1884,13 +1897,30 @@ class BinanceSpotAdapter:
             "fee_currency": result.fee_currency,
         })
 
+    @staticmethod
+    def _unique_trade_rows(
+        rows: Sequence[Mapping[str, Any]],
+    ) -> tuple[Mapping[str, Any], ...]:
+        """Ignore repeated exchange trade IDs while preserving ID-less rows."""
+        seen_trade_ids: set[str] = set()
+        unique_rows: list[Mapping[str, Any]] = []
+        for row in rows:
+            raw_trade_id = row.get("id", row.get("tradeId"))
+            if raw_trade_id is not None:
+                trade_id = str(raw_trade_id)
+                if trade_id in seen_trade_ids:
+                    continue
+                seen_trade_ids.add(trade_id)
+            unique_rows.append(row)
+        return tuple(unique_rows)
+
     def _result_from_payload(self, payload: dict[str, Any]) -> OrderResult:
         status_text = str(payload.get("status", "UNKNOWN"))
         status = _STATUS.get(status_text, OrderStatus.UNKNOWN)
         filled = Decimal(str(payload.get("executedQty", "0")))
         quote_filled = Decimal(str(payload.get("cummulativeQuoteQty", "0")))
         average = quote_filled / filled if filled > _ZERO else None
-        fills = payload.get("fills", [])
+        fills = self._unique_trade_rows(payload.get("fills", []))
         commissions = [item for item in fills if Decimal(str(item.get("commission", "0"))) > _ZERO]
         currencies = {str(item.get("commissionAsset")) for item in commissions}
         fee = (
