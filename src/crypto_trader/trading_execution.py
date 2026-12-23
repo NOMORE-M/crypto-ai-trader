@@ -2651,68 +2651,19 @@ class SQLitePaperTradingStore:
             )
 
 
-    def reconcile(self, quote_asset: str) -> PaperReconciliationReport:
-        """Audit internal paper-ledger consistency without modifying any rows."""
-        quote = quote_asset.strip().upper()
-        issues: list[str] = []
-        with self._lock:
-            if self._closed:
-                raise TradingExecutionError("Paper trading store is closed.")
-            account = self._connection.execute(
-                "SELECT * FROM paper_account WHERE quote_asset = ?",
-                (quote,),
-            ).fetchone()
-            if account is None:
-                raise PaperPortfolioError("Paper account does not exist.")
-            baseline = self._connection.execute(
-                """
-                SELECT initial_cash FROM paper_account_baseline
-                WHERE quote_asset = ?
-                """,
-                (quote,),
-            ).fetchone()
-
-            order_rows = self._connection.execute(
-                "SELECT * FROM paper_orders ORDER BY client_order_id"
-            ).fetchall()
-            fill_rows = self._connection.execute(
-                "SELECT * FROM paper_fills ORDER BY fill_id"
-            ).fetchall()
-            position_rows = self._connection.execute(
-                "SELECT * FROM paper_positions WHERE quote_asset = ? ORDER BY instrument_key",
-                (quote,),
-            ).fetchall()
-            ledger_rows = self._connection.execute(
-                "SELECT * FROM paper_ledger ORDER BY entry_id"
-            ).fetchall()
-            plan_rows = self._connection.execute(
-                "SELECT * FROM paper_exit_plans WHERE quote_asset = ? ORDER BY instrument_key",
-                (quote,),
-            ).fetchall()
-            halt_row = self._connection.execute(
-                "SELECT state_value FROM paper_state WHERE state_key = 'halted'"
-            ).fetchone()
-            daily_rows = self._connection.execute(
-                """
-                SELECT utc_date, realised_pnl FROM paper_daily_pnl
-                WHERE quote_asset = ?
-                """,
-                (quote,),
-            ).fetchall()
-            open_order_count = self._connection.execute(
-                "SELECT COUNT(*) FROM paper_orders WHERE status IN (?, ?, ?)",
-                _OPEN_STATUSES,
-            ).fetchone()[0]
-
+    @staticmethod
+    def _audit_order_fill_consistency(
+        order_rows: Sequence[sqlite3.Row],
+        fill_rows: Sequence[sqlite3.Row],
+        issues: list[str],
+    ) -> tuple[dict[str, Decimal], dict[str, Decimal]]:
+        """Audit persisted order totals against their fills and return fill-derived PnL."""
         fills_by_order: dict[str, list[sqlite3.Row]] = {}
         for fill in fill_rows:
             fills_by_order.setdefault(str(fill["client_order_id"]), []).append(fill)
 
         order_ids = {str(row["client_order_id"]) for row in order_rows}
-        order_by_id = {
-            str(row["client_order_id"]): row
-            for row in order_rows
-        }
+        order_by_id = {str(row["client_order_id"]): row for row in order_rows}
         daily_pnl_from_fills: dict[str, Decimal] = {}
         realised_pnl_from_fills: dict[str, Decimal] = {}
         for fill in fill_rows:
@@ -2782,6 +2733,65 @@ class SQLitePaperTradingStore:
                 stored_average = Decimal(order["average_fill_price"])
                 if stored_average != expected_average:
                     issues.append(f"average_fill_price_mismatch:{client_order_id}")
+
+        return daily_pnl_from_fills, realised_pnl_from_fills
+
+    def reconcile(self, quote_asset: str) -> PaperReconciliationReport:
+        """Audit internal paper-ledger consistency without modifying any rows."""
+        quote = quote_asset.strip().upper()
+        issues: list[str] = []
+        with self._lock:
+            if self._closed:
+                raise TradingExecutionError("Paper trading store is closed.")
+            account = self._connection.execute(
+                "SELECT * FROM paper_account WHERE quote_asset = ?",
+                (quote,),
+            ).fetchone()
+            if account is None:
+                raise PaperPortfolioError("Paper account does not exist.")
+            baseline = self._connection.execute(
+                """
+                SELECT initial_cash FROM paper_account_baseline
+                WHERE quote_asset = ?
+                """,
+                (quote,),
+            ).fetchone()
+
+            order_rows = self._connection.execute(
+                "SELECT * FROM paper_orders ORDER BY client_order_id"
+            ).fetchall()
+            fill_rows = self._connection.execute(
+                "SELECT * FROM paper_fills ORDER BY fill_id"
+            ).fetchall()
+            position_rows = self._connection.execute(
+                "SELECT * FROM paper_positions WHERE quote_asset = ? ORDER BY instrument_key",
+                (quote,),
+            ).fetchall()
+            ledger_rows = self._connection.execute(
+                "SELECT * FROM paper_ledger ORDER BY entry_id"
+            ).fetchall()
+            plan_rows = self._connection.execute(
+                "SELECT * FROM paper_exit_plans WHERE quote_asset = ? ORDER BY instrument_key",
+                (quote,),
+            ).fetchall()
+            halt_row = self._connection.execute(
+                "SELECT state_value FROM paper_state WHERE state_key = 'halted'"
+            ).fetchone()
+            daily_rows = self._connection.execute(
+                """
+                SELECT utc_date, realised_pnl FROM paper_daily_pnl
+                WHERE quote_asset = ?
+                """,
+                (quote,),
+            ).fetchall()
+            open_order_count = self._connection.execute(
+                "SELECT COUNT(*) FROM paper_orders WHERE status IN (?, ?, ?)",
+                _OPEN_STATUSES,
+            ).fetchone()[0]
+
+        daily_pnl_from_fills, realised_pnl_from_fills = (
+            self._audit_order_fill_consistency(order_rows, fill_rows, issues)
+        )
 
         base_flows: dict[str, Decimal] = {}
         collateral_flows: dict[str, Decimal] = {}
