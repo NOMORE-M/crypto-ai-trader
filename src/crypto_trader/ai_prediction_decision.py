@@ -103,16 +103,8 @@ class PredictionFeatures:
     context_confidence: Decimal
     data_quality_score: Decimal
     additional_features: Mapping[str, Decimal | None] = field(default_factory=dict)
-    quiet_base_low_12_bars: Decimal | None = None
 
     def __post_init__(self) -> None:
-        if self.quiet_base_low_12_bars is not None:
-            if (
-                not isinstance(self.quiet_base_low_12_bars, Decimal)
-                or not self.quiet_base_low_12_bars.is_finite()
-                or self.quiet_base_low_12_bars <= _ZERO
-            ):
-                raise PredictionInputError("Quiet base low must be positive and finite.")
         values: dict[str, Decimal | None] = {}
         for name, value in self.additional_features.items():
             if not re.fullmatch(r"[a-z][a-z0-9_.-]{0,127}", name):
@@ -211,7 +203,6 @@ class PredictionFeatures:
                 for name, value in features.additional_features.items()
                 if name != "surge.quiet_base_low_12_bars"
             },
-            quiet_base_low_12_bars=quiet_base_low,
         )
 
 
@@ -468,6 +459,11 @@ class AIPredictionDecisionModule:
     ) -> PredictionAssessment:
         """Predict only from valid, fresh analysis and a temporally safe model."""
         features = PredictionFeatures.from_analysis(analysis)
+        # This input is consumed only by the decision engine. It is excluded
+        # from PredictionFeatures before the model sees that object.
+        quiet_base_low = analysis.features.additional_features.get(
+            "surge.quiet_base_low_12_bars"
+        )
         now = _aware_utc(self.clock.now_utc(), "clock time")
         age_seconds = (now - features.as_of).total_seconds()
         if age_seconds < -_DEFAULT_FUTURE_TOLERANCE.total_seconds():
@@ -495,7 +491,7 @@ class AIPredictionDecisionModule:
             estimated_round_trip_cost=estimated_round_trip_cost,
             assessed_at=now,
             latest_close=features.latest_close,
-            quiet_base_low_12_bars=features.quiet_base_low_12_bars,
+            quiet_base_low_12_bars=quiet_base_low,
         )
         return PredictionAssessment(
             features=features,
