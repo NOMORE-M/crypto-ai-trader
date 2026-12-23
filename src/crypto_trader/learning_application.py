@@ -1087,6 +1087,12 @@ class TemporalDatasetSplitter:
         instrument_holdout_fraction: float = 0.0,
         minimum_training_instruments: int = 1,
     ) -> WalkForwardSplit:
+        """Split pre-sampled rows and purge forward outcomes at time boundaries.
+
+        Dense same-instrument horizon samples must first pass through
+        purge_overlapping_outcomes(); this method does not thin rows inside a
+        partition.
+        """
         if not math.isfinite(training_fraction) or not math.isfinite(validation_fraction):
             raise ValueError("Split fractions must be finite.")
         if training_fraction <= 0 or validation_fraction <= 0:
@@ -6860,6 +6866,7 @@ class LearningApplicationModule:
         instrument_holdout_fraction: float = 0.0,
         minimum_training_instruments: int = 1,
     ) -> WalkForwardSplit:
+        """Split already non-overlapping examples into chronological partitions."""
         return self.dataset_splitter.split(
             examples,
             training_fraction=training_fraction,
