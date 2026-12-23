@@ -2,7 +2,7 @@
 
 **Status:** source-derived research/evaluation contract; not a strategy approval.  
 **Owner:** Worker 2. Worker 1 owns execution and risk implementation.  
-**Source checked:** `market_intelligence.py`, `ai_prediction_decision.py`, and `learning_application.py` on main `986fd839014b5fab6f40b895945603d0ffe4ce22` (23 December 2026); the direct-builder overlap correction is in Worker 2 PR #301.
+**Source checked:** current `main` after PRs #299–#301. The standalone candidate builder purges overlapping forward outcomes before splitting.
 
 This describes the implemented historical labelling, walk-forward splitting, candidate training and forecast-evaluation interfaces. It does not authorise training against owner data, lower promotion gates or claim that a historical candle simulation reproduces exchange execution.
 
@@ -10,7 +10,7 @@ This describes the implemented historical labelling, walk-forward splitting, can
 
 - `Candle`: exact instrument, timeframe, UTC open/close time, OHLC, base/quote volume, trade count and optional taker-buy volumes. OHLC values must be positive finite Decimals; high/low must contain open and close; volumes/counts cannot be negative; taker-buy volume cannot exceed total volume.
 - `OutcomeLabel`: one future-only realised path for a feature timestamp and one horizon. Return values are signed decimal fractions; maximum favourable return is non-negative and maximum adverse return is non-positive.
-- `LabelledTrainingExample`: pairs `PredictionFeatures` with an outcome. Instrument, timeframe and feature timestamp must match. An attached directional barrier outcome must also match horizon, entry and outcome end.
+- `LabelledTrainingExample`: pairs `PredictionFeatures` with one future `OutcomeLabel`. Instrument, timeframe and feature timestamp must match.
 - `ForecastEvaluationExample`: pairs features, forecast and outcome. All must share exact instrument/timeframe/horizon/timestamp identity; the forecast training cutoff must precede the feature time; forecast generation cannot precede the feature timestamp.
 - `WalkForwardSplit`: training, validation and test examples plus purging counts, chronological boundaries and held-out-instrument identities.
 - `ForecastEvaluationMetrics`: held-out probability, return, spread-coverage and selected-strategy metrics.
@@ -23,10 +23,6 @@ The labeler also requires valid chronological candle history and uses the config
 
 The configured surge event is a future upside excursion, not a generic large absolute move. The production label records the configured protective-path outcome and whether the configured upside barrier was reached under the conservative candle-resolution policy. A newly raised trailing stop is not allowed to use the same ambiguous candle's earlier high to claim an exit; the corrected policy defers the newly raised stop to the next candle. Where stop and target are both touched in one OHLC candle and ordering cannot be observed, the label uses the conservative adverse-first stop treatment rather than optimistic target-first resolution.
 
-### Research-only directional first-passage labels
-
-`label_directional_barriers` produces `UPPER_FIRST`, `LOWER_FIRST`, `NEITHER` or `AMBIGUOUS`. A later candle opening beyond a barrier is treated as a gap event at that open. If one candle touches both barriers and OHLC cannot reveal their order, it is labelled `AMBIGUOUS`; it is not assigned to either direction. These labels and the expanding multi-fold unseen-instrument study are research-only and do not change the production surge label or permit a short trade.
-
 ## 3. TemporalDatasetSplitter
 
 The standard split accepts one horizon and unique feature-time rows. Its duplicate key is the complete provenance identity (exchange, market type, product type, symbol), timeframe and feature timestamp. Spot and Margin/derivative instruments sharing a symbol and time are distinct; duplicate rows for the same full identity are rejected.
@@ -34,8 +30,6 @@ The standard split accepts one horizon and unique feature-time rows. Its duplica
 Defaults are 70% training, 15% validation and the remaining 15% test by unique chronological feature timestamps. Optional instrument holdout is deterministic: full provenance keys are SHA-256 ordered and the chosen holdout markets are excluded from fitting and reserved for the later test partition. When no holdout fraction is configured, the test partition is the later chronological partition for the fitted instruments.
 
 Forward outcomes are purged across boundaries: training outcomes must end strictly before validation start minus embargo; validation outcomes must end strictly before test start minus embargo. Dense same-instrument horizon rows must also be made non-overlapping before the chronological split: `purge_overlapping_outcomes()` groups by full instrument provenance and timeframe and retains a next feature only when it does not overlap the previous retained outcome interval. It requires one horizon and rejects duplicate/unordered feature times inside a group. `TemporalDatasetSplitter.split()` and `create_walk_forward_split()` apply boundary purging but assume this per-instrument non-overlap preprocessing has already happened. The convenience `build_and_train_candidate()` applies the non-overlap purge automatically.
-
-The research-only directional-barrier fold builder adds expanding chronological windows crossed with rotating, hash-stable unseen-instrument groups. It checks instrument disjointness and purges outcomes at every train/validation/test boundary. It is an analysis tool, not an automatic promotion gate.
 
 ## 4. Training and calibration boundaries
 
