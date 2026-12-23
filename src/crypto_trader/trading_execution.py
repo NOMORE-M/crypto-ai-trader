@@ -948,7 +948,7 @@ class SQLitePaperTradingStore:
                     pass
                 raise
 
-    def _create_schema(self) -> None:
+    def _create_account_and_order_schema(self) -> None:
         self._connection.executescript(
             """
             CREATE TABLE IF NOT EXISTS paper_account (
@@ -1001,6 +1001,13 @@ class SQLitePaperTradingStore:
 
             CREATE INDEX IF NOT EXISTS idx_paper_orders_status
                 ON paper_orders (status, created_at);
+            """
+        )
+
+    def _create_schema(self) -> None:
+        self._create_account_and_order_schema()
+        self._connection.executescript(
+            """
 
             CREATE TABLE IF NOT EXISTS paper_positions (
                 instrument_key TEXT PRIMARY KEY,
