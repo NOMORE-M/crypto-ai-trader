@@ -285,7 +285,6 @@ set -e
 if [[ "$cleanup_exit" -ne 0 ]]; then
     echo "FAIL: branch cleanup exited with status $cleanup_exit."
     failed=1
-    SUMMARY_LINES+=("FAIL: branch-cleanup at not-tested")
 fi
 
 echo
