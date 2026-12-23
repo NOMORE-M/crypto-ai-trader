@@ -1327,7 +1327,7 @@ async def test_binance_submit_rejects_insufficient_available_balances_before_jou
 
     async def balances():
         return (
-            ExchangeBalance("BTC", Decimal("0.05")),
+            ExchangeBalance("BTC", Decimal("0.05"), Decimal("0.45")),
             ExchangeBalance("USDT", Decimal("10")),
         )
 
