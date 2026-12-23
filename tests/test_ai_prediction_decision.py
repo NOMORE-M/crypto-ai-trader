@@ -552,7 +552,7 @@ async def test_independent_risk_manager_rejects_opening_short_on_spot() -> None:
     decision = await make_risk_manager().evaluate(order)
 
     assert decision.status is RiskDecisionStatus.REJECTED
-    assert decision.reasons == ("short_orders_not_supported_by_instrument",)
+    assert decision.reasons == ("short_orders_not_supported_by_strategy",)
 
 
 @pytest.mark.asyncio
@@ -600,7 +600,7 @@ async def test_market_buy_risk_uses_ask_not_last_trade_price() -> None:
 
 
 @pytest.mark.asyncio
-async def test_market_sell_risk_uses_bid_not_last_trade_price() -> None:
+async def test_market_sell_is_rejected_even_when_instrument_supports_short() -> None:
     selected = replace(make_instrument(), supports_short=True)
     ticker = make_ticker(
         instrument=selected,
@@ -618,7 +618,7 @@ async def test_market_sell_risk_uses_bid_not_last_trade_price() -> None:
     )
 
     assert result.status is RiskDecisionStatus.REJECTED
-    assert "maximum_order_notional_exceeded" in result.reasons
+    assert result.reasons == ("short_orders_not_supported_by_strategy",)
 
 
 @pytest.mark.asyncio
@@ -784,7 +784,7 @@ async def test_reduce_only_order_requires_positive_existing_instrument_exposure(
 
 
 @pytest.mark.asyncio
-async def test_short_reduce_only_buy_allows_normal_ask_above_last_mark() -> None:
+async def test_short_reduce_only_buy_is_rejected_even_when_instrument_supports_short() -> None:
     selected = make_instrument(supports_short=True)
     snapshot = make_snapshot(
         instrument_exposure=Decimal("110"),
@@ -802,40 +802,23 @@ async def test_short_reduce_only_buy_allows_normal_ask_above_last_mark() -> None
         make_order(instrument=selected, quantity=Decimal("1"), reduce_only=True)
     )
 
-    assert result.status is RiskDecisionStatus.APPROVED
-    assert result.reasons == ("reduce_only_order_within_existing_position",)
+    assert result.status is RiskDecisionStatus.REJECTED
+    assert result.reasons == ("short_positions_not_supported_by_strategy",)
 
 
 @pytest.mark.asyncio
-async def test_short_reduce_only_buy_is_approved_for_short_capable_instrument() -> None:
+async def test_legacy_short_position_is_rejected_regardless_of_metadata() -> None:
     selected = make_instrument(product_type="margin", supports_short=True)
     snapshot = make_snapshot(
         instrument_exposure=Decimal("250"),
         instrument_position_quantity=Decimal("-2.5"),
     )
-    manager = make_risk_manager(
-        snapshot=snapshot,
-        ticker=make_ticker(selected),
-    )
+    manager = make_risk_manager(snapshot=snapshot, ticker=make_ticker(selected))
     result = await manager.evaluate(
-        make_order(selected, side=OrderSide.BUY, quantity=Decimal("2"), reduce_only=True)
-    )
-    assert result.status is RiskDecisionStatus.APPROVED
-    assert result.reasons == ("reduce_only_order_within_existing_position",)
-
-
-@pytest.mark.asyncio
-async def test_reduce_only_short_position_is_rejected_when_instrument_cannot_short() -> None:
-    snapshot = make_snapshot(
-        instrument_exposure=Decimal("250"),
-        instrument_position_quantity=Decimal("-2.5"),
-    )
-    manager = make_risk_manager(snapshot=snapshot, ticker=make_ticker())
-    result = await manager.evaluate(
-        make_order(side=OrderSide.BUY, quantity=Decimal("1"), reduce_only=True)
+        make_order(selected, side=OrderSide.BUY, quantity=Decimal("1"), reduce_only=True)
     )
     assert result.status is RiskDecisionStatus.REJECTED
-    assert result.reasons == ("short_position_not_supported_by_instrument",)
+    assert result.reasons == ("short_positions_not_supported_by_strategy",)
 
 
 def test_risk_limits_reject_unbounded_exposure_fractions() -> None:

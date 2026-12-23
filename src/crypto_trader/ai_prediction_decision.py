@@ -571,9 +571,9 @@ class IndependentRiskManager:
         here so notional limits are evaluated against that exact snapshot.
         """
         assessed_at = _aware_utc(self.clock.now_utc(), "clock time")
-        # Non-reduce-only orders open or increase exposure: BUY requires long
-        # capability and SELL requires short capability. Position reductions
-        # must be explicitly marked reduce_only and pass the signed-quantity gate.
+        # The Spot strategy only opens LONG exposure. Legacy instrument
+        # capability metadata remains readable but cannot authorize SELL
+        # entries through this independent risk gate.
         if not order.reduce_only:
             if not order.instrument.is_active:
                 return self._rejected(assessed_at, "instrument_inactive")
@@ -582,10 +582,10 @@ class IndependentRiskManager:
                     assessed_at,
                     "long_orders_not_supported_by_instrument",
                 )
-            if order.side is OrderSide.SELL and not order.instrument.supports_short:
+            if order.side is OrderSide.SELL:
                 return self._rejected(
                     assessed_at,
-                    "short_orders_not_supported_by_instrument",
+                    "short_orders_not_supported_by_strategy",
                 )
         try:
             snapshot = await self.portfolio_provider.get_snapshot(order.instrument)
@@ -655,17 +655,13 @@ class IndependentRiskManager:
                         "reduce_only_order_does_not_reduce_position",
                     )
             else:
-                # A short position can only be reduced by buying it back.
-                if not order.instrument.supports_short:
-                    return self._rejected(
-                        assessed_at,
-                        "short_position_not_supported_by_instrument",
-                    )
-                if order.side is not OrderSide.BUY:
-                    return self._rejected(
-                        assessed_at,
-                        "reduce_only_order_does_not_reduce_position",
-                    )
+                # Negative signed quantities are legacy short positions.
+                # They remain readable, but this LONG-only risk gate never
+                # approves new management or BUY-to-cover orders for them.
+                return self._rejected(
+                    assessed_at,
+                    "short_positions_not_supported_by_strategy",
+                )
 
             if order.quantity > abs(position_quantity):
                 return self._rejected(
