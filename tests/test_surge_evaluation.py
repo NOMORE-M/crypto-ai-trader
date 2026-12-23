@@ -4,8 +4,6 @@ from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 
-import pytest
-
 from crypto_trader.ai_prediction_decision import (
     ModelForecast,
     PredictionFeatures,
