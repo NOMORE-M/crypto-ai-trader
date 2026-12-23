@@ -5,7 +5,16 @@ from collections.abc import Sequence
 from datetime import datetime, timedelta
 from decimal import Decimal
 
-from ..foundation import Clock, Instrument, MarketTicker, OrderRequest, OrderResult, OrderStatus
+from ..foundation import (
+    Clock,
+    Instrument,
+    MarketTicker,
+    OrderRequest,
+    OrderResult,
+    OrderSide,
+    OrderStatus,
+    OrderType,
+)
 from ..market_intelligence import (
     Candle,
     ExchangeCapabilities,
