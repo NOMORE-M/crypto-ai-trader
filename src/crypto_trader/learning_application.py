@@ -1018,11 +1018,9 @@ def _average_precision(
 
 @dataclass(frozen=True, slots=True)
 class ForecastEvaluationMetrics:
-    """Aggregate probability, direction, return and interval metrics."""
+    """Aggregate surge-probability, return and interval metrics."""
 
     sample_count: int
-    directional_accuracy: Decimal
-    directional_brier_score: Decimal
     surge_brier_score: Decimal
     expected_return_mean_absolute_error: Decimal
     prediction_interval_coverage: Decimal
@@ -1097,8 +1095,6 @@ class ForecastEvaluator:
                 "An evaluation batch must contain exactly one prediction horizon."
             )
 
-        correct_directions = 0
-        directional_brier = _ZERO
         surge_brier = _ZERO
         surge_log_loss = 0.0
         surge_positive_count = 0
@@ -1127,32 +1123,6 @@ class ForecastEvaluator:
                 raise InvalidEvaluationDataError(
                     "Forecast was generated too late for the historical feature timestamp."
                 )
-
-            neutral_probability = _ONE - forecast.probability_up - forecast.probability_down
-            if (
-                forecast.probability_up > forecast.probability_down
-                and forecast.probability_up > neutral_probability
-            ):
-                predicted_direction = TradeDirection.LONG
-            elif (
-                forecast.probability_down > forecast.probability_up
-                and forecast.probability_down > neutral_probability
-            ):
-                predicted_direction = TradeDirection.SHORT
-            else:
-                # Ties and a dominant neutral class are treated conservatively.
-                predicted_direction = TradeDirection.NO_TRADE
-            if predicted_direction is outcome.direction:
-                correct_directions += 1
-
-            actual_direction = outcome.direction
-            for direction, probability in (
-                (TradeDirection.LONG, forecast.probability_up),
-                (TradeDirection.SHORT, forecast.probability_down),
-                (TradeDirection.NO_TRADE, neutral_probability),
-            ):
-                target = _ONE if direction is actual_direction else _ZERO
-                directional_brier += (probability - target) ** 2
 
             actual_surge = _ONE if outcome.is_surge else _ZERO
             surge_brier += (forecast.surge_probability - actual_surge) ** 2
@@ -1267,8 +1237,6 @@ class ForecastEvaluator:
         )
         return ForecastEvaluationMetrics(
             sample_count=len(examples),
-            directional_accuracy=Decimal(correct_directions) / count,
-            directional_brier_score=directional_brier / count,
             surge_brier_score=surge_brier / count,
             expected_return_mean_absolute_error=return_absolute_error / count,
             prediction_interval_coverage=Decimal(covered_intervals) / count,
@@ -1378,6 +1346,7 @@ _BASE_MISSINGNESS_FEATURE_NAMES: tuple[str, ...] = tuple(
     f"{name}.is_missing" for name in _BASE_MISSINGNESS_SOURCE_NAMES
 )
 _FEATURE_SCHEMA_VERSION = 3
+_MODEL_SCHEMA_VERSION = 2
 _MARKET_FEATURE_DEFINITION_VERSION = 13
 _CALIBRATION_METHOD_VERSION = 3
 _OUTCOME_SAMPLING_METHOD_VERSION = 6
@@ -1466,11 +1435,7 @@ def _training_summary_compatibility(
     }
 
 
-_DIRECTION_ORDER: tuple[TradeDirection, ...] = (
-    TradeDirection.LONG,
-    TradeDirection.SHORT,
-    TradeDirection.NO_TRADE,
-)
+
 class ModelTrainingError(LearningApplicationError):
     """Raised when a candidate model cannot be trained safely."""
 
@@ -1600,26 +1565,6 @@ def _normalise_vector(
     )
 
 
-def _linear_logits(
-    weights: Sequence[Sequence[float]],
-    values: Sequence[float],
-) -> tuple[float, ...]:
-    extended = (1.0, *values)
-    return tuple(
-        sum(weight * value for weight, value in zip(row, extended, strict=True))
-        for row in weights
-    )
-
-
-def _softmax(logits: Sequence[float], temperature: float = 1.0) -> tuple[float, ...]:
-    scaled = tuple(value / temperature for value in logits)
-    maximum = max(scaled)
-    exponentials = tuple(math.exp(max(-60.0, value - maximum)) for value in scaled)
-    total = sum(exponentials)
-    if not math.isfinite(total) or total <= 0:
-        raise ModelTrainingError("Softmax probability normalisation failed.")
-    return tuple(value / total for value in exponentials)
-
 
 def _sigmoid(value: float) -> float:
     bounded = max(-60.0, min(60.0, value))
@@ -1689,26 +1634,20 @@ class LinearModelArtifact:
     feature_names: tuple[str, ...]
     feature_means: tuple[float, ...]
     feature_scales: tuple[float, ...]
-    direction_weights: tuple[tuple[float, ...], ...]
     surge_weights: tuple[float, ...]
     return_weights: tuple[float, ...]
-    direction_temperature: float
     surge_temperature: float
     interval_radius: float
     calibrated: bool
     training_sample_count: int
     calibration_sample_count: int
+    model_schema_version: int = _MODEL_SCHEMA_VERSION
     feature_schema_version: int = 1
     surge_label_version: int = 5
     training_instruments: tuple[str, ...] = ()
     calibration_expected_calibration_error: float | None = None
     calibration_surge_positive_count: int = 0
     calibration_surge_negative_count: int = 0
-    calibration_direction_expected_calibration_error: float | None = None
-    calibration_direction_up_count: int = 0
-    calibration_direction_down_count: int = 0
-    calibration_direction_neutral_count: int = 0
-    direction_calibrated: bool = False
     calibration_fit_sample_count: int = 0
     calibration_method_version: int = _CALIBRATION_METHOD_VERSION
     outcome_sampling_method_version: int = _OUTCOME_SAMPLING_METHOD_VERSION
@@ -1736,6 +1675,8 @@ class LinearModelArtifact:
         )
         if not self.model_id.strip() or not self.model_version.strip():
             raise ValueError("Model artifact identity cannot be empty.")
+        if self.model_schema_version not in {1, _MODEL_SCHEMA_VERSION}:
+            raise ValueError("Model artifact model_schema_version is unsupported.")
         if self.feature_names[:len(_LINEAR_FEATURE_NAMES)] != _LINEAR_FEATURE_NAMES:
             raise ValueError("Model artifact does not preserve the base feature schema.")
         if len(self.feature_names) != len(set(self.feature_names)):
@@ -1772,10 +1713,6 @@ class LinearModelArtifact:
         feature_count = len(self.feature_names)
         if len(self.feature_means) != feature_count or len(self.feature_scales) != feature_count:
             raise ValueError("Model artifact normalisation dimensions are invalid.")
-        if len(self.direction_weights) != len(_DIRECTION_ORDER):
-            raise ValueError("Model artifact must contain three directional classifiers.")
-        if any(len(row) != feature_count + 1 for row in self.direction_weights):
-            raise ValueError("Directional model weight dimensions are invalid.")
         if len(self.surge_weights) != feature_count + 1:
             raise ValueError("Surge model weight dimensions are invalid.")
         if len(self.return_weights) != feature_count + 1:
@@ -1783,10 +1720,8 @@ class LinearModelArtifact:
         numeric_values = [
             *self.feature_means,
             *self.feature_scales,
-            *(value for row in self.direction_weights for value in row),
             *self.surge_weights,
             *self.return_weights,
-            self.direction_temperature,
             self.surge_temperature,
             self.interval_radius,
         ]
@@ -1794,8 +1729,8 @@ class LinearModelArtifact:
             raise ValueError("Model artifact contains non-finite numeric values.")
         if any(value <= 0 for value in self.feature_scales):
             raise ValueError("Model feature scales must be positive.")
-        if self.direction_temperature <= 0 or self.surge_temperature <= 0:
-            raise ValueError("Model calibration temperatures must be positive.")
+        if self.surge_temperature <= 0:
+            raise ValueError("Model calibration temperature must be positive.")
         if self.interval_radius < 0:
             raise ValueError("Model interval radius cannot be negative.")
         calibration_ece = self.calibration_expected_calibration_error
@@ -1803,19 +1738,9 @@ class LinearModelArtifact:
             not math.isfinite(calibration_ece) or calibration_ece < 0 or calibration_ece > 1
         ):
             raise ValueError("Model calibration ECE must be between zero and one.")
-        direction_ece = self.calibration_direction_expected_calibration_error
-        if direction_ece is not None and (
-            not math.isfinite(direction_ece) or direction_ece < 0 or direction_ece > 1
-        ):
-            raise ValueError("Directional calibration ECE must be between zero and one.")
-        if not isinstance(self.direction_calibrated, bool):
-            raise ValueError("Directional calibration state must be boolean.")
         if (
             self.calibration_surge_positive_count < 0
             or self.calibration_surge_negative_count < 0
-            or self.calibration_direction_up_count < 0
-            or self.calibration_direction_down_count < 0
-            or self.calibration_direction_neutral_count < 0
             or self.calibration_fit_sample_count < 0
         ):
             raise ValueError("Model calibration counts cannot be negative.")
@@ -1826,6 +1751,7 @@ class LinearModelArtifact:
         payload: dict[str, object] = {
             "model_id": self.model_id,
             "model_version": self.model_version,
+            "model_schema_version": self.model_schema_version,
             "horizon_name": self.horizon.name,
             "horizon_seconds": self.horizon.duration.total_seconds(),
             "training_data_cutoff": self.training_data_cutoff.isoformat(),
@@ -1838,13 +1764,6 @@ class LinearModelArtifact:
             ),
             "calibration_surge_positive_count": self.calibration_surge_positive_count,
             "calibration_surge_negative_count": self.calibration_surge_negative_count,
-            "calibration_direction_expected_calibration_error": (
-                self.calibration_direction_expected_calibration_error
-            ),
-            "calibration_direction_up_count": self.calibration_direction_up_count,
-            "calibration_direction_down_count": self.calibration_direction_down_count,
-            "calibration_direction_neutral_count": self.calibration_direction_neutral_count,
-            "direction_calibrated": self.direction_calibrated,
             "calibration_fit_sample_count": self.calibration_fit_sample_count,
             "calibration_method_version": self.calibration_method_version,
             "outcome_sampling_method_version": self.outcome_sampling_method_version,
@@ -1855,10 +1774,8 @@ class LinearModelArtifact:
             "timeframe": self.timeframe,
             "feature_means": list(self.feature_means),
             "feature_scales": list(self.feature_scales),
-            "direction_weights": [list(row) for row in self.direction_weights],
             "surge_weights": list(self.surge_weights),
             "return_weights": list(self.return_weights),
-            "direction_temperature": self.direction_temperature,
             "surge_temperature": self.surge_temperature,
             "interval_radius": self.interval_radius,
             "calibrated": self.calibrated,
@@ -1868,11 +1785,28 @@ class LinearModelArtifact:
         return json.dumps(payload, separators=(",", ":"), sort_keys=True)
 
     @classmethod
+    def from_legacy_json(cls, payload_json: str) -> LinearModelArtifact:
+        """Decode pre-C4 registry JSON without reviving its directional head.
+
+        Legacy directional weights and calibration fields are ignored. The
+        returned schema-v1 artifact remains inspectable, but is never calibrated
+        for current inference, candidate fallback or promotion.
+        """
+        payload = json.loads(payload_json)
+        if "model_schema_version" in payload:
+            raise ValueError("Legacy model artifact must not declare a model schema version.")
+        payload["model_schema_version"] = 1
+        return cls.from_json(json.dumps(payload, separators=(",", ":"), sort_keys=True))
+
+    @classmethod
     def from_json(cls, payload_json: str) -> LinearModelArtifact:
         payload = json.loads(payload_json)
+        if "model_schema_version" not in payload:
+            return cls.from_legacy_json(payload_json)
         return cls(
             model_id=str(payload["model_id"]),
             model_version=str(payload["model_version"]),
+            model_schema_version=int(payload["model_schema_version"]),
             horizon=PredictionHorizon(
                 str(payload["horizon_name"]),
                 timedelta(seconds=float(payload["horizon_seconds"])),
@@ -1883,13 +1817,8 @@ class LinearModelArtifact:
             feature_names=tuple(str(item) for item in payload["feature_names"]),
             feature_means=tuple(float(item) for item in payload["feature_means"]),
             feature_scales=tuple(float(item) for item in payload["feature_scales"]),
-            direction_weights=tuple(
-                tuple(float(item) for item in row)
-                for row in payload["direction_weights"]
-            ),
             surge_weights=tuple(float(item) for item in payload["surge_weights"]),
             return_weights=tuple(float(item) for item in payload["return_weights"]),
-            direction_temperature=float(payload["direction_temperature"]),
             surge_temperature=float(payload["surge_temperature"]),
             interval_radius=float(payload["interval_radius"]),
             calibrated=bool(payload["calibrated"]),
@@ -1912,21 +1841,6 @@ class LinearModelArtifact:
             calibration_surge_negative_count=int(
                 payload.get("calibration_surge_negative_count", 0)
             ),
-            calibration_direction_expected_calibration_error=(
-                float(payload["calibration_direction_expected_calibration_error"])
-                if payload.get("calibration_direction_expected_calibration_error") is not None
-                else None
-            ),
-            calibration_direction_up_count=int(
-                payload.get("calibration_direction_up_count", 0)
-            ),
-            calibration_direction_down_count=int(
-                payload.get("calibration_direction_down_count", 0)
-            ),
-            calibration_direction_neutral_count=int(
-                payload.get("calibration_direction_neutral_count", 0)
-            ),
-            direction_calibrated=bool(payload.get("direction_calibrated", False)),
             calibration_fit_sample_count=int(
                 payload.get("calibration_fit_sample_count", 0)
             ),
@@ -1956,17 +1870,10 @@ class LinearPredictionModel:
         self.artifact = artifact
 
     @property
-    def direction_calibrated(self) -> bool:
-        return (
-            self.artifact.direction_calibrated
-            and self.artifact.calibration_direction_expected_calibration_error is not None
-            and self.artifact.calibration_method_version == _CALIBRATION_METHOD_VERSION
-        )
-
-    @property
     def calibrated(self) -> bool:
         return (
-            self.artifact.calibrated
+            self.artifact.model_schema_version == _MODEL_SCHEMA_VERSION
+            and self.artifact.calibrated
             and self.artifact.calibration_method_version == _CALIBRATION_METHOD_VERSION
             and self.artifact.outcome_sampling_method_version
             == _OUTCOME_SAMPLING_METHOD_VERSION
@@ -2047,35 +1954,15 @@ class LinearPredictionModel:
             self.artifact.feature_means,
             self.artifact.feature_scales,
         )
-        direction_logits = _linear_logits(self.artifact.direction_weights, vector)
-        probabilities = _softmax(
-            direction_logits,
-            temperature=self.artifact.direction_temperature,
-        )
         surge_logit = _dot(self.artifact.surge_weights, vector)
         surge_probability = _sigmoid(surge_logit / self.artifact.surge_temperature)
         expected_return = _dot(self.artifact.return_weights, vector)
         radius = self.artifact.interval_radius
 
-        def decimal_probability(value: float) -> Decimal:
-            return Decimal(str(max(0.0, min(1.0, value))))
-
-        probability_up = decimal_probability(probabilities[0])
-        # The omitted NO_TRADE class can be effectively zero. In that case,
-        # float normalisation may make the other two softmax values sum to
-        # 1.0000000000000002. Preserve the LONG probability and cap SHORT to
-        # the remaining simplex mass before converting the forecast contract.
-        probability_down = min(
-            decimal_probability(probabilities[1]),
-            _ONE - probability_up,
-        )
-
         return ModelForecast(
             horizon=horizon,
             generated_at=features.as_of,
             training_data_cutoff=self.artifact.training_data_cutoff,
-            probability_up=probability_up,
-            probability_down=probability_down,
             surge_probability=decimal_probability(surge_probability),
             expected_return=Decimal(str(expected_return)),
             lower_return_bound=Decimal(str(expected_return - radius)),
@@ -2083,7 +1970,7 @@ class LinearPredictionModel:
             model_id=self.artifact.model_id,
             model_version=self.artifact.model_version,
             calibrated=self.calibrated,
-            direction_calibrated=self.direction_calibrated,
+            forecast_schema_version=2,
         )
 
 
@@ -2092,9 +1979,6 @@ class RegisteredPredictionModel(PredictionModel, Protocol):
 
     @property
     def calibrated(self) -> bool: ...
-
-    @property
-    def direction_calibrated(self) -> bool: ...
 
     @property
     def horizon(self) -> PredictionHorizon: ...
@@ -2306,10 +2190,6 @@ class LinearModelTrainer:
         training_vectors = tuple(
             _normalise_vector(row, means, scales) for row in raw_training
         )
-        direction_labels = tuple(
-            _DIRECTION_ORDER.index(example.outcome.direction)
-            for example in split.training
-        )
         surge_labels = tuple(int(example.outcome.is_surge) for example in split.training)
         return_labels = tuple(
             float(
@@ -2320,7 +2200,6 @@ class LinearModelTrainer:
             for example in split.training
         )
 
-        direction_weights = self._fit_softmax(training_vectors, direction_labels)
         surge_weights = self._fit_binary(training_vectors, surge_labels)
         return_weights = self._fit_regression(training_vectors, return_labels)
 
@@ -2354,28 +2233,8 @@ class LinearModelTrainer:
         fit_vectors = tuple(validation_vectors[index] for index in fit_indices)
         audit_vectors = validation_vectors[calibration_split_index:]
 
-        fit_direction_labels = tuple(
-            _DIRECTION_ORDER.index(example.outcome.direction)
-            for example in fit_examples
-        )
         fit_surge_labels = tuple(int(example.outcome.is_surge) for example in fit_examples)
         audit_surge_labels = tuple(int(example.outcome.is_surge) for example in audit_examples)
-        fit_direction_logits = tuple(
-            _linear_logits(direction_weights, vector) for vector in fit_vectors
-        )
-        audit_direction_logits = tuple(
-            _linear_logits(direction_weights, vector) for vector in audit_vectors
-        )
-        audit_direction_labels = tuple(
-            _DIRECTION_ORDER.index(example.outcome.direction)
-            for example in audit_examples
-        )
-        fit_surge_logits = tuple(_dot(surge_weights, vector) for vector in fit_vectors)
-        audit_surge_logits = tuple(_dot(surge_weights, vector) for vector in audit_vectors)
-
-        direction_temperature = self._calibrate_multiclass(
-            fit_direction_logits, fit_direction_labels
-        )
         surge_temperature = self._calibrate_binary(fit_surge_logits, fit_surge_labels)
 
         # Return-interval radius is fitted only on the calibration-fit partition.
@@ -2404,42 +2263,6 @@ class LinearModelTrainer:
         fit_positive_count = sum(fit_surge_labels)
         fit_negative_count = len(fit_surge_labels) - fit_positive_count
 
-        audit_direction_probabilities = tuple(
-            _softmax(logits, direction_temperature)
-            for logits in audit_direction_logits
-        )
-        calibration_direction_up_count = audit_direction_labels.count(
-            _DIRECTION_ORDER.index(TradeDirection.LONG)
-        )
-        calibration_direction_down_count = audit_direction_labels.count(
-            _DIRECTION_ORDER.index(TradeDirection.SHORT)
-        )
-        calibration_direction_neutral_count = audit_direction_labels.count(
-            _DIRECTION_ORDER.index(TradeDirection.NO_TRADE)
-        )
-        fit_direction_counts = tuple(
-            fit_direction_labels.count(class_index)
-            for class_index in range(len(_DIRECTION_ORDER))
-        )
-        audit_direction_counts = (
-            calibration_direction_up_count,
-            calibration_direction_down_count,
-            calibration_direction_neutral_count,
-        )
-        direction_class_ece = tuple(
-            self._expected_calibration_error(
-                tuple(
-                    probabilities[class_index]
-                    for probabilities in audit_direction_probabilities
-                ),
-                tuple(
-                    int(label == class_index)
-                    for label in audit_direction_labels
-                ),
-            )
-            for class_index in range(len(_DIRECTION_ORDER))
-        )
-        calibration_direction_ece = max(direction_class_ece, default=1.0)
         minimum_class_samples = self.config.minimum_calibration_class_samples
         minimum_partition_samples = self.config.minimum_calibration_samples
         maximum_calibration_ece = self.config.maximum_calibration_ece
@@ -2465,27 +2288,6 @@ class LinearModelTrainer:
             log_loss = -sum(
                 math.log(probability) if label else math.log(1.0 - probability)
                 for probability, label in zip(probabilities, labels, strict=True)
-            ) / len(labels)
-            return {"brier_score": brier, "log_loss": log_loss}
-
-        def multiclass_probability_metrics(
-            logits: Sequence[Sequence[float]],
-            labels: Sequence[int],
-            temperature: float,
-        ) -> dict[str, float | None]:
-            if not logits or len(logits) != len(labels):
-                return {"brier_score": None, "log_loss": None}
-            probabilities = tuple(_softmax(row, temperature) for row in logits)
-            brier = sum(
-                sum(
-                    (probability - float(class_index == label)) ** 2
-                    for class_index, probability in enumerate(row)
-                )
-                for row, label in zip(probabilities, labels, strict=True)
-            ) / len(labels)
-            log_loss = -sum(
-                math.log(max(1e-12, row[label]))
-                for row, label in zip(probabilities, labels, strict=True)
             ) / len(labels)
             return {"brier_score": brier, "log_loss": log_loss}
 
@@ -2522,16 +2324,6 @@ class LinearModelTrainer:
         audit_surge_metrics = binary_probability_metrics(
             audit_surge_logits, audit_surge_labels, surge_temperature
         )
-        fit_direction_metrics = multiclass_probability_metrics(
-            fit_direction_logits, fit_direction_labels, direction_temperature
-        )
-        fit_direction_unit_metrics = multiclass_probability_metrics(
-            fit_direction_logits, fit_direction_labels, 1.0
-        )
-        audit_direction_metrics = multiclass_probability_metrics(
-            audit_direction_logits, audit_direction_labels, direction_temperature
-        )
-
         training_positive_count = sum(surge_labels)
         training_negative_count = len(surge_labels) - training_positive_count
         surge_rejection_reasons: list[str] = []
@@ -2555,52 +2347,10 @@ class LinearModelTrainer:
             surge_rejection_reasons.append("audit_ece_above_maximum")
         calibrated = not surge_rejection_reasons
 
-        # Direction probabilities have a separate one-vs-rest reliability audit.
-        # A good upward-surge model can still be promoted in surge-only mode when
-        # direction is sparse or poorly calibrated; directional decisions remain
-        # disabled until every class passes its own fit/audit count and ECE gates.
-        direction_class_names = ("long", "short", "no_trade")
-        training_direction_counts = tuple(
-            direction_labels.count(class_index)
-            for class_index in range(len(_DIRECTION_ORDER))
-        )
-        training_direction_count_by_class = dict(
-            zip(direction_class_names, training_direction_counts, strict=True)
-        )
-        fit_direction_count_by_class = dict(
-            zip(direction_class_names, fit_direction_counts, strict=True)
-        )
-        audit_direction_count_by_class = dict(
-            zip(direction_class_names, audit_direction_counts, strict=True)
-        )
-        direction_class_ece_by_class = dict(
-            zip(direction_class_names, direction_class_ece, strict=True)
-        )
-        direction_rejection_reasons: list[str] = []
-        if len(fit_examples) < minimum_partition_samples:
-            direction_rejection_reasons.append("calibration_fit_partition_below_minimum")
-        if len(audit_examples) < minimum_partition_samples:
-            direction_rejection_reasons.append("calibration_audit_partition_below_minimum")
-        for class_name, count in fit_direction_count_by_class.items():
-            if count < minimum_class_samples:
-                direction_rejection_reasons.append(
-                    f"fit_{class_name}_class_below_minimum"
-                )
-        for class_name, count in audit_direction_count_by_class.items():
-            if count < minimum_class_samples:
-                direction_rejection_reasons.append(
-                    f"audit_{class_name}_class_below_minimum"
-                )
-        if calibration_direction_ece > maximum_calibration_ece:
-            direction_rejection_reasons.append("audit_one_vs_rest_ece_above_maximum")
-        direction_calibrated = not direction_rejection_reasons
-
         calibration_diagnostics: dict[str, object] = {
             "status": "calibrated" if calibrated else "uncalibrated",
             "calibrated": calibrated,
-            "direction_calibrated": direction_calibrated,
             "surge_rejection_reasons": surge_rejection_reasons,
-            "direction_rejection_reasons": direction_rejection_reasons,
             "calibration_method_version": _CALIBRATION_METHOD_VERSION,
             "minimum_partition_samples": minimum_partition_samples,
             "minimum_class_samples": minimum_class_samples,
@@ -2631,26 +2381,6 @@ class LinearModelTrainer:
                 "temperature": temperature_search_diagnostics(surge_temperature),
                 "rejection_reasons": surge_rejection_reasons,
             },
-            "direction": {
-                "calibrated": direction_calibrated,
-                "training_sample_count": len(direction_labels),
-                "training_class_counts": training_direction_count_by_class,
-                "fit_sample_count": len(fit_examples),
-                "fit_class_counts": fit_direction_count_by_class,
-                "audit_sample_count": len(audit_examples),
-                "audit_class_counts": audit_direction_count_by_class,
-                "audit_one_vs_rest_ece_by_class": direction_class_ece_by_class,
-                "audit_maximum_one_vs_rest_ece": calibration_direction_ece,
-                "temperature_selection_objective": "log_loss_on_purged_fit_partition",
-                "fit_log_loss": fit_direction_metrics["log_loss"],
-                "fit_log_loss_at_temperature_one": (
-                    fit_direction_unit_metrics["log_loss"]
-                ),
-                "audit_brier_score": audit_direction_metrics["brier_score"],
-                "audit_log_loss": audit_direction_metrics["log_loss"],
-                "temperature": temperature_search_diagnostics(direction_temperature),
-                "rejection_reasons": direction_rejection_reasons,
-            },
         }
         artifact = LinearModelArtifact(
             model_id=model_id,
@@ -2660,15 +2390,14 @@ class LinearModelTrainer:
             feature_names=feature_names,
             feature_means=means,
             feature_scales=scales,
-            direction_weights=direction_weights,
             surge_weights=surge_weights,
             return_weights=return_weights,
-            direction_temperature=direction_temperature,
             surge_temperature=surge_temperature,
             interval_radius=interval_radius,
             calibrated=calibrated,
             training_sample_count=len(split.training),
             calibration_sample_count=len(audit_examples),
+            model_schema_version=_MODEL_SCHEMA_VERSION,
             feature_schema_version=_FEATURE_SCHEMA_VERSION,
             surge_label_version=5,
             calibration_fit_sample_count=len(fit_examples),
@@ -2691,11 +2420,6 @@ class LinearModelTrainer:
             calibration_expected_calibration_error=calibration_ece,
             calibration_surge_positive_count=calibration_positive_count,
             calibration_surge_negative_count=calibration_negative_count,
-            calibration_direction_expected_calibration_error=calibration_direction_ece,
-            calibration_direction_up_count=calibration_direction_up_count,
-            calibration_direction_down_count=calibration_direction_down_count,
-            calibration_direction_neutral_count=calibration_direction_neutral_count,
-            direction_calibrated=direction_calibrated,
         )
         model = LinearPredictionModel(artifact)
         test_evaluations = tuple(
@@ -3072,32 +2796,6 @@ class LinearModelTrainer:
             ),
         }
 
-    def _fit_softmax(
-        self,
-        vectors: Sequence[Sequence[float]],
-        labels: Sequence[int],
-    ) -> tuple[tuple[float, ...], ...]:
-        feature_count = len(vectors[0]) + 1
-        weights = [[0.0] * feature_count for _ in _DIRECTION_ORDER]
-        sample_count = len(vectors)
-        for epoch in range(self.config.epochs):
-            gradients = [[0.0] * feature_count for _ in _DIRECTION_ORDER]
-            for vector, label in zip(vectors, labels, strict=True):
-                extended = (1.0, *vector)
-                probabilities = _softmax(_linear_logits(weights, vector))
-                for class_index in range(len(_DIRECTION_ORDER)):
-                    error = probabilities[class_index] - float(class_index == label)
-                    for feature_index, value in enumerate(extended):
-                        gradients[class_index][feature_index] += error * value
-            rate = self.config.learning_rate / math.sqrt(1.0 + epoch / 100.0)
-            for class_index in range(len(_DIRECTION_ORDER)):
-                for feature_index in range(feature_count):
-                    gradient = gradients[class_index][feature_index] / sample_count
-                    if feature_index:
-                        gradient += self.config.l2_penalty * weights[class_index][feature_index]
-                    weights[class_index][feature_index] -= rate * gradient
-        return tuple(tuple(row) for row in weights)
-
     def _fit_binary(
         self,
         vectors: Sequence[Sequence[float]],
@@ -3152,26 +2850,6 @@ class LinearModelTrainer:
                     gradient += self.config.l2_penalty * weights[feature_index]
                 weights[feature_index] -= rate * gradient
         return tuple(weights)
-
-    def _calibrate_multiclass(
-        self,
-        logits: Sequence[Sequence[float]],
-        labels: Sequence[int],
-    ) -> float:
-        if len(set(labels)) < 2:
-            return 1.0
-        best_temperature = 1.0
-        best_loss = math.inf
-        for temperature in self._TEMPERATURES:
-            loss = 0.0
-            for row, label in zip(logits, labels, strict=True):
-                probability = max(1e-12, _softmax(row, temperature)[label])
-                loss -= math.log(probability)
-            loss /= len(labels)
-            if loss < best_loss:
-                best_loss = loss
-                best_temperature = temperature
-        return best_temperature
 
     def _calibrate_binary(
         self,
@@ -3234,7 +2912,6 @@ class ModelPromotionPolicy:
     require_disjoint_test_instruments: bool = True
     minimum_calibration_class_samples: int = 5
     maximum_calibration_ece: Decimal = Decimal("0.20")
-    maximum_directional_brier_score: Decimal = Decimal("0.60")
     maximum_surge_brier_score: Decimal = Decimal("0.25")
     minimum_prediction_interval_coverage: Decimal = Decimal("0.70")
     minimum_surge_brier_skill_score: Decimal = Decimal("0")
@@ -3272,14 +2949,6 @@ class ModelPromotionPolicy:
             self.minimum_surge_brier_skill_score,
             "minimum_surge_brier_skill_score",
         )
-        _finite_decimal(
-            self.maximum_directional_brier_score,
-            "maximum_directional_brier_score",
-        )
-        if self.maximum_directional_brier_score < _ZERO or (
-            self.maximum_directional_brier_score > Decimal("2")
-        ):
-            raise ValueError("Maximum directional Brier score must be between zero and two.")
         _probability(self.maximum_surge_brier_score, "maximum_surge_brier_score")
         _probability(
             self.minimum_prediction_interval_coverage,
@@ -3595,8 +3264,6 @@ class SQLiteModelRegistry:
         metrics_json = json.dumps(
             {
                 "sample_count": metrics.sample_count,
-                "directional_accuracy": str(metrics.directional_accuracy),
-                "directional_brier_score": str(metrics.directional_brier_score),
                 "surge_brier_score": str(metrics.surge_brier_score),
                 "surge_brier_skill_score": (
                     str(metrics.surge_brier_skill_score)
@@ -3708,8 +3375,6 @@ class SQLiteModelRegistry:
             raise LearningApplicationError("External model artefact must be valid JSON.") from exc
         metrics_json = json.dumps({
             "sample_count": test_metrics.sample_count,
-            "directional_accuracy": str(test_metrics.directional_accuracy),
-            "directional_brier_score": str(test_metrics.directional_brier_score),
             "surge_brier_score": str(test_metrics.surge_brier_score),
             "surge_brier_skill_score": (
                 str(test_metrics.surge_brier_skill_score)
@@ -4160,29 +3825,6 @@ class SQLiteModelRegistry:
                 "calibration_negative_count": str(
                     json.loads(str(row["artifact_json"])).get(
                         "calibration_surge_negative_count", 0
-                    )
-                ),
-                "direction_calibrated": str(
-                    json.loads(str(row["artifact_json"])).get("direction_calibrated", False)
-                ).lower(),
-                "direction_calibration_ece": str(
-                    json.loads(str(row["artifact_json"])).get(
-                        "calibration_direction_expected_calibration_error"
-                    ) or ""
-                ),
-                "direction_calibration_up_count": str(
-                    json.loads(str(row["artifact_json"])).get(
-                        "calibration_direction_up_count", 0
-                    )
-                ),
-                "direction_calibration_down_count": str(
-                    json.loads(str(row["artifact_json"])).get(
-                        "calibration_direction_down_count", 0
-                    )
-                ),
-                "direction_calibration_neutral_count": str(
-                    json.loads(str(row["artifact_json"])).get(
-                        "calibration_direction_neutral_count", 0
                     )
                 ),
                 "test_instrument_count": str(
@@ -7938,9 +7580,6 @@ class LocalApplicationOrchestrator:
                     "maximum_calibration_ece": str(
                         config.promotion_policy.maximum_calibration_ece
                     ),
-                    "maximum_directional_brier_score": str(
-                        config.promotion_policy.maximum_directional_brier_score
-                    ),
                     "maximum_surge_brier_score": str(
                         config.promotion_policy.maximum_surge_brier_score
                     ),
@@ -8781,8 +8420,6 @@ class LocalApplicationOrchestrator:
             ),
             confidence=decision.confidence,
             expected_return=decision.expected_return,
-            probability_up=decision.probability_up,
-            probability_down=decision.probability_down,
             surge_probability=decision.surge_probability,
             estimated_round_trip_cost=cost,
             model_id=decision.model_id,
@@ -8863,8 +8500,6 @@ class LocalApplicationOrchestrator:
                 reasons=record.reasons,
                 confidence=record.confidence,
                 expected_return=record.expected_return,
-                probability_up=record.probability_up,
-                probability_down=record.probability_down,
                 surge_probability=record.surge_probability,
                 estimated_round_trip_cost=record.estimated_round_trip_cost,
                 model_id=record.model_id,
