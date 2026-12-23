@@ -497,8 +497,9 @@ The workflow files under `.github/workflows/` may remain as optional automation,
 
 ### Worker 1 status — Spot execution cleanup
 
-- **Active — W1-3 / C3 — [PR #303](https://github.com/NOMORE-M/crypto-ai-trader/pull/303):** remove executable SHORT paths from Spot paper execution while retaining legacy signed-position and instrument-metadata readability. A fresh exact-head validation is required after the W2 C2 merge advanced `main`.
-- **Safety:** paper-only; no live order, account endpoint, owner-local data, database, WAL/SHM, registry, model artifact or paper ledger is used or changed.
+- **Complete — W1-3 / C3 — [PR #303](https://github.com/NOMORE-M/crypto-ai-trader/pull/303):** executable SHORT paths were removed from Spot paper execution; legacy signed rows and stored metadata remain readable. Exact-head VMware validation passed and the PR is merged.
+- **Active — W1-4 — [PR #307](https://github.com/NOMORE-M/crypto-ai-trader/pull/307):** require an absolute persistent journal path when authenticated Binance trading is explicitly enabled, and enforce a non-bypassable maximum base-asset quantity in the paper executor and adapter. A configured value may be lower but cannot exceed the hard ceiling. The independent shared risk-manager check is handed to Worker 2 in [H-W1-to-W2-004](docs/coordination/handoffs/H-W1-to-W2-004-max-order-quantity-risk-gate.md).
+- **Safety:** live trading remains locked off. No live order, account endpoint, owner-local data, database, WAL/SHM, registry, model artifact or paper ledger is accessed or changed by this task.
 
 ### Worker 2 status — surge-only cleanup, research and verification (23 December 2026)
 

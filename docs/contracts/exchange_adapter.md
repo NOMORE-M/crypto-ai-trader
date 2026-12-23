@@ -41,6 +41,8 @@ Account and position timestamps are observations, not proof of a cost basis or a
 
 `validate_order(...)` returns the full set of violations and does not silently round an order. The planner may round a proposed level to an explicitly supplied increment, but the adapter preflight must validate the resulting request against current symbol/account metadata before submission.
 
+In addition to venue `LOT_SIZE` / market-lot maximums, the W1 paper executor and authenticated Binance adapter enforce a hard base-asset quantity ceiling of `1,000,000` units per order. A caller may configure a lower maximum but cannot raise the code ceiling. W1 has handed the independent `IndependentRiskManager` boundary to Worker 2 for matching validation before its reduce-only early return; until that handoff lands, the independent shared-risk boundary is not yet complete. The adapter rejects before journaled submit or exchange I/O.
+
 Fail closed when a rule requires a reference that is unavailable. Examples include:
 
 - price-band validation without a fresh percent-price reference;

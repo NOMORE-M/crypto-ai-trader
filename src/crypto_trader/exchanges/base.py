@@ -23,6 +23,7 @@ from ..foundation import (
 from ..market_intelligence import MarketExchangeAdapter
 
 _ZERO = Decimal("0")
+HARD_MAXIMUM_ORDER_QUANTITY = Decimal("1000000")
 
 
 class ExchangeErrorCode(StrEnum):

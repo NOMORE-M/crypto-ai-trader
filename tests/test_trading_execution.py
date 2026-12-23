@@ -9,6 +9,7 @@ from decimal import Decimal
 import pytest
 
 from crypto_trader.ai_prediction_decision import RiskLimits
+from crypto_trader.exchanges.base import HARD_MAXIMUM_ORDER_QUANTITY
 from crypto_trader.foundation import (
     Instrument,
     MarketTicker,
@@ -124,6 +125,7 @@ def make_module(
     fee_rate: Decimal = Decimal("0"),
     slippage_basis_points: Decimal = Decimal("0"),
     maximum_fill_quantity_per_tick: Decimal | None = None,
+    maximum_order_quantity: Decimal = HARD_MAXIMUM_ORDER_QUANTITY,
     order_expiry_seconds: int = 3600,
     starting_cash: Decimal = Decimal("10000"),
     risk_limits: RiskLimits | None = None,
@@ -137,6 +139,7 @@ def make_module(
         fee_rate=fee_rate,
         slippage_basis_points=slippage_basis_points,
         maximum_fill_quantity_per_tick=maximum_fill_quantity_per_tick,
+        maximum_order_quantity=maximum_order_quantity,
         maximum_ticker_age_seconds=10,
         order_expiry_seconds=order_expiry_seconds,
     )
@@ -176,6 +179,39 @@ def make_order(
         model_version=model_version,
         model_registry_status=model_registry_status,
     )
+
+
+@pytest.mark.asyncio
+async def test_paper_hard_maximum_order_quantity_rejects_new_and_resting_orders() -> None:
+    instrument = make_instrument()
+    clock = FakeClock()
+    module, source = make_module(
+        instrument,
+        clock,
+        maximum_order_quantity=Decimal("0.5"),
+    )
+
+    rejected = await module.submit_order(
+        make_order(instrument, clock, "paper-maximum-quantity", quantity="0.6")
+    )
+    assert rejected.status is OrderStatus.REJECTED
+    rejected_details = await module.get_order_details("paper-maximum-quantity")
+    assert rejected_details is not None
+    assert "maximum_order_quantity_exceeded" in rejected_details.rejection_reasons
+    assert source.ticker_request_count == 0
+
+    resting = make_order(
+        instrument, clock, "paper-maximum-resting-order", quantity="0.6"
+    )
+    assert module.store.create_order(resting, clock.now_utc())
+    advanced = await module.process_open_orders()
+    assert len(advanced) == 1
+    assert advanced[0].status is OrderStatus.CANCELLED
+    resting_details = await module.get_order_details("paper-maximum-resting-order")
+    assert resting_details is not None
+    assert "maximum_order_quantity_exceeded" in resting_details.rejection_reasons
+    assert source.ticker_request_count == 0
+    await module.close()
 
 
 @pytest.mark.asyncio
@@ -822,6 +858,10 @@ async def test_quote_asset_mismatch_is_fail_closed() -> None:
 
 
 def test_paper_execution_config_rejects_invalid_fees_and_slippage() -> None:
+    with pytest.raises(ValueError, match="maximum_order_quantity"):
+        PaperExecutionConfig(maximum_order_quantity=Decimal("0"))
+    with pytest.raises(ValueError, match="maximum_order_quantity"):
+        PaperExecutionConfig(maximum_order_quantity=HARD_MAXIMUM_ORDER_QUANTITY + Decimal("1"))
     with pytest.raises(ValueError, match="fee_rate"):
         PaperExecutionConfig(fee_rate=Decimal("0.1"))
     with pytest.raises(ValueError, match="slippage"):
@@ -1520,6 +1560,7 @@ def test_paper_execution_config_loads_explicit_environment_values() -> None:
             "PAPER_TRADING_FEE_RATE": "0.002",
             "PAPER_TRADING_SLIPPAGE_BPS": "7.5",
             "PAPER_TRADING_MAX_FILL_QUANTITY_PER_TICK": "0.25",
+            "PAPER_TRADING_MAX_ORDER_QUANTITY": "250000",
             "PAPER_TRADING_MAX_TICKER_AGE_SECONDS": "4.5",
             "PAPER_TRADING_ORDER_EXPIRY_SECONDS": "120",
             "PAPER_TRADING_MAX_OPEN_POSITIONS": "20",
@@ -1537,6 +1578,7 @@ def test_paper_execution_config_loads_explicit_environment_values() -> None:
     assert config.fee_rate == Decimal("0.002")
     assert config.slippage_basis_points == Decimal("7.5")
     assert config.maximum_fill_quantity_per_tick == Decimal("0.25")
+    assert config.maximum_order_quantity == Decimal("250000")
     assert config.maximum_ticker_age_seconds == 4.5
     assert config.order_expiry_seconds == 120
     assert config.maximum_open_positions == 20
@@ -1551,6 +1593,7 @@ def test_paper_execution_config_defaults_and_validates_open_position_limit() -> 
     defaults = PaperExecutionConfig()
     assert defaults.maximum_open_positions == 5
     assert defaults.maximum_order_notional == Decimal("1000")
+    assert defaults.maximum_order_quantity == HARD_MAXIMUM_ORDER_QUANTITY
     assert defaults.maximum_instrument_exposure_fraction == Decimal("0.25")
     assert defaults.maximum_portfolio_exposure_fraction == Decimal("0.60")
     assert defaults.maximum_daily_loss_fraction == Decimal("0.05")
@@ -1619,6 +1662,14 @@ def test_paper_execution_config_rejects_invalid_environment_numbers() -> None:
     with pytest.raises(ValueError, match="Maximum order notional"):
         PaperExecutionConfig.from_env(
             {"PAPER_TRADING_MAX_ORDER_NOTIONAL": "0"}
+        )
+    with pytest.raises(ValueError, match="maximum_order_quantity"):
+        PaperExecutionConfig.from_env(
+            {"PAPER_TRADING_MAX_ORDER_QUANTITY": "0"}
+        )
+    with pytest.raises(ValueError, match="maximum_order_quantity"):
+        PaperExecutionConfig.from_env(
+            {"PAPER_TRADING_MAX_ORDER_QUANTITY": "1000001"}
         )
     with pytest.raises(ValueError, match="Maximum instrument exposure fraction"):
         PaperExecutionConfig.from_env(

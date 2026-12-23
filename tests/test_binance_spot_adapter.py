@@ -16,6 +16,7 @@ import httpx
 import pytest
 
 from crypto_trader.exchanges.base import (
+    HARD_MAXIMUM_ORDER_QUANTITY,
     AssetLimit,
     ExchangeAccountSnapshot,
     ExchangeAdapter,
@@ -160,6 +161,7 @@ def make_adapter(
     *,
     allow_trading: bool = False,
     journal_path: str = ":memory:",
+    maximum_order_quantity: Decimal = HARD_MAXIMUM_ORDER_QUANTITY,
     local_state: LocalExchangeState | None = None,
     max_read_retries: int = 0,
     error_halt_threshold: int = 5,
@@ -177,6 +179,7 @@ def make_adapter(
         client=client,
         clock=clock,
         journal_path=journal_path,
+        maximum_order_quantity=maximum_order_quantity,
         tracked_instruments=(instrument_value,),
         local_state=local_state,
         allow_trading=allow_trading,
@@ -222,8 +225,103 @@ async def test_legacy_short_flag_does_not_reclassify_binance_spot_instrument() -
     await adapter.close()
 
 
+@pytest.mark.parametrize("journal_path", ["relative-journal.sqlite3", ":memory:", ""])
+def test_binance_live_trading_requires_absolute_persistent_journal(
+    journal_path: str,
+) -> None:
+    clock = FakeClock()
+    pair = instrument()
+    key, secret = credentials()
+    with pytest.raises(ValueError, match="journal_path|persistent"):
+        BinanceSpotAdapter(
+            FakeMarketData(clock, pair),
+            api_key=key,
+            api_secret=secret,
+            clock=clock,
+            journal_path=journal_path,
+            tracked_instruments=(pair,),
+            allow_trading=True,
+        )
+
+
+def test_binance_live_trading_rejects_journal_directory(tmp_path) -> None:
+    clock = FakeClock()
+    pair = instrument()
+    key, secret = credentials()
+    with pytest.raises(ValueError, match="regular file"):
+        BinanceSpotAdapter(
+            FakeMarketData(clock, pair),
+            api_key=key,
+            api_secret=secret,
+            clock=clock,
+            journal_path=tmp_path,
+            tracked_instruments=(pair,),
+            allow_trading=True,
+        )
+
+
+def test_binance_live_trading_rejects_journal_with_file_parent(tmp_path) -> None:
+    clock = FakeClock()
+    pair = instrument()
+    key, secret = credentials()
+    parent = tmp_path / "not-a-directory"
+    parent.write_text("placeholder", encoding="utf-8")
+    with pytest.raises(ValueError, match="parent must be a directory"):
+        BinanceSpotAdapter(
+            FakeMarketData(clock, pair),
+            api_key=key,
+            api_secret=secret,
+            clock=clock,
+            journal_path=parent / "journal.sqlite3",
+            tracked_instruments=(pair,),
+            allow_trading=True,
+        )
+
+
+def test_binance_adapter_rejects_quantity_limit_above_hard_ceiling() -> None:
+    clock = FakeClock()
+    pair = instrument()
+    key, secret = credentials()
+    with pytest.raises(ValueError, match="at most the hard maximum"):
+        BinanceSpotAdapter(
+            FakeMarketData(clock, pair),
+            api_key=key,
+            api_secret=secret,
+            clock=clock,
+            journal_path=":memory:",
+            tracked_instruments=(pair,),
+            allow_trading=False,
+            maximum_order_quantity=HARD_MAXIMUM_ORDER_QUANTITY + Decimal("1"),
+        )
+
+
 @pytest.mark.asyncio
-async def test_binance_order_requires_explicit_spot_permission() -> None:
+async def test_binance_adapter_rejects_order_above_hard_quantity_limit(tmp_path) -> None:
+    clock = FakeClock()
+    pair = instrument()
+    requests: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(request.url.path)
+        raise AssertionError("Quantity rejection must happen before any API request.")
+
+    adapter = make_adapter(
+        httpx.MockTransport(handler),
+        clock,
+        pair,
+        allow_trading=True,
+        journal_path=str(tmp_path / "order-journal.sqlite3"),
+        maximum_order_quantity=Decimal("0.05"),
+    )
+    with pytest.raises(ExchangeAdapterError) as blocked:
+        await adapter.submit_order(order(clock, pair))
+    assert blocked.value.code is ExchangeErrorCode.INVALID_ORDER
+    assert requests == []
+    await adapter.close()
+
+
+@pytest.mark.asyncio
+async def test_binance_order_requires_explicit_spot_permission(tmp_path) -> None:
     clock = FakeClock()
     pair = instrument()
     requests: list[str] = []
@@ -248,6 +346,7 @@ async def test_binance_order_requires_explicit_spot_permission() -> None:
         clock,
         pair,
         allow_trading=True,
+        journal_path=str(tmp_path / "order-journal.sqlite3"),
     )
     with pytest.raises(ExchangeAdapterError) as denied:
         await adapter.submit_order(order(clock, pair))
@@ -1043,7 +1142,7 @@ async def test_binance_exchange_info_filters_preserve_market_notional_flags() ->
 
 
 @pytest.mark.asyncio
-async def test_binance_new_orders_fail_closed_without_startup_reconciliation() -> None:
+async def test_binance_new_orders_fail_closed_without_startup_reconciliation(tmp_path) -> None:
     clock = FakeClock()
     pair = instrument()
     requests: list[tuple[str, str]] = []
@@ -1070,6 +1169,7 @@ async def test_binance_new_orders_fail_closed_without_startup_reconciliation() -
         clock,
         pair,
         allow_trading=True,
+        journal_path=str(tmp_path / "order-journal.sqlite3"),
     )
     with pytest.raises(ExchangeAdapterError) as blocked:
         await adapter.submit_order(order(clock, pair))
@@ -1081,7 +1181,9 @@ async def test_binance_new_orders_fail_closed_without_startup_reconciliation() -
 
 
 @pytest.mark.asyncio
-async def test_binance_spot_reduce_only_sell_uses_local_inventory_without_venue_flag() -> None:
+async def test_binance_spot_reduce_only_sell_uses_local_inventory_without_venue_flag(
+    tmp_path,
+) -> None:
     clock = FakeClock()
     pair = instrument()
     order_id = "spot-reduce-only-sell"
@@ -1217,6 +1319,7 @@ async def test_binance_spot_reduce_only_sell_uses_local_inventory_without_venue_
         clock,
         pair,
         allow_trading=True,
+        journal_path=str(tmp_path / "order-journal.sqlite3"),
         local_state=local,
     )
     sell = OrderRequest(
@@ -1242,7 +1345,7 @@ async def test_binance_spot_reduce_only_sell_uses_local_inventory_without_venue_
 
 
 @pytest.mark.asyncio
-async def test_binance_spot_reduce_only_sell_cannot_exceed_local_position() -> None:
+async def test_binance_spot_reduce_only_sell_cannot_exceed_local_position(tmp_path) -> None:
     clock = FakeClock()
     pair = instrument()
     requests: list[tuple[str, str]] = []
@@ -1293,6 +1396,7 @@ async def test_binance_spot_reduce_only_sell_cannot_exceed_local_position() -> N
         clock,
         pair,
         allow_trading=True,
+        journal_path=str(tmp_path / "order-journal.sqlite3"),
         local_state=local,
     )
     sell_too_much = OrderRequest(
@@ -1628,7 +1732,7 @@ async def test_binance_read_rate_limit_uses_retry_after_backoff(monkeypatch) -> 
 
 
 @pytest.mark.asyncio
-async def test_repeated_exchange_read_errors_trip_halt_before_order_submission() -> None:
+async def test_repeated_exchange_read_errors_trip_halt_before_order_submission(tmp_path) -> None:
     clock = FakeClock()
     pair = instrument()
     requests: list[tuple[str, str]] = []
@@ -1642,6 +1746,7 @@ async def test_repeated_exchange_read_errors_trip_halt_before_order_submission()
         clock,
         pair,
         allow_trading=True,
+        journal_path=str(tmp_path / "order-journal.sqlite3"),
         error_halt_threshold=2,
     )
 
