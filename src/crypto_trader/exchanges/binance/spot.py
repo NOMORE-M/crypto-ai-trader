@@ -59,6 +59,7 @@ from ..base import (
 )
 
 _ZERO = Decimal("0")
+_MY_TRADES_PAGE_SIZE = 1000
 _OPEN = {OrderStatus.PENDING, OrderStatus.OPEN, OrderStatus.PARTIALLY_FILLED}
 _STATUS = {
     "NEW": OrderStatus.OPEN,
@@ -126,7 +127,11 @@ class BinanceOrderFeeAttribution:
     observed_at: datetime
 
     def __post_init__(self) -> None:
-        if not self.exchange_order_id.isdigit() or int(self.exchange_order_id) <= 0:
+        if (
+            not self.exchange_order_id.isascii()
+            or not self.exchange_order_id.isdigit()
+            or int(self.exchange_order_id) <= 0
+        ):
             raise ValueError("Exchange order ID must contain a positive numeric ID.")
         if (
             isinstance(self.trade_count, bool)
@@ -882,8 +887,12 @@ class BinanceSpotAdapter:
             multiplier = None if raw_multiplier is None else Decimal(str(raw_multiplier))
             standard_maker = Decimal(str(standard.get("maker", "0")))
             standard_taker = Decimal(str(standard.get("taker", "0")))
-            standard_buyer = Decimal(str(standard.get("buyer", "0")))
-            standard_seller = Decimal(str(standard.get("seller", "0")))
+            standard_buyer = (
+                Decimal(str(standard["buyer"])) if "buyer" in standard else None
+            )
+            standard_seller = (
+                Decimal(str(standard["seller"])) if "seller" in standard else None
+            )
         except (InvalidOperation, ValueError, TypeError) as exc:
             raise ExchangeAdapterError(
                 ExchangeErrorCode.UNKNOWN,
@@ -930,17 +939,50 @@ class BinanceSpotAdapter:
                 ExchangeErrorCode.INVALID_ORDER,
                 "Exchange order ID must be a positive numeric identifier.",
             )
-        trades = await self._signed_request(
-            "GET",
-            "/api/v3/myTrades",
-            {"symbol": self._symbol(instrument), "orderId": int(order_id)},
-        )
-        if not isinstance(trades, list) or any(not isinstance(item, Mapping) for item in trades):
-            raise ExchangeAdapterError(
-                ExchangeErrorCode.UNKNOWN,
-                "Binance returned an invalid order trade list for fee attribution.",
-            )
-        unique_trades = self._unique_trade_rows(trades)
+        params: dict[str, str | int] = {
+            "symbol": self._symbol(instrument),
+            "orderId": int(order_id),
+            "fromId": 0,
+            "limit": _MY_TRADES_PAGE_SIZE,
+        }
+        collected_trades: list[Mapping[str, Any]] = []
+        while True:
+            trades = await self._signed_request("GET", "/api/v3/myTrades", params)
+            if not isinstance(trades, list) or any(
+                not isinstance(item, Mapping) for item in trades
+            ):
+                raise ExchangeAdapterError(
+                    ExchangeErrorCode.UNKNOWN,
+                    "Binance returned an invalid order trade list for fee attribution.",
+                )
+            page_trades = self._unique_trade_rows(trades)
+            collected_trades.extend(page_trades)
+            if len(trades) < _MY_TRADES_PAGE_SIZE:
+                break
+            try:
+                trade_ids = [
+                    int(str(item["id"]))
+                    for item in page_trades
+                    if item.get("id") is not None
+                ]
+            except (KeyError, ValueError, TypeError) as exc:
+                raise ExchangeAdapterError(
+                    ExchangeErrorCode.UNKNOWN,
+                    "Binance returned an invalid trade ID for fee attribution pagination.",
+                ) from exc
+            if len(trade_ids) != len(page_trades) or not trade_ids:
+                raise ExchangeAdapterError(
+                    ExchangeErrorCode.UNKNOWN,
+                    "Binance trade page cannot be safely paginated without unique trade IDs.",
+                )
+            next_from_id = max(trade_ids) + 1
+            if next_from_id <= int(params["fromId"]):
+                raise ExchangeAdapterError(
+                    ExchangeErrorCode.UNKNOWN,
+                    "Binance trade pagination did not advance.",
+                )
+            params["fromId"] = next_from_id
+        unique_trades = self._unique_trade_rows(collected_trades)
         totals: dict[str, Decimal] = {}
         for trade in unique_trades:
             try:
@@ -2206,4 +2248,9 @@ class BinanceSpotAdapter:
         return row is not None and str(row["state_value"]) == "true"
 
 
-__all__ = ["BinanceAssetCommission", "BinanceOrderFeeAttribution", "BinanceSpotAdapter", "LocalExchangeState"]
+__all__ = [
+    "BinanceAssetCommission",
+    "BinanceOrderFeeAttribution",
+    "BinanceSpotAdapter",
+    "LocalExchangeState",
+]

@@ -1848,7 +1848,7 @@ async def test_binance_order_fee_attribution_groups_assets_and_clears_single_ass
 ) -> None:
     clock = FakeClock()
     pair = instrument()
-    requests: list[str] = []
+    requests: list[httpx.Request] = []
     trades = [
         {"id": 1, "commission": "0.004", "commissionAsset": "USDT"},
         # Duplicate trade IDs are ignored even if a replay reports another asset.
@@ -1859,12 +1859,14 @@ async def test_binance_order_fee_attribution_groups_assets_and_clears_single_ass
     ]
 
     def handler(request: httpx.Request) -> httpx.Response:
-        requests.append(request.url.path)
+        requests.append(request)
         if request.url.path == "/api/v3/time":
             return httpx.Response(200, json={"serverTime": int(clock.now_utc().timestamp() * 1000)})
         if request.url.path == "/api/v3/myTrades":
             assert request.url.params["symbol"] == "BTCUSDT"
             assert request.url.params["orderId"] == "123"
+            assert request.url.params["fromId"] == "0"
+            assert request.url.params["limit"] == "1000"
             return httpx.Response(200, json=trades)
         raise AssertionError(f"Unexpected mocked route: {request.url}")
 
@@ -1893,7 +1895,55 @@ async def test_binance_order_fee_attribution_groups_assets_and_clears_single_ass
     enriched = await adapter._enrich_order_commission(pair, original)
     assert enriched.fee_amount is None
     assert enriched.fee_currency is None
-    assert requests == ["/api/v3/time", "/api/v3/myTrades", "/api/v3/myTrades"]
+    assert [request.url.path for request in requests] == [
+        "/api/v3/time",
+        "/api/v3/myTrades",
+        "/api/v3/myTrades",
+    ]
+    await adapter.close()
+
+
+@pytest.mark.asyncio
+async def test_binance_order_fee_attribution_paginates_from_earliest_trade(
+    monkeypatch,
+) -> None:
+    clock = FakeClock()
+    pair = instrument()
+    pages = {
+        "0": [
+            {"id": 10, "commission": "0.001", "commissionAsset": "USDT"},
+            {"id": 11, "commission": "0.002", "commissionAsset": "BNB"},
+        ],
+        "12": [
+            {"id": 12, "commission": "0.003", "commissionAsset": "BNB"},
+        ],
+    }
+    request_pages: list[str] = []
+    monkeypatch.setattr(
+        "crypto_trader.exchanges.binance.spot._MY_TRADES_PAGE_SIZE",
+        2,
+    )
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/api/v3/time":
+            return httpx.Response(200, json={"serverTime": int(clock.now_utc().timestamp() * 1000)})
+        if request.url.path == "/api/v3/myTrades":
+            assert request.url.params["orderId"] == "123"
+            assert request.url.params["limit"] == "2"
+            from_id = request.url.params["fromId"]
+            request_pages.append(from_id)
+            return httpx.Response(200, json=pages.get(from_id, []))
+        raise AssertionError(f"Unexpected mocked route: {request.url}")
+
+    adapter = make_adapter(httpx.MockTransport(handler), clock, pair)
+    attribution = await adapter.get_order_fee_attribution(pair, "123")
+
+    assert request_pages == ["0", "12"]
+    assert attribution.trade_count == 3
+    assert [(item.asset, item.amount) for item in attribution.commissions] == [
+        ("BNB", Decimal("0.005")),
+        ("USDT", Decimal("0.001")),
+    ]
     await adapter.close()
 
 

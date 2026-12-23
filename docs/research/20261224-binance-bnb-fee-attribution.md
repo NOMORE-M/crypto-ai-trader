@@ -16,10 +16,10 @@ Implementation consequence:
 
 ## Multi-asset fill attribution
 
-The Spot REST API's `GET /api/v3/myTrades` returns both `commission` and `commissionAsset` for each trade. Trade commission amounts therefore cannot be safely summed across assets. Deduplicate by trade ID, then aggregate amount independently for each asset. Preserve the legacy `OrderResult` single-currency summary only where all observed commissions for an order use one asset; expose the full per-asset breakdown separately when there are multiple assets.
+The Spot REST API's `GET /api/v3/myTrades` returns both `commission` and `commissionAsset` for each trade. The endpoint defaults to 500 rows and caps responses at 1,000; its documented `orderId` + `fromId` combination supports paging from the earliest trade ID. Trade commission amounts therefore cannot be safely summed across assets. Deduplicate by trade ID, page through the complete order trade list, then aggregate amount independently for each asset. Preserve the legacy `OrderResult` single-currency summary only where all observed commissions for an order use one asset; expose the full per-asset breakdown separately when there are multiple assets.
 
 ## Official references
 
 - Commission FAQ: https://github.com/binance/binance-spot-api-docs/blob/master/faqs/commission_faq.md
-- Spot REST API (`GET /api/v3/account/commission`, `GET /api/v3/myTrades`): https://github.com/binance/binance-spot-api-docs/blob/master/rest-api.md
+- Spot REST API (`GET /api/v3/account/commission`, `GET /api/v3/myTrades`, including the 1,000-row cap and `orderId` + `fromId` paging): https://github.com/binance/binance-spot-api-docs/blob/master/rest-api.md
 
