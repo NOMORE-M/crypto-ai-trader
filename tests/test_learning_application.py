@@ -394,8 +394,6 @@ def forecast_for(
     *,
     generated_at: datetime | None = None,
     training_cutoff: datetime | None = None,
-    probability_up: Decimal = Decimal("0.8"),
-    probability_down: Decimal = Decimal("0.1"),
     surge_probability: Decimal = Decimal("0.8"),
     expected_return: Decimal = Decimal("0.06"),
     lower: Decimal = Decimal("0.04"),
@@ -406,8 +404,6 @@ def forecast_for(
         horizon=horizon,
         generated_at=generated_at or features.as_of,
         training_data_cutoff=training_cutoff or features.as_of - timedelta(days=1),
-        probability_up=probability_up,
-        probability_down=probability_down,
         surge_probability=surge_probability,
         expected_return=expected_return,
         lower_return_bound=lower,
@@ -415,7 +411,7 @@ def forecast_for(
         model_id="test",
         model_version="1",
         calibrated=True,
-        direction_calibrated=True,
+        forecast_schema_version=2,
     )
 
 
@@ -907,8 +903,6 @@ def test_forecast_evaluator_reports_direction_surge_return_and_coverage_metrics(
     )
     result = ForecastEvaluator().evaluate((example,))
     assert result.sample_count == 1
-    assert result.directional_accuracy == Decimal("1")
-    assert result.directional_brier_score == Decimal("0.06")
     assert result.surge_brier_score == Decimal("0.04")
     assert result.expected_return_mean_absolute_error == Decimal("0")
     assert result.prediction_interval_coverage == Decimal("1")
@@ -1057,7 +1051,7 @@ def test_forecast_evaluator_reports_surge_brier_skill_against_training_prior() -
     ) < Decimal("1e-27")
 
 
-def test_forecast_evaluator_treats_probability_ties_as_no_trade() -> None:
+def test_forecast_evaluator_uses_surge_probability_without_direction_head() -> None:
     selected = candle(0)
     features = PredictionFeatures.from_analysis(analysis_for(selected))
     outcome = OutcomeLabel(
@@ -1076,8 +1070,7 @@ def test_forecast_evaluator_treats_probability_ties_as_no_trade() -> None:
     )
     forecast = forecast_for(
         features,
-        probability_up=Decimal("0.4"),
-        probability_down=Decimal("0.4"),
+
         surge_probability=Decimal("0.1"),
         expected_return=Decimal("0"),
         lower=Decimal("-0.01"),
@@ -1086,7 +1079,7 @@ def test_forecast_evaluator_treats_probability_ties_as_no_trade() -> None:
     result = ForecastEvaluator().evaluate(
         (ForecastEvaluationExample(features, forecast, outcome),)
     )
-    assert result.directional_accuracy == Decimal("1")
+    assert not hasattr(forecast, "probability_up")
 
 
 def test_forecast_evaluator_rejects_training_cutoff_leakage() -> None:
@@ -1465,8 +1458,7 @@ class FixedApplicationPredictionModel:
             features,
             generated_at=features.as_of,
             training_cutoff=features.as_of - timedelta(days=1),
-            probability_up=Decimal("0.90"),
-            probability_down=Decimal("0.05"),
+
             surge_probability=Decimal("0.80"),
             expected_return=Decimal("0.06"),
             lower=Decimal("0.02"),
@@ -2448,7 +2440,6 @@ async def test_scheduled_training_builds_candidate_from_completed_stored_candles
     assert HORIZON_1M.name in calibration_by_horizon
     horizon_calibration = calibration_by_horizon[HORIZON_1M.name]
     assert "surge" in horizon_calibration
-    assert "direction" in horizon_calibration
     assert isinstance(horizon_calibration["surge"]["rejection_reasons"], list)
     assert result.feature_ablation_enabled is True
     assert result.feature_ablation_horizons_run == 1
@@ -2469,11 +2460,6 @@ async def test_scheduled_training_builds_candidate_from_completed_stored_candles
     versions = registry.model_versions(HORIZON_1M.name)
     assert len(versions) == 1
     assert versions[0]["status"] in {"candidate", "active"}
-    assert versions[0]["direction_calibrated"] in {"true", "false"}
-    assert "direction_calibration_ece" in versions[0]
-    assert "direction_calibration_up_count" in versions[0]
-    assert "direction_calibration_down_count" in versions[0]
-    assert "direction_calibration_neutral_count" in versions[0]
     assert versions[0]["surge_probability_threshold"] == "0.70"
     assert "surge_average_precision" in versions[0]
     assert "strategy_signal_count" in versions[0]
@@ -2819,7 +2805,7 @@ async def test_partial_active_model_coverage_retries_on_short_interval() -> None
         ModelPromotionPolicy(require_disjoint_test_instruments=False, 
             minimum_training_instruments=1,
             minimum_test_samples=30,
-            maximum_directional_brier_score=Decimal("2"),
+
             maximum_surge_brier_score=Decimal("1"),
             minimum_prediction_interval_coverage=Decimal("0"),
         ),
@@ -3299,7 +3285,7 @@ def test_linear_model_trains_calibrates_and_serialises_without_test_leakage() ->
 
     candidate = trainer.train_candidate(
         split,
-        model_id="directional-baseline",
+        model_id="surge-only-baseline",
         model_version="1.0.0",
     )
 
@@ -3308,6 +3294,7 @@ def test_linear_model_trains_calibrates_and_serialises_without_test_leakage() ->
     assert candidate.validation_sample_count == 30
     assert candidate.test_sample_count == 30
     assert candidate.artifact.training_data_cutoff < split.test[0].features.as_of
+    assert candidate.artifact.model_schema_version == 2
     assert candidate.artifact.feature_schema_version == 3
     assert set(_BASE_MISSINGNESS_FEATURE_NAMES).issubset(
         candidate.artifact.feature_names
@@ -3317,11 +3304,6 @@ def test_linear_model_trains_calibrates_and_serialises_without_test_leakage() ->
     assert candidate.artifact.calibration_expected_calibration_error <= 0.20
     assert candidate.artifact.calibration_surge_positive_count >= 5
     assert candidate.artifact.calibration_surge_negative_count >= 5
-    assert candidate.artifact.calibration_direction_expected_calibration_error is not None
-    assert candidate.artifact.calibration_direction_up_count >= 5
-    assert candidate.artifact.calibration_direction_down_count >= 5
-    assert candidate.artifact.calibration_direction_neutral_count >= 5
-    assert candidate.artifact.direction_calibrated is True
     assert len(candidate.artifact.training_instruments) == 1
     calibration = candidate.calibration_diagnostics
     assert calibration is not None
@@ -3340,11 +3322,6 @@ def test_linear_model_trains_calibrates_and_serialises_without_test_leakage() ->
     assert surge_calibration["temperature"]["search_candidate_count"] == 81
     assert surge_calibration["temperature"]["search_minimum"] == pytest.approx(0.1)
     assert surge_calibration["temperature"]["search_maximum"] == pytest.approx(10.0)
-    direction_calibration = calibration["direction"]
-    assert direction_calibration["calibrated"] is True
-    assert direction_calibration["fit_class_counts"].keys() == {
-        "long", "short", "no_trade"
-    }
     restored_artifact = LinearModelArtifact.from_json(candidate.artifact.to_json())
     assert restored_artifact == candidate.artifact
 
@@ -3354,7 +3331,6 @@ def test_linear_model_trains_calibrates_and_serialises_without_test_leakage() ->
     )
     assert forecast.calibrated
     assert forecast.training_data_cutoff < forecast.generated_at
-    assert forecast.probability_up + forecast.probability_down <= Decimal("1")
     assert Decimal("0") <= forecast.surge_probability <= Decimal("1")
     assert forecast.lower_return_bound <= forecast.expected_return
     assert forecast.expected_return <= forecast.upper_return_bound
@@ -3423,10 +3399,9 @@ def test_c2_surge_forecast_characterization_is_stable() -> None:
         feature_names=feature_names,
         feature_means=zeros,
         feature_scales=tuple(1.0 for _ in range(feature_count)),
-        direction_weights=tuple((0.0, *zeros) for _ in range(3)),
         surge_weights=(0.0, *zeros),
         return_weights=(0.02, *zeros),
-        direction_temperature=1.0,
+
         surge_temperature=1.0,
         interval_radius=0.01,
         calibrated=True,
@@ -3438,11 +3413,7 @@ def test_c2_surge_forecast_characterization_is_stable() -> None:
         calibration_expected_calibration_error=0.05,
         calibration_surge_positive_count=10,
         calibration_surge_negative_count=10,
-        calibration_direction_expected_calibration_error=0.05,
-        calibration_direction_up_count=10,
-        calibration_direction_down_count=10,
-        calibration_direction_neutral_count=10,
-        direction_calibrated=True,
+
         calibration_fit_sample_count=10,
         calibration_method_version=3,
         outcome_sampling_method_version=6,
@@ -3454,10 +3425,11 @@ def test_c2_surge_forecast_characterization_is_stable() -> None:
     forecast = LinearPredictionModel(artifact).predict(features, HORIZON_1M)
 
     assert forecast.model_id == "c2-surge-characterization"
+    assert forecast.forecast_schema_version == 2
+    assert not hasattr(forecast, "probability_up")
+    assert not hasattr(forecast, "direction_calibrated")
     assert forecast.model_version == "fixture-1"
     assert forecast.training_data_cutoff == BASE - timedelta(days=1)
-    assert forecast.probability_up == Decimal("0.3333333333333333")
-    assert forecast.probability_down == Decimal("0.3333333333333333")
     assert forecast.surge_probability == Decimal("0.5")
     assert forecast.expected_return == Decimal("0.02")
     assert forecast.lower_return_bound == Decimal("0.01")
@@ -3465,42 +3437,77 @@ def test_c2_surge_forecast_characterization_is_stable() -> None:
     assert forecast.calibrated is True
 
 
-def test_linear_model_prediction_clamps_softmax_rounding_to_probability_simplex() -> None:
-    split = diverse_walk_forward_split()
+def test_legacy_model_registry_rows_remain_listed_and_loadable(tmp_path) -> None:
     candidate = LinearModelTrainer(
         LinearModelTrainingConfig(
-            epochs=40,
+            epochs=60,
             minimum_training_samples=30,
             minimum_calibration_samples=15,
         )
     ).train_candidate(
-        split,
-        model_id="softmax-rounding",
+        diverse_walk_forward_split(),
+        model_id="legacy-registry-reader",
         model_version="1.0.0",
     )
-    feature_count = len(candidate.artifact.feature_names)
-    direction_weights = tuple(
-        (bias, *(0.0 for _ in range(feature_count)))
-        for bias in (
-            56.03091700645709,
-            41.17197250442592,
-            -52.065873084706205,
+    legacy_payload = json.loads(candidate.artifact.to_json())
+    legacy_payload.pop("model_schema_version")
+    legacy_payload.update({
+        "direction_weights": [
+            [0.0] * (len(candidate.artifact.feature_names) + 1)
+            for _ in range(3)
+        ],
+        "direction_temperature": 1.0,
+        "calibration_direction_expected_calibration_error": 0.05,
+        "calibration_direction_up_count": 10,
+        "calibration_direction_down_count": 10,
+        "calibration_direction_neutral_count": 10,
+        "direction_calibrated": True,
+    })
+    legacy_json = json.dumps(legacy_payload, separators=(",", ":"), sort_keys=True)
+
+    registry = SQLiteModelRegistry(str(tmp_path / "legacy-model-schema.sqlite3"))
+    with registry._connection:
+        registry._connection.execute(
+            """
+            INSERT INTO model_versions (
+                model_id, model_version, horizon_name, model_family, status,
+                artifact_json, metrics_json, created_at
+            ) VALUES (?, ?, ?, 'linear', 'candidate', ?, '{}', ?)
+            """,
+            (
+                candidate.artifact.model_id,
+                candidate.artifact.model_version,
+                candidate.artifact.horizon.name,
+                legacy_json,
+                datetime.now(UTC).isoformat(),
+            ),
         )
-    )
-    artifact = replace(
-        candidate.artifact,
-        direction_weights=direction_weights,
-        direction_temperature=1.0,
-    )
 
-    forecast = LinearPredictionModel(artifact).predict(
-        split.test[0].features,
-        HORIZON_1M,
-    )
+    listed = registry.model_versions(HORIZON_1M.name)
+    assert len(listed) == 1
+    assert listed[0]["model_id"] == "legacy-registry-reader"
+    assert listed[0]["status"] == "candidate"
 
-    assert forecast.probability_up > Decimal("0.99")
-    assert forecast.probability_down >= Decimal("0")
-    assert forecast.probability_up + forecast.probability_down <= Decimal("1")
+    stored_json = str(
+        registry._connection.execute(
+            "SELECT artifact_json FROM model_versions WHERE model_id = ?",
+            ("legacy-registry-reader",),
+        ).fetchone()["artifact_json"]
+    )
+    legacy_model = registry._model_artifact_adapters["linear"].load_model(stored_json)
+    assert legacy_model.model_schema_version == 1
+    assert legacy_model.calibrated is False
+    serialized_legacy = json.loads(legacy_model.artifact.to_json())
+    assert serialized_legacy["model_schema_version"] == 1
+    assert "direction_weights" not in serialized_legacy
+    stored_after_load = str(
+        registry._connection.execute(
+            "SELECT artifact_json FROM model_versions WHERE model_id = ?",
+            ("legacy-registry-reader",),
+        ).fetchone()["artifact_json"]
+    )
+    assert stored_after_load == stored_json
+    registry.close()
 
 
 def test_calibration_requires_minimum_positive_and_negative_validation_examples() -> None:
@@ -3638,7 +3645,7 @@ def test_model_registry_rejects_in_sample_calibration_method(tmp_path) -> None:
             ModelPromotionPolicy(
                 require_disjoint_test_instruments=False,
                 minimum_training_instruments=1,
-                maximum_directional_brier_score=Decimal("2"),
+
                 maximum_surge_brier_score=Decimal("1"),
                 minimum_prediction_interval_coverage=Decimal("0"),
             ),
@@ -3680,7 +3687,7 @@ def test_model_registry_rejects_outdated_market_feature_definition(tmp_path) -> 
             ModelPromotionPolicy(
                 require_disjoint_test_instruments=False,
                 minimum_training_instruments=1,
-                maximum_directional_brier_score=Decimal("2"),
+
                 maximum_surge_brier_score=Decimal("1"),
                 minimum_prediction_interval_coverage=Decimal("0"),
             ),
@@ -3752,7 +3759,7 @@ def test_registry_rejects_candidate_without_unseen_instrument_test(tmp_path) -> 
                 minimum_training_instruments=1,
                 minimum_test_instruments=1,
                 require_disjoint_test_instruments=True,
-                maximum_directional_brier_score=Decimal("2"),
+
                 maximum_surge_brier_score=Decimal("1"),
                 minimum_prediction_interval_coverage=Decimal("0"),
             ),
@@ -3831,7 +3838,7 @@ def test_registry_rejects_candidate_without_complete_spread_evidence(tmp_path) -
             ModelPromotionPolicy(
                 require_disjoint_test_instruments=False,
                 minimum_training_instruments=1,
-                maximum_directional_brier_score=Decimal("2"),
+
                 maximum_surge_brier_score=Decimal("1"),
                 minimum_prediction_interval_coverage=Decimal("0"),
             ),
@@ -3869,7 +3876,7 @@ def test_registry_rejects_non_positive_after_cost_strategy_expectancy(tmp_path) 
             ModelPromotionPolicy(
                 require_disjoint_test_instruments=False,
                 minimum_training_instruments=1,
-                maximum_directional_brier_score=Decimal("2"),
+
                 maximum_surge_brier_score=Decimal("1"),
                 minimum_prediction_interval_coverage=Decimal("0"),
             ),
@@ -3966,7 +3973,7 @@ def test_registry_archives_legacy_active_models_without_instrument_provenance(tm
         ModelPromotionPolicy(require_disjoint_test_instruments=False, 
             minimum_training_instruments=1,
             minimum_test_samples=30,
-            maximum_directional_brier_score=Decimal("2"),
+
             maximum_surge_brier_score=Decimal("1"),
             minimum_prediction_interval_coverage=Decimal("0"),
         ),
@@ -4027,7 +4034,7 @@ def test_model_registry_rejects_undersized_test_then_promotes_and_reloads(tmp_pa
         ModelPromotionPolicy(require_disjoint_test_instruments=False, 
             minimum_training_instruments=1,
             minimum_test_samples=30,
-            maximum_directional_brier_score=Decimal("2"),
+
             maximum_surge_brier_score=Decimal("1"),
             minimum_prediction_interval_coverage=Decimal("0"),
         ),
@@ -4061,7 +4068,7 @@ async def test_application_loads_only_an_active_calibrated_registry_model(tmp_pa
     with_model_policy = ModelPromotionPolicy(require_disjoint_test_instruments=False, 
         minimum_training_instruments=1,
         minimum_test_samples=30,
-        maximum_directional_brier_score=Decimal("2"),
+
         maximum_surge_brier_score=Decimal("1"),
         minimum_prediction_interval_coverage=Decimal("0"),
     )
@@ -4098,8 +4105,7 @@ async def test_application_order_builder_copies_model_registry_identity() -> Non
         direction=TradeDirection.LONG,
         confidence=Decimal("0.8"),
         expected_return=Decimal("0.06"),
-        probability_up=Decimal("0.8"),
-        probability_down=Decimal("0.1"),
+
         surge_probability=Decimal("0.8"),
         is_surge=True,
         estimated_round_trip_cost=Decimal("0.01"),
@@ -4333,7 +4339,7 @@ async def test_partial_registry_coverage_trades_ready_horizon_without_waiting_fo
         ModelPromotionPolicy(require_disjoint_test_instruments=False, 
             minimum_training_instruments=1,
             minimum_test_samples=30,
-            maximum_directional_brier_score=Decimal("2"),
+
             maximum_surge_brier_score=Decimal("1"),
             minimum_prediction_interval_coverage=Decimal("0"),
         ),
@@ -5208,7 +5214,7 @@ def test_model_training_and_registry_routing_are_bound_to_candle_timeframe(
         require_disjoint_test_instruments=False,
         minimum_training_instruments=1,
         minimum_test_samples=30,
-        maximum_directional_brier_score=Decimal("2"),
+
         maximum_surge_brier_score=Decimal("1"),
         minimum_prediction_interval_coverage=Decimal("0"),
     )
@@ -5311,10 +5317,6 @@ def test_registry_accepts_an_injected_non_linear_model_family() -> None:
             return self.inner.calibrated
 
         @property
-        def direction_calibrated(self):
-            return self.inner.direction_calibrated
-
-        @property
         def horizon(self):
             return self.inner.horizon
 
@@ -5387,7 +5389,7 @@ def test_registry_accepts_an_injected_non_linear_model_family() -> None:
         ModelPromotionPolicy(require_disjoint_test_instruments=False, 
             minimum_training_instruments=1,
             minimum_test_samples=1,
-            maximum_directional_brier_score=Decimal("1"),
+
             maximum_surge_brier_score=Decimal("1"),
             minimum_prediction_interval_coverage=Decimal("0"),
         ),
@@ -5496,7 +5498,7 @@ def test_registry_rejects_models_with_older_outcome_sampling_versions(
             ModelPromotionPolicy(
                 require_disjoint_test_instruments=False,
                 minimum_training_instruments=1,
-                maximum_directional_brier_score=Decimal("2"),
+
                 maximum_surge_brier_score=Decimal("1"),
                 minimum_prediction_interval_coverage=Decimal("0"),
             ),
@@ -5522,9 +5524,6 @@ def test_registry_rejects_model_without_missingness_feature_schema(tmp_path) -> 
         feature_names=candidate.artifact.feature_names[:base_count],
         feature_means=candidate.artifact.feature_means[:base_count],
         feature_scales=candidate.artifact.feature_scales[:base_count],
-        direction_weights=tuple(
-            row[:base_count + 1] for row in candidate.artifact.direction_weights
-        ),
         surge_weights=candidate.artifact.surge_weights[:base_count + 1],
         return_weights=candidate.artifact.return_weights[:base_count + 1],
         feature_schema_version=1,
@@ -5546,7 +5545,7 @@ def test_registry_rejects_model_without_missingness_feature_schema(tmp_path) -> 
             ModelPromotionPolicy(
                 require_disjoint_test_instruments=False,
                 minimum_training_instruments=1,
-                maximum_directional_brier_score=Decimal("2"),
+
                 maximum_surge_brier_score=Decimal("1"),
                 minimum_prediction_interval_coverage=Decimal("0"),
             ),
