@@ -32,6 +32,7 @@ from crypto_trader.foundation import (
     MarketTicker,
     OrderRequest,
     OrderSide,
+    OrderStatus,
     OrderType,
     SecretValue,
 )
@@ -352,6 +353,50 @@ async def test_binance_order_requires_explicit_spot_permission(tmp_path) -> None
         await adapter.submit_order(order(clock, pair))
     assert denied.value.code is ExchangeErrorCode.PERMISSION
     assert "/api/v3/order" not in requests
+    await adapter.close()
+
+
+@pytest.mark.asyncio
+async def test_binance_signed_read_resynchronizes_once_after_timestamp_skew() -> None:
+    clock = FakeClock()
+    pair = instrument()
+    local_time_ms = int(clock.now_utc().timestamp() * 1000)
+    time_calls = 0
+    account_timestamps: list[int] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal time_calls
+        if request.url.path == "/api/v3/time":
+            time_calls += 1
+            offset_ms = 15000 if time_calls == 2 else 0
+            return httpx.Response(
+                200,
+                json={"serverTime": local_time_ms + offset_ms},
+            )
+        if request.url.path == "/api/v3/account":
+            account_timestamps.append(int(request.url.params["timestamp"]))
+            if len(account_timestamps) == 1:
+                return httpx.Response(
+                    400,
+                    json={"code": -1021, "msg": "Timestamp outside recvWindow."},
+                )
+            return httpx.Response(
+                200,
+                json={
+                    "balances": [
+                        {"asset": "USDT", "free": "1000", "locked": "0"}
+                    ]
+                },
+            )
+        raise AssertionError(f"Unexpected mocked route: {request.method} {request.url}")
+
+    adapter = make_adapter(httpx.MockTransport(handler), clock, pair)
+    balances = await adapter.get_balances()
+
+    assert len(balances) == 1
+    assert balances[0].asset == "USDT"
+    assert account_timestamps == [local_time_ms, local_time_ms + 15000]
+    assert time_calls == 2
     await adapter.close()
 
 
@@ -1139,8 +1184,6 @@ async def test_binance_exchange_info_filters_preserve_market_notional_flags() ->
     await adapter.close()
 
 
-
-
 @pytest.mark.asyncio
 async def test_binance_new_orders_fail_closed_without_startup_reconciliation(tmp_path) -> None:
     clock = FakeClock()
@@ -1489,17 +1532,23 @@ async def test_binance_persistent_kill_switch_blocks_orders_after_restart(tmp_pa
 
 
 @pytest.mark.asyncio
-async def test_ambiguous_order_timeout_is_journalled_and_never_resent(tmp_path) -> None:
+async def test_ambiguous_order_timeout_is_resolved_by_query_after_restart(
+    tmp_path,
+) -> None:
     clock = FakeClock()
     pair = instrument()
     post_calls = 0
     query_calls = 0
+    trade_calls = 0
 
     def handler(request: httpx.Request) -> httpx.Response:
-        nonlocal post_calls, query_calls
+        nonlocal post_calls, query_calls, trade_calls
         path = request.url.path
         if path == "/api/v3/time":
-            return httpx.Response(200, json={"serverTime": int(clock.now_utc().timestamp() * 1000)})
+            return httpx.Response(
+                200,
+                json={"serverTime": int(clock.now_utc().timestamp() * 1000)},
+            )
         if path == "/api/v3/account":
             return httpx.Response(
                 200,
@@ -1575,7 +1624,62 @@ async def test_ambiguous_order_timeout_is_journalled_and_never_resent(tmp_path) 
             raise httpx.ReadTimeout("simulated timeout", request=request)
         if path == "/api/v3/order" and request.method == "GET":
             query_calls += 1
-            return httpx.Response(400, json={"code": -2013, "msg": "Order does not exist."})
+            if request.url.params.get("origClientOrderId") == "unit-test-order-2":
+                return httpx.Response(
+                    400,
+                    json={"code": -2013, "msg": "Order does not exist."},
+                )
+            duplicate_fills = [
+                {
+                    "tradeId": 7,
+                    "price": "100",
+                    "qty": "0.1",
+                    "commission": "0.01",
+                    "commissionAsset": "USDT",
+                },
+                {
+                    "tradeId": 7,
+                    "price": "100",
+                    "qty": "0.1",
+                    "commission": "0.01",
+                    "commissionAsset": "USDT",
+                },
+            ]
+            return httpx.Response(
+                200,
+                json={
+                    "orderId": 4242,
+                    "clientOrderId": "unit-test-order-1",
+                    "status": "FILLED",
+                    "executedQty": "0.1",
+                    "cummulativeQuoteQty": "10",
+                    "updateTime": int(clock.now_utc().timestamp() * 1000),
+                    "fills": duplicate_fills,
+                },
+            )
+        if path == "/api/v3/myTrades":
+            trade_calls += 1
+            return httpx.Response(
+                200,
+                json=[
+                    {
+                        "id": 7,
+                        "orderId": 4242,
+                        "price": "100",
+                        "qty": "0.1",
+                        "commission": "0.01",
+                        "commissionAsset": "USDT",
+                    },
+                    {
+                        "id": 7,
+                        "orderId": 4242,
+                        "price": "100",
+                        "qty": "0.1",
+                        "commission": "0.01",
+                        "commissionAsset": "USDT",
+                    },
+                ],
+            )
         raise AssertionError(f"Unexpected mocked route: {request.method} {request.url}")
 
     journal = str(tmp_path / "binance-journal.sqlite3")
@@ -1602,9 +1706,8 @@ async def test_ambiguous_order_timeout_is_journalled_and_never_resent(tmp_path) 
     assert post_calls == 1
     await adapter.close()
 
-    # The same journal is reopened after a process-style restart. An absent
-    # query result does not trigger a second POST because matching-engine state
-    # can still be ambiguous.
+    # After restart, querying the exchange resolves the journalled intent.
+    # Duplicate trade rows must not inflate the reconstructed commission.
     restarted = make_adapter(
         httpx.MockTransport(handler),
         clock,
@@ -1613,12 +1716,46 @@ async def test_ambiguous_order_timeout_is_journalled_and_never_resent(tmp_path) 
         journal_path=journal,
         local_state=local,
     )
-    with pytest.raises(ExchangeAdapterError) as second:
-        await restarted.submit_order(order(clock, pair))
-    assert second.value.outcome_unknown
+    resolved = await restarted.submit_order(order(clock, pair))
+
+    assert resolved.status is OrderStatus.FILLED
+    assert resolved.filled_quantity == Decimal("0.1")
+    assert resolved.average_fill_price == Decimal("100")
+    assert resolved.fee_amount == Decimal("0.01")
+    assert resolved.fee_currency == "USDT"
     assert post_calls == 1
     assert query_calls == 1
+    assert trade_calls == 1
+
+    # An absent query result remains ambiguous. Even after another restart,
+    # the journalled client ID must never be posted a second time.
+    second_order = replace(
+        order(clock, pair),
+        client_order_id="unit-test-order-2",
+    )
+    with pytest.raises(ExchangeAdapterError) as second_timeout:
+        await restarted.submit_order(second_order)
+    assert second_timeout.value.code is ExchangeErrorCode.TIMEOUT_UNKNOWN
+    assert second_timeout.value.outcome_unknown
+    assert post_calls == 2
     await restarted.close()
+
+    restarted_again = make_adapter(
+        httpx.MockTransport(handler),
+        clock,
+        pair,
+        allow_trading=True,
+        journal_path=journal,
+        local_state=local,
+    )
+    with pytest.raises(ExchangeAdapterError) as unresolved:
+        await restarted_again.submit_order(second_order)
+    assert unresolved.value.code is ExchangeErrorCode.TIMEOUT_UNKNOWN
+    assert unresolved.value.outcome_unknown
+    assert post_calls == 2
+    assert query_calls == 2
+    assert trade_calls == 1
+    await restarted_again.close()
 
 
 @pytest.mark.asyncio
@@ -1681,7 +1818,6 @@ async def test_binance_fee_schedule_includes_side_components_and_keeps_discount_
     await adapter.close()
 
 
-
 @pytest.mark.asyncio
 async def test_binance_read_rate_limit_uses_retry_after_backoff(monkeypatch) -> None:
     clock = FakeClock()
@@ -1728,6 +1864,44 @@ async def test_binance_read_rate_limit_uses_retry_after_backoff(monkeypatch) -> 
     assert len(limits) == 1
     assert limits[0].limit_type == "REQUEST_WEIGHT"
     assert limits[0].capacity == 6000
+    await adapter.close()
+
+
+@pytest.mark.asyncio
+async def test_binance_mutation_rate_limit_is_not_retried() -> None:
+    clock = FakeClock()
+    pair = instrument()
+    mutation_calls = 0
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal mutation_calls
+        if request.url.path == "/api/v3/time":
+            return httpx.Response(
+                200,
+                json={"serverTime": int(clock.now_utc().timestamp() * 1000)},
+            )
+        if request.url.path == "/api/v3/order" and request.method == "POST":
+            mutation_calls += 1
+            return httpx.Response(429, headers={"Retry-After": "0.5"})
+        raise AssertionError(f"Unexpected mocked route: {request.method} {request.url}")
+
+    adapter = make_adapter(
+        httpx.MockTransport(handler),
+        clock,
+        pair,
+        max_read_retries=3,
+    )
+    with pytest.raises(ExchangeAdapterError) as limited:
+        await adapter._signed_request(
+            "POST",
+            "/api/v3/order",
+            {"symbol": "BTCUSDT"},
+            mutation=True,
+        )
+
+    assert limited.value.code is ExchangeErrorCode.RATE_LIMIT
+    assert limited.value.retry_after == pytest.approx(0.5)
+    assert mutation_calls == 1
     await adapter.close()
 
 
