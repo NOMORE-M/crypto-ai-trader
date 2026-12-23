@@ -517,7 +517,11 @@ def _execution_metrics(
     effective_exit = execution.effective_exit_price if execution else None
     entry_low_quality = (
         (effective_entry - window.base_low) / (event_high - window.base_low)
-        if execution is not None and event_high > window.base_low
+        if (
+            execution is not None
+            and effective_entry is not None
+            and event_high > window.base_low
+        )
         else None
     )
     capture_ratio = (
