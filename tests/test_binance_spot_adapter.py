@@ -1183,8 +1183,6 @@ async def test_binance_exchange_info_filters_preserve_market_notional_flags() ->
     await adapter.close()
 
 
-
-
 @pytest.mark.asyncio
 async def test_binance_new_orders_fail_closed_without_startup_reconciliation(tmp_path) -> None:
     clock = FakeClock()
@@ -1783,7 +1781,6 @@ async def test_binance_fee_schedule_includes_side_components_and_keeps_discount_
     assert fees.taker_fraction_for(OrderSide.BUY) > Decimal("0.001")
     assert requests == ["/api/v3/time", "/api/v3/account/commission"]
     await adapter.close()
-
 
 
 @pytest.mark.asyncio
