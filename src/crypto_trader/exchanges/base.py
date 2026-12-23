@@ -497,6 +497,104 @@ class ExchangeAccountSnapshot:
         object.__setattr__(self, "observed_at", self.observed_at.astimezone(UTC))
 
 
+class SpotProtectiveOrderLeg(StrEnum):
+    """The two mutually exclusive legs of a long Spot protective OCO list."""
+
+    TAKE_PROFIT = "take_profit"
+    STOP_LOSS = "stop_loss"
+
+
+class SpotProtectiveOrderListStatus(StrEnum):
+    """Normalized lifecycle of a protective order list."""
+
+    OPEN = "open"
+    FILLED = "filled"
+    CANCELLED = "cancelled"
+
+
+@dataclass(frozen=True, slots=True)
+class SpotProtectiveOcoRequest:
+    """Long Spot protection request; both SELL legs cover the same inventory."""
+
+    instrument: Instrument
+    quantity: Decimal
+    client_order_list_id: str
+    take_profit_price: Decimal
+    stop_loss_trigger_price: Decimal
+    stop_loss_limit_price: Decimal
+    created_at: datetime
+
+    def __post_init__(self) -> None:
+        if (
+            not isinstance(self.quantity, Decimal)
+            or not self.quantity.is_finite()
+            or self.quantity <= _ZERO
+        ):
+            raise ValueError("Protective quantity must be a positive finite Decimal.")
+        for name in ("take_profit_price", "stop_loss_trigger_price", "stop_loss_limit_price"):
+            value = getattr(self, name)
+            if not isinstance(value, Decimal) or not value.is_finite() or value <= _ZERO:
+                raise ValueError(f"{name} must be a positive finite Decimal.")
+        if self.stop_loss_limit_price > self.stop_loss_trigger_price:
+            raise ValueError("A SELL stop-limit price cannot exceed its stop trigger.")
+        safe_id_chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789._:/-"
+        if (
+            not self.client_order_list_id
+            or len(self.client_order_list_id) > 32
+            or any(character not in safe_id_chars for character in self.client_order_list_id)
+        ):
+            raise ValueError("Protective list ID must be 1-32 safe ASCII characters.")
+        if self.created_at.tzinfo is None or self.created_at.utcoffset() is None:
+            raise ValueError("Protective request timestamp must be timezone-aware.")
+        object.__setattr__(self, "created_at", self.created_at.astimezone(UTC))
+
+
+@dataclass(frozen=True, slots=True)
+class SpotProtectiveOcoResult:
+    """Normalized OCO list plus its take-profit and stop-loss child orders."""
+
+    client_order_list_id: str
+    instrument: Instrument
+    quantity: Decimal
+    status: SpotProtectiveOrderListStatus
+    take_profit_order: OrderResult
+    stop_loss_order: OrderResult
+    updated_at: datetime
+
+    def __post_init__(self) -> None:
+        if self.take_profit_order.client_order_id == self.stop_loss_order.client_order_id:
+            raise ValueError("Protective OCO legs must have distinct client order IDs.")
+        if self.updated_at.tzinfo is None or self.updated_at.utcoffset() is None:
+            raise ValueError("Protective result timestamp must be timezone-aware.")
+        object.__setattr__(self, "updated_at", self.updated_at.astimezone(UTC))
+
+
+class SpotProtectionAdapter(Protocol):
+    """Optional capability for exchange-side LONG Spot OCO protection.
+
+    Implementations reserve the long inventory once for both SELL legs,
+    preserve list/leg identity, and cancel the sibling when either leg executes.
+    """
+
+    async def place_spot_protective_oco(
+        self,
+        request: SpotProtectiveOcoRequest,
+    ) -> SpotProtectiveOcoResult:
+        """Place the paired take-profit and stop-loss orders."""
+
+    async def get_spot_protective_oco(
+        self,
+        client_order_list_id: str,
+    ) -> SpotProtectiveOcoResult | None:
+        """Retrieve one protective list by its stable local ID."""
+
+    async def cancel_spot_protective_oco(
+        self,
+        client_order_list_id: str,
+    ) -> SpotProtectiveOcoResult:
+        """Cancel both legs as one operation and release the reserved inventory."""
+
+
 @dataclass(frozen=True, slots=True)
 class LocalOrderState:
     """Persisted local request/result pair supplied during exchange reconciliation."""
@@ -600,5 +698,10 @@ __all__ = [
     "LocalExchangeStateProvider",
     "LocalOrderState",
     "RateLimit",
+    "SpotProtectionAdapter",
+    "SpotProtectiveOcoRequest",
+    "SpotProtectiveOcoResult",
+    "SpotProtectiveOrderLeg",
+    "SpotProtectiveOrderListStatus",
     "SymbolRules",
 ]

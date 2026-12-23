@@ -13,8 +13,13 @@ from crypto_trader.exchanges.base import (
     ExchangeAdapterError,
     ExchangeBalance,
     ExchangeErrorCode,
+    ExchangePosition,
     FeeSchedule,
     RateLimit,
+    SpotProtectionAdapter,
+    SpotProtectiveOcoRequest,
+    SpotProtectiveOrderLeg,
+    SpotProtectiveOrderListStatus,
     SymbolRules,
 )
 from crypto_trader.exchanges.mock import MockExchangeAdapter
@@ -456,3 +461,261 @@ async def test_paper_adapter_maps_account_and_preserves_paper_halt() -> None:
     assert halted[0].status is OrderStatus.CANCELLED
     await adapter.close()
     await execution.close()
+
+
+def make_protection_mock(
+    *,
+    position_quantity: str = "2",
+    free_base: str = "2",
+) -> tuple[MockExchangeAdapter, Instrument, FakeClock]:
+    clock = FakeClock()
+    instrument = make_instrument()
+    market = FakeMarketData(instrument, clock)
+    positions = (
+        ExchangePosition(
+            instrument,
+            Decimal(position_quantity),
+            clock.now_utc(),
+            average_entry_price=Decimal("90"),
+            mark_price=Decimal("100"),
+        ),
+    ) if Decimal(position_quantity) > _ZERO else ()
+    adapter = MockExchangeAdapter(
+        market,
+        clock,
+        balances=(
+            ExchangeBalance("USDT", Decimal("10000")),
+            ExchangeBalance("BTC", Decimal(free_base)),
+        ),
+        positions=positions,
+        symbol_rules=(make_rules(instrument),),
+    )
+    return adapter, instrument, clock
+
+
+def make_protection_request(
+    instrument: Instrument,
+    clock: FakeClock,
+    list_id: str = "protect-001",
+    *,
+    quantity: str = "1",
+    take_profit: str = "110",
+    stop_trigger: str = "95",
+    stop_limit: str = "94",
+) -> SpotProtectiveOcoRequest:
+    return SpotProtectiveOcoRequest(
+        instrument=instrument,
+        quantity=Decimal(quantity),
+        client_order_list_id=list_id,
+        take_profit_price=Decimal(take_profit),
+        stop_loss_trigger_price=Decimal(stop_trigger),
+        stop_loss_limit_price=Decimal(stop_limit),
+        created_at=clock.now_utc(),
+    )
+
+
+@pytest.mark.asyncio
+async def test_mock_spot_protective_oco_reserves_inventory_and_cancels_sibling_on_fill() -> None:
+    adapter, instrument, clock = make_protection_mock()
+    protection: SpotProtectionAdapter = adapter
+    request = make_protection_request(instrument, clock)
+
+    placed = await protection.place_spot_protective_oco(request)
+    assert placed.status is SpotProtectiveOrderListStatus.OPEN
+    assert placed.take_profit_order.status is OrderStatus.OPEN
+    assert placed.stop_loss_order.status is OrderStatus.OPEN
+    balances = {item.asset: item for item in await adapter.get_balances()}
+    assert balances["BTC"].free == Decimal("1")
+    assert balances["BTC"].locked == Decimal("1")
+    assert await adapter.get_order(placed.take_profit_order.client_order_id) == (
+        placed.take_profit_order
+    )
+    assert {
+        item.client_order_id for item in await adapter.list_open_orders(instrument)
+    } == {
+        placed.take_profit_order.client_order_id,
+        placed.stop_loss_order.client_order_id,
+    }
+    assert await adapter.get_spot_protective_oco(request.client_order_list_id) == placed
+
+    completed = await adapter.simulate_spot_protective_fill(
+        request.client_order_list_id,
+        SpotProtectiveOrderLeg.TAKE_PROFIT,
+        Decimal("111"),
+        fee_amount=Decimal("0.11"),
+    )
+    assert completed.status is SpotProtectiveOrderListStatus.FILLED
+    assert completed.take_profit_order.status is OrderStatus.FILLED
+    assert completed.stop_loss_order.status is OrderStatus.CANCELLED
+    assert completed.take_profit_order.filled_quantity == Decimal("1")
+    assert completed.take_profit_order.fee_currency == "USDT"
+    final_balances = {item.asset: item for item in await adapter.get_balances()}
+    assert final_balances["BTC"].free == Decimal("1")
+    assert final_balances["BTC"].locked == Decimal("0")
+    assert final_balances["USDT"].free == Decimal("10110.89")
+    positions = await adapter.get_positions()
+    assert len(positions) == 1
+    assert positions[0].quantity == Decimal("1")
+    assert await adapter.list_open_orders(instrument) == ()
+    await adapter.close()
+
+
+@pytest.mark.asyncio
+async def test_mock_stop_limit_gap_does_not_claim_a_fill_or_release_inventory() -> None:
+    adapter, instrument, clock = make_protection_mock()
+    request = make_protection_request(instrument, clock, "protect-gap")
+    _placed = await adapter.place_spot_protective_oco(request)
+
+    assert not await adapter.activate_spot_protective_stop(
+        request.client_order_list_id, Decimal("96")
+    )
+    with pytest.raises(ExchangeAdapterError) as not_triggered:
+        await adapter.simulate_spot_protective_fill(
+            request.client_order_list_id,
+            SpotProtectiveOrderLeg.STOP_LOSS,
+            Decimal("95"),
+        )
+    assert not_triggered.value.code is ExchangeErrorCode.INVALID_ORDER
+    assert await adapter.activate_spot_protective_stop(
+        request.client_order_list_id, Decimal("94")
+    )
+    activated = await adapter.get_spot_protective_oco(request.client_order_list_id)
+    assert activated is not None
+    assert activated.take_profit_order.status is OrderStatus.CANCELLED
+    assert activated.stop_loss_order.status is OrderStatus.OPEN
+
+    gapped = await adapter.simulate_spot_protective_fill(
+        request.client_order_list_id,
+        SpotProtectiveOrderLeg.STOP_LOSS,
+        Decimal("93"),
+    )
+    assert gapped.status is SpotProtectiveOrderListStatus.OPEN
+    assert gapped.stop_loss_order.status is OrderStatus.OPEN
+    balances = {item.asset: item for item in await adapter.get_balances()}
+    assert balances["BTC"].free == Decimal("1")
+    assert balances["BTC"].locked == Decimal("1")
+
+    recovered = await adapter.simulate_spot_protective_fill(
+        request.client_order_list_id,
+        SpotProtectiveOrderLeg.STOP_LOSS,
+        Decimal("94.50"),
+    )
+    assert recovered.status is SpotProtectiveOrderListStatus.FILLED
+    assert recovered.stop_loss_order.status is OrderStatus.FILLED
+    assert recovered.take_profit_order.status is OrderStatus.CANCELLED
+    assert recovered.stop_loss_order.average_fill_price == Decimal("94.50")
+    assert await adapter.get_positions() == (
+        ExchangePosition(
+            instrument,
+            Decimal("1"),
+            clock.now_utc(),
+            average_entry_price=Decimal("90"),
+            mark_price=Decimal("94.50"),
+        ),
+    )
+    await adapter.close()
+
+
+@pytest.mark.asyncio
+async def test_mock_protective_oco_duplicate_id_is_idempotent_and_conflicts_fail() -> None:
+    adapter, instrument, clock = make_protection_mock()
+    request = make_protection_request(instrument, clock)
+    first = await adapter.place_spot_protective_oco(request)
+    retry = await adapter.place_spot_protective_oco(request)
+    assert retry == first
+
+    changed = make_protection_request(
+        instrument,
+        clock,
+        request.client_order_list_id,
+        take_profit="112",
+    )
+    with pytest.raises(ExchangeAdapterError) as duplicate:
+        await adapter.place_spot_protective_oco(changed)
+    assert duplicate.value.code is ExchangeErrorCode.DUPLICATE_ORDER_ID
+    balances = {item.asset: item for item in await adapter.get_balances()}
+    assert balances["BTC"].free == Decimal("1")
+    assert balances["BTC"].locked == Decimal("1")
+    await adapter.close()
+
+
+@pytest.mark.asyncio
+async def test_mock_protective_oco_rejects_bad_prices_and_missing_long_position() -> None:
+    adapter, instrument, clock = make_protection_mock()
+    invalid_prices = make_protection_request(
+        instrument, clock, "protect-invalid", take_profit="99"
+    )
+    with pytest.raises(ExchangeAdapterError) as invalid:
+        await adapter.place_spot_protective_oco(invalid_prices)
+    assert invalid.value.code is ExchangeErrorCode.INVALID_ORDER
+
+    no_position, no_position_instrument, no_position_clock = make_protection_mock(
+        position_quantity="0"
+    )
+    request = make_protection_request(
+        no_position_instrument, no_position_clock, "protect-no-position"
+    )
+    with pytest.raises(ExchangeAdapterError) as absent:
+        await no_position.place_spot_protective_oco(request)
+    assert absent.value.code is ExchangeErrorCode.INVALID_ORDER
+    balances = {item.asset: item for item in await no_position.get_balances()}
+    assert balances["BTC"].free == Decimal("2")
+    assert balances["BTC"].locked == Decimal("0")
+    await adapter.close()
+    await no_position.close()
+
+
+@pytest.mark.asyncio
+async def test_mock_cancel_of_either_protective_leg_cancels_list_and_releases_inventory() -> None:
+    adapter, instrument, clock = make_protection_mock()
+    request = make_protection_request(instrument, clock, "protect-cancel")
+    placed = await adapter.place_spot_protective_oco(request)
+
+    cancelled_leg = await adapter.cancel_order(placed.stop_loss_order.client_order_id)
+    assert cancelled_leg.status is OrderStatus.CANCELLED
+    protective = await adapter.get_spot_protective_oco(request.client_order_list_id)
+    assert protective is not None
+    assert protective.status is SpotProtectiveOrderListStatus.CANCELLED
+    assert protective.take_profit_order.status is OrderStatus.CANCELLED
+    assert protective.stop_loss_order.status is OrderStatus.CANCELLED
+    repeated = await adapter.cancel_spot_protective_oco(request.client_order_list_id)
+    assert repeated == protective
+    balances = {item.asset: item for item in await adapter.get_balances()}
+    assert balances["BTC"].free == Decimal("2")
+    assert balances["BTC"].locked == Decimal("0")
+    assert await adapter.list_open_orders(instrument) == ()
+    await adapter.close()
+
+
+@pytest.mark.asyncio
+async def test_mock_halt_cancels_protective_lists_and_blocks_new_protection() -> None:
+    adapter, instrument, clock = make_protection_mock()
+    request = make_protection_request(instrument, clock, "protect-halt")
+    await adapter.place_spot_protective_oco(request)
+
+    cancelled = await adapter.halt()
+    assert len(cancelled) == 2
+    assert all(item.status is OrderStatus.CANCELLED for item in cancelled)
+    balances = {item.asset: item for item in await adapter.get_balances()}
+    assert balances["BTC"].free == Decimal("2")
+    assert balances["BTC"].locked == Decimal("0")
+    with pytest.raises(ExchangeAdapterError) as halted:
+        await adapter.place_spot_protective_oco(
+            make_protection_request(instrument, clock, "protect-after-halt")
+        )
+    assert halted.value.code is ExchangeErrorCode.EXCHANGE_HALTED
+    await adapter.close()
+
+
+@pytest.mark.asyncio
+async def test_mock_protective_oco_requires_unreserved_free_base_inventory() -> None:
+    adapter, instrument, clock = make_protection_mock(free_base="0.5")
+    request = make_protection_request(instrument, clock, "protect-insufficient")
+    with pytest.raises(ExchangeAdapterError) as insufficient:
+        await adapter.place_spot_protective_oco(request)
+    assert insufficient.value.code is ExchangeErrorCode.INSUFFICIENT_BALANCE
+    balances = {item.asset: item for item in await adapter.get_balances()}
+    assert balances["BTC"].free == Decimal("0.5")
+    assert balances["BTC"].locked == Decimal("0")
+    assert await adapter.get_spot_protective_oco(request.client_order_list_id) is None
+    await adapter.close()
