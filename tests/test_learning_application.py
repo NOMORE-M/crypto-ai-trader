@@ -82,6 +82,7 @@ from crypto_trader.market_intelligence import (
     MarketAnalysis,
     MarketContext,
     MarketDataQualityValidator,
+    MarketFeatureEngine,
     MarketFeatureSet,
     MarketInactivityInterval,
     TrendRegime,
@@ -94,6 +95,7 @@ from crypto_trader.trading_execution import (
 
 BASE = datetime(2026, 1, 1, tzinfo=UTC)
 HORIZON_1M = PredictionHorizon("1m", timedelta(minutes=1))
+HORIZON_5M = PredictionHorizon("5m", timedelta(minutes=5))
 HORIZON_90M = PredictionHorizon("90m", timedelta(minutes=90))
 
 
@@ -273,23 +275,30 @@ def candle(
     low: str | None = None,
     *,
     selected_instrument: Instrument | None = None,
+    timeframe: str = "1m",
 ) -> Candle:
     price = Decimal(close)
-    opened = BASE + timedelta(minutes=index)
+    duration = timedelta(minutes=5) if timeframe == "5m" else timedelta(minutes=1)
+    default_range = Decimal("0.2") if timeframe == "5m" else Decimal("1")
+    opened = BASE + (duration * index)
     return Candle(
         instrument=selected_instrument or instrument(),
-        timeframe="1m",
+        timeframe=timeframe,
         open_time=opened,
-        close_time=opened + timedelta(minutes=1) - timedelta(milliseconds=1),
+        close_time=opened + duration - timedelta(milliseconds=1),
         open=price,
-        high=Decimal(high) if high is not None else price + Decimal("1"),
-        low=Decimal(low) if low is not None else price - Decimal("1"),
+        high=Decimal(high) if high is not None else price + default_range,
+        low=Decimal(low) if low is not None else price - default_range,
         close=price,
         base_volume=Decimal("10"),
     )
 
 
-def analysis_for(selected: Candle) -> MarketAnalysis:
+def analysis_for(
+    selected: Candle,
+    *,
+    additional_features: dict[str, Decimal | None] | None = None,
+) -> MarketAnalysis:
     market_instrument = selected.instrument
     features = MarketFeatureSet(
         instrument=market_instrument,
@@ -304,6 +313,7 @@ def analysis_for(selected: Candle) -> MarketAnalysis:
         atr_14=Decimal("1"),
         realised_volatility_20=Decimal("0.01"),
         volume_ratio_20=Decimal("1.2"),
+        additional_features=additional_features or {},
     )
     context = MarketContext(
         instrument=market_instrument,
@@ -1324,6 +1334,10 @@ class ApplicationFixtureMarket:
             and (not active_only or selected.is_active)
         )
 
+    def _assert_requested_timeframe(self, selected: Instrument, timeframe: str) -> None:
+        stored = self.candles_by_symbol[selected.symbol]
+        assert all(item.timeframe == timeframe for item in stored)
+
     async def get_candles(
         self,
         selected: Instrument,
@@ -1332,7 +1346,7 @@ class ApplicationFixtureMarket:
         limit: int,
         persist: bool = True,
     ) -> tuple[Candle, ...]:
-        assert timeframe == "1m"
+        self._assert_requested_timeframe(selected, timeframe)
         assert persist
         if self.candle_fetch_delay_seconds:
             self.clock.current += timedelta(seconds=self.candle_fetch_delay_seconds)
@@ -1354,7 +1368,8 @@ class ApplicationFixtureMarket:
             )
         )
         for previous, current in zip(candles, candles[1:], strict=False):
-            if current.open_time - previous.open_time <= timedelta(minutes=1):
+            expected_next_open = previous.close_time + timedelta(milliseconds=1)
+            if current.open_time <= expected_next_open:
                 continue
             interval = MarketInactivityInterval(
                 instrument=selected,
@@ -1381,7 +1396,7 @@ class ApplicationFixtureMarket:
         max_candles: int | None = None,
         page_size: int = 1000,
     ) -> CandleBackfillResult:
-        assert timeframe == "1m"
+        self._assert_requested_timeframe(selected, timeframe)
         self.backfill_calls.append(
             (selected.symbol, timeframe, start_time, max_candles or 0)
         )
@@ -1418,10 +1433,24 @@ class ApplicationFixtureMarket:
         *,
         ticker: MarketTicker,
     ) -> MarketAnalysis:
-        assert timeframe == "1m"
+        self._assert_requested_timeframe(selected, timeframe)
+        assert all(item.timeframe == timeframe for item in candles)
         assert ticker.instrument == selected
         self.analysis_latest_candle_times.append(candles[-1].close_time)
-        return analysis_for(candles[-1])
+        calculated_features = MarketFeatureEngine().calculate(
+            selected,
+            timeframe,
+            candles,
+            ticker=ticker,
+        )
+        return analysis_for(
+            candles[-1],
+            additional_features={
+                "surge.quiet_base_low_12_bars": calculated_features.additional_features.get(
+                    "surge.quiet_base_low_12_bars"
+                ),
+            },
+        )
 
 
 class FixedApplicationPredictionModel:
@@ -1450,13 +1479,19 @@ def make_application_runtime(
     *,
     with_model: bool,
     database_path: str = ":memory:",
+    timeframe: str = "1m",
+    prediction_horizon: PredictionHorizon | None = None,
+    maximum_feature_age_seconds: float = 120.0,
 ) -> tuple[
     LocalApplicationOrchestrator,
     TradingExecutionModule,
     Instrument,
 ]:
     selected = instrument()
-    candle_rows = tuple(candle(index, selected_instrument=selected) for index in range(25))
+    candle_rows = tuple(
+        candle(index, selected_instrument=selected, timeframe=timeframe)
+        for index in range(25)
+    )
     clock = ApplicationTestClock(candle_rows[-1].close_time + timedelta(milliseconds=1))
     market = ApplicationFixtureMarket(
         clock,
@@ -1487,7 +1522,9 @@ def make_application_runtime(
     prediction = (
         AIPredictionDecisionModule(
             model=FixedApplicationPredictionModel(),
-            config=PredictionConfig(maximum_feature_age_seconds=120),
+            config=PredictionConfig(
+                maximum_feature_age_seconds=maximum_feature_age_seconds
+            ),
             decision_policy=DecisionPolicy(
                 
                 surge_probability_threshold=Decimal("0.70"),
@@ -1500,7 +1537,7 @@ def make_application_runtime(
     )
     runtime = ApplicationRuntimeConfig(
         quote_asset="USDT",
-        timeframe="1m",
+        timeframe=timeframe,
         candle_history_limit=25,
         minimum_history_candles=21,
         maximum_instruments_per_cycle=1,
@@ -1509,7 +1546,7 @@ def make_application_runtime(
         cycle_interval_seconds=60,
         maximum_ticker_age_seconds=5,
         database_path=database_path,
-        prediction_horizons=(HORIZON_1M,),
+        prediction_horizons=(prediction_horizon or HORIZON_1M,),
     )
     store = ApplicationRunStore(database_path)
     application = LocalApplicationOrchestrator(
@@ -1842,10 +1879,32 @@ async def test_application_without_model_collects_and_records_only_no_trade() ->
 
 
 @pytest.mark.asyncio
+async def test_application_fails_closed_for_non_five_minute_feature_timeframe() -> None:
+    application, trading, _ = make_application_runtime(with_model=True)
+
+    summary = await application.run_cycle()
+
+    assert summary.status == "completed"
+    assert summary.decisions_recorded == 1
+    assert summary.no_trade_decisions == 1
+    assert summary.directional_decisions == 0
+    assert summary.orders_submitted == 0
+    decision = application.recent_decisions()[0]
+    assert decision["direction"] == TradeDirection.NO_TRADE.value
+    assert "quiet_base_low_12_bars_unavailable" in str(decision["reasons_json"])
+    await trading.close()
+    application.close()
+
+
+@pytest.mark.asyncio
 async def test_application_excludes_unfinished_candle_from_live_analysis() -> None:
-    application, trading, selected = make_application_runtime(with_model=True)
+    application, trading, selected = make_application_runtime(
+        with_model=True,
+        timeframe="5m",
+        prediction_horizon=HORIZON_5M,
+    )
     completed_candles = application.market.candles_by_symbol[selected.symbol]
-    unfinished_candle = candle(25, selected_instrument=selected)
+    unfinished_candle = candle(25, selected_instrument=selected, timeframe="5m")
     application.market.candles_by_symbol[selected.symbol] = (
         *completed_candles,
         unfinished_candle,
@@ -1866,11 +1925,16 @@ async def test_application_excludes_unfinished_candle_from_live_analysis() -> No
 
 @pytest.mark.asyncio
 async def test_application_skips_signal_after_forecast_horizon_has_expired() -> None:
-    application, trading, selected = make_application_runtime(with_model=True)
+    application, trading, selected = make_application_runtime(
+        with_model=True,
+        timeframe="5m",
+        prediction_horizon=HORIZON_5M,
+        maximum_feature_age_seconds=360.0,
+    )
     latest_feature_time = application.market.candles_by_symbol[selected.symbol][-1].close_time
-    # The candle and model freshness checks still pass, but this one-minute
+    # The candle and model freshness checks still pass, but this five-minute
     # forecast's outcome window ended two seconds before order submission.
-    application.clock.current = latest_feature_time + timedelta(seconds=62)
+    application.clock.current = latest_feature_time + timedelta(minutes=5, seconds=2)
 
     summary = await application.run_cycle()
 
@@ -1890,7 +1954,11 @@ async def test_application_skips_signal_after_forecast_horizon_has_expired() -> 
 
 @pytest.mark.asyncio
 async def test_application_model_decision_submits_paper_order_and_attaches_stop() -> None:
-    application, trading, selected = make_application_runtime(with_model=True)
+    application, trading, selected = make_application_runtime(
+        with_model=True,
+        timeframe="5m",
+        prediction_horizon=HORIZON_5M,
+    )
 
     summary = await application.run_cycle()
 
@@ -1964,7 +2032,11 @@ async def test_application_model_decision_submits_paper_order_and_attaches_stop(
 
 @pytest.mark.asyncio
 async def test_run_forever_runs_independent_protective_monitor(monkeypatch) -> None:
-    application, trading, _ = make_application_runtime(with_model=True)
+    application, trading, _ = make_application_runtime(
+        with_model=True,
+        timeframe="5m",
+        prediction_horizon=HORIZON_5M,
+    )
     first_cycle = await application.run_cycle()
     assert first_cycle.orders_filled == 1
     assert len(trading.store.list_exit_plans()) == 1

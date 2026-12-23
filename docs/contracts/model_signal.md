@@ -2,9 +2,9 @@
 
 **Status:** source-derived interface contract; descriptive, not an approval to trade.  
 **Owner:** Worker 2 (model/data contract); Worker 1 owns execution and risk integration.  
-**Source checked:** `src/crypto_trader/ai_prediction_decision.py`, `market_intelligence.py`, `learning_application.py`, and `trading_execution.py` on main `148ee6323252a540764f3f76ebcabe40741e0c5e` (23 December 2026).
+**Source checked:** `src/crypto_trader/ai_prediction_decision.py`, `market_intelligence.py`, `learning_application.py`, and `trading_execution.py` on main `aebb4601b3bcb3efd3f6557ace7ee7c978119722` (24 December 2026); the W2-2b policy implementation is proposed in `w2/late-entry-guard-20261224`.
 
-This document records the existing interface. It does not add a second model API, change production features, enable training, or authorise live trading.
+This document records the existing interface and the proposed W2-2b decision-policy extension. The extension adds decision eligibility only; it does not add a learned model feature, enable training, or authorise live trading.
 
 ## 1. Boundary and call sequence
 
@@ -37,6 +37,8 @@ A `TradeDecision` is a model-derived proposal, not an order, position size, exch
 - Optional named `additional_features`, where values are finite `Decimal` or `None`.
 
 The constructor does not turn missing data into a measured zero. Missing values remain `None`; additional-feature names must match `[a-z][a-z0-9_.-]{0,127}`. The mapping is made immutable.
+
+`surge.quiet_base_low_12_bars` is decision-only metadata. Market intelligence emits it only for a complete, contiguous 12-candle 5m quiet base (maximum `(base_high - base_low) / base_low` of 1%), using the twelve candles immediately before the feature candle. The feature candle is excluded. A runtime using a non-5m feature timeframe cannot supply this context from its feature series, so version 2 fails closed with `NO_TRADE` rather than inferring a differently sized window. `PredictionFeatures.from_analysis` removes this key from `PredictionFeatures.additional_features` before the model receives its input; `AIPredictionDecisionModule` extracts it separately from `MarketAnalysis.features` and passes it only to the decision engine.
 
 `PredictionFeatures.from_analysis` requires:
 
@@ -85,17 +87,19 @@ Temporal invariants:
 
 ## 4. Decision semantics
 
-`DecisionPolicy` has one decision path: calibrated upward-surge proposals for LONG Spot. The defaults are an upward-surge probability threshold of 0.70 and zero additional edge above estimated round-trip costs. These are policy defaults, not empirical evidence that the values are profitable.
+`DecisionPolicy` version 2 has one decision path: calibrated upward-surge proposals for LONG Spot. The defaults remain an upward-surge probability threshold of 0.70 and zero additional edge above estimated round-trip costs. These are policy defaults, not empirical evidence that the values are profitable. A proposal must also have the decision-only quiet-base low `L` from twelve completed, contiguous 5m candles, and the feature-candle close must satisfy `latest_close <= L * (1 + 0.05 / 3)`. A wider-than-1% base, incomplete/gapped 5m window or unavailable base low yields no usable context and therefore `NO_TRADE`.
 
 A proposal is considered only when the instrument is active, the forecast is calibrated, a finite non-negative round-trip cost estimate is available, the surge probability reaches the threshold, the instrument supports LONG, and expected return exceeds estimated costs plus the configured minimum edge. Downward probability and directional-calibration metadata do not select a trade. This stage retains those forecast fields for the separate C4 compatibility change, but the decision engine does not use them.
 
-The engine never proposes SHORT. An inactive instrument, uncalibrated forecast, missing cost, below-threshold surge probability, unsupported LONG side or insufficient after-cost edge produces `NO_TRADE`. The surge-threshold-met reason is also recorded independently when the probability reaches threshold.
+The engine never proposes SHORT. An inactive instrument, uncalibrated forecast, missing cost, below-threshold surge probability, missing base context, late feature close, unsupported LONG side or insufficient after-cost edge produces `NO_TRADE`. The surge-threshold-met reason is also recorded independently when the probability reaches threshold. The entry guard is evaluated against the completed feature-candle close; it does not assume an intrabar fill or change the next-candle-open execution rule in section 8.
+
+New `TradeDecision` values carry `decision_policy_version=2`. The dataclass default for a payload/constructor that omits this field is version 1, preserving the readable legacy decision shape. The quiet-base value is kept outside the learned feature mapping; feature schema and market-feature definition versions do not change.
 
 ## 5. Model feature and compatibility semantics
 
 The current deterministic linear baseline is the benchmark. It uses training-partition means/scales for normalisation and fits directional, surge and return heads; calibration parameters are fitted on validation data, while the held-out test partition is used for evaluation only.
 
-Current source constants on the checked main head:
+Current model-artifact source constants on the checked main head:
 
 | Contract | Current version |
 |---|---:|
@@ -106,7 +110,7 @@ Current source constants on the checked main head:
 | Calibration method | 3 |
 | Candidate evaluation | 3 |
 
-Artifacts with incompatible feature/label/sampling/calibration definitions must not be silently routed or promoted. The registry and runtime compatibility gates are authoritative; do not infer compatibility from a model name or a successful JSON decode.
+The W2-2b decision-policy version is 2 (proposed in PR #310); it is runtime decision metadata, not a model-artifact compatibility version. Artifacts with incompatible feature/label/sampling/calibration definitions must not be silently routed or promoted. The registry and runtime compatibility gates are authoritative; do not infer compatibility from a model name or a successful JSON decode.
 
 Missing-feature semantics are part of the feature contract. The linear baseline records missingness indicators for base and selected additional features; a missing feature must not be fabricated as a numeric zero. Feature-family selection is based on training-available inputs and must not use test outcomes to select the family.
 
@@ -123,9 +127,9 @@ Keep the regularised linear model as the measured benchmark. No accuracy, profit
 - `src/crypto_trader/ai_prediction_decision.py`: `PredictionHorizon`, `PredictionFeatures`, `ModelForecast`, `PredictionModel`, `DecisionPolicy`, `TradeDecision`, `TradeDecisionEngine`, `AIPredictionDecisionModule`.
 - `src/crypto_trader/market_intelligence.py`: `MarketAnalysis`, `MarketFeatureSet`, `MarketContext`, validated candle/quote feature sources.
 - `src/crypto_trader/learning_application.py`: `LinearModelArtifact`, `LinearPredictionModel`, `LinearModelTrainer`, `ForecastEvaluator`, compatibility gates.
-- `tests/test_ai_prediction_decision.py` and `tests/test_learning_application.py`: input/output validation, temporal checks, abstention and model compatibility regressions.
+- `tests/test_ai_prediction_decision.py`, `tests/test_market_intelligence.py` and `tests/test_learning_application.py`: input/output validation, temporal checks, quiet-base construction, abstention and model compatibility regressions.
 
-No application source or tests were changed for this contract publication.
+W2-2b's separate implementation and regressions are proposed in PR #310; those changes affect decision eligibility only and do not alter the learned model feature schema or execution code.
 
 ## 8. Frozen sudden-surge evaluation protocol (W2-2)
 

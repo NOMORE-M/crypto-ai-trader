@@ -24,6 +24,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal, InvalidOperation
 from enum import StrEnum
+from itertools import pairwise
 from pathlib import Path
 from types import MappingProxyType
 from typing import Any, Protocol
@@ -3739,6 +3740,38 @@ class MarketFeatureEngine:
             )
         )
         extra: dict[str, Decimal | None] = {}
+
+        # The production late-entry guard uses the frozen W2-2 protocol:
+        # twelve contiguous completed 5m candles immediately before the feature
+        # candle, with a maximum 1% base width. Keep this as decision-only
+        # metadata; PredictionFeatures strips it from the learned feature map.
+        quiet_base_low: Decimal | None = None
+        if timeframe.strip().lower() == "5m" and len(candles) >= 13:
+            base_and_feature = candles[-13:]
+            contiguous = all(
+                current.open_time - previous.open_time == timedelta(minutes=5)
+                and previous.close_time < current.open_time
+                and previous.close_time
+                == previous.open_time + timedelta(minutes=5) - timedelta(milliseconds=1)
+                for previous, current in pairwise(base_and_feature)
+            ) and (
+                base_and_feature[-1].close_time
+                == base_and_feature[-1].open_time
+                + timedelta(minutes=5)
+                - timedelta(milliseconds=1)
+            )
+            if contiguous:
+                quiet_base = base_and_feature[:-1]
+                candidate_low = min(item.low for item in quiet_base)
+                candidate_high = max(item.high for item in quiet_base)
+                if (
+                    candidate_low > _ZERO
+                    and (candidate_high - candidate_low) / candidate_low
+                    <= Decimal("0.01")
+                ):
+                    quiet_base_low = candidate_low
+        extra["surge.quiet_base_low_12_bars"] = quiet_base_low
+
         # Binance Spot klines contain taker-buy base and quote volumes plus
         # trade count. Derive signed aggressive flow locally; availability flags
         # keep missing legacy data distinct from observed neutral flow.

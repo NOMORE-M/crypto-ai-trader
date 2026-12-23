@@ -17,6 +17,7 @@ from crypto_trader.ai_prediction_decision import (
     PredictionHorizon,
     PredictionInputError,
     RiskLimits,
+    TradeDecision,
 )
 from crypto_trader.foundation import (
     Instrument,
@@ -71,13 +72,19 @@ def make_analysis(
     as_of: datetime = NOW,
     quality_score: Decimal = Decimal("100"),
     is_valid: bool = True,
+    timeframe: str = "1m",
+    latest_close: Decimal = Decimal("100"),
+    quiet_base_low_12_bars: Decimal | None = None,
 ) -> MarketAnalysis:
     selected = instrument or make_instrument()
+    additional_features: dict[str, Decimal | None] = {}
+    if quiet_base_low_12_bars is not None:
+        additional_features["surge.quiet_base_low_12_bars"] = quiet_base_low_12_bars
     features = MarketFeatureSet(
         instrument=selected,
-        timeframe="1m",
+        timeframe=timeframe,
         as_of=as_of,
-        latest_close=Decimal("100"),
+        latest_close=latest_close,
         return_1=Decimal("0.002"),
         return_3=Decimal("0.004"),
         sma_5=Decimal("99.8"),
@@ -88,10 +95,11 @@ def make_analysis(
         volume_ratio_20=Decimal("1.4"),
         latest_spread_percent=Decimal("0.001"),
         order_book_imbalance=Decimal("0.12"),
+        additional_features=additional_features,
     )
     context = MarketContext(
         instrument=selected,
-        timeframe="1m",
+        timeframe=timeframe,
         as_of=as_of,
         trend_regime=TrendRegime.BULLISH,
         volatility_regime=VolatilityRegime.NORMAL,
@@ -100,7 +108,7 @@ def make_analysis(
     )
     quality = DataQualityReport(
         instrument=selected,
-        timeframe="1m",
+        timeframe=timeframe,
         record_count=100,
         missing_intervals=0,
         duplicate_timestamps=0,
@@ -111,7 +119,7 @@ def make_analysis(
     )
     return MarketAnalysis(
         instrument=selected,
-        timeframe="1m",
+        timeframe=timeframe,
         quality=quality,
         features=features,
         context=context,
@@ -289,7 +297,10 @@ def test_prediction_module_returns_long_when_calibrated_and_after_cost_edge_is_m
         clock=FixedClock(),
     )
     assessment = module.predict(
-        make_analysis(),
+        make_analysis(
+            timeframe="5m",
+            quiet_base_low_12_bars=Decimal("99"),
+        ),
         HORIZON,
         estimated_round_trip_cost=Decimal("0.005"),
     )
@@ -371,7 +382,10 @@ def test_calibrated_upward_surge_produces_long_without_direction_vote() -> None:
         clock=FixedClock(),
     )
     result = module.predict(
-        make_analysis(),
+        make_analysis(
+            timeframe="5m",
+            quiet_base_low_12_bars=Decimal("99"),
+        ),
         HORIZON,
         estimated_round_trip_cost=Decimal("0.005"),
     )
@@ -380,6 +394,75 @@ def test_calibrated_upward_surge_produces_long_without_direction_vote() -> None:
     assert result.decision.confidence == Decimal("0.95")
     assert "calibrated_upward_surge_and_after_cost_edge_met" in result.decision.reasons
 
+
+def test_surge_policy_fails_closed_without_a_quiet_base_low() -> None:
+    module = AIPredictionDecisionModule(FixedModel(make_forecast()), clock=FixedClock())
+    result = module.predict(
+        make_analysis(timeframe="5m"),
+        HORIZON,
+        estimated_round_trip_cost=Decimal("0.005"),
+    )
+
+    assert result.decision.direction is TradeDirection.NO_TRADE
+    assert "quiet_base_low_12_bars_unavailable" in result.decision.reasons
+
+
+def test_surge_policy_rejects_feature_close_beyond_frozen_lower_third_limit() -> None:
+    module = AIPredictionDecisionModule(FixedModel(make_forecast()), clock=FixedClock())
+    result = module.predict(
+        make_analysis(
+            timeframe="5m",
+            latest_close=Decimal("102"),
+            quiet_base_low_12_bars=Decimal("100"),
+        ),
+        HORIZON,
+        estimated_round_trip_cost=Decimal("0.005"),
+    )
+
+    assert result.decision.direction is TradeDirection.NO_TRADE
+    assert "late_entry_guard_exceeded" in result.decision.reasons
+
+
+def test_surge_policy_allows_exact_lower_third_boundary_and_versions_decision() -> None:
+    limit = Decimal("100") * (Decimal("1") + Decimal("0.05") / Decimal("3"))
+    module = AIPredictionDecisionModule(FixedModel(make_forecast()), clock=FixedClock())
+    result = module.predict(
+        make_analysis(
+            timeframe="5m",
+            latest_close=limit,
+            quiet_base_low_12_bars=Decimal("100"),
+        ),
+        HORIZON,
+        estimated_round_trip_cost=Decimal("0.005"),
+    )
+
+    assert result.decision.direction is TradeDirection.LONG
+    assert result.decision.decision_policy_version == 2
+
+
+def test_prediction_features_keep_quiet_base_context_out_of_model_features() -> None:
+    analysis = make_analysis(
+        timeframe="5m",
+        quiet_base_low_12_bars=Decimal("99"),
+    )
+    features = PredictionFeatures.from_analysis(analysis)
+
+    assert not hasattr(features, "quiet_base_low_12_bars")
+    assert "surge.quiet_base_low_12_bars" not in features.additional_features
+
+
+def test_prediction_features_reject_non_positive_quiet_base_low() -> None:
+    analysis = make_analysis(timeframe="5m")
+    enriched = replace(
+        analysis,
+        features=replace(
+            analysis.features,
+            additional_features={"surge.quiet_base_low_12_bars": Decimal("0")},
+        ),
+    )
+
+    with pytest.raises(PredictionInputError, match="(?i)quiet base low must be positive"):
+        PredictionFeatures.from_analysis(enriched)
 
 def test_upward_surge_without_after_cost_edge_abstains() -> None:
     forecast = make_forecast(
@@ -393,7 +476,10 @@ def test_upward_surge_without_after_cost_edge_abstains() -> None:
         clock=FixedClock(),
     )
     result = module.predict(
-        make_analysis(),
+        make_analysis(
+            timeframe="5m",
+            quiet_base_low_12_bars=Decimal("99"),
+        ),
         HORIZON,
         estimated_round_trip_cost=Decimal("0.001"),
     )
@@ -854,6 +940,26 @@ def test_risk_limits_reject_boolean_integer_and_age_values() -> None:
         make_limits(maximum_market_price_age_seconds=True)  # type: ignore[arg-type]
 
 
+def test_legacy_trade_decision_without_policy_version_defaults_to_version_one() -> None:
+    decision = TradeDecision(
+        instrument=make_instrument(),
+        horizon=HORIZON,
+        direction=TradeDirection.NO_TRADE,
+        confidence=Decimal("0"),
+        expected_return=Decimal("0"),
+        probability_up=Decimal("0"),
+        probability_down=Decimal("0"),
+        surge_probability=Decimal("0"),
+        is_surge=False,
+        estimated_round_trip_cost=None,
+        assessed_at=NOW,
+        model_id="legacy-model",
+        model_version="legacy",
+        reasons=("legacy_decision",),
+    )
+
+    assert decision.decision_policy_version == 1
+
 def test_prediction_features_preserve_namespaced_market_features() -> None:
     analysis = make_analysis()
     enriched = replace(
@@ -883,7 +989,10 @@ def test_surge_decision_does_not_require_direction_calibration() -> None:
         clock=FixedClock(),
     )
     result = module.predict(
-        make_analysis(),
+        make_analysis(
+            timeframe="5m",
+            quiet_base_low_12_bars=Decimal("99"),
+        ),
         HORIZON,
         estimated_round_trip_cost=Decimal("0.005"),
     )
