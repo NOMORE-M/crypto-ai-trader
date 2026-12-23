@@ -1665,8 +1665,14 @@ class BinanceSpotAdapter:
                     if isinstance(data, dict)
                     else str(response.status_code)
                 )
-                if signed and not mutation and code == "-1021" and not _clock_skew_retried:
-                    # A timestamp rejection is definitive and a signed read is
+                if (
+                    signed
+                    and method.upper() == "GET"
+                    and not mutation
+                    and code == "-1021"
+                    and not _clock_skew_retried
+                ):
+                    # A timestamp rejection is definitive and a signed GET is
                     # safe to replay after refreshing the exchange clock offset.
                     await self.synchronize_clock()
                     return await self._request_json(
@@ -1909,10 +1915,11 @@ class BinanceSpotAdapter:
             if raw_trade_id is None:
                 raw_trade_id = row.get("tradeId")
             if raw_trade_id is not None:
-                trade_id = str(raw_trade_id)
-                if trade_id in seen_trade_ids:
+                trade_id = str(raw_trade_id).strip()
+                if trade_id and trade_id in seen_trade_ids:
                     continue
-                seen_trade_ids.add(trade_id)
+                if trade_id:
+                    seen_trade_ids.add(trade_id)
             unique_rows.append(row)
         return tuple(unique_rows)
 
