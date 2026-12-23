@@ -2050,6 +2050,52 @@ async def test_ledger_reconciliation_detects_average_fill_price_mismatch() -> No
 
 
 @pytest.mark.asyncio
+async def test_paper_reconciliation_preserves_protective_plan_issue_order() -> None:
+    instrument = make_instrument()
+    clock = FakeClock()
+    module, _ = make_module(instrument, clock)
+    opened = await module.submit_order(
+        make_order(instrument, clock, "audit-protective-plan")
+    )
+    assert opened.status is OrderStatus.FILLED
+    await module.set_exit_plan(instrument, stop_loss_price=Decimal("95"))
+
+    with module.store._transaction() as connection:
+        plan_row = connection.execute(
+            "SELECT instrument_key FROM paper_exit_plans"
+        ).fetchone()
+        assert plan_row is not None
+        instrument_key = str(plan_row["instrument_key"])
+        connection.execute(
+            """
+            UPDATE paper_exit_plans
+            SET quantity = '1.1',
+                deferred_reason = 'minimum_order_notional_not_met',
+                deferred_trigger = 'invalid-trigger',
+                deferred_side = 'BUY',
+                deferred_price_basis = 'invalid-basis',
+                deferred_executable_price = '0',
+                deferred_min_notional = '5',
+                deferred_checked_at = '2026-01-01T00:00:00+00:00'
+            WHERE instrument_key = ?
+            """,
+            (instrument_key,),
+        )
+
+    report = await module.reconcile()
+
+    assert report.issues == (
+        f"protective_plan_exceeds_position:{instrument_key}",
+        f"protective_plan_deferred_side_mismatch:{instrument_key}",
+        f"protective_plan_deferred_trigger_invalid:{instrument_key}",
+        f"protective_plan_deferred_price_basis_invalid:{instrument_key}",
+        f"protective_plan_deferred_notional_invalid:{instrument_key}",
+    )
+    assert report.protective_plans_audited == 1
+    await module.close()
+
+
+@pytest.mark.asyncio
 async def test_paper_ledger_reconciliation_preserves_order_fill_issue_order() -> None:
     instrument = make_instrument()
     clock = FakeClock()

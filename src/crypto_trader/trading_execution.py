@@ -2743,6 +2743,81 @@ class SQLitePaperTradingStore:
 
         return daily_pnl_from_fills, realised_pnl_from_fills
 
+    @staticmethod
+    def _audit_protective_plan_consistency(
+        plan_rows: Sequence[sqlite3.Row],
+        position_by_key: dict[str, sqlite3.Row],
+        issues: list[str],
+    ) -> None:
+        for plan in plan_rows:
+            key = str(plan["instrument_key"])
+            quantity = Decimal(plan["quantity"])
+            position = position_by_key.get(key)
+            if quantity <= _ZERO:
+                issues.append(f"invalid_protective_plan_quantity:{key}")
+            elif position is None or quantity > abs(Decimal(position["quantity"])):
+                issues.append(f"protective_plan_exceeds_position:{key}")
+
+            deferred_reason = plan["deferred_reason"]
+            deferred_metadata = (
+                plan["deferred_trigger"],
+                plan["deferred_side"],
+                plan["deferred_price_basis"],
+                plan["deferred_checked_at"],
+            )
+            if deferred_reason is None:
+                if any(value is not None for value in deferred_metadata) or any(
+                    plan[name] is not None
+                    for name in ("deferred_executable_price", "deferred_min_notional")
+                ):
+                    issues.append(f"protective_plan_deferred_metadata_without_reason:{key}")
+                continue
+            if (
+                position is None
+                or Decimal(position["quantity"]) == _ZERO
+                or any(value is None for value in deferred_metadata)
+            ):
+                issues.append(f"protective_plan_deferred_metadata_incomplete:{key}")
+                continue
+            expected_side = (
+                OrderSide.SELL.value
+                if Decimal(position["quantity"]) > _ZERO
+                else OrderSide.BUY.value
+            )
+            if str(plan["deferred_side"]) != expected_side:
+                issues.append(f"protective_plan_deferred_side_mismatch:{key}")
+            if str(plan["deferred_trigger"]) not in {
+                "stop-loss", "trailing-stop", "take-profit", "horizon-expiry"
+            }:
+                issues.append(f"protective_plan_deferred_trigger_invalid:{key}")
+            if str(plan["deferred_price_basis"]) not in {
+                "best_bid_after_slippage",
+                "best_ask_after_slippage",
+                "last_trade_after_slippage",
+            }:
+                issues.append(f"protective_plan_deferred_price_basis_invalid:{key}")
+            if str(deferred_reason) == "minimum_order_notional_not_met":
+                executable_price = (
+                    Decimal(plan["deferred_executable_price"])
+                    if plan["deferred_executable_price"] is not None else _ZERO
+                )
+                minimum_notional = (
+                    Decimal(plan["deferred_min_notional"])
+                    if plan["deferred_min_notional"] is not None else _ZERO
+                )
+                if (
+                    executable_price <= _ZERO
+                    or minimum_notional <= _ZERO
+                    or quantity * executable_price >= minimum_notional
+                ):
+                    issues.append(f"protective_plan_deferred_notional_invalid:{key}")
+            elif str(deferred_reason) == "protective_exit_executable_price_unavailable":
+                if plan["deferred_executable_price"] is not None:
+                    issues.append(f"protective_plan_deferred_price_unexpected:{key}")
+            else:
+                issues.append(f"protective_plan_deferred_reason_invalid:{key}")
+
+
     def reconcile(self, quote_asset: str) -> PaperReconciliationReport:
         """Audit internal paper-ledger consistency without modifying any rows."""
         quote = quote_asset.strip().upper()
@@ -2873,73 +2948,7 @@ class SQLitePaperTradingStore:
             if daily_pnl_from_fills.get(day, _ZERO) != stored_daily_pnl.get(day, _ZERO):
                 issues.append(f"daily_pnl_fill_mismatch:{day}")
 
-        for plan in plan_rows:
-            key = str(plan["instrument_key"])
-            quantity = Decimal(plan["quantity"])
-            position = position_by_key.get(key)
-            if quantity <= _ZERO:
-                issues.append(f"invalid_protective_plan_quantity:{key}")
-            elif position is None or quantity > abs(Decimal(position["quantity"])):
-                issues.append(f"protective_plan_exceeds_position:{key}")
-
-            deferred_reason = plan["deferred_reason"]
-            deferred_metadata = (
-                plan["deferred_trigger"],
-                plan["deferred_side"],
-                plan["deferred_price_basis"],
-                plan["deferred_checked_at"],
-            )
-            if deferred_reason is None:
-                if any(value is not None for value in deferred_metadata) or any(
-                    plan[name] is not None
-                    for name in ("deferred_executable_price", "deferred_min_notional")
-                ):
-                    issues.append(f"protective_plan_deferred_metadata_without_reason:{key}")
-                continue
-            if (
-                position is None
-                or Decimal(position["quantity"]) == _ZERO
-                or any(value is None for value in deferred_metadata)
-            ):
-                issues.append(f"protective_plan_deferred_metadata_incomplete:{key}")
-                continue
-            expected_side = (
-                OrderSide.SELL.value
-                if Decimal(position["quantity"]) > _ZERO
-                else OrderSide.BUY.value
-            )
-            if str(plan["deferred_side"]) != expected_side:
-                issues.append(f"protective_plan_deferred_side_mismatch:{key}")
-            if str(plan["deferred_trigger"]) not in {
-                "stop-loss", "trailing-stop", "take-profit", "horizon-expiry"
-            }:
-                issues.append(f"protective_plan_deferred_trigger_invalid:{key}")
-            if str(plan["deferred_price_basis"]) not in {
-                "best_bid_after_slippage",
-                "best_ask_after_slippage",
-                "last_trade_after_slippage",
-            }:
-                issues.append(f"protective_plan_deferred_price_basis_invalid:{key}")
-            if str(deferred_reason) == "minimum_order_notional_not_met":
-                executable_price = (
-                    Decimal(plan["deferred_executable_price"])
-                    if plan["deferred_executable_price"] is not None else _ZERO
-                )
-                minimum_notional = (
-                    Decimal(plan["deferred_min_notional"])
-                    if plan["deferred_min_notional"] is not None else _ZERO
-                )
-                if (
-                    executable_price <= _ZERO
-                    or minimum_notional <= _ZERO
-                    or quantity * executable_price >= minimum_notional
-                ):
-                    issues.append(f"protective_plan_deferred_notional_invalid:{key}")
-            elif str(deferred_reason) == "protective_exit_executable_price_unavailable":
-                if plan["deferred_executable_price"] is not None:
-                    issues.append(f"protective_plan_deferred_price_unexpected:{key}")
-            else:
-                issues.append(f"protective_plan_deferred_reason_invalid:{key}")
+        self._audit_protective_plan_consistency(plan_rows, position_by_key, issues)
 
         return PaperReconciliationReport(
             consistent=not issues,
