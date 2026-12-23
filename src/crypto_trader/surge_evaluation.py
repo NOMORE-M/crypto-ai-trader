@@ -112,8 +112,6 @@ class SurgeForecastObservation:
     forecast: ModelForecast
 
     def __post_init__(self) -> None:
-        if self.features.instrument != self.forecast.horizon and False:
-            raise ValueError("unreachable type guard")
         if self.forecast.generated_at < self.features.as_of:
             raise ValueError("Forecast cannot precede its feature timestamp.")
         if self.forecast.surge_probability < _ZERO or self.forecast.surge_probability > _ONE:
@@ -385,7 +383,9 @@ def _build_observation(
     if anchor_index < config.base_lookback_bars:
         return None, "insufficient_quiet_base_history"
     bar_duration = _timeframe_duration(series.timeframe)
-    horizon_bars = point.forecast.horizon.duration / bar_duration
+    horizon_seconds = Decimal(str(point.forecast.horizon.duration.total_seconds()))
+    bar_seconds = Decimal(str(bar_duration.total_seconds()))
+    horizon_bars = horizon_seconds / bar_seconds
     if horizon_bars != horizon_bars.to_integral_value() or horizon_bars <= 0:
         return None, "horizon_not_aligned_to_timeframe"
     future_count = int(horizon_bars)
@@ -763,9 +763,12 @@ def evaluate_surge_universe(
         for horizon_name, times in times_by_horizon.items():
             scan_times_by_horizon[horizon_name].append(times)
 
-    complete_scans = {
-        name: len(set.intersection(*time_sets)) if time_sets else 0
+    complete_scan_times = {
+        name: set.intersection(*time_sets) if time_sets else set()
         for name, time_sets in scan_times_by_horizon.items()
+    }
+    complete_scans = {
+        name: len(times) for name, times in complete_scan_times.items()
     }
     all_complete_scans = sum(complete_scans.values())
     by_horizon_rows: dict[str, list[SurgeEvaluationObservation]] = defaultdict(list)
@@ -783,22 +786,15 @@ def evaluate_surge_universe(
         name: _summarise(rows, all_complete_scans)
         for name, rows in by_symbol_rows.items()
     }
-    by_utc_day = {
-        name: _summarise(
-            rows,
-            sum(
-                len(
-                    set.intersection(*[
-                        times for item, times in zip(series, time_sets, strict=False)
-                    ])
-                )
-                for horizon, time_sets in scan_times_by_horizon.items()
-                if time_sets
-                for times in [[{time for time in set.intersection(*time_sets) if time.date().isoformat() == name}]]
-            ),
+    by_utc_day: dict[str, SurgeEvaluationMetrics] = {}
+    for day, rows in by_day_rows.items():
+        day_scans = sum(
+            1
+            for timestamps in complete_scan_times.values()
+            for timestamp in timestamps
+            if timestamp.date().isoformat() == day
         )
-        for name, rows in by_day_rows.items()
-    }
+        by_utc_day[day] = _summarise(rows, day_scans)
     unseen_rows = [row for row in observations if row.unseen_instrument]
     report = SurgeEvaluationReport(
         observations=tuple(observations),
