@@ -1328,6 +1328,10 @@ class ApplicationFixtureMarket:
             and (not active_only or selected.is_active)
         )
 
+    def _assert_requested_timeframe(self, selected: Instrument, timeframe: str) -> None:
+        stored = self.candles_by_symbol[selected.symbol]
+        assert all(item.timeframe == timeframe for item in stored)
+
     async def get_candles(
         self,
         selected: Instrument,
@@ -1336,7 +1340,7 @@ class ApplicationFixtureMarket:
         limit: int,
         persist: bool = True,
     ) -> tuple[Candle, ...]:
-        assert timeframe == "1m"
+        self._assert_requested_timeframe(selected, timeframe)
         assert persist
         if self.candle_fetch_delay_seconds:
             self.clock.current += timedelta(seconds=self.candle_fetch_delay_seconds)
@@ -1358,7 +1362,8 @@ class ApplicationFixtureMarket:
             )
         )
         for previous, current in zip(candles, candles[1:], strict=False):
-            if current.open_time - previous.open_time <= timedelta(minutes=1):
+            expected_next_open = previous.close_time + timedelta(milliseconds=1)
+            if current.open_time <= expected_next_open:
                 continue
             interval = MarketInactivityInterval(
                 instrument=selected,
@@ -1385,7 +1390,7 @@ class ApplicationFixtureMarket:
         max_candles: int | None = None,
         page_size: int = 1000,
     ) -> CandleBackfillResult:
-        assert timeframe == "1m"
+        self._assert_requested_timeframe(selected, timeframe)
         self.backfill_calls.append(
             (selected.symbol, timeframe, start_time, max_candles or 0)
         )
@@ -1422,7 +1427,8 @@ class ApplicationFixtureMarket:
         *,
         ticker: MarketTicker,
     ) -> MarketAnalysis:
-        assert timeframe == "1m"
+        self._assert_requested_timeframe(selected, timeframe)
+        assert all(item.timeframe == timeframe for item in candles)
         assert ticker.instrument == selected
         self.analysis_latest_candle_times.append(candles[-1].close_time)
         return analysis_for(candles[-1])
