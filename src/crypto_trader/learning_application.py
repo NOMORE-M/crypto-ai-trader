@@ -7137,7 +7137,7 @@ class LearningApplicationModule:
         validation_fraction: float = 0.15,
         embargo: timedelta = timedelta(0),
     ) -> ModelTrainingCandidate:
-        """Run point-in-time features, future-only labels and a purged model split."""
+        """Build a candidate after removing overlapping outcomes before splitting."""
         analyses = self.build_historical_analysis(
             instrument,
             timeframe,
@@ -7146,8 +7146,13 @@ class LearningApplicationModule:
             maximum_feature_lookback_candles=maximum_feature_lookback_candles,
         )
         labelled = self.label_historical_examples(analyses, candles, horizon)
+        # Match the scheduled trainer: one market's forward outcome candle path
+        # must not be counted repeatedly across fit, calibration or held-out rows.
+        non_overlapping, _ = TemporalDatasetSplitter.purge_overlapping_outcomes(
+            labelled
+        )
         split = self.create_walk_forward_split(
-            labelled,
+            non_overlapping,
             training_fraction=training_fraction,
             validation_fraction=validation_fraction,
             embargo=embargo,
