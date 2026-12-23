@@ -734,21 +734,16 @@ Workers run their own permitted code validation; the research lead does not.
 ### Active assignments — start from current main, not stale queue text
 
 The current main observed by the research lead is
-`25462895b821da2a31128e56f27c5b7496fb2d07`, which includes merged C4 PR
-#324 and the W2-4 fixture inventory PR #328. Re-fetch main and PR heads at
+`1f0f9a7e7f3fd1219545b663b85e2d4016e6e674`, which includes merged C4 PR
+#324, W2-4 fixture inventory PR #328 and W1 C10 PR #326. Re-fetch main and PR heads at
 task start; this SHA is a planning checkpoint, not a permanent pin.
 
 #### WORKER 1 — execution lane
 
-**W1-ACTIVE: finish C10 order-preflight extraction**
-- Continue the existing branch
-  `w1/c10-binance-order-preflight-extraction-20261224`, PR #326.
-- Keep the change to the characterization-led extraction of
-  `BinanceSpotAdapter._submit_order_locked()` account-order-eligibility
-  checks. Do not mix surge-entry policy into this extraction.
-- Sync to current main, preserve the existing rejection order and journal /
-  mutation boundaries, then obtain exact-head validation before merge.
-- Do not claim validation until the actual worker/owner result is supplied.
+**W1-COMPLETE: C10 order-preflight extraction**
+- PR [#326](https://github.com/NOMORE-M/crypto-ai-trader/pull/326) merged as `1f0f9a7e7f3fd1219545b663b85e2d4016e6e674`.
+- Exact tested head: `1d8b4bcd70663426732635268b4ca36f8311f86a`; owner VMware output recorded on the PR: main `4ebc5ac27b74ea0c4fa53ed46291bdbda13d575f` PASS, W1 head PASS, `ALL_BRANCHES=PASS`.
+- This is the accepted C10 characterization-led extraction only; no surge-entry rule was mixed into it.
 
 **W1-NEXT: enforce the maximum executable entry cost in paper execution** (GitHub task: issue [#331](https://github.com/NOMORE-M/crypto-ai-trader/issues/331); contract dependency: issue [#330](https://github.com/NOMORE-M/crypto-ai-trader/issues/330))
 - Priority: P0, because the existing late-entry check is evaluated on the
@@ -882,9 +877,9 @@ source lane.
 
 ### GitHub task register
 
+- **W1 completed:** PR [#326](https://github.com/NOMORE-M/crypto-ai-trader/pull/326) merged as `1f0f9a7e7f3fd1219545b663b85e2d4016e6e674`, tested head `1d8b4bcd70663426732635268b4ca36f8311f86a`; next W1 P0 is issue [#331](https://github.com/NOMORE-M/crypto-ai-trader/issues/331), dependent on W2 issue #330.
 - **Current W1:** PR [#326](https://github.com/NOMORE-M/crypto-ai-trader/pull/326), exact synchronized-head validation pending.
-- **Current W1:** PR [#326](https://github.com/NOMORE-M/crypto-ai-trader/pull/326), exact synchronized-head validation pending.
-- **Current W2:** PR [#329](https://github.com/NOMORE-M/crypto-ai-trader/pull/329), independent maximum-order-quantity risk gate; exact-head VMware validation pending.
+- **Current W2:** PR [#329](https://github.com/NOMORE-M/crypto-ai-trader/pull/329), independent maximum-order-quantity risk gate. Current head `61926ea17b23c107be3a30a9fb2f2b743039bb68` has a hosted Ruff E501 finding at `tests/test_ai_prediction_decision.py:664`; fix it, sync to current main `1f0f9a7e7f3fd1219545b663b85e2d4016e6e674`, then obtain exact-head VMware validation.
 - **Completed W2-4:** PR [#328](https://github.com/NOMORE-M/crypto-ai-trader/pull/328) merged to main as `25462895b821da2a31128e56f27c5b7496fb2d07`; the note proves only the limits of committed synthetic/mocked fixtures.
 - **Next shared P0:** W2 issue [#330](https://github.com/NOMORE-M/crypto-ai-trader/issues/330) defines/propagates the cap; W1 issue [#331](https://github.com/NOMORE-M/crypto-ai-trader/issues/331) consumes and enforces it at simulated BUY fill.
 - **Next research:** W2 issue [#332](https://github.com/NOMORE-M/crypto-ai-trader/issues/332) audits production surge timing; issue [#333](https://github.com/NOMORE-M/crypto-ai-trader/issues/333) specifies a more execution-realistic point-in-time replay after research-lead design review.
