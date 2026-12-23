@@ -82,6 +82,7 @@ from crypto_trader.market_intelligence import (
     MarketAnalysis,
     MarketContext,
     MarketDataQualityValidator,
+    MarketFeatureEngine,
     MarketFeatureSet,
     MarketInactivityInterval,
     TrendRegime,
@@ -293,7 +294,11 @@ def candle(
     )
 
 
-def analysis_for(selected: Candle) -> MarketAnalysis:
+def analysis_for(
+    selected: Candle,
+    *,
+    additional_features: dict[str, Decimal | None] | None = None,
+) -> MarketAnalysis:
     market_instrument = selected.instrument
     features = MarketFeatureSet(
         instrument=market_instrument,
@@ -308,6 +313,7 @@ def analysis_for(selected: Candle) -> MarketAnalysis:
         atr_14=Decimal("1"),
         realised_volatility_20=Decimal("0.01"),
         volume_ratio_20=Decimal("1.2"),
+        additional_features=additional_features or {},
     )
     context = MarketContext(
         instrument=market_instrument,
@@ -1431,7 +1437,20 @@ class ApplicationFixtureMarket:
         assert all(item.timeframe == timeframe for item in candles)
         assert ticker.instrument == selected
         self.analysis_latest_candle_times.append(candles[-1].close_time)
-        return analysis_for(candles[-1])
+        calculated_features = MarketFeatureEngine().calculate(
+            selected,
+            timeframe,
+            candles,
+            ticker=ticker,
+        )
+        return analysis_for(
+            candles[-1],
+            additional_features={
+                "surge.quiet_base_low_12_bars": calculated_features.additional_features.get(
+                    "surge.quiet_base_low_12_bars"
+                ),
+            },
+        )
 
 
 class FixedApplicationPredictionModel:
