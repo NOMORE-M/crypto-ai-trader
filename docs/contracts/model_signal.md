@@ -38,7 +38,7 @@ A `TradeDecision` is a model-derived proposal, not an order, position size, exch
 
 The constructor does not turn missing data into a measured zero. Missing values remain `None`; additional-feature names must match `[a-z][a-z0-9_.-]{0,127}`. The mapping is made immutable.
 
-`surge.quiet_base_low_12_bars` is decision-only metadata. Market intelligence emits it only for a complete, contiguous 12-candle 5m quiet base (maximum `(base_high - base_low) / base_low` of 1%), using the twelve candles immediately before the feature candle. The feature candle is excluded. `PredictionFeatures.from_analysis` removes this key from `PredictionFeatures.additional_features` before the model receives its input; `AIPredictionDecisionModule` extracts it separately from `MarketAnalysis.features` and passes it only to the decision engine.
+`surge.quiet_base_low_12_bars` is decision-only metadata. Market intelligence emits it only for a complete, contiguous 12-candle 5m quiet base (maximum `(base_high - base_low) / base_low` of 1%), using the twelve candles immediately before the feature candle. The feature candle is excluded. A runtime using a non-5m feature timeframe cannot supply this context from its feature series, so version 2 fails closed with `NO_TRADE` rather than inferring a differently sized window. `PredictionFeatures.from_analysis` removes this key from `PredictionFeatures.additional_features` before the model receives its input; `AIPredictionDecisionModule` extracts it separately from `MarketAnalysis.features` and passes it only to the decision engine.
 
 `PredictionFeatures.from_analysis` requires:
 
