@@ -65,6 +65,7 @@ SETTING_DEFINITIONS: tuple[SettingDefinition, ...] = (
     _s("PAPER_TRADING_MAX_TICKER_AGE_SECONDS", "Paper trading", "Maximum paper ticker age (seconds)", "Rejects paper execution when the persisted ticker is too old.", "number", "5"),
     _s("PAPER_TRADING_ORDER_EXPIRY_SECONDS", "Paper trading", "Paper order expiry (seconds)", "Expiry applied to simulated orders.", "integer", "86400"),
     _s("PAPER_TRADING_MAX_ORDER_NOTIONAL", "Paper trading risk", "Maximum order notional", "Hard quote-asset notional limit for each new order.", "decimal", "1000"),
+    _s("PAPER_TRADING_MAX_ORDER_QUANTITY", "Paper trading risk", "Maximum order quantity", "Hard base-asset quantity ceiling per order; can be set lower but cannot exceed the code-enforced maximum.", "decimal", "1000000"),
     _s("PAPER_TRADING_MAX_INSTRUMENT_EXPOSURE_FRACTION", "Paper trading risk", "Maximum position as fraction of equity", "Hard cap on any one instrument's marked exposure divided by portfolio equity.", "decimal", "0.25"),
     _s("PAPER_TRADING_MAX_PORTFOLIO_EXPOSURE_FRACTION", "Paper trading risk", "Maximum total exposure fraction", "Hard cap on combined marked instrument exposure divided by portfolio equity.", "decimal", "0.60"),
     _s("PAPER_TRADING_MAX_DAILY_LOSS_FRACTION", "Paper trading risk", "Maximum daily equity loss fraction", "Blocks new exposure when equity falls this fraction below UTC-day starting equity.", "decimal", "0.05"),
