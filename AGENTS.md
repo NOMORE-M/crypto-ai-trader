@@ -734,8 +734,9 @@ Workers run their own permitted code validation; the research lead does not.
 ### Active assignments — start from current main, not stale queue text
 
 The current main observed by the research lead is
-`c81c7ef4713621f54b2a71a993247a218692dcca`. Re-fetch main and PR heads at
-task start; this SHA is a planning checkpoint, not a permanent pin.
+`4ebc5ac27b74ea0c4fa53ed46291bdbda13d575f`, which includes merged C4 PR
+#324. Re-fetch main and PR heads at task start; this SHA is a planning
+checkpoint, not a permanent pin.
 
 #### WORKER 1 — execution lane
 
