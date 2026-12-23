@@ -1623,6 +1623,11 @@ async def test_ambiguous_order_timeout_is_resolved_by_query_after_restart(
             raise httpx.ReadTimeout("simulated timeout", request=request)
         if path == "/api/v3/order" and request.method == "GET":
             query_calls += 1
+            if request.url.params.get("origClientOrderId") == "unit-test-order-2":
+                return httpx.Response(
+                    400,
+                    json={"code": -2013, "msg": "Order does not exist."},
+                )
             duplicate_fills = [
                 {
                     "id": 7,
@@ -1720,7 +1725,36 @@ async def test_ambiguous_order_timeout_is_resolved_by_query_after_restart(
     assert post_calls == 1
     assert query_calls == 1
     assert trade_calls == 1
+
+    # An absent query result remains ambiguous. Even after another restart,
+    # the journalled client ID must never be posted a second time.
+    second_order = replace(
+        order(clock, pair),
+        client_order_id="unit-test-order-2",
+    )
+    with pytest.raises(ExchangeAdapterError) as second_timeout:
+        await restarted.submit_order(second_order)
+    assert second_timeout.value.code is ExchangeErrorCode.TIMEOUT_UNKNOWN
+    assert second_timeout.value.outcome_unknown
+    assert post_calls == 2
     await restarted.close()
+
+    restarted_again = make_adapter(
+        httpx.MockTransport(handler),
+        clock,
+        pair,
+        allow_trading=True,
+        journal_path=journal,
+        local_state=local,
+    )
+    with pytest.raises(ExchangeAdapterError) as unresolved:
+        await restarted_again.submit_order(second_order)
+    assert unresolved.value.code is ExchangeErrorCode.TIMEOUT_UNKNOWN
+    assert unresolved.value.outcome_unknown
+    assert post_calls == 2
+    assert query_calls == 2
+    assert trade_calls == 1
+    await restarted_again.close()
 
 
 @pytest.mark.asyncio
