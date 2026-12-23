@@ -192,7 +192,6 @@ def make_mock() -> tuple[MockExchangeAdapter, Instrument, FakeClock]:
     return adapter, instrument, clock
 
 
-
 def make_paper_adapter(
     instrument: Instrument,
     clock: FakeClock,
