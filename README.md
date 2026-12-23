@@ -493,7 +493,7 @@ The workflow files under `.github/workflows/` may remain as optional automation,
 - **Complete — W1-0 — [PR #304](https://github.com/NOMORE-M/crypto-ai-trader/pull/304):** the validation-only runner accepts `main`, merge mode still rejects `main`, and the final summary prints one exact-head PASS/FAIL line per branch followed by `ALL_BRANCHES=`.
 - **Owner VMware result:** `bash scripts/vm_test.sh --no-merge main w1/vm-test-main-summary-20261223 w2/c2-remove-directional-research-20261223` returned PASS for `main` at `fc62ce9b8cde760c2cb23a9d9daa1b9dcb0d23e5`, W1-0 at `2b33056834bba9eea6a741c2ccc0064f0b934485`, and W2 C2 at `2e5d60d036ace22dc8bd3f3aaefe06804dad21e3`; final `ALL_BRANCHES=PASS`. The supplied output was the filtered summary, so no detailed pytest counts or coverage figures are claimed.
 - **Merge:** PR #304 squash-merged as `5b072ab7d420ab17588a424e4f4daaf523af9a97`; GitHub deleted the task branch.
-- **Next Worker 1 item:** W1-3 / C3 removes unreachable SHORT execution paths while retaining legacy storage compatibility; its draft PR #303 needs synchronization with current main and a fresh exact-head validation.
+- **Next Worker 1 item:** W1-3 / C3 removes unreachable SHORT execution paths while retaining legacy storage compatibility; PR #303 is synchronized with current main and awaits a fresh exact-head validation.
 - **Safety:** validation-only run used dry-run cleanup. No live orders, owner-local data, databases, credentials, settings, model artifacts or paper ledger were modified.
 
 ### Worker 2 status — surge-only cleanup, research and verification (23 December 2026)
