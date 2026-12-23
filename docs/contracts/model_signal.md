@@ -2,7 +2,7 @@
 
 **Status:** source-derived interface contract; descriptive, not an approval to trade.  
 **Owner:** Worker 2 (model/data contract); Worker 1 owns execution and risk integration.  
-**Source checked:** `src/crypto_trader/ai_prediction_decision.py`, `market_intelligence.py`, `learning_application.py`, and `trading_execution.py` on main `148ee6323252a540764f3f76ebcabe40741e0c5e` (23 December 2026).
+**Source checked:** `src/crypto_trader/ai_prediction_decision.py`, `market_intelligence.py`, `learning_application.py`, and `trading_execution.py` on main `aebb4601b3bcb3efd3f6557ace7ee7c978119722` (24 December 2026); the W2-2b policy implementation is proposed in `w2/late-entry-guard-20261224`.
 
 This document records the existing interface. It does not add a second model API, change production features, enable training, or authorise live trading.
 
@@ -37,6 +37,8 @@ A `TradeDecision` is a model-derived proposal, not an order, position size, exch
 - Optional named `additional_features`, where values are finite `Decimal` or `None`.
 
 The constructor does not turn missing data into a measured zero. Missing values remain `None`; additional-feature names must match `[a-z][a-z0-9_.-]{0,127}`. The mapping is made immutable.
+
+`surge.quiet_base_low_12_bars` is decision-only metadata. Market intelligence emits it only for a complete, contiguous 12-candle 5m quiet base (maximum `(base_high - base_low) / base_low` of 1%), using the twelve candles immediately before the feature candle. The feature candle is excluded. `PredictionFeatures.from_analysis` moves this value into `quiet_base_low_12_bars` and removes it from `additional_features`, so it is not a learned model input.
 
 `PredictionFeatures.from_analysis` requires:
 
@@ -85,11 +87,13 @@ Temporal invariants:
 
 ## 4. Decision semantics
 
-`DecisionPolicy` has one decision path: calibrated upward-surge proposals for LONG Spot. The defaults are an upward-surge probability threshold of 0.70 and zero additional edge above estimated round-trip costs. These are policy defaults, not empirical evidence that the values are profitable.
+`DecisionPolicy` version 2 has one decision path: calibrated upward-surge proposals for LONG Spot. The defaults remain an upward-surge probability threshold of 0.70 and zero additional edge above estimated round-trip costs. These are policy defaults, not empirical evidence that the values are profitable. A proposal must also have the decision-only quiet-base low `L` from twelve completed, contiguous 5m candles, and the feature-candle close must satisfy `latest_close <= L * (1 + 0.05 / 3)`. A wider-than-1% base, incomplete/gapped 5m window or unavailable base low yields no usable context and therefore `NO_TRADE`.
 
 A proposal is considered only when the instrument is active, the forecast is calibrated, a finite non-negative round-trip cost estimate is available, the surge probability reaches the threshold, the instrument supports LONG, and expected return exceeds estimated costs plus the configured minimum edge. Downward probability and directional-calibration metadata do not select a trade. This stage retains those forecast fields for the separate C4 compatibility change, but the decision engine does not use them.
 
-The engine never proposes SHORT. An inactive instrument, uncalibrated forecast, missing cost, below-threshold surge probability, unsupported LONG side or insufficient after-cost edge produces `NO_TRADE`. The surge-threshold-met reason is also recorded independently when the probability reaches threshold.
+The engine never proposes SHORT. An inactive instrument, uncalibrated forecast, missing cost, below-threshold surge probability, missing base context, late feature close, unsupported LONG side or insufficient after-cost edge produces `NO_TRADE`. The surge-threshold-met reason is also recorded independently when the probability reaches threshold. The entry guard is evaluated against the completed feature-candle close; it does not assume an intrabar fill or change the next-candle-open execution rule in section 8.
+
+New `TradeDecision` values carry `decision_policy_version=2`. The dataclass default for a payload/constructor that omits this field is version 1, preserving the readable legacy decision shape. The quiet-base value is kept outside the learned feature mapping; feature schema and market-feature definition versions do not change.
 
 ## 5. Model feature and compatibility semantics
 
@@ -105,6 +109,7 @@ Current source constants on the checked main head:
 | Outcome-sampling method | 6 |
 | Calibration method | 3 |
 | Candidate evaluation | 3 |
+| Decision policy | 2 |
 
 Artifacts with incompatible feature/label/sampling/calibration definitions must not be silently routed or promoted. The registry and runtime compatibility gates are authoritative; do not infer compatibility from a model name or a successful JSON decode.
 
