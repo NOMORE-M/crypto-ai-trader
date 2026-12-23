@@ -3495,7 +3495,7 @@ def test_legacy_model_registry_rows_remain_listed_and_loadable(tmp_path) -> None
         ).fetchone()["artifact_json"]
     )
     legacy_model = registry._model_artifact_adapters["linear"].load_model(stored_json)
-    assert legacy_model.model_schema_version == 1
+    assert legacy_model.artifact.model_schema_version == 1
     assert legacy_model.calibrated is False
     serialized_legacy = json.loads(legacy_model.artifact.to_json())
     assert serialized_legacy["model_schema_version"] == 1
