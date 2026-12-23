@@ -16,6 +16,7 @@ import httpx
 import pytest
 
 from crypto_trader.exchanges.base import (
+    HARD_MAXIMUM_ORDER_QUANTITY,
     AssetLimit,
     ExchangeAccountSnapshot,
     ExchangeAdapter,
@@ -23,7 +24,6 @@ from crypto_trader.exchanges.base import (
     ExchangeBalance,
     ExchangeErrorCode,
     ExchangePosition,
-    HARD_MAXIMUM_ORDER_QUANTITY,
     SymbolRules,
 )
 from crypto_trader.exchanges.binance import BinanceSpotAdapter, LocalExchangeState
@@ -1181,7 +1181,9 @@ async def test_binance_new_orders_fail_closed_without_startup_reconciliation(tmp
 
 
 @pytest.mark.asyncio
-async def test_binance_spot_reduce_only_sell_uses_local_inventory_without_venue_flag(tmp_path) -> None:
+async def test_binance_spot_reduce_only_sell_uses_local_inventory_without_venue_flag(
+    tmp_path,
+) -> None:
     clock = FakeClock()
     pair = instrument()
     order_id = "spot-reduce-only-sell"
