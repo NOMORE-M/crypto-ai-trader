@@ -3750,7 +3750,14 @@ class MarketFeatureEngine:
             contiguous = all(
                 current.open_time - previous.open_time == timedelta(minutes=5)
                 and previous.close_time < current.open_time
+                and previous.close_time
+                == previous.open_time + timedelta(minutes=5) - timedelta(milliseconds=1)
                 for previous, current in zip(base_and_feature, base_and_feature[1:])
+            ) and (
+                base_and_feature[-1].close_time
+                == base_and_feature[-1].open_time
+                + timedelta(minutes=5)
+                - timedelta(milliseconds=1)
             )
             if contiguous:
                 quiet_base = base_and_feature[:-1]
