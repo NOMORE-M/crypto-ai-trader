@@ -3360,6 +3360,54 @@ def test_linear_model_trains_calibrates_and_serialises_without_test_leakage() ->
     assert forecast.expected_return <= forecast.upper_return_bound
 
 
+def test_c6_surge_decision_and_label_characterization_is_stable() -> None:
+    """Freeze the ordinary single-venue surge path before C6 removes unused research."""
+    selected = candle(
+        0,
+        "100",
+        "100.2",
+        "99.8",
+        timeframe="5m",
+    )
+    future = replace(
+        candle(1, "106", "106", "100", timeframe="5m"),
+        open=Decimal("100"),
+    )
+    features = PredictionFeatures.from_analysis(analysis_for(selected))
+    label = _test_labeler(
+        surge_excursion_threshold=Decimal("0.05"),
+    ).label(features, (selected, future), HORIZON_5M)
+
+    assert label.entry_price == Decimal("100")
+    assert label.maximum_favourable_return == Decimal("0.06")
+    assert label.maximum_adverse_return == Decimal("0")
+    assert label.is_surge is True
+
+    analysis = analysis_for(
+        selected,
+        additional_features={"surge.quiet_base_low_12_bars": Decimal("99")},
+    )
+    module = AIPredictionDecisionModule(
+        model=FixedApplicationPredictionModel(),
+        config=PredictionConfig(maximum_feature_age_seconds=120),
+        decision_policy=DecisionPolicy(
+            surge_probability_threshold=Decimal("0.70"),
+            minimum_edge_after_costs=Decimal("0"),
+        ),
+        clock=ApplicationTestClock(selected.close_time + timedelta(milliseconds=1)),
+    )
+    result = module.predict(
+        analysis,
+        HORIZON_5M,
+        estimated_round_trip_cost=Decimal("0"),
+    )
+
+    assert result.forecast.surge_probability == Decimal("0.80")
+    assert result.forecast.expected_return == Decimal("0.06")
+    assert result.decision.direction is TradeDirection.LONG
+    assert result.decision.is_surge is True
+
+
 def test_c2_surge_forecast_characterization_is_stable() -> None:
     """Freeze the production forecast path before C2 removes first-passage research."""
     selected_candle = candle(0, "100")
