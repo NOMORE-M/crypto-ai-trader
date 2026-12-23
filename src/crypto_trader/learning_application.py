@@ -1675,7 +1675,11 @@ class LinearModelArtifact:
         )
         if not self.model_id.strip() or not self.model_version.strip():
             raise ValueError("Model artifact identity cannot be empty.")
-        if self.model_schema_version not in {1, _MODEL_SCHEMA_VERSION}:
+        if (
+            isinstance(self.model_schema_version, bool)
+            or not isinstance(self.model_schema_version, int)
+            or self.model_schema_version not in {1, _MODEL_SCHEMA_VERSION}
+        ):
             raise ValueError("Model artifact model_schema_version is unsupported.")
         if self.feature_names[:len(_LINEAR_FEATURE_NAMES)] != _LINEAR_FEATURE_NAMES:
             raise ValueError("Model artifact does not preserve the base feature schema.")
@@ -1864,7 +1868,7 @@ class LinearModelArtifact:
 
 
 class LinearPredictionModel:
-    """Read-only directional, upward-surge and return inference model."""
+    """Read-only upward-surge and expected-return inference model."""
 
     def __init__(self, artifact: LinearModelArtifact) -> None:
         self.artifact = artifact
@@ -1963,7 +1967,7 @@ class LinearPredictionModel:
             horizon=horizon,
             generated_at=features.as_of,
             training_data_cutoff=self.artifact.training_data_cutoff,
-            surge_probability=decimal_probability(surge_probability),
+            surge_probability=Decimal(str(surge_probability)),
             expected_return=Decimal(str(expected_return)),
             lower_return_bound=Decimal(str(expected_return - radius)),
             upper_return_bound=Decimal(str(expected_return + radius)),
