@@ -480,7 +480,7 @@ The workflow files under `.github/workflows/` may remain as optional automation,
 
 ### Worker 1 status — protective-monitor quote fail-safe (23 December 2026)
 
-- **Active — W1-2:** branch `w1/protective-monitor-fail-safe`, based on main `986fd839014b5fab6f40b895945603d0ffe4ce22`; PR link will be recorded here after creation.
+- **Active — W1-2 — [PR #300](https://github.com/NOMORE-M/crypto-ai-trader/pull/300):** branch `w1/protective-monitor-fail-safe`, based on main `986fd839014b5fab6f40b895945603d0ffe4ce22`; `money-path` review and exact-head VMware validation are pending.
 - **Change:** persistent per-exit-plan stale/unavailable quote streak, warning/error logging, and a three-consecutive-failure gate that blocks new risk-increasing entries while preserving reduce-only exits. A fresh valid quote resets that plan's streak.
 - **Regression coverage:** stale quote at protective-trigger revalidation, threshold entry block/recovery, old-schema counter migration, and explicit limit-price invariant; all money-path `assert` guards in `trading_execution.py` are replaced with explicit errors.
 - **Validation:** exact-head owner VMware run pending. No Ruff, mypy, pytest or coverage result is claimed until the owner runs the guarded helper.
