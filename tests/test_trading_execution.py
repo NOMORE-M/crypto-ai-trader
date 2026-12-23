@@ -23,6 +23,7 @@ from crypto_trader.trading_execution import (
     DuplicateClientOrderIdError,
     PaperExecutionConfig,
     PaperOrderNotFoundError,
+    PaperFill,
     PaperPortfolioError,
     SQLitePaperTradingStore,
     TradingExecutionModule,
@@ -2465,3 +2466,73 @@ async def test_long_trailing_stop_ratchets_up_and_closes_position_in_profit() ->
     assert closed.realised_pnl > Decimal("0")
     assert await module.get_exit_plan(instrument) is None
     await module.close()
+
+
+def test_closed_position_history_characterizes_partial_closes_and_fee_allocation() -> None:
+    instrument = make_instrument()
+    opened_at = datetime(2026, 12, 10, 12, 0, tzinfo=UTC)
+    first_close_at = opened_at + timedelta(minutes=5)
+    closed_at = opened_at + timedelta(minutes=10)
+    fills = (
+        PaperFill(
+            fill_id=1,
+            client_order_id="history-entry",
+            instrument=instrument,
+            side=OrderSide.BUY,
+            quantity=Decimal("2"),
+            price=Decimal("100"),
+            fee_amount=Decimal("1"),
+            fee_currency="USDT",
+            realised_pnl=Decimal("0"),
+            filled_at=opened_at,
+            model_id="model-a",
+            model_version="v1",
+            model_registry_status="active",
+        ),
+        PaperFill(
+            fill_id=2,
+            client_order_id="history-close-partial",
+            instrument=instrument,
+            side=OrderSide.SELL,
+            quantity=Decimal("1"),
+            price=Decimal("110"),
+            fee_amount=Decimal("1"),
+            fee_currency="USDT",
+            realised_pnl=Decimal("9"),
+            filled_at=first_close_at,
+        ),
+        PaperFill(
+            fill_id=3,
+            client_order_id="history-close-final",
+            instrument=instrument,
+            side=OrderSide.SELL,
+            quantity=Decimal("1"),
+            price=Decimal("120"),
+            fee_amount=Decimal("1"),
+            fee_currency="USDT",
+            realised_pnl=Decimal("19"),
+            filled_at=closed_at,
+        ),
+    )
+
+    completed, realised_total, open_entry_fees = (
+        SQLitePaperTradingStore._closed_position_history(fills)
+    )
+
+    assert len(completed) == 1
+    position = completed[0]
+    assert position.instrument == instrument
+    assert position.side == "LONG"
+    assert position.quantity == Decimal("2")
+    assert position.average_entry_price == Decimal("100")
+    assert position.average_exit_price == Decimal("115")
+    assert position.realised_pnl == Decimal("27")
+    assert position.return_fraction == Decimal("0.135")
+    assert position.fees_paid == Decimal("3")
+    assert position.opened_at == opened_at
+    assert position.closed_at == closed_at
+    assert position.model_id == "model-a"
+    assert position.model_version == "v1"
+    assert position.model_registry_status == "active"
+    assert realised_total == Decimal("27")
+    assert open_entry_fees == Decimal("0")
