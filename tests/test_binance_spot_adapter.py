@@ -225,7 +225,7 @@ async def test_legacy_short_flag_does_not_reclassify_binance_spot_instrument() -
     await adapter.close()
 
 
-@pytest.mark.parametrize("journal_path", ["relative-journal.sqlite3", ":memory:"])
+@pytest.mark.parametrize("journal_path", ["relative-journal.sqlite3", ":memory:", ""])
 def test_binance_live_trading_requires_absolute_persistent_journal(
     journal_path: str,
 ) -> None:
@@ -255,6 +255,24 @@ def test_binance_live_trading_rejects_journal_directory(tmp_path) -> None:
             api_secret=secret,
             clock=clock,
             journal_path=tmp_path,
+            tracked_instruments=(pair,),
+            allow_trading=True,
+        )
+
+
+def test_binance_live_trading_rejects_journal_with_file_parent(tmp_path) -> None:
+    clock = FakeClock()
+    pair = instrument()
+    key, secret = credentials()
+    parent = tmp_path / "not-a-directory"
+    parent.write_text("placeholder", encoding="utf-8")
+    with pytest.raises(ValueError, match="parent must be a directory"):
+        BinanceSpotAdapter(
+            FakeMarketData(clock, pair),
+            api_key=key,
+            api_secret=secret,
+            clock=clock,
+            journal_path=parent / "journal.sqlite3",
             tracked_instruments=(pair,),
             allow_trading=True,
         )
