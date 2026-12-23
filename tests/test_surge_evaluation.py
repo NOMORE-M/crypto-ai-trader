@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 
@@ -269,6 +270,33 @@ def test_incomplete_universe_scan_is_not_used_as_a_zero_false_alarm_denominator(
     assert report.overall.sample_count == 1
     assert report.complete_scans_by_horizon["15m"] == 0
     assert report.overall.false_alarms_per_full_universe_scan is None
+
+
+def test_missing_candle_interval_excludes_only_that_sample() -> None:
+    original = make_series("GAP/USDT")
+    rows = list(original.candles)
+    rows[13] = replace(
+        rows[13],
+        open_time=rows[13].open_time + timedelta(minutes=5),
+        close_time=rows[13].close_time + timedelta(minutes=5),
+    )
+    gapped = replace(original, candles=tuple(rows))
+
+    report = evaluate_surge_universe((gapped,))
+
+    assert report.observations == ()
+    assert report.exclusions["missing_candle_interval"] == 1
+
+
+def test_incomplete_forward_horizon_is_not_counted_as_a_negative_event() -> None:
+    original = make_series("INCOMPLETE/USDT")
+    incomplete = replace(original, candles=original.candles[:-1])
+
+    report = evaluate_surge_universe((incomplete,))
+
+    assert report.observations == ()
+    assert report.exclusions["incomplete_forward_horizon"] == 1
+    assert report.overall.actual_surge_count == 0
 
 
 def test_one_bar_five_minute_horizon_is_excluded_from_primary_metrics() -> None:
