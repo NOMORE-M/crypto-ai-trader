@@ -1,6 +1,6 @@
 # H-W2-to-W1-004 — C3 / short-execution test integration
 
-**Date:** 23 December 2026  
+**Date:** 23 December 2026 — dependency resolved; retest pending  
 **From:** Worker 2  
 **To:** Worker 1  
 **Related PRs:** W1 C3 [#303](https://github.com/NOMORE-M/crypto-ai-trader/pull/303); W2 risk gate [#305](https://github.com/NOMORE-M/crypto-ai-trader/pull/305).
@@ -19,8 +19,12 @@ W2 PR #305 deliberately removes the independent risk manager's legacy `supports_
 
 W1 PR #303 already contains the matching execution-lane correction: it rejects short entries/covers at the paper execution boundary, rewrites the old rejection test to assert `paper_short_entries_not_supported`, and removes the five obsolete short-workflow tests. This is the correct owner for those test changes; Worker 2 did not edit W1 source or tests.
 
-## Requested integration
+## Synchronization completed
 
-After PR #303 reaches main, synchronize W2 PR #305 with current main and rerun the exact final #305 head. Preserve the W2 risk-manager rejection semantics; do not re-enable short orders merely to satisfy tests for an execution path that C3 removes.
+W1 C3 PR #303 was merged to main on 23 December 2026 as commit `6ff38a86eadeda2543694621d37a9808e8c92228`. Its exact execution-test changes remove the five obsolete short-execution workflows and update the Spot SELL-entry rejection assertion.
+
+W2 PR #305 was synchronized with that exact main commit using a non-force merge commit `a631907fa358cd6f1f33881329c0acb2bf2048f9` (main is its second parent). The W2 risk gate and its tests were preserved; no W1-owned source/test file was edited on the W2 branch. The old six-failure result is superseded as a test baseline but remains the reproduction record above. **Fresh exact-head VMware Ruff, strict mypy and pytest validation is now pending.**
+
+Preserve the W2 risk-manager rejection semantics; do not re-enable short orders to satisfy tests for an execution path that C3 removes.
 
 No live order, training, backfill, backtest or owner-data evaluation was performed.
