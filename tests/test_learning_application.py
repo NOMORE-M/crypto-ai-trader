@@ -3322,6 +3322,12 @@ def test_linear_model_trains_calibrates_and_serialises_without_test_leakage() ->
     assert surge_calibration["temperature"]["search_candidate_count"] == 81
     assert surge_calibration["temperature"]["search_minimum"] == pytest.approx(0.1)
     assert surge_calibration["temperature"]["search_maximum"] == pytest.approx(10.0)
+    artifact_payload = json.loads(candidate.artifact.to_json())
+    assert artifact_payload["model_schema_version"] == 2
+    assert not {
+        "direction_weights", "direction_temperature",
+        "calibration_direction_expected_calibration_error", "direction_calibrated",
+    }.intersection(artifact_payload)
     restored_artifact = LinearModelArtifact.from_json(candidate.artifact.to_json())
     assert restored_artifact == candidate.artifact
 
@@ -3401,7 +3407,6 @@ def test_c2_surge_forecast_characterization_is_stable() -> None:
         feature_scales=tuple(1.0 for _ in range(feature_count)),
         surge_weights=(0.0, *zeros),
         return_weights=(0.02, *zeros),
-
         surge_temperature=1.0,
         interval_radius=0.01,
         calibrated=True,
@@ -3413,7 +3418,6 @@ def test_c2_surge_forecast_characterization_is_stable() -> None:
         calibration_expected_calibration_error=0.05,
         calibration_surge_positive_count=10,
         calibration_surge_negative_count=10,
-
         calibration_fit_sample_count=10,
         calibration_method_version=3,
         outcome_sampling_method_version=6,
@@ -3497,6 +3501,11 @@ def test_legacy_model_registry_rows_remain_listed_and_loadable(tmp_path) -> None
     legacy_model = registry._model_artifact_adapters["linear"].load_model(stored_json)
     assert legacy_model.artifact.model_schema_version == 1
     assert legacy_model.calibrated is False
+    assert registry.get_latest_paper_candidate_model(
+        HORIZON_1M,
+        timeframe="1m",
+        surge_label_configuration_fingerprint="a" * 64,
+    ) is None
     serialized_legacy = json.loads(legacy_model.artifact.to_json())
     assert serialized_legacy["model_schema_version"] == 1
     assert "direction_weights" not in serialized_legacy
