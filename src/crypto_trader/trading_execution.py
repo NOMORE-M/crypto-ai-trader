@@ -1494,6 +1494,52 @@ class SQLitePaperTradingStore:
         )
 
     @staticmethod
+    def _build_closed_position_record(
+        fill: PaperFill,
+        state: Mapping[str, object],
+    ) -> PaperClosedPosition:
+        closed_quantity = Decimal(str(state["closed_quantity"]))
+        entry_notional = Decimal(str(state["entry_notional_closed"]))
+        exit_notional = Decimal(str(state["exit_notional"]))
+        realised = Decimal(str(state["realised"]))
+        opened_at = state["opened_at"]
+        closed_at = state["last_closed_at"]
+        if not isinstance(opened_at, datetime) or not isinstance(closed_at, datetime):
+            raise TradingExecutionError("Paper fill history contains invalid timestamps.")
+        return PaperClosedPosition(
+            instrument=fill.instrument,
+            side=str(state["side"]),
+            quantity=closed_quantity,
+            average_entry_price=(
+                entry_notional / closed_quantity
+                if closed_quantity > _ZERO else _ZERO
+            ),
+            average_exit_price=(
+                exit_notional / closed_quantity
+                if closed_quantity > _ZERO else _ZERO
+            ),
+            realised_pnl=realised,
+            return_fraction=(
+                realised / entry_notional if entry_notional > _ZERO else _ZERO
+            ),
+            fees_paid=Decimal(str(state["fees_closed"])),
+            opened_at=opened_at,
+            closed_at=closed_at,
+            model_id=(
+                str(state["model_id"])
+                if state.get("model_id") is not None else None
+            ),
+            model_version=(
+                str(state["model_version"])
+                if state.get("model_version") is not None else None
+            ),
+            model_registry_status=(
+                str(state["model_registry_status"])
+                if state.get("model_registry_status") is not None else None
+            ),
+        )
+
+    @staticmethod
     def _closed_position_history(
         fills: Sequence[PaperFill],
     ) -> tuple[tuple[PaperClosedPosition, ...], Decimal, Decimal]:
@@ -1583,47 +1629,8 @@ class SQLitePaperTradingStore:
             fill_left = abs(signed_fill_quantity) - close_quantity
             fee_remaining -= exit_fee_allocated
             if remaining_quantity == _ZERO:
-                closed_quantity = Decimal(str(state["closed_quantity"]))
-                entry_notional = Decimal(str(state["entry_notional_closed"]))
-                exit_notional = Decimal(str(state["exit_notional"]))
-                realised = Decimal(str(state["realised"]))
-                opened_at = state["opened_at"]
-                closed_at = state["last_closed_at"]
-                if not isinstance(opened_at, datetime) or not isinstance(closed_at, datetime):
-                    raise TradingExecutionError("Paper fill history contains invalid timestamps.")
                 completed.append(
-                    PaperClosedPosition(
-                        instrument=fill.instrument,
-                        side=str(state["side"]),
-                        quantity=closed_quantity,
-                        average_entry_price=(
-                            entry_notional / closed_quantity
-                            if closed_quantity > _ZERO else _ZERO
-                        ),
-                        average_exit_price=(
-                            exit_notional / closed_quantity
-                            if closed_quantity > _ZERO else _ZERO
-                        ),
-                        realised_pnl=realised,
-                        return_fraction=(
-                            realised / entry_notional if entry_notional > _ZERO else _ZERO
-                        ),
-                        fees_paid=Decimal(str(state["fees_closed"])),
-                        opened_at=opened_at,
-                        closed_at=closed_at,
-                        model_id=(
-                            str(state["model_id"])
-                            if state.get("model_id") is not None else None
-                        ),
-                        model_version=(
-                            str(state["model_version"])
-                            if state.get("model_version") is not None else None
-                        ),
-                        model_registry_status=(
-                            str(state["model_registry_status"])
-                            if state.get("model_registry_status") is not None else None
-                        ),
-                    )
+                    SQLitePaperTradingStore._build_closed_position_record(fill, state)
                 )
                 if fill_left > _ZERO:
                     opposite_quantity = (
