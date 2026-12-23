@@ -442,7 +442,8 @@ async def test_binance_order_requires_explicit_spot_permission(tmp_path) -> None
     with pytest.raises(ExchangeAdapterError) as denied:
         await adapter.submit_order(order(clock, pair))
     assert denied.value.code is ExchangeErrorCode.PERMISSION
-    assert "/api/v3/order" not in requests
+    assert requests == ["/api/v3/time", "/api/v3/account"]
+    assert adapter._journal_get("unit-test-order-1") is None
     await adapter.close()
 
 
