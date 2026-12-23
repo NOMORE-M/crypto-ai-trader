@@ -16,6 +16,7 @@ from crypto_trader.foundation import (
     OrderSide,
     OrderStatus,
     OrderType,
+    TradeDirection,
 )
 from crypto_trader.trading_execution import (
     DuplicateClientOrderIdError,
@@ -82,7 +83,7 @@ class FakeMarketDataSource:
 
 def make_instrument(
     *,
-    supports_short: bool = False,
+    legacy_supports_short: bool = False,
     min_notional: Decimal | None = None,
 ) -> Instrument:
     return Instrument(
@@ -91,9 +92,9 @@ def make_instrument(
         base_asset="BTC",
         quote_asset="USDT",
         market_type="crypto",
-        product_type="spot" if not supports_short else "perpetual",
+        product_type="spot",
         supports_long=True,
-        supports_short=supports_short,
+        supports_short=legacy_supports_short,
         min_notional=min_notional,
     )
 
@@ -284,10 +285,14 @@ async def test_market_buy_minimum_notional_uses_executable_fill_price() -> None:
 
 @pytest.mark.asyncio
 async def test_market_sell_minimum_notional_uses_executable_fill_price() -> None:
-    instrument = make_instrument(supports_short=True, min_notional=Decimal("100"))
+    instrument = make_instrument(min_notional=Decimal("100"))
     clock = FakeClock()
     module, source = make_module(instrument, clock)
     source.set_quote(instrument, last="101", bid="99.9", ask="101.2")
+    opened = await module.submit_order(
+        make_order(instrument, clock, "open-before-sell-min-notional")
+    )
+    assert opened.status is OrderStatus.FILLED
 
     result = await module.submit_order(
         make_order(
@@ -295,6 +300,7 @@ async def test_market_sell_minimum_notional_uses_executable_fill_price() -> None
             clock,
             "sell-min-notional-executable",
             side=OrderSide.SELL,
+            reduce_only=True,
         )
     )
 
@@ -303,6 +309,7 @@ async def test_market_sell_minimum_notional_uses_executable_fill_price() -> None
     assert details is not None
     assert "minimum_order_notional_not_met" in details.rejection_reasons
     assert result.filled_quantity == Decimal("0")
+    assert (await module.get_position(instrument)).quantity == Decimal("1")
     await module.close()
 
 
@@ -548,8 +555,8 @@ async def test_reduce_only_close_realises_pnl_and_cannot_reverse_position() -> N
 
 
 @pytest.mark.asyncio
-async def test_spot_short_order_is_rejected_by_independent_risk_gate() -> None:
-    instrument = make_instrument()
+async def test_paper_execution_rejects_sell_entries_even_with_legacy_short_flag() -> None:
+    instrument = make_instrument(legacy_supports_short=True)
     clock = FakeClock()
     module, _ = make_module(instrument, clock)
 
@@ -560,46 +567,81 @@ async def test_spot_short_order_is_rejected_by_independent_risk_gate() -> None:
     assert result.status is OrderStatus.REJECTED
     details = await module.get_order_details("unsupported-short")
     assert details is not None
-    assert details.rejection_reasons == ("short_orders_not_supported_by_instrument",)
+    assert details.rejection_reasons == ("paper_short_entries_not_supported",)
+    assert (await module.get_position(instrument)).quantity == Decimal("0")
+    # The enum remains parseable for legacy records, but this execution path
+    # cannot create a SHORT direction or a negative paper position.
+    assert TradeDirection("short") is TradeDirection.SHORT
     await module.close()
 
 
 @pytest.mark.asyncio
-async def test_short_position_reserves_collateral_and_can_be_covered() -> None:
-    instrument = make_instrument(supports_short=True)
+async def test_legacy_negative_position_rows_remain_readable_but_not_tradeable(tmp_path) -> None:
+    database_path = str(tmp_path / "legacy-paper.sqlite3")
+    instrument = make_instrument(legacy_supports_short=True)
     clock = FakeClock()
-    module, source = make_module(instrument, clock)
-
+    module, _ = make_module(instrument, clock, database_path=database_path)
     opened = await module.submit_order(
-        make_order(instrument, clock, "open-short", side=OrderSide.SELL, quantity="2")
+        make_order(instrument, clock, "legacy-row-seed")
     )
     assert opened.status is OrderStatus.FILLED
-    short_position = await module.get_position(instrument)
-    assert short_position.quantity == Decimal("-2")
-    assert short_position.reserved_margin == Decimal("198")
+    await module.close()
 
-    portfolio = await module.get_portfolio_snapshot()
-    assert portfolio.reserved_margin == Decimal("198")
-    assert portfolio.available_cash == Decimal("10000")
-
-    source.set_quote(instrument, last="98", bid="97", ask="98")
-    covered = await module.submit_order(
-        make_order(
-            instrument,
-            clock,
-            "cover-short",
-            side=OrderSide.BUY,
-            quantity="2",
-            reduce_only=True,
+    # Model an existing database row written by the pre-C3 signed-position
+    # schema. The column and row are preserved; only new trading is disabled.
+    with sqlite3.connect(database_path) as connection:
+        connection.execute(
+            "UPDATE paper_positions SET quantity = '-1', reserved_margin = '101', "
+            "supports_short = 1 WHERE symbol = ?",
+            (instrument.symbol,),
         )
+        connection.execute(
+            "UPDATE paper_account SET reserved_margin = '101' WHERE quote_asset = 'USDT'"
+        )
+
+    reopened, _ = make_module(instrument, clock, database_path=database_path)
+    legacy_position = await reopened.get_position(instrument)
+    assert legacy_position.quantity == Decimal("-1")
+    assert legacy_position.instrument.supports_short is True
+    assert reopened.store.list_positions("USDT")[0].quantity == Decimal("-1")
+    legacy_order = reopened.store.get_order_details("legacy-row-seed")
+    assert legacy_order is not None
+    assert legacy_order.request.instrument.supports_short is True
+
+    with pytest.raises(PaperPortfolioError, match="long Spot position"):
+        await reopened.set_exit_plan(
+            instrument,
+            stop_loss_price=Decimal("95"),
+        )
+    with pytest.raises(PaperPortfolioError, match="read-only"):
+        await reopened.close_position(instrument, "legacy-short-close")
+    assert len(reopened.store.list_orders()) == 1
+    await reopened.close()
+
+
+@pytest.mark.asyncio
+async def test_process_open_orders_cancels_legacy_non_reduce_only_sell_entries() -> None:
+    instrument = make_instrument(legacy_supports_short=True)
+    clock = FakeClock()
+    module, _ = make_module(instrument, clock)
+    legacy_order = make_order(
+        instrument,
+        clock,
+        "legacy-resting-short",
+        side=OrderSide.SELL,
+        order_type=OrderType.LIMIT,
+        limit_price="105",
     )
-    assert covered.status is OrderStatus.FILLED
-    closed_position = await module.get_position(instrument)
-    assert closed_position.quantity == Decimal("0")
-    assert closed_position.reserved_margin == Decimal("0")
-    final_portfolio = await module.get_portfolio_snapshot()
-    assert final_portfolio.reserved_margin == Decimal("0")
-    assert final_portfolio.daily_realised_pnl == Decimal("2")
+    assert module.store.create_order(legacy_order, clock.now_utc()) is True
+
+    results = await module.process_open_orders()
+
+    assert len(results) == 1
+    assert results[0].status is OrderStatus.CANCELLED
+    details = await module.get_order_details("legacy-resting-short")
+    assert details is not None
+    assert details.rejection_reasons == ("paper_short_entries_not_supported",)
+    assert (await module.get_position(instrument)).quantity == Decimal("0")
     await module.close()
 
 
@@ -1101,31 +1143,6 @@ async def test_long_take_profit_triggers_reduce_only_market_exit() -> None:
 
 
 @pytest.mark.asyncio
-async def test_short_stop_loss_triggers_buy_to_cover() -> None:
-    instrument = make_instrument(supports_short=True)
-    clock = FakeClock()
-    module, source = make_module(instrument, clock)
-    opened = await module.submit_order(
-        make_order(instrument, clock, "short-stop-open", side=OrderSide.SELL)
-    )
-    assert opened.status is OrderStatus.FILLED
-    await module.set_exit_plan(
-        instrument,
-        stop_loss_price=Decimal("105"),
-    )
-
-    source.set_quote(instrument, last="110", bid="109", ask="111")
-    results = await module.process_protective_exits()
-
-    assert len(results) == 1
-    assert results[0].status is OrderStatus.FILLED
-    position = await module.get_position(instrument)
-    assert position.quantity == Decimal("0")
-    assert position.realised_pnl == Decimal("-12")
-    await module.close()
-
-
-@pytest.mark.asyncio
 async def test_protective_exit_waits_for_trigger_and_validates_direction() -> None:
     instrument = make_instrument()
     clock = FakeClock()
@@ -1360,62 +1377,6 @@ async def test_deferred_exit_columns_are_added_to_existing_paper_store(tmp_path)
     }
     assert set(deferred_columns).issubset(columns)
     await reopened.close()
-
-
-@pytest.mark.asyncio
-async def test_short_take_profit_below_minimum_is_deferred_and_resumed() -> None:
-    instrument = make_instrument(
-        supports_short=True,
-        min_notional=Decimal("95"),
-    )
-    clock = FakeClock()
-    module, source = make_module(instrument, clock)
-    opened = await module.submit_order(
-        make_order(
-            instrument,
-            clock,
-            "deferred-short-open",
-            side=OrderSide.SELL,
-        )
-    )
-    assert opened.status is OrderStatus.FILLED
-    await module.set_exit_plan(
-        instrument,
-        quantity=Decimal("1"),
-        take_profit_price=Decimal("95"),
-    )
-
-    source.set_quote(instrument, last="94", bid="93", ask="94")
-    assert await module.process_protective_exits() == tuple()
-    plan = await module.get_exit_plan(instrument)
-    assert plan is not None
-    assert plan.quantity == Decimal("1")
-    assert plan.deferred_reason == "minimum_order_notional_not_met"
-    assert plan.deferred_trigger == "take-profit"
-    assert plan.deferred_side is OrderSide.BUY
-    assert plan.deferred_price_basis == "best_ask_after_slippage"
-    assert plan.deferred_executable_price == Decimal("94")
-    assert plan.deferred_min_notional == Decimal("95")
-    assert len(module.store.list_orders()) == 1
-    assert (await module.get_position(instrument)).quantity == Decimal("-1")
-
-    clock.advance(timedelta(seconds=1))
-    assert await module.process_protective_exits() == tuple()
-    assert len(module.store.list_orders()) == 1
-
-    # The latched take-profit remains actionable when the ask recovers to the
-    # minimum, even if the market price has moved away from its trigger.
-    clock.advance(timedelta(seconds=1))
-    source.set_quote(instrument, last="97", bid="94", ask="95")
-    resumed = await module.process_protective_exits()
-    assert len(resumed) == 1
-    assert resumed[0].status is OrderStatus.FILLED
-    assert resumed[0].average_fill_price == Decimal("95")
-    assert (await module.get_position(instrument)).quantity == Decimal("0")
-    assert await module.get_exit_plan(instrument) is None
-    assert len(module.store.list_orders()) == 2
-    assert (await module.reconcile()).consistent
-    await module.close()
 
 
 @pytest.mark.asyncio
@@ -1672,22 +1633,6 @@ async def test_paper_ledger_reconciliation_detects_position_mismatch() -> None:
     await module.close()
 
 
-@pytest.mark.asyncio
-async def test_short_collateral_reconciles_against_account_and_ledger() -> None:
-    instrument = make_instrument(supports_short=True)
-    clock = FakeClock()
-    module, _ = make_module(instrument, clock)
-    result = await module.submit_order(
-        make_order(instrument, clock, "audit-short", side=OrderSide.SELL)
-    )
-    assert result.status is OrderStatus.FILLED
-
-    report = await module.reconcile()
-    assert report.consistent
-    assert report.issues == tuple()
-    await module.close()
-
-
 def test_paper_execution_config_loads_and_validates_environment() -> None:
     config = PaperExecutionConfig.from_env(
         {
@@ -1837,34 +1782,6 @@ async def test_read_only_ledger_reconciliation_passes_after_long_round_trip() ->
     assert report.fills_audited == 2
     assert report.protective_plans_audited == 0
     assert report.ledger_entries_audited >= 4
-    await module.close()
-
-
-@pytest.mark.asyncio
-async def test_read_only_ledger_reconciliation_passes_after_short_round_trip() -> None:
-    instrument = make_instrument(supports_short=True)
-    clock = FakeClock()
-    module, source = make_module(instrument, clock)
-    opened = await module.submit_order(
-        make_order(instrument, clock, "audit-short-open", side=OrderSide.SELL)
-    )
-    assert opened.status is OrderStatus.FILLED
-
-    source.set_quote(instrument, last="98", bid="97", ask="98")
-    covered = await module.submit_order(
-        make_order(
-            instrument,
-            clock,
-            "audit-short-close",
-            side=OrderSide.BUY,
-            reduce_only=True,
-        )
-    )
-    assert covered.status is OrderStatus.FILLED
-
-    report = await module.reconcile()
-    assert report.consistent
-    assert report.issues == ()
     await module.close()
 
 
