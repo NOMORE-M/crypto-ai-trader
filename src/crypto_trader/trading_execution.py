@@ -9,6 +9,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import json
+import logging
 import math
 import os
 import sqlite3
@@ -51,6 +52,8 @@ _ZERO = Decimal("0")
 _ONE = Decimal("1")
 _TEN_THOUSAND = Decimal("10000")
 _FUTURE_TOLERANCE = timedelta(seconds=5)
+_PROTECTIVE_MONITOR_QUOTE_FAILURE_HALT_THRESHOLD = 3
+_LOGGER = logging.getLogger(__name__)
 _OPEN_STATUSES = (
     OrderStatus.PENDING.value,
     OrderStatus.OPEN.value,
@@ -655,7 +658,7 @@ class PaperOrderDetails:
 
 @dataclass(frozen=True, slots=True)
 class PaperExitPlan:
-    """Persistent exit instructions plus any latched, currently deferred trigger."""
+    """Persistent exit instructions, deferred trigger and monitor failure state."""
 
     instrument: Instrument
     quantity: Decimal
@@ -675,6 +678,7 @@ class PaperExitPlan:
     deferred_executable_price: Decimal | None = None
     deferred_min_notional: Decimal | None = None
     deferred_checked_at: datetime | None = None
+    consecutive_quote_unavailable_count: int = 0
 
 
 @dataclass(frozen=True, slots=True)
@@ -1085,6 +1089,7 @@ class SQLitePaperTradingStore:
                 deferred_executable_price TEXT,
                 deferred_min_notional TEXT,
                 deferred_checked_at TEXT,
+                consecutive_quote_unavailable_count INTEGER NOT NULL DEFAULT 0,
                 created_at TEXT NOT NULL,
                 updated_at TEXT NOT NULL
             );
@@ -1111,7 +1116,7 @@ class SQLitePaperTradingStore:
         )
 
     def _ensure_exit_plan_trailing_columns(self) -> None:
-        """Add trailing/deferred state without dropping existing protective plans."""
+        """Add trailing, deferred and monitor state without dropping existing plans."""
         columns = {
             str(row["name"])
             for row in self._connection.execute("PRAGMA table_info(paper_exit_plans)")
@@ -1134,6 +1139,11 @@ class SQLitePaperTradingStore:
                 self._connection.execute(
                     f"ALTER TABLE paper_exit_plans ADD COLUMN {name} TEXT"
                 )
+        if "consecutive_quote_unavailable_count" not in columns:
+            self._connection.execute(
+                "ALTER TABLE paper_exit_plans ADD COLUMN "
+                "consecutive_quote_unavailable_count INTEGER NOT NULL DEFAULT 0"
+            )
 
     @staticmethod
     def _row_to_request(row: sqlite3.Row) -> OrderRequest:
@@ -2415,6 +2425,9 @@ class SQLitePaperTradingStore:
                 if row["deferred_min_notional"] is not None else None
             ),
             deferred_checked_at=_parse_timestamp(row["deferred_checked_at"]),
+            consecutive_quote_unavailable_count=int(
+                row["consecutive_quote_unavailable_count"]
+            ),
             created_at=_parse_timestamp(str(row["created_at"])) or datetime.now(UTC),
             updated_at=_parse_timestamp(str(row["updated_at"])) or datetime.now(UTC),
         )
@@ -2467,6 +2480,72 @@ class SQLitePaperTradingStore:
                 "SELECT * FROM paper_exit_plans ORDER BY instrument_key"
             ).fetchall()
         return tuple(self._row_to_exit_plan(row) for row in rows)
+
+    def record_protective_quote_unavailable(
+        self,
+        instrument: Instrument,
+        now: datetime,
+    ) -> int | None:
+        """Atomically increment one plan's consecutive unavailable-quote count."""
+        checked_at = _aware_utc(now, "protective quote check time")
+        with self._transaction() as connection:
+            cursor = connection.execute(
+                """
+                UPDATE paper_exit_plans
+                SET consecutive_quote_unavailable_count =
+                        consecutive_quote_unavailable_count + 1,
+                    updated_at = ?
+                WHERE instrument_key = ?
+                """,
+                (_timestamp(checked_at), _instrument_key(instrument)),
+            )
+            if cursor.rowcount != 1:
+                return None
+            row = connection.execute(
+                """
+                SELECT consecutive_quote_unavailable_count
+                FROM paper_exit_plans WHERE instrument_key = ?
+                """,
+                (_instrument_key(instrument),),
+            ).fetchone()
+        if row is None:
+            return None
+        return int(row["consecutive_quote_unavailable_count"])
+
+    def reset_protective_quote_unavailable(
+        self,
+        instrument: Instrument,
+        now: datetime,
+    ) -> None:
+        """Reset the per-plan failure streak after a fresh, valid quote."""
+        checked_at = _aware_utc(now, "protective quote recovery time")
+        with self._transaction() as connection:
+            connection.execute(
+                """
+                UPDATE paper_exit_plans
+                SET consecutive_quote_unavailable_count = 0, updated_at = ?
+                WHERE instrument_key = ?
+                  AND consecutive_quote_unavailable_count <> 0
+                """,
+                (_timestamp(checked_at), _instrument_key(instrument)),
+            )
+
+    def protective_monitor_entries_halted(self, threshold: int) -> bool:
+        """Return whether any plan has reached the new-entry safety threshold."""
+        if not isinstance(threshold, int) or isinstance(threshold, bool) or threshold < 1:
+            raise ValueError("Protective monitor halt threshold must be a positive integer.")
+        with self._lock:
+            if self._closed:
+                raise TradingExecutionError("Paper trading store is closed.")
+            row = self._connection.execute(
+                """
+                SELECT 1 FROM paper_exit_plans
+                WHERE consecutive_quote_unavailable_count >= ?
+                LIMIT 1
+                """,
+                (threshold,),
+            ).fetchone()
+        return row is not None
 
     def defer_exit_plan(
         self,
@@ -2991,6 +3070,20 @@ class TradingExecutionModule(OrderExecutor):
                 )
                 return self._require_result(order.client_order_id)
 
+            if (
+                not order.reduce_only
+                and self.store.protective_monitor_entries_halted(
+                    _PROTECTIVE_MONITOR_QUOTE_FAILURE_HALT_THRESHOLD
+                )
+            ):
+                self.store.set_order_state(
+                    order.client_order_id,
+                    OrderStatus.REJECTED,
+                    now,
+                    ("protective_monitor_quote_unavailable_halt",),
+                )
+                return self._require_result(order.client_order_id)
+
             reason = self._validate_order_contract(order)
             if reason is not None:
                 self.store.set_order_state(
@@ -3086,6 +3179,52 @@ class TradingExecutionModule(OrderExecutor):
             raise PaperPortfolioError("Market ticker is stale.")
         return ticker
 
+    async def _record_protective_quote_unavailable(
+        self,
+        instrument: Instrument,
+        error: Exception,
+    ) -> None:
+        """Persist a quote failure while serializing against risk-increasing entries."""
+        async with self._order_lock:
+            failures = self.store.record_protective_quote_unavailable(
+                instrument,
+                self.clock.now_utc(),
+            )
+            if failures == _PROTECTIVE_MONITOR_QUOTE_FAILURE_HALT_THRESHOLD:
+                now = _aware_utc(self.clock.now_utc(), "clock time")
+                for details in self.store.list_open_orders():
+                    if details.request.reduce_only:
+                        continue
+                    self.store.set_order_state(
+                        details.request.client_order_id,
+                        OrderStatus.CANCELLED,
+                        now,
+                        ("protective_monitor_quote_unavailable_halt",),
+                    )
+        if failures is None:
+            return
+        _LOGGER.warning(
+            "Protective quote unavailable for %s; consecutive failures=%d (%s)",
+            instrument.symbol,
+            failures,
+            type(error).__name__,
+        )
+        if failures == _PROTECTIVE_MONITOR_QUOTE_FAILURE_HALT_THRESHOLD:
+            _LOGGER.error(
+                "Protective monitor reached %d consecutive quote failures for %s; "
+                "new risk-increasing entries are halted",
+                _PROTECTIVE_MONITOR_QUOTE_FAILURE_HALT_THRESHOLD,
+                instrument.symbol,
+            )
+
+    async def _reset_protective_quote_unavailable(self, instrument: Instrument) -> None:
+        """Clear a plan's failure streak after a fresh, valid protective quote."""
+        async with self._order_lock:
+            self.store.reset_protective_quote_unavailable(
+                instrument,
+                self.clock.now_utc(),
+            )
+
     def _execution_price(
         self,
         order: OrderRequest,
@@ -3100,17 +3239,21 @@ class TradingExecutionModule(OrderExecutor):
         if order.side is OrderSide.BUY:
             slipped = base_price * (_ONE + slippage)
             if order.order_type is OrderType.LIMIT:
-                assert order.limit_price is not None
-                if base_price > order.limit_price:
+                limit_price = order.limit_price
+                if limit_price is None:
+                    raise PaperPortfolioError("Limit execution requires a limit price.")
+                if base_price > limit_price:
                     return None
-                slipped = min(slipped, order.limit_price)
+                slipped = min(slipped, limit_price)
         else:
             slipped = base_price * (_ONE - slippage)
             if order.order_type is OrderType.LIMIT:
-                assert order.limit_price is not None
-                if base_price < order.limit_price:
+                limit_price = order.limit_price
+                if limit_price is None:
+                    raise PaperPortfolioError("Limit execution requires a limit price.")
+                if base_price < limit_price:
                     return None
-                slipped = max(slipped, order.limit_price)
+                slipped = max(slipped, limit_price)
         return slipped if slipped > _ZERO else None
 
     def _affordable_fill_quantity(
@@ -3227,6 +3370,20 @@ class TradingExecutionModule(OrderExecutor):
         async with self._order_lock:
             for details in self.store.list_open_orders():
                 order = details.request
+                if (
+                    not order.reduce_only
+                    and self.store.protective_monitor_entries_halted(
+                        _PROTECTIVE_MONITOR_QUOTE_FAILURE_HALT_THRESHOLD
+                    )
+                ):
+                    self.store.set_order_state(
+                        order.client_order_id,
+                        OrderStatus.CANCELLED,
+                        self.clock.now_utc(),
+                        ("protective_monitor_quote_unavailable_halt",),
+                    )
+                    results.append(self._require_result(order.client_order_id))
+                    continue
                 if instruments is not None and order.instrument not in instruments:
                     continue
                 if reduce_only_only and not order.reduce_only:
@@ -3709,8 +3866,9 @@ class TradingExecutionModule(OrderExecutor):
                 continue
             try:
                 ticker = await self._get_valid_ticker(plan.instrument)
-            except Exception:
+            except Exception as exc:
                 # A stale/unavailable quote must never trigger a guessed exit price.
+                await self._record_protective_quote_unavailable(plan.instrument, exc)
                 continue
             self.store.update_mark(
                 plan.instrument, ticker.last_price, ticker.observed_at
@@ -3755,7 +3913,10 @@ class TradingExecutionModule(OrderExecutor):
                     trailing_extreme != plan.trailing_extreme_price
                     or trailing_stop != plan.trailing_stop_price
                 ):
-                    assert trailing_extreme is not None and trailing_stop is not None
+                    if trailing_extreme is None or trailing_stop is None:
+                        raise PaperPortfolioError(
+                            "Trailing-stop state is incomplete after a quote update."
+                        )
                     self.store.update_trailing_state(
                         plan.instrument,
                         trailing_extreme,
@@ -3811,6 +3972,7 @@ class TradingExecutionModule(OrderExecutor):
                 if plan.deferred_side is not None:
                     exit_side = plan.deferred_side
             if trigger is None:
+                await self._reset_protective_quote_unavailable(plan.instrument)
                 if plan_quantity != plan.quantity:
                     self.store.update_exit_plan_quantity(
                         plan.instrument, plan_quantity, self.clock.now_utc()
@@ -3834,10 +3996,9 @@ class TradingExecutionModule(OrderExecutor):
             now = _aware_utc(self.clock.now_utc(), "clock time")
             try:
                 ticker = await self._get_valid_ticker(plan.instrument)
-            except Exception:
-                # The trigger has already fired. The fresh quote did not arrive,
-                # so no executable-price basis can be asserted. In particular,
-                # never reuse ticker from a different plan's earlier loop.
+            except Exception as exc:
+                # The trigger has already fired; preserve it without guessing a price.
+                await self._record_protective_quote_unavailable(plan.instrument, exc)
                 self.store.defer_exit_plan(
                     plan.instrument,
                     reason="protective_exit_executable_price_unavailable",
@@ -3849,6 +4010,7 @@ class TradingExecutionModule(OrderExecutor):
                     checked_at=now,
                 )
                 continue
+            await self._reset_protective_quote_unavailable(plan.instrument)
             self.store.update_mark(
                 plan.instrument, ticker.last_price, ticker.observed_at
             )

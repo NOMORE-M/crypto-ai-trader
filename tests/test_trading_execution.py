@@ -863,6 +863,195 @@ def test_order_request_rejects_incomplete_model_attribution() -> None:
         )
 
 
+
+
+@pytest.mark.asyncio
+async def test_stale_protective_quote_at_trigger_is_deferred_and_counted(
+    monkeypatch,
+    caplog,
+) -> None:
+    instrument = make_instrument()
+    clock = FakeClock()
+    module, source = make_module(instrument, clock)
+    opened = await module.submit_order(make_order(instrument, clock, "stale-trigger-open"))
+    assert opened.status is OrderStatus.FILLED
+    await module.set_exit_plan(instrument, stop_loss_price=Decimal("96"))
+    source.set_quote(instrument, last="95", bid="94", ask="96")
+
+    original_get_ticker = source.get_ticker
+    calls = 0
+
+    async def return_stale_executable_quote(requested: Instrument) -> MarketTicker:
+        nonlocal calls
+        calls += 1
+        if calls == 2:
+            return MarketTicker(
+                instrument=requested,
+                observed_at=clock.now_utc() - timedelta(seconds=11),
+                last_price=Decimal("95"),
+                bid_price=Decimal("94"),
+                ask_price=Decimal("96"),
+            )
+        return await original_get_ticker(requested)
+
+    monkeypatch.setattr(source, "get_ticker", return_stale_executable_quote)
+    caplog.set_level("WARNING", logger="crypto_trader.trading_execution")
+
+    assert await module.process_protective_exits(advance_open_orders=False) == tuple()
+
+    plan = await module.get_exit_plan(instrument)
+    assert plan is not None
+    assert plan.deferred_reason == "protective_exit_executable_price_unavailable"
+    assert plan.deferred_trigger == "stop-loss"
+    assert plan.consecutive_quote_unavailable_count == 1
+    assert (await module.get_position(instrument)).quantity == Decimal("1")
+    assert any("consecutive failures=1" in record.message for record in caplog.records)
+    await module.close()
+
+
+@pytest.mark.asyncio
+async def test_three_quote_failures_halt_new_entries_until_recovery(caplog) -> None:
+    instrument = make_instrument()
+    clock = FakeClock()
+    module, source = make_module(instrument, clock)
+    opened = await module.submit_order(make_order(instrument, clock, "quote-halt-open"))
+    assert opened.status is OrderStatus.FILLED
+    await module.set_exit_plan(instrument, stop_loss_price=Decimal("96"))
+    other_instrument = Instrument(
+        exchange_id="fixture",
+        symbol="ETH/USDT",
+        base_asset="ETH",
+        quote_asset="USDT",
+        market_type="crypto",
+        product_type="spot",
+        supports_long=True,
+        supports_short=False,
+    )
+    source.set_quote(other_instrument)
+    resting = await module.submit_order(
+        make_order(
+            other_instrument,
+            clock,
+            "unprotected-resting-entry",
+            order_type=OrderType.LIMIT,
+            limit_price="90",
+        )
+    )
+    assert resting.status is OrderStatus.OPEN
+    caplog.set_level("WARNING", logger="crypto_trader.trading_execution")
+
+    stale_at = clock.now_utc() - timedelta(seconds=11)
+    for expected_count in (1, 2, 3):
+        source.set_quote(
+            instrument,
+            last="100",
+            bid="99",
+            ask="101",
+            observed_at=stale_at,
+        )
+        assert await module.process_protective_exits(advance_open_orders=False) == tuple()
+        plan = await module.get_exit_plan(instrument)
+        assert plan is not None
+        assert plan.consecutive_quote_unavailable_count == expected_count
+        assert (await module.get_position(instrument)).quantity == Decimal("1")
+
+    assert module.store.protective_monitor_entries_halted(3)
+    rejected = await module.submit_order(
+        make_order(instrument, clock, "entry-blocked-by-protective-monitor")
+    )
+    assert rejected.status is OrderStatus.REJECTED
+    details = await module.get_order_details("entry-blocked-by-protective-monitor")
+    assert details is not None
+    assert "protective_monitor_quote_unavailable_halt" in details.rejection_reasons
+    assert sum(
+        "new risk-increasing entries are halted" in record.message
+        for record in caplog.records
+    ) == 1
+    cancelled_entry = await module.get_order_details("unprotected-resting-entry")
+    assert cancelled_entry is not None
+    assert cancelled_entry.result.status is OrderStatus.CANCELLED
+    assert (
+        "protective_monitor_quote_unavailable_halt"
+        in cancelled_entry.rejection_reasons
+    )
+
+    # A fresh, valid quote resets the streak; the protected position is not
+    # triggered at this price, so new entries can safely resume.
+    source.set_quote(instrument, last="100", bid="99", ask="101")
+    assert await module.process_protective_exits(advance_open_orders=False) == tuple()
+    recovered = await module.get_exit_plan(instrument)
+    assert recovered is not None
+    assert recovered.consecutive_quote_unavailable_count == 0
+    assert not module.store.protective_monitor_entries_halted(3)
+    resumed_entry = await module.submit_order(
+        make_order(instrument, clock, "entry-after-protective-monitor-recovery")
+    )
+    assert resumed_entry.status is OrderStatus.FILLED
+    await module.close()
+
+
+
+
+@pytest.mark.asyncio
+async def test_monitor_entry_halt_does_not_block_reduce_only_exits() -> None:
+    instrument = make_instrument()
+    clock = FakeClock()
+    module, source = make_module(instrument, clock)
+    opened = await module.submit_order(make_order(instrument, clock, "halt-reduce-open"))
+    assert opened.status is OrderStatus.FILLED
+    await module.set_exit_plan(instrument, stop_loss_price=Decimal("96"))
+
+    stale_at = clock.now_utc() - timedelta(seconds=11)
+    for _ in range(3):
+        source.set_quote(instrument, last="100", bid="99", ask="101", observed_at=stale_at)
+        assert await module.process_protective_exits(advance_open_orders=False) == tuple()
+
+    assert module.store.protective_monitor_entries_halted(3)
+    exit_order = make_order(
+        instrument,
+        clock,
+        "reduce-only-during-monitor-halt",
+        side=OrderSide.SELL,
+        quantity="0.5",
+        reduce_only=True,
+    )
+    # Refresh the underlying source for the independent portfolio-risk snapshot.
+    # Do not run the monitor: its persisted failure streak must remain at threshold.
+    source.set_quote(instrument, last="100", bid="99", ask="101")
+    assert module.store.protective_monitor_entries_halted(3)
+
+    result = await module.submit_order(exit_order)
+
+    assert result.status is OrderStatus.FILLED
+    assert (await module.get_position(instrument)).quantity == Decimal("0.5")
+    remaining_plan = await module.get_exit_plan(instrument)
+    assert remaining_plan is not None
+    assert remaining_plan.quantity == Decimal("0.5")
+    assert module.store.protective_monitor_entries_halted(3)
+    await module.close()
+
+
+@pytest.mark.asyncio
+async def test_limit_execution_price_rejects_missing_limit_without_assertion() -> None:
+    instrument = make_instrument()
+    clock = FakeClock()
+    module, source = make_module(instrument, clock)
+    order = make_order(
+        instrument,
+        clock,
+        "missing-limit-price",
+        order_type=OrderType.LIMIT,
+        limit_price="100",
+    )
+    # Simulate corrupted in-memory state that the domain constructor normally rejects.
+    object.__setattr__(order, "limit_price", None)
+
+    with pytest.raises(PaperPortfolioError, match="requires a limit price"):
+        module._execution_price(order, source.tickers[instrument.symbol])
+
+    await module.close()
+
+
 @pytest.mark.asyncio
 async def test_long_stop_loss_triggers_reduce_only_market_exit() -> None:
     instrument = make_instrument()
@@ -1031,6 +1220,7 @@ async def test_deferred_exit_does_not_reuse_another_instruments_quote_basis(monk
     assert deferred.deferred_side is OrderSide.SELL
     assert deferred.deferred_price_basis == "executable_quote_unavailable"
     assert deferred.deferred_executable_price is None
+    assert deferred.consecutive_quote_unavailable_count == 1
     assert fresh_quote_failed
     assert calls[failing_instrument.symbol] >= 2
     assert (await module.get_position(failing_instrument)).quantity == Decimal("1")
@@ -1141,6 +1331,7 @@ async def test_deferred_exit_columns_are_added_to_existing_paper_store(tmp_path)
         database_path=str(database_path),
     )
     deferred_columns = (
+        "consecutive_quote_unavailable_count",
         "deferred_reason",
         "deferred_trigger",
         "deferred_side",

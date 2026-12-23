@@ -350,6 +350,7 @@ Review the local .env and retain these settings:
 - `PAPER_TRADING_MAX_DAILY_LOSS_FRACTION=0.05` blocks new exposure at a 5% equity loss from the persisted UTC-day opening baseline.
 - `PAPER_TRADING_MAX_DRAWDOWN_FRACTION=0.15` blocks new exposure at a 15% drawdown from peak equity.
 - `APP_MAX_ORDERS_PER_CYCLE=5` is a separate throughput cap on order submissions in one scheduler cycle. Raising it does not raise the open-position cap or risk limits.
+- Three consecutive stale/unavailable protective quotes for any open exit plan block new risk-increasing paper entries and cancel resting entry orders. Reduce-only exits remain permitted; a fresh, valid monitor pass resets that plan's failure streak and releases this monitor-specific entry gate.
 
 These settings are loaded from the process environment, local `.env`, or the validated dashboard overrides and require an application restart. The independent risk manager enforces the notional, per-instrument, total-exposure, daily-loss, drawdown and open-position caps for risk-increasing orders; reduce-only exits remain governed by signed-position and quantity checks. The fractions are quote-asset marked-notional limits relative to equity, not a fixed base-asset quantity cap.
 
@@ -477,13 +478,15 @@ The workflow files under `.github/workflows/` may remain as optional automation,
 - **Owner checkout / local data:** final status was `main...origin/main` plus four preserved untracked files: `.env.backup.20261212-035855`, `.env.backup.20261212-035902`, `resume-jun2026-nov2026.py`, and `src/crypto_trader/trading_execution.py.backup`. No databases, WAL/SHM, settings, registry, model artifacts or paper ledger were modified. Do not stage, edit, delete, stash, clean or reset those files.
 - **Research / readiness:** no new model training, backtest or OOS result was produced. Issue #94's quote/spread coverage and exhaustive exact-instrument corporate-action gates remain blocking. Keep paper mode, live trading disabled and credentials blank. Runtime wiring and a production durable `LocalExchangeState` provider remain incomplete; account/region permissions, BNB discount eligibility and multi-asset fee attribution remain unresolved.
 
-### Worker 1 status — unify durable local account-state contract (23 December 2026)
+### Worker 1 status — protective-monitor quote fail-safe (23 December 2026)
 
-- **Merged — [PR #298](https://github.com/NOMORE-M/crypto-ai-trader/pull/298):** merged on 23 December 2026 at final PR head `3cbb07d7c0f4345b0bfe2cf1cbe0b27760c1dc0f`; squash merge commit `db5a2c92ecc61249f2b500083f5f942f7ebf2d3a`. GitHub deleted the PR head ref after merge.
-- **Change:** the shared `snapshot() -> ExchangeAccountSnapshot` protocol is used by Binance Spot; `spot.LocalExchangeState` remains a compatibility alias. `tests/test_exchange_state.py` checks the SQLite store against both protocol names.
-- **Review:** Worker 2 refreshed the approval after the review-record update on 23 December at 23:32:39 UTC. The reviewer-owned file remains under `docs/coordination/reviews/` and ends with `VERDICT: APPROVED`.
-- **VM acceptance:** the repository's merge helper executes the full test runner before merging and pins the GitHub merge to the exact tested SHA (`--match-head-commit`). The PR merged at final head `3cbb07d7c0f4345b0bfe2cf1cbe0b27760c1dc0f`, and the head ref was deleted. The tracked VM record retains the earlier no-merge metrics (652 passed, 1 skipped, 82% at code-bearing commit `0756b4ec...`); the final merge-mode transcript and numeric metrics were not archived, so those earlier numbers are not relabelled as final-head metrics.
-- **Scope boundary:** this is an interface/type integration fix only. It does not create an authoritative live ledger projection, wire the authenticated adapter into the application runtime, bootstrap from remote balances, or enable live orders. Keep paper mode and live trading disabled.
+- **Complete — W1-2 — [PR #300](https://github.com/NOMORE-M/crypto-ai-trader/pull/300):** branch `w1/protective-monitor-fail-safe`; implementation and regression tests are complete. Worker 2 review is approved.
+- **Change:** persistent per-exit-plan stale/unavailable quote streak, warning/error logging, and a three-consecutive-failure gate that blocks new risk-increasing entries while preserving reduce-only exits. A fresh valid quote resets that plan's streak.
+- **Regression coverage:** stale quote at protective-trigger revalidation, threshold entry block/recovery, partial reduce-only exit while halted, old-schema counter migration, and explicit limit-price invariant; all money-path `assert` guards in `trading_execution.py` are replaced with explicit errors.
+- **VM validation:** 23 December 2026, `bash scripts/vm_test.sh --no-merge w1/protective-monitor-fail-safe w2/c1-surge-only-decision-policy-20261223`; tested W1 code/test head `235bfd2ae54568ce41714130b768d7341c74dd03`, Ruff passed, strict mypy clean in 21 files, pytest **656 passed / 1 skipped**, 82% coverage. Worker 2's later `10fa4b5` commit changed only the approval record; the guarded merge-mode helper will re-test its exact current head before merging.
+- **Next gate:** owner-run `bash scripts/vm_test.sh w1/protective-monitor-fail-safe`; PR #300 is currently mergeable. PR #299 is excluded from this merge batch because current main has advanced and GitHub reports that branch unmergeable.
+- **Prior completion:** [PR #298](https://github.com/NOMORE-M/crypto-ai-trader/pull/298) unified the `snapshot() -> ExchangeAccountSnapshot` provider protocol and retained `spot.LocalExchangeState` as a compatibility alias; it is merged at `db5a2c92ecc61249f2b500083f5f942f7ebf2d3a`.
+- **Safety:** paper-only. The monitor gate does not enable live trading or modify owner-local databases, registries, model artifacts or the paper ledger.
 
 ### Worker 2 status — research, corporate-action evidence and money-path review (23 December 2026)
 
