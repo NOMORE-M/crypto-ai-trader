@@ -87,6 +87,8 @@ def _validated_live_journal_path(value: str | Path) -> str:
         raise ValueError("Live trading journal_path cannot be resolved safely.") from exc
     if path.exists() and not path.is_file():
         raise ValueError("Live trading journal_path must name a regular file.")
+    if path.parent.exists() and not path.parent.is_dir():
+        raise ValueError("Live trading journal_path parent must be a directory.")
     return str(path)
 
 
@@ -97,7 +99,8 @@ LocalExchangeState: TypeAlias = LocalExchangeStateProvider
 class BinanceSpotAdapter:
     """Binance Spot adapter with HMAC signing, filters and retry-safe order IDs.
 
-    Real order placement requires both injected secrets and allow_trading=True.
+    Real order placement requires both injected secrets, allow_trading=True,
+    and an absolute persistent journal_path.
     The default is read-only. Never construct this adapter with real credentials
     in tests. The SQLite intent is persisted before POST /api/v3/order; an
     ambiguous outcome is queried and never automatically re-posted.
