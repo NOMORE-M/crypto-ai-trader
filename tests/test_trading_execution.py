@@ -1012,6 +1012,7 @@ async def test_monitor_entry_halt_does_not_block_reduce_only_exits() -> None:
         clock,
         "reduce-only-during-monitor-halt",
         side=OrderSide.SELL,
+        quantity="0.5",
         reduce_only=True,
     )
     # Refresh the underlying source for the independent portfolio-risk snapshot.
@@ -1022,7 +1023,10 @@ async def test_monitor_entry_halt_does_not_block_reduce_only_exits() -> None:
     result = await module.submit_order(exit_order)
 
     assert result.status is OrderStatus.FILLED
-    assert (await module.get_position(instrument)).quantity == Decimal("0")
+    assert (await module.get_position(instrument)).quantity == Decimal("0.5")
+    remaining_plan = await module.get_exit_plan(instrument)
+    assert remaining_plan is not None
+    assert remaining_plan.quantity == Decimal("0.5")
     assert module.store.protective_monitor_entries_halted(3)
     await module.close()
 
