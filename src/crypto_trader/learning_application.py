@@ -73,6 +73,9 @@ from .foundation import (
     verify_sqlite_startup_connection,
 )
 from .learning_labels import (
+    _DEFAULT_DIRECTIONAL_DEADBAND,
+    _DEFAULT_SURGE_LABEL_CONFIGURATION_FINGERPRINT,
+    _DEFAULT_SURGE_THRESHOLD,
     HistoricalOutcomeLabeler,
     IncompleteOutcomeWindowError,
     InsufficientLiveCandleHistoryError,
@@ -81,9 +84,6 @@ from .learning_labels import (
     LabelledTrainingExample,
     LearningApplicationError,
     OutcomeLabel,
-    _DEFAULT_DIRECTIONAL_DEADBAND,
-    _DEFAULT_SURGE_LABEL_CONFIGURATION_FINGERPRINT,
-    _DEFAULT_SURGE_THRESHOLD,
     _has_partial_candles,
 )
 from .market_intelligence import (
