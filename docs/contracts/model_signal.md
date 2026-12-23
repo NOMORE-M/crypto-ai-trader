@@ -4,7 +4,7 @@
 **Owner:** Worker 2 (model/data contract); Worker 1 owns execution and risk integration.  
 **Source checked:** `src/crypto_trader/ai_prediction_decision.py`, `market_intelligence.py`, `learning_application.py`, and `trading_execution.py` on main `aebb4601b3bcb3efd3f6557ace7ee7c978119722` (24 December 2026); the W2-2b policy implementation is proposed in `w2/late-entry-guard-20261224`.
 
-This document records the existing interface. It does not add a second model API, change production features, enable training, or authorise live trading.
+This document records the existing interface and the proposed W2-2b decision-policy extension. The extension adds decision eligibility only; it does not add a learned model feature, enable training, or authorise live trading.
 
 ## 1. Boundary and call sequence
 
@@ -38,7 +38,7 @@ A `TradeDecision` is a model-derived proposal, not an order, position size, exch
 
 The constructor does not turn missing data into a measured zero. Missing values remain `None`; additional-feature names must match `[a-z][a-z0-9_.-]{0,127}`. The mapping is made immutable.
 
-`surge.quiet_base_low_12_bars` is decision-only metadata. Market intelligence emits it only for a complete, contiguous 12-candle 5m quiet base (maximum `(base_high - base_low) / base_low` of 1%), using the twelve candles immediately before the feature candle. The feature candle is excluded. `PredictionFeatures.from_analysis` moves this value into `quiet_base_low_12_bars` and removes it from `additional_features`, so it is not a learned model input.
+`surge.quiet_base_low_12_bars` is decision-only metadata. Market intelligence emits it only for a complete, contiguous 12-candle 5m quiet base (maximum `(base_high - base_low) / base_low` of 1%), using the twelve candles immediately before the feature candle. The feature candle is excluded. `PredictionFeatures.from_analysis` removes this key from `PredictionFeatures.additional_features` before the model receives its input; `AIPredictionDecisionModule` extracts it separately from `MarketAnalysis.features` and passes it only to the decision engine.
 
 `PredictionFeatures.from_analysis` requires:
 
@@ -99,7 +99,7 @@ New `TradeDecision` values carry `decision_policy_version=2`. The dataclass defa
 
 The current deterministic linear baseline is the benchmark. It uses training-partition means/scales for normalisation and fits directional, surge and return heads; calibration parameters are fitted on validation data, while the held-out test partition is used for evaluation only.
 
-Current source constants on the checked main head:
+Current model-artifact source constants on the checked main head:
 
 | Contract | Current version |
 |---|---:|
@@ -109,9 +109,8 @@ Current source constants on the checked main head:
 | Outcome-sampling method | 6 |
 | Calibration method | 3 |
 | Candidate evaluation | 3 |
-| Decision policy | 2 |
 
-Artifacts with incompatible feature/label/sampling/calibration definitions must not be silently routed or promoted. The registry and runtime compatibility gates are authoritative; do not infer compatibility from a model name or a successful JSON decode.
+The W2-2b decision-policy version is 2 (proposed in PR #310); it is runtime decision metadata, not a model-artifact compatibility version. Artifacts with incompatible feature/label/sampling/calibration definitions must not be silently routed or promoted. The registry and runtime compatibility gates are authoritative; do not infer compatibility from a model name or a successful JSON decode.
 
 Missing-feature semantics are part of the feature contract. The linear baseline records missingness indicators for base and selected additional features; a missing feature must not be fabricated as a numeric zero. Feature-family selection is based on training-available inputs and must not use test outcomes to select the family.
 
