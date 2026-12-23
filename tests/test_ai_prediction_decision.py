@@ -807,7 +807,7 @@ async def test_short_reduce_only_buy_is_rejected_even_when_instrument_supports_s
 
 
 @pytest.mark.asyncio
-async def test_reduce_only_legacy_short_position_is_rejected_regardless_of_instrument_metadata() -> None:
+async def test_legacy_short_position_is_rejected_regardless_of_metadata() -> None:
     selected = make_instrument(product_type="margin", supports_short=True)
     snapshot = make_snapshot(
         instrument_exposure=Decimal("250"),
