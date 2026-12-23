@@ -23,6 +23,7 @@ from crypto_trader.exchanges.base import (
     ExchangeAdapterError,
     ExchangeBalance,
     ExchangeErrorCode,
+    FeeSchedule,
     ExchangePosition,
     SymbolRules,
 )
@@ -1251,6 +1252,129 @@ async def test_binance_new_orders_fail_closed_without_startup_reconciliation(tmp
     assert ("POST", "/api/v3/order") not in requests
     assert adapter._reconciled is False
     await adapter.close()
+
+
+@pytest.mark.asyncio
+async def test_binance_submit_rejects_insufficient_available_balances_before_journaling(
+    tmp_path,
+    monkeypatch,
+) -> None:
+    clock = FakeClock()
+    pair = instrument()
+    local = FakeLocalState(
+        ExchangeAccountSnapshot(
+            balances=(
+                ExchangeBalance("BTC", Decimal("0.5")),
+                ExchangeBalance("USDT", Decimal("10")),
+            ),
+            positions=(
+                ExchangePosition(
+                    instrument=pair,
+                    quantity=Decimal("0.5"),
+                    observed_at=clock.now_utc(),
+                    average_entry_price=Decimal("80"),
+                    mark_price=Decimal("100"),
+                ),
+            ),
+            open_orders=(),
+            observed_at=clock.now_utc(),
+        )
+    )
+    adapter = make_adapter(
+        httpx.MockTransport(
+            lambda request: pytest.fail(
+                f"Unexpected HTTP request before balance rejection: {request.method} {request.url}"
+            )
+        ),
+        clock,
+        pair,
+        allow_trading=True,
+        journal_path=str(tmp_path / "balance-check.sqlite3"),
+        local_state=local,
+    )
+    adapter._reconciled = True
+    ticker = MarketTicker(
+        instrument=pair,
+        observed_at=clock.now_utc(),
+        last_price=Decimal("100"),
+        bid_price=Decimal("99"),
+        ask_price=Decimal("101"),
+    )
+    fees = FeeSchedule(
+        instrument=pair,
+        maker_fraction=Decimal("0.001"),
+        taker_fraction=Decimal("0.001"),
+        observed_at=clock.now_utc(),
+        source="mock",
+    )
+    rules = SymbolRules(
+        instrument=pair,
+        price_tick=None,
+        quantity_step=None,
+        minimum_quantity=None,
+        maximum_quantity=None,
+        minimum_notional=None,
+    )
+
+    async def account():
+        return {"canTrade": True, "permissions": ["SPOT"]}
+
+    async def no_open_orders():
+        return ()
+
+    async def no_algo_orders():
+        return ()
+
+    async def balances():
+        return (
+            ExchangeBalance("BTC", Decimal("0.05")),
+            ExchangeBalance("USDT", Decimal("10")),
+        )
+
+    async def account_filters(_instrument):
+        return (), None, ()
+
+    async def symbol_rules(_instrument, *, account_symbol_filters=()):
+        return rules
+
+    async def ticker_for(_instrument):
+        return ticker
+
+    async def no_percent_price_reference(*_args, **_kwargs):
+        return None
+
+    async def fee_schedule(_instrument):
+        return fees
+
+    monkeypatch.setattr(adapter, "_account", account)
+    monkeypatch.setattr(adapter, "list_open_orders", no_open_orders)
+    monkeypatch.setattr(adapter, "_get_open_spot_algo_orders", no_algo_orders)
+    monkeypatch.setattr(adapter, "get_balances", balances)
+    monkeypatch.setattr(adapter, "_get_account_filters", account_filters)
+    monkeypatch.setattr(adapter, "get_symbol_rules", symbol_rules)
+    monkeypatch.setattr(adapter, "get_ticker", ticker_for)
+    monkeypatch.setattr(adapter, "_get_percent_price_reference", no_percent_price_reference)
+    monkeypatch.setattr(adapter, "get_fee_schedule", fee_schedule)
+
+    sell = OrderRequest(
+        instrument=pair,
+        side=OrderSide.SELL,
+        order_type=OrderType.LIMIT,
+        quantity=Decimal("0.1"),
+        client_order_id="insufficient-free-base",
+        created_at=clock.now_utc(),
+        limit_price=Decimal("100"),
+        reduce_only=True,
+    )
+
+    try:
+        for candidate in (order(clock, pair), sell):
+            with pytest.raises(ExchangeAdapterError) as blocked:
+                await adapter.submit_order(candidate)
+            assert blocked.value.code is ExchangeErrorCode.INSUFFICIENT_BALANCE
+            assert adapter._journal_get(candidate.client_order_id) is None
+    finally:
+        await adapter.close()
 
 
 @pytest.mark.asyncio
