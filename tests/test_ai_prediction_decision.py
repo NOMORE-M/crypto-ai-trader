@@ -448,7 +448,7 @@ def test_prediction_features_keep_quiet_base_context_out_of_model_features() -> 
     )
     features = PredictionFeatures.from_analysis(analysis)
 
-    assert features.quiet_base_low_12_bars == Decimal("99")
+    assert not hasattr(features, "quiet_base_low_12_bars")
     assert "surge.quiet_base_low_12_bars" not in features.additional_features
 
 
