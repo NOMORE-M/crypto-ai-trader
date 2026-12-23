@@ -388,30 +388,11 @@ class BinanceSpotAdapter:
             observed_at=self._clock.now_utc(),
         )
 
-    async def get_symbol_rules(
-        self,
-        instrument: Instrument,
-        *,
-        account_symbol_filters: Sequence[Mapping[str, Any]] | None = None,
-    ) -> SymbolRules:
-        self._validate_instrument(instrument)
-        payload = await self._public_signed_host_get(
-            "/api/v3/exchangeInfo",
-            {"symbol": self._symbol(instrument)},
-        )
-        symbols = payload.get("symbols", []) if isinstance(payload, dict) else []
-        if len(symbols) != 1:
-            raise ExchangeAdapterError(
-                ExchangeErrorCode.INVALID_SYMBOL,
-                "Binance symbol metadata was not found.",
-            )
-        symbol = symbols[0]
-        if symbol.get("status") != "TRADING" or symbol.get("isSpotTradingAllowed") is False:
-            raise ExchangeAdapterError(
-                ExchangeErrorCode.PERMISSION,
-                "Binance Spot symbol is not enabled for trading.",
-            )
-        raw_filters = symbol.get("filters", [])
+    @staticmethod
+    def _build_symbol_filter_map(
+        raw_filters: object,
+        account_symbol_filters: Sequence[Mapping[str, Any]] | None,
+    ) -> dict[str, dict[str, Any]]:
         if not isinstance(raw_filters, list) or any(
             not isinstance(item, dict) for item in raw_filters
         ):
@@ -437,6 +418,36 @@ class BinanceSpotAdapter:
                         "Binance account symbol-filter row had no filter type.",
                     )
                 filters[filter_type] = {**filters.get(filter_type, {}), **item}
+        return filters
+
+    async def get_symbol_rules(
+        self,
+        instrument: Instrument,
+        *,
+        account_symbol_filters: Sequence[Mapping[str, Any]] | None = None,
+    ) -> SymbolRules:
+        self._validate_instrument(instrument)
+        payload = await self._public_signed_host_get(
+            "/api/v3/exchangeInfo",
+            {"symbol": self._symbol(instrument)},
+        )
+        symbols = payload.get("symbols", []) if isinstance(payload, dict) else []
+        if len(symbols) != 1:
+            raise ExchangeAdapterError(
+                ExchangeErrorCode.INVALID_SYMBOL,
+                "Binance symbol metadata was not found.",
+            )
+        symbol = symbols[0]
+        if symbol.get("status") != "TRADING" or symbol.get("isSpotTradingAllowed") is False:
+            raise ExchangeAdapterError(
+                ExchangeErrorCode.PERMISSION,
+                "Binance Spot symbol is not enabled for trading.",
+            )
+        raw_filters = symbol.get("filters", [])
+        filters = self._build_symbol_filter_map(
+            raw_filters,
+            account_symbol_filters,
+        )
         price = filters.get("PRICE_FILTER", {})
         lot = filters.get("LOT_SIZE", {})
         market_lot = filters.get("MARKET_LOT_SIZE", {})

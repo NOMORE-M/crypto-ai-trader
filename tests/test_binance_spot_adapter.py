@@ -2279,3 +2279,41 @@ async def test_repeated_exchange_read_errors_trip_halt_before_order_submission(t
         ("GET", "/api/v3/exchangeInfo"),
     ]
     await adapter.close()
+
+
+@pytest.mark.asyncio
+async def test_binance_account_symbol_filter_partial_override_preserves_exchange_fields() -> None:
+    clock = FakeClock()
+    pair = instrument()
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/api/v3/exchangeInfo":
+            return httpx.Response(
+                200,
+                json={
+                    "symbols": [{
+                        "status": "TRADING",
+                        "isSpotTradingAllowed": True,
+                        "filters": [{
+                            "filterType": "PRICE_FILTER",
+                            "minPrice": "1",
+                            "maxPrice": "10000",
+                            "tickSize": "0.01",
+                        }],
+                    }],
+                },
+            )
+        raise AssertionError(f"Unexpected request: {request.method} {request.url}")
+
+    adapter = make_adapter(httpx.MockTransport(handler), clock, pair)
+    rules = await adapter.get_symbol_rules(
+        pair,
+        account_symbol_filters=(
+            {"filterType": "PRICE_FILTER", "tickSize": "0.05"},
+        ),
+    )
+
+    assert rules.price_tick == Decimal("0.05")
+    assert rules.minimum_price == Decimal("1")
+    assert rules.maximum_price == Decimal("10000")
+    await adapter.close()
