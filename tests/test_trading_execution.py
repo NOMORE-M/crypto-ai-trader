@@ -1984,6 +1984,38 @@ async def test_ledger_reconciliation_detects_average_fill_price_mismatch() -> No
 
 
 @pytest.mark.asyncio
+async def test_paper_ledger_reconciliation_preserves_order_fill_issue_order() -> None:
+    instrument = make_instrument()
+    clock = FakeClock()
+    module, _ = make_module(instrument, clock)
+    order_id = "audit-order-fill-details"
+    result = await module.submit_order(make_order(instrument, clock, order_id))
+    assert result.status is OrderStatus.FILLED
+
+    with module.store._transaction() as connection:
+        connection.execute(
+            """
+            UPDATE paper_orders
+            SET filled_quantity = '0.09', fee_amount = '0.5'
+            WHERE client_order_id = ?
+            """,
+            (order_id,),
+        )
+
+    report = await module.reconcile()
+
+    assert report.issues == (
+        f"fill_quantity_mismatch:{order_id}",
+        f"fill_fee_mismatch:{order_id}",
+        f"filled_status_quantity_mismatch:{order_id}",
+        f"average_fill_price_mismatch:{order_id}",
+    )
+    assert report.orders_audited == 1
+    assert report.fills_audited == 1
+    await module.close()
+
+
+@pytest.mark.asyncio
 async def test_paper_ledger_refuses_a_second_quote_currency(tmp_path) -> None:
     clock = FakeClock()
     first_instrument = make_instrument()
