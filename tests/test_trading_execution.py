@@ -908,6 +908,72 @@ async def test_model_attribution_columns_migrate_existing_paper_ledger_additivel
 
 
 @pytest.mark.asyncio
+async def test_paper_store_account_order_schema_contract_is_preserved() -> None:
+    module, _ = make_module(make_instrument(), FakeClock())
+    try:
+        connection = module.store._connection
+
+        def columns(table: str) -> tuple[str, ...]:
+            return tuple(
+                str(row["name"])
+                for row in connection.execute(f"PRAGMA table_info({table})")
+            )
+
+        assert columns("paper_account") == (
+            "quote_asset",
+            "cash_balance",
+            "reserved_margin",
+            "peak_equity",
+            "created_at",
+            "updated_at",
+        )
+        assert columns("paper_account_baseline") == (
+            "quote_asset",
+            "initial_cash",
+        )
+        assert columns("paper_orders") == (
+            "client_order_id",
+            "instrument_key",
+            "exchange_id",
+            "market_type",
+            "product_type",
+            "symbol",
+            "base_asset",
+            "quote_asset",
+            "supports_long",
+            "supports_short",
+            "is_active",
+            "min_quantity",
+            "min_notional",
+            "price_increment",
+            "quantity_increment",
+            "side",
+            "order_type",
+            "quantity",
+            "limit_price",
+            "reduce_only",
+            "status",
+            "filled_quantity",
+            "average_fill_price",
+            "fee_amount",
+            "fee_currency",
+            "rejection_reasons",
+            "created_at",
+            "updated_at",
+            "model_id",
+            "model_version",
+            "model_registry_status",
+        )
+        order_indexes = {
+            str(row["name"])
+            for row in connection.execute("PRAGMA index_list(paper_orders)")
+        }
+        assert "idx_paper_orders_status" in order_indexes
+    finally:
+        await module.close()
+
+
+@pytest.mark.asyncio
 async def test_model_identity_persists_from_entry_order_to_open_and_closed_position(
     tmp_path,
 ) -> None:
