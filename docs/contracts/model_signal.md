@@ -2,7 +2,7 @@
 
 **Status:** source-derived interface contract; descriptive, not an approval to trade.  
 **Owner:** Worker 2 (model/data contract); Worker 1 owns execution and risk integration.  
-**Source checked:** `src/crypto_trader/ai_prediction_decision.py`, `market_intelligence.py`, and `learning_application.py` on main `c38e03ee49f5629169b7cf8c5b201f8133889269` (23 December 2026).
+**Source checked:** `src/crypto_trader/ai_prediction_decision.py`, `market_intelligence.py`, `learning_application.py`, and `trading_execution.py` on main `148ee6323252a540764f3f76ebcabe40741e0c5e` (23 December 2026).
 
 This document records the existing interface. It does not add a second model API, change production features, enable training, or authorise live trading.
 
@@ -126,3 +126,63 @@ Keep the regularised linear model as the measured benchmark. No accuracy, profit
 - `tests/test_ai_prediction_decision.py` and `tests/test_learning_application.py`: input/output validation, temporal checks, abstention and model compatibility regressions.
 
 No application source or tests were changed for this contract publication.
+
+## 8. Frozen sudden-surge evaluation protocol (W2-2)
+
+**Status:** frozen before any new out-of-sample inspection. These are research-harness definitions, not a production decision-policy change or approval to trade. No owner-data result is implied.
+
+### Horizons and scan observations
+
+Use the eight configured 5-minute-base forecast horizons: **15m, 30m, 1h, 4h, 8h, 12h, 18h and 24h**. The one-bar 5m horizon remains research-only and is not included in the primary evaluation. A scan observation is one completed feature candle at a UTC timestamp, per exact instrument provenance key, with a forecast generated from information available no later than that feature cutoff. An instrument/horizon row with a missing or late forecast is not silently treated as a negative prediction.
+
+### Quiet base, event and timing labels
+
+A research candidate requires 12 contiguous, completed 5-minute candles immediately before the feature candle. This is a 60-minute quiet-base window. Let **L** be the minimum low in that window and **base-high** its maximum high. The window is quiet only when:
+
+`(base\_high - L) / L <= 0.01`
+
+This 1% width and 12-bar lookback are fixed starting assumptions for the harness; neither was selected from held-out results. The feature candle is the first candle after the base and is used only as a point-in-time signal observation. It is not included in the base or outcome path.
+
+Entry is the next completed candle's open. A surge event occurs when a future candle high reaches **entry x 1.05** within the forecast horizon before any future candle touches **entry x 0.94**. A candle whose low touches the stop is treated as a stop first even when its high also reaches the target; OHLC cannot reveal intrabar order. A missing candle, incomplete horizon, non-aligned endpoint or invalid candle cadence makes that sample ineligible, not a negative event. **H** is the maximum high across the complete forward horizon. This event definition is consistent with surge-label v5; it is an upward +5% event, not an absolute-move label.
+
+An event is early when the first target-touch candle's close time minus the first future candle's open time is no more than one third of the configured horizon. This remains a candle-resolution upper bound, not an intrabar or tick-exact timestamp.
+
+### Point-in-time signal and late-entry rule
+
+The model signal is a calibrated surge probability **at least 0.70** at the feature cutoff. As a research-only low-entry eligibility guard, the feature-candle close must be no greater than:
+
+`L x (1 + 0.05 / 3)`
+
+This caps the pre-entry move from the observed base low at one third of the +5% target (1.6667%); later candidates are counted as late-entry refusals, not successes. This cutoff is fixed for synthetic reference cases and later validation; it must not be adjusted after viewing held-out results. It is not yet a production guard (W2-2b is separate).
+
+The naive breakout comparator signals when the feature-candle close is strictly above the maximum high of the same quiet-base window. It uses the same late-entry eligibility, next-candle entry, protective exit and costs. This comparator represents “enter on any base breakout”; it is not trained or calibrated. The buy-and-hold comparator enters at the same next-candle open and exits at the final close of the same horizon, using the same cost and filter assumptions.
+
+### Executable entry, exit and costs
+
+All prices, quantities and costs are `Decimal`. The reference quote budget is **100 quote units per signal**, solely to exercise exchange tick/lot/minimum filters; it is not a live sizing recommendation. Require a positive instrument price tick, quantity step and any supplied minimum quantity/notional to be met. Round BUY entry price **up** to the price tick and quantity **down** to the quantity step. If filter metadata is absent or the rounded order is below a minimum, mark the simulation unfillable; do not invent increments or round up size.
+
+Use only a strictly positive, point-in-time full spread in percentage points, available no later than the feature cutoff. A spread of 0.20 means 0.20% and is divided by 100 once. Apply half the observed full spread on each side, plus **5 bps slippage per side**. Round SELL exit price **down** to the price tick. Charge **0.10% fees per side**. For one base unit, **E** is the rounded entry price plus its entry-side costs and fee (all-in unit cost); **X** is the rounded exit proceeds after its exit-side spread, slippage and fee (net unit proceeds). A missing, zero/locked or invalid spread does not become a free fill: after-cost selected-signal metrics are unavailable unless every selected signal has valid spread and filter metadata.
+
+The exit is the existing paper LONG protective path: an initial **6% stop**, trailing activation at **+5%**, trailing distance **2%**, and horizon-close exit. A gap through an already active stop exits at the candle open; a stop touched intrabar exits at the stop price. A trailing watermark first observed in one candle becomes active only from the next candle; do not assume a favourable high-before-low order within that candle. The evaluator does not invent depth, queue priority, partial fills or an exit-time quote. It reports an OHLC/feature-time-spread estimate, not actual PnL.
+
+### Success and evaluation metrics
+
+For each confirmed surge, with **L** the quiet-base low, **H** the maximum forward high, **E** the all-in entry unit cost and **X** the net exit unit proceeds:
+
+- **Entry-low quality (EQ):** `(E - L) / (H - L)`. Zero means entry at the low; one means entry at the high. Lower is better.
+- **Capture ratio (CR):** `(X - E) / (H - E)`, after fees. Higher is better.
+- **Exit giveback (GB):** `(H - X) / (H - L)`. Lower is better.
+- **Maximum adverse excursion (MAE):** `max(0, (E - minimum forward low) / E)`, a positive fraction measuring the deepest move below the cost-adjusted entry.
+- **Lead time:** first-signal feature timestamp minus the close time of the base candle containing L. This is candle-resolution, not an intrabar low timestamp.
+- **Entry cost versus move:** `(E - raw next-open) / (H - L)`, reported only when E and H are known.
+- **Alert budget:** false positives per complete full-universe scan and per eligible symbol-day. A complete scan timestamp requires a forecast row for every instrument in the declared evaluation universe for that horizon.
+
+Report precision and recall at 0.70, sample/event/selected-signal counts, false alarms, Brier score and 10-bin expected calibration error, EQ/CR/GB/MAE/lead-time distributions, entry-cost fraction, after-cost expectancy per selected signal, selected-signal spread/filter coverage, and drawdown. The drawdown diagnostic compounds the chronological selected-signal net returns in deterministic time/provenance order; it is a signal-sequence diagnostic, **not** a concurrently funded account portfolio drawdown. If any selected signal lacks a valid spread/filter-based execution, withhold the aggregate after-cost expectancy rather than averaging a partial subset.
+
+Report each horizon separately, by UTC time window and by instrument. Entire instruments, keyed by exchange/market/product/symbol provenance, must be held out for unseen-instrument reporting. Within the fitted-instrument sample use chronological 70% training / 15% validation / 15% final test boundaries, purge overlapping outcome intervals per instrument/timeframe before splitting, and require forward outcomes to finish before the next partition (including the configured embargo). Fit/select/calibrate only on training/validation; do not tune the frozen rules on the final test or unseen-instrument set.
+
+### Reference cases, tests and evidence boundary
+
+First test the detector with a synthetic universe containing one quiet-base-then-surge symbol and at least five quiet symbols; only the surge symbol should produce a true event. The synthetic winner's entry-low quality must be below the frozen lower-third limit (EQ < 1/3), and the report must expose the base-low time/price and first-signal time/price. Hand-calculated cases must also cover a late candidate refused by the one-third guard, stop/target collisions, missing candle intervals, trailing activation only on the next candle, tick/lot rounding, missing/locked spread, minimum filters and incomplete scans/horizons. Compare model alerts with the naive breakout and buy-and-hold baselines.
+
+The TOWNS/USDT reference case is an acceptance example, not a source of prices, timestamps or thresholds. Its replay uses public no-key Binance klines, a broad contemporaneous symbol sample, excludes TOWNS/USDT from any fitting and writes only to a dedicated gitignored directory. Do not run that real-data replay, model training, backfill or OOS evaluation until issue #94 is accepted and the task prompt explicitly contains `EVIDENCE: ON`. Until then, real-data/OOS results are **none produced**.
