@@ -123,20 +123,23 @@ if [[ "$no_merge" -eq 0 ]]; then
 fi
 
 failed=0
+SUMMARY_LINES=()
 
 for branch in "$@"; do
     echo
     echo "===== $branch ====="
 
-    if [[ "$branch" == "main" ]] || ! git check-ref-format --branch "$branch" >/dev/null 2>&1; then
+    if [[ "$branch" == "main" && "$no_merge" -eq 0 ]] || ! git check-ref-format --branch "$branch" >/dev/null 2>&1; then
         echo "FAIL: invalid task branch: $branch"
         failed=1
+        SUMMARY_LINES+=("FAIL: $branch at not-tested")
         continue
     fi
 
     if ! remote_head="$(fetch_exact_remote_branch "$branch")"; then
         echo "FAIL: could not fetch exact remote branch origin/$branch."
         failed=1
+        SUMMARY_LINES+=("FAIL: $branch at not-tested")
         continue
     fi
 
@@ -144,6 +147,7 @@ for branch in "$@"; do
     if [[ -z "$remote_head" || "$remote_head" != "$advertised_head" ]]; then
         echo "FAIL: origin/$branch moved during fetch (fetched=${remote_head:-absent} advertised=${advertised_head:-absent})."
         failed=1
+        SUMMARY_LINES+=("FAIL: $branch at not-tested")
         continue
     fi
 
@@ -153,6 +157,7 @@ for branch in "$@"; do
         if [[ -z "$pr_number" ]]; then
             echo "FAIL: expected exactly one open PR for $branch."
             failed=1
+            SUMMARY_LINES+=("FAIL: $branch at not-tested")
             continue
         fi
 
@@ -160,6 +165,7 @@ for branch in "$@"; do
         if [[ "$base_branch" != "main" ]]; then
             echo "FAIL: PR #$pr_number targets '$base_branch', not main."
             failed=1
+            SUMMARY_LINES+=("FAIL: $branch at not-tested")
             continue
         fi
 
@@ -177,6 +183,7 @@ for branch in "$@"; do
             if [[ "$last_review_line" != "VERDICT: APPROVED" ]]; then
                 echo "FAIL: money-path PR #$pr_number requires $review_path ending with 'VERDICT: APPROVED'."
                 failed=1
+                SUMMARY_LINES+=("FAIL: $branch at not-tested")
                 continue
             fi
         fi
@@ -186,6 +193,7 @@ for branch in "$@"; do
     if ! git worktree add --detach "$worktree_path" "$remote_head"; then
         echo "FAIL: could not create isolated worktree for $branch at $remote_head."
         failed=1
+        SUMMARY_LINES+=("FAIL: $branch at not-tested")
         continue
     fi
     WORKTREES+=("$worktree_path")
@@ -197,6 +205,7 @@ for branch in "$@"; do
         echo "FAIL: isolated worktree HEAD does not match the fetched remote branch."
         failed=1
         remove_test_worktree "$worktree_path" || true
+        SUMMARY_LINES+=("FAIL: $branch at not-tested")
         continue
     fi
 
@@ -209,6 +218,7 @@ for branch in "$@"; do
     if ! remove_test_worktree "$worktree_path"; then
         echo "FAIL: could not remove temporary test worktree for $branch."
         failed=1
+        SUMMARY_LINES+=("FAIL: $branch at $actual_head")
         continue
     fi
 
@@ -216,18 +226,19 @@ for branch in "$@"; do
         echo "FAIL: $branch at $actual_head (exit $test_exit). Last 30 output lines:"
         tail -n 30 "$log_file"
         failed=1
+        SUMMARY_LINES+=("FAIL: $branch at $actual_head")
         continue
     fi
 
-    echo "PASS: $branch at $actual_head"
-
     if [[ "$no_merge" -eq 1 ]]; then
+        SUMMARY_LINES+=("PASS: $branch at $actual_head")
         continue
     fi
 
     if ! gh pr merge "$pr_number" --repo "$REPO_SLUG" --squash --delete-branch --match-head-commit "$actual_head"; then
         echo "FAIL: tests passed, but GitHub did not merge the exact tested head $actual_head for PR #$pr_number. No local task branch was deleted."
         failed=1
+        SUMMARY_LINES+=("FAIL: $branch at $actual_head")
         continue
     fi
 
@@ -235,6 +246,7 @@ for branch in "$@"; do
     if [[ "$pr_state" != "MERGED" ]]; then
         echo "FAIL: GitHub did not report PR #$pr_number as MERGED. No local task branch was deleted."
         failed=1
+        SUMMARY_LINES+=("FAIL: $branch at $actual_head")
         continue
     fi
 
@@ -251,10 +263,12 @@ for branch in "$@"; do
         else
             echo "FAIL: GitHub merged PR #$pr_number, but local branch $branch could not be deleted."
             failed=1
+            SUMMARY_LINES+=("FAIL: $branch at $actual_head")
             continue
         fi
     fi
     echo "MERGED: PR #$pr_number at exact tested head $actual_head."
+    SUMMARY_LINES+=("PASS: $branch at $actual_head")
 done
 
 echo
@@ -271,11 +285,16 @@ set -e
 if [[ "$cleanup_exit" -ne 0 ]]; then
     echo "FAIL: branch cleanup exited with status $cleanup_exit."
     failed=1
+    SUMMARY_LINES+=("FAIL: branch-cleanup at not-tested")
 fi
 
 echo
 echo "FINAL_STATUS:"
 git -C "$REPO_ROOT" status --short --branch
+echo "===== Summary ====="
+for summary_line in "${SUMMARY_LINES[@]}"; do
+    echo "$summary_line"
+done
 if [[ "$failed" -eq 0 ]]; then
     echo "ALL_BRANCHES=PASS"
 else
