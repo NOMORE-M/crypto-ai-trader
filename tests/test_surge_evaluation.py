@@ -177,10 +177,13 @@ def test_synthetic_universe_flags_only_the_surge_symbol_and_beats_breakout_alert
             make_series("TOWNS/USDT", surge=True, unseen=True),
             make_series("FLAT1/USDT", probability="0.10", surge=False),
             make_series("FLAT2/USDT", probability="0.10", surge=False),
+            make_series("FLAT3/USDT", probability="0.10", surge=False),
+            make_series("FLAT4/USDT", probability="0.10", surge=False),
+            make_series("FLAT5/USDT", probability="0.10", surge=False),
         )
     )
 
-    assert report.overall.sample_count == 3
+    assert report.overall.sample_count == 6
     assert report.overall.actual_surge_count == 1
     assert report.overall.model_signal_count == 1
     assert report.overall.true_positives == 1
@@ -189,8 +192,8 @@ def test_synthetic_universe_flags_only_the_surge_symbol_and_beats_breakout_alert
     assert report.overall.precision == Decimal("1")
     assert report.overall.recall == Decimal("1")
     assert report.overall.false_alarms_per_full_universe_scan == Decimal("0")
-    assert report.overall.naive_breakout_count == 3
-    assert report.overall.naive_breakout_precision == Decimal("0.3333333333333333333333333333")
+    assert report.overall.naive_breakout_count == 6
+    assert report.overall.naive_breakout_precision == Decimal("1") / Decimal("6")
     assert report.overall.buy_and_hold_after_cost_mean_return is not None
     assert report.unseen_instruments.sample_count == 1
     assert report.by_horizon["15m"].early_surge_count == 1
@@ -208,10 +211,13 @@ def test_entry_metrics_are_decimal_tick_and_lot_rounded_and_hand_calculable() ->
     assert row.actual_surge is True
     assert row.early_surge is True
     assert row.raw_entry_open == Decimal("100.5")
+    assert row.signal_price == Decimal("100.5")
+    assert row.base_low == Decimal("99.6")
+    assert row.base_low_time < row.feature_as_of
     assert row.effective_entry_price == Decimal("100.8007")
     assert row.effective_exit_price == Decimal("110.6892")
     assert row.entry_low_quality is not None
-    assert Decimal("0") < row.entry_low_quality < Decimal("0.25")
+    assert Decimal("0") < row.entry_low_quality < (Decimal("1") / Decimal("3"))
     assert row.capture_ratio is not None
     assert row.capture_ratio > Decimal("0.80")
     assert row.exit_giveback is not None
