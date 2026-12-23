@@ -24,6 +24,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal, InvalidOperation
 from enum import StrEnum
+from itertools import pairwise
 from pathlib import Path
 from types import MappingProxyType
 from typing import Any, Protocol
@@ -3752,7 +3753,7 @@ class MarketFeatureEngine:
                 and previous.close_time < current.open_time
                 and previous.close_time
                 == previous.open_time + timedelta(minutes=5) - timedelta(milliseconds=1)
-                for previous, current in zip(base_and_feature, base_and_feature[1:])
+                for previous, current in pairwise(base_and_feature)
             ) and (
                 base_and_feature[-1].close_time
                 == base_and_feature[-1].open_time
