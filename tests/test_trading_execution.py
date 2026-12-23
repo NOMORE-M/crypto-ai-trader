@@ -22,8 +22,8 @@ from crypto_trader.foundation import (
 from crypto_trader.trading_execution import (
     DuplicateClientOrderIdError,
     PaperExecutionConfig,
-    PaperOrderNotFoundError,
     PaperFill,
+    PaperOrderNotFoundError,
     PaperPortfolioError,
     SQLitePaperTradingStore,
     TradingExecutionModule,
