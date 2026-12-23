@@ -129,21 +129,17 @@ def make_analysis(
 def make_forecast(
     *,
     horizon: PredictionHorizon = HORIZON,
-    probability_up: Decimal = Decimal("0.80"),
-    probability_down: Decimal = Decimal("0.10"),
     surge_probability: Decimal = Decimal("0.85"),
     expected_return: Decimal = Decimal("0.03"),
     calibrated: bool = True,
-    direction_calibrated: bool = True,
     training_cutoff: datetime = NOW - timedelta(days=1),
     generated_at: datetime = NOW,
+    forecast_schema_version: int = 2,
 ) -> ModelForecast:
     return ModelForecast(
         horizon=horizon,
         generated_at=generated_at,
         training_data_cutoff=training_cutoff,
-        probability_up=probability_up,
-        probability_down=probability_down,
         surge_probability=surge_probability,
         expected_return=expected_return,
         lower_return_bound=expected_return - Decimal("0.02"),
@@ -151,7 +147,7 @@ def make_forecast(
         model_id="test-model",
         model_version="1",
         calibrated=calibrated,
-        direction_calibrated=direction_calibrated,
+        forecast_schema_version=forecast_schema_version,
     )
 
 
@@ -334,11 +330,10 @@ def test_uncalibrated_model_cannot_produce_trade_decision() -> None:
     assert "model_not_calibrated" in result.decision.reasons
 
 
-def test_downward_forecast_never_produces_short_on_short_capable_instrument() -> None:
+def test_low_surge_probability_never_produces_short_on_short_capable_instrument() -> None:
     instrument = make_instrument(product_type="perpetual", supports_short=True)
     forecast = make_forecast(
-        probability_up=Decimal("0.10"),
-        probability_down=Decimal("0.80"),
+
         surge_probability=Decimal("0.10"),
         expected_return=Decimal("-0.03"),
     )
@@ -355,8 +350,7 @@ def test_downward_forecast_never_produces_short_on_short_capable_instrument() ->
 
 def test_surge_probability_does_not_force_a_trade() -> None:
     forecast = make_forecast(
-        probability_up=Decimal("0.40"),
-        probability_down=Decimal("0.35"),
+
         surge_probability=Decimal("0.95"),
         expected_return=Decimal("0.001"),
     )
@@ -370,10 +364,9 @@ def test_surge_probability_does_not_force_a_trade() -> None:
     assert result.decision.direction is TradeDirection.NO_TRADE
 
 
-def test_calibrated_upward_surge_produces_long_without_direction_vote() -> None:
+def test_calibrated_upward_surge_produces_long() -> None:
     forecast = make_forecast(
-        probability_up=Decimal("0.10"),
-        probability_down=Decimal("0.80"),
+
         surge_probability=Decimal("0.95"),
         expected_return=Decimal("0.03"),
     )
@@ -466,8 +459,7 @@ def test_prediction_features_reject_non_positive_quiet_base_low() -> None:
 
 def test_upward_surge_without_after_cost_edge_abstains() -> None:
     forecast = make_forecast(
-        probability_up=Decimal("0.05"),
-        probability_down=Decimal("0.90"),
+
         surge_probability=Decimal("0.95"),
         expected_return=Decimal("-0.03"),
     )
@@ -590,12 +582,9 @@ def test_training_cutoff_must_precede_prediction_input() -> None:
         )
 
 
-def test_forecast_probabilities_cannot_sum_above_one() -> None:
-    with pytest.raises(ValueError, match="cannot sum to more than one"):
-        make_forecast(
-            probability_up=Decimal("0.8"),
-            probability_down=Decimal("0.3"),
-        )
+def test_forecast_rejects_unsupported_schema_version() -> None:
+    with pytest.raises(ValueError, match="Forecast schema version is unsupported"):
+        make_forecast(forecast_schema_version=1)
 
 
 @pytest.mark.asyncio
@@ -947,8 +936,7 @@ def test_legacy_trade_decision_without_policy_version_defaults_to_version_one() 
         direction=TradeDirection.NO_TRADE,
         confidence=Decimal("0"),
         expected_return=Decimal("0"),
-        probability_up=Decimal("0"),
-        probability_down=Decimal("0"),
+
         surge_probability=Decimal("0"),
         is_surge=False,
         estimated_round_trip_cost=None,
@@ -976,11 +964,9 @@ def test_prediction_features_preserve_namespaced_market_features() -> None:
     assert prediction_features.additional_features["onchain.active_addresses"] == Decimal("1234")
     assert prediction_features.additional_features["derivatives.funding_rate"] == Decimal("0.0002")
 
-def test_surge_decision_does_not_require_direction_calibration() -> None:
+def test_surge_decision_contract_has_no_directional_forecast_fields() -> None:
     forecast = make_forecast(
-        direction_calibrated=False,
-        probability_up=Decimal("0.10"),
-        probability_down=Decimal("0.80"),
+
         surge_probability=Decimal("0.95"),
         expected_return=Decimal("0.03"),
     )
@@ -997,3 +983,6 @@ def test_surge_decision_does_not_require_direction_calibration() -> None:
         estimated_round_trip_cost=Decimal("0.005"),
     )
     assert result.decision.direction is TradeDirection.LONG
+    assert not hasattr(result.forecast, "probability_up")
+    assert not hasattr(result.forecast, "probability_down")
+    assert not hasattr(result.forecast, "direction_calibrated")
