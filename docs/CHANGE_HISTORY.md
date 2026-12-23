@@ -2177,8 +2177,8 @@ Owner-supplied VMware acceptance for the initial Worker 2 branch head `20c460636
 ## PR #301 — fix(research): purge overlapping outcomes in direct candidate builder
 
 - **Status:** open; Worker 2 W2-5 audit and regression fix.
-- Merged (UTC): pending
-- Merge commit: pending
+- Merged (UTC): 2026-12-23 04:15:46 UTC
+- Merge commit: [ca9b270a39146e83d5572fa570421ac81beddda2](https://github.com/NOMORE-M/crypto-ai-trader/commit/ca9b270a39146e83d5572fa570421ac81beddda2)
 - Pull request: [#301](https://github.com/NOMORE-M/crypto-ai-trader/pull/301), branch `w2/w2-5-label-split-calibration-audit-20261223`.
 - Summary: Applies the same per-instrument non-overlapping forward-outcome purge used by scheduled training to the standalone `build_and_train_candidate()` helper before chronological train/validation/test splitting. Adds a regression test using overlapping 90-minute labels, documents the lower-level split precondition, and records the W2-5 source audit.
 - **Audit result:** Found one internal-partition overlap omission in the direct helper; no further blocking defect found in the reviewed label, split-boundary, calibration, cost arithmetic or SQLite read-only coverage paths. The `round_trip_fee_rate` argument remains a per-side fee rate which is doubled; spread is percentage points divided by 100 once.
