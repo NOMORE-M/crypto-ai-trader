@@ -356,6 +356,50 @@ async def test_binance_order_requires_explicit_spot_permission(tmp_path) -> None
 
 
 @pytest.mark.asyncio
+async def test_binance_signed_read_resynchronizes_once_after_timestamp_skew() -> None:
+    clock = FakeClock()
+    pair = instrument()
+    local_time_ms = int(clock.now_utc().timestamp() * 1000)
+    time_calls = 0
+    account_timestamps: list[int] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal time_calls
+        if request.url.path == "/api/v3/time":
+            time_calls += 1
+            offset_ms = 15000 if time_calls == 2 else 0
+            return httpx.Response(
+                200,
+                json={"serverTime": local_time_ms + offset_ms},
+            )
+        if request.url.path == "/api/v3/account":
+            account_timestamps.append(int(request.url.params["timestamp"]))
+            if len(account_timestamps) == 1:
+                return httpx.Response(
+                    400,
+                    json={"code": -1021, "msg": "Timestamp outside recvWindow."},
+                )
+            return httpx.Response(
+                200,
+                json={
+                    "balances": [
+                        {"asset": "USDT", "free": "1000", "locked": "0"}
+                    ]
+                },
+            )
+        raise AssertionError(f"Unexpected mocked route: {request.method} {request.url}")
+
+    adapter = make_adapter(httpx.MockTransport(handler), clock, pair)
+    balances = await adapter.get_balances()
+
+    assert len(balances) == 1
+    assert balances[0].asset == "USDT"
+    assert account_timestamps == [local_time_ms, local_time_ms + 15000]
+    assert time_calls == 2
+    await adapter.close()
+
+
+@pytest.mark.asyncio
 async def test_binance_signed_account_request_uses_hmac_and_normalizes_balances() -> None:
     clock = FakeClock()
     pair = instrument()
@@ -1788,6 +1832,44 @@ async def test_binance_read_rate_limit_uses_retry_after_backoff(monkeypatch) -> 
     assert len(limits) == 1
     assert limits[0].limit_type == "REQUEST_WEIGHT"
     assert limits[0].capacity == 6000
+    await adapter.close()
+
+
+@pytest.mark.asyncio
+async def test_binance_mutation_rate_limit_is_not_retried() -> None:
+    clock = FakeClock()
+    pair = instrument()
+    mutation_calls = 0
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal mutation_calls
+        if request.url.path == "/api/v3/time":
+            return httpx.Response(
+                200,
+                json={"serverTime": int(clock.now_utc().timestamp() * 1000)},
+            )
+        if request.url.path == "/api/v3/order" and request.method == "POST":
+            mutation_calls += 1
+            return httpx.Response(429, headers={"Retry-After": "0.5"})
+        raise AssertionError(f"Unexpected mocked route: {request.method} {request.url}")
+
+    adapter = make_adapter(
+        httpx.MockTransport(handler),
+        clock,
+        pair,
+        max_read_retries=3,
+    )
+    with pytest.raises(ExchangeAdapterError) as limited:
+        await adapter._signed_request(
+            "POST",
+            "/api/v3/order",
+            {"symbol": "BTCUSDT"},
+            mutation=True,
+        )
+
+    assert limited.value.code is ExchangeErrorCode.RATE_LIMIT
+    assert limited.value.retry_after == pytest.approx(0.5)
+    assert mutation_calls == 1
     await adapter.close()
 
 
