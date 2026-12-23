@@ -16,7 +16,6 @@ import httpx
 import pytest
 
 from crypto_trader.exchanges.base import (
-    HARD_MAXIMUM_ORDER_QUANTITY,
     AssetLimit,
     ExchangeAccountSnapshot,
     ExchangeAdapter,
@@ -24,6 +23,7 @@ from crypto_trader.exchanges.base import (
     ExchangeBalance,
     ExchangeErrorCode,
     ExchangePosition,
+    HARD_MAXIMUM_ORDER_QUANTITY,
     SymbolRules,
 )
 from crypto_trader.exchanges.binance import BinanceSpotAdapter, LocalExchangeState
