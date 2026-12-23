@@ -901,8 +901,10 @@ def evaluate_surge_universe(
             scan_times_by_horizon[horizon_name].append(times_by_horizon.get(horizon_name, set()))
 
     complete_scan_times = {
-        name: set.intersection(*time_sets) if time_sets else set()
-        for name, time_sets in scan_times_by_horizon.items()
+        name: set.intersection(*scan_times_by_horizon.get(name, []))
+        if scan_times_by_horizon.get(name)
+        else set()
+        for name, _duration in DEFAULT_SURGE_HORIZONS
     }
     complete_scans = {
         name: len(times) for name, times in complete_scan_times.items()
