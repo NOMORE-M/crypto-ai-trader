@@ -17,6 +17,7 @@ from decimal import Decimal
 from types import MappingProxyType
 from typing import Protocol
 
+from .exchanges.base import HARD_MAXIMUM_ORDER_QUANTITY
 from .foundation import (
     Clock,
     Instrument,
@@ -498,11 +499,19 @@ class RiskLimits:
     maximum_drawdown_fraction: Decimal
     maximum_open_positions: int
     maximum_market_price_age_seconds: float = 5.0
+    maximum_order_quantity: Decimal = HARD_MAXIMUM_ORDER_QUANTITY
 
     def __post_init__(self) -> None:
         _finite_decimal(self.maximum_order_notional, "maximum order notional")
         if self.maximum_order_notional <= _ZERO:
             raise ValueError("Maximum order notional must be positive.")
+        _finite_decimal(self.maximum_order_quantity, "maximum order quantity")
+        if self.maximum_order_quantity <= _ZERO:
+            raise ValueError("Maximum order quantity must be positive.")
+        if self.maximum_order_quantity > HARD_MAXIMUM_ORDER_QUANTITY:
+            raise ValueError(
+                "Maximum order quantity cannot exceed the shared hard maximum order quantity."
+            )
         for name, value in (
             ("maximum instrument exposure fraction", self.maximum_instrument_exposure_fraction),
             ("maximum portfolio exposure fraction", self.maximum_portfolio_exposure_fraction),
@@ -615,6 +624,11 @@ class IndependentRiskManager:
         here so notional limits are evaluated against that exact snapshot.
         """
         assessed_at = _aware_utc(self.clock.now_utc(), "clock time")
+        # Apply the shared base-quantity ceiling before the reduce-only path;
+        # an oversized close must not bypass the independent risk boundary.
+        if order.quantity > self.limits.maximum_order_quantity:
+            return self._rejected(assessed_at, "maximum_order_quantity_exceeded")
+
         # The Spot strategy only opens LONG exposure. Legacy instrument
         # capability metadata remains readable but cannot authorize SELL
         # entries through this independent risk gate.

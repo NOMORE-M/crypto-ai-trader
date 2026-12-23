@@ -19,6 +19,7 @@ from crypto_trader.ai_prediction_decision import (
     RiskLimits,
     TradeDecision,
 )
+from crypto_trader.exchanges.base import HARD_MAXIMUM_ORDER_QUANTITY
 from crypto_trader.foundation import (
     Instrument,
     MarketTicker,
@@ -179,7 +180,10 @@ def make_order(
     )
 
 
-def make_limits() -> RiskLimits:
+def make_limits(
+    *,
+    maximum_order_quantity: Decimal = HARD_MAXIMUM_ORDER_QUANTITY,
+) -> RiskLimits:
     return RiskLimits(
         maximum_order_notional=Decimal("500"),
         maximum_instrument_exposure_fraction=Decimal("0.30"),
@@ -187,6 +191,7 @@ def make_limits() -> RiskLimits:
         maximum_daily_loss_fraction=Decimal("0.05"),
         maximum_drawdown_fraction=Decimal("0.20"),
         maximum_open_positions=5,
+        maximum_order_quantity=maximum_order_quantity,
         maximum_market_price_age_seconds=5,
     )
 
@@ -656,6 +661,71 @@ async def test_independent_risk_manager_approves_order_within_limits() -> None:
 
 
 @pytest.mark.asyncio
+async def test_default_quantity_ceiling_rejects_oversized_order() -> None:
+    manager = make_risk_manager()
+
+    result = await manager.evaluate(
+        make_order(quantity=HARD_MAXIMUM_ORDER_QUANTITY + Decimal("1"))
+    )
+
+    assert result.status is RiskDecisionStatus.REJECTED
+    assert result.reasons == ("maximum_order_quantity_exceeded",)
+
+
+@pytest.mark.asyncio
+async def test_independent_risk_manager_rejects_buy_above_maximum_order_quantity() -> None:
+    manager = make_risk_manager(
+        limits=make_limits(maximum_order_quantity=Decimal("1")),
+    )
+
+    result = await manager.evaluate(make_order(quantity=Decimal("1.01")))
+
+    assert result.status is RiskDecisionStatus.REJECTED
+    assert result.reasons == ("maximum_order_quantity_exceeded",)
+
+
+@pytest.mark.asyncio
+async def test_independent_risk_manager_rejects_oversized_reduce_only_sell() -> None:
+    snapshot = make_snapshot(
+        instrument_exposure=Decimal("250"),
+        instrument_position_quantity=Decimal("2.5"),
+    )
+    manager = make_risk_manager(
+        snapshot=snapshot,
+        limits=make_limits(maximum_order_quantity=Decimal("1")),
+    )
+
+    result = await manager.evaluate(
+        make_order(side=OrderSide.SELL, quantity=Decimal("1.01"), reduce_only=True)
+    )
+
+    assert result.status is RiskDecisionStatus.REJECTED
+    assert result.reasons == ("maximum_order_quantity_exceeded",)
+
+
+@pytest.mark.asyncio
+async def test_independent_risk_manager_approves_in_limit_buy_and_reduce_only_sell() -> None:
+    limits = make_limits(maximum_order_quantity=Decimal("2"))
+    buy_manager = make_risk_manager(ticker=make_ticker(), limits=limits)
+    buy_result = await buy_manager.evaluate(make_order(quantity=Decimal("2")))
+    assert buy_result.status is RiskDecisionStatus.APPROVED
+
+    snapshot = make_snapshot(
+        instrument_exposure=Decimal("250"),
+        instrument_position_quantity=Decimal("2.5"),
+    )
+    sell_manager = make_risk_manager(
+        snapshot=snapshot,
+        ticker=make_ticker(),
+        limits=limits,
+    )
+    sell_result = await sell_manager.evaluate(
+        make_order(side=OrderSide.SELL, quantity=Decimal("2"), reduce_only=True)
+    )
+    assert sell_result.status is RiskDecisionStatus.APPROVED
+
+
+@pytest.mark.asyncio
 async def test_market_buy_risk_uses_ask_not_last_trade_price() -> None:
     ticker = make_ticker(
         last_price=Decimal("100"),
@@ -893,6 +963,41 @@ async def test_legacy_short_position_is_rejected_regardless_of_metadata() -> Non
     )
     assert result.status is RiskDecisionStatus.REJECTED
     assert result.reasons == ("short_positions_not_supported_by_strategy",)
+
+
+def test_risk_limits_default_to_shared_hard_maximum_and_allow_stricter_limit() -> None:
+    assert make_limits().maximum_order_quantity == HARD_MAXIMUM_ORDER_QUANTITY
+    assert (
+        make_limits(maximum_order_quantity=Decimal("5")).maximum_order_quantity
+        == Decimal("5")
+    )
+    legacy_positional = RiskLimits(
+        Decimal("500"),
+        Decimal("0.3"),
+        Decimal("0.8"),
+        Decimal("0.05"),
+        Decimal("0.2"),
+        5,
+        7.0,
+    )
+    assert legacy_positional.maximum_market_price_age_seconds == 7.0
+    assert legacy_positional.maximum_order_quantity == HARD_MAXIMUM_ORDER_QUANTITY
+
+
+@pytest.mark.parametrize(
+    "maximum_order_quantity",
+    (
+        Decimal("0"),
+        Decimal("-1"),
+        Decimal("NaN"),
+        HARD_MAXIMUM_ORDER_QUANTITY + Decimal("1"),
+    ),
+)
+def test_risk_limits_reject_invalid_maximum_order_quantity(
+    maximum_order_quantity: Decimal,
+) -> None:
+    with pytest.raises(ValueError):
+        make_limits(maximum_order_quantity=maximum_order_quantity)
 
 
 def test_risk_limits_reject_unbounded_exposure_fractions() -> None:
