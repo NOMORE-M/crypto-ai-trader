@@ -129,7 +129,7 @@ for branch in "$@"; do
     echo
     echo "===== $branch ====="
 
-    if [[ "$branch" == "main" && "$no_merge" -eq 0 ]] || ! git check-ref-format --branch "$branch" >/dev/null 2>&1; then
+    if ! vm_test_branch_is_valid "$branch" "$no_merge"; then
         echo "FAIL: invalid task branch: $branch"
         failed=1
         SUMMARY_LINES+=("FAIL: $branch at not-tested")
