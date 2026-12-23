@@ -2236,6 +2236,8 @@ class LinearModelTrainer:
         fit_examples = tuple(initial_fit_examples[index] for index in fit_indices)
         fit_vectors = tuple(validation_vectors[index] for index in fit_indices)
         audit_vectors = validation_vectors[calibration_split_index:]
+        fit_surge_logits = tuple(_dot(surge_weights, vector) for vector in fit_vectors)
+        audit_surge_logits = tuple(_dot(surge_weights, vector) for vector in audit_vectors)
 
         fit_surge_labels = tuple(int(example.outcome.is_surge) for example in fit_examples)
         audit_surge_labels = tuple(int(example.outcome.is_surge) for example in audit_examples)
