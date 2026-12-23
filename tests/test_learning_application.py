@@ -1079,6 +1079,8 @@ def test_forecast_evaluator_uses_surge_probability_without_direction_head() -> N
     result = ForecastEvaluator().evaluate(
         (ForecastEvaluationExample(features, forecast, outcome),)
     )
+    assert result.sample_count == 1
+    assert result.surge_brier_score == Decimal("0.01")
     assert not hasattr(forecast, "probability_up")
 
 
