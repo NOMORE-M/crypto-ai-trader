@@ -3658,6 +3658,92 @@ def test_prebreakout_features_measure_price_structure_and_quote_flow() -> None:
     )
 
 
+
+def test_feature_engine_emits_quiet_base_low_from_twelve_prior_five_minute_bars() -> None:
+    selected = instrument()
+    start = datetime(2025, 1, 1, tzinfo=UTC)
+
+    def five_minute_bar(
+        index: int,
+        *,
+        low: str = "99",
+        high: str = "99.5",
+        close: str = "99.2",
+    ) -> Candle:
+        opened = start + timedelta(minutes=5 * index)
+        return Candle(
+            instrument=selected,
+            timeframe="5m",
+            open_time=opened,
+            close_time=opened + timedelta(minutes=5) - timedelta(milliseconds=1),
+            open=Decimal("99.2"),
+            high=Decimal(high),
+            low=Decimal(low),
+            close=Decimal(close),
+            base_volume=Decimal("10"),
+            quote_volume=Decimal("992"),
+            trade_count=10,
+            taker_buy_base_volume=Decimal("5"),
+            taker_buy_quote_volume=Decimal("496"),
+        )
+
+    base = tuple(five_minute_bar(index) for index in range(12))
+    feature_bar = five_minute_bar(12, low="90", high="101", close="100.5")
+    features = MarketFeatureEngine().calculate(
+        selected, "5m", (*base, feature_bar)
+    )
+
+    assert features.additional_features["surge.quiet_base_low_12_bars"] == Decimal("99")
+
+
+def test_feature_engine_withholds_quiet_base_low_for_non_quiet_or_gapped_window() -> None:
+    selected = instrument()
+    start = datetime(2025, 1, 1, tzinfo=UTC)
+
+    def five_minute_bar(
+        index: int,
+        *,
+        low: str = "99",
+        high: str = "99.5",
+    ) -> Candle:
+        opened = start + timedelta(minutes=5 * index)
+        return Candle(
+            instrument=selected,
+            timeframe="5m",
+            open_time=opened,
+            close_time=opened + timedelta(minutes=5) - timedelta(milliseconds=1),
+            open=Decimal("99.2"),
+            high=Decimal(high),
+            low=Decimal(low),
+            close=Decimal("99.2"),
+            base_volume=Decimal("10"),
+            quote_volume=Decimal("992"),
+            trade_count=10,
+            taker_buy_base_volume=Decimal("5"),
+            taker_buy_quote_volume=Decimal("496"),
+        )
+
+    non_quiet_base = tuple(
+        five_minute_bar(index, high="101" if index == 0 else "99.5")
+        for index in range(12)
+    )
+    feature_bar = five_minute_bar(12)
+    non_quiet = MarketFeatureEngine().calculate(
+        selected, "5m", (*non_quiet_base, feature_bar)
+    )
+    assert non_quiet.additional_features["surge.quiet_base_low_12_bars"] is None
+
+    gapped_base = list(five_minute_bar(index) for index in range(12))
+    gapped_base[6] = replace(
+        gapped_base[6],
+        open_time=gapped_base[6].open_time + timedelta(minutes=1),
+        close_time=gapped_base[6].close_time + timedelta(minutes=1),
+    )
+    gapped = MarketFeatureEngine().calculate(
+        selected, "5m", (*gapped_base, feature_bar)
+    )
+    assert gapped.additional_features["surge.quiet_base_low_12_bars"] is None
+
 def test_prebreakout_flow_features_remain_missing_without_quote_notional_data() -> None:
     legacy = tuple(
         replace(
