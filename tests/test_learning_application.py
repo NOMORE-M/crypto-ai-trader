@@ -3289,7 +3289,7 @@ def test_linear_model_trains_calibrates_and_serialises_without_test_leakage() ->
 
 
 def test_c2_surge_forecast_characterization_is_stable() -> None:
-    """Freeze the production forecast path before first-passage research is removed."""
+    """Freeze the production forecast path before C2 removes first-passage research."""
     selected_candle = candle(0, "100")
     features = PredictionFeatures.from_analysis(analysis_for(selected_candle))
     feature_names = (*_LINEAR_FEATURE_NAMES, *_BASE_MISSINGNESS_FEATURE_NAMES)
