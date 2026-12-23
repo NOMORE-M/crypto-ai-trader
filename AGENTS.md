@@ -581,3 +581,124 @@ State your worker number, then:
 11. Branch audit: one line per branch of yours (merged, useless with
     reason, or active with status)
 12. The owner's test command (section 5), and nothing else for the owner
+
+## 18. AUTHORITATIVE SURGE-ONLY CLARIFICATIONS (23 Dec 2026)
+
+This section is a current, explicit clarification of the mission and
+supersedes stale implementation-status and queue statements above where
+they conflict. It does not relax any paper-only, data-safety, or live gate.
+
+### The one prediction target
+
+Predict a sudden, material UPWARD price surge early enough to enter while
+the asset is still near its quiet base/low. The desired event is a large
+positive excursion within a defined forward horizon, not merely a positive
+close-to-close return. The system must predict the event before the price
+expansion, not recognize it after the move.
+
+- A falling price, oversold indicator, cheap asset, ordinary positive drift,
+  generic uptrend, or breakout already in progress is not a buy signal.
+- A downward move is never a target event. No SHORT entries, no short
+  predictions, no down-direction model, no "trade either direction" mode.
+- The only entry proposal is LONG Spot. If evidence is missing, stale,
+  uncalibrated, late, too costly, or below the frozen surge threshold, the
+  result is NO_TRADE.
+- The eight existing time horizons are alternative windows for the same
+  upward-surge event, not eight different trading missions.
+- Do not add a second strategy, dip-buying, DCA entry, market-making,
+  trend-following, or generic direction strategy.
+
+### Signal-to-fill timing is part of the prediction
+
+The feature timestamp, signal timestamp, order submission, and executable
+fill are different times. The current policy's lower-third guard is based
+on the completed feature-candle close relative to the quiet-base low, while
+the paper market order is sized from the later ticker ask and filled by the
+execution path. Therefore the close-time guard alone does NOT prove that
+the actual fill was early.
+
+Before any surge-only signal can be counted as an eligible entry, enforce
+the frozen late-entry limit again against the executable entry quote/fill
+used by the paper simulator. If the next-candle open, ask, spread, slippage,
+or gap has carried price beyond the allowed fraction of the base-to-surge
+move, reject it as NO_TRADE. Never assume a next-candle fill at a price
+that was not available. Record both signal-time and fill-time EQ, and test
+gap-up, spread widening, delayed execution, partial fill, and stale quote
+cases. Use Decimal throughout. The threshold and event definition must be
+frozen in the model-signal contract before evaluating held-out results.
+
+### Required proof, not just a plausible architecture
+
+Do not claim the bot predicts surges successfully because it has a model,
+high confidence, passing unit tests, or a surge-only decision gate. Success
+requires repeatable, point-in-time, held-out event replay with:
+- calibrated surge probabilities and a declared probability threshold;
+- event precision/recall and false alarms per symbol/day and per full scan;
+- first eligible signal time, signal price, executable entry price, and
+  lead time relative to the base low and surge expansion;
+- entry-low quality (EQ), maximum adverse excursion, after-cost expectancy;
+- exit capture ratio (CR), exit giveback (GB), drawdown and exposure time;
+- spread, fees, slippage, tick/lot rounding, gaps, partial fills and rejected
+  late fills represented realistically;
+- chronological purged/embargoed splits and unseen-instrument holdout;
+- naive breakout and buy-and-hold baselines, sample sizes and date ranges;
+- stability by horizon, instrument, volatility/liquidity regime and period.
+
+Use a full-universe scan. A good result on one hand-picked symbol is not
+evidence of a working predictor. The TOWNS/USDT owner observation is a
+reference case to investigate, never a symbol-specific rule or proof by
+itself. Do not tune thresholds or labels to make that anecdote pass.
+
+### Scope and code hygiene
+
+Keep the production path minimal: validated market data -> point-in-time
+surge features -> calibrated upward-surge forecast -> quiet-base and
+late-entry eligibility -> cost-aware LONG-only decision -> independent
+risk gate -> paper execution -> protective exit -> immutable evaluation
+record.
+
+Keep research-only code out of production training, promotion and order
+paths. Cross-venue or other auxiliary research is not a production feature
+unless it has point-in-time coverage, unseen-instrument evidence and a
+measured after-cost improvement. Remove unused research and duplicate
+abstractions only after proving there are no production callers and keeping
+legacy persisted data readable. Prefer deleting dead code over maintaining
+large, unvalidated frameworks. Do not delete a helper that the upward-surge
+label or evaluation path actually uses.
+
+The current decision path is surge-led and requires a calibrated surge
+forecast, cost estimate and quiet-base context before proposing LONG. That
+is directionally aligned with this mission, but it is not proof of predictive
+performance. Preserve the fail-closed NO_TRADE behaviour.
+
+### Immediate priorities
+
+1. Close the signal-to-fill late-entry gap described above. Add regression
+   tests for a next-candle gap/ask that crosses the frozen late-entry limit.
+2. Finish the event-driven, after-cost, full-universe surge evaluation and
+   report real held-out results. Do not report fabricated or synthetic
+   metrics as market evidence; synthetic fixtures are for correctness tests.
+3. Audit surge label construction and feature timing for look-ahead,
+   overlapping labels, unclosed candles, survivorship/listing bias and
+   corporate-action contamination. Freeze label/feature versions.
+4. Validate the exit path against CR, GB and maximum adverse excursion.
+   Send concrete exit-path defects to the execution lane with file:line,
+   impact and a reproducible case.
+5. Remove remaining off-mission directional/SHORT/cross-venue research and
+   dead code in small, tested PRs. Keep legacy database and model-registry
+   reads compatible. No new architecture or model family until the baseline
+   has credible held-out evidence.
+6. Keep all runtime activity paper-only. Never enable live trading, use real
+   exchange credentials, mutate owner-local stores, or bypass promotion gates.
+
+### Status correction
+
+Merged work already visible in the inspected main history includes:
+- PR #299: surge-only decision proposal policy.
+- PR #302: removal of off-mission first-passage research.
+- PR #303: removal of unreachable SHORT support from Spot execution.
+
+Do not re-run these as if they are still pending. Re-check main and the
+current coordination files before assigning remaining cleanup. The older
+"VERIFIED SNAPSHOT" and queue entries above are historical notes, not
+evidence of current state; re-verify them against main before acting.
