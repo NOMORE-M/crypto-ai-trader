@@ -4446,6 +4446,63 @@ def test_linear_model_trains_calibrates_and_serialises_without_test_leakage() ->
     assert forecast.expected_return <= forecast.upper_return_bound
 
 
+def test_c2_surge_forecast_characterization_is_stable() -> None:
+    """Freeze the production forecast path before first-passage research is removed."""
+    selected_candle = candle(0, "100")
+    features = PredictionFeatures.from_analysis(analysis_for(selected_candle))
+    feature_names = (*_LINEAR_FEATURE_NAMES, *_BASE_MISSINGNESS_FEATURE_NAMES)
+    feature_count = len(feature_names)
+    zeros = tuple(0.0 for _ in range(feature_count))
+    artifact = LinearModelArtifact(
+        model_id="c2-surge-characterization",
+        model_version="fixture-1",
+        horizon=HORIZON_1M,
+        training_data_cutoff=BASE - timedelta(days=1),
+        feature_names=feature_names,
+        feature_means=zeros,
+        feature_scales=tuple(1.0 for _ in range(feature_count)),
+        direction_weights=tuple((0.0, *zeros) for _ in range(3)),
+        surge_weights=(0.0, *zeros),
+        return_weights=(0.02, *zeros),
+        direction_temperature=1.0,
+        surge_temperature=1.0,
+        interval_radius=0.01,
+        calibrated=True,
+        training_sample_count=60,
+        calibration_sample_count=20,
+        feature_schema_version=3,
+        surge_label_version=5,
+        training_instruments=("BTC/USDT",),
+        calibration_expected_calibration_error=0.05,
+        calibration_surge_positive_count=10,
+        calibration_surge_negative_count=10,
+        calibration_direction_expected_calibration_error=0.05,
+        calibration_direction_up_count=10,
+        calibration_direction_down_count=10,
+        calibration_direction_neutral_count=10,
+        direction_calibrated=True,
+        calibration_fit_sample_count=10,
+        calibration_method_version=3,
+        outcome_sampling_method_version=6,
+        surge_label_configuration_fingerprint="a" * 64,
+        market_feature_definition_version=13,
+        timeframe="1m",
+    )
+
+    forecast = LinearPredictionModel(artifact).predict(features, HORIZON_1M)
+
+    assert forecast.model_id == "c2-surge-characterization"
+    assert forecast.model_version == "fixture-1"
+    assert forecast.training_data_cutoff == BASE - timedelta(days=1)
+    assert forecast.probability_up == Decimal("0.3333333333333333")
+    assert forecast.probability_down == Decimal("0.3333333333333333")
+    assert forecast.surge_probability == Decimal("0.5")
+    assert forecast.expected_return == Decimal("0.02")
+    assert forecast.lower_return_bound == Decimal("0.01")
+    assert forecast.upper_return_bound == Decimal("0.03")
+    assert forecast.calibrated is True
+
+
 def test_linear_model_prediction_clamps_softmax_rounding_to_probability_simplex() -> None:
     split = diverse_walk_forward_split()
     candidate = LinearModelTrainer(
