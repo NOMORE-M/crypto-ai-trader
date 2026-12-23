@@ -216,6 +216,7 @@ async def test_legacy_short_flag_does_not_reclassify_binance_spot_instrument() -
     )
 
     assert adapter.capabilities.product_types == ("spot",)
+    adapter._validate_instrument(legacy_pair)
     assert adapter._symbol(legacy_pair) == "BTCUSDT"
     assert legacy_pair.supports_short is True
     await adapter.close()
