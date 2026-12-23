@@ -1631,14 +1631,14 @@ async def test_ambiguous_order_timeout_is_resolved_by_query_after_restart(
                 )
             duplicate_fills = [
                 {
-                    "id": 7,
+                    "tradeId": 7,
                     "price": "100",
                     "qty": "0.1",
                     "commission": "0.01",
                     "commissionAsset": "USDT",
                 },
                 {
-                    "id": 7,
+                    "tradeId": 7,
                     "price": "100",
                     "qty": "0.1",
                     "commission": "0.01",
