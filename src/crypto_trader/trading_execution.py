@@ -363,7 +363,6 @@ def _require_spot_plan_instrument(instrument: Instrument) -> None:
         instrument.market_type != "crypto"
         or instrument.product_type != "spot"
         or not instrument.supports_long
-        or instrument.supports_short
         or not instrument.is_active
     ):
         raise ValueError("Accumulation plans require an active long-only crypto Spot instrument.")
@@ -426,10 +425,9 @@ class PaperExecutionConfig:
 
     The initial engine supports one quote-currency account (USDT by default).
     Fees and slippage are explicit deterministic assumptions, not exchange
-    observations. A short position is permitted only when the Instrument says
-    it supports shorting; 100% of net short-sale proceeds are reserved as
-    collateral. Funding and borrow charges are not modelled by this Spot-first
-    release and must be added before derivatives are simulated.
+    observations. Execution is long-only Spot: entries are BUY orders and
+    exits are reduce-only SELL orders. Legacy signed rows remain readable but
+    cannot be created or managed by the current paper execution path.
     """
 
     database_path: str | Path = "data/paper_trading.sqlite3"
@@ -619,7 +617,7 @@ class PaperFill:
 
 @dataclass(frozen=True, slots=True)
 class PaperPosition:
-    """One net position; positive quantity is long and negative is short."""
+    """Persisted position view; negative quantities are legacy rows only."""
 
     instrument: Instrument
     quantity: Decimal
@@ -1954,37 +1952,23 @@ class SQLitePaperTradingStore:
             base_delta = _ZERO
 
             if order.reduce_only:
-                if order.side is OrderSide.SELL:
-                    if old_quantity <= _ZERO or quantity > old_quantity:
-                        raise TradingExecutionError(
-                            "Reduce-only SELL must not exceed an existing long position."
-                        )
-                    realised_pnl = (price - average_entry) * quantity - fee
-                    new_quantity = old_quantity - quantity
-                    cash_delta = notional - fee
-                    daily_delta = (price - average_entry) * quantity - fee
-                    base_delta = -quantity
-                else:
-                    if old_quantity >= _ZERO or quantity > abs(old_quantity):
-                        raise TradingExecutionError(
-                            "Reduce-only BUY must not exceed an existing short position."
-                        )
-                    release = position_reserved * (quantity / abs(old_quantity))
-                    realised_pnl = (average_entry - price) * quantity - fee
-                    new_quantity = old_quantity + quantity
-                    new_position_reserved = position_reserved - release
-                    cash_delta = -(notional + fee)
-                    reserved_delta = -release
-                    daily_delta = (average_entry - price) * quantity - fee
-                    base_delta = quantity
-                    if cash + cash_delta < total_reserved + reserved_delta:
-                        raise TradingExecutionError(
-                            "Insufficient unreserved quote balance to cover the short."
-                        )
+                if order.side is not OrderSide.SELL:
+                    raise TradingExecutionError(
+                        "Paper execution does not support legacy short-position cover orders."
+                    )
+                if old_quantity <= _ZERO or quantity > old_quantity:
+                    raise TradingExecutionError(
+                        "Reduce-only SELL must not exceed an existing long position."
+                    )
+                realised_pnl = (price - average_entry) * quantity - fee
+                new_quantity = old_quantity - quantity
+                cash_delta = notional - fee
+                daily_delta = (price - average_entry) * quantity - fee
+                base_delta = -quantity
             elif order.side is OrderSide.BUY:
                 if old_quantity < _ZERO:
                     raise TradingExecutionError(
-                        "A BUY cannot flip or cover a short position unless reduce_only is true."
+                        "A legacy negative paper position is read-only."
                     )
                 cost = notional + fee
                 if cash - total_reserved < cost:
@@ -1997,31 +1981,13 @@ class SQLitePaperTradingStore:
                 daily_delta = -fee
                 base_delta = quantity
             else:
-                if old_quantity > _ZERO:
-                    raise TradingExecutionError(
-                        "A SELL cannot flip or reduce a long position unless reduce_only is true."
-                    )
-                if not order.instrument.supports_short:
-                    raise TradingExecutionError(
-                        "Instrument does not support paper short positions."
-                    )
-                proceeds = notional - fee
-                new_quantity = old_quantity - quantity
-                absolute_new = abs(new_quantity)
-                new_average = (
-                    (abs(old_quantity) * average_entry + quantity * price) / absolute_new
-                )
-                new_position_reserved = position_reserved + proceeds
-                reserved_delta = proceeds
-                cash_delta = proceeds
-                daily_delta = -fee
-                base_delta = -quantity
+                raise TradingExecutionError("paper_short_entries_not_supported")
 
             new_cash = cash + cash_delta
             new_total_reserved = total_reserved + reserved_delta
             if new_cash < new_total_reserved:
                 raise TradingExecutionError(
-                    "Paper cash cannot fall below reserved short collateral."
+                    "Paper cash cannot fall below reserved balances."
                 )
             if new_quantity == _ZERO:
                 new_average = _ZERO
@@ -3091,6 +3057,15 @@ class TradingExecutionModule(OrderExecutor):
                 )
                 return self._require_result(order.client_order_id)
 
+            if order.side is OrderSide.SELL and not order.reduce_only:
+                self.store.set_order_state(
+                    order.client_order_id,
+                    OrderStatus.REJECTED,
+                    now,
+                    ("paper_short_entries_not_supported",),
+                )
+                return self._require_result(order.client_order_id)
+
             if _ticker_override is None:
                 try:
                     ticker = await self._get_valid_ticker(order.instrument)
@@ -3264,21 +3239,9 @@ class TradingExecutionModule(OrderExecutor):
     ) -> Decimal:
         if order.side is not OrderSide.BUY:
             return requested_quantity
-        position = self.store.get_position(order.instrument)
         _cash, _reserved, free_cash = self.store.available_cash(order.instrument.quote_asset)
         fee_multiplier = _ONE + self.config.fee_rate
-        if order.reduce_only and position.quantity < _ZERO:
-            reserved_release_per_unit = (
-                position.reserved_margin / abs(position.quantity)
-                if position.quantity != _ZERO
-                else _ZERO
-            )
-            denominator = price * fee_multiplier - reserved_release_per_unit
-            if denominator <= _ZERO:
-                return requested_quantity
-            affordable = max(_ZERO, free_cash) / denominator
-        else:
-            affordable = max(_ZERO, free_cash) / (price * fee_multiplier)
+        affordable = max(_ZERO, free_cash) / (price * fee_multiplier)
         return min(requested_quantity, affordable)
 
     async def _match_order(
@@ -3370,6 +3333,15 @@ class TradingExecutionModule(OrderExecutor):
         async with self._order_lock:
             for details in self.store.list_open_orders():
                 order = details.request
+                if order.side is OrderSide.SELL and not order.reduce_only:
+                    self.store.set_order_state(
+                        order.client_order_id,
+                        OrderStatus.CANCELLED,
+                        self.clock.now_utc(),
+                        ("paper_short_entries_not_supported",),
+                    )
+                    results.append(self._require_result(order.client_order_id))
+                    continue
                 if (
                     not order.reduce_only
                     and self.store.protective_monitor_entries_halted(
@@ -3723,14 +3695,14 @@ class TradingExecutionModule(OrderExecutor):
         ):
             raise ValueError("trailing_distance_fraction must be between zero and one.")
         position = self.store.get_position(instrument)
-        if position.quantity == _ZERO:
-            raise PaperPortfolioError("A protective exit requires an open position.")
-        protected_quantity = abs(position.quantity) if quantity is None else quantity
+        if position.quantity <= _ZERO:
+            raise PaperPortfolioError("A protective exit requires an open long Spot position.")
+        protected_quantity = position.quantity if quantity is None else quantity
         if (
             not isinstance(protected_quantity, Decimal)
             or not protected_quantity.is_finite()
             or protected_quantity <= _ZERO
-            or protected_quantity > abs(position.quantity)
+            or protected_quantity > position.quantity
         ):
             raise ValueError(
                 "Protective exit quantity must be positive and within the open position."
@@ -3752,26 +3724,15 @@ class TradingExecutionModule(OrderExecutor):
         ):
             raise ValueError("Protective exit notional is below the instrument minimum.")
 
-        if position.quantity > _ZERO:
-            if (
-                trailing_activation_price is not None
-                and trailing_activation_price <= position.average_entry_price
-            ):
-                raise ValueError("A long trailing stop must activate above average entry.")
-            if stop_loss_price is not None and stop_loss_price >= position.average_entry_price:
-                raise ValueError("A long-position stop-loss must be below average entry.")
-            if take_profit_price is not None and take_profit_price <= position.average_entry_price:
-                raise ValueError("A long-position take-profit must be above average entry.")
-        else:
-            if (
-                trailing_activation_price is not None
-                and trailing_activation_price >= position.average_entry_price
-            ):
-                raise ValueError("A short trailing stop must activate below average entry.")
-            if stop_loss_price is not None and stop_loss_price <= position.average_entry_price:
-                raise ValueError("A short-position stop-loss must be above average entry.")
-            if take_profit_price is not None and take_profit_price >= position.average_entry_price:
-                raise ValueError("A short-position take-profit must be below average entry.")
+        if (
+            trailing_activation_price is not None
+            and trailing_activation_price <= position.average_entry_price
+        ):
+            raise ValueError("A long trailing stop must activate above average entry.")
+        if stop_loss_price is not None and stop_loss_price >= position.average_entry_price:
+            raise ValueError("A long-position stop-loss must be below average entry.")
+        if take_profit_price is not None and take_profit_price <= position.average_entry_price:
+            raise ValueError("A long-position take-profit must be above average entry.")
 
         now = _aware_utc(self.clock.now_utc(), "clock time")
         normalised_horizon_exit_at = (
@@ -3860,7 +3821,11 @@ class TradingExecutionModule(OrderExecutor):
             if position.quantity == _ZERO:
                 self.store.delete_exit_plan(plan.instrument)
                 continue
-            plan_quantity = min(plan.quantity, abs(position.quantity))
+            if position.quantity < _ZERO:
+                # Preserve old signed rows for read-only inspection; never
+                # generate short-side protection from a legacy paper position.
+                continue
+            plan_quantity = min(plan.quantity, position.quantity)
             if plan_quantity <= _ZERO:
                 self.store.delete_exit_plan(plan.instrument)
                 continue
@@ -3881,34 +3846,19 @@ class TradingExecutionModule(OrderExecutor):
                 and plan.trailing_distance_fraction is not None
             ):
                 distance = plan.trailing_distance_fraction
-                if position.quantity > _ZERO:
-                    if trailing_extreme is None:
-                        if ticker.last_price >= plan.trailing_activation_price:
-                            trailing_extreme = ticker.last_price
-                            trailing_stop = ticker.last_price * (_ONE - distance)
-                    elif ticker.last_price > trailing_extreme:
+                if trailing_extreme is None:
+                    if ticker.last_price >= plan.trailing_activation_price:
                         trailing_extreme = ticker.last_price
-                        candidate = trailing_extreme * (_ONE - distance)
-                        trailing_stop = (
-                            candidate if trailing_stop is None else max(trailing_stop, candidate)
-                        )
-                    trailing_triggered = (
-                        trailing_stop is not None and ticker.last_price <= trailing_stop
+                        trailing_stop = ticker.last_price * (_ONE - distance)
+                elif ticker.last_price > trailing_extreme:
+                    trailing_extreme = ticker.last_price
+                    candidate = trailing_extreme * (_ONE - distance)
+                    trailing_stop = (
+                        candidate if trailing_stop is None else max(trailing_stop, candidate)
                     )
-                else:
-                    if trailing_extreme is None:
-                        if ticker.last_price <= plan.trailing_activation_price:
-                            trailing_extreme = ticker.last_price
-                            trailing_stop = ticker.last_price * (_ONE + distance)
-                    elif ticker.last_price < trailing_extreme:
-                        trailing_extreme = ticker.last_price
-                        candidate = trailing_extreme * (_ONE + distance)
-                        trailing_stop = (
-                            candidate if trailing_stop is None else min(trailing_stop, candidate)
-                        )
-                    trailing_triggered = (
-                        trailing_stop is not None and ticker.last_price >= trailing_stop
-                    )
+                trailing_triggered = (
+                    trailing_stop is not None and ticker.last_price <= trailing_stop
+                )
                 if (
                     trailing_extreme != plan.trailing_extreme_price
                     or trailing_stop != plan.trailing_stop_price
@@ -3925,46 +3875,25 @@ class TradingExecutionModule(OrderExecutor):
                     )
 
             trigger: str | None = None
-            if position.quantity > _ZERO:
-                if (
-                    plan.stop_loss_price is not None
-                    and ticker.last_price <= plan.stop_loss_price
-                ):
-                    trigger = "stop-loss"
-                elif trailing_triggered:
-                    trigger = "trailing-stop"
-                elif (
-                    plan.take_profit_price is not None
-                    and ticker.last_price >= plan.take_profit_price
-                ):
-                    trigger = "take-profit"
-                elif (
-                    plan.horizon_exit_at is not None
-                    and _aware_utc(self.clock.now_utc(), "clock time")
-                    >= plan.horizon_exit_at
-                ):
-                    trigger = "horizon-expiry"
-                exit_side = OrderSide.SELL
-            else:
-                if (
-                    plan.stop_loss_price is not None
-                    and ticker.last_price >= plan.stop_loss_price
-                ):
-                    trigger = "stop-loss"
-                elif trailing_triggered:
-                    trigger = "trailing-stop"
-                elif (
-                    plan.take_profit_price is not None
-                    and ticker.last_price <= plan.take_profit_price
-                ):
-                    trigger = "take-profit"
-                elif (
-                    plan.horizon_exit_at is not None
-                    and _aware_utc(self.clock.now_utc(), "clock time")
-                    >= plan.horizon_exit_at
-                ):
-                    trigger = "horizon-expiry"
-                exit_side = OrderSide.BUY
+            if (
+                plan.stop_loss_price is not None
+                and ticker.last_price <= plan.stop_loss_price
+            ):
+                trigger = "stop-loss"
+            elif trailing_triggered:
+                trigger = "trailing-stop"
+            elif (
+                plan.take_profit_price is not None
+                and ticker.last_price >= plan.take_profit_price
+            ):
+                trigger = "take-profit"
+            elif (
+                plan.horizon_exit_at is not None
+                and _aware_utc(self.clock.now_utc(), "clock time")
+                >= plan.horizon_exit_at
+            ):
+                trigger = "horizon-expiry"
+            exit_side = OrderSide.SELL
             # Once a trigger is latched as deferred, a temporary price rebound
             # must not silently cancel the protective instruction.
             if plan.deferred_trigger is not None:
@@ -4087,21 +4016,25 @@ class TradingExecutionModule(OrderExecutor):
         instrument: Instrument,
         client_order_id: str,
     ) -> OrderResult:
-        """Submit a market reduce-only exit after cancelling resting orders."""
+        """Submit a market reduce-only SELL for an open long Spot position."""
         self._ensure_open()
+        position = self.store.get_position(instrument)
+        if position.quantity == _ZERO:
+            raise PaperPortfolioError("No open paper position exists for this instrument.")
+        if position.quantity < _ZERO:
+            raise PaperPortfolioError(
+                "Legacy negative paper positions are read-only and cannot be traded."
+            )
         await self._cancel_open_orders_for_instrument(
             instrument,
             "cancelled_before_manual_position_exit",
         )
-        position = self.store.get_position(instrument)
-        if position.quantity == _ZERO:
-            raise PaperPortfolioError("No open paper position exists for this instrument.")
         return await self.submit_order(
             OrderRequest(
                 instrument=instrument,
-                side=OrderSide.SELL if position.quantity > _ZERO else OrderSide.BUY,
+                side=OrderSide.SELL,
                 order_type=OrderType.MARKET,
-                quantity=abs(position.quantity),
+                quantity=position.quantity,
                 client_order_id=client_order_id,
                 created_at=self.clock.now_utc(),
                 reduce_only=True,
