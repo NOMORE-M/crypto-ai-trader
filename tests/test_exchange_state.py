@@ -27,7 +27,7 @@ from crypto_trader.foundation import Instrument, OrderResult, OrderStatus
 NOW = datetime(2026, 12, 22, 12, 0, tzinfo=UTC)
 
 
-def instrument() -> Instrument:
+def instrument(*, legacy_supports_short: bool = False) -> Instrument:
     return Instrument(
         exchange_id="binance",
         symbol="BTC/USDT",
@@ -36,7 +36,7 @@ def instrument() -> Instrument:
         market_type="crypto",
         product_type="spot",
         supports_long=True,
-        supports_short=False,
+        supports_short=legacy_supports_short,
         is_active=True,
         min_quantity=Decimal("0.001"),
         min_notional=Decimal("10"),
@@ -45,8 +45,13 @@ def instrument() -> Instrument:
     )
 
 
-def snapshot(*, observed_at: datetime = NOW, quantity: str = "0.5") -> ExchangeAccountSnapshot:
-    pair = instrument()
+def snapshot(
+    *,
+    observed_at: datetime = NOW,
+    quantity: str = "0.5",
+    legacy_supports_short: bool = False,
+) -> ExchangeAccountSnapshot:
+    pair = instrument(legacy_supports_short=legacy_supports_short)
     return ExchangeAccountSnapshot(
         balances=(
             ExchangeBalance("BTC", Decimal(quantity), Decimal("0")),
@@ -107,6 +112,22 @@ async def test_snapshot_round_trip_survives_close_and_reopen(tmp_path) -> None:
     assert actual.open_orders[0].status is OrderStatus.PARTIALLY_FILLED
     assert actual.open_orders[0].fee_currency == "USDT"
     assert reopened.revision() == 1
+    reopened.close()
+
+
+@pytest.mark.asyncio
+async def test_legacy_supports_short_field_survives_state_snapshot_round_trip(tmp_path) -> None:
+    database = tmp_path / "legacy-local-state.sqlite3"
+    legacy = snapshot(legacy_supports_short=True)
+    store = SQLiteLocalExchangeState(database)
+    assert store.replace_snapshot(legacy) == 1
+    store.close()
+
+    reopened = SQLiteLocalExchangeState(database)
+    actual = await reopened.snapshot()
+
+    assert actual.positions[0].instrument.supports_short is True
+    assert actual == legacy
     reopened.close()
 
 

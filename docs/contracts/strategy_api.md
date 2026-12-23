@@ -45,7 +45,7 @@ Strategy code must not import Binance clients, signed REST helpers, venue error 
 
 - `AccumulationTranche(limit_price, budget_fraction)`: one predeclared limit BUY level.
 - `SpotAccumulationPlan(plan_id, instrument, quote_budget, fee_reserve_fraction, tranches)`: an operator-frozen overall quote budget and descending tranche schedule.
-- Instrument must be active crypto Spot, long-capable and not short-capable.
+- Instrument must be active crypto Spot and long-capable. Product identity defines Spot scope; legacy `supports_short` metadata is retained for old rows but does not authorize short execution. Entries are BUY orders; exits are reduce-only SELL orders.
 - Prices and fractions are caller-specified. Tranche fractions are positive and sum to at most one. Any unallocated quote budget remains cash; a failed/unfilled tranche does not increase the budget of another tranche.
 - Quote budget, fee reserve and price/quantity values use Decimal. Fee reserve is a quote-notional fraction.
 
