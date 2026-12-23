@@ -1215,6 +1215,37 @@ class BinanceSpotAdapter:
         async with self._order_lock:
             return await self._submit_order_locked(order)
 
+    @staticmethod
+    def _validate_available_balance(
+        order: OrderRequest,
+        balances: Mapping[str, ExchangeBalance],
+        price: Decimal,
+        fees: FeeSchedule,
+    ) -> None:
+        if order.side is OrderSide.BUY:
+            available = balances.get(
+                order.instrument.quote_asset,
+                ExchangeBalance(order.instrument.quote_asset, _ZERO),
+            ).free
+            required = order.quantity * price * (
+                Decimal("1") + fees.taker_fraction_for(order.side)
+            )
+            if required > available:
+                raise ExchangeAdapterError(
+                    ExchangeErrorCode.INSUFFICIENT_BALANCE,
+                    "Insufficient free quote balance for order and estimated fee.",
+                )
+        else:
+            available = balances.get(
+                order.instrument.base_asset,
+                ExchangeBalance(order.instrument.base_asset, _ZERO),
+            ).free
+            if order.quantity > available:
+                raise ExchangeAdapterError(
+                    ExchangeErrorCode.INSUFFICIENT_BALANCE,
+                    "Insufficient free base balance for Spot sell.",
+                )
+
     async def _submit_order_locked(self, order: OrderRequest) -> OrderResult:
         self._ensure_open()
         self._ensure_credentials()
@@ -1429,27 +1460,7 @@ class BinanceSpotAdapter:
         if violations:
             raise ExchangeAdapterError(ExchangeErrorCode.INVALID_ORDER, ",".join(violations))
         fees = await self.get_fee_schedule(order.instrument)
-        if order.side is OrderSide.BUY:
-            available = balances.get(
-                order.instrument.quote_asset,
-                ExchangeBalance(order.instrument.quote_asset, _ZERO),
-            ).free
-            required = order.quantity * price * (Decimal("1") + fees.taker_fraction_for(order.side))
-            if required > available:
-                raise ExchangeAdapterError(
-                    ExchangeErrorCode.INSUFFICIENT_BALANCE,
-                    "Insufficient free quote balance for order and estimated fee.",
-                )
-        else:
-            available = balances.get(
-                order.instrument.base_asset,
-                ExchangeBalance(order.instrument.base_asset, _ZERO),
-            ).free
-            if order.quantity > available:
-                raise ExchangeAdapterError(
-                    ExchangeErrorCode.INSUFFICIENT_BALANCE,
-                    "Insufficient free base balance for Spot sell.",
-                )
+        self._validate_available_balance(order, balances, price, fees)
 
         self._journal_put(order, symbol, fingerprint, "SUBMITTING", None)
         params: dict[str, str | int] = {
