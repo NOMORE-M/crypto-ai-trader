@@ -484,9 +484,21 @@ The workflow files under `.github/workflows/` may remain as optional automation,
 - **Change:** persistent per-exit-plan stale/unavailable quote streak, warning/error logging, and a three-consecutive-failure gate that blocks new risk-increasing entries while preserving reduce-only exits. A fresh valid quote resets that plan's streak.
 - **Regression coverage:** stale quote at protective-trigger revalidation, threshold entry block/recovery, partial reduce-only exit while halted, old-schema counter migration, and explicit limit-price invariant; all money-path `assert` guards in `trading_execution.py` are replaced with explicit errors.
 - **VM validation:** 23 December 2026, `bash scripts/vm_test.sh --no-merge w1/protective-monitor-fail-safe w2/c1-surge-only-decision-policy-20261223`; tested W1 code/test head `235bfd2ae54568ce41714130b768d7341c74dd03`, Ruff passed, strict mypy clean in 21 files, pytest **656 passed / 1 skipped**, 82% coverage. Worker 2's later `10fa4b5` commit changed only the approval record; the guarded merge-mode helper will re-test its exact current head before merging.
-- **Next gate:** owner-run `bash scripts/vm_test.sh w1/protective-monitor-fail-safe`; PR #300 is currently mergeable. PR #299 is excluded from this merge batch because current main has advanced and GitHub reports that branch unmergeable.
+- **Merged:** PR #300 completed its exact-head VMware acceptance and was merged; the task branch was deleted.
 - **Prior completion:** [PR #298](https://github.com/NOMORE-M/crypto-ai-trader/pull/298) unified the `snapshot() -> ExchangeAccountSnapshot` provider protocol and retained `spot.LocalExchangeState` as a compatibility alias; it is merged at `db5a2c92ecc61249f2b500083f5f942f7ebf2d3a`.
 - **Safety:** paper-only. The monitor gate does not enable live trading or modify owner-local databases, registries, model artifacts or the paper ledger.
+
+### Worker 1 status — VMware main-validation runner
+
+- **Complete — W1-0 — [PR #304](https://github.com/NOMORE-M/crypto-ai-trader/pull/304):** the validation-only runner accepts `main`, merge mode still rejects `main`, and the final summary prints one exact-head PASS/FAIL line per branch followed by `ALL_BRANCHES=`.
+- **Owner VMware result:** validation-only execution passed `main`, W1-0 and the W2 C2 branch at the heads recorded in the coordination file; `ALL_BRANCHES=PASS`. The supplied filtered output did not include detailed test totals or coverage.
+- **Merge:** PR #304 is merged; its remote branch was deleted.
+- **Safety:** the validation-only path keeps cleanup in dry-run mode and does not touch owner-local data or trading state.
+
+### Worker 1 status — Spot execution cleanup
+
+- **Active — W1-3 / C3 — [PR #303](https://github.com/NOMORE-M/crypto-ai-trader/pull/303):** remove executable SHORT paths from Spot paper execution while retaining legacy signed-position and instrument-metadata readability. A fresh exact-head validation is required after the W2 C2 merge advanced `main`.
+- **Safety:** paper-only; no live order, account endpoint, owner-local data, database, WAL/SHM, registry, model artifact or paper ledger is used or changed.
 
 ### Worker 2 status — surge-only cleanup, research and verification (23 December 2026)
 

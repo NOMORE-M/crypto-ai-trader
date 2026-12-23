@@ -46,7 +46,7 @@ The caller's entry/exit fee assumptions must be at least the configured paper fe
 
 ## Safety properties
 
-- Spot only: active crypto Spot instruments, long capability, no short support.
+- Spot only: active crypto Spot instruments. Product identity defines Spot scope; the legacy `supports_short` field is not used as an execution permission gate. New Spot entries are BUYs and exits are reduce-only SELLs.
 - Requires current price and quantity increments for limit ladders; validates minimum quantity and minimum notional after rounding.
 - Uses Decimal arithmetic and stable hashed client IDs. Replaying the same plan returns existing paper orders; reusing an ID for different order details is rejected by the paper ledger.
 - Entry orders are limit BUYs. Profit orders are limit SELLs with `reduce_only=True`. Regime exits are market SELLs with `reduce_only=True`.

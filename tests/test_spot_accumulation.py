@@ -67,7 +67,7 @@ class FakeMarketData:
         )
 
 
-def make_instrument() -> Instrument:
+def make_instrument(*, legacy_supports_short: bool = False) -> Instrument:
     return Instrument(
         exchange_id="fixture",
         symbol="BTC/USDT",
@@ -76,7 +76,7 @@ def make_instrument() -> Instrument:
         market_type="crypto",
         product_type="spot",
         supports_long=True,
-        supports_short=False,
+        supports_short=legacy_supports_short,
         min_quantity=Decimal("0.001"),
         min_notional=Decimal("10"),
         price_increment=Decimal("0.01"),
@@ -141,6 +141,24 @@ def test_entry_planner_rounds_down_and_reserves_quote_fees() -> None:
     repeated = SpotAccumulationPlanner.build_entry_orders(plan, NOW)
     assert first.client_order_id == repeated[0].client_order_id
     assert first.client_order_id != second.client_order_id
+
+
+def test_spot_plan_uses_product_identity_not_legacy_short_capability_flag() -> None:
+    instrument = make_instrument(legacy_supports_short=True)
+    plan = SpotAccumulationPlan(
+        plan_id="legacy-spot-metadata",
+        instrument=instrument,
+        quote_budget=Decimal("100"),
+        fee_reserve_fraction=Decimal("0"),
+        tranches=(AccumulationTranche(Decimal("90"), Decimal("1")),),
+    )
+
+    [entry] = SpotAccumulationPlanner.build_entry_orders(plan, NOW)
+
+    assert instrument.product_type == "spot"
+    assert instrument.supports_short is True
+    assert entry.side is OrderSide.BUY
+    assert entry.reduce_only is False
 
 
 def test_entry_planner_rejects_missing_exchange_increments_and_bad_price_order() -> None:
