@@ -31,6 +31,7 @@ from crypto_trader.foundation import (
     Instrument,
     MarketTicker,
     OrderRequest,
+    OrderResult,
     OrderSide,
     OrderStatus,
     OrderType,
@@ -1808,13 +1809,91 @@ async def test_binance_fee_schedule_includes_side_components_and_keeps_discount_
     assert fees.taker_fraction == Decimal("0.00142")
     assert fees.buyer_fraction == Decimal("0.00063")
     assert fees.seller_fraction == Decimal("0.00084")
+    assert fees.discount_asset == "BNB"
+    assert fees.discount_enabled_for_account
+    assert fees.discount_enabled_for_symbol
+    assert fees.standard_discount_multiplier == Decimal("0.25")
+    # Gross remains the default even when the account and symbol are eligible.
     assert fees.maker_fraction_for(OrderSide.BUY) == Decimal("0.00174")
     assert fees.maker_fraction_for(OrderSide.SELL) == Decimal("0.00195")
     assert fees.taker_fraction_for(OrderSide.BUY) == Decimal("0.00205")
     assert fees.taker_fraction_for(OrderSide.SELL) == Decimal("0.00226")
-    # Do not assume sufficient BNB exists when an eventual fill occurs.
-    assert fees.taker_fraction_for(OrderSide.BUY) > Decimal("0.001")
+    # The explicit estimate discounts standard rates only; tax/special remain.
+    assert fees.maker_fraction_for(
+        OrderSide.BUY, apply_bnb_discount=True
+    ) == Decimal("0.000765")
+    assert fees.maker_fraction_for(
+        OrderSide.SELL, apply_bnb_discount=True
+    ) == Decimal("0.00090")
+    assert fees.taker_fraction_for(
+        OrderSide.BUY, apply_bnb_discount=True
+    ) == Decimal("0.000925")
+    assert fees.taker_fraction_for(
+        OrderSide.SELL, apply_bnb_discount=True
+    ) == Decimal("0.00106")
+    assert replace(
+        fees,
+        discount_enabled_for_account=False,
+    ).taker_fraction_for(OrderSide.BUY, apply_bnb_discount=True) == Decimal("0.00205")
+    assert replace(
+        fees,
+        discount_enabled_for_symbol=False,
+    ).taker_fraction_for(OrderSide.BUY, apply_bnb_discount=True) == Decimal("0.00205")
     assert requests == ["/api/v3/time", "/api/v3/account/commission"]
+    await adapter.close()
+
+
+@pytest.mark.asyncio
+async def test_binance_order_fee_attribution_groups_assets_and_clears_single_asset_summary(
+) -> None:
+    clock = FakeClock()
+    pair = instrument()
+    requests: list[str] = []
+    trades = [
+        {"id": 1, "commission": "0.004", "commissionAsset": "USDT"},
+        # Duplicate trade IDs are ignored even if a replay reports another asset.
+        {"id": 1, "commission": "9", "commissionAsset": "BNB"},
+        {"id": 2, "commission": "0.002", "commissionAsset": "BNB"},
+        {"id": 3, "commission": "0.003", "commissionAsset": "USDT"},
+        {"id": 4, "commission": "0", "commissionAsset": ""},
+    ]
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(request.url.path)
+        if request.url.path == "/api/v3/time":
+            return httpx.Response(200, json={"serverTime": int(clock.now_utc().timestamp() * 1000)})
+        if request.url.path == "/api/v3/myTrades":
+            assert request.url.params["symbol"] == "BTCUSDT"
+            assert request.url.params["orderId"] == "123"
+            return httpx.Response(200, json=trades)
+        raise AssertionError(f"Unexpected mocked route: {request.url}")
+
+    adapter = make_adapter(httpx.MockTransport(handler), clock, pair)
+    attribution = await adapter.get_order_fee_attribution(pair, "123")
+
+    assert attribution.exchange_order_id == "123"
+    assert attribution.trade_count == 4
+    assert [(item.asset, item.amount) for item in attribution.commissions] == [
+        ("BNB", Decimal("0.002")),
+        ("USDT", Decimal("0.007")),
+    ]
+
+    # The legacy OrderResult only supports one fee asset. Do not leave a partial
+    # single-asset summary when the complete trade history shows multiple assets.
+    original = OrderResult(
+        client_order_id="client-123",
+        status=OrderStatus.FILLED,
+        updated_at=clock.now_utc(),
+        exchange_order_id="123",
+        filled_quantity=Decimal("0.5"),
+        average_fill_price=Decimal("100"),
+        fee_amount=Decimal("0.004"),
+        fee_currency="USDT",
+    )
+    enriched = await adapter._enrich_order_commission(pair, original)
+    assert enriched.fee_amount is None
+    assert enriched.fee_currency is None
+    assert requests == ["/api/v3/time", "/api/v3/myTrades", "/api/v3/myTrades"]
     await adapter.close()
 
 

@@ -56,7 +56,8 @@ Market orders use the market-specific lot/min-notional applicability fields when
 
 - `FeeSchedule` rates are Decimal fractions of notional (for example, 0.001 means 0.1%), not percentage points.
 - Maker/taker liquidity rates and buyer/seller side components are additive. The side-specific effective rate is the liquidity rate plus the BUY buyer component or SELL seller component.
-- Venue-specific discounts are not assumed by the normalized schedule. In particular, BNB discount eligibility and multi-asset commission attribution require separate evidence and implementation.
+- The Binance fee schedule preserves the gross standard, tax and special commission groups plus the API's discount flags, asset and multiplier. Gross side-specific rates remain the default. An explicit `apply_bnb_discount=True` estimate applies the returned multiplier to standard commission only, and only when both account and symbol flags are enabled and the discount asset is BNB; tax and special components remain undiscounted. This is an estimate, not a guarantee that BNB is available when the fill occurs.
+- `BinanceSpotAdapter.get_order_fee_attribution()` reads the order's unique `myTrades` rows and totals `commission` independently by `commissionAsset`. Unlike currency amounts are never added together. The generic `OrderResult` has one fee amount/currency pair, so commission enrichment clears that summary when fills charged more than one asset; callers can use the Binance-specific attribution result for the complete breakdown.
 - `RateLimit` represents venue-published capacity and interval. An empty sequence means the adapter exposes no local quota model; it does not prove the venue has no limits.
 - `synchronize_clock()` returns server-minus-local UTC offset. Signed requests must use a synchronized timestamp policy and the configured receive window.
 
