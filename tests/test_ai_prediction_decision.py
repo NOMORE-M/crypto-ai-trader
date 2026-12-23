@@ -333,7 +333,6 @@ def test_uncalibrated_model_cannot_produce_trade_decision() -> None:
 def test_low_surge_probability_never_produces_short_on_short_capable_instrument() -> None:
     instrument = make_instrument(product_type="perpetual", supports_short=True)
     forecast = make_forecast(
-
         surge_probability=Decimal("0.10"),
         expected_return=Decimal("-0.03"),
     )
