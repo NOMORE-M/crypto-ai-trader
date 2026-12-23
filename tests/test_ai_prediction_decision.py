@@ -17,6 +17,7 @@ from crypto_trader.ai_prediction_decision import (
     PredictionHorizon,
     PredictionInputError,
     RiskLimits,
+    TradeDecision,
 )
 from crypto_trader.foundation import (
     Instrument,
@@ -939,6 +940,28 @@ def test_risk_limits_reject_boolean_integer_and_age_values() -> None:
     with pytest.raises(ValueError, match="Maximum market-price age"):
         make_limits(maximum_market_price_age_seconds=True)  # type: ignore[arg-type]
 
+
+
+
+def test_legacy_trade_decision_without_policy_version_defaults_to_version_one() -> None:
+    decision = TradeDecision(
+        instrument=make_instrument(),
+        horizon=HORIZON,
+        direction=TradeDirection.NO_TRADE,
+        confidence=Decimal("0"),
+        expected_return=Decimal("0"),
+        probability_up=Decimal("0"),
+        probability_down=Decimal("0"),
+        surge_probability=Decimal("0"),
+        is_surge=False,
+        estimated_round_trip_cost=None,
+        assessed_at=NOW,
+        model_id="legacy-model",
+        model_version="legacy",
+        reasons=("legacy_decision",),
+    )
+
+    assert decision.decision_policy_version == 1
 
 def test_prediction_features_preserve_namespaced_market_features() -> None:
     analysis = make_analysis()
