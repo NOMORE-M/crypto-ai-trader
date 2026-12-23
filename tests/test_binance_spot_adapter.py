@@ -212,6 +212,65 @@ async def test_binance_adapter_is_read_only_by_default() -> None:
 
 
 @pytest.mark.asyncio
+async def test_binance_submit_replays_terminal_journal_result_without_new_order(
+    tmp_path,
+    monkeypatch,
+) -> None:
+    clock = FakeClock()
+    pair = instrument()
+    requests: list[httpx.Request] = []
+    adapter = make_adapter(
+        httpx.MockTransport(
+            lambda request: (
+                requests.append(request),
+                pytest.fail(f"Unexpected HTTP request: {request.method} {request.url}"),
+            )[0]
+        ),
+        clock,
+        pair,
+        allow_trading=True,
+        journal_path=str(tmp_path / "terminal-order-journal.sqlite3"),
+    )
+    request = order(clock, pair)
+    symbol = adapter._symbol(pair)
+    fingerprint = BinanceSpotAdapter._fingerprint(request)
+    recorded = OrderResult(
+        client_order_id=request.client_order_id,
+        status=OrderStatus.FILLED,
+        updated_at=clock.now_utc(),
+        filled_quantity=Decimal("0.1"),
+        average_fill_price=Decimal("100"),
+    )
+    journal_lookups: list[str] = []
+    query_calls: list[str] = []
+
+    def journal_get(client_order_id: str):
+        journal_lookups.append(client_order_id)
+        return symbol, fingerprint, "FILLED"
+
+    async def query_order(_instrument, client_order_id: str):
+        query_calls.append(client_order_id)
+        return None
+
+    def journal_result(client_order_id: str):
+        assert client_order_id == request.client_order_id
+        return recorded
+
+    monkeypatch.setattr(adapter, "_journal_get", journal_get)
+    monkeypatch.setattr(adapter, "_query_order", query_order)
+    monkeypatch.setattr(adapter, "_journal_result", journal_result)
+
+    try:
+        result = await adapter.submit_order(request)
+        assert result == recorded
+        assert journal_lookups == [request.client_order_id]
+        assert query_calls == [request.client_order_id]
+        assert requests == []
+    finally:
+        await adapter.close()
+
+
+@pytest.mark.asyncio
 async def test_signed_request_rechecks_credentials_before_constructing_signature(
     monkeypatch,
 ) -> None:

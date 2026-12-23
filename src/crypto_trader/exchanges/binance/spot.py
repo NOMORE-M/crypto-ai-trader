@@ -1246,6 +1246,38 @@ class BinanceSpotAdapter:
                     "Insufficient free base balance for Spot sell.",
                 )
 
+    async def _recover_existing_order(
+        self,
+        order: OrderRequest,
+        symbol: str,
+        fingerprint: str,
+    ) -> OrderResult | None:
+        existing = self._journal_get(order.client_order_id)
+        if existing is None:
+            return None
+        old_symbol, old_fingerprint, old_status = existing
+        if old_symbol != symbol or old_fingerprint != fingerprint:
+            raise ExchangeAdapterError(
+                ExchangeErrorCode.DUPLICATE_ORDER_ID,
+                "Client order ID reused with different order details.",
+            )
+        result = await self._query_order(order.instrument, order.client_order_id)
+        if result is not None:
+            return result
+        recorded = self._journal_result(order.client_order_id)
+        if recorded is not None and old_status in {
+            "REJECTED", "FILLED", "CANCELLED", "EXPIRED"
+        }:
+            return recorded
+        raise ExchangeAdapterError(
+            ExchangeErrorCode.TIMEOUT_UNKNOWN,
+            (
+                "Existing client order ID cannot be safely resubmitted; "
+                "reconcile order state first."
+            ),
+            outcome_unknown=True,
+        )
+
     async def _submit_order_locked(self, order: OrderRequest) -> OrderResult:
         self._ensure_open()
         self._ensure_credentials()
@@ -1286,30 +1318,9 @@ class BinanceSpotAdapter:
             )
         symbol = self._symbol(order.instrument)
         fingerprint = self._fingerprint(order)
-        existing = self._journal_get(order.client_order_id)
-        if existing is not None:
-            old_symbol, old_fingerprint, old_status = existing
-            if old_symbol != symbol or old_fingerprint != fingerprint:
-                raise ExchangeAdapterError(
-                    ExchangeErrorCode.DUPLICATE_ORDER_ID,
-                    "Client order ID reused with different order details.",
-                )
-            result = await self._query_order(order.instrument, order.client_order_id)
-            if result is not None:
-                return result
-            recorded = self._journal_result(order.client_order_id)
-            if recorded is not None and old_status in {
-                "REJECTED", "FILLED", "CANCELLED", "EXPIRED"
-            }:
-                return recorded
-            raise ExchangeAdapterError(
-                ExchangeErrorCode.TIMEOUT_UNKNOWN,
-                (
-                    "Existing client order ID cannot be safely resubmitted; "
-                    "reconcile order state first."
-                ),
-                outcome_unknown=True,
-            )
+        recovered = await self._recover_existing_order(order, symbol, fingerprint)
+        if recovered is not None:
+            return recovered
 
         account = await self._account()
         permissions = account.get("permissions")
