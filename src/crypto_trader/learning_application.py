@@ -72,7 +72,6 @@ from .foundation import (
     recent_application_logs,
     verify_sqlite_startup_connection,
 )
-
 from .learning_labels import (
     HistoricalOutcomeLabeler,
     IncompleteOutcomeWindowError,
@@ -87,7 +86,6 @@ from .learning_labels import (
     _DEFAULT_SURGE_THRESHOLD,
     _has_partial_candles,
 )
-
 from .market_intelligence import (
     Candle,
     CandleBackfillResult,
