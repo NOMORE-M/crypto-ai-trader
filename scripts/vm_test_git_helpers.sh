@@ -1,4 +1,14 @@
 #!/usr/bin/env bash
+# Shared branch validation: main is testable only in validation-only mode.
+vm_test_branch_is_valid() {
+    local branch="$1"
+    local no_merge="$2"
+    if [[ "$branch" == "main" && "$no_merge" -eq 0 ]]; then
+        return 1
+    fi
+    git check-ref-format --branch "$branch" >/dev/null 2>&1
+}
+
 # Fetch a named remote task branch even when remote.origin.fetch is restricted.
 fetch_exact_remote_branch() {
     local branch="$1"
