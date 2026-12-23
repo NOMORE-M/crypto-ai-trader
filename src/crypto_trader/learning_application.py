@@ -8670,7 +8670,7 @@ class LocalApplicationOrchestrator:
                 timeframe=self.config.timeframe,
             ),
             config=prediction_config or _runtime_prediction_config(self.config),
-            decision_policy=decision_policy or DecisionPolicy(signal_mode="surge_only"),
+            decision_policy=decision_policy or DecisionPolicy(),
             clock=self.clock,
         )
         return self.model_ready
@@ -10984,7 +10984,7 @@ class LocalApplicationOrchestrator:
                     self.prediction = AIPredictionDecisionModule(
                         model=paper_router,
                         config=_runtime_prediction_config(self.config),
-                        decision_policy=DecisionPolicy(signal_mode="surge_only"),
+                        decision_policy=DecisionPolicy(),
                         clock=self.clock,
                     )
 
@@ -11777,7 +11777,7 @@ class LocalApplicationRuntime:
         prediction: AIPredictionDecisionModule | None = AIPredictionDecisionModule(
             model=model_router,
             config=_runtime_prediction_config(runtime_config),
-            decision_policy=DecisionPolicy(signal_mode="surge_only"),
+            decision_policy=DecisionPolicy(),
             clock=context.clock,
         )
 

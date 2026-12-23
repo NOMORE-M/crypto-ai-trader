@@ -267,26 +267,16 @@ class PredictionConfig:
 
 @dataclass(frozen=True, slots=True)
 class DecisionPolicy:
-    """Configurable signal selection, probability and after-cost edge thresholds."""
+    """Configure the upward-surge probability and after-cost edge thresholds."""
 
-    minimum_directional_probability: Decimal = Decimal("0.65")
     surge_probability_threshold: Decimal = Decimal("0.70")
     minimum_edge_after_costs: Decimal = _ZERO
-    signal_mode: str = "directional"
 
     def __post_init__(self) -> None:
-        _probability(
-            self.minimum_directional_probability,
-            "minimum directional probability",
-        )
         _probability(self.surge_probability_threshold, "surge probability threshold")
         _finite_decimal(self.minimum_edge_after_costs, "minimum edge after costs")
-        if self.minimum_directional_probability <= Decimal("0.5"):
-            raise ValueError("Minimum directional probability must exceed 0.5.")
         if self.minimum_edge_after_costs < _ZERO:
             raise ValueError("Minimum edge after costs cannot be negative.")
-        if self.signal_mode not in {"directional", "surge_only"}:
-            raise ValueError("Signal mode must be 'directional' or 'surge_only'.")
 
 
 @dataclass(frozen=True, slots=True)
@@ -323,11 +313,11 @@ class TradeDecision:
         if not self.reasons:
             raise ValueError("A decision must include at least one reason.")
         if self.direction is not TradeDirection.NO_TRADE and not self.requires_risk_approval:
-            raise ValueError("Directional decisions must require independent risk approval.")
+            raise ValueError("Trade proposals must require independent risk approval.")
 
 
 class TradeDecisionEngine:
-    """Convert forecast probabilities into a capability- and cost-aware proposal."""
+    """Convert calibrated upward-surge forecasts into LONG-only proposals."""
 
     def __init__(self, policy: DecisionPolicy | None = None) -> None:
         self.policy = policy or DecisionPolicy()
@@ -347,58 +337,25 @@ class TradeDecisionEngine:
         is_surge = forecast.surge_probability >= self.policy.surge_probability_threshold
         direction = TradeDirection.NO_TRADE
         reasons: list[str] = []
-        confidence = (
-            forecast.surge_probability
-            if self.policy.signal_mode == "surge_only"
-            else max(forecast.probability_up, forecast.probability_down)
-        )
+        confidence = forecast.surge_probability
 
         if not instrument.is_active:
             reasons.append("instrument_inactive")
         elif not forecast.calibrated:
             reasons.append("model_not_calibrated")
-        elif (
-            self.policy.signal_mode != "surge_only"
-            and not forecast.direction_calibrated
-        ):
-            reasons.append("direction_model_not_independently_calibrated")
         elif estimated_round_trip_cost is None:
             reasons.append("round_trip_cost_estimate_unavailable")
         else:
             required_edge = estimated_round_trip_cost + self.policy.minimum_edge_after_costs
-            if self.policy.signal_mode == "surge_only":
-                if not is_surge:
-                    reasons.append("upward_surge_probability_below_threshold")
-                elif not instrument.supports_long:
-                    reasons.append("long_not_supported_by_instrument")
-                elif forecast.expected_return <= required_edge:
-                    reasons.append("upward_surge_expected_return_does_not_cover_costs")
-                else:
-                    direction = TradeDirection.LONG
-                    confidence = forecast.surge_probability
-                    reasons.append("calibrated_upward_surge_and_after_cost_edge_met")
-            elif (
-                forecast.probability_up >= self.policy.minimum_directional_probability
-                and forecast.expected_return > required_edge
-            ):
-                if instrument.supports_long:
-                    direction = TradeDirection.LONG
-                    confidence = forecast.probability_up
-                    reasons.append("long_probability_and_after_cost_edge_met")
-                else:
-                    reasons.append("long_not_supported_by_instrument")
-            elif (
-                forecast.probability_down >= self.policy.minimum_directional_probability
-                and forecast.expected_return < -required_edge
-            ):
-                if instrument.supports_short:
-                    direction = TradeDirection.SHORT
-                    confidence = forecast.probability_down
-                    reasons.append("short_probability_and_after_cost_edge_met")
-                else:
-                    reasons.append("short_not_supported_by_instrument")
+            if not is_surge:
+                reasons.append("upward_surge_probability_below_threshold")
+            elif not instrument.supports_long:
+                reasons.append("long_not_supported_by_instrument")
+            elif forecast.expected_return <= required_edge:
+                reasons.append("upward_surge_expected_return_does_not_cover_costs")
             else:
-                reasons.append("directional_probability_or_after_cost_edge_not_met")
+                direction = TradeDirection.LONG
+                reasons.append("calibrated_upward_surge_and_after_cost_edge_met")
 
         if is_surge:
             reasons.append("upward_surge_probability_threshold_met")

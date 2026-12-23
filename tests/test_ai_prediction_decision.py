@@ -8,7 +8,6 @@ import pytest
 
 from crypto_trader.ai_prediction_decision import (
     AIPredictionDecisionModule,
-    DecisionPolicy,
     IndependentRiskManager,
     ModelForecast,
     ModelForecastError,
@@ -297,7 +296,7 @@ def test_prediction_module_returns_long_when_calibrated_and_after_cost_edge_is_m
     assert assessment.decision.direction is TradeDirection.LONG
     assert assessment.decision.is_surge is True
     assert assessment.decision.requires_risk_approval is True
-    assert assessment.decision.confidence == Decimal("0.80")
+    assert assessment.decision.confidence == Decimal("0.85")
 
 
 def test_missing_cost_estimate_fails_closed_to_no_trade() -> None:
@@ -310,7 +309,7 @@ def test_missing_cost_estimate_fails_closed_to_no_trade() -> None:
     assert "round_trip_cost_estimate_unavailable" in result.decision.reasons
 
 
-def test_uncalibrated_model_cannot_produce_directional_trade_decision() -> None:
+def test_uncalibrated_model_cannot_produce_trade_decision() -> None:
     module = AIPredictionDecisionModule(
         FixedModel(make_forecast(calibrated=False)),
         clock=FixedClock(),
@@ -324,27 +323,12 @@ def test_uncalibrated_model_cannot_produce_directional_trade_decision() -> None:
     assert "model_not_calibrated" in result.decision.reasons
 
 
-def test_spot_instrument_cannot_receive_short_decision() -> None:
-    forecast = make_forecast(
-        probability_up=Decimal("0.10"),
-        probability_down=Decimal("0.80"),
-        expected_return=Decimal("-0.03"),
-    )
-    module = AIPredictionDecisionModule(FixedModel(forecast), clock=FixedClock())
-    result = module.predict(
-        make_analysis(),
-        HORIZON,
-        estimated_round_trip_cost=Decimal("0.005"),
-    )
-    assert result.decision.direction is TradeDirection.NO_TRADE
-    assert "short_not_supported_by_instrument" in result.decision.reasons
-
-
-def test_short_decision_is_allowed_only_when_instrument_supports_it() -> None:
+def test_downward_forecast_never_produces_short_on_short_capable_instrument() -> None:
     instrument = make_instrument(product_type="perpetual", supports_short=True)
     forecast = make_forecast(
         probability_up=Decimal("0.10"),
         probability_down=Decimal("0.80"),
+        surge_probability=Decimal("0.10"),
         expected_return=Decimal("-0.03"),
     )
     module = AIPredictionDecisionModule(FixedModel(forecast), clock=FixedClock())
@@ -353,7 +337,9 @@ def test_short_decision_is_allowed_only_when_instrument_supports_it() -> None:
         HORIZON,
         estimated_round_trip_cost=Decimal("0.005"),
     )
-    assert result.decision.direction is TradeDirection.SHORT
+    assert result.decision.direction is TradeDirection.NO_TRADE
+    assert result.decision.confidence == Decimal("0.10")
+    assert "upward_surge_probability_below_threshold" in result.decision.reasons
 
 
 def test_surge_probability_does_not_force_a_trade() -> None:
@@ -373,7 +359,7 @@ def test_surge_probability_does_not_force_a_trade() -> None:
     assert result.decision.direction is TradeDirection.NO_TRADE
 
 
-def test_surge_only_mode_buys_calibrated_upward_surge_without_direction_vote() -> None:
+def test_calibrated_upward_surge_produces_long_without_direction_vote() -> None:
     forecast = make_forecast(
         probability_up=Decimal("0.10"),
         probability_down=Decimal("0.80"),
@@ -382,7 +368,6 @@ def test_surge_only_mode_buys_calibrated_upward_surge_without_direction_vote() -
     )
     module = AIPredictionDecisionModule(
         FixedModel(forecast),
-        decision_policy=DecisionPolicy(signal_mode="surge_only"),
         clock=FixedClock(),
     )
     result = module.predict(
@@ -396,7 +381,7 @@ def test_surge_only_mode_buys_calibrated_upward_surge_without_direction_vote() -
     assert "calibrated_upward_surge_and_after_cost_edge_met" in result.decision.reasons
 
 
-def test_surge_only_mode_never_shorts_and_rejects_surge_without_after_cost_edge() -> None:
+def test_upward_surge_without_after_cost_edge_abstains() -> None:
     forecast = make_forecast(
         probability_up=Decimal("0.05"),
         probability_down=Decimal("0.90"),
@@ -405,7 +390,6 @@ def test_surge_only_mode_never_shorts_and_rejects_surge_without_after_cost_edge(
     )
     module = AIPredictionDecisionModule(
         FixedModel(forecast),
-        decision_policy=DecisionPolicy(signal_mode="surge_only"),
         clock=FixedClock(),
     )
     result = module.predict(
@@ -903,22 +887,7 @@ def test_prediction_features_preserve_namespaced_market_features() -> None:
     assert prediction_features.additional_features["onchain.active_addresses"] == Decimal("1234")
     assert prediction_features.additional_features["derivatives.funding_rate"] == Decimal("0.0002")
 
-def test_directional_mode_requires_independent_direction_calibration() -> None:
-    forecast = make_forecast(direction_calibrated=False)
-    module = AIPredictionDecisionModule(
-        FixedModel(forecast),
-        clock=FixedClock(),
-    )
-    result = module.predict(
-        make_analysis(),
-        HORIZON,
-        estimated_round_trip_cost=Decimal("0.005"),
-    )
-    assert result.decision.direction is TradeDirection.NO_TRADE
-    assert "direction_model_not_independently_calibrated" in result.decision.reasons
-
-
-def test_surge_only_mode_does_not_require_direction_calibration() -> None:
+def test_surge_decision_does_not_require_direction_calibration() -> None:
     forecast = make_forecast(
         direction_calibrated=False,
         probability_up=Decimal("0.10"),
@@ -928,7 +897,6 @@ def test_surge_only_mode_does_not_require_direction_calibration() -> None:
     )
     module = AIPredictionDecisionModule(
         FixedModel(forecast),
-        decision_policy=DecisionPolicy(signal_mode="surge_only"),
         clock=FixedClock(),
     )
     result = module.predict(
