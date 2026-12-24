@@ -520,6 +520,41 @@ def test_surge_after_stop_is_neither_a_surge_nor_an_early_surge() -> None:
     assert label.is_early_surge is False
 
 
+def test_labeler_characterization_preserves_surge_and_exit_semantics() -> None:
+    horizon = PredictionHorizon("3m", timedelta(minutes=3))
+    rows = (
+        candle(0, "100", "101", "99"),
+        replace(candle(1, "102", "106", "99"), open=Decimal("100")),
+        candle(2, "103", "104", "101"),
+        candle(3, "104", "105", "102"),
+    )
+    features = PredictionFeatures.from_analysis(analysis_for(rows[0]))
+
+    label = _test_labeler().label(features, rows, horizon)
+
+    assert (
+        label.entry_price,
+        label.exit_price,
+        label.realised_return,
+        label.maximum_favourable_return,
+        label.maximum_adverse_return,
+        label.strategy_realised_return,
+        label.strategy_exit_reason,
+        label.time_to_surge_seconds,
+        label.is_early_surge,
+    ) == (
+        Decimal("100"),
+        Decimal("104"),
+        Decimal("0.04"),
+        Decimal("0.06"),
+        Decimal("-0.01"),
+        Decimal("0.03"),
+        "trailing-stop",
+        Decimal("59.999"),
+        True,
+    )
+
+
 def test_direction_deadband_labels_small_moves_as_no_trade() -> None:
     rows = (
         candle(0, "100"),
