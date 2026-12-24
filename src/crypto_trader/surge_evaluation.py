@@ -1490,7 +1490,7 @@ def build_surge_conditional_cohort(
             exclusions["non_5m_feature_timeframe"] += max(1, len(item.candles)) * len(horizons)
             continue
         candle_opens = [candle.open_time for candle in item.candles]
-        if any(right <= left for left, right in zip(candle_opens, candle_opens[1:])):
+        if any(right <= left for left, right in zip(candle_opens, candle_opens[1:], strict=False)):
             raise ValueError("Candle open timestamps must be strictly increasing.")
         for feature_index, feature_candle in enumerate(item.candles):
             if feature_index < 12:
