@@ -5,6 +5,7 @@
 - **Issue:** [#331 — enforce maximum entry unit cost at every paper BUY fill](https://github.com/NOMORE-M/crypto-ai-trader/issues/331)
 - **Contract dependency:** [#330 — canonical maximum entry unit cost](https://github.com/NOMORE-M/crypto-ai-trader/issues/330)
 - **Activation:** consume after this W2 PR is merged to main; do not duplicate or reinterpret the cap formula.
+- **Important current limitation:** main's paper matcher does not yet persist or enforce this field. The cap is not operational fill protection until W1 issue #331 is implemented, exact-head validated and merged.
 
 ## Canonical field and propagation
 
