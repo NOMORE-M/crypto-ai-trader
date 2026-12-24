@@ -1,6 +1,6 @@
 # W2-332 — production surge target timing audit
 
-**Audit baseline:** `main` at `99f2758300325f13455979d3a2521593cd53901b` (24 December 2026, Sydney).  
+**Audit baseline:** `main` at `3cb38fb5cce3c1888cc64a1c47544b6d69be018a` (24 December 2026, Sydney; includes W1 PR #341 paper BUY cap enforcement).  
 **Scope:** source, contract and synthetic-test inspection only. No label, feature, model, decision, evaluator or execution code was changed. No training, backfill, owner-store access, archive scan, replay or market-data evaluation was performed.
 
 ## Finding
@@ -35,7 +35,10 @@ Thus, the production binary label is a +5% event from the **next-candle-open ent
 - The decision policy's default probability threshold is 0.70 (`ai_prediction_decision.py:287-299`). `TradeDecisionEngine.decide()` tests the calibrated forecast's `surge_probability` against that threshold at `:357-434`; it also requires available cost, expected return greater than required costs, LONG support and quiet-base context. There is no early-probability or time-to-event input in this method.
 - The production lower-third entry eligibility guard is separate from the forecast target. For a valid decision, it requires the completed feature close to be no greater than `L * (1 + 0.05 / 3)`, where `L` is the quiet-base low supplied outside `PredictionFeatures` (`ai_prediction_decision.py:378-415`, `:461-502`). The twelve-candle, contiguous 5m quiet-base low is decision-only metadata and is removed from the model feature object (`:80-82`, `:145-205`). This guard says the feature close has not moved too far from the base; it does **not** make the model's probability an early-event probability.
 - The feature timestamp is the completed latest candle close: `MarketFeatureEngine.calculate()` sets `as_of=latest.close_time` at `market_intelligence.py:3680-4050`, and rejects market observations later than that cutoff at `:3714-3736`. The forecast/decision module also rejects a training-data cutoff that is not strictly earlier than the feature timestamp (`ai_prediction_decision.py:461-502`).
-- PR #338 is now merged as `99f2758300325f13455979d3a2521593cd53901b`. It carries the policy-v3 all-in unit-cost cap from eligible LONG decisions to model-generated BUY requests. This is still a price constraint, not a timing forecast. Actual paper-matcher enforcement, fresh-ask refusal and nullable persistence remain W1 issue #331; do not infer that a feature-close guard or order metadata alone prevents a next-candle gap/over-cap fill.
+- PR #338 merged the policy-v3 all-in unit-cost cap from eligible LONG decisions to model-generated BUY requests on `99f2758300325f13455979d3a2521593cd53901b`. W1 PR #341 completed the paper matcher implementation on current main `3cb38fb5cce3c1888cc64a1c47544b6d69be018a`; issue #331 is closed. The cap remains a price constraint, not a timing forecast.
+- Current `trading_execution.py` adds nullable Decimal-text persistence and restore (`:1023`, `:1147-1174`, `:1226-1228`, `:1278-1301`), compares the cap in idempotency equality (`:832-843`), and uses `_maximum_entry_unit_cost_rejection_reason()` (`:3405-3431`) before capped BUY mark/fill paths. It requires the matching fresh positive ask, applies one slippage, rounds upward to the tick when present, adds one quote fee, and fails closed over cap. The per-slice matcher gate is at `:3504`; open-order resume rechecks and preserves the cap at `:3665-3690`.
+- Synthetic execution regressions in `tests/test_trading_execution.py:478-806` cover exact/over boundaries, no-mutation rejection, missing ask without last-price fallback, stale/future/mismatched quotes, partial fill then breach, restart/idempotency and reduce-only SELL exemption. Legacy cap-less rows migrate to NULL at `:1350-1390`.
+- W1 issue #331 records owner no-merge validation for main `99f2758300325f13455979d3a2521593cd53901b` and branch head `53a4433c4baec72bbbd5309872d934b921920388`, with `ALL_BRANCHES=PASS`; no suite totals were supplied. This is paper-simulator protection only, not evidence of exchange fills or live execution.
 
 ## 3. Splits, calibration and leakage boundaries
 
@@ -50,7 +53,7 @@ Thus, the production binary label is a +5% event from the **next-candle-open ent
 1. A calibrated `surge_probability >= 0.70` supports the statement “the model predicts the full-horizon +5%-before-stop event.” It does not support “the model predicts an imminent/first-third surge.”
 2. A late full-horizon event remains a positive production label. The synthetic regression `test_surge_reached_late_in_horizon_is_not_an_early_surge` explicitly asserts `is_surge=True` and `is_early_surge=False` (`tests/test_learning_application.py:488-504`). This is the clearest boundary proof.
 3. The current probability's calibration and precision/recall are about any-horizon events. They cannot be reused as early-event calibration or early-event precision. The early metrics are descriptive slices of the selected full-horizon signals, not proof of a separately learned timing signal.
-4. The lower-third close guard can reject already-late feature candles, improving eligibility discipline, but it does not estimate the remaining time-to-target. A next-candle gap can also move the executable ask beyond the cap; W1 #331 must enforce the cap at the actual fill before the system can claim fill-side protection.
+4. The lower-third close guard can reject already-late feature candles, improving eligibility discipline, but it does not estimate the remaining time-to-target. W1 PR #341 now checks the all-in unit debit at each capped simulated BUY slice against the fresh ask and fee-inclusive cap, including after partial-fill restart. This closes the identified paper-matcher gap; it does not make the model probability an early-event forecast or establish real-exchange fill realism.
 5. Entry-low quality (EQ), lead time and false alarms should be evaluated for the signal population, with an explicit early-event outcome alongside the any-horizon outcome. Report distributions and calibration separately; no such new held-out results are produced by this source audit.
 
 ## 5. Design recommendation — no implementation in this task
@@ -80,7 +83,53 @@ If approved later, version the new label definition/fingerprint (the present sur
 - `tests/test_learning_application.py:6066-6127` verifies that the separate early research head fails closed without training class variation and remains uncalibrated when its validation audit has no positive class.
 - `tests/test_ai_prediction_decision.py:355-420` covers the 0.70 probability decision not forcing a trade when expected return does not cover cost, a calibrated LONG path, missing base context and rejection beyond the lower-third feature-close limit.
 - `tests/test_surge_evaluation.py:180-225` verifies separate early reporting and synthetic entry metrics. These are correctness fixtures only.
+- W1 paper fill regressions on current main, `tests/test_trading_execution.py:478-806`, cover capped BUY ask/slippage/tick/fee, exact and over-cap boundaries, no-mutation rejection, no ask fallback, stale/future/mismatched quote, partial breach, restart/idempotency and reduce-only SELL exemption. W1 issue #331 records owner VMware `ALL_BRANCHES=PASS` for main `99f2758300325f13455979d3a2521593cd53901b` and PR #341 head `53a4433c4baec72bbbd5309872d934b921920388`; no suite totals were in the pasted output.
 - No training, owner-data query, archive scan, evidence replay, real-data event-frequency estimate, held-out timing score, economic result or market-performance claim was produced. Issue #94 remains open.
+
+## Research-lead design clarification — quiet-base-conditional population
+
+The research lead asked that a future early-timing design specify the eligible training/calibration/test population and synthetic base-context boundaries. This is a proposal for review, not an approved implementation.
+
+### Population, defined only at the feature cutoff
+
+For each instrument, feature timestamp and horizon, start from the full scheduled feature-snapshot grid. Do not begin from positive events, model alerts or instruments that later surge. At feature cutoff t, define Q_t=1 only when:
+- the 12 immediately preceding candles are completed, contiguous 5m bars; the feature candle is excluded;
+- their minimum low L is positive and their base width (max high - L)/L is <=1%; and
+- the completed feature-candle close is <= L * (1 + 0.05/3).
+
+This eligibility uses only information available at t and stays outside `PredictionFeatures`. Incomplete/gapped/non-5m/invalid bases and a feature close above the frozen limit are excluded with explicit reasons, not counted as negative examples.
+
+### Training, calibration and test population
+
+The conditional early model's population is **all Q_t=1 rows**, including later early hits, late full-horizon hits, stop-first cases and rows with no surge. A valid quiet base with no later surge remains a negative outcome; a row with invalid base context is not a negative. Preserve natural prevalence and report eligible/excluded counts by horizon, time and instrument.
+
+Partition eligible rows per horizon using the existing chronological 70%/15%/15% structure and unseen-instrument holdout. Keep identical eligible row IDs, instrument holdouts and temporal cutoffs for all target comparisons. Fit normalization/model parameters on training only; fit calibration on an earlier purged validation subset; report calibration on the later validation audit subset; reserve temporal and unseen-instrument test rows for final evaluation only. Purge overlapping full forward outcome windows by instrument provenance/timeframe and enforce outcome-end boundaries before the next partition. The current additional embargo default is zero; any nonzero embargo must be predeclared, recorded and frozen before test evaluation. Do not sample only positives or only signals above a threshold.
+
+At inference, an early-conditional probability is in-domain only when the current feature-time base also satisfies Q_t=1. Outside that domain it is unavailable/not-applicable, not a zero-probability negative. Keep quiet-base metadata outside model features.
+
+### Conditional target design
+
+On the same Q_t=1 rows, propose four mutually exclusive horizon outcomes using the existing next-candle-open entry proxy, +5% target, configured stop-first ordering and first-target-candle close-time upper bound:
+1. early target: target before stop, with target-time upper bound <= H/3;
+2. late target: target before stop, after H/3 but by horizon end;
+3. stop first: stop occurs before the target;
+4. no target/stop by horizon: neither barrier occurs before horizon end.
+
+Then define P(early|Q_t) from state 1 and P(any|Q_t)=P(early|Q_t)+P(late|Q_t). The subset relation holds structurally, with stop-first and horizon-no-event diagnostics distinct. Both conditional outputs share the same eligible rows and partitions and are calibrated/evaluated on that population. The current all-universe `surge_probability` remains unchanged and is not interchangeable with these conditional probabilities. This is a proposal, not an approved architecture.
+
+Keep three questions separate: early-event probability; feature-time quiet-base/late-entry eligibility; and actual paper BUY fill eligibility. W1 PR #341 now persists the cap and enforces all-in debit per simulated fill slice against a fresh positive ask, but this is paper simulation, not real exchange execution.
+
+If approved, version the conditional target/state definition and sampling fingerprint, model artifact/forecast contract and evaluator outputs. Bump decision-policy version only if a conditional early probability is later consumed by production decisions. Preserve current v5 full-horizon labels and schema-v1/v2 readers; never reinterpret the legacy all-universe probability.
+
+### Synthetic base-context and target tests required
+
+- Exactly 12 contiguous completed 5m base bars, width exactly 1%, and feature close exactly L*(1+0.05/3): eligible; pin feature-candle exclusion from the base.
+- Width just above 1%, close just above the bound, fewer than 12 bars, missing interval, unfinished bar or non-5m feature timeframe: excluded with reason, not labelled negative.
+- Changing feature-candle high/low while holding prior 12 bars fixed does not alter L/base width. Changing a base bar changes eligibility only at the frozen boundaries.
+- A valid eligible quiet base with no later surge stays in the negative population; no positive-only selection. Reuse the same row IDs for fit, calibration, audit, temporal test and unseen-instrument test.
+- First-candle/strictly-before-H/3 hit, exact H/3 hit (inclusive), just-after-H/3 late hit, stop-first collision, stop-before-target, no event through H, and incomplete forward history map to the correct state or exclusion.
+- Keep feature cutoff, next-candle-open label proxy, target-candle-close upper-bound time, actual quote/fill timestamp and exit timestamp distinct.
+- A feature-close-eligible row whose next ask gaps above the persisted cap must be rejected by the current paper matcher before any ledger mutation (PR #341 regression coverage).
 
 ## Documentation discrepancy
 
@@ -88,4 +137,4 @@ If approved later, version the new label definition/fingerprint (the present sur
 
 ---
 
-**Disposition:** source audit complete; no label, feature, model, policy or evaluation implementation is approved by this note. Issue #333 remains blocked pending research-lead review of this design recommendation and a separate design approval.
+**Disposition:** source audit and explicit quiet-base-conditional cohort proposal complete. No label, feature, model, policy or evaluation implementation is approved by this note. PR #342's revised design requires research-lead review; issue #333 remains blocked pending explicit design approval.
