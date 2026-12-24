@@ -73,9 +73,6 @@ from .foundation import _require_probability as _probability
 from .foundation import _round_down_to_increment as _application_round_down
 from .foundation import _to_milliseconds as _application_milliseconds
 from .learning_labels import (
-    _DEFAULT_DIRECTIONAL_DEADBAND,
-    _DEFAULT_SURGE_LABEL_CONFIGURATION_FINGERPRINT,
-    _DEFAULT_SURGE_THRESHOLD,
     HistoricalOutcomeLabeler,
     IncompleteOutcomeWindowError,
     InsufficientLiveCandleHistoryError,
@@ -84,8 +81,11 @@ from .learning_labels import (
     LabelledTrainingExample,
     LearningApplicationError,
     OutcomeLabel,
-    _has_partial_candles,
 )
+from .learning_labels import _DEFAULT_DIRECTIONAL_DEADBAND
+from .learning_labels import _DEFAULT_SURGE_LABEL_CONFIGURATION_FINGERPRINT
+from .learning_labels import _DEFAULT_SURGE_THRESHOLD
+from .learning_labels import _has_partial_candles
 from .market_intelligence import (
     Candle,
     CandleBackfillResult,
