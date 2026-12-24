@@ -721,6 +721,7 @@ async def test_mock_protective_oco_requires_unreserved_free_base_inventory() -> 
     assert await adapter.get_spot_protective_oco(request.client_order_list_id) is None
     await adapter.close()
 
+
 def test_symbol_rules_validate_order_preserves_complete_violation_order() -> None:
     clock = FakeClock()
     instrument = make_instrument()
