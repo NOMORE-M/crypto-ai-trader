@@ -297,10 +297,38 @@ class SymbolRules:
         exchange_open_order_count: int | None = None,
     ) -> tuple[str, ...]:
         """Return all filter violations; never rounds an order silently."""
-        reasons: list[str] = []
         if order.instrument != self.instrument:
             return ("symbol_rules_instrument_mismatch",)
         is_market = order.order_type.value == "market"
+        price = order.limit_price if order.limit_price is not None else reference_price
+        reasons: list[str] = []
+        reasons.extend(self._quantity_filter_violations(order, is_market=is_market))
+        reasons.extend(
+            self._price_and_notional_violations(
+                order, price, is_market=is_market
+            )
+        )
+        reasons.extend(self._asset_limit_violations(order, price, is_market=is_market))
+        reasons.extend(
+            self._percent_price_violations(order, percent_price_reference)
+        )
+        reasons.extend(
+            self._order_capacity_violations(
+                order,
+                open_order_count=open_order_count,
+                base_position_quantity=base_position_quantity,
+                exchange_open_order_count=exchange_open_order_count,
+            )
+        )
+        return tuple(reasons)
+
+    def _quantity_filter_violations(
+        self,
+        order: OrderRequest,
+        *,
+        is_market: bool,
+    ) -> tuple[str, ...]:
+        reasons: list[str] = []
         step = (
             self.market_quantity_step
             if is_market and self.market_lot_size_present
@@ -328,7 +356,16 @@ class SymbolRules:
             reasons.append("maximum_quantity_exceeded")
         if step is not None and order.quantity % step != _ZERO:
             reasons.append("quantity_step_mismatch")
-        price = order.limit_price if order.limit_price is not None else reference_price
+        return tuple(reasons)
+
+    def _price_and_notional_violations(
+        self,
+        order: OrderRequest,
+        price: Decimal | None,
+        *,
+        is_market: bool,
+    ) -> tuple[str, ...]:
+        reasons: list[str] = []
         if order.limit_price is not None:
             if self.price_tick is not None and order.limit_price % self.price_tick != _ZERO:
                 reasons.append("price_tick_mismatch")
@@ -353,6 +390,16 @@ class SymbolRules:
                 and notional > self.maximum_notional
             ):
                 reasons.append("maximum_notional_exceeded")
+        return tuple(reasons)
+
+    def _asset_limit_violations(
+        self,
+        order: OrderRequest,
+        price: Decimal | None,
+        *,
+        is_market: bool,
+    ) -> tuple[str, ...]:
+        reasons: list[str] = []
         for asset_limit in self.asset_limits:
             if asset_limit.asset == self.instrument.base_asset.upper():
                 asset_amount = order.quantity
@@ -368,39 +415,59 @@ class SymbolRules:
                 continue
             if asset_amount > asset_limit.limit:
                 reasons.append(f"max_asset_exceeded:{asset_limit.asset}")
-        if order.limit_price is not None:
-            price_bands: list[tuple[str, Decimal, Decimal]] = []
+        return tuple(reasons)
+
+    def _percent_price_violations(
+        self,
+        order: OrderRequest,
+        percent_price_reference: Decimal | None,
+    ) -> tuple[str, ...]:
+        if order.limit_price is None:
+            return ()
+        reasons: list[str] = []
+        price_bands: list[tuple[str, Decimal, Decimal]] = []
+        if (
+            self.percent_price_multiplier_up is not None
+            and self.percent_price_multiplier_down is not None
+        ):
+            price_bands.append((
+                "percent_price",
+                self.percent_price_multiplier_down,
+                self.percent_price_multiplier_up,
+            ))
+        if order.side is OrderSide.BUY:
+            side_lower = self.percent_price_bid_multiplier_down
+            side_upper = self.percent_price_bid_multiplier_up
+        else:
+            side_lower = self.percent_price_ask_multiplier_down
+            side_upper = self.percent_price_ask_multiplier_up
+        if side_lower is not None and side_upper is not None:
+            price_bands.append(("percent_price_by_side", side_lower, side_upper))
+        if price_bands:
             if (
-                self.percent_price_multiplier_up is not None
-                and self.percent_price_multiplier_down is not None
+                percent_price_reference is None
+                or not isinstance(percent_price_reference, Decimal)
+                or not percent_price_reference.is_finite()
+                or percent_price_reference <= _ZERO
             ):
-                price_bands.append((
-                    "percent_price",
-                    self.percent_price_multiplier_down,
-                    self.percent_price_multiplier_up,
-                ))
-            if order.side is OrderSide.BUY:
-                side_lower = self.percent_price_bid_multiplier_down
-                side_upper = self.percent_price_bid_multiplier_up
+                reasons.append("percent_price_reference_unavailable")
             else:
-                side_lower = self.percent_price_ask_multiplier_down
-                side_upper = self.percent_price_ask_multiplier_up
-            if side_lower is not None and side_upper is not None:
-                price_bands.append(("percent_price_by_side", side_lower, side_upper))
-            if price_bands:
-                if (
-                    percent_price_reference is None
-                    or not isinstance(percent_price_reference, Decimal)
-                    or not percent_price_reference.is_finite()
-                    or percent_price_reference <= _ZERO
-                ):
-                    reasons.append("percent_price_reference_unavailable")
-                else:
-                    for label, lower, upper in price_bands:
-                        if order.limit_price < percent_price_reference * lower:
-                            reasons.append(f"{label}_below_lower_bound")
-                        if order.limit_price > percent_price_reference * upper:
-                            reasons.append(f"{label}_above_upper_bound")
+                for label, lower, upper in price_bands:
+                    if order.limit_price < percent_price_reference * lower:
+                        reasons.append(f"{label}_below_lower_bound")
+                    if order.limit_price > percent_price_reference * upper:
+                        reasons.append(f"{label}_above_upper_bound")
+        return tuple(reasons)
+
+    def _order_capacity_violations(
+        self,
+        order: OrderRequest,
+        *,
+        open_order_count: int | None,
+        base_position_quantity: Decimal | None,
+        exchange_open_order_count: int | None,
+    ) -> tuple[str, ...]:
+        reasons: list[str] = []
         if self.maximum_open_orders is not None:
             if open_order_count is None:
                 reasons.append("open_order_count_unavailable")
