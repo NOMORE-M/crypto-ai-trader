@@ -297,7 +297,6 @@ class _ExecutionMetrics:
     entry_cost_fraction_of_move: Decimal | None
 
 
-
 @dataclass(frozen=True, slots=True)
 class FourStateSurgeProbabilities:
     """One coherent conditional distribution for the four mutually exclusive outcomes."""
@@ -448,7 +447,6 @@ class SurgeCohortSplit:
     train_cutoffs_by_horizon: Mapping[str, datetime]
     calibration_cutoffs_by_horizon: Mapping[str, datetime]
     validation_cutoffs_by_horizon: Mapping[str, datetime]
-
 
 
 def _duration_seconds(value: timedelta) -> Decimal:
@@ -1010,7 +1008,6 @@ def _summarise(
         naive_breakout_after_cost_expectancy=naive_expectancy,
         buy_and_hold_after_cost_mean_return=buy_hold_mean,
     )
-
 
 
 def _aware_utc(value: datetime) -> datetime:

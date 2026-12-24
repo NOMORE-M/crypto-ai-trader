@@ -653,8 +653,6 @@ def test_conditional_split_reuses_exact_row_ids_and_purges_overlapping_windows()
         )
 
 
-
-
 def test_conditional_split_requires_twelve_distinct_feature_timestamps() -> None:
     rows = [
         make_cohort_row(
@@ -944,8 +942,6 @@ def test_nonpositive_or_missing_execution_costs_never_become_a_fill() -> None:
     assert result.filled_quantity == Decimal("0")
     assert result.rejection_reason == "no_executable_displayed_quantity"
     assert result.average_unit_value is None
-
-
 
 
 def test_market_order_accepts_a_fill_at_the_inclusive_expiry_boundary() -> None:
