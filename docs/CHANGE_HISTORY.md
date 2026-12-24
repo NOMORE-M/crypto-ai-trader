@@ -2557,3 +2557,12 @@ VM result: fresh exact-head Ruff, strict mypy and pytest validation pending.
 - Mock archive fixtures do not form a real market or supervised-label dataset.
 - Real-data/OOS result: none produced; issue #94 / EVIDENCE: ON gate unchanged.
 - Docs-only; no Python behavior changes.
+
+## PR #343 — research: add point-in-time surge execution replay (25 December 2026)
+
+- **Status:** squash-merged into `main` as `1493cac69ae310f0281ab86850142f929501b6e7`; issue #333 closed as completed.
+- **Pull request:** [#343](https://github.com/NOMORE-M/crypto-ai-trader/pull/343), branch `w2/point-in-time-surge-execution-replay-20261224`.
+- **Exact owner VMware validation:** tested main `28bddfb6a02a23c300209e69c38936de1e63dc41` and branch head `6b1077e743cde183d8bd38ee8ffe33eb09047f87`; output `ALL_BRANCHES=PASS`. The pasted summary did not provide Ruff, mypy, pytest totals or coverage; none are asserted here.
+- **Scope:** `src/crypto_trader/surge_evaluation.py`, `tests/test_surge_evaluation.py`, and research-only additions to `docs/contracts/model_signal.md`.
+- **Result boundary:** deterministic synthetic point-in-time cohort and quote/fill replay correctness only. No owner data, real-data replay, training, backfill, held-out economic/OOS evaluation or market-performance claim.
+- **Safety:** production labels/features/decisions/routing/promotion were not changed; issue #94 remains OPEN / NOT ACCEPTED and paper/live-disabled safeguards remain in force.
