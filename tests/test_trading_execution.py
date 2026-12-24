@@ -11,6 +11,7 @@ import pytest
 from crypto_trader.ai_prediction_decision import RiskLimits
 from crypto_trader.exchanges.base import HARD_MAXIMUM_ORDER_QUANTITY
 from crypto_trader.foundation import (
+    DomainValidationError,
     Instrument,
     MarketTicker,
     OrderRequest,
@@ -71,7 +72,7 @@ class FakeMarketDataSource:
         *,
         last: str = "100",
         bid: str = "99",
-        ask: str = "101",
+        ask: str | None = "101",
         observed_at: datetime | None = None,
     ) -> None:
         self.tickers[instrument.symbol] = MarketTicker(
@@ -79,7 +80,7 @@ class FakeMarketDataSource:
             observed_at=observed_at or self.clock.now_utc(),
             last_price=Decimal(last),
             bid_price=Decimal(bid),
-            ask_price=Decimal(ask),
+            ask_price=Decimal(ask) if ask is not None else None,
         )
 
 
@@ -87,6 +88,7 @@ def make_instrument(
     *,
     legacy_supports_short: bool = False,
     min_notional: Decimal | None = None,
+    price_increment: Decimal | None = None,
 ) -> Instrument:
     return Instrument(
         exchange_id="fixture",
@@ -98,6 +100,7 @@ def make_instrument(
         supports_long=True,
         supports_short=legacy_supports_short,
         min_notional=min_notional,
+        price_increment=price_increment,
     )
 
 
@@ -166,6 +169,7 @@ def make_order(
     model_id: str | None = None,
     model_version: str | None = None,
     model_registry_status: str | None = None,
+    maximum_entry_unit_cost: Decimal | None = None,
 ) -> OrderRequest:
     return OrderRequest(
         instrument=instrument,
@@ -179,6 +183,23 @@ def make_order(
         model_id=model_id,
         model_version=model_version,
         model_registry_status=model_registry_status,
+        maximum_entry_unit_cost=maximum_entry_unit_cost,
+    )
+
+
+
+def _paper_money_snapshot(module: TradingExecutionModule) -> tuple[tuple[tuple[object, ...], ...], ...]:
+    connection = module.store._connection
+    queries = (
+        "SELECT * FROM paper_account ORDER BY quote_asset",
+        "SELECT * FROM paper_positions ORDER BY instrument_key",
+        "SELECT * FROM paper_fills ORDER BY fill_id",
+        "SELECT * FROM paper_daily_pnl ORDER BY quote_asset, utc_date",
+        "SELECT * FROM paper_ledger ORDER BY entry_id",
+    )
+    return tuple(
+        tuple(tuple(row) for row in connection.execute(query))
+        for query in queries
     )
 
 
@@ -447,6 +468,268 @@ async def test_client_order_id_is_idempotent_and_payload_conflicts_reject() -> N
         await module.submit_order(
             make_order(instrument, clock, "same-id", quantity="2")
         )
+    await module.close()
+
+
+
+@pytest.mark.asyncio
+async def test_capped_buy_uses_ask_slippage_tick_rounding_and_one_quote_fee() -> None:
+    instrument = make_instrument(price_increment=Decimal("0.05"))
+    clock = FakeClock()
+    module, source = make_module(
+        instrument,
+        clock,
+        fee_rate=Decimal("0.001"),
+        slippage_basis_points=Decimal("50"),
+    )
+    source.set_quote(instrument, last="100", bid="99.9", ask="100.01")
+    order = make_order(
+        instrument,
+        clock,
+        "entry-cap-exact-boundary",
+        maximum_entry_unit_cost=Decimal("100.65055"),
+    )
+
+    result = await module.submit_order(order)
+
+    assert result.status is OrderStatus.FILLED
+    assert result.average_fill_price == Decimal("100.55")
+    assert result.fee_amount == Decimal("0.10055")
+    details = await module.get_order_details(order.client_order_id)
+    assert details is not None
+    assert details.request.maximum_entry_unit_cost == Decimal("100.65055")
+    await module.close()
+
+
+@pytest.mark.asyncio
+async def test_capped_buy_over_cap_rejects_before_any_paper_ledger_mutation() -> None:
+    instrument = make_instrument(price_increment=Decimal("0.05"))
+    clock = FakeClock()
+    module, source = make_module(
+        instrument,
+        clock,
+        fee_rate=Decimal("0.001"),
+        slippage_basis_points=Decimal("50"),
+    )
+    source.set_quote(instrument, last="100", bid="99.9", ask="100.01")
+    before = _paper_money_snapshot(module)
+
+    result = await module.submit_order(
+        make_order(
+            instrument,
+            clock,
+            "entry-cap-over-boundary",
+            maximum_entry_unit_cost=Decimal("100.65054"),
+        )
+    )
+
+    details = await module.get_order_details("entry-cap-over-boundary")
+    assert result.status is OrderStatus.REJECTED
+    assert result.filled_quantity == Decimal("0")
+    assert details is not None
+    assert details.rejection_reasons == ("maximum_entry_unit_cost_exceeded",)
+    assert details.result.fee_amount == Decimal("0")
+    assert details.fills == ()
+    assert _paper_money_snapshot(module) == before
+    await module.close()
+
+
+@pytest.mark.asyncio
+async def test_capped_buy_requires_ask_and_never_falls_back_to_last_price() -> None:
+    instrument = make_instrument()
+    clock = FakeClock()
+    module, source = make_module(instrument, clock)
+    source.set_quote(instrument, last="100", bid="99", ask=None)
+    before = _paper_money_snapshot(module)
+
+    result = await module.submit_order(
+        make_order(
+            instrument,
+            clock,
+            "entry-cap-no-ask",
+            maximum_entry_unit_cost=Decimal("110"),
+        )
+    )
+
+    details = await module.get_order_details("entry-cap-no-ask")
+    assert result.status is OrderStatus.REJECTED
+    assert details is not None
+    assert details.rejection_reasons == ("paper_buy_ask_unavailable",)
+    assert details.result.filled_quantity == Decimal("0")
+    assert details.result.fee_amount == Decimal("0")
+    assert details.fills == ()
+    assert _paper_money_snapshot(module) == before
+    with pytest.raises(DomainValidationError, match="ask_price"):
+        MarketTicker(
+            instrument=instrument,
+            observed_at=clock.now_utc(),
+            last_price=Decimal("100"),
+            bid_price=Decimal("99"),
+            ask_price=Decimal("0"),
+        )
+    await module.close()
+
+
+@pytest.mark.parametrize("quote_state", ["stale", "future", "mismatched"])
+@pytest.mark.asyncio
+async def test_capped_buy_rejects_stale_future_and_mismatched_quotes(
+    quote_state: str,
+) -> None:
+    instrument = make_instrument()
+    clock = FakeClock()
+    module, source = make_module(instrument, clock)
+    quote_instrument = instrument
+    observed_at = clock.now_utc()
+    if quote_state == "stale":
+        observed_at -= timedelta(seconds=60)
+    elif quote_state == "future":
+        observed_at += timedelta(seconds=60)
+    else:
+        quote_instrument = Instrument(
+            exchange_id="other",
+            symbol=instrument.symbol,
+            base_asset=instrument.base_asset,
+            quote_asset=instrument.quote_asset,
+            market_type=instrument.market_type,
+            product_type=instrument.product_type,
+        )
+    source.queue_tickers(
+        MarketTicker(
+            instrument=quote_instrument,
+            observed_at=observed_at,
+            last_price=Decimal("100"),
+            bid_price=Decimal("99"),
+            ask_price=Decimal("101"),
+        )
+    )
+    before = _paper_money_snapshot(module)
+
+    result = await module.submit_order(
+        make_order(
+            instrument,
+            clock,
+            f"entry-cap-{quote_state}-quote",
+            maximum_entry_unit_cost=Decimal("110"),
+        )
+    )
+
+    details = await module.get_order_details(f"entry-cap-{quote_state}-quote")
+    assert result.status is OrderStatus.REJECTED
+    assert details is not None
+    assert details.rejection_reasons[0].startswith("market_ticker_unavailable:")
+    assert result.filled_quantity == Decimal("0")
+    assert _paper_money_snapshot(module) == before
+    await module.close()
+
+
+@pytest.mark.asyncio
+async def test_partial_capped_buy_cancels_later_over_cap_slice_without_chasing() -> None:
+    instrument = make_instrument()
+    clock = FakeClock()
+    module, source = make_module(
+        instrument,
+        clock,
+        maximum_fill_quantity_per_tick=Decimal("0.5"),
+    )
+    source.set_quote(instrument, last="100", bid="99", ask="100.5")
+    order = make_order(
+        instrument,
+        clock,
+        "entry-cap-partial-then-gap",
+        maximum_entry_unit_cost=Decimal("101"),
+    )
+
+    first = await module.submit_order(order)
+    assert first.status is OrderStatus.PARTIALLY_FILLED
+    assert first.filled_quantity == Decimal("0.5")
+    after_first = _paper_money_snapshot(module)
+
+    source.set_quote(instrument, last="101.2", bid="101", ask="101.1")
+    later = (await module.process_open_orders())[0]
+
+    details = await module.get_order_details(order.client_order_id)
+    assert later.status is OrderStatus.CANCELLED
+    assert later.filled_quantity == Decimal("0.5")
+    assert details is not None
+    assert details.rejection_reasons == ("maximum_entry_unit_cost_exceeded",)
+    assert len(details.fills) == 1
+    assert _paper_money_snapshot(module) == after_first
+    await module.close()
+
+
+@pytest.mark.asyncio
+async def test_capped_buy_order_persists_through_restart_and_idempotent_retry(tmp_path) -> None:
+    instrument = make_instrument()
+    clock = FakeClock()
+    database_path = str(tmp_path / "entry-cap-restart.sqlite3")
+    first_module, _ = make_module(
+        instrument,
+        clock,
+        database_path=database_path,
+        maximum_fill_quantity_per_tick=Decimal("0.4"),
+    )
+    order = make_order(
+        instrument,
+        clock,
+        "entry-cap-restart",
+        maximum_entry_unit_cost=Decimal("110"),
+    )
+
+    first = await first_module.submit_order(order)
+    assert first.status is OrderStatus.PARTIALLY_FILLED
+    assert first.filled_quantity == Decimal("0.4")
+    await first_module.close()
+
+    restarted, _ = make_module(
+        instrument,
+        clock,
+        database_path=database_path,
+        maximum_fill_quantity_per_tick=Decimal("0.4"),
+    )
+    details = await restarted.get_order_details(order.client_order_id)
+    assert details is not None
+    assert details.request.maximum_entry_unit_cost == Decimal("110")
+    assert details.result.filled_quantity == Decimal("0.4")
+
+    retry = await restarted.submit_order(order)
+    assert retry == details.result
+    assert len((await restarted.get_order_details(order.client_order_id)).fills) == 1
+    with pytest.raises(DuplicateClientOrderIdError):
+        await restarted.submit_order(
+            make_order(
+                instrument,
+                clock,
+                "entry-cap-restart",
+                maximum_entry_unit_cost=Decimal("111"),
+            )
+        )
+    await restarted.close()
+
+
+@pytest.mark.asyncio
+async def test_reduce_only_sell_is_not_subject_to_entry_unit_cost_cap() -> None:
+    instrument = make_instrument()
+    clock = FakeClock()
+    module, source = make_module(instrument, clock)
+
+    opened = await module.submit_order(make_order(instrument, clock, "cap-exempt-open"))
+    assert opened.status is OrderStatus.FILLED
+
+    source.set_quote(instrument, last="101", bid="100", ask="102")
+    closed = await module.submit_order(
+        make_order(
+            instrument,
+            clock,
+            "cap-exempt-close",
+            side=OrderSide.SELL,
+            reduce_only=True,
+        )
+    )
+
+    assert closed.status is OrderStatus.FILLED
+    details = await module.get_order_details("cap-exempt-close")
+    assert details is not None
+    assert details.request.maximum_entry_unit_cost is None
     await module.close()
 
 
@@ -1006,7 +1289,12 @@ async def test_model_attribution_columns_migrate_existing_paper_ledger_additivel
                 "PRAGMA table_info(paper_positions)"
             )
         }
-        expected = {"model_id", "model_version", "model_registry_status"}
+        expected = {
+            "model_id",
+            "model_version",
+            "model_registry_status",
+            "maximum_entry_unit_cost",
+        }
         assert expected.issubset(order_columns)
         assert expected.issubset(position_columns)
     finally:
@@ -1069,6 +1357,7 @@ async def test_paper_store_account_order_schema_contract_is_preserved() -> None:
             "model_id",
             "model_version",
             "model_registry_status",
+            "maximum_entry_unit_cost",
         )
         order_indexes = {
             str(row["name"])
