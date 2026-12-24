@@ -502,19 +502,19 @@ The workflow files under `.github/workflows/` may remain as optional automation,
 - **Safety:** live trading remains locked off. No live order, account endpoint, owner-local data, database, WAL/SHM, registry, model artifact or paper ledger is accessed or changed by this task.
 
 <!-- W2-STATUS -->
-### Worker 2 status — surge decision contract and risk gate
+### Worker 2 status — surge decision contract and timing audit
 
-- **C1/C2 and W2-2/2b complete:** calibrated upward-surge LONG is the sole model decision path; first-passage research is removed; the synthetic evaluation harness is merged; version 2 keeps the frozen 5m quiet-base/lower-third close guard.
+- **C1/C2 and W2-2/2b complete:** calibrated upward-surge LONG remains the sole model decision path; the synthetic evaluation harness is merged; the production decision policy retains the 5m quiet-base/lower-third feature-close eligibility guard.
 - **Independent risk:** PR #305 rejects legacy SHORT risk paths; PR #329 applies the shared hard maximum order quantity before portfolio lookup and reduce-only approval. Both are merged.
 - **W2-3 cleanup:** PR #318 removed isolated cross-venue/identity research. PR #324 established the surge-only forecast/schema-v2 contract; legacy schema-v1 rows remain readable but are not calibrated for current inference or promotion.
 - **W2-4 data sufficiency:** PR #328 merged. Results are synthetic/mocked only; no real event-frequency or out-of-sample claim.
-- **P0 maximum entry unit cost:** [PR #338](https://github.com/NOMORE-M/crypto-ai-trader/pull/338) carries the frozen `L * (1 + 0.05 / 3)` Decimal cap from eligible policy-v3 LONG decisions to model-generated BUY orders. The W1 fill/persistence handoff is included; the current main matcher does not enforce the field until W1 #331 is merged; exact-head VMware validation is pending.
+- **P0 maximum entry unit cost:** [PR #338](https://github.com/NOMORE-M/crypto-ai-trader/pull/338) defines the canonical policy-v3 Decimal cap. W1 [PR #341](https://github.com/NOMORE-M/crypto-ai-trader/pull/341) is merged and implements nullable persistence, idempotency/restart retention, fresh-ask all-in cost enforcement on each simulated BUY slice, and pre-ledger rejection. Issue #331 is closed; this is paper-matcher protection, not live-exchange evidence.
+- **PR #336 bounded W2 review:** APPROVED. The SQLite transaction boundary and fill-write order are preserved; the two-slice accounting characterization is adequate for the extraction. Review record: [PR #336 comment](https://github.com/NOMORE-M/crypto-ai-trader/pull/336#issuecomment-8022010146).
+- **W2 P1 issue #332:** production surge_probability predicts +5% before the configured stop anywhere in the full horizon; first-third timing is separate research-only metadata. PR #342 now specifies the quiet-base-conditional population for a future timing model: all feature-time rows with 12 contiguous completed 5m base bars, width <=1%, and feature close <= L*(1+0.05/3). Invalid base rows are excluded, not negatives; all eligible rows are shared across training/calibration/test. Research-lead design review remains outstanding; no production semantics changed.
 - **C7 cleanup:** blocked; Vulture was unavailable in the assistant sandbox and DNS prevented package/source retrieval. No scan or dead-code deletion is claimed.
-- **C8 learning-label extraction:** [PR #335](https://github.com/NOMORE-M/crypto-ai-trader/pull/335) is parked by research-lead sequencing for P0 #330; it remains open and must not be merged.
+- **C8 learning-label extraction:** [PR #335](https://github.com/NOMORE-M/crypto-ai-trader/pull/335) remains parked by research-lead sequencing; it is not authorised to resume while the #332 design review is outstanding.
 - **Evidence/live boundary:** issue #94 blocks training, backfills and owner-data evaluation. No real-data/OOS metrics have been produced; paper-only. `APP_MODEL_TRAINING_ENABLED=false`, `TRADING_MODE=paper`, `LIVE_TRADING_ENABLED=false`, credentials blank.
-<!-- /W2-STATUS -->
-
-## Roadmap position and next acceptance gates
+<!-- /W2-STATUS --># Roadmap position and next acceptance gates
 
 The project remains at **Stage 6 — paper validation and evidence-led improvement**. The integrated production learner remains the regularised linear model family. The long-term objective is to enter near cycle/local lows, accumulate in bounded tranches and exit into strength; no implementation or profitability claim is justified until point-in-time, after-cost validation across genuinely separate market cycles exists.
 
