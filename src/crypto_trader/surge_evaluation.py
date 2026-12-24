@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from decimal import ROUND_CEILING, ROUND_DOWN, Decimal
 from types import MappingProxyType
+from typing import Literal
 
 from .ai_prediction_decision import ModelForecast, PredictionFeatures
 from .foundation import Instrument
@@ -58,6 +59,7 @@ class SurgeEvaluationConfig:
     fee_rate_per_side: Decimal = _DEFAULT_SPREAD_FEE_SIDE
     slippage_basis_points_per_side: Decimal = _DEFAULT_SLIPPAGE_BPS_SIDE
     quote_budget: Decimal = _DEFAULT_QUOTE_BUDGET
+    execution_quote_max_age: timedelta = timedelta(seconds=2)
 
     def __post_init__(self) -> None:
         if (
@@ -102,6 +104,11 @@ class SurgeEvaluationConfig:
             raise ValueError("slippage_basis_points_per_side must be in [0, 10000).")
         if self.quote_budget <= _ZERO:
             raise ValueError("quote_budget must be positive.")
+        if (
+            not isinstance(self.execution_quote_max_age, timedelta)
+            or self.execution_quote_max_age <= timedelta(0)
+        ):
+            raise ValueError("execution_quote_max_age must be a positive timedelta.")
 
 
 @dataclass(frozen=True, slots=True)
@@ -282,6 +289,158 @@ class _ExecutionMetrics:
     maximum_adverse_excursion: Decimal | None
     lead_time_seconds: Decimal
     entry_cost_fraction_of_move: Decimal | None
+
+
+
+@dataclass(frozen=True, slots=True)
+class FourStateSurgeProbabilities:
+    """One coherent conditional distribution for the four mutually exclusive outcomes."""
+
+    early_target: Decimal
+    late_target: Decimal
+    stop_first: Decimal
+    no_event: Decimal
+
+    def __post_init__(self) -> None:
+        values = (
+            self.early_target,
+            self.late_target,
+            self.stop_first,
+            self.no_event,
+        )
+        if any(not isinstance(value, Decimal) or not value.is_finite() for value in values):
+            raise ValueError("Four-state probabilities must be finite Decimals.")
+        if any(value < _ZERO or value > _ONE for value in values):
+            raise ValueError("Four-state probabilities must be in [0, 1].")
+        if sum(values, _ZERO) != _ONE:
+            raise ValueError("Four-state probabilities must sum exactly to one.")
+
+    @property
+    def early_probability(self) -> Decimal:
+        return self.early_target
+
+    @property
+    def any_surge_probability(self) -> Decimal:
+        return self.early_target + self.late_target
+
+
+@dataclass(frozen=True, slots=True)
+class SurgeExecutionQuoteEvent:
+    """A top-of-book observation paired with a synthetic time at which it may fill."""
+
+    instrument: Instrument
+    received_at: datetime
+    simulated_fill_at: datetime
+    bid_price: Decimal
+    ask_price: Decimal
+    bid_quantity: Decimal
+    ask_quantity: Decimal
+
+    def __post_init__(self) -> None:
+        for name, value in (
+            ("received_at", self.received_at),
+            ("simulated_fill_at", self.simulated_fill_at),
+        ):
+            if value.tzinfo is None or value.utcoffset() is None:
+                raise ValueError(f"{name} must be timezone-aware.")
+        for name, value in (
+            ("bid_price", self.bid_price),
+            ("ask_price", self.ask_price),
+            ("bid_quantity", self.bid_quantity),
+            ("ask_quantity", self.ask_quantity),
+        ):
+            if not isinstance(value, Decimal) or not value.is_finite():
+                raise ValueError(f"{name} must be a finite Decimal.")
+
+
+@dataclass(frozen=True, slots=True)
+class SurgeExecutionFill:
+    """One synthetic fill slice; unit_value includes the single side fee."""
+
+    side: Literal["BUY", "SELL"]
+    quote_received_at: datetime
+    fill_at: datetime
+    price: Decimal
+    quantity: Decimal
+    fee_paid: Decimal
+    unit_value: Decimal
+
+
+@dataclass(frozen=True, slots=True)
+class SurgeOrderExecution:
+    """Immutable order replay result, including every fill and the unfilled remainder."""
+
+    side: Literal["BUY", "SELL"]
+    order_submitted_at: datetime
+    requested_quantity: Decimal
+    filled_quantity: Decimal
+    unfilled_quantity: Decimal
+    fills: tuple[SurgeExecutionFill, ...]
+    status: Literal["filled", "partial", "unfilled", "rejected"]
+    rejection_reason: str | None
+    first_executable_quote_received_at: datetime | None
+    average_execution_price: Decimal | None
+    average_unit_value: Decimal | None
+    total_fees: Decimal
+
+
+@dataclass(frozen=True, slots=True)
+class SurgeExecutionReplay:
+    """Point-in-time research replay; not an exchange fill or account-PnL record."""
+
+    instrument_key: str
+    horizon: str
+    outcome_state: Literal["early_target", "late_target", "stop_first", "no_event"]
+    feature_as_of: datetime
+    signal_at: datetime
+    entry_order_submitted_at: datetime
+    entry_cap_per_unit: Decimal
+    entry_order: SurgeOrderExecution
+    exit_trigger_price: Decimal | None
+    exit_trigger_at: datetime | None
+    exit_trigger_reason: str | None
+    exit_order: SurgeOrderExecution | None
+    net_return: Decimal | None
+
+    @property
+    def costs_complete(self) -> bool:
+        return self.net_return is not None
+
+
+@dataclass(frozen=True, slots=True)
+class SurgeCohortRow:
+    """One eligible row from the full feature-time grid, whether or not a forecast exists."""
+
+    row_id: str
+    instrument_key: str
+    symbol: str
+    timeframe: str
+    horizon: str
+    feature_as_of: datetime
+    outcome_start_at: datetime
+    outcome_end_at: datetime
+    base_low: Decimal
+    base_low_time: datetime
+    outcome_state: Literal["early_target", "late_target", "stop_first", "no_event"]
+    unseen_instrument: bool
+
+
+@dataclass(frozen=True, slots=True)
+class SurgeCohortBuildResult:
+    rows: tuple[SurgeCohortRow, ...]
+    exclusions: Mapping[str, int]
+
+
+@dataclass(frozen=True, slots=True)
+class SurgeCohortSplit:
+    """One frozen row-id-to-partition map shared by all target comparisons."""
+
+    assignments: Mapping[str, str]
+    exclusions: Mapping[str, int]
+    train_cutoffs_by_horizon: Mapping[str, datetime]
+    calibration_cutoffs_by_horizon: Mapping[str, datetime]
+    validation_cutoffs_by_horizon: Mapping[str, datetime]
+
 
 
 def _duration_seconds(value: timedelta) -> Decimal:
@@ -842,6 +1001,685 @@ def _summarise(
         ),
         naive_breakout_after_cost_expectancy=naive_expectancy,
         buy_and_hold_after_cost_mean_return=buy_hold_mean,
+    )
+
+
+
+def _aware_utc(value: datetime) -> datetime:
+    if value.tzinfo is None or value.utcoffset() is None:
+        raise ValueError("Execution timestamps must be timezone-aware.")
+    return value.astimezone(UTC)
+
+
+def _build_order_execution(
+    side: Literal["BUY", "SELL"],
+    submitted_at: datetime,
+    requested_quantity: Decimal,
+    rounded_quantity: Decimal,
+    fills: Sequence[SurgeExecutionFill],
+    rejection_reason: str | None,
+    first_quote_at: datetime | None,
+) -> SurgeOrderExecution:
+    filled_quantity = sum((fill.quantity for fill in fills), _ZERO)
+    total_fees = sum((fill.fee_paid for fill in fills), _ZERO)
+    average_price = (
+        sum((fill.price * fill.quantity for fill in fills), _ZERO) / filled_quantity
+        if filled_quantity > _ZERO
+        else None
+    )
+    average_unit_value = (
+        sum((fill.unit_value * fill.quantity for fill in fills), _ZERO) / filled_quantity
+        if filled_quantity > _ZERO
+        else None
+    )
+    if rounded_quantity > _ZERO and filled_quantity == rounded_quantity:
+        status: Literal["filled", "partial", "unfilled", "rejected"] = "filled"
+    elif filled_quantity > _ZERO:
+        status = "partial"
+    elif rejection_reason in {
+        "maximum_entry_unit_cost_exceeded",
+        "requested_quantity_below_minimum",
+        "requested_notional_below_minimum",
+    }:
+        status = "rejected"
+    else:
+        status = "unfilled"
+    return SurgeOrderExecution(
+        side=side,
+        order_submitted_at=submitted_at,
+        requested_quantity=requested_quantity,
+        filled_quantity=filled_quantity,
+        unfilled_quantity=max(_ZERO, rounded_quantity - filled_quantity),
+        fills=tuple(fills),
+        status=status,
+        rejection_reason=rejection_reason,
+        first_executable_quote_received_at=first_quote_at,
+        average_execution_price=average_price,
+        average_unit_value=average_unit_value,
+        total_fees=total_fees,
+    )
+
+
+def simulate_surge_market_order(
+    instrument: Instrument,
+    side: Literal["BUY", "SELL"],
+    quantity: Decimal,
+    order_submitted_at: datetime,
+    quotes: Sequence[SurgeExecutionQuoteEvent],
+    *,
+    maximum_entry_unit_cost: Decimal | None = None,
+    config: SurgeEvaluationConfig | None = None,
+) -> SurgeOrderExecution:
+    """Replay a marketable order against time-bounded top-of-book snapshots only.
+
+    A quote is eligible only when it matches the exact instrument, was received
+    at/after submission, is no later than its simulated fill time, and is fresh.
+    BUYs consume asks and enforce the all-in per-unit cap before recording a
+    slice. SELLs consume bids. No account, ledger, matcher or exchange is touched.
+    """
+    if side not in ("BUY", "SELL"):
+        raise ValueError("side must be BUY or SELL.")
+    submitted_at = _aware_utc(order_submitted_at)
+    if not isinstance(quantity, Decimal) or not quantity.is_finite() or quantity <= _ZERO:
+        raise ValueError("quantity must be a positive finite Decimal.")
+    if side == "BUY":
+        if (
+            not isinstance(maximum_entry_unit_cost, Decimal)
+            or not maximum_entry_unit_cost.is_finite()
+            or maximum_entry_unit_cost <= _ZERO
+        ):
+            raise ValueError("A BUY requires a positive finite maximum_entry_unit_cost.")
+    elif maximum_entry_unit_cost is not None:
+        raise ValueError("A SELL must not use maximum_entry_unit_cost.")
+
+    selected_config = config or SurgeEvaluationConfig()
+    price_step = instrument.price_increment
+    quantity_step = instrument.quantity_increment
+    rounded_quantity = (
+        _round_quantity_down(quantity, quantity_step)
+        if quantity_step is not None and quantity_step > _ZERO
+        else _ZERO
+    )
+    if (
+        price_step is None
+        or price_step <= _ZERO
+        or quantity_step is None
+        or quantity_step <= _ZERO
+    ):
+        return _build_order_execution(
+            side, submitted_at, quantity, _ZERO, (), "exchange_filters_unavailable", None
+        )
+    if rounded_quantity <= _ZERO:
+        return _build_order_execution(
+            side, submitted_at, quantity, rounded_quantity, (), "rounded_quantity_is_zero", None
+        )
+    if instrument.min_quantity is not None and rounded_quantity < instrument.min_quantity:
+        return _build_order_execution(
+            side, submitted_at, quantity, rounded_quantity, (),
+            "requested_quantity_below_minimum", None
+        )
+
+    quote_keys = [
+        (quote.received_at, quote.simulated_fill_at) for quote in quotes
+    ]
+    if len(set(quote_keys)) != len(quote_keys):
+        raise ValueError("Duplicate quote-event timestamps are not allowed.")
+
+    remaining = rounded_quantity
+    fills: list[SurgeExecutionFill] = []
+    first_quote_at: datetime | None = None
+    rejection_reason: str | None = None
+    slippage = selected_config.slippage_basis_points_per_side / Decimal("10000")
+
+    ordered_quotes = sorted(
+        quotes, key=lambda quote: (quote.simulated_fill_at, quote.received_at)
+    )
+    for quote in ordered_quotes:
+        if quote.instrument != instrument:
+            rejection_reason = "quote_instrument_mismatch"
+            continue
+        received_at = _aware_utc(quote.received_at)
+        fill_at = _aware_utc(quote.simulated_fill_at)
+        if received_at < submitted_at or fill_at < submitted_at:
+            rejection_reason = "quote_before_order_submission"
+            continue
+        if received_at > fill_at:
+            rejection_reason = "quote_received_after_simulated_fill"
+            continue
+        if fill_at - received_at > selected_config.execution_quote_max_age:
+            rejection_reason = "stale_execution_quote"
+            continue
+        if (
+            quote.bid_price <= _ZERO
+            or quote.ask_price <= _ZERO
+            or quote.bid_price >= quote.ask_price
+        ):
+            rejection_reason = "invalid_or_crossed_bid_ask"
+            continue
+
+        reference_price = quote.ask_price if side == "BUY" else quote.bid_price
+        displayed_quantity = quote.ask_quantity if side == "BUY" else quote.bid_quantity
+        if displayed_quantity <= _ZERO:
+            rejection_reason = "no_executable_displayed_quantity"
+            continue
+        execution_price = (
+            _round_price_up(reference_price * (_ONE + slippage), price_step)
+            if side == "BUY"
+            else _round_price_down(reference_price * (_ONE - slippage), price_step)
+        )
+        if execution_price <= _ZERO:
+            rejection_reason = "non_positive_rounded_execution_price"
+            continue
+        if (
+            not fills
+            and instrument.min_notional is not None
+            and execution_price * rounded_quantity < instrument.min_notional
+        ):
+            rejection_reason = "requested_notional_below_minimum"
+            break
+
+        if side == "BUY":
+            if maximum_entry_unit_cost is None:
+                raise ValueError("A BUY requires maximum_entry_unit_cost.")
+            unit_value = execution_price * (_ONE + selected_config.fee_rate_per_side)
+            if unit_value > maximum_entry_unit_cost:
+                rejection_reason = "maximum_entry_unit_cost_exceeded"
+                break
+        else:
+            unit_value = execution_price * (_ONE - selected_config.fee_rate_per_side)
+            if unit_value <= _ZERO:
+                rejection_reason = "non_positive_net_sell_proceeds"
+                continue
+
+        available_quantity = _round_quantity_down(displayed_quantity, quantity_step)
+        fill_quantity = min(remaining, available_quantity)
+        fill_quantity = _round_quantity_down(fill_quantity, quantity_step)
+        if fill_quantity <= _ZERO:
+            rejection_reason = "displayed_quantity_below_lot_step"
+            continue
+        if first_quote_at is None:
+            first_quote_at = received_at
+        fee_paid = execution_price * fill_quantity * selected_config.fee_rate_per_side
+        fills.append(
+            SurgeExecutionFill(
+                side=side,
+                quote_received_at=received_at,
+                fill_at=fill_at,
+                price=execution_price,
+                quantity=fill_quantity,
+                fee_paid=fee_paid,
+                unit_value=unit_value,
+            )
+        )
+        remaining -= fill_quantity
+        rejection_reason = None
+        if remaining <= _ZERO:
+            break
+
+    return _build_order_execution(
+        side,
+        submitted_at,
+        quantity,
+        rounded_quantity,
+        fills,
+        rejection_reason,
+        first_quote_at,
+    )
+
+
+def _conditional_outcome_state(
+    future: Sequence[Candle],
+    raw_entry: Decimal,
+    horizon: timedelta,
+    config: SurgeEvaluationConfig,
+) -> Literal["early_target", "late_target", "stop_first", "no_event"]:
+    target = raw_entry * (_ONE + config.surge_target_fraction)
+    stop = raw_entry * (_ONE - config.initial_stop_fraction)
+    early_limit = _duration_seconds(horizon) / Decimal("3")
+    for candle in future:
+        if candle.open <= stop or candle.low <= stop:
+            return "stop_first"
+        if candle.high >= target:
+            elapsed = _duration_seconds(candle.close_time - future[0].open_time)
+            return "early_target" if elapsed <= early_limit else "late_target"
+    return "no_event"
+
+
+def _simulate_long_exit_trigger(
+    future: Sequence[Candle],
+    raw_entry: Decimal,
+    config: SurgeEvaluationConfig,
+) -> tuple[Decimal, datetime, str]:
+    """Return conservative OHLC stop price and its timestamp upper bound."""
+    if not future:
+        raise ValueError("An exit path requires at least one complete candle.")
+    fixed_stop = raw_entry * (_ONE - config.initial_stop_fraction)
+    activation = raw_entry * (_ONE + config.trailing_activation_fraction)
+    trailing_stop: Decimal | None = None
+    for candle in future:
+        if candle.open <= fixed_stop:
+            return candle.open, candle.open_time, "initial_stop_gap"
+        if candle.low <= fixed_stop:
+            return fixed_stop, candle.close_time, "initial_stop_touch"
+        if trailing_stop is not None:
+            if candle.open <= trailing_stop:
+                return candle.open, candle.open_time, "trailing_stop_gap"
+            if candle.low <= trailing_stop:
+                return trailing_stop, candle.close_time, "trailing_stop_touch"
+        if candle.high >= activation:
+            raised_stop = candle.high * (_ONE - config.trailing_distance_fraction)
+            trailing_stop = (
+                raised_stop if trailing_stop is None else max(trailing_stop, raised_stop)
+            )
+    last = future[-1]
+    return last.close, last.close_time, "horizon_close"
+
+
+def _require_conditional_evaluator_config(config: SurgeEvaluationConfig) -> None:
+    frozen = (
+        config.base_lookback_bars == 12
+        and config.quiet_base_max_range_fraction == Decimal("0.01")
+        and config.surge_target_fraction == Decimal("0.05")
+        and config.initial_stop_fraction == Decimal("0.06")
+        and config.trailing_activation_fraction == Decimal("0.05")
+        and config.trailing_distance_fraction == Decimal("0.02")
+        and config.late_entry_fraction_of_target == Decimal("1") / Decimal("3")
+        and config.fee_rate_per_side == Decimal("0.001")
+        and config.slippage_basis_points_per_side == Decimal("5")
+    )
+    if not frozen:
+        raise ValueError("The conditional research evaluator uses the frozen #342 assumptions.")
+
+
+def simulate_surge_execution_path(
+    series: SurgeSymbolSeries,
+    point: SurgeForecastObservation,
+    entry_quantity: Decimal,
+    entry_quotes: Sequence[SurgeExecutionQuoteEvent],
+    exit_quotes: Sequence[SurgeExecutionQuoteEvent],
+    config: SurgeEvaluationConfig | None = None,
+) -> tuple[SurgeExecutionReplay | None, str | None]:
+    """Replay one eligible forecast through timestamped BUY asks and SELL bids."""
+    selected_config = config or SurgeEvaluationConfig()
+    _require_conditional_evaluator_config(selected_config)
+    if series.timeframe != "5m":
+        return None, "non_5m_feature_timeframe"
+    candle_index = {
+        _aware_utc(candle.close_time): index
+        for index, candle in enumerate(series.candles)
+    }
+    window, exclusion = _resolve_surge_window(series, point, candle_index, selected_config)
+    if window is None:
+        return None, exclusion
+    raw_entry = window.future[0].open
+    outcome_state = _conditional_outcome_state(
+        window.future, raw_entry, point.forecast.horizon.duration, selected_config
+    )
+    signal_at = _aware_utc(point.forecast.generated_at)
+    entry_submitted_at = max(signal_at, _aware_utc(window.future[0].open_time))
+    entry_cap = window.base_low * (
+        _ONE + selected_config.surge_target_fraction * selected_config.late_entry_fraction_of_target
+    )
+    horizon_end = _aware_utc(window.future[-1].close_time)
+    entry_quotes_in_horizon = tuple(
+        quote for quote in entry_quotes
+        if _aware_utc(quote.simulated_fill_at) <= horizon_end
+    )
+    entry_order = simulate_surge_market_order(
+        series.instrument,
+        "BUY",
+        entry_quantity,
+        entry_submitted_at,
+        entry_quotes_in_horizon,
+        maximum_entry_unit_cost=entry_cap,
+        config=selected_config,
+    )
+
+    if entry_order.filled_quantity <= _ZERO or entry_order.average_execution_price is None:
+        return (
+            SurgeExecutionReplay(
+                instrument_key=_instrument_key(series.instrument),
+                horizon=window.horizon_name,
+                outcome_state=outcome_state,
+                feature_as_of=window.feature_time,
+                signal_at=signal_at,
+                entry_order_submitted_at=entry_submitted_at,
+                entry_cap_per_unit=entry_cap,
+                entry_order=entry_order,
+                exit_trigger_price=None,
+                exit_trigger_at=None,
+                exit_trigger_reason=None,
+                exit_order=None,
+                net_return=None,
+            ),
+            None,
+        )
+
+    latest_entry_fill = max(fill.fill_at for fill in entry_order.fills)
+    exit_candles = tuple(
+        candle for candle in window.future
+        if _aware_utc(candle.open_time) >= latest_entry_fill
+    )
+    if not exit_candles:
+        return (
+            SurgeExecutionReplay(
+                instrument_key=_instrument_key(series.instrument),
+                horizon=window.horizon_name,
+                outcome_state=outcome_state,
+                feature_as_of=window.feature_time,
+                signal_at=signal_at,
+                entry_order_submitted_at=entry_submitted_at,
+                entry_cap_per_unit=entry_cap,
+                entry_order=entry_order,
+                exit_trigger_price=None,
+                exit_trigger_at=None,
+                exit_trigger_reason="no_complete_candle_after_entry_fill",
+                exit_order=None,
+                net_return=None,
+            ),
+            None,
+        )
+
+    trigger_price, trigger_at, trigger_reason = _simulate_long_exit_trigger(
+        exit_candles, entry_order.average_execution_price, selected_config
+    )
+    exit_quotes_in_horizon = tuple(
+        quote for quote in exit_quotes
+        if _aware_utc(quote.simulated_fill_at) <= horizon_end
+    )
+    exit_order = simulate_surge_market_order(
+        series.instrument,
+        "SELL",
+        entry_order.filled_quantity,
+        trigger_at,
+        exit_quotes_in_horizon,
+        config=selected_config,
+    )
+    net_return = None
+    if (
+        entry_order.status == "filled"
+        and exit_order.status == "filled"
+        and exit_order.filled_quantity == entry_order.filled_quantity
+        and entry_order.average_unit_value is not None
+        and exit_order.average_unit_value is not None
+        and entry_order.average_unit_value > _ZERO
+    ):
+        net_return = (exit_order.average_unit_value / entry_order.average_unit_value) - _ONE
+    return (
+        SurgeExecutionReplay(
+            instrument_key=_instrument_key(series.instrument),
+            horizon=window.horizon_name,
+            outcome_state=outcome_state,
+            feature_as_of=window.feature_time,
+            signal_at=signal_at,
+            entry_order_submitted_at=entry_submitted_at,
+            entry_cap_per_unit=entry_cap,
+            entry_order=entry_order,
+            exit_trigger_price=trigger_price,
+            exit_trigger_at=trigger_at,
+            exit_trigger_reason=trigger_reason,
+            exit_order=exit_order,
+            net_return=net_return,
+        ),
+        None,
+    )
+
+
+def _cohort_base_exclusion(
+    base: Sequence[Candle],
+    feature_candle: Candle,
+    config: SurgeEvaluationConfig,
+) -> tuple[Decimal | None, datetime | None, str | None]:
+    if len(base) != 12:
+        return None, None, "insufficient_quiet_base_history"
+    selected = (*base, feature_candle)
+    bar_duration = timedelta(minutes=5)
+    if any(
+        current.open_time - previous.open_time != bar_duration
+        for previous, current in zip(selected, selected[1:], strict=False)
+    ):
+        return None, None, "missing_candle_interval"
+    expected_duration = bar_duration - timedelta(milliseconds=1)
+    if any(
+        candle.close_time - candle.open_time != expected_duration
+        for candle in selected
+    ):
+        return None, None, "invalid_candle_duration"
+    base_low_candle = min(base, key=lambda candle: candle.low)
+    base_low = base_low_candle.low
+    base_high = max(candle.high for candle in base)
+    if base_low <= _ZERO:
+        return None, None, "invalid_base_low"
+    if (base_high - base_low) / base_low > config.quiet_base_max_range_fraction:
+        return None, None, "quiet_base_range_exceeded"
+    close_limit = base_low * (
+        _ONE + config.surge_target_fraction * config.late_entry_fraction_of_target
+    )
+    if feature_candle.close > close_limit:
+        return None, None, "late_entry_refused"
+    return base_low, base_low_candle.close_time, None
+
+
+def build_surge_conditional_cohort(
+    series: Sequence[SurgeSymbolSeries],
+    *,
+    horizons: Sequence[tuple[str, timedelta]] = DEFAULT_SURGE_HORIZONS,
+    config: SurgeEvaluationConfig | None = None,
+) -> SurgeCohortBuildResult:
+    """Build all eligible Q_t rows from completed feature candles, not forecast alerts."""
+    selected_config = config or SurgeEvaluationConfig()
+    _require_conditional_evaluator_config(selected_config)
+    if not series:
+        raise ValueError("At least one Spot series is required.")
+    if not horizons or any(
+        (name, duration) not in DEFAULT_SURGE_HORIZONS
+        for name, duration in horizons
+    ):
+        raise ValueError("Only the frozen eight surge horizons are supported.")
+    if len(set(horizons)) != len(horizons):
+        raise ValueError("Cohort horizons must be unique.")
+    keys = [_instrument_key(item.instrument) for item in series]
+    if len(set(keys)) != len(keys):
+        raise ValueError("A conditional cohort cannot contain duplicate instruments.")
+
+    rows: list[SurgeCohortRow] = []
+    exclusions: dict[str, int] = defaultdict(int)
+    bar_duration = timedelta(minutes=5)
+    for item in series:
+        if item.timeframe != "5m":
+            exclusions["non_5m_feature_timeframe"] += max(1, len(item.candles)) * len(horizons)
+            continue
+        candle_opens = [candle.open_time for candle in item.candles]
+        if any(right <= left for left, right in zip(candle_opens, candle_opens[1:])):
+            raise ValueError("Candle open timestamps must be strictly increasing.")
+        for feature_index, feature_candle in enumerate(item.candles):
+            if feature_index < 12:
+                exclusions["insufficient_quiet_base_history"] += len(horizons)
+                continue
+            base = item.candles[feature_index - 12:feature_index]
+            base_low, base_low_time, reason = _cohort_base_exclusion(
+                base, feature_candle, selected_config
+            )
+            if reason is not None or base_low is None or base_low_time is None:
+                exclusions[reason or "invalid_quiet_base"] += len(horizons)
+                continue
+            for horizon_name, horizon_duration in horizons:
+                horizon_bars = _duration_seconds(horizon_duration) / _duration_seconds(bar_duration)
+                if horizon_bars != horizon_bars.to_integral_value():
+                    exclusions["horizon_not_aligned_to_timeframe"] += 1
+                    continue
+                future_count = int(horizon_bars)
+                future = item.candles[feature_index + 1:feature_index + future_count + 1]
+                if len(future) != future_count:
+                    exclusions["incomplete_forward_horizon"] += 1
+                    continue
+                selected_window = (feature_candle, *future)
+                if any(
+                    current.open_time - previous.open_time != bar_duration
+                    for previous, current in zip(selected_window, selected_window[1:], strict=False)
+                ):
+                    exclusions["missing_forward_candle_interval"] += 1
+                    continue
+                expected_duration = bar_duration - timedelta(milliseconds=1)
+                if any(
+                    candle.close_time - candle.open_time != expected_duration
+                    for candle in future
+                ):
+                    exclusions["invalid_forward_candle_duration"] += 1
+                    continue
+                if _aware_utc(future[-1].close_time) != (
+                    _aware_utc(feature_candle.close_time) + horizon_duration
+                ):
+                    exclusions["forward_horizon_endpoint_mismatch"] += 1
+                    continue
+                raw_entry = future[0].open
+                outcome_state = _conditional_outcome_state(
+                    future, raw_entry, horizon_duration, selected_config
+                )
+                feature_time = _aware_utc(feature_candle.close_time)
+                outcome_start = _aware_utc(future[0].open_time)
+                outcome_end = _aware_utc(future[-1].close_time)
+                row_id = "|".join(
+                    (
+                        _instrument_key(item.instrument),
+                        "5m",
+                        horizon_name,
+                        feature_time.isoformat(),
+                    )
+                )
+                rows.append(
+                    SurgeCohortRow(
+                        row_id=row_id,
+                        instrument_key=_instrument_key(item.instrument),
+                        symbol=item.instrument.symbol,
+                        timeframe="5m",
+                        horizon=horizon_name,
+                        feature_as_of=feature_time,
+                        outcome_start_at=outcome_start,
+                        outcome_end_at=outcome_end,
+                        base_low=base_low,
+                        base_low_time=_aware_utc(base_low_time),
+                        outcome_state=outcome_state,
+                        unseen_instrument=item.unseen_instrument,
+                    )
+                )
+    rows.sort(key=lambda row: (row.feature_as_of, row.instrument_key, row.horizon))
+    return SurgeCohortBuildResult(
+        rows=tuple(rows),
+        exclusions=MappingProxyType(dict(exclusions)),
+    )
+
+
+def split_surge_conditional_cohort(
+    rows: Sequence[SurgeCohortRow],
+    *,
+    train_fraction: Decimal = Decimal("0.70"),
+    validation_fraction: Decimal = Decimal("0.15"),
+    additional_embargo: timedelta = timedelta(0),
+) -> SurgeCohortSplit:
+    """Assign one stable split map; purge complete outcome windows by instrument/horizon."""
+    if (
+        not isinstance(train_fraction, Decimal)
+        or not isinstance(validation_fraction, Decimal)
+        or not train_fraction.is_finite()
+        or not validation_fraction.is_finite()
+        or train_fraction <= _ZERO
+        or validation_fraction <= _ZERO
+        or train_fraction + validation_fraction >= _ONE
+    ):
+        raise ValueError("Train/validation fractions must be positive Decimals summing below one.")
+    if not isinstance(additional_embargo, timedelta) or additional_embargo < timedelta(0):
+        raise ValueError("additional_embargo must be a non-negative timedelta.")
+    row_ids = [row.row_id for row in rows]
+    if len(set(row_ids)) != len(row_ids):
+        raise ValueError("Cohort row IDs must be unique.")
+
+    assignments: dict[str, str] = {}
+    exclusions: dict[str, int] = defaultdict(int)
+    train_cutoffs: dict[str, datetime] = {}
+    calibration_cutoffs: dict[str, datetime] = {}
+    validation_cutoffs: dict[str, datetime] = {}
+    candidates: dict[tuple[str, str, str, str], list[SurgeCohortRow]] = defaultdict(list)
+    rows_by_horizon: dict[str, list[SurgeCohortRow]] = defaultdict(list)
+    for row in rows:
+        rows_by_horizon[row.horizon].append(row)
+
+    for horizon, horizon_rows in rows_by_horizon.items():
+        seen_times = sorted(
+            row.feature_as_of for row in horizon_rows if not row.unseen_instrument
+        )
+        if len(seen_times) < 12:
+            for row in horizon_rows:
+                if row.unseen_instrument:
+                    candidates[
+                        (row.instrument_key, row.timeframe, horizon, "unseen_instrument_test")
+                    ].append(row)
+                else:
+                    assignments[row.row_id] = "insufficient_temporal_support"
+                    exclusions["insufficient_temporal_support"] += 1
+            continue
+
+        train_index = max(
+            2, min(len(seen_times) - 4, int(Decimal(len(seen_times)) * train_fraction))
+        )
+        validation_index = max(
+            train_index + 3,
+            min(
+                len(seen_times) - 1,
+                int(Decimal(len(seen_times)) * (train_fraction + validation_fraction)),
+            ),
+        )
+        calibration_index = max(
+            train_index + 1,
+            min(validation_index - 1, (train_index + validation_index) // 2),
+        )
+        train_cutoff = seen_times[train_index]
+        calibration_cutoff = seen_times[calibration_index]
+        validation_cutoff = seen_times[validation_index]
+        train_cutoffs[horizon] = train_cutoff
+        calibration_cutoffs[horizon] = calibration_cutoff
+        validation_cutoffs[horizon] = validation_cutoff
+
+        for row in horizon_rows:
+            if row.unseen_instrument:
+                partition = "unseen_instrument_test"
+                boundary = None
+            elif row.feature_as_of < train_cutoff:
+                partition = "train"
+                boundary = train_cutoff
+            elif row.feature_as_of < calibration_cutoff:
+                partition = "calibration_fit"
+                boundary = calibration_cutoff
+            elif row.feature_as_of < validation_cutoff:
+                partition = "validation_audit"
+                boundary = validation_cutoff
+            else:
+                partition = "temporal_test"
+                boundary = None
+            if boundary is not None and row.outcome_end_at + additional_embargo >= boundary:
+                assignments[row.row_id] = "outcome_crosses_partition_boundary"
+                exclusions["outcome_crosses_partition_boundary"] += 1
+                continue
+            candidates[(row.instrument_key, row.timeframe, horizon, partition)].append(row)
+
+    for (_instrument, _timeframe, _horizon, partition), grouped_rows in candidates.items():
+        previous_end: datetime | None = None
+        for row in sorted(grouped_rows, key=lambda value: (value.outcome_start_at, value.row_id)):
+            if previous_end is not None and row.outcome_start_at <= previous_end:
+                assignments[row.row_id] = "overlapping_outcome_window"
+                exclusions["overlapping_outcome_window"] += 1
+                continue
+            assignments[row.row_id] = partition
+            previous_end = row.outcome_end_at
+
+    if set(assignments) != set(row_ids):
+        raise ValueError("Every eligible row must have exactly one split or exclusion assignment.")
+    return SurgeCohortSplit(
+        assignments=MappingProxyType(assignments),
+        exclusions=MappingProxyType(dict(exclusions)),
+        train_cutoffs_by_horizon=MappingProxyType(train_cutoffs),
+        calibration_cutoffs_by_horizon=MappingProxyType(calibration_cutoffs),
+        validation_cutoffs_by_horizon=MappingProxyType(validation_cutoffs),
     )
 
 
