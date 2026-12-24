@@ -502,15 +502,17 @@ The workflow files under `.github/workflows/` may remain as optional automation,
 - **Safety:** live trading remains locked off. No live order, account endpoint, owner-local data, database, WAL/SHM, registry, model artifact or paper ledger is accessed or changed by this task.
 
 <!-- W2-STATUS -->
-### Worker 2 status — surge decision contract and risk gate
+### Worker 2 status — surge decision contract and timing audit
 
-- **C1/C2 and W2-2/2b complete:** calibrated upward-surge LONG is the sole model decision path; first-passage research is removed; the synthetic evaluation harness is merged; version 2 keeps the frozen 5m quiet-base/lower-third close guard.
+- **C1/C2 and W2-2/2b complete:** calibrated upward-surge LONG is the sole model decision path; first-passage research is removed; the synthetic evaluation harness is merged; the production decision policy retains the 5m quiet-base/lower-third feature-close eligibility guard.
 - **Independent risk:** PR #305 rejects legacy SHORT risk paths; PR #329 applies the shared hard maximum order quantity before portfolio lookup and reduce-only approval. Both are merged.
 - **W2-3 cleanup:** PR #318 removed isolated cross-venue/identity research. PR #324 established the surge-only forecast/schema-v2 contract; legacy schema-v1 rows remain readable but are not calibrated for current inference or promotion.
 - **W2-4 data sufficiency:** PR #328 merged. Results are synthetic/mocked only; no real event-frequency or out-of-sample claim.
-- **P0 maximum entry unit cost:** [PR #338](https://github.com/NOMORE-M/crypto-ai-trader/pull/338) carries the frozen `L * (1 + 0.05 / 3)` Decimal cap from eligible policy-v3 LONG decisions to model-generated BUY orders. The W1 fill/persistence handoff is included; the current main matcher does not enforce the field until W1 #331 is merged; exact-head VMware validation is pending.
+- **P0 maximum entry unit cost:** [PR #338](https://github.com/NOMORE-M/crypto-ai-trader/pull/338) merged as `99f2758300325f13455979d3a2521593cd53901b`. Policy-v3 carries the `L * (1 + 0.05 / 3)` Decimal cap into model-generated BUY requests. W1 issue #331 still owns actual paper matcher enforcement, fresh-ask refusal and nullable persistence; until #331 merges, this is a contract, not fill-side protection.
+- **PR #336 bounded W2 review:** APPROVED. Transaction boundary and fill-write order are preserved; the two-slice accounting characterization is adequate for the extraction. Review record: [PR #336 comment](https://github.com/NOMORE-M/crypto-ai-trader/pull/336#issuecomment-8022010146).
+- **W2 P1 issue #332:** source audit finds the production surge probability predicts +5% before the configured stop anywhere in the full horizon; first-third timing remains separate research-only metadata. The current lower-third guard is eligibility, not an early-event forecast. Source-backed note and future versioning recommendation are in the active W2 audit PR.
 - **C7 cleanup:** blocked; Vulture was unavailable in the assistant sandbox and DNS prevented package/source retrieval. No scan or dead-code deletion is claimed.
-- **C8 learning-label extraction:** [PR #335](https://github.com/NOMORE-M/crypto-ai-trader/pull/335) is parked by research-lead sequencing for P0 #330; it remains open and must not be merged.
+- **C8 learning-label extraction:** [PR #335](https://github.com/NOMORE-M/crypto-ai-trader/pull/335) remains parked by research-lead sequencing through W1 #331 and W2 #332; it remains open and must not be merged.
 - **Evidence/live boundary:** issue #94 blocks training, backfills and owner-data evaluation. No real-data/OOS metrics have been produced; paper-only. `APP_MODEL_TRAINING_ENABLED=false`, `TRADING_MODE=paper`, `LIVE_TRADING_ENABLED=false`, credentials blank.
 <!-- /W2-STATUS -->
 
