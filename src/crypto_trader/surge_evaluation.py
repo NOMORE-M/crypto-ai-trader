@@ -1157,15 +1157,15 @@ def simulate_surge_market_order(
         if received_at < submitted_at or fill_at < submitted_at:
             rejection_reason = "quote_before_order_submission"
             continue
-        if fill_at > order_expires_at:
-            rejection_reason = "market_order_expired"
-            break
         if received_at > fill_at:
             rejection_reason = "quote_received_after_simulated_fill"
             continue
         if fill_at - received_at > selected_config.execution_quote_max_age:
             rejection_reason = "stale_execution_quote"
             continue
+        if fill_at > order_expires_at:
+            rejection_reason = "market_order_expired"
+            break
         if (
             quote.bid_price <= _ZERO
             or quote.ask_price <= _ZERO

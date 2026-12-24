@@ -420,8 +420,6 @@ def make_quote(
     )
 
 
-
-
 def make_cohort_row(
     row_id: str,
     instrument_key: str,
@@ -899,8 +897,6 @@ def test_order_quantity_is_rounded_down_to_lot_step_before_fill() -> None:
     assert result.unfilled_quantity == Decimal("0")
 
 
-
-
 def test_market_order_cancels_partial_remainder_after_two_second_lifetime() -> None:
     instrument = make_instrument("ORDER-EXPIRY/USDT")
     submitted = BASE + timedelta(hours=1)
@@ -948,8 +944,6 @@ def test_nonpositive_or_missing_execution_costs_never_become_a_fill() -> None:
     assert result.filled_quantity == Decimal("0")
     assert result.rejection_reason == "no_executable_displayed_quantity"
     assert result.average_unit_value is None
-
-
 
 
 def test_execution_path_does_not_fill_from_a_quote_after_horizon_end() -> None:
