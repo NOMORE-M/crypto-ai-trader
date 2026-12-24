@@ -614,8 +614,10 @@ def test_conditional_cohort_incomplete_forward_history_is_not_no_event() -> None
         (incomplete,), horizons=(("15m", timedelta(minutes=15)),)
     )
 
+    # Feature rows at positions 12, 13 and 14 each have a valid 12-bar base,
+    # but fewer than three future 5m bars remain for the 15m outcome horizon.
     assert result.rows == ()
-    assert result.exclusions["incomplete_forward_horizon"] == 1
+    assert result.exclusions["incomplete_forward_horizon"] == 3
 
 
 def test_conditional_split_reuses_exact_row_ids_and_purges_overlapping_windows() -> None:
