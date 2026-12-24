@@ -1353,6 +1353,7 @@ async def test_binance_submit_rejects_insufficient_available_balances_before_jou
         local_state=local,
     )
     adapter._reconciled = True
+    preflight_events: list[str] = []
     ticker = MarketTicker(
         instrument=pair,
         observed_at=clock.now_utc(),
@@ -1377,33 +1378,42 @@ async def test_binance_submit_rejects_insufficient_available_balances_before_jou
     )
 
     async def account():
+        preflight_events.append("account")
         return {"canTrade": True, "permissions": ["SPOT"]}
 
     async def no_open_orders():
+        preflight_events.append("open_orders")
         return ()
 
     async def no_algo_orders():
+        preflight_events.append("algo_orders")
         return ()
 
     async def balances():
+        preflight_events.append("balances")
         return (
             ExchangeBalance("BTC", Decimal("0.05"), Decimal("0.45")),
             ExchangeBalance("USDT", Decimal("10")),
         )
 
     async def account_filters(_instrument):
+        preflight_events.append("account_filters")
         return (), None, ()
 
     async def symbol_rules(_instrument, *, account_symbol_filters=()):
+        preflight_events.append("symbol_rules")
         return rules
 
     async def ticker_for(_instrument):
+        preflight_events.append("ticker")
         return ticker
 
     async def no_percent_price_reference(*_args, **_kwargs):
+        preflight_events.append("percent_price_reference")
         return None
 
     async def fee_schedule(_instrument):
+        preflight_events.append("fee_schedule")
         return fees
 
     monkeypatch.setattr(adapter, "_account", account)
@@ -1415,6 +1425,20 @@ async def test_binance_submit_rejects_insufficient_available_balances_before_jou
     monkeypatch.setattr(adapter, "get_ticker", ticker_for)
     monkeypatch.setattr(adapter, "_get_percent_price_reference", no_percent_price_reference)
     monkeypatch.setattr(adapter, "get_fee_schedule", fee_schedule)
+    validate_available_balance = adapter._validate_available_balance
+
+    def validate_balance(
+        candidate: OrderRequest,
+        available_balances: dict[str, ExchangeBalance],
+        reference_price: Decimal,
+        schedule: FeeSchedule,
+    ) -> None:
+        preflight_events.append("available_balance")
+        validate_available_balance(
+            candidate, available_balances, reference_price, schedule
+        )
+
+    monkeypatch.setattr(adapter, "_validate_available_balance", validate_balance)
 
     sell = OrderRequest(
         instrument=pair,
@@ -1433,6 +1457,20 @@ async def test_binance_submit_rejects_insufficient_available_balances_before_jou
                 await adapter.submit_order(candidate)
             assert blocked.value.code is ExchangeErrorCode.INSUFFICIENT_BALANCE
             assert adapter._journal_get(candidate.client_order_id) is None
+
+        expected_preflight = [
+            "account",
+            "ticker",
+            "open_orders",
+            "algo_orders",
+            "balances",
+            "account_filters",
+            "symbol_rules",
+            "percent_price_reference",
+            "fee_schedule",
+            "available_balance",
+        ]
+        assert preflight_events == expected_preflight * 2
     finally:
         await adapter.close()
 
