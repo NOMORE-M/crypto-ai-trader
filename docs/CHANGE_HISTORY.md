@@ -2203,3 +2203,366 @@ Owner-supplied VMware acceptance for the initial Worker 2 branch head `20c460636
 - **Initial post-deletion attempt:** exact head `88c45f5ee7b1d4f9db2fea9f541babd04e22eb1f` stopped at Ruff F401 (`InvalidOperation` unused). The import correction is included in the later C2 head; the corrected combined batch reported C2 PASS.
 - **Final gate:** an exact-head VMware validation is required after this documentation update, followed by guarded merge mode. No training, backfill, backtest, held-out evaluation, promotion or OOS metrics were produced. Issue #94 remains a hard stop for new owner-data metrics.
 - **Safety:** no owner-local database, WAL/SHM, settings, registry, model artifact, paper ledger, credentials or runtime settings were accessed or changed. Paper mode remains in force and live trading remains disabled.
+
+
+## W1-3 / C3 — remove executable SHORT support
+
+- What: paper execution now accepts BUY entries and reduce-only SELL exits only.
+- Why: the active Spot path must not permit legacy short-capability flags to authorize SHORT execution.
+- Compatibility: retain supports_short columns, serialized fields, signed-row readers and TradeDirection.SHORT parsing.
+- Legacy negative positions remain inspectable but cannot be protected or traded by this engine.
+- Binance Spot validation relies on Spot market/product identity; newly discovered Spot instruments still store supports_short=false.
+- Tests: remove five short-execution tests; add SELL/cover rejection, legacy-row reads, Spot planner identity and exchange-state/adapter compatibility tests.
+- VM: owner `--no-merge` run passed W1 C3 at `c5b9f9ddb5cf99e085d0753f1693537bed4deddc` (23 Dec 2026); rerun required after W2 C2 advanced main. Worker 1 did not run the host command.
+
+
+## W1-5 — execution failure-case coverage
+
+- Exercise persistent paper partial-order recovery and idempotent duplicate submission across restart.
+- Cover both Binance POST-timeout query outcomes: recover a found order; preserve an unresolved outcome without a second POST.
+- Deduplicate repeated Binance trade IDs when aggregating commissions.
+- Refresh the Binance clock and replay a signed read once after timestamp error `-1021`.
+- Assert rate-limited mutations are not retried, while read retry/backoff remains covered.
+- All venue interactions use `httpx.MockTransport`; paper DB tests use isolated temporary or in-memory stores.
+- No VMware validation was run by Worker 1; owner exact-head validation is required.
+
+
+## W1-4 — live journal and hard order quantity
+
+- Require an absolute, persistent journal file when Binance trading is explicitly enabled; read-only/test mode retains in-memory journals.
+- Enforce a shared 1,000,000 base-unit per-order ceiling in paper execution and Binance Spot; callers may choose stricter caps only.
+- Add `PAPER_TRADING_MAX_ORDER_QUANTITY` to environment and dashboard settings with validation.
+- Cancel persisted oversized paper orders before market-data lookup or matching.
+- Regression tests cover invalid live journal paths and oversized paper/adapter orders.
+- Handoff H-W1-to-W2-004 requests the same cap in the independent risk manager before its reduce-only early return.
+- VM: pending owner VMware validation; no local tests or live exchange calls were run by W1.
+
+
+## W1-0 — validate main and summarize exact branch heads
+
+- What: allow `main` only in `--no-merge` validation and print one final exact-head result per branch plus `ALL_BRANCHES=`.
+- Why: keep owner validation read-only while proving main and task branches in one batch.
+- Files: `scripts/vm_test.sh`, `scripts/vm_test_git_helpers.sh`, `tests/test_vm_test_runner.py`.
+- Tests: add mode-aware branch validation and summary-format regression tests in `tests/test_vm_test_runner.py`.
+- VM: pending owner validation; Worker 1 did not run the VMware host command.
+
+
+## C2 — remove off-mission directional research
+
+Why: keep research aligned with the LONG upward-surge mission.
+What: removed bespoke first-passage/barrier labels, splitter, trainer/evaluator, scheduled hooks and 21 barrier-only tests.
+Preserved: production surge labels, early-surge research and legacy forecast/artifact compatibility.
+Files: learning application, dashboard/env settings, related tests and feature/backtest documentation.
+Baseline: pre-deletion VMware run passed (656 passed, 1 skipped; 82% coverage) on the characterization head recorded in PR #302.
+Post-deletion: first VMware attempt stopped at Ruff F401 for an unused import; the single import was removed.
+VM result: post-fix exact-head Ruff, strict mypy and pytest validation pending.
+
+
+## LONG-only risk gate: reject legacy short permissions
+
+Why: the mission permits LONG-only Spot entries; stored instrument flags must not reopen SHORT risk paths.
+Source: `AIPredictionRiskManager.evaluate` now rejects every non-reduce-only SELL, independent of legacy instrument capability metadata.
+Legacy rows: negative signed positions remain readable but cannot be managed by new reduce-only BUY-to-cover orders.
+Tests: updated the existing opening-SELL and negative-position cases to assert rejection even when legacy `supports_short=True`.
+Compatibility: `Instrument.supports_short` and serialized historical fields are unchanged.
+Integration: synchronized to W1 C3 merge commit `6ff38a86eadeda2543694621d37a9808e8c92228` via merge commit `a631907fa358cd6f1f33881329c0acb2bf2048f9`; W1-owned short execution tests now match the long-only Spot execution boundary.
+VM result: fresh exact-head Ruff, strict mypy and pytest validation pending.
+
+
+## W2 surge evaluation harness
+
+- **What:** add a deterministic, research-only sudden-surge evaluator with per-horizon, per-symbol, per-UTC-day and unseen-instrument summaries.
+- **Why:** freeze the LOW-to-surge acceptance rules and measure entry timing, capture, giveback, adverse excursion, alert burden and costs without changing production decisions.
+- **Files:** `src/crypto_trader/surge_evaluation.py`, `tests/test_surge_evaluation.py`, `docs/contracts/model_signal.md`.
+- **Frozen protocol:** 12-bar quiet base, 1% maximum range, +5% event before -6% stop, one-third late-entry guard, eight production horizons, next-open entry and paper LONG protective exit.
+- **Cost model:** Decimal price/lot rounding, feature-time positive spread, 5 bps slippage per side and 0.10% fee per side; missing spread or filters withhold net metrics.
+- **Regression cases:** one winner/multiple quiet symbols, entry quality/capture/giveback, late refusal, same-candle collision, trailing sequencing, missing spread/filters, incomplete scans and horizons.
+- **VMware validation:** 23 Dec 2026, combined no-merge Python 3.12.3 run: pre-#307 main 636 passed / 1 skipped; W1 #307 head `6d4cc9e` passed (645 passed / 1 skipped) and merged as `3e3bf98`; #306 at `11611bdd` passed Ruff/mypy but had 647 passed / 1 failed / 1 skipped (82%). Failure: fixture low 103.5 hit active 103.88 trailing stop; corrected to 103.9 in `164c3317f2c1731efc697cbf85aa7f1ff22f26f9`. Exact-head retest pending.
+- **Evidence:** no training, backfill, real-data replay, backtest or OOS metrics produced; issue #94 remains blocking.
+- **Handoff:** W1 owns `scripts/evidence_run.sh towns-case`; see `H-W2-to-W1-005-towns-case-evidence-runner.md`.
+
+
+## W1-8 — Binance BNB discounts and fee attribution
+
+- Preserve standard, tax and special fee components plus Binance discount metadata.
+- Keep gross fee estimates as default; expose explicit standard-only BNB multiplier estimates.
+- Add per-order commission aggregation by unique trade ID and commission asset.
+- Keep different asset amounts separate; clear the legacy single-asset summary for mixed-asset fills.
+- Update exchange contract and record official Binance commission semantics.
+- Tests: Binance Spot adapter mock-HTTP regression coverage.
+- VMware exact-head validation: pending.
+
+
+## W1-10 — extract Binance Spot available-balance checks
+
+- Extract buy quote-balance and sell free-base-balance checks from order submission.
+- Preserve estimated taker-fee reserve, error codes and messages.
+- Add a mock-based characterization test for both insufficient-balance paths.
+- Assert rejection precedes order journal writes and HTTP submission.
+- Test commit precedes source extraction.
+- Owner exact-head VMware validation pending; no local tests claimed.
+
+
+## W1-10 — extract Binance client-order journal recovery
+
+- Extract duplicate client-order-ID recovery from Binance Spot order submission.
+- Preserve fingerprint mismatch rejection and exchange query behavior.
+- Preserve terminal journal result replay when query returns no result.
+- Preserve outcome-unknown handling for unresolved non-terminal intents.
+- Add a mock-based characterization test; test commit precedes extraction.
+- Owner exact-head VMware validation pending; no local tests claimed.
+
+
+## W1 C10: Binance order account-eligibility extraction
+
+- Extract the existing Spot account-permission, startup-reconciliation and local reduce-only inventory checks from `_submit_order_locked()` into `_validate_account_order_eligibility()`.
+- Preserve original ordering before ticker, symbol-filter, fee, journal and mutation requests.
+- Characterization test first committed as `58589d089747b62306b36b2cb413f7d59988dbfe`; source extraction committed as `7f00c01da0273ce732400e3f316cf3eb4235a5f2`.
+- Owner VMware passed at original tested base `c81c7ef4713621f54b2a71a993247a218692dcca` and branch head `73b61c7e557a1c03875feea531df82e6e575919e`, with `ALL_BRANCHES=PASS`.
+- Main then advanced through W2 PR #324 to `4ebc5ac27b74ea0c4fa53ed46291bdbda13d575f`; synchronization merge `d952068841f0175f67288ba0527b70b6e2cfc5e2` brings that main commit into this branch without changing W1 source/test blobs.
+- The PR base is refreshed to current main. Owner VMware exact-head validation on the synchronized branch is pending.
+- Worker 1 has not run local Ruff, mypy or pytest; no further test result is claimed.
+
+
+## C10: Binance Spot signed-request preparation extraction
+
+- Branch: w1/c10-binance-request-signing-extraction-20261224.
+- Extracts credential validation, clock freshness, timestamp, recvWindow and HMAC construction into _prepare_signed_request().
+- Preserves the copied parameter mapping and returned API-key header value.
+- Characterization test pins caller-parameter immutability and the exact HMAC signature.
+- Does not change request retry, mutation, or timestamp-skew replay handling.
+- Exact-head VMware validation is pending; Worker 1 has not run local tests.
+
+
+## C10: Binance Spot submission preflight extraction
+
+- Branch: `w1/c10-binance-submit-preflight-extraction-20261224`; base main: `4611d8259cc7791a75cec1e8080ccbf1565b7235`.
+- Characterization-first test pins account, ticker, open-order, algo-order, balance, filter, rules, percent-price, fee and available-balance validation order for BUY and reduce-only SELL.
+- Extract the live market/account/rule/funds checks into `_validate_order_submission_preflight()`.
+- Preserve the block's statements, exceptions, values and order; it still completes before the `SUBMITTING` journal write and signed POST.
+- Reduce `_submit_order_locked()` from 184 lines to 84; extracted helper is 105 lines.
+- Files: `src/crypto_trader/exchanges/binance/spot.py`, `tests/test_binance_spot_adapter.py`, W1 coordination and this change note.
+- No intended change to admission, balance/rule checks, idempotent recovery, journal lifecycle or signed-request outcome handling.
+- Worker 1 has not run local Ruff, mypy or pytest. Exact-head owner VMware validation is pending.
+
+
+## C10: Binance Spot symbol-filter map extraction
+
+- Branch: w1/c10-binance-symbol-filter-map-extraction-20261224.
+- Extracts exchange filter-row validation, map construction and account-specific overlays into _build_symbol_filter_map().
+- Preserves validation errors, last-row replacement and partial account-filter merging.
+- Adds a characterization test for tick-size override while retaining exchange min/max prices.
+- Leaves SymbolRules field construction unchanged; one extraction only.
+- Exact-head VMware validation is pending; Worker 1 has not run local tests.
+
+
+## C10: paper closed-position history record extraction
+
+- Branch: w1/c10-paper-closed-history-record-extraction-20261224.
+- Extracts completed PaperClosedPosition construction into a read-only record builder.
+- Preserves entry/exit averages, fee allocation, realised P&L and return fraction.
+- Preserves timestamps and model provenance.
+- Characterization test covers two partial-close fills and weighted exit accounting.
+- Exact-head VMware validation is pending; Worker 1 has not run local tests.
+
+
+## C10: paper fill accounting extraction
+
+- Branch: `w1/c10-paper-fill-ledger-extraction-20261224`.
+- Characterization test added before the source extraction, covering two partial BUY slices and persisted order, fill, position, cash, daily P&L and ledger values.
+- Split the existing fill transaction into accounting calculation, position/account persistence and order/ledger persistence helpers.
+- Keep every operation on the same SQLite connection inside the existing transaction; preserve statement order and formulas.
+- Reduce `SQLitePaperTradingStore.apply_fill()` from 288 lines to 47; extracted helpers are 131, 68 and 122 lines.
+- No intended trading, fee, P&L, lifecycle, persistence or transaction semantics change.
+- Worker 1 has not run local Ruff, mypy or pytest. Exact-head VMware validation is pending.
+
+
+## W1-10 — extract paper protective-plan audit
+
+- Extract read-only protective-plan consistency checks from paper reconciliation.
+- Preserve every diagnostic check and its ordering.
+- Add a characterization test for combined protective-plan and deferred-exit metadata faults.
+- Test commit precedes the source extraction.
+- No ledger mutation or schema change is intended.
+- Owner exact-head VMware validation pending; no local tests claimed.
+
+
+## C10: paper protective-plan fill adjustment extraction
+
+- Branch: w1/c10-paper-protective-plan-fill-adjustment-20261224.
+- Extracts the attached exit-plan quantity adjustment from apply_fill().
+- Keeps the SQLite connection inside the fill transaction.
+- Preserves protective-tranche decrement and remaining-position bound behavior.
+- Characterization test pins a partial protective fill and ledger consistency.
+- Exact-head VMware validation is pending; Worker 1 has not run local tests.
+
+
+## W1-10 — extract paper order/fill reconciliation
+
+- Extract order and fill consistency diagnostics from `SQLitePaperTradingStore.reconcile`.
+- Preserve issue order, fill-derived daily PnL and realised-PnL accumulation.
+- Add a characterization test pinning the exact diagnostic tuple for a corrupt order row.
+- Extraction remains behaviour-preserving; no schema or ledger writes change.
+- VMware exact-head validation: pending.
+
+
+## W1-10 — extract paper account/order schema setup
+
+- Move account, baseline and order DDL plus its status index into a dedicated SQLite paper-store helper.
+- Preserve the existing table definitions, column order and index.
+- Add a characterization test for account, baseline and order schema layout.
+- The test was committed before the extraction.
+- No migration or ledger-row mutation is intended.
+- Owner exact-head VMware validation is pending; no local test run is claimed.
+
+
+## W1 C10: triggered protective-exit execution extraction
+
+- Extracted the existing post-trigger cancel, revalidation, executable-price preflight and submit path from `process_protective_exits()` into `_execute_triggered_protective_exit()`.
+- Preserved cancel-before-submit order, refreshed position/quote checks, deferred-trigger handling and minimum-notional gates.
+- Characterization test first added in `99a11829dfd7d51fb5bba18440435279673bb2b6`; source extraction in `d90e5ac15a34299e48e24b91c0ccae6fa63ebc6b`.
+- Initial owner VMware run had 687 passed, 1 failed, 1 skipped (82% coverage); the test assumed one result and omitted the pre-trigger open-order result.
+- Test-only correction `84c1b8161eeabaa54a6d6975dcc5c740595d0b13` fixed the assertion without production source changes.
+- Corrected pre-sync owner run passed at `b43b6ccbbb90bf5b77613b74478e91a455e83466`.
+- After main advanced through W2 PR #318, merge commit `7da165be4f3fa14f283424679a464edfa41654d6` synchronized main at `07dd0ee582b0469040fe1aa6cbe8273cc201eb8e` into W1.
+- Final synchronized owner VMware run passed: main `07dd0ee582b0469040fe1aa6cbe8273cc201eb8e`, branch `f034928b8a802e392474951ac008570f6f00d91d`, `ALL_BRANCHES=PASS`.
+- PR #323 exact-head squash-merged as `d9398383f5ddc322a9c54a26963a62a78cfa2013`; GitHub deleted the task branch. Compact final output had no individual test totals or coverage.
+
+
+## C10: SymbolRules order validation extraction
+
+- Branch: `w1/c10-symbol-rules-validation-extraction-20261224`; base main: `2fa329702f10cc108d248b19bb93ccf1c00d43c4`.
+- Characterization test pins the complete ordered violation tuple across quantity, price, notional, asset, percent-price, open-order and position filters.
+- Split `SymbolRules.validate_order()` into a short coordinator and five focused validation helpers.
+- Preserve filter-selection logic, Decimal operations, reason strings, early instrument-mismatch return and violation ordering.
+- Reduce `validate_order()` from 159 to 36 lines; extracted helpers are 36, 34, 25, 42 and 53 lines.
+- Files: `src/crypto_trader/exchanges/base.py`, `tests/test_exchange_adapters.py`, W1 coordination and this change note.
+- No intended change to order eligibility, filter semantics, rounding, pricing or risk boundaries.
+- Worker 1 has not run local Ruff, mypy or pytest. Exact-head owner VMware validation is pending.
+
+
+## W1-9 — replace Binance signing assert
+
+- Replace the signing-path `assert` with an explicit normalized authentication failure.
+- Add a mock-HTTP regression for missing credentials after the initial preflight check.
+- Audit W1-owned Python modules and scripts for other `assert` statements.
+- Vulture scan not run: sandbox has no Vulture and DNS prevents clone/package install.
+- Dead-code deletion is not claimed; no unverified symbol was removed.
+- VMware exact-head validation: pending.
+
+
+## W1 paper entry unit-cost enforcement
+
+- Consume W2's merged `OrderRequest.maximum_entry_unit_cost` contract without changing its derivation or domain semantics.
+- Persist the nullable cap as Decimal text and include it in order idempotency and restart restoration.
+- Gate each capped BUY fill on the fresh ask, one slippage application, upward tick rounding and one quote fee.
+- Reject over-cap or unavailable-ask fills before mark or paper-ledger mutation; preserve valid earlier partial fills.
+- Keep cap-less legacy/manual BUY behavior and reduce-only SELL exits unchanged.
+- Files: `trading_execution.py` and `test_trading_execution.py`.
+- Regressions: boundaries, missing/stale/future/mismatched ask, legacy fallback, partial/restart/idempotency and SELL exemption.
+- Owner VMware exact-head validation pending; no local tests, Ruff or mypy are claimed.
+
+
+## W1-6 — mock-backed LONG Spot protective OCO
+
+- Add an optional normalized Spot protection capability and OCO request/result types.
+- Mock adapter reserves base inventory once for paired SELL take-profit and stop-limit legs.
+- Validate price ordering, symbol filters, tracked position and available free base quantity.
+- Verify fill/sibling-cancel, whole-list cancellation, halt cleanup and stop-limit gap non-fill.
+- Document official Binance OCO endpoints, order-count impact, cancellation semantics and residual stop-limit risk.
+- Binance authenticated OCO placement remains unimplemented; no live requests or orders.
+
+
+## W2-332: production surge timing audit
+
+- Issue: #332; branch: w2/w2-332-production-surge-timing-audit-20261224; synchronized source baseline: main 3cb38fb5cce3c1888cc64a1c47544b6d69be018a.
+- Production surge_probability targets +5% before stop anywhere in the full horizon; first-third remains research-only.
+- Added quiet-base-conditional cohort: 12 completed contiguous 5m bars, width <=1%, feature close <= L * (1 + 0.05/3).
+- Defined all eligible rows across train/calibration/test, invalid-context exclusions, and a four-state early/late/stop/no-event proposal.
+- Added synthetic base-context membership and outcome-boundary cases; no target or feature semantics changed.
+- W1 PR #341 now enforces/persists the cap in the paper matcher; issue #331 is closed (owner VM ALL_BRANCHES=PASS, no suite totals supplied).
+- No label, feature, model, decision, evaluator or execution code changed in this PR.
+- No training, backfill, owner-data access, archive scan, replay or OOS evaluation performed.
+- PR #342 is docs-only; exact synchronized owner VMware validation pending; research-lead design signoff remains required.
+
+
+## W2-4 C4 — surge-only forecast contract
+
+- Pre-change main: `07dd0ee582b0469040fe1aa6cbe8273cc201eb8e`.
+- Remove directional probabilities/calibration and the three-class training head; preserve surge labels, decisions and expected-return output.
+- Bump model-artifact and forecast schemas to version 2; retain the existing feature and label versions.
+- Keep historical SQLite decision columns; new decisions leave those legacy columns unset.
+- Schema-v1 registry JSON is still listed and decoded by the legacy reader, but is not calibrated for current routing or promotion.
+- Tests retain the C2/C6 synthetic forecast/label/decision characterizations and add schema/legacy-row regressions.
+- Exact-head VMware validation: pending.
+
+
+## W2-3 C6 — remove isolated cross-venue research
+
+- Pre-change main: `5e6ffe3bdf297370d8b67e85d70e6b2af9efc396`.
+- Caller search found no production imports outside the isolated identity/cross-venue package; callers were its own modules and four dedicated tests.
+- Add a fixed single-venue characterization for surge labels, forecasts and LONG decisions before cleanup.
+- Remove `asset_identity.py`, the three `cross_venue_*.py` modules, their four tests and four feature-specific docs.
+- Move the local-first architecture and multi-strategy research notes to `docs/archive/`; keep short stubs at their old paths for existing links.
+- No production surge, market feature, training, model, risk, execution or stored-data code is changed.
+- Tests: Ruff passed; strict mypy passed (18 source files); pytest 638 passed / 1 skipped; coverage 82% (Python 3.12.3, 24 Dec 2026).
+- Exact-head VMware: main `c0716ecea7d917dbc7631f6b8c9638438e60e142` and C6 `88334fa7644ac5ba2999c7367bfd5b2903e17696` both passed; `ALL_BRANCHES=PASS`.
+
+
+## W2-2b — versioned lower-third surge entry guard
+
+- Derive the base low only from twelve contiguous, completed 5m candles before the feature candle; require a quiet-base width no greater than 1%.
+- Exclude the feature candle from the base and fail closed when the prior window is missing, gapped, incomplete or non-quiet.
+- Version 2 decisions require the feature close to be at or below `L * (1 + 0.05 / 3)`.
+- Keep the base low as decision-only context, outside the learned additional-feature mapping.
+- New decisions identify policy version 2; legacy decisions that omit the field continue to default to version 1.
+- Add synthetic guard regressions plus application-level 1m fail-closed and valid 5m order/expiry integration coverage.
+- No training, backfill, owner-data replay, real account, credentials or live orders.
+- 24 Dec VM: main 15c6716 passed (671 passed / 1 skipped); W2 514dc65 passed Ruff/mypy but had 664 passed / 4 failed / 1 skipped because the application fixture omitted quiet-base metadata. Fixture now derives it via `MarketFeatureEngine`; exact-head retest pending.
+
+
+## W2 — maximum order quantity risk gate
+
+- Implement H-W1-to-W2-004 in the independent risk boundary.
+- Default `RiskLimits.maximum_order_quantity` to the shared exchange hard ceiling.
+- Permit stricter limits; reject non-finite, non-positive or above-ceiling limits.
+- Reject oversized BUY and reduce-only SELL orders before portfolio approval paths.
+- Keep the existing positional `maximum_market_price_age_seconds` argument stable.
+- Use `Decimal`; retain the shared constant with no duplicate ceiling.
+- Add default, validation, over-limit, reduce-only and in-limit regressions.
+- Files: risk module, risk tests, W2 coordination/README status block, this fragment.
+- Exact-head VMware: prior run stopped at Ruff E501; corrected and synchronized, retest pending.
+
+
+## W2 maximum entry unit cost
+
+- Adds policy-v3 `TradeDecision.maximum_entry_unit_cost` using the frozen quiet-base formula.
+- Carries the positive Decimal cap to non-reduce-only BUY `OrderRequest` values.
+- Refuses new application LONG BUY construction when the cap is absent.
+- Keeps the cap outside model inputs; v1/v2 decisions and legacy/manual orders remain readable.
+- Documents quote/base units and the paper ask, slippage, tick and fee basis.
+- Adds exact/just-over, unsupported-timeframe, legacy and propagation regressions.
+- Hands actual fill enforcement and nullable persistence to W1 issue #331.
+- VMware: exact-head owner validation required; no merge yet.
+
+
+## W2-4 — data sufficiency note
+
+- Snapshot: `4ebc5ac27b74ea0c4fa53ed46291bdbda13d575f`.
+- Inventory committed surge-label, synthetic-evaluation and mocked archive-import fixtures only.
+- Primary synthetic universe: 6 observations, 1 event, one 15m horizon, one UTC date.
+- Per-symbol: TOWNS fixture 1/1; five flat controls 0/1 each.
+- Seven other primary horizons have no observations in that fixture.
+- Custom 3m and 100%-threshold unit cases are excluded from primary counts.
+- Mock archive fixtures do not form a real market or supervised-label dataset.
+- Real-data/OOS result: none produced; issue #94 / EVIDENCE: ON gate unchanged.
+- Docs-only; no Python behavior changes.
+
+## PR #343 — research: add point-in-time surge execution replay (25 December 2026)
+
+- **Status:** squash-merged into `main` as `1493cac69ae310f0281ab86850142f929501b6e7`; issue #333 closed as completed.
+- **Pull request:** [#343](https://github.com/NOMORE-M/crypto-ai-trader/pull/343), branch `w2/point-in-time-surge-execution-replay-20261224`.
+- **Exact owner VMware validation:** tested main `28bddfb6a02a23c300209e69c38936de1e63dc41` and branch head `6b1077e743cde183d8bd38ee8ffe33eb09047f87`; output `ALL_BRANCHES=PASS`. The pasted summary did not provide Ruff, mypy, pytest totals or coverage; none are asserted here.
+- **Scope:** `src/crypto_trader/surge_evaluation.py`, `tests/test_surge_evaluation.py`, and research-only additions to `docs/contracts/model_signal.md`.
+- **Result boundary:** deterministic synthetic point-in-time cohort and quote/fill replay correctness only. No owner data, real-data replay, training, backfill, held-out economic/OOS evaluation or market-performance claim.
+- **Safety:** production labels/features/decisions/routing/promotion were not changed; issue #94 remains OPEN / NOT ACCEPTED and paper/live-disabled safeguards remain in force.
