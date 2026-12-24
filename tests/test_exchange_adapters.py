@@ -738,6 +738,8 @@ def test_symbol_rules_validate_order_preserves_complete_violation_order() -> Non
         percent_price_multiplier_down=Decimal("0.9"),
         percent_price_bid_multiplier_up=Decimal("1.05"),
         percent_price_bid_multiplier_down=Decimal("0.95"),
+        percent_price_ask_multiplier_up=Decimal("1.05"),
+        percent_price_ask_multiplier_down=Decimal("0.95"),
         maximum_open_orders=1,
         maximum_exchange_open_orders=2,
         maximum_position=Decimal("2"),
