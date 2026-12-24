@@ -705,199 +705,71 @@ evidence of current state; re-verify them against main before acting.
 
 ## 19. RESEARCH LEAD, WORKER ROLES AND ACTIVE ASSIGNMENTS
 
+**Last live audit:** 24 December 2026 (Sydney). **Current main:** `4611d8259cc7791a75cec1e8080ccbf1565b7235`. Sections 11 and 14 above are historical snapshots/queues; this Section 19 plus GitHub issue [#334](https://github.com/NOMORE-M/crypto-ai-trader/issues/334) and the linked task issues are authoritative for current assignments.
+
 ### Role split
 
-The research lead is the strategy analyst and planner. The research lead:
-- owns mission clarity, source research, architecture decisions, prioritisation,
-  cross-lane task design, acceptance criteria and review of worker evidence;
-- inspects repository code, contracts, tests, issues, PRs and worker reports;
-- does NOT run local commands, Python tests, builds, training, backtests,
-  historical-data jobs, quote capture, owner-store diagnostics or data
-  collection. It must not claim tests or data results it did not run;
-- writes actionable task packets and handoffs. Workers implement and validate.
+The research lead owns mission clarity, research, architecture, priorities, worker handoffs, acceptance criteria and review. The research lead inspects source, tests, contracts, GitHub PRs/issues and worker-reported validation, but does not run local commands, builds, tests, training, backtests, historical replay, quote capture, archive scans, owner-data diagnostics or data collection. The research lead does not merge or close PRs.
 
-Worker 1 is the execution engineer. Owns exchange adapters, paper matching,
-order lifecycle, execution pricing, protective exits, portfolio risk,
-persistence of execution state and execution tests.
+Worker 1 owns paper execution, exchange adapters, order lifecycle, fill pricing, persistence, execution risk, protective exits and execution tests.
 
-Worker 2 is the AI/research engineer. Owns features, point-in-time market
-context, labels, forecast/model contracts, model training/evaluation code,
-calibration, decision policy, application orchestration, research contracts
-and model tests.
+Worker 2 owns market features, point-in-time context, surge labels, forecast/model contracts, calibration, decision policy, application orchestration and research-only evaluation code.
 
-Workers must respect the source/test lanes in section 3. A task packet must
-state: objective, why it matters to the surge mission, exact scope/files,
-implementation requirements, dependencies/handoffs, acceptance tests,
-compatibility requirements and exclusions. One purpose per branch/PR.
-Workers run their own permitted code validation; the research lead does not.
+Every task must have one issue/PR destination with one owner, priority, dependency, exact file scope, acceptance tests, exclusions and current status. Keep worker source lanes separate. Every handoff states the field/type, units, timestamps, persistence and compatibility semantics needed by the receiving lane.
 
-### Active assignments — start from current main, not stale queue text
+### Main checkpoint and completed work
 
-The current main observed by the research lead is
-`1f0f9a7e7f3fd1219545b663b85e2d4016e6e674`, which includes merged C4 PR
-#324, W2-4 fixture inventory PR #328 and W1 C10 PR #326. Re-fetch main and PR heads at
-task start; this SHA is a planning checkpoint, not a permanent pin.
+- Current main: `4611d8259cc7791a75cec1e8080ccbf1565b7235` (PR #336 merge, 24 Dec 2026).
+- PR #324 made the forecast schema surge-only; no directional forecast heads.
+- PR #328 completed the bounded fixture inventory. Its evidence is synthetic/mocked only; no real event-frequency or OOS claim.
+- PR #326 merged as `1f0f9a7e7f3fd1219545b663b85e2d4016e6e674`; W1's C10 order eligibility extraction is complete.
+- PR #329 merged as `e3b9d9dd7d21b3a68b5ca8c043a36aa0726df23c`; the shared maximum-order-quantity gate rejects over-limit BUY and reduce-only SELL before portfolio lookup. W1's independent review is APPROVED in issue #331 comment `8014713348`.
+- PR #336 merged at current main from exact tested head `3cb5786d2729b7ab95d2f66e51c5d649e9b98f78`. W1 recorded owner VMware no-merge `ALL_BRANCHES=PASS` in PR comment `8015261040`; no per-suite totals were supplied. GitHub Actions Python 3.11/3.12 quality each reported 650 passed / 1 skipped. Fill-accounting helpers now separate calculations and persistence while preserving the SQLite transaction path.
 
-#### WORKER 1 — execution lane
+### WORKER 2 — AI / research lane
 
-**W1-COMPLETE: C10 order-preflight extraction**
-- PR [#326](https://github.com/NOMORE-M/crypto-ai-trader/pull/326) merged as `1f0f9a7e7f3fd1219545b663b85e2d4016e6e674`.
-- Exact tested head: `1d8b4bcd70663426732635268b4ca36f8311f86a`; owner VMware output recorded on the PR: main `4ebc5ac27b74ea0c4fa53ed46291bdbda13d575f` PASS, W1 head PASS, `ALL_BRANCHES=PASS`.
-- This is the accepted C10 characterization-led extraction only; no surge-entry rule was mixed into it.
+**P0 ACTIVE — canonical maximum entry unit cost: issue [#330](https://github.com/NOMORE-M/crypto-ai-trader/issues/330), PR [#338](https://github.com/NOMORE-M/crypto-ai-trader/pull/338).**
 
-**W1-NEXT: enforce the maximum executable entry cost in paper execution** (GitHub task: issue [#331](https://github.com/NOMORE-M/crypto-ai-trader/issues/331); contract dependency: issue [#330](https://github.com/NOMORE-M/crypto-ai-trader/issues/330))
-- Priority: P0, because the existing late-entry check is evaluated on the
-  completed feature close, but the application later submits a market BUY
-  using a new ticker ask. A gap, spread widening or delay can therefore
-  turn an eligible signal into a late fill.
-- Start after #326 is closed cleanly and Worker 2's order-constraint
-  contract is available on main. Until then, finish independent W1 work
-  and prepare the precise fill-path handoff; do not invent a parallel
-  order-field contract.
-- Implement in the W1-owned paper/execution path, primarily
-  `trading_execution.py` and `exchanges/paper.py`, with focused tests.
-- Every new model-generated LONG entry carrying the maximum-entry-cost
-  constraint must be checked at the actual simulated fill, after the same
-  quote selection, price rounding, spread/slippage and fee treatment used
-  by the paper matcher. Never rely only on the earlier candle-close check.
-- Compare each proposed fill's all-in quote cost per base unit with the
-  constraint. Reject/decline an over-limit fill before balance, position,
-  fee, fill or ledger mutation. Do not chase a rising price by resubmitting
-  above the cap.
-- For partial fills, a later over-limit slice must not fill. Preserve prior
-  valid partial fills, cancel or leave the remaining quantity unfilled
-  according to the existing order lifecycle, and persist the reason.
-- Persist and restore the constraint across restart and idempotent replay.
-  Do not apply this entry cap to reduce-only SELL exits.
-- Characterization/regression cases: next-candle gap above cap, ask above
-  cap while close passes, widened spread, configured slippage, tick
-  rounding, fee treatment, missing/stale quote, partial fill followed by
-  price breach, restart, duplicate matching, and reduce-only exit unaffected.
-- Paper-only. Do not enable or implement live order submission as part of
-  this task. If a live market order cannot guarantee a hard price ceiling,
-  record that as a live-readiness blocker rather than claiming equivalence.
+- Branch: `w2/maximum-entry-unit-cost-20261224`.
+- Latest observed head: `11aea8c8bf3b7085f29b13ec365be5359ed9e8ff`; base main `4611d8259cc7791a75cec1e8080ccbf1565b7235`; open and mergeable, 11 commits ahead / zero behind.
+- Bounded files: `src/crypto_trader/ai_prediction_decision.py`, `foundation.py`, `learning_application.py`, `docs/contracts/model_signal.md`, W2 coordination/handoff/change note/README status, and focused tests in `tests/test_ai_prediction_decision.py` and `tests/test_learning_application.py`. Do not edit `trading_execution.py`.
+- Frozen cap: positive finite Decimal `maximum_entry_unit_cost = L * (1 + 0.05 / 3)`; L is the minimum low of the twelve completed contiguous 5m quiet-base candles immediately before the feature candle; base width <=1%. Keep the cap and quiet-base context outside learned model features. Missing/invalid/gapped/non-quiet/unsupported-timeframe context fails closed. New model-generated LONG BUY must not be constructed without a cap. Legacy v1/v2 decisions and cap-less manual/old orders remain readable; reduce-only SELL has no cap.
+- Cost basis handed to W1: maximum all-in quote-currency debit per base unit. Actual fresh BUY ask already embeds spread; apply slippage once; round post-slippage price upward to `price_increment` when present; include one entry-side quote fee. Avoid double-counting spread or round-trip cost.
+- **Current CI blocker:** latest run `51479525587` fails Ruff on Python 3.11 and 3.12 with F401 for unused `OrderRequest` and `OrderType` imports in `tests/test_learning_application.py`. Type-check and pytest were skipped. The separate legacy change-history workflow asks for `docs/CHANGE_HISTORY.md`; do not edit that file or workflows. No exact-head owner VMware result or formal PR review is recorded for the latest head.
+- Next: remove/use only those unused imports, push, require fresh Python 3.11/3.12 lint/type/test success on the resulting exact head, then obtain owner VMware exact-head validation and request review. Keep scope bounded. This PR carries the decision/order cap contract only; **it does not yet persist or enforce the cap at paper fill**.
 
-**W1-NEXT AFTER P0: complete execution-path safety and maintainability**
-- Continue C10 only where the current main audit proves a remaining
-  production function exceeds 150 lines; one behavior-preserving extraction
-  per PR with characterization first.
-- Then review paper fill/exit error paths, stale quotes, cancel/replace,
-  partial fills, restart reconciliation and kill-switch behavior.
-- Do not spend time extending DCA accumulation or non-surge entry behavior.
+**P2, after #330 handoff — cross-review merged PR [#336](https://github.com/NOMORE-M/crypto-ai-trader/pull/336).** Review only the preserved SQLite transaction boundary, fill/account/order/ledger statement order and two-slice partial-fill characterization. Record a concise verdict in the existing W2 review artifact/coordination. Non-blocking; do not delay W1 #331 and do not modify merged code.
 
-#### WORKER 2 — AI and research lane
+**P1, after #330 — production timing audit: issue [#332](https://github.com/NOMORE-M/crypto-ai-trader/issues/332).** Trace `HistoricalOutcomeLabeler` -> `OutcomeLabel.is_surge` / `time_to_surge_seconds` -> training target -> calibrated `surge_probability` -> decision threshold -> evaluator. Determine whether production predicts +5% at any point in the full horizon while first-third timing remains research-only. Provide exact file/line sources, timestamp/leakage/purging risks, entry-low consequences and a versioned target recommendation. No label/feature edits, training or owner data; research lead reviews design first.
 
-**W2-ACTIVE: finish H-W1-to-W2-004 independent maximum order quantity gate**
-- Continue branch `w2/max-order-quantity-risk-gate-20261224`, PR #329.
-- The current diff adds `RiskLimits.maximum_order_quantity`, defaults to the shared `HARD_MAXIMUM_ORDER_QUANTITY`, permits only stricter finite positive Decimals, and rejects oversized BUY and reduce-only SELL requests before portfolio snapshot lookup.
-- Preserve the shared constant and existing positional constructor compatibility. Keep this a bounded independent risk-limit task; do not combine it with the entry-cost cap.
-- Exact-head owner VMware validation for `61926ea17b23c107be3a30a9fb2f2b743039bb68` is pending. Do not claim merge readiness until the exact current PR head has passed.
+**P1, after #332 and research-lead design approval — point-in-time surge replay: issue [#333](https://github.com/NOMORE-M/crypto-ai-trader/issues/333).** Research-only evaluator in `surge_evaluation.py`, contract in `docs/contracts/model_signal.md`, synthetic tests in `tests/test_surge_evaluation.py`. Separate feature/signal/order/quote/fill/exit times; no future quotes, invented fills or free/missing costs. Model partial/unfilled slices, spread, slippage, tick/lot rounding, fees and protective exits. Do not duplicate the production matcher or change production routing/promotion.
 
-**W2-COMPLETE: C4 surge-only forecast contract**
-- PR #324 merged at `4ebc5ac27b74ea0c4fa53ed46291bdbda13d575f`.
-- Exact-head VMware result recorded in the merged PR: main
-  `d9398383f5ddc322a9c54a26963a62a78cfa2013` passed Ruff, strict mypy
-  (18 source files), pytest 641 passed / 1 skipped, 82%; C4 head
-  `fb0962f4b4a2a283f6c503d6c073f638b3506b56` passed Ruff, strict mypy
-  (18 source files), pytest 640 passed / 1 skipped, 82%.
-- Directional forecast/training/calibration heads were removed. Forecasts
-  now retain the upward-surge and expected-return heads; schema-v1 legacy
-  registry rows remain readable but uncalibrated for current inference and
-  promotion. Existing stored payloads are not rewritten by reads.
+### WORKER 1 — execution lane
 
-**W2-NEXT P0 after PR #329: define and propagate the maximum executable entry cost** (GitHub task: issue [#330](https://github.com/NOMORE-M/crypto-ai-trader/issues/330))
-- Priority: P0; this is the model/application half of W1's execution guard. PR #328's repository-only fixture inventory is complete and merged; W2 is finishing PR #329 first because that independent risk-limit task was already active.
-- Add one canonical, Decimal-valued order constraint named
-  `maximum_entry_unit_cost` (or document a better single name before
-  implementation). Define it as the maximum all-in quote cost per unit of
-  base asset for a LONG entry, using the same cost basis as entry-low quality.
-- Derive the frozen ceiling from the decision-only quiet-base low L:
-  `L * (1 + 0.05 / 3)`. Do not change the frozen target, late-entry
-  fraction or threshold in response to observed test outcomes.
-- Propagate the value from validated quiet-base context to
-  `TradeDecision`, then to the model-generated BUY `OrderRequest` created
-  by application orchestration. Put the field in the shared domain contract
-  owned by W2; Worker 1 consumes the exact field and enforces it in the
-  paper fill path.
-- The cap is decision/execution metadata only. Never feed it back into the
-  learned feature vector. Missing base context, invalid values, or a
-  missing cap on a new model-generated surge BUY must fail closed to
-  NO_TRADE / no order.
-- Keep unrelated operator/manual or legacy records readable. Existing
-  persisted orders with no cap remain readable; do not silently invent a
-  historical cap. Document whether legacy records are read-only and ensure
-  the new model-generated path cannot bypass the cap.
-- Version the decision/order contract if required, add compatibility
-  readers/defaults, and provide a handoff to Worker 1 with the exact field
-  name, units, fill-price semantics and persistence requirements.
-- Tests: exact boundary, just-over boundary, missing/gapped/non-quiet base,
-  non-5m fail-closed behavior, field propagation from decision to order,
-  cap excluded from model features, legacy decision/order deserialization,
-  and no cap on reduce-only SELL exits.
-- Do not implement the paper matcher itself; that belongs to Worker 1.
+**P0 BLOCKED — fill-time cap enforcement: issue [#331](https://github.com/NOMORE-M/crypto-ai-trader/issues/331), dependency PR [#338](https://github.com/NOMORE-M/crypto-ai-trader/pull/338) / issue #330.**
 
-**W2-NEXT AFTER P0: audit whether the model predicts the right time window** (GitHub task: issue [#332](https://github.com/NOMORE-M/crypto-ai-trader/issues/332))
-- Trace the entire source-to-target path:
-  `HistoricalOutcomeLabeler` -> `OutcomeLabel.is_surge` and
-  `time_to_surge_seconds` -> training target construction -> model
-  `surge_probability` -> decision threshold -> evaluation metrics.
-- Specifically verify whether production `surge_probability` predicts a
-  +5% event anywhere in the full horizon while "early surge" (first third
-  of the horizon) is only a research diagnostic. If so, explain whether
-  that target can distinguish an imminent sudden surge from a much later
-  event.
-- Deliver a source-backed research note with exact definitions, file/line
-  references, target leakage risks, and a recommended target definition
-  that best matches "enter before the sudden surge". Separate event
-  detection from timing/entry eligibility.
-- Do not change label semantics or train a new candidate until the note
-  defines the proposed event/timing target, all affected version bumps,
-  legacy compatibility and synthetic boundary tests. The research lead
-  will review the design first.
-- No owner-data run, archive backtest, quote capture, retraining or
-  promotion. Issue #94 remains open; its data-acceptance gate is unchanged.
+- W1's #329 cross-review is complete/APPROVED; do not repeat it. W1's read-only #331 call-path map and test matrix are complete.
+- Do not change `OrderRequest`, SQLite order persistence or matcher logic until PR #338 is reviewed and merged to main. After that, consume its exact field/type/fee/tick contract without inventing a parallel cap.
+- Current main paths after PR #336: `foundation.py:601` OrderRequest; `trading_execution.py:832` idempotency comparison; `:990` order schema; `:1194,1232` restore/create; `:3311` fresh ticker; `:3369` executable price; `:3413` per-slice matcher; `:3488` open-order processing. PR #336 fill helpers: `:1997` fill accounting, `:2128` account/position persistence, `:2196` order/fill/ledger persistence, `:2318` transactional `apply_fill()`.
+- Reject over-cap BUY slices before `apply_fill()` and any balance, position, reserved-cash, fee, fill, PnL or ledger mutation. Enforce each partial slice, preserve prior valid fills, refuse later over-cap remainder without chasing, and persist cap/rejection across restart/idempotency. Reduce-only SELL remains exempt. All money comparisons Decimal.
+- Resolve the W2 upward tick-rounding requirement: current `_execution_price()` does not separately round to `price_increment`; implement the specified upward rounding or obtain an explicit reviewed cost-basis reconciliation with W2 before matcher coding.
+- Acceptance: next-candle gap; ask above cap while close passes; spread/slippage; tick and fee rounding; stale/missing/future quote; valid first partial then over-cap next slice; restart and duplicate matching; reduce-only unaffected; zero ledger mutation on rejection. Exact-head VMware gate required for the proposed implementation PR.
 
-**W2-NEXT AFTER TIMING AUDIT: specify realistic point-in-time entry/exit replay** (GitHub task: issue [#333](https://github.com/NOMORE-M/crypto-ai-trader/issues/333))
-- After the timing audit in issue #332 and research-lead approval, deliver a bounded design and then research-only implementation plan for timestamped executable entry/exit quotes, partial fills, missing quotes, fees, slippage, tick/lot rounding and no look-ahead. Use synthetic fixtures only while issue #94 remains open. Do not create a collector or run real-data evaluation.
+**DEFERRED / PARKED — PR [#337](https://github.com/NOMORE-M/crypto-ai-trader/pull/337)** is a Binance Spot submission-preflight extraction. It is not a dependency for #331 and does not advance the paper-only surge objective. Leave open/unmerged and preserved; no scope expansion or follow-on cleanup ahead of #338 -> #331.
 
-### Shared P0 contract between workers
+### Parked work and documentation
 
-Execution follow-on is tracked in Worker 1 issue [#331](https://github.com/NOMORE-M/crypto-ai-trader/issues/331); the model/domain contract is tracked in Worker 2 issue [#330](https://github.com/NOMORE-M/crypto-ai-trader/issues/330).
+- **PR [#335](https://github.com/NOMORE-M/crypto-ai-trader/pull/335), C8 learning-label extraction:** parked. Latest known head `06d2489000532b677e3f8c803d298bd9d4ebfc3f`; Actions Ruff I001 fails both Python versions, mypy/pytest skipped; owner VMware handoff reports FAIL without diagnostics. No further C8 work/merge ahead of #338 -> #331 -> #332.
+- **PR [#327](https://github.com/NOMORE-M/crypto-ai-trader/pull/327), this documentation PR:** keep documentation-only. Its branch is stale against main (head `1cff5f7770c7907baa72db268ee9a53c666f6c4c`, base `4ebc5ac27b74ea0c4fa53ed46291bdbda13d575f`, compare 7 ahead / 5 behind). Sync it with main and keep this Section 19 / PR body aligned with issue #334. Do not claim Python tests ran for documentation edits.
+- The legacy change-history Action requests `docs/CHANGE_HISTORY.md`, which conflicts with current docs-fragment policy. Do not edit that file or `.github/workflows/*` merely to satisfy it.
 
-Worker 2 owns the definition and propagation of
-`maximum_entry_unit_cost`; Worker 1 owns enforcement at simulated fill.
-The cap is based on the twelve completed contiguous 5m quiet-base candles
-and the frozen formula above. The decision-time completed candle close
-must still satisfy the current gate, but that check is not a substitute
-for the fill-time check. An order with the cap must never receive a fill
-whose all-in unit cost exceeds the cap. Worker 2 sends a handoff with
-file/line, exact units and serialization semantics; Worker 1 adds the
-execution integration and persistence. Neither worker changes the other's
-source lane.
+### Canonical task board and evidence hold
 
-### GitHub task register
+- [Issue #334](https://github.com/NOMORE-M/crypto-ai-trader/issues/334) is the single research-lead mission board. #330 -> #331 is the blocking P0 handoff; #332 follows #330; #333 follows #332 plus explicit design review. PR #336 review is non-blocking after #330 handoff.
+- [Issue #94](https://github.com/NOMORE-M/crypto-ai-trader/issues/94) remains OPEN and blocks owner-data work. Last recorded owner evidence: 1,166/1,653 aligned 5m batches (70.54%), 487 unobserved slots, 230 gaps, longest gap 535 minutes; separate eight-candidate record had 63 selected strategy signals and zero valid point-in-time spreads, with after-cost metrics blank and no promoted candidate. The 2,089/2,616 recent grid match was pre-split/pre-selection and only 3.9% of the 53,658 full grid, not selected-signal held-out coverage. Exact-instrument corporate-action coverage remains unaccepted.
+- While #94 is open: no owner-local diagnostics, app GET/POST work, quote capture, archive scans/backfill, training, replay, held-out economic evaluation, promotion or owner-data requests. Missing quotes/corporate-action coverage fail closed.
+- Maintain `TRADING_MODE=paper`, `LIVE_TRADING_ENABLED=false`, `APP_MODEL_TRAINING_ENABLED=false`, and blank private credentials. No live orders, no generic direction/SHORT work, no new collector, no unsupported performance claims. Synthetic tests establish code correctness, not market performance.
 
-- **W1 completed:** PR [#326](https://github.com/NOMORE-M/crypto-ai-trader/pull/326) merged as `1f0f9a7e7f3fd1219545b663b85e2d4016e6e674`, tested head `1d8b4bcd70663426732635268b4ca36f8311f86a`; next W1 P0 is issue [#331](https://github.com/NOMORE-M/crypto-ai-trader/issues/331), dependent on W2 issue #330.
-- **Current W1:** PR [#326](https://github.com/NOMORE-M/crypto-ai-trader/pull/326), exact synchronized-head validation pending.
-- **Current W2:** PR [#329](https://github.com/NOMORE-M/crypto-ai-trader/pull/329), independent maximum-order-quantity risk gate. Current head `61926ea17b23c107be3a30a9fb2f2b743039bb68` has a hosted Ruff E501 finding at `tests/test_ai_prediction_decision.py:664`; fix it, sync to current main `1f0f9a7e7f3fd1219545b663b85e2d4016e6e674`, then obtain exact-head VMware validation.
-- **Completed W2-4:** PR [#328](https://github.com/NOMORE-M/crypto-ai-trader/pull/328) merged to main as `25462895b821da2a31128e56f27c5b7496fb2d07`; the note proves only the limits of committed synthetic/mocked fixtures.
-- **Next shared P0:** W2 issue [#330](https://github.com/NOMORE-M/crypto-ai-trader/issues/330) defines/propagates the cap; W1 issue [#331](https://github.com/NOMORE-M/crypto-ai-trader/issues/331) consumes and enforces it at simulated BUY fill.
-- **Next research:** W2 issue [#332](https://github.com/NOMORE-M/crypto-ai-trader/issues/332) audits production surge timing; issue [#333](https://github.com/NOMORE-M/crypto-ai-trader/issues/333) specifies a more execution-realistic point-in-time replay after research-lead design review.
-- **Master board:** issue [#334](https://github.com/NOMORE-M/crypto-ai-trader/issues/334) is the canonical cross-worker mission/task register.
-- **Evidence hold:** issue [#94](https://github.com/NOMORE-M/crypto-ai-trader/issues/94) remains open; no owner-data training, replay, archive scan, quote capture or promotion until its acceptance gate is met.
+### End-of-task reporting
 
-### Research lead review gates
-
-The research lead checks each worker deliverable against the mission:
-- Does it predict an upward surge, rather than generic direction or cheapness?
-- Does it prevent late execution after a gap or spread change?
-- Are point-in-time inputs, timestamps, candle continuity and label horizons
-  correct, with no look-ahead?
-- Are missing data, costs and incomplete evidence handled fail-closed?
-- Are legacy artifacts and records still readable?
-- Are claims backed by exact PR diffs and worker/VM test outputs?
-- Is the output still paper-only?
-
-Synthetic tests establish code correctness only. They are not market
-evidence. Real held-out performance remains unproven until the #94 data
-acceptance gate is satisfied and a permitted evaluation is actually run.
+Every worker reports its task issue/PR, exact head/base, files changed, acceptance results, command/runtime and exact VMware output, remaining blockers and next handoff. Hosted Actions are reported separately from owner VMware. Never claim a test, owner-data result or market-evidence metric unless its exact source is present in GitHub.
