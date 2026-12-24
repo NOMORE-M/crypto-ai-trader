@@ -486,9 +486,9 @@ def test_v3_long_trade_decisions_require_a_positive_entry_unit_cost() -> None:
     )
     assert legacy_decision.decision_policy_version == 1
     assert legacy_decision.maximum_entry_unit_cost is None
-    with pytest.raises(ValueError, match="maximum entry unit cost"):
+    with pytest.raises(ValueError, match="(?i)maximum entry unit cost"):
         replace(decision, maximum_entry_unit_cost=None)
-    with pytest.raises(ValueError, match="maximum entry unit cost"):
+    with pytest.raises(ValueError, match="(?i)maximum entry unit cost"):
         replace(decision, maximum_entry_unit_cost=Decimal("0"))
 
 
