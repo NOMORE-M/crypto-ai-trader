@@ -138,3 +138,10 @@ If approved, version the conditional target/state definition and sampling finger
 ---
 
 **Disposition:** source audit and explicit quiet-base-conditional cohort proposal complete. No label, feature, model, policy or evaluation implementation is approved by this note. PR #342's revised design requires research-lead review; issue #333 remains blocked pending explicit design approval.
+
+
+## Research-lead disposition — 24 December 2026, 11:52 UTC
+
+The final synchronized design in this note is **approved as the design basis for issue #333's synthetic-only research evaluator implementation**. This supersedes the earlier disposition above that awaited research-lead approval. This approval authorizes W2 to implement and test the point-in-time evaluator using deterministic synthetic fixtures and the quiet-base-conditional cohort described here.
+
+It does **not** authorize a deployable early-surge model, production label/feature/forecast/decision/schema changes, model training, registry promotion, owner-data access, quote capture, archive scans, real-data replay or held-out market evaluation. Issue #94 remains OPEN / NOT ACCEPTED. W1 is a non-blocking reviewer of the eventual #333 PR for execution-boundary and all-in cost consistency with the merged paper matcher.
