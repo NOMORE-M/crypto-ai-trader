@@ -4,6 +4,8 @@ from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 
+import pytest
+
 from crypto_trader.ai_prediction_decision import (
     ModelForecast,
     PredictionFeatures,
@@ -12,11 +14,19 @@ from crypto_trader.ai_prediction_decision import (
 from crypto_trader.foundation import Instrument
 from crypto_trader.market_intelligence import Candle, TrendRegime, VolatilityRegime
 from crypto_trader.surge_evaluation import (
+    FourStateSurgeProbabilities,
+    SurgeCohortRow,
     SurgeEvaluationConfig,
+    SurgeExecutionQuoteEvent,
     SurgeForecastObservation,
     SurgeSymbolSeries,
+    _conditional_outcome_state,
     _simulate_long_exit,
+    build_surge_conditional_cohort,
     evaluate_surge_universe,
+    simulate_surge_execution_path,
+    simulate_surge_market_order,
+    split_surge_conditional_cohort,
 )
 
 BASE = datetime(2026, 1, 1, tzinfo=UTC)
@@ -387,3 +397,611 @@ def test_one_bar_five_minute_horizon_is_excluded_from_primary_metrics() -> None:
     assert set(report.complete_scans_by_horizon) == expected_horizons
     assert report.by_horizon["15m"].sample_count == 0
     assert all(value == 0 for value in report.complete_scans_by_horizon.values())
+
+
+def make_quote(
+    instrument: Instrument,
+    received_at: datetime,
+    fill_at: datetime,
+    *,
+    bid: str = "100",
+    ask: str = "100.1",
+    bid_quantity: str = "1",
+    ask_quantity: str = "1",
+) -> SurgeExecutionQuoteEvent:
+    return SurgeExecutionQuoteEvent(
+        instrument=instrument,
+        received_at=received_at,
+        simulated_fill_at=fill_at,
+        bid_price=Decimal(bid),
+        ask_price=Decimal(ask),
+        bid_quantity=Decimal(bid_quantity),
+        ask_quantity=Decimal(ask_quantity),
+    )
+
+
+def make_cohort_row(
+    row_id: str,
+    instrument_key: str,
+    feature_as_of: datetime,
+) -> SurgeCohortRow:
+    return SurgeCohortRow(
+        row_id=row_id,
+        instrument_key=instrument_key,
+        symbol=instrument_key.rsplit("|", maxsplit=1)[-1],
+        timeframe="5m",
+        horizon="15m",
+        feature_as_of=feature_as_of,
+        outcome_start_at=feature_as_of + timedelta(minutes=5),
+        outcome_end_at=feature_as_of + timedelta(minutes=20),
+        base_low=Decimal("100"),
+        base_low_time=feature_as_of - timedelta(hours=1),
+        outcome_state="no_event",
+        unseen_instrument=False,
+    )
+
+
+def make_long_flat_series(
+    symbol: str,
+    *,
+    unseen: bool = False,
+    candle_count: int = 130,
+) -> SurgeSymbolSeries:
+    instrument = make_instrument(symbol)
+    candles = tuple(
+        make_candle(instrument, index, "100", "100.4", "99.6", "100.2")
+        for index in range(candle_count)
+    )
+    return SurgeSymbolSeries(
+        instrument=instrument,
+        timeframe="5m",
+        candles=candles,
+        forecasts=(),
+        unseen_instrument=unseen,
+    )
+
+
+def test_four_state_probabilities_derive_coherent_early_and_any_surge_values() -> None:
+    probabilities = FourStateSurgeProbabilities(
+        early_target=Decimal("0.20"),
+        late_target=Decimal("0.30"),
+        stop_first=Decimal("0.10"),
+        no_event=Decimal("0.40"),
+    )
+
+    assert probabilities.early_probability == Decimal("0.20")
+    assert probabilities.any_surge_probability == Decimal("0.50")
+    assert probabilities.early_probability <= probabilities.any_surge_probability
+
+
+def test_four_state_probabilities_reject_incoherent_mass() -> None:
+    with pytest.raises(ValueError, match="sum exactly to one"):
+        FourStateSurgeProbabilities(
+            early_target=Decimal("0.20"),
+            late_target=Decimal("0.30"),
+            stop_first=Decimal("0.10"),
+            no_event=Decimal("0.39"),
+        )
+
+
+def test_conditional_cohort_uses_full_grid_and_keeps_all_four_outcomes() -> None:
+    early = make_series("EARLY/USDT", surge=True, forecasts=False)
+    late_source = make_series("LATE/USDT", surge=True, forecasts=False)
+    late_candles = list(late_source.candles)
+    late_candles[13] = make_candle(late_source.instrument, 13, "100.5", "101", "100", "100.8")
+    late_candles[14] = make_candle(late_source.instrument, 14, "100.8", "106", "100.5", "105")
+    late = replace(late_source, candles=tuple(late_candles))
+    stopped = make_series("STOP/USDT", collision=True, forecasts=False)
+    quiet = make_series("QUIET/USDT", surge=False, forecasts=False)
+
+    cohort = build_surge_conditional_cohort(
+        (early, late, stopped, quiet),
+        horizons=(("15m", timedelta(minutes=15)),),
+    )
+    states = {row.symbol: row.outcome_state for row in cohort.rows}
+
+    assert states == {
+        "EARLY/USDT": "early_target",
+        "LATE/USDT": "late_target",
+        "STOP/USDT": "stop_first",
+        "QUIET/USDT": "no_event",
+    }
+    assert all(not series.forecasts for series in (early, late, stopped, quiet))
+
+
+def test_quiet_base_exact_width_and_close_boundaries_are_inclusive() -> None:
+    instrument = make_instrument("BOUNDARY/USDT")
+    base = [
+        make_candle(instrument, index, "100.5", "101", "100", "100.5")
+        for index in range(12)
+    ]
+    close_limit = Decimal("100") * (Decimal("1") + Decimal("0.05") / Decimal("3"))
+    feature = replace(
+        make_candle(instrument, 12, "100.5", "1000", "0.01", str(close_limit)),
+        high=Decimal("1000"),
+        low=Decimal("0.01"),
+    )
+    future = [
+        make_candle(instrument, 13 + offset, "100.5", "101", "100", "100.5")
+        for offset in range(3)
+    ]
+    series = SurgeSymbolSeries(
+        instrument=instrument,
+        timeframe="5m",
+        candles=tuple((*base, feature, *future)),
+        forecasts=(),
+    )
+
+    cohort = build_surge_conditional_cohort(
+        (series,), horizons=(("15m", timedelta(minutes=15)),)
+    )
+
+    assert len(cohort.rows) == 1
+    assert cohort.rows[0].base_low == Decimal("100")
+    assert cohort.rows[0].outcome_state == "no_event"
+
+
+def test_conditional_cohort_excludes_base_width_and_close_just_above_bounds() -> None:
+    width_source = make_long_flat_series("WIDE/USDT", candle_count=16)
+    width_rows = list(width_source.candles)
+    width_rows[0] = replace(width_rows[0], high=Decimal("100.6001"))
+    too_wide = replace(width_source, candles=tuple(width_rows))
+    close_source = make_long_flat_series("LATEBASE/USDT", candle_count=16)
+    close_rows = list(close_source.candles)
+    base_low = min(candle.low for candle in close_rows[:12])
+    close_limit = base_low * (Decimal("1") + Decimal("0.05") / Decimal("3"))
+    close_rows[12] = replace(
+        close_rows[12],
+        close=close_limit + Decimal("0.0001"),
+        high=close_limit + Decimal("0.0001"),
+    )
+    too_late = replace(close_source, candles=tuple(close_rows))
+
+    wide_result = build_surge_conditional_cohort(
+        (too_wide,), horizons=(("15m", timedelta(minutes=15)),)
+    )
+    late_result = build_surge_conditional_cohort(
+        (too_late,), horizons=(("15m", timedelta(minutes=15)),)
+    )
+
+    assert wide_result.rows == ()
+    assert wide_result.exclusions["quiet_base_range_exceeded"] >= 1
+    assert late_result.rows == ()
+    assert late_result.exclusions["late_entry_refused"] >= 1
+
+
+def test_conditional_cohort_excludes_insufficient_gapped_unclosed_and_non_5m_rows() -> None:
+    short = make_long_flat_series("SHORT/USDT", candle_count=11)
+    gap_source = make_long_flat_series("GAPBASE/USDT", candle_count=16)
+    gap_rows = list(gap_source.candles)
+    for index in range(8, len(gap_rows)):
+        gap_rows[index] = replace(
+            gap_rows[index],
+            open_time=gap_rows[index].open_time + timedelta(minutes=5),
+            close_time=gap_rows[index].close_time + timedelta(minutes=5),
+        )
+    gapped = replace(gap_source, candles=tuple(gap_rows))
+    unfinished_source = make_long_flat_series("UNFINISHED/USDT", candle_count=16)
+    unfinished_rows = list(unfinished_source.candles)
+    unfinished_rows[5] = replace(
+        unfinished_rows[5],
+        close_time=unfinished_rows[5].open_time + timedelta(minutes=4),
+    )
+    unfinished = replace(unfinished_source, candles=tuple(unfinished_rows))
+    one_minute_source = make_long_flat_series("ONE-MINUTE/USDT", candle_count=16)
+    non_5m = replace(
+        one_minute_source,
+        timeframe="1m",
+        candles=tuple(replace(candle, timeframe="1m") for candle in one_minute_source.candles),
+    )
+
+    result = build_surge_conditional_cohort(
+        (short, gapped, unfinished, non_5m),
+        horizons=(("15m", timedelta(minutes=15)),),
+    )
+
+    assert result.rows == ()
+    assert result.exclusions["insufficient_quiet_base_history"] > 0
+    assert result.exclusions["missing_candle_interval"] > 0
+    assert result.exclusions["invalid_candle_duration"] > 0
+    assert result.exclusions["non_5m_feature_timeframe"] > 0
+
+
+def test_conditional_cohort_incomplete_forward_history_is_not_no_event() -> None:
+    complete = make_long_flat_series("SHORT-FUTURE/USDT", candle_count=16)
+    incomplete = replace(complete, candles=complete.candles[:-1])
+    result = build_surge_conditional_cohort(
+        (incomplete,), horizons=(("15m", timedelta(minutes=15)),)
+    )
+
+    # Feature rows at positions 12, 13 and 14 each have a valid 12-bar base,
+    # but fewer than three future 5m bars remain for the 15m outcome horizon.
+    assert result.rows == ()
+    assert result.exclusions["incomplete_forward_horizon"] == 3
+
+
+def test_conditional_split_reuses_exact_row_ids_and_purges_overlapping_windows() -> None:
+    seen = make_long_flat_series("SEEN/USDT")
+    unseen = make_long_flat_series("UNSEEN/USDT", unseen=True)
+    cohort = build_surge_conditional_cohort(
+        (seen, unseen), horizons=(("15m", timedelta(minutes=15)),)
+    )
+    first = split_surge_conditional_cohort(cohort.rows)
+    second = split_surge_conditional_cohort(cohort.rows)
+
+    assert set(first.assignments) == {row.row_id for row in cohort.rows}
+    assert dict(first.assignments) == dict(second.assignments)
+    assert {
+        "train", "calibration_fit", "validation_audit", "temporal_test", "unseen_instrument_test"
+    }.issubset(set(first.assignments.values()))
+    assert first.train_cutoffs_by_horizon["15m"] < first.calibration_cutoffs_by_horizon["15m"]
+    assert first.calibration_cutoffs_by_horizon["15m"] < first.validation_cutoffs_by_horizon["15m"]
+
+    retained: dict[tuple[str, str], list[SurgeCohortRow]] = {}
+    by_id = {row.row_id: row for row in cohort.rows}
+    for row_id, partition in first.assignments.items():
+        if partition in {
+            "outcome_crosses_partition_boundary", "overlapping_outcome_window",
+            "insufficient_temporal_support",
+        }:
+            continue
+        row = by_id[row_id]
+        retained.setdefault((row.instrument_key, partition), []).append(row)
+    for values in retained.values():
+        ordered = sorted(values, key=lambda row: row.outcome_start_at)
+        assert all(
+            current.outcome_start_at > previous.outcome_end_at
+            for previous, current in zip(ordered, ordered[1:], strict=False)
+        )
+
+
+def test_conditional_split_requires_twelve_distinct_feature_timestamps() -> None:
+    rows = [
+        make_cohort_row(
+            f"{instrument_index}-{time_index}",
+            f"binance|spot|spot|SYMBOL-{instrument_index}",
+            BASE + timedelta(hours=time_index),
+        )
+        for time_index in range(11)
+        for instrument_index in range(4)
+    ]
+
+    result = split_surge_conditional_cohort(rows)
+
+    assert len(result.assignments) == 44
+    assert set(result.assignments.values()) == {"insufficient_temporal_support"}
+    assert result.exclusions["insufficient_temporal_support"] == 44
+    assert dict(result.train_cutoffs_by_horizon) == {}
+
+
+def test_conditional_split_uses_unique_times_and_freezes_approved_fractions() -> None:
+    feature_times = [BASE + timedelta(hours=index) for index in range(20)]
+    rows = [
+        make_cohort_row(f"base-{index}", f"binance|spot|spot|BASE-{index}", feature_time)
+        for index, feature_time in enumerate(feature_times)
+    ]
+    rows.extend(
+        make_cohort_row(
+            f"extra-{instrument_index}-{time_index}",
+            f"binance|spot|spot|EXTRA-{instrument_index}-{time_index}",
+            feature_times[time_index],
+        )
+        for time_index in range(10)
+        for instrument_index in range(6)
+    )
+
+    result = split_surge_conditional_cohort(rows)
+
+    assert result.train_cutoffs_by_horizon["15m"] == feature_times[14]
+    assert result.calibration_cutoffs_by_horizon["15m"] == feature_times[15]
+    assert result.validation_cutoffs_by_horizon["15m"] == feature_times[17]
+    with pytest.raises(ValueError, match="frozen at 70/15/15"):
+        split_surge_conditional_cohort(rows, train_fraction=Decimal("0.60"))
+
+
+def test_market_order_uses_fresh_post_submission_ask_and_applies_one_cost_layer() -> None:
+    instrument = make_instrument("ASK/USDT")
+    submitted = BASE + timedelta(hours=1)
+    quote = make_quote(instrument, submitted, submitted, ask="100.1", bid="100", ask_quantity="1")
+
+    result = simulate_surge_market_order(
+        instrument, "BUY", Decimal("0.5"), submitted, (quote,),
+        maximum_entry_unit_cost=Decimal("101"),
+    )
+
+    assert result.status == "filled"
+    assert result.filled_quantity == Decimal("0.5")
+    assert result.fills[0].price == Decimal("100.2")
+    assert result.fills[0].unit_value == Decimal("100.3002")
+    assert result.first_executable_quote_received_at == submitted
+    assert result.fills[0].quote_received_at == result.fills[0].fill_at
+
+
+def test_partial_buy_then_cap_breach_preserves_prior_fill_and_remainder() -> None:
+    instrument = make_instrument("PARTIAL/USDT")
+    submitted = BASE + timedelta(hours=1)
+    quotes = (
+        make_quote(instrument, submitted, submitted, bid="99.9", ask="100", ask_quantity="0.4"),
+        make_quote(
+            instrument, submitted + timedelta(seconds=1), submitted + timedelta(seconds=1),
+            bid="100.8", ask="100.9", ask_quantity="0.6",
+        ),
+    )
+    result = simulate_surge_market_order(
+        instrument, "BUY", Decimal("1"), submitted, quotes,
+        maximum_entry_unit_cost=Decimal("101"),
+    )
+
+    assert result.status == "partial"
+    assert result.filled_quantity == Decimal("0.4")
+    assert result.unfilled_quantity == Decimal("0.6")
+    assert result.rejection_reason == "maximum_entry_unit_cost_exceeded"
+    assert len(result.fills) == 1
+    assert result.fills[0].unit_value == Decimal("100.2001")
+
+
+def test_sell_consumes_bid_rounds_down_and_charges_one_fee() -> None:
+    instrument = make_instrument("BID/USDT")
+    submitted = BASE + timedelta(hours=1)
+    quote = make_quote(instrument, submitted, submitted, bid="101", ask="101.1")
+    result = simulate_surge_market_order(
+        instrument, "SELL", Decimal("1"), submitted, (quote,)
+    )
+
+    assert result.status == "filled"
+    assert result.fills[0].price == Decimal("100.9")
+    assert result.fills[0].unit_value == Decimal("100.7991")
+    assert result.fills[0].fee_paid == Decimal("0.1009")
+
+
+def test_market_order_rejects_future_stale_pre_submission_and_mismatched_quotes() -> None:
+    instrument = make_instrument("TIME/USDT")
+    other = make_instrument("OTHER/USDT")
+    submitted = BASE + timedelta(hours=1)
+    invalid_quotes = (
+        (make_quote(instrument, submitted - timedelta(seconds=1), submitted),
+         "quote_before_order_submission"),
+        (make_quote(instrument, submitted + timedelta(seconds=2), submitted + timedelta(seconds=1)),
+         "quote_received_after_simulated_fill"),
+        (make_quote(instrument, submitted, submitted + timedelta(seconds=3)),
+         "stale_execution_quote"),
+        (make_quote(other, submitted, submitted), "quote_instrument_mismatch"),
+        (make_quote(instrument, submitted, submitted, bid="100.2", ask="100.1"),
+         "invalid_or_crossed_bid_ask"),
+    )
+
+    for quote, reason in invalid_quotes:
+        result = simulate_surge_market_order(
+            instrument, "BUY", Decimal("0.1"), submitted, (quote,),
+            maximum_entry_unit_cost=Decimal("200"),
+        )
+        assert result.status in ("unfilled", "rejected")
+        assert result.filled_quantity == Decimal("0")
+        assert result.average_unit_value is None
+        assert result.rejection_reason == reason
+
+
+def test_execution_path_separates_feature_signal_submission_quote_fill_and_exit_times() -> None:
+    series = make_series("PATH/USDT", surge=True)
+    point = series.forecasts[0]
+    first_future_open = series.candles[13].open_time
+    horizon_end = series.candles[-1].close_time
+    entry_quote = make_quote(
+        series.instrument, first_future_open, first_future_open, bid="100.4", ask="100.5"
+    )
+    exit_quote = make_quote(
+        series.instrument, horizon_end, horizon_end, bid="110", ask="110.1"
+    )
+
+    replay, exclusion = simulate_surge_execution_path(
+        series, point, Decimal("0.5"), (entry_quote,), (exit_quote,)
+    )
+
+    assert exclusion is None
+    assert replay is not None
+    assert replay.feature_as_of == point.features.as_of
+    assert replay.signal_at == point.forecast.generated_at
+    assert replay.entry_order_submitted_at == first_future_open
+    assert replay.entry_order.fills[0].quote_received_at == first_future_open
+    assert replay.entry_order.fills[0].fill_at == first_future_open
+    assert replay.exit_trigger_at is not None
+    assert replay.exit_order is not None
+    assert replay.exit_order.fills[0].quote_received_at >= replay.exit_trigger_at
+    assert replay.exit_order.fills[0].fill_at >= replay.exit_order.fills[0].quote_received_at
+    assert replay.costs_complete
+    assert replay.net_return is not None
+
+
+def test_execution_path_with_missing_entry_or_exit_quote_never_reports_free_return() -> None:
+    series = make_series("NOQUOTE/USDT", surge=True)
+    point = series.forecasts[0]
+    first_future_open = series.candles[13].open_time
+    entry_quote = make_quote(
+        series.instrument, first_future_open, first_future_open, bid="100", ask="100.1"
+    )
+    no_entry, no_entry_exclusion = simulate_surge_execution_path(
+        series, point, Decimal("0.5"), (), ()
+    )
+    no_exit, no_exit_exclusion = simulate_surge_execution_path(
+        series, point, Decimal("0.5"), (entry_quote,), ()
+    )
+
+    assert no_entry_exclusion is None
+    assert no_entry is not None
+    assert no_entry.entry_order.status == "unfilled"
+    assert no_entry.net_return is None
+    assert not no_entry.costs_complete
+    assert no_exit_exclusion is None
+    assert no_exit is not None
+    assert no_exit.entry_order.status == "filled"
+    assert no_exit.exit_order is not None
+    assert no_exit.exit_order.status == "unfilled"
+    assert no_exit.net_return is None
+    assert not no_exit.costs_complete
+
+
+def test_first_target_candle_close_upper_bound_uses_inclusive_one_third_boundary() -> None:
+    instrument = make_instrument("TIMING/USDT")
+    early = make_candle(instrument, 0, "100", "106", "100", "105")
+    exact = replace(early, close_time=BASE + timedelta(minutes=5))
+    after = replace(early, close_time=BASE + timedelta(minutes=5, milliseconds=1))
+    config = SurgeEvaluationConfig()
+    horizon = timedelta(minutes=15)
+
+    assert _conditional_outcome_state((early,), Decimal("100"), horizon, config) == "early_target"
+    assert _conditional_outcome_state((exact,), Decimal("100"), horizon, config) == "early_target"
+    assert _conditional_outcome_state((after,), Decimal("100"), horizon, config) == "late_target"
+
+
+def test_first_candle_stop_target_collision_is_classified_stop_first() -> None:
+    instrument = make_instrument("COLLISION-STATE/USDT")
+    collision = make_candle(instrument, 0, "100", "106", "94", "105")
+    state = _conditional_outcome_state(
+        (collision,), Decimal("100"), timedelta(minutes=15), SurgeEvaluationConfig()
+    )
+    assert state == "stop_first"
+
+
+def test_buy_cap_breach_on_first_slice_rejects_without_any_fill() -> None:
+    instrument = make_instrument("CAP/USDT")
+    submitted = BASE + timedelta(hours=1)
+    quote = make_quote(
+        instrument, submitted, submitted, bid="100.9", ask="101.1", ask_quantity="1"
+    )
+    result = simulate_surge_market_order(
+        instrument, "BUY", Decimal("1"), submitted, (quote,),
+        maximum_entry_unit_cost=Decimal("101"),
+    )
+
+    assert result.status == "rejected"
+    assert result.rejection_reason == "maximum_entry_unit_cost_exceeded"
+    assert result.filled_quantity == Decimal("0")
+    assert result.unfilled_quantity == Decimal("1")
+    assert result.fills == ()
+    assert result.average_unit_value is None
+
+
+def test_order_quantity_is_rounded_down_to_lot_step_before_fill() -> None:
+    instrument = make_instrument("LOT/USDT")
+    submitted = BASE + timedelta(hours=1)
+    quote = make_quote(instrument, submitted, submitted, ask_quantity="1")
+    result = simulate_surge_market_order(
+        instrument, "BUY", Decimal("0.555"), submitted, (quote,),
+        maximum_entry_unit_cost=Decimal("101"),
+    )
+
+    assert result.requested_quantity == Decimal("0.555")
+    assert result.rounded_quantity == Decimal("0.55")
+    assert result.filled_quantity == Decimal("0.55")
+    assert result.status == "filled"
+    assert result.unfilled_quantity == Decimal("0")
+
+
+def test_market_order_cancels_partial_remainder_after_two_second_lifetime() -> None:
+    instrument = make_instrument("ORDER-EXPIRY/USDT")
+    submitted = BASE + timedelta(hours=1)
+    first_quote = make_quote(
+        instrument,
+        submitted + timedelta(milliseconds=500),
+        submitted + timedelta(seconds=1),
+        ask_quantity="0.4",
+    )
+    expired_quote = make_quote(
+        instrument,
+        submitted + timedelta(seconds=3),
+        submitted + timedelta(seconds=3),
+        ask_quantity="1",
+    )
+
+    result = simulate_surge_market_order(
+        instrument,
+        "BUY",
+        Decimal("1"),
+        submitted,
+        (first_quote, expired_quote),
+        maximum_entry_unit_cost=Decimal("200"),
+    )
+
+    assert result.order_expires_at == submitted + timedelta(seconds=2)
+    assert result.status == "partial"
+    assert result.rejection_reason == "market_order_expired"
+    assert result.filled_quantity == Decimal("0.4")
+    assert result.unfilled_quantity == Decimal("0.6")
+    assert len(result.fills) == 1
+    assert result.fills[0].fill_at == submitted + timedelta(seconds=1)
+
+
+def test_nonpositive_or_missing_execution_costs_never_become_a_fill() -> None:
+    instrument = make_instrument("NO-ASK-SIZE/USDT")
+    submitted = BASE + timedelta(hours=1)
+    quote = make_quote(instrument, submitted, submitted, ask_quantity="0")
+    result = simulate_surge_market_order(
+        instrument, "BUY", Decimal("0.1"), submitted, (quote,),
+        maximum_entry_unit_cost=Decimal("200"),
+    )
+
+    assert result.status == "unfilled"
+    assert result.filled_quantity == Decimal("0")
+    assert result.rejection_reason == "no_executable_displayed_quantity"
+    assert result.average_unit_value is None
+
+
+def test_market_order_accepts_a_fill_at_the_inclusive_expiry_boundary() -> None:
+    instrument = make_instrument("ORDER-EXPIRY-BOUNDARY/USDT")
+    submitted = BASE + timedelta(hours=1)
+    quote = make_quote(
+        instrument,
+        submitted + timedelta(seconds=2),
+        submitted + timedelta(seconds=2),
+        ask_quantity="1",
+    )
+
+    result = simulate_surge_market_order(
+        instrument,
+        "BUY",
+        Decimal("1"),
+        submitted,
+        (quote,),
+        maximum_entry_unit_cost=Decimal("200"),
+    )
+
+    assert result.order_expires_at == submitted + timedelta(seconds=2)
+    assert result.status == "filled"
+    assert result.filled_quantity == Decimal("1")
+    assert result.unfilled_quantity == Decimal("0")
+
+
+def test_conditional_replay_rejects_non_frozen_market_order_lifetime() -> None:
+    series = make_series("ORDER-LIFETIME-FROZEN/USDT")
+    point = series.forecasts[0]
+    config = SurgeEvaluationConfig(market_order_max_lifetime=timedelta(seconds=3))
+
+    with pytest.raises(ValueError, match="frozen #342 assumptions"):
+        simulate_surge_execution_path(
+            series, point, Decimal("0.5"), (), (), config=config
+        )
+
+def test_execution_path_does_not_fill_from_a_quote_after_horizon_end() -> None:
+    series = make_series("AFTER-HORIZON/USDT", surge=True)
+    point = series.forecasts[0]
+    next_open = series.candles[13].open_time
+    after_horizon = series.candles[-1].close_time + timedelta(seconds=1)
+    future_quote = make_quote(
+        series.instrument,
+        after_horizon,
+        after_horizon,
+        bid="100",
+        ask="100.1",
+    )
+
+    replay, exclusion = simulate_surge_execution_path(
+        series, point, Decimal("0.5"), (future_quote,), ()
+    )
+
+    assert exclusion is None
+    assert replay is not None
+    assert replay.entry_order.order_submitted_at == next_open
+    assert replay.entry_order.status == "unfilled"
+    assert replay.entry_order.fills == ()
+    assert replay.net_return is None
+

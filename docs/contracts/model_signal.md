@@ -97,7 +97,7 @@ The engine never proposes SHORT. An inactive instrument, uncalibrated forecast, 
 
 New `TradeDecision` values carry `decision_policy_version=3`. Version 2 added the frozen one-third-of-target close guard; version 3 adds `maximum_entry_unit_cost`, an absolute positive `Decimal` in quote-currency units per one base-asset unit. For an eligible LONG proposal, the value is exactly `L * (1 + 0.05 / 3)`, where L is the low from the validated twelve-candle quiet base. The cap is present only on eligible LONG decisions; a v3 LONG without a positive cap is invalid. Versions 1 and 2 remain readable without a cap.
 
-The application copies this cap to the new model-generated BUY `OrderRequest` and refuses to build a LONG BUY when the cap is missing. The field is deliberately not a learned feature and does not change the feature/model-artifact schemas. Legacy/manual `OrderRequest` values may still have a null cap so old persisted rows remain readable; the W1 paper matcher owns compatible persistence and must enforce the cap for newly generated capped BUYs. **Until W1 issue #331 is implemented and merged, the current main matcher does not persist or enforce the new field, so this W2 contract alone is not fill-side protection.**
+The application copies this cap to the new model-generated BUY `OrderRequest` and refuses to build a LONG BUY when the cap is missing. The field is deliberately not a learned feature and does not change the feature/model-artifact schemas. Legacy/manual `OrderRequest` values may still have a null cap so old persisted rows remain readable. W1 issue #331 / PR #341 is merged; the current paper matcher persists and restores the nullable Decimal cap and checks each capped BUY fill slice against a fresh positive ask before accounting mutation. This is paper-simulator enforcement only, not live-exchange fill evidence.
 
 **Unit and cost basis:** the cap is a maximum all-in entry debit per base unit, not a return fraction or a round-trip cost. At the paper fill, use the actual BUY ask (the ask already includes the displayed spread), apply configured BUY slippage once, round the resulting execution price upward to `price_increment` when that increment is present, and add the single entry-side quote fee equivalent. With the current paper quote-fee model, all-in unit cost is `rounded_execution_price * (1 + fee_rate)`; compare it directly with the cap using `Decimal`. Do not add a second spread amount or double the two-sided fee/slippage estimate. If tick metadata is absent, do not invent an increment; compare the exact Decimal execution price the paper matcher uses. Reduce-only SELL orders never carry or use this entry cap. This contract describes paper simulation only; non-quote fee conversion and live execution are not established.
 
@@ -130,7 +130,7 @@ Missing-feature semantics are part of the feature contract. The linear baseline 
 
 The model signal contract does not establish profitable entry/exit timing. Surge calibration, surge discrimination, gross protective-path returns, and after-cost execution evidence are separate results.
 
-The current evaluator estimates spread from the feature-time quote joined to the feature row. It does not reconstruct bid/ask at each later fill or exit time, market depth, queue priority, market impact, partial-fill sequencing or actual historical exchange fees. A non-null feature-time spread must be strictly positive; locked or missing quotes are unavailable, not zero-cost fills. After-cost metrics remain unavailable unless every selected signal has a valid spread.
+The legacy evaluate_surge_universe() benchmark estimates spread from the feature-time quote joined to the feature row. It does not reconstruct bid/ask at each later fill or exit time, market depth, queue priority, market impact, partial-fill sequencing or actual historical exchange fees. A non-null feature-time spread must be strictly positive; locked or missing quotes are unavailable, not zero-cost fills. After-cost metrics remain unavailable unless every selected signal has a valid spread. The additional conditional evaluator and timestamped top-of-book replay are specified in §9; they do not reinterpret or replace this legacy benchmark.
 
 Keep the regularised linear model as the measured benchmark. No accuracy, profitability, cycle-low detection, long-term accumulation success or live readiness claim follows from this interface definition.
 
@@ -169,7 +169,7 @@ The model signal is a calibrated surge probability **at least 0.70** at the feat
 
 `L x (1 + 0.05 / 3)`
 
-This caps the pre-entry move from the observed base low at one third of the +5% target (1.6667%); later candidates are counted as late-entry refusals, not successes. This cutoff is fixed for synthetic reference cases and later validation; it must not be adjusted after viewing held-out results. It is not yet a production guard (W2-2b is separate).
+This caps the pre-entry move from the observed base low at one third of the +5% target (1.6667%); later candidates are counted as late-entry refusals, not successes. This cutoff is fixed for synthetic reference cases and later validation; it must not be adjusted after viewing held-out results. The lower-third eligibility guard is implemented in the production decision path (W2-2b / PR #310); it is an entry-eligibility check, not an early-event probability.
 
 The naive breakout comparator signals when the feature-candle close is strictly above the maximum high of the same quiet-base window. It uses the same late-entry eligibility, next-candle entry, protective exit and costs. This comparator represents “enter on any base breakout”; it is not trained or calibrated. The buy-and-hold comparator enters at the same next-candle open and exits at the final close of the same horizon, using the same cost and filter assumptions.
 
@@ -202,3 +202,61 @@ Report each horizon separately, by UTC time window and by instrument. Entire ins
 First test the detector with a synthetic universe containing one quiet-base-then-surge symbol and at least five quiet symbols; only the surge symbol should produce a true event. The synthetic winner's entry-low quality must be below the frozen lower-third limit (EQ < 1/3), and the report must expose the base-low time/price and first-signal time/price. Hand-calculated cases must also cover a late candidate refused by the one-third guard, stop/target collisions, missing candle intervals, trailing activation only on the next candle, tick/lot rounding, missing/locked spread, minimum filters and incomplete scans/horizons. Compare model alerts with the naive breakout and buy-and-hold baselines.
 
 The TOWNS/USDT reference case is an acceptance example, not a source of prices, timestamps or thresholds. Its replay uses public no-key Binance klines, a broad contemporaneous symbol sample, excludes TOWNS/USDT from any fitting and writes only to a dedicated gitignored directory. Do not run that real-data replay, model training, backfill or OOS evaluation until issue #94 is accepted and the task prompt explicitly contains `EVIDENCE: ON`. Until then, real-data/OOS results are **none produced**.
+
+
+## 9. Quiet-base-conditional cohort and point-in-time execution replay (W2-3)
+
+**Status:** approved for synthetic-only research-harness implementation. This section does not authorize a production early-surge model, production label/feature/forecast/decision-schema changes, training, promotion, or real-data replay. Issue #94 remains the separate owner-data gate.
+
+### Conditional population Q_t
+
+Build the cohort from the full completed feature-candle grid for each declared 5m Spot instrument, not from forecast alerts, positive events, or available model signals. For a feature cutoff t, Q_t=1 only when all of the following hold:
+
+- The twelve immediately preceding bars are completed, contiguous 5m candles. The feature candle is excluded from the base.
+- Let L be the minimum low across those twelve base candles. Require L>0 and (max(base high)-L)/L <= 1%.
+- The completed feature-candle close is no greater than L * (1 + 0.05/3).
+
+Every eligible Q_t=1 row is included whether or not a forecast exists and whether the future outcome is early, late, stop-first, or no-event. A valid quiet base with no event is a no_event negative. Insufficient history, non-5m data, unfinished bars, missing intervals, invalid low, excessive width, a feature close above the frozen limit, or an incomplete/gapped forward horizon is excluded with a reason; it is never silently converted to a negative. The feature candle's high/low cannot change base membership or L.
+
+### Four mutually exclusive outcomes
+
+For each configured horizon, anchor the future path at the next candle's open using the frozen +5% target and -6% stop. The first barrier event wins. If one OHLC candle touches both target and stop, classify stop_first; OHLC does not reveal a favourable intrabar order. A target is early_target when the close-time upper bound of its first target-touch candle, measured from the first future candle's open, is less than or equal to H/3. A later target before stop and within H is late_target. If neither target nor stop occurs by H, classify no_event. Incomplete forward history is excluded rather than labelled.
+
+FourStateSurgeProbabilities represents one coherent distribution over early_target, late_target, stop_first, and no_event; its values must sum exactly to one. The conditional values are derived from that shared distribution:
+
+- P(early|Q_t) = P(early target)
+- P(any surge|Q_t) = P(early target) + P(late target)
+
+Therefore the early probability cannot exceed the any-surge probability. This is a research data-contract helper, not a fitted or calibrated production model. The existing full-universe production surge_probability and is_surge semantics remain unchanged.
+
+### Shared temporal and instrument partitions
+
+build_surge_conditional_cohort() produces stable row IDs independent of the outcome state and does not require a forecast. split_surge_conditional_cohort() creates one row-ID-to-partition map to reuse for every target comparison. Per horizon, fitted instruments use chronological 70% training / 15% validation / 15% temporal test boundaries. The validation interval is divided chronologically into an earlier calibration_fit subset and a later validation_audit subset. Entire instruments marked as held out are assigned only to unseen_instrument_test.
+
+Split cutoffs are derived from the sorted unique `feature_as_of` timestamps across fitted instruments for each horizon; multiple eligible instruments at one feature time count once. A minimum of 12 distinct feature timestamps is required (not merely 12 rows); otherwise fitted-instrument rows are excluded as `insufficient_temporal_support`. The approved fractions are frozen at 70% train / 15% combined validation / 15% temporal test. Whole-timestamp rounding is deterministic; validation contains at least two distinct times and is divided chronologically into earlier calibration_fit and later validation_audit subsets. The split helper rejects attempts to override the 70/15/15 fractions. Entire held-out instruments remain assigned only to unseen_instrument_test.
+
+The split helper assigns rows only; it does not fit normalization, train a model, or fit calibration. A future approved model implementation must fit normalization/model parameters on training rows only, fit calibration on the earlier purged validation subset, audit calibration on the later validation subset, and reserve temporal/unseen-instrument rows for untouched evaluation. The default additional embargo is zero, but every row's complete forward outcome window must end strictly before the next partition boundary. Overlapping outcome windows are purged per instrument provenance, timeframe, horizon and partition. All target comparisons must reuse the same eligible row IDs, cutoffs, held-out instruments and assignments. Any non-zero embargo must be declared and frozen before evaluation.
+
+### Timestamped top-of-book execution replay
+
+SurgeExecutionQuoteEvent carries the instrument, quote receive timestamp, simulated fill timestamp, bid/ask prices and displayed bid/ask quantities. Keep these moments separate from the feature cutoff, signal generation, order submission, exit trigger and every individual fill. simulated_fill_at is a synthetic test input and must not be represented as a real exchange timestamp.
+
+An execution quote is eligible only for the exact instrument, when it was received at or after the order submission time, no later than its simulated fill time, and no more than the configured quote-age limit old at fill time (default 2 seconds). The bid and ask must be positive and non-crossed, and the side's displayed quantity must be positive. Otherwise the event is ignored with an explicit reason; no quote or a stale/future/mismatched quote never becomes a free fill.
+
+Each simulated market order has a frozen two-second time-in-force, inclusive through `order_submitted_at + 2 seconds`. At that expiry, any unfilled remainder is cancelled; quote events after expiry cannot fill it. Partial fills before expiry remain recorded, and any later attempt must be represented by a separately submitted order. The result exposes `order_expires_at`, raw `requested_quantity`, lot-rounded `rounded_quantity`, filled quantity and remainder; `unfilled_quantity` is measured against `rounded_quantity`.
+
+- BUY consumes the ask; SELL consumes the bid. The displayed ask/bid already includes the spread, so do not add a second spread adjustment.
+- Apply adverse slippage once per side (the frozen harness default is 5 bps), round BUY execution price up and SELL execution price down to the instrument price tick, and round quantity down to the lot step. Missing or invalid tick/lot metadata makes the order unfillable; do not invent filters.
+- Charge one 0.10% fee per filled side/slice in this frozen harness. The BUY all-in unit debit is rounded_buy_price * (1 + fee_rate).
+- For a conditional BUY, enforce the maximum all-in unit debit L * (1 + 0.05/3) before recording each fill slice. A later over-cap quote rejects only that slice; any earlier partial fill remains visible and the unfilled rounded remainder is retained. SELL orders do not use the entry cap.
+- Each fill records the quote receive time, simulated fill time, side, rounded price, quantity and fee. The order result preserves filled and unfilled quantity, status, rejection reason and first executable quote receive time.
+
+The exit trigger follows the frozen conservative OHLC protective path: 6% initial stop, trailing activation at +5%, 2% trail, with a watermark raised inside one candle active only from the next candle. A gap through an active stop uses the candle open; an intrabar stop touch uses the stop price and candle-close timestamp as its upper bound; otherwise the horizon close is the trigger. Only SELL bid quotes received at/after the trigger and within the horizon can fill the exit. If the entry fills after a future candle has opened, that candle's pre-fill OHLC path is not reused; evaluation starts from a complete candle opening at/after the latest entry fill.
+
+A net return is reported only when both entry and exit orders are fully filled and all unit costs are known. Missing quotes, invalid filters, partial orders, unfilled remainder, over-cap rejection, or unavailable exit fills leave net return unavailable rather than treating a simulated position as free. The legacy feature-time-spread benchmark remains separate.
+
+### Evidence and limitations
+
+This is a deterministic, top-of-book-only synthetic replay. Displayed size is only a synthetic upper bound on each slice. It does not model full order-book depth, queue priority, network delay, partial-fill market impact, intrabar tick paths, historical fee tiers, actual exchange fills, or a concurrently funded portfolio. Quote-event simulated_fill_at values must be explicitly supplied by the synthetic fixture. The result is an execution-path diagnostic, not real PnL, market performance, OOS evidence, or a live-readiness claim.
+
+No owner database/store, .env, credentials, archived history, corporate-action catalogue, paper ledger or model artifact may be read for this task. No training, backfill, real-data replay or OOS evaluation is permitted while issue #94 is open and absent an explicit EVIDENCE: ON authorization.
