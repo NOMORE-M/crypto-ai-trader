@@ -37,6 +37,8 @@ from crypto_trader.foundation import (
     MarketTicker,
     OrderSide,
     OrderStatus,
+    OrderRequest,
+    OrderType,
     TradeDirection,
 )
 from crypto_trader.learning_application import (
@@ -4124,6 +4126,8 @@ async def test_application_order_builder_copies_model_registry_identity() -> Non
         model_id="paper-candidate-8h",
         model_version="20261215T144648077819Z",
         reasons=("upward_surge_probability_threshold_met",),
+        decision_policy_version=3,
+        maximum_entry_unit_cost=Decimal("101.6666666666666666666666667"),
     )
     ticker = MarketTicker(
         instrument=selected,
@@ -4145,6 +4149,15 @@ async def test_application_order_builder_copies_model_registry_identity() -> Non
     assert order.model_id == "paper-candidate-8h"
     assert order.model_version == "20261215T144648077819Z"
     assert order.model_registry_status == "candidate"
+    assert order.maximum_entry_unit_cost == decision.maximum_entry_unit_cost
+
+    legacy_decision = replace(decision, decision_policy_version=2, maximum_entry_unit_cost=None)
+    assert application._build_market_order(
+        "legacy-model-cycle",
+        selected,
+        ticker,
+        legacy_decision,
+    ) is None
 
     result = await trading.submit_order(order)
     assert result.status is OrderStatus.FILLED

@@ -434,7 +434,48 @@ def test_surge_policy_allows_exact_lower_third_boundary_and_versions_decision() 
     )
 
     assert result.decision.direction is TradeDirection.LONG
-    assert result.decision.decision_policy_version == 2
+    assert result.decision.decision_policy_version == 3
+    assert result.decision.maximum_entry_unit_cost == limit
+
+
+def test_v3_long_trade_decisions_require_a_positive_entry_unit_cost() -> None:
+    decision = TradeDecision(
+        instrument=make_instrument(),
+        horizon=HORIZON,
+        direction=TradeDirection.LONG,
+        confidence=Decimal("0.8"),
+        expected_return=Decimal("0.03"),
+        surge_probability=Decimal("0.8"),
+        is_surge=True,
+        estimated_round_trip_cost=Decimal("0.005"),
+        assessed_at=NOW,
+        model_id="test-model",
+        model_version="1",
+        reasons=("eligible_surge",),
+        decision_policy_version=3,
+        maximum_entry_unit_cost=Decimal("101.6666666666666666666666667"),
+    )
+
+    assert decision.maximum_entry_unit_cost == Decimal(
+        "101.6666666666666666666666667"
+    )
+    with pytest.raises(ValueError, match="maximum entry unit cost"):
+        replace(decision, maximum_entry_unit_cost=None)
+    with pytest.raises(ValueError, match="maximum entry unit cost"):
+        replace(decision, maximum_entry_unit_cost=Decimal("0"))
+
+
+def test_legacy_manual_order_request_without_entry_cost_remains_readable() -> None:
+    order = OrderRequest(
+        instrument=make_instrument(),
+        side=OrderSide.BUY,
+        order_type=OrderType.MARKET,
+        quantity=Decimal("1"),
+        client_order_id="legacy-manual-buy",
+        created_at=NOW,
+    )
+
+    assert order.maximum_entry_unit_cost is None
 
 
 def test_prediction_features_keep_quiet_base_context_out_of_model_features() -> None:
