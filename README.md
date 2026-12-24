@@ -88,7 +88,6 @@ The guarded owner helper `scripts/vm_test.sh` checks exact remote branch heads i
 - [Current handover](docs/NEXT_SESSION_HANDOVER.md)
 - [Worker 1 coordination](docs/coordination/W1.md)
 - [Worker 2 coordination](docs/coordination/W2.md)
-- [Live-readiness boundary](docs/live_readiness.md)
 - [Corporate-action catalogue contract](docs/CORPORATE_ACTION_CATALOGUE.md)
 - [Local paper-soak runbook](docs/LOCAL_PAPER_SOAK_RUNBOOK.md)
 - [Archived task-board history](docs/archive/COORDINATION-20261225.md)
