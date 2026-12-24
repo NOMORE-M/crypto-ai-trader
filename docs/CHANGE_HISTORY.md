@@ -2311,3 +2311,106 @@ VM result: fresh exact-head Ruff, strict mypy and pytest validation pending.
 - Preserve outcome-unknown handling for unresolved non-terminal intents.
 - Add a mock-based characterization test; test commit precedes extraction.
 - Owner exact-head VMware validation pending; no local tests claimed.
+
+
+## W1 C10: Binance order account-eligibility extraction
+
+- Extract the existing Spot account-permission, startup-reconciliation and local reduce-only inventory checks from `_submit_order_locked()` into `_validate_account_order_eligibility()`.
+- Preserve original ordering before ticker, symbol-filter, fee, journal and mutation requests.
+- Characterization test first committed as `58589d089747b62306b36b2cb413f7d59988dbfe`; source extraction committed as `7f00c01da0273ce732400e3f316cf3eb4235a5f2`.
+- Owner VMware passed at original tested base `c81c7ef4713621f54b2a71a993247a218692dcca` and branch head `73b61c7e557a1c03875feea531df82e6e575919e`, with `ALL_BRANCHES=PASS`.
+- Main then advanced through W2 PR #324 to `4ebc5ac27b74ea0c4fa53ed46291bdbda13d575f`; synchronization merge `d952068841f0175f67288ba0527b70b6e2cfc5e2` brings that main commit into this branch without changing W1 source/test blobs.
+- The PR base is refreshed to current main. Owner VMware exact-head validation on the synchronized branch is pending.
+- Worker 1 has not run local Ruff, mypy or pytest; no further test result is claimed.
+
+
+## C10: Binance Spot signed-request preparation extraction
+
+- Branch: w1/c10-binance-request-signing-extraction-20261224.
+- Extracts credential validation, clock freshness, timestamp, recvWindow and HMAC construction into _prepare_signed_request().
+- Preserves the copied parameter mapping and returned API-key header value.
+- Characterization test pins caller-parameter immutability and the exact HMAC signature.
+- Does not change request retry, mutation, or timestamp-skew replay handling.
+- Exact-head VMware validation is pending; Worker 1 has not run local tests.
+
+
+## C10: Binance Spot submission preflight extraction
+
+- Branch: `w1/c10-binance-submit-preflight-extraction-20261224`; base main: `4611d8259cc7791a75cec1e8080ccbf1565b7235`.
+- Characterization-first test pins account, ticker, open-order, algo-order, balance, filter, rules, percent-price, fee and available-balance validation order for BUY and reduce-only SELL.
+- Extract the live market/account/rule/funds checks into `_validate_order_submission_preflight()`.
+- Preserve the block's statements, exceptions, values and order; it still completes before the `SUBMITTING` journal write and signed POST.
+- Reduce `_submit_order_locked()` from 184 lines to 84; extracted helper is 105 lines.
+- Files: `src/crypto_trader/exchanges/binance/spot.py`, `tests/test_binance_spot_adapter.py`, W1 coordination and this change note.
+- No intended change to admission, balance/rule checks, idempotent recovery, journal lifecycle or signed-request outcome handling.
+- Worker 1 has not run local Ruff, mypy or pytest. Exact-head owner VMware validation is pending.
+
+
+## C10: Binance Spot symbol-filter map extraction
+
+- Branch: w1/c10-binance-symbol-filter-map-extraction-20261224.
+- Extracts exchange filter-row validation, map construction and account-specific overlays into _build_symbol_filter_map().
+- Preserves validation errors, last-row replacement and partial account-filter merging.
+- Adds a characterization test for tick-size override while retaining exchange min/max prices.
+- Leaves SymbolRules field construction unchanged; one extraction only.
+- Exact-head VMware validation is pending; Worker 1 has not run local tests.
+
+
+## C10: paper closed-position history record extraction
+
+- Branch: w1/c10-paper-closed-history-record-extraction-20261224.
+- Extracts completed PaperClosedPosition construction into a read-only record builder.
+- Preserves entry/exit averages, fee allocation, realised P&L and return fraction.
+- Preserves timestamps and model provenance.
+- Characterization test covers two partial-close fills and weighted exit accounting.
+- Exact-head VMware validation is pending; Worker 1 has not run local tests.
+
+
+## C10: paper fill accounting extraction
+
+- Branch: `w1/c10-paper-fill-ledger-extraction-20261224`.
+- Characterization test added before the source extraction, covering two partial BUY slices and persisted order, fill, position, cash, daily P&L and ledger values.
+- Split the existing fill transaction into accounting calculation, position/account persistence and order/ledger persistence helpers.
+- Keep every operation on the same SQLite connection inside the existing transaction; preserve statement order and formulas.
+- Reduce `SQLitePaperTradingStore.apply_fill()` from 288 lines to 47; extracted helpers are 131, 68 and 122 lines.
+- No intended trading, fee, P&L, lifecycle, persistence or transaction semantics change.
+- Worker 1 has not run local Ruff, mypy or pytest. Exact-head VMware validation is pending.
+
+
+## W1-10 — extract paper protective-plan audit
+
+- Extract read-only protective-plan consistency checks from paper reconciliation.
+- Preserve every diagnostic check and its ordering.
+- Add a characterization test for combined protective-plan and deferred-exit metadata faults.
+- Test commit precedes the source extraction.
+- No ledger mutation or schema change is intended.
+- Owner exact-head VMware validation pending; no local tests claimed.
+
+
+## C10: paper protective-plan fill adjustment extraction
+
+- Branch: w1/c10-paper-protective-plan-fill-adjustment-20261224.
+- Extracts the attached exit-plan quantity adjustment from apply_fill().
+- Keeps the SQLite connection inside the fill transaction.
+- Preserves protective-tranche decrement and remaining-position bound behavior.
+- Characterization test pins a partial protective fill and ledger consistency.
+- Exact-head VMware validation is pending; Worker 1 has not run local tests.
+
+
+## W1-10 — extract paper order/fill reconciliation
+
+- Extract order and fill consistency diagnostics from `SQLitePaperTradingStore.reconcile`.
+- Preserve issue order, fill-derived daily PnL and realised-PnL accumulation.
+- Add a characterization test pinning the exact diagnostic tuple for a corrupt order row.
+- Extraction remains behaviour-preserving; no schema or ledger writes change.
+- VMware exact-head validation: pending.
+
+
+## W1-10 — extract paper account/order schema setup
+
+- Move account, baseline and order DDL plus its status index into a dedicated SQLite paper-store helper.
+- Preserve the existing table definitions, column order and index.
+- Add a characterization test for account, baseline and order schema layout.
+- The test was committed before the extraction.
+- No migration or ledger-row mutation is intended.
+- Owner exact-head VMware validation is pending; no local test run is claimed.
