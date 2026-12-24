@@ -477,6 +477,13 @@ def test_legacy_manual_order_request_without_entry_cost_remains_readable() -> No
 
     assert order.maximum_entry_unit_cost is None
 
+    capped_order = replace(order, maximum_entry_unit_cost=Decimal("100.5"))
+    assert capped_order.maximum_entry_unit_cost == Decimal("100.5")
+    with pytest.raises(ValueError, match="maximum_entry_unit_cost"):
+        replace(capped_order, maximum_entry_unit_cost=Decimal("0"))
+    with pytest.raises(ValueError, match="only applies to non-reduce-only BUY"):
+        replace(capped_order, side=OrderSide.SELL)
+
 
 def test_prediction_features_keep_quiet_base_context_out_of_model_features() -> None:
     analysis = make_analysis(

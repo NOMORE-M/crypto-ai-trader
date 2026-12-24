@@ -616,9 +616,19 @@ class OrderRequest:
     model_id: str | None = None
     model_version: str | None = None
     model_registry_status: str | None = None
+    maximum_entry_unit_cost: Decimal | None = None
 
     def __post_init__(self) -> None:
         _require_positive_decimal("quantity", self.quantity)
+        if self.maximum_entry_unit_cost is not None:
+            _require_positive_decimal(
+                "maximum_entry_unit_cost",
+                self.maximum_entry_unit_cost,
+            )
+            if self.side is not OrderSide.BUY or self.reduce_only:
+                raise DomainValidationError(
+                    "maximum_entry_unit_cost only applies to non-reduce-only BUY orders."
+                )
         attribution = (self.model_id, self.model_version, self.model_registry_status)
         if any(value is not None for value in attribution):
             if not self.model_id or not self.model_id.strip():

@@ -38,9 +38,9 @@ from .market_intelligence import MarketAnalysis, TrendRegime, VolatilityRegime
 MODULE_ID = "03"
 MODULE_NAME = "AI PREDICTION & DECISION-MAKING"
 
-# Version 2 adds the frozen one-third-of-target late-entry eligibility guard.
-# TradeDecision defaults to v1 so persisted/manual legacy decisions remain readable.
-DECISION_POLICY_VERSION = 2
+# Version 3 carries an absolute all-in quote-unit entry cap on eligible LONG proposals.
+# Versions 1 and 2 remain readable when their legacy payloads have no cap.
+DECISION_POLICY_VERSION = 3
 _SURGE_TARGET_RETURN = Decimal("0.05")
 _SURGE_ENTRY_LIMIT_FRACTION = _SURGE_TARGET_RETURN / Decimal("3")
 
@@ -316,6 +316,7 @@ class TradeDecision:
     reasons: tuple[str, ...]
     requires_risk_approval: bool = True
     decision_policy_version: int = 1
+    maximum_entry_unit_cost: Decimal | None = None
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "assessed_at", _aware_utc(self.assessed_at, "assessed_at"))
@@ -332,6 +333,21 @@ class TradeDecision:
             _finite_decimal(self.estimated_round_trip_cost, "estimated round-trip cost")
             if self.estimated_round_trip_cost < _ZERO:
                 raise ValueError("Estimated round-trip cost cannot be negative.")
+        if self.maximum_entry_unit_cost is not None:
+            _finite_decimal(self.maximum_entry_unit_cost, "maximum entry unit cost")
+            if self.maximum_entry_unit_cost <= _ZERO:
+                raise ValueError("Maximum entry unit cost must be positive.")
+            if self.direction is not TradeDirection.LONG:
+                raise ValueError(
+                    "Maximum entry unit cost only applies to LONG trade decisions."
+                )
+        elif (
+            self.direction is TradeDirection.LONG
+            and self.decision_policy_version >= 3
+        ):
+            raise ValueError(
+                "Version 3 LONG decisions require a maximum entry unit cost."
+            )
         if not self.reasons:
             raise ValueError("A decision must include at least one reason.")
         if self.direction is not TradeDirection.NO_TRADE and not self.requires_risk_approval:
@@ -363,6 +379,7 @@ class TradeDecisionEngine:
         direction = TradeDirection.NO_TRADE
         reasons: list[str] = []
         confidence = forecast.surge_probability
+        maximum_entry_unit_cost: Decimal | None = None
 
         if not instrument.is_active:
             reasons.append("instrument_inactive")
@@ -394,6 +411,7 @@ class TradeDecisionEngine:
                     reasons.append("upward_surge_expected_return_does_not_cover_costs")
                 else:
                     direction = TradeDirection.LONG
+                    maximum_entry_unit_cost = maximum_entry_close
                     reasons.append("calibrated_upward_surge_and_after_cost_edge_met")
 
         if is_surge:
@@ -412,6 +430,7 @@ class TradeDecisionEngine:
             model_version=forecast.model_version,
             reasons=tuple(reasons),
             decision_policy_version=DECISION_POLICY_VERSION,
+            maximum_entry_unit_cost=maximum_entry_unit_cost,
         )
 
 
