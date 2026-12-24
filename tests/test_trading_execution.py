@@ -481,6 +481,111 @@ async def test_limit_order_waits_until_crossed_then_fills_at_bounded_price() -> 
 
 
 @pytest.mark.asyncio
+async def test_apply_fill_preserves_partial_fill_accounting_and_ledger_records(tmp_path) -> None:
+    instrument = make_instrument()
+    clock = FakeClock()
+    database_path = str(tmp_path / "paper-fill-accounting.sqlite3")
+    module, _ = make_module(
+        instrument,
+        clock,
+        database_path=database_path,
+        starting_cash=Decimal("10000"),
+    )
+    order = make_order(instrument, clock, "fill-accounting-characterization", quantity="2")
+    assert module.store.create_order(order, clock.now_utc())
+
+    first = module.store.apply_fill(
+        order,
+        quantity=Decimal("0.5"),
+        price=Decimal("100"),
+        fee=Decimal("0.05"),
+        mark_price=Decimal("100"),
+        filled_at=clock.now_utc(),
+    )
+    assert first.status is OrderStatus.PARTIALLY_FILLED
+    second = module.store.apply_fill(
+        order,
+        quantity=Decimal("0.5"),
+        price=Decimal("110"),
+        fee=Decimal("0.055"),
+        mark_price=Decimal("110"),
+        filled_at=clock.now_utc(),
+    )
+    assert second.status is OrderStatus.PARTIALLY_FILLED
+    await module.close()
+
+    with sqlite3.connect(database_path) as connection:
+        connection.row_factory = sqlite3.Row
+        order_row = connection.execute(
+            """
+            SELECT status, filled_quantity, average_fill_price, fee_amount
+            FROM paper_orders WHERE client_order_id = ?
+            """,
+            (order.client_order_id,),
+        ).fetchone()
+        position_row = connection.execute(
+            """
+            SELECT quantity, average_entry_price, realised_pnl, mark_price
+            FROM paper_positions WHERE symbol = ?
+            """,
+            (instrument.symbol,),
+        ).fetchone()
+        account_row = connection.execute(
+            "SELECT cash_balance FROM paper_account WHERE quote_asset = ?",
+            (instrument.quote_asset,),
+        ).fetchone()
+        daily_row = connection.execute(
+            "SELECT realised_pnl FROM paper_daily_pnl WHERE quote_asset = ?",
+            (instrument.quote_asset,),
+        ).fetchone()
+        fill_rows = connection.execute(
+            """
+            SELECT quantity, price, fee_amount
+            FROM paper_fills WHERE client_order_id = ? ORDER BY fill_id
+            """,
+            (order.client_order_id,),
+        ).fetchall()
+        ledger_rows = connection.execute(
+            """
+            SELECT asset, amount, entry_type
+            FROM paper_ledger WHERE client_order_id = ? ORDER BY rowid
+            """,
+            (order.client_order_id,),
+        ).fetchall()
+
+    assert order_row is not None
+    assert order_row["status"] == OrderStatus.PARTIALLY_FILLED.value
+    assert Decimal(order_row["filled_quantity"]) == Decimal("1")
+    assert Decimal(order_row["average_fill_price"]) == Decimal("105")
+    assert Decimal(order_row["fee_amount"]) == Decimal("0.105")
+    assert position_row is not None
+    assert Decimal(position_row["quantity"]) == Decimal("1")
+    assert Decimal(position_row["average_entry_price"]) == Decimal("105")
+    assert Decimal(position_row["realised_pnl"]) == Decimal("0")
+    assert Decimal(position_row["mark_price"]) == Decimal("110")
+    assert account_row is not None
+    assert Decimal(account_row["cash_balance"]) == Decimal("9894.895")
+    assert daily_row is not None
+    assert Decimal(daily_row["realised_pnl"]) == Decimal("-0.105")
+    assert [
+        (Decimal(row["quantity"]), Decimal(row["price"]), Decimal(row["fee_amount"]))
+        for row in fill_rows
+    ] == [
+        (Decimal("0.5"), Decimal("100"), Decimal("0.05")),
+        (Decimal("0.5"), Decimal("110"), Decimal("0.055")),
+    ]
+    assert [
+        (row["asset"], Decimal(row["amount"]), row["entry_type"])
+        for row in ledger_rows
+    ] == [
+        (instrument.quote_asset, Decimal("-50.05"), "quote_cash_flow"),
+        (instrument.base_asset, Decimal("0.5"), "base_position_flow"),
+        (instrument.quote_asset, Decimal("-55.055"), "quote_cash_flow"),
+        (instrument.base_asset, Decimal("0.5"), "base_position_flow"),
+    ]
+
+
+@pytest.mark.asyncio
 async def test_partial_market_fills_resume_until_order_is_complete() -> None:
     instrument = make_instrument()
     clock = FakeClock()
