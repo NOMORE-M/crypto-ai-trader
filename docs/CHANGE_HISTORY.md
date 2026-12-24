@@ -2566,3 +2566,11 @@ VM result: fresh exact-head Ruff, strict mypy and pytest validation pending.
 - **Scope:** `src/crypto_trader/surge_evaluation.py`, `tests/test_surge_evaluation.py`, and research-only additions to `docs/contracts/model_signal.md`.
 - **Result boundary:** deterministic synthetic point-in-time cohort and quote/fill replay correctness only. No owner data, real-data replay, training, backfill, held-out economic/OOS evaluation or market-performance claim.
 - **Safety:** production labels/features/decisions/routing/promotion were not changed; issue #94 remains OPEN / NOT ACCEPTED and paper/live-disabled safeguards remain in force.
+
+## PR #348 — docs: consolidate current project documentation (25 December 2026)
+
+- **Status:** squash-merged into `main` as `2320bb5e3ce79a6ea560bb8241e04da1db9ac572`.
+- **Pull request:** [#348](https://github.com/NOMORE-M/crypto-ai-trader/pull/348), branch `w2/d1-docs-consolidation-20261225`.
+- **Exact owner VMware validation:** tested main `1493cac69ae310f0281ab86850142f929501b6e7` and branch head `119cc4babe1b789a56604f4be7ddf0f7cfdef864`; output `ALL_BRANCHES=PASS`. The supplied summary did not contain suite totals or coverage. Documentation-only; no Python behavior-test result is claimed.
+- **Summary:** condensed README to a current project landing page; folded 32 prior `docs/changes/` fragments into this file; archived the long prior handover and task-board documents; replaced active paths with concise current pointers; refreshed W2 status and branch audit.
+- **Safety:** no Python source, tests, workflows, runtime configuration, owner-local data, database, model or trading state was changed. Issue #94 remains OPEN / NOT ACCEPTED; C7 remains blocked and C8 / PR #335 remains parked pending explicit research-lead reprioritisation.

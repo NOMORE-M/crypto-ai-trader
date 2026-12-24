@@ -101,6 +101,6 @@ The guarded owner helper `scripts/vm_test.sh` checks exact remote branch heads i
 - **P1 point-in-time surge execution replay DONE:** [PR #343](https://github.com/NOMORE-M/crypto-ai-trader/pull/343) is merged. Owner VMware validated the exact tested head with `ALL_BRANCHES=PASS`; the supplied summary did not include suite totals. The implementation and fixtures are synthetic-only; no market-performance or OOS result is claimed.
 - **C7 dead-code scan BLOCKED:** Vulture was unavailable in the permitted sandbox and DNS prevented installation/retrieval. No Vulture scan or dead-code deletion is claimed.
 - **C8 learning-label extraction PARKED:** [PR #335](https://github.com/NOMORE-M/crypto-ai-trader/pull/335) remains open. Do not resume until the research lead explicitly re-prioritises it.
-- **D1 documentation consolidation ACTIVE:** [PR #348](https://github.com/NOMORE-M/crypto-ai-trader/pull/348) shortens the README, consolidates change fragments, and archives superseded task-board/handover documents.
+- **D1 documentation consolidation DONE:** [PR #348](https://github.com/NOMORE-M/crypto-ai-trader/pull/348) merged as `2320bb5e3ce79a6ea560bb8241e04da1db9ac572` after owner exact-head VMware `ALL_BRANCHES=PASS`; documentation-only, no Python suite totals supplied.
 - **Evidence/live boundary:** issue [#94](https://github.com/NOMORE-M/crypto-ai-trader/issues/94) remains OPEN / NOT ACCEPTED. Keep training disabled, paper mode enabled, live trading disabled and credentials blank.
 <!-- /W2-STATUS -->
