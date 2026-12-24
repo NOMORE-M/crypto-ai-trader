@@ -946,6 +946,43 @@ def test_nonpositive_or_missing_execution_costs_never_become_a_fill() -> None:
     assert result.average_unit_value is None
 
 
+
+
+def test_market_order_accepts_a_fill_at_the_inclusive_expiry_boundary() -> None:
+    instrument = make_instrument("ORDER-EXPIRY-BOUNDARY/USDT")
+    submitted = BASE + timedelta(hours=1)
+    quote = make_quote(
+        instrument,
+        submitted + timedelta(seconds=2),
+        submitted + timedelta(seconds=2),
+        ask_quantity="1",
+    )
+
+    result = simulate_surge_market_order(
+        instrument,
+        "BUY",
+        Decimal("1"),
+        submitted,
+        (quote,),
+        maximum_entry_unit_cost=Decimal("200"),
+    )
+
+    assert result.order_expires_at == submitted + timedelta(seconds=2)
+    assert result.status == "filled"
+    assert result.filled_quantity == Decimal("1")
+    assert result.unfilled_quantity == Decimal("0")
+
+
+def test_conditional_replay_rejects_non_frozen_market_order_lifetime() -> None:
+    series = make_series("ORDER-LIFETIME-FROZEN/USDT")
+    point = series.forecasts[0]
+    config = SurgeEvaluationConfig(market_order_max_lifetime=timedelta(seconds=3))
+
+    with pytest.raises(ValueError, match="frozen #342 assumptions"):
+        simulate_surge_execution_path(
+            series, point, Decimal("0.5"), (), (), config=config
+        )
+
 def test_execution_path_does_not_fill_from_a_quote_after_horizon_end() -> None:
     series = make_series("AFTER-HORIZON/USDT", surge=True)
     point = series.forecasts[0]

@@ -1086,7 +1086,8 @@ def simulate_surge_market_order(
     A quote is eligible only when it matches the exact instrument, was received
     at/after submission, is no later than its simulated fill time, and is fresh.
     BUYs consume asks and enforce the all-in per-unit cap before recording a
-    slice. SELLs consume bids. No account, ledger, matcher or exchange is touched.
+    slice. SELLs consume bids. Any unfilled remainder is cancelled at the
+    configured order expiry; no account, ledger, matcher or exchange is touched.
     """
     if side not in ("BUY", "SELL"):
         raise ValueError("side must be BUY or SELL.")
@@ -1304,6 +1305,7 @@ def _require_conditional_evaluator_config(config: SurgeEvaluationConfig) -> None
         and config.late_entry_fraction_of_target == Decimal("1") / Decimal("3")
         and config.fee_rate_per_side == Decimal("0.001")
         and config.slippage_basis_points_per_side == Decimal("5")
+        and config.market_order_max_lifetime == timedelta(seconds=2)
     )
     if not frozen:
         raise ValueError("The conditional research evaluator uses the frozen #342 assumptions.")
