@@ -479,6 +479,13 @@ def test_v3_long_trade_decisions_require_a_positive_entry_unit_cost() -> None:
     assert decision.maximum_entry_unit_cost == Decimal(
         "101.6666666666666666666666667"
     )
+    legacy_decision = replace(
+        decision,
+        decision_policy_version=1,
+        maximum_entry_unit_cost=None,
+    )
+    assert legacy_decision.decision_policy_version == 1
+    assert legacy_decision.maximum_entry_unit_cost is None
     with pytest.raises(ValueError, match="maximum entry unit cost"):
         replace(decision, maximum_entry_unit_cost=None)
     with pytest.raises(ValueError, match="maximum entry unit cost"):
@@ -524,6 +531,7 @@ def test_prediction_features_keep_quiet_base_context_out_of_model_features() -> 
     features = PredictionFeatures.from_analysis(analysis)
 
     assert not hasattr(features, "quiet_base_low_12_bars")
+    assert not hasattr(features, "maximum_entry_unit_cost")
     assert "surge.quiet_base_low_12_bars" not in features.additional_features
 
 

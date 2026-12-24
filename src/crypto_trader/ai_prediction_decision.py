@@ -400,10 +400,10 @@ class TradeDecisionEngine:
                     raise PredictionInputError(
                         "Late-entry guard prices must be positive."
                     )
-                maximum_entry_close = quiet_base_low_12_bars * (
+                maximum_entry_price = quiet_base_low_12_bars * (
                     _ONE + _SURGE_ENTRY_LIMIT_FRACTION
                 )
-                if latest_close > maximum_entry_close:
+                if latest_close > maximum_entry_price:
                     reasons.append("late_entry_guard_exceeded")
                 elif not instrument.supports_long:
                     reasons.append("long_not_supported_by_instrument")
@@ -411,7 +411,7 @@ class TradeDecisionEngine:
                     reasons.append("upward_surge_expected_return_does_not_cover_costs")
                 else:
                     direction = TradeDirection.LONG
-                    maximum_entry_unit_cost = maximum_entry_close
+                    maximum_entry_unit_cost = maximum_entry_price
                     reasons.append("calibrated_upward_surge_and_after_cost_edge_met")
 
         if is_surge:

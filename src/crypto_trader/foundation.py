@@ -603,6 +603,8 @@ class OrderRequest:
 
     client_order_id is the idempotency key used to protect against duplicate
     submissions when retrying after timeouts or network interruptions.
+    maximum_entry_unit_cost is an optional quote-currency debit ceiling per
+    base unit; legacy/manual requests may omit it.
     """
 
     instrument: Instrument
