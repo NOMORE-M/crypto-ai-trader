@@ -60,6 +60,7 @@ class SurgeEvaluationConfig:
     slippage_basis_points_per_side: Decimal = _DEFAULT_SLIPPAGE_BPS_SIDE
     quote_budget: Decimal = _DEFAULT_QUOTE_BUDGET
     execution_quote_max_age: timedelta = timedelta(seconds=2)
+    market_order_max_lifetime: timedelta = timedelta(seconds=2)
 
     def __post_init__(self) -> None:
         if (
@@ -109,6 +110,11 @@ class SurgeEvaluationConfig:
             or self.execution_quote_max_age <= timedelta(0)
         ):
             raise ValueError("execution_quote_max_age must be a positive timedelta.")
+        if (
+            not isinstance(self.market_order_max_lifetime, timedelta)
+            or self.market_order_max_lifetime <= timedelta(0)
+        ):
+            raise ValueError("market_order_max_lifetime must be a positive timedelta.")
 
 
 @dataclass(frozen=True, slots=True)
@@ -337,20 +343,20 @@ class SurgeExecutionQuoteEvent:
     ask_quantity: Decimal
 
     def __post_init__(self) -> None:
-        for name, value in (
+        for timestamp_name, timestamp_value in (
             ("received_at", self.received_at),
             ("simulated_fill_at", self.simulated_fill_at),
         ):
-            if value.tzinfo is None or value.utcoffset() is None:
-                raise ValueError(f"{name} must be timezone-aware.")
-        for name, value in (
+            if timestamp_value.tzinfo is None or timestamp_value.utcoffset() is None:
+                raise ValueError(f"{timestamp_name} must be timezone-aware.")
+        for decimal_name, decimal_value in (
             ("bid_price", self.bid_price),
             ("ask_price", self.ask_price),
             ("bid_quantity", self.bid_quantity),
             ("ask_quantity", self.ask_quantity),
         ):
-            if not isinstance(value, Decimal) or not value.is_finite():
-                raise ValueError(f"{name} must be a finite Decimal.")
+            if not isinstance(decimal_value, Decimal) or not decimal_value.is_finite():
+                raise ValueError(f"{decimal_name} must be a finite Decimal.")
 
 
 @dataclass(frozen=True, slots=True)
@@ -368,11 +374,13 @@ class SurgeExecutionFill:
 
 @dataclass(frozen=True, slots=True)
 class SurgeOrderExecution:
-    """Immutable order replay result, including every fill and the unfilled remainder."""
+    """Immutable order replay result; remainder is measured from rounded_quantity."""
 
     side: Literal["BUY", "SELL"]
     order_submitted_at: datetime
     requested_quantity: Decimal
+    rounded_quantity: Decimal
+    order_expires_at: datetime
     filled_quantity: Decimal
     unfilled_quantity: Decimal
     fills: tuple[SurgeExecutionFill, ...]
@@ -1019,6 +1027,7 @@ def _build_order_execution(
     fills: Sequence[SurgeExecutionFill],
     rejection_reason: str | None,
     first_quote_at: datetime | None,
+    order_expires_at: datetime,
 ) -> SurgeOrderExecution:
     filled_quantity = sum((fill.quantity for fill in fills), _ZERO)
     total_fees = sum((fill.fee_paid for fill in fills), _ZERO)
@@ -1048,6 +1057,8 @@ def _build_order_execution(
         side=side,
         order_submitted_at=submitted_at,
         requested_quantity=requested_quantity,
+        rounded_quantity=rounded_quantity,
+        order_expires_at=order_expires_at,
         filled_quantity=filled_quantity,
         unfilled_quantity=max(_ZERO, rounded_quantity - filled_quantity),
         fills=tuple(fills),
@@ -1093,6 +1104,7 @@ def simulate_surge_market_order(
         raise ValueError("A SELL must not use maximum_entry_unit_cost.")
 
     selected_config = config or SurgeEvaluationConfig()
+    order_expires_at = submitted_at + selected_config.market_order_max_lifetime
     price_step = instrument.price_increment
     quantity_step = instrument.quantity_increment
     rounded_quantity = (
@@ -1107,16 +1119,18 @@ def simulate_surge_market_order(
         or quantity_step <= _ZERO
     ):
         return _build_order_execution(
-            side, submitted_at, quantity, _ZERO, (), "exchange_filters_unavailable", None
+            side, submitted_at, quantity, _ZERO, (), "exchange_filters_unavailable", None,
+            order_expires_at,
         )
     if rounded_quantity <= _ZERO:
         return _build_order_execution(
-            side, submitted_at, quantity, rounded_quantity, (), "rounded_quantity_is_zero", None
+            side, submitted_at, quantity, rounded_quantity, (), "rounded_quantity_is_zero", None,
+            order_expires_at,
         )
     if instrument.min_quantity is not None and rounded_quantity < instrument.min_quantity:
         return _build_order_execution(
             side, submitted_at, quantity, rounded_quantity, (),
-            "requested_quantity_below_minimum", None
+            "requested_quantity_below_minimum", None, order_expires_at
         )
 
     quote_keys = [
@@ -1143,6 +1157,9 @@ def simulate_surge_market_order(
         if received_at < submitted_at or fill_at < submitted_at:
             rejection_reason = "quote_before_order_submission"
             continue
+        if fill_at > order_expires_at:
+            rejection_reason = "market_order_expired"
+            break
         if received_at > fill_at:
             rejection_reason = "quote_received_after_simulated_fill"
             continue
@@ -1224,6 +1241,7 @@ def simulate_surge_market_order(
         fills,
         rejection_reason,
         first_quote_at,
+        order_expires_at,
     )
 
 
@@ -1588,6 +1606,8 @@ def split_surge_conditional_cohort(
         or train_fraction + validation_fraction >= _ONE
     ):
         raise ValueError("Train/validation fractions must be positive Decimals summing below one.")
+    if train_fraction != Decimal("0.70") or validation_fraction != Decimal("0.15"):
+        raise ValueError("Temporal split fractions are frozen at 70/15/15.")
     if not isinstance(additional_embargo, timedelta) or additional_embargo < timedelta(0):
         raise ValueError("additional_embargo must be a non-negative timedelta.")
     row_ids = [row.row_id for row in rows]
@@ -1606,7 +1626,7 @@ def split_surge_conditional_cohort(
 
     for horizon, horizon_rows in rows_by_horizon.items():
         seen_times = sorted(
-            row.feature_as_of for row in horizon_rows if not row.unseen_instrument
+            {row.feature_as_of for row in horizon_rows if not row.unseen_instrument}
         )
         if len(seen_times) < 12:
             for row in horizon_rows:
@@ -1620,19 +1640,18 @@ def split_surge_conditional_cohort(
             continue
 
         train_index = max(
-            2, min(len(seen_times) - 4, int(Decimal(len(seen_times)) * train_fraction))
-        )
-        validation_index = max(
-            train_index + 3,
+            2,
             min(
-                len(seen_times) - 1,
-                int(Decimal(len(seen_times)) * (train_fraction + validation_fraction)),
+                len(seen_times) - 3,
+                int(Decimal(len(seen_times)) * train_fraction + Decimal("0.5")),
             ),
         )
-        calibration_index = max(
-            train_index + 1,
-            min(validation_index - 1, (train_index + validation_index) // 2),
+        validation_count = max(
+            2, int(Decimal(len(seen_times)) * validation_fraction + Decimal("0.5"))
         )
+        validation_count = min(validation_count, len(seen_times) - train_index - 1)
+        validation_index = train_index + validation_count
+        calibration_index = train_index + max(1, validation_count // 2)
         train_cutoff = seen_times[train_index]
         calibration_cutoff = seen_times[calibration_index]
         validation_cutoff = seen_times[validation_index]

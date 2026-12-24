@@ -420,6 +420,29 @@ def make_quote(
     )
 
 
+
+
+def make_cohort_row(
+    row_id: str,
+    instrument_key: str,
+    feature_as_of: datetime,
+) -> SurgeCohortRow:
+    return SurgeCohortRow(
+        row_id=row_id,
+        instrument_key=instrument_key,
+        symbol=instrument_key.rsplit("|", maxsplit=1)[-1],
+        timeframe="5m",
+        horizon="15m",
+        feature_as_of=feature_as_of,
+        outcome_start_at=feature_as_of + timedelta(minutes=5),
+        outcome_end_at=feature_as_of + timedelta(minutes=20),
+        base_low=Decimal("100"),
+        base_low_time=feature_as_of - timedelta(hours=1),
+        outcome_state="no_event",
+        unseen_instrument=False,
+    )
+
+
 def make_long_flat_series(
     symbol: str,
     *,
@@ -632,6 +655,52 @@ def test_conditional_split_reuses_exact_row_ids_and_purges_overlapping_windows()
         )
 
 
+
+
+def test_conditional_split_requires_twelve_distinct_feature_timestamps() -> None:
+    rows = [
+        make_cohort_row(
+            f"{instrument_index}-{time_index}",
+            f"binance|spot|spot|SYMBOL-{instrument_index}",
+            BASE + timedelta(hours=time_index),
+        )
+        for time_index in range(11)
+        for instrument_index in range(4)
+    ]
+
+    result = split_surge_conditional_cohort(rows)
+
+    assert len(result.assignments) == 44
+    assert set(result.assignments.values()) == {"insufficient_temporal_support"}
+    assert result.exclusions["insufficient_temporal_support"] == 44
+    assert dict(result.train_cutoffs_by_horizon) == {}
+
+
+def test_conditional_split_uses_unique_times_and_freezes_approved_fractions() -> None:
+    feature_times = [BASE + timedelta(hours=index) for index in range(20)]
+    rows = [
+        make_cohort_row(f"base-{index}", f"binance|spot|spot|BASE-{index}", feature_time)
+        for index, feature_time in enumerate(feature_times)
+    ]
+    rows.extend(
+        make_cohort_row(
+            f"extra-{instrument_index}-{time_index}",
+            f"binance|spot|spot|EXTRA-{instrument_index}-{time_index}",
+            feature_times[time_index],
+        )
+        for time_index in range(10)
+        for instrument_index in range(6)
+    )
+
+    result = split_surge_conditional_cohort(rows)
+
+    assert result.train_cutoffs_by_horizon["15m"] == feature_times[14]
+    assert result.calibration_cutoffs_by_horizon["15m"] == feature_times[15]
+    assert result.validation_cutoffs_by_horizon["15m"] == feature_times[17]
+    with pytest.raises(ValueError, match="frozen at 70/15/15"):
+        split_surge_conditional_cohort(rows, train_fraction=Decimal("0.60"))
+
+
 def test_market_order_uses_fresh_post_submission_ask_and_applies_one_cost_layer() -> None:
     instrument = make_instrument("ASK/USDT")
     submitted = BASE + timedelta(hours=1)
@@ -823,10 +892,47 @@ def test_order_quantity_is_rounded_down_to_lot_step_before_fill() -> None:
         maximum_entry_unit_cost=Decimal("101"),
     )
 
+    assert result.requested_quantity == Decimal("0.555")
     assert result.rounded_quantity == Decimal("0.55")
     assert result.filled_quantity == Decimal("0.55")
     assert result.status == "filled"
     assert result.unfilled_quantity == Decimal("0")
+
+
+
+
+def test_market_order_cancels_partial_remainder_after_two_second_lifetime() -> None:
+    instrument = make_instrument("ORDER-EXPIRY/USDT")
+    submitted = BASE + timedelta(hours=1)
+    first_quote = make_quote(
+        instrument,
+        submitted + timedelta(milliseconds=500),
+        submitted + timedelta(seconds=1),
+        ask_quantity="0.4",
+    )
+    expired_quote = make_quote(
+        instrument,
+        submitted + timedelta(seconds=3),
+        submitted + timedelta(seconds=3),
+        ask_quantity="1",
+    )
+
+    result = simulate_surge_market_order(
+        instrument,
+        "BUY",
+        Decimal("1"),
+        submitted,
+        (first_quote, expired_quote),
+        maximum_entry_unit_cost=Decimal("200"),
+    )
+
+    assert result.order_expires_at == submitted + timedelta(seconds=2)
+    assert result.status == "partial"
+    assert result.rejection_reason == "market_order_expired"
+    assert result.filled_quantity == Decimal("0.4")
+    assert result.unfilled_quantity == Decimal("0.6")
+    assert len(result.fills) == 1
+    assert result.fills[0].fill_at == submitted + timedelta(seconds=1)
 
 
 def test_nonpositive_or_missing_execution_costs_never_become_a_fill() -> None:
