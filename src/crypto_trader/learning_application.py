@@ -82,9 +82,9 @@ from .learning_labels import (
     LearningApplicationError,
     OutcomeLabel,
 )
-from .learning_labels import _DEFAULT_DIRECTIONAL_DEADBAND
-from .learning_labels import _DEFAULT_SURGE_LABEL_CONFIGURATION_FINGERPRINT
-from .learning_labels import _DEFAULT_SURGE_THRESHOLD
+from .learning_labels import _DEFAULT_DIRECTIONAL_DEADBAND as _DEFAULT_DIRECTIONAL_DEADBAND
+from .learning_labels import _DEFAULT_SURGE_LABEL_CONFIGURATION_FINGERPRINT as _DEFAULT_SURGE_LABEL_CONFIGURATION_FINGERPRINT
+from .learning_labels import _DEFAULT_SURGE_THRESHOLD as _DEFAULT_SURGE_THRESHOLD
 from .learning_labels import _has_partial_candles
 from .market_intelligence import (
     Candle,
