@@ -3415,6 +3415,12 @@ class TradingExecutionModule(OrderExecutor):
             return "maximum_entry_unit_cost_order_invalid"
         if ticker.instrument != order.instrument:
             return "market_ticker_instrument_mismatch"
+        now = _aware_utc(self.clock.now_utc(), "clock time")
+        age_seconds = (now - ticker.observed_at).total_seconds()
+        if age_seconds < -_FUTURE_TOLERANCE.total_seconds():
+            return "market_ticker_unavailable:future_quote"
+        if age_seconds > self.config.maximum_ticker_age_seconds:
+            return "market_ticker_unavailable:stale_quote"
         if ticker.ask_price is None:
             return "paper_buy_ask_unavailable"
         execution_price = self._execution_price(order, ticker)
