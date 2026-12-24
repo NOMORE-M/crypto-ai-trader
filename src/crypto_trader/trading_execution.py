@@ -843,6 +843,28 @@ def _same_order_payload(left: OrderRequest, right: OrderRequest) -> bool:
     )
 
 
+@dataclass(frozen=True, slots=True)
+class _PaperFillAccounting:
+    """Calculated state for one atomic paper fill transaction."""
+
+    order_row: sqlite3.Row
+    instrument_key: str
+    instrument_values: tuple[object, ...]
+    new_quantity: Decimal
+    new_average: Decimal
+    new_position_reserved: Decimal
+    position_realised: Decimal
+    realised_pnl: Decimal
+    cash_delta: Decimal
+    daily_delta: Decimal
+    base_delta: Decimal
+    new_cash: Decimal
+    total_reserved: Decimal
+    position_model_id: str | None
+    position_model_version: str | None
+    position_model_status: str | None
+
+
 class SQLitePaperTradingStore:
     """Standalone SQLite ledger for paper activity; never opens the market-data DB."""
 
@@ -1972,6 +1994,327 @@ class SQLitePaperTradingStore:
                 (str(adjusted_plan_quantity), _timestamp(now), instrument_key),
             )
 
+    def _calculate_fill_accounting(
+        self,
+        connection: sqlite3.Connection,
+        order: OrderRequest,
+        quantity: Decimal,
+        price: Decimal,
+        fee: Decimal,
+        key: str,
+    ) -> _PaperFillAccounting:
+        order_row = connection.execute(
+            "SELECT * FROM paper_orders WHERE client_order_id = ?",
+            (order.client_order_id,),
+        ).fetchone()
+        if order_row is None:
+            raise PaperOrderNotFoundError("Paper order does not exist.")
+        status = OrderStatus(str(order_row["status"]))
+        if status not in (OrderStatus.PENDING, OrderStatus.OPEN, OrderStatus.PARTIALLY_FILLED):
+            raise TradingExecutionError("Only an open paper order can receive a fill.")
+
+        position = connection.execute(
+            "SELECT * FROM paper_positions WHERE instrument_key = ?",
+            (key,),
+        ).fetchone()
+        old_quantity = Decimal(position["quantity"]) if position else _ZERO
+        average_entry = (
+            Decimal(position["average_entry_price"]) if position else _ZERO
+        )
+        position_reserved = (
+            Decimal(position["reserved_margin"]) if position else _ZERO
+        )
+        position_realised = (
+            Decimal(position["realised_pnl"]) if position else _ZERO
+        )
+        account = connection.execute(
+            "SELECT * FROM paper_account WHERE quote_asset = ?",
+            (order.instrument.quote_asset,),
+        ).fetchone()
+        if account is None:
+            raise PaperPortfolioError("No paper account exists for this quote asset.")
+        cash = Decimal(account["cash_balance"])
+        total_reserved = Decimal(account["reserved_margin"])
+        notional = quantity * price
+        new_quantity = old_quantity
+        new_average = average_entry
+        new_position_reserved = position_reserved
+        realised_pnl = _ZERO
+        cash_delta = _ZERO
+        daily_delta = _ZERO
+        base_delta = _ZERO
+
+        if order.reduce_only:
+            if order.side is not OrderSide.SELL:
+                raise TradingExecutionError("paper_short_covers_not_supported")
+            if old_quantity <= _ZERO or quantity > old_quantity:
+                raise TradingExecutionError(
+                    "Reduce-only SELL must not exceed an existing long position."
+                )
+            realised_pnl = (price - average_entry) * quantity - fee
+            new_quantity = old_quantity - quantity
+            cash_delta = notional - fee
+            daily_delta = (price - average_entry) * quantity - fee
+            base_delta = -quantity
+        elif order.side is OrderSide.BUY:
+            if old_quantity < _ZERO:
+                raise TradingExecutionError(
+                    "A legacy negative paper position is read-only."
+                )
+            cost = notional + fee
+            if cash - total_reserved < cost:
+                raise TradingExecutionError("Insufficient available paper quote balance.")
+            new_quantity = old_quantity + quantity
+            new_average = (
+                (old_quantity * average_entry + quantity * price) / new_quantity
+            )
+            cash_delta = -cost
+            daily_delta = -fee
+            base_delta = quantity
+        else:
+            raise TradingExecutionError("paper_short_entries_not_supported")
+
+        new_cash = cash + cash_delta
+        if new_cash < total_reserved:
+            raise TradingExecutionError(
+                "Paper cash cannot fall below reserved balances."
+            )
+        if new_quantity == _ZERO:
+            new_average = _ZERO
+            new_position_reserved = _ZERO
+
+        opens_new_position = old_quantity == _ZERO and new_quantity != _ZERO
+        if opens_new_position:
+            position_model_id = order.model_id
+            position_model_version = order.model_version
+            position_model_status = order.model_registry_status
+        elif position is not None:
+            position_model_id = (
+                str(position["model_id"])
+                if position["model_id"] is not None else None
+            )
+            position_model_version = (
+                str(position["model_version"])
+                if position["model_version"] is not None else None
+            )
+            position_model_status = (
+                str(position["model_registry_status"])
+                if position["model_registry_status"] is not None else None
+            )
+        else:
+            position_model_id = None
+            position_model_version = None
+            position_model_status = None
+
+        return _PaperFillAccounting(
+            order_row=order_row,
+            instrument_key=key,
+            instrument_values=_instrument_values(order.instrument),
+            new_quantity=new_quantity,
+            new_average=new_average,
+            new_position_reserved=new_position_reserved,
+            position_realised=position_realised,
+            realised_pnl=realised_pnl,
+            cash_delta=cash_delta,
+            daily_delta=daily_delta,
+            base_delta=base_delta,
+            new_cash=new_cash,
+            total_reserved=total_reserved,
+            position_model_id=position_model_id,
+            position_model_version=position_model_version,
+            position_model_status=position_model_status,
+        )
+
+    def _persist_fill_position_and_account(
+        self,
+        connection: sqlite3.Connection,
+        order: OrderRequest,
+        accounting: _PaperFillAccounting,
+        quantity: Decimal,
+        mark_price: Decimal,
+        now: datetime,
+    ) -> None:
+        connection.execute(
+            """
+            INSERT INTO paper_positions (
+                instrument_key, exchange_id, market_type, product_type, symbol,
+                base_asset, quote_asset, supports_long, supports_short, is_active,
+                min_quantity, min_notional, price_increment, quantity_increment,
+                quantity, average_entry_price, reserved_margin, mark_price,
+                mark_observed_at, realised_pnl, updated_at,
+                model_id, model_version, model_registry_status
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(instrument_key) DO UPDATE SET
+                quantity = excluded.quantity,
+                average_entry_price = excluded.average_entry_price,
+                reserved_margin = excluded.reserved_margin,
+                mark_price = excluded.mark_price,
+                mark_observed_at = excluded.mark_observed_at,
+                realised_pnl = excluded.realised_pnl,
+                updated_at = excluded.updated_at,
+                model_id = excluded.model_id,
+                model_version = excluded.model_version,
+                model_registry_status = excluded.model_registry_status
+            """,
+            (
+                accounting.instrument_key,
+                *accounting.instrument_values,
+                str(accounting.new_quantity),
+                str(accounting.new_average),
+                str(accounting.new_position_reserved),
+                str(mark_price),
+                _timestamp(now),
+                str(accounting.position_realised + accounting.realised_pnl),
+                _timestamp(now),
+                accounting.position_model_id,
+                accounting.position_model_version,
+                accounting.position_model_status,
+            ),
+        )
+        connection.execute(
+            """
+            UPDATE paper_account
+            SET cash_balance = ?, reserved_margin = ?, updated_at = ?
+            WHERE quote_asset = ?
+            """,
+            (
+                str(accounting.new_cash),
+                str(accounting.total_reserved),
+                _timestamp(now),
+                order.instrument.quote_asset,
+            ),
+        )
+        self._update_protective_plan_after_fill(
+            connection,
+            order,
+            accounting.instrument_key,
+            quantity,
+            accounting.new_quantity,
+            now,
+        )
+
+    def _persist_fill_order_and_ledger(
+        self,
+        connection: sqlite3.Connection,
+        order: OrderRequest,
+        accounting: _PaperFillAccounting,
+        quantity: Decimal,
+        price: Decimal,
+        fee: Decimal,
+        now: datetime,
+    ) -> None:
+        utc_day = now.date().isoformat()
+        daily_row = connection.execute(
+            """
+            SELECT realised_pnl FROM paper_daily_pnl
+            WHERE quote_asset = ? AND utc_date = ?
+            """,
+            (order.instrument.quote_asset, utc_day),
+        ).fetchone()
+        daily_total = (
+            Decimal(daily_row["realised_pnl"]) + accounting.daily_delta
+            if daily_row is not None
+            else accounting.daily_delta
+        )
+        connection.execute(
+            """
+            INSERT INTO paper_daily_pnl (quote_asset, utc_date, realised_pnl)
+            VALUES (?, ?, ?)
+            ON CONFLICT(quote_asset, utc_date) DO UPDATE SET
+                realised_pnl = excluded.realised_pnl
+            """,
+            (order.instrument.quote_asset, utc_day, str(daily_total)),
+        )
+        connection.execute(
+            """
+            INSERT INTO paper_fills (
+                client_order_id, instrument_key, side, quantity, price,
+                fee_amount, fee_currency, realised_pnl, filled_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                order.client_order_id,
+                accounting.instrument_key,
+                order.side.value,
+                str(quantity),
+                str(price),
+                str(fee),
+                order.instrument.quote_asset,
+                str(accounting.realised_pnl),
+                _timestamp(now),
+            ),
+        )
+        for asset, amount, entry_type in (
+            (
+                order.instrument.quote_asset,
+                accounting.cash_delta,
+                "quote_cash_flow",
+            ),
+            (
+                order.instrument.base_asset,
+                accounting.base_delta,
+                "base_position_flow",
+            ),
+        ):
+            if amount != _ZERO:
+                connection.execute(
+                    """
+                    INSERT INTO paper_ledger (
+                        client_order_id, instrument_key, asset, amount,
+                        entry_type, created_at
+                    ) VALUES (?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        order.client_order_id,
+                        accounting.instrument_key,
+                        asset,
+                        str(amount),
+                        entry_type,
+                        _timestamp(now),
+                    ),
+                )
+        previous_filled = Decimal(accounting.order_row["filled_quantity"])
+        previous_fill_rows = connection.execute(
+            """
+            SELECT price, quantity FROM paper_fills
+            WHERE client_order_id = ?
+            ORDER BY fill_id
+            """,
+            (order.client_order_id,),
+        ).fetchall()
+        previous_quote_total = sum(
+            (
+                Decimal(row["price"]) * Decimal(row["quantity"])
+                for row in previous_fill_rows
+            ),
+            start=_ZERO,
+        )
+        total_filled = previous_filled + quantity
+        average_fill = previous_quote_total / total_filled
+        total_fee = Decimal(accounting.order_row["fee_amount"]) + fee
+        new_status = (
+            OrderStatus.FILLED
+            if total_filled >= Decimal(accounting.order_row["quantity"])
+            else OrderStatus.PARTIALLY_FILLED
+        )
+        connection.execute(
+            """
+            UPDATE paper_orders
+            SET status = ?, filled_quantity = ?, average_fill_price = ?,
+                fee_amount = ?, fee_currency = ?, updated_at = ?
+            WHERE client_order_id = ?
+            """,
+            (
+                new_status.value,
+                str(total_filled),
+                str(average_fill),
+                str(total_fee),
+                order.instrument.quote_asset,
+                _timestamp(now),
+                order.client_order_id,
+            ),
+        )
+
     def apply_fill(
         self,
         order: OrderRequest,
@@ -1986,273 +2329,32 @@ class SQLitePaperTradingStore:
             raise ValueError("Fill quantity/price must be positive and fee non-negative.")
         now = _aware_utc(filled_at, "filled_at")
         key = _instrument_key(order.instrument)
-        notional = quantity * price
-        instrument_values = _instrument_values(order.instrument)
 
         with self._transaction() as connection:
-            order_row = connection.execute(
-                "SELECT * FROM paper_orders WHERE client_order_id = ?",
-                (order.client_order_id,),
-            ).fetchone()
-            if order_row is None:
-                raise PaperOrderNotFoundError("Paper order does not exist.")
-            status = OrderStatus(str(order_row["status"]))
-            if status not in (OrderStatus.PENDING, OrderStatus.OPEN, OrderStatus.PARTIALLY_FILLED):
-                raise TradingExecutionError("Only an open paper order can receive a fill.")
-
-            position = connection.execute(
-                "SELECT * FROM paper_positions WHERE instrument_key = ?",
-                (key,),
-            ).fetchone()
-            old_quantity = Decimal(position["quantity"]) if position else _ZERO
-            average_entry = (
-                Decimal(position["average_entry_price"]) if position else _ZERO
-            )
-            position_reserved = (
-                Decimal(position["reserved_margin"]) if position else _ZERO
-            )
-            position_realised = (
-                Decimal(position["realised_pnl"]) if position else _ZERO
-            )
-            account = connection.execute(
-                "SELECT * FROM paper_account WHERE quote_asset = ?",
-                (order.instrument.quote_asset,),
-            ).fetchone()
-            if account is None:
-                raise PaperPortfolioError("No paper account exists for this quote asset.")
-            cash = Decimal(account["cash_balance"])
-            total_reserved = Decimal(account["reserved_margin"])
-            new_quantity = old_quantity
-            new_average = average_entry
-            new_position_reserved = position_reserved
-            realised_pnl = _ZERO
-            cash_delta = _ZERO
-            daily_delta = _ZERO
-            base_delta = _ZERO
-
-            if order.reduce_only:
-                if order.side is not OrderSide.SELL:
-                    raise TradingExecutionError("paper_short_covers_not_supported")
-                if old_quantity <= _ZERO or quantity > old_quantity:
-                    raise TradingExecutionError(
-                        "Reduce-only SELL must not exceed an existing long position."
-                    )
-                realised_pnl = (price - average_entry) * quantity - fee
-                new_quantity = old_quantity - quantity
-                cash_delta = notional - fee
-                daily_delta = (price - average_entry) * quantity - fee
-                base_delta = -quantity
-            elif order.side is OrderSide.BUY:
-                if old_quantity < _ZERO:
-                    raise TradingExecutionError(
-                        "A legacy negative paper position is read-only."
-                    )
-                cost = notional + fee
-                if cash - total_reserved < cost:
-                    raise TradingExecutionError("Insufficient available paper quote balance.")
-                new_quantity = old_quantity + quantity
-                new_average = (
-                    (old_quantity * average_entry + quantity * price) / new_quantity
-                )
-                cash_delta = -cost
-                daily_delta = -fee
-                base_delta = quantity
-            else:
-                raise TradingExecutionError("paper_short_entries_not_supported")
-
-            new_cash = cash + cash_delta
-            new_total_reserved = total_reserved
-            if new_cash < new_total_reserved:
-                raise TradingExecutionError(
-                    "Paper cash cannot fall below reserved balances."
-                )
-            if new_quantity == _ZERO:
-                new_average = _ZERO
-                new_position_reserved = _ZERO
-
-            opens_new_position = old_quantity == _ZERO and new_quantity != _ZERO
-            if opens_new_position:
-                position_model_id = order.model_id
-                position_model_version = order.model_version
-                position_model_status = order.model_registry_status
-            elif position is not None:
-                position_model_id = (
-                    str(position["model_id"])
-                    if position["model_id"] is not None else None
-                )
-                position_model_version = (
-                    str(position["model_version"])
-                    if position["model_version"] is not None else None
-                )
-                position_model_status = (
-                    str(position["model_registry_status"])
-                    if position["model_registry_status"] is not None else None
-                )
-            else:
-                position_model_id = None
-                position_model_version = None
-                position_model_status = None
-
-            connection.execute(
-                """
-                INSERT INTO paper_positions (
-                    instrument_key, exchange_id, market_type, product_type, symbol,
-                    base_asset, quote_asset, supports_long, supports_short, is_active,
-                    min_quantity, min_notional, price_increment, quantity_increment,
-                    quantity, average_entry_price, reserved_margin, mark_price,
-                    mark_observed_at, realised_pnl, updated_at,
-                    model_id, model_version, model_registry_status
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                ON CONFLICT(instrument_key) DO UPDATE SET
-                    quantity = excluded.quantity,
-                    average_entry_price = excluded.average_entry_price,
-                    reserved_margin = excluded.reserved_margin,
-                    mark_price = excluded.mark_price,
-                    mark_observed_at = excluded.mark_observed_at,
-                    realised_pnl = excluded.realised_pnl,
-                    updated_at = excluded.updated_at,
-                    model_id = excluded.model_id,
-                    model_version = excluded.model_version,
-                    model_registry_status = excluded.model_registry_status
-                """,
-                (
-                    key,
-                    *instrument_values,
-                    str(new_quantity),
-                    str(new_average),
-                    str(new_position_reserved),
-                    str(mark_price),
-                    _timestamp(now),
-                    str(position_realised + realised_pnl),
-                    _timestamp(now),
-                    position_model_id,
-                    position_model_version,
-                    position_model_status,
-                ),
-            )
-            connection.execute(
-                """
-                UPDATE paper_account
-                SET cash_balance = ?, reserved_margin = ?, updated_at = ?
-                WHERE quote_asset = ?
-                """,
-                (
-                    str(new_cash),
-                    str(new_total_reserved),
-                    _timestamp(now),
-                    order.instrument.quote_asset,
-                ),
-            )
-            self._update_protective_plan_after_fill(
+            accounting = self._calculate_fill_accounting(
                 connection,
                 order,
-                key,
                 quantity,
-                new_quantity,
+                price,
+                fee,
+                key,
+            )
+            self._persist_fill_position_and_account(
+                connection,
+                order,
+                accounting,
+                quantity,
+                mark_price,
                 now,
             )
-            utc_day = now.date().isoformat()
-            daily_row = connection.execute(
-                """
-                SELECT realised_pnl FROM paper_daily_pnl
-                WHERE quote_asset = ? AND utc_date = ?
-                """,
-                (order.instrument.quote_asset, utc_day),
-            ).fetchone()
-            daily_total = (
-                Decimal(daily_row["realised_pnl"]) + daily_delta
-                if daily_row is not None
-                else daily_delta
-            )
-            connection.execute(
-                """
-                INSERT INTO paper_daily_pnl (quote_asset, utc_date, realised_pnl)
-                VALUES (?, ?, ?)
-                ON CONFLICT(quote_asset, utc_date) DO UPDATE SET
-                    realised_pnl = excluded.realised_pnl
-                """,
-                (order.instrument.quote_asset, utc_day, str(daily_total)),
-            )
-            connection.execute(
-                """
-                INSERT INTO paper_fills (
-                    client_order_id, instrument_key, side, quantity, price,
-                    fee_amount, fee_currency, realised_pnl, filled_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-                """,
-                (
-                    order.client_order_id,
-                    key,
-                    order.side.value,
-                    str(quantity),
-                    str(price),
-                    str(fee),
-                    order.instrument.quote_asset,
-                    str(realised_pnl),
-                    _timestamp(now),
-                ),
-            )
-            for asset, amount, entry_type in (
-                (order.instrument.quote_asset, cash_delta, "quote_cash_flow"),
-                (order.instrument.base_asset, base_delta, "base_position_flow"),
-            ):
-                if amount != _ZERO:
-                    connection.execute(
-                        """
-                        INSERT INTO paper_ledger (
-                            client_order_id, instrument_key, asset, amount,
-                            entry_type, created_at
-                        ) VALUES (?, ?, ?, ?, ?, ?)
-                        """,
-                        (
-                            order.client_order_id,
-                            key,
-                            asset,
-                            str(amount),
-                            entry_type,
-                            _timestamp(now),
-                        ),
-                    )
-            previous_filled = Decimal(order_row["filled_quantity"])
-            previous_fill_rows = connection.execute(
-                """
-                SELECT price, quantity FROM paper_fills
-                WHERE client_order_id = ?
-                ORDER BY fill_id
-                """,
-                (order.client_order_id,),
-            ).fetchall()
-            previous_quote_total = sum(
-                (
-                    Decimal(row["price"]) * Decimal(row["quantity"])
-                    for row in previous_fill_rows
-                ),
-                start=_ZERO,
-            )
-            total_filled = previous_filled + quantity
-            average_fill = previous_quote_total / total_filled
-            total_fee = Decimal(order_row["fee_amount"]) + fee
-            new_status = (
-                OrderStatus.FILLED
-                if total_filled >= Decimal(order_row["quantity"])
-                else OrderStatus.PARTIALLY_FILLED
-            )
-            connection.execute(
-                """
-                UPDATE paper_orders
-                SET status = ?, filled_quantity = ?, average_fill_price = ?,
-                    fee_amount = ?, fee_currency = ?, updated_at = ?
-                WHERE client_order_id = ?
-                """,
-                (
-                    new_status.value,
-                    str(total_filled),
-                    str(average_fill),
-                    str(total_fee),
-                    order.instrument.quote_asset,
-                    _timestamp(now),
-                    order.client_order_id,
-                ),
+            self._persist_fill_order_and_ledger(
+                connection,
+                order,
+                accounting,
+                quantity,
+                price,
+                fee,
+                now,
             )
 
         details = self.get_order_details(order.client_order_id)
