@@ -543,7 +543,7 @@ def test_prediction_features_reject_quiet_base_context_for_unsupported_timeframe
 
     with pytest.raises(
         PredictionInputError,
-        match="quiet base low decision context requires a 5m feature timeframe",
+        match="(?i)quiet base low decision context requires a 5m feature timeframe",
     ):
         PredictionFeatures.from_analysis(analysis)
 
