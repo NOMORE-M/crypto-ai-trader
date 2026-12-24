@@ -2414,3 +2414,146 @@ VM result: fresh exact-head Ruff, strict mypy and pytest validation pending.
 - The test was committed before the extraction.
 - No migration or ledger-row mutation is intended.
 - Owner exact-head VMware validation is pending; no local test run is claimed.
+
+
+## W1 C10: triggered protective-exit execution extraction
+
+- Extracted the existing post-trigger cancel, revalidation, executable-price preflight and submit path from `process_protective_exits()` into `_execute_triggered_protective_exit()`.
+- Preserved cancel-before-submit order, refreshed position/quote checks, deferred-trigger handling and minimum-notional gates.
+- Characterization test first added in `99a11829dfd7d51fb5bba18440435279673bb2b6`; source extraction in `d90e5ac15a34299e48e24b91c0ccae6fa63ebc6b`.
+- Initial owner VMware run had 687 passed, 1 failed, 1 skipped (82% coverage); the test assumed one result and omitted the pre-trigger open-order result.
+- Test-only correction `84c1b8161eeabaa54a6d6975dcc5c740595d0b13` fixed the assertion without production source changes.
+- Corrected pre-sync owner run passed at `b43b6ccbbb90bf5b77613b74478e91a455e83466`.
+- After main advanced through W2 PR #318, merge commit `7da165be4f3fa14f283424679a464edfa41654d6` synchronized main at `07dd0ee582b0469040fe1aa6cbe8273cc201eb8e` into W1.
+- Final synchronized owner VMware run passed: main `07dd0ee582b0469040fe1aa6cbe8273cc201eb8e`, branch `f034928b8a802e392474951ac008570f6f00d91d`, `ALL_BRANCHES=PASS`.
+- PR #323 exact-head squash-merged as `d9398383f5ddc322a9c54a26963a62a78cfa2013`; GitHub deleted the task branch. Compact final output had no individual test totals or coverage.
+
+
+## C10: SymbolRules order validation extraction
+
+- Branch: `w1/c10-symbol-rules-validation-extraction-20261224`; base main: `2fa329702f10cc108d248b19bb93ccf1c00d43c4`.
+- Characterization test pins the complete ordered violation tuple across quantity, price, notional, asset, percent-price, open-order and position filters.
+- Split `SymbolRules.validate_order()` into a short coordinator and five focused validation helpers.
+- Preserve filter-selection logic, Decimal operations, reason strings, early instrument-mismatch return and violation ordering.
+- Reduce `validate_order()` from 159 to 36 lines; extracted helpers are 36, 34, 25, 42 and 53 lines.
+- Files: `src/crypto_trader/exchanges/base.py`, `tests/test_exchange_adapters.py`, W1 coordination and this change note.
+- No intended change to order eligibility, filter semantics, rounding, pricing or risk boundaries.
+- Worker 1 has not run local Ruff, mypy or pytest. Exact-head owner VMware validation is pending.
+
+
+## W1-9 — replace Binance signing assert
+
+- Replace the signing-path `assert` with an explicit normalized authentication failure.
+- Add a mock-HTTP regression for missing credentials after the initial preflight check.
+- Audit W1-owned Python modules and scripts for other `assert` statements.
+- Vulture scan not run: sandbox has no Vulture and DNS prevents clone/package install.
+- Dead-code deletion is not claimed; no unverified symbol was removed.
+- VMware exact-head validation: pending.
+
+
+## W1 paper entry unit-cost enforcement
+
+- Consume W2's merged `OrderRequest.maximum_entry_unit_cost` contract without changing its derivation or domain semantics.
+- Persist the nullable cap as Decimal text and include it in order idempotency and restart restoration.
+- Gate each capped BUY fill on the fresh ask, one slippage application, upward tick rounding and one quote fee.
+- Reject over-cap or unavailable-ask fills before mark or paper-ledger mutation; preserve valid earlier partial fills.
+- Keep cap-less legacy/manual BUY behavior and reduce-only SELL exits unchanged.
+- Files: `trading_execution.py` and `test_trading_execution.py`.
+- Regressions: boundaries, missing/stale/future/mismatched ask, legacy fallback, partial/restart/idempotency and SELL exemption.
+- Owner VMware exact-head validation pending; no local tests, Ruff or mypy are claimed.
+
+
+## W1-6 — mock-backed LONG Spot protective OCO
+
+- Add an optional normalized Spot protection capability and OCO request/result types.
+- Mock adapter reserves base inventory once for paired SELL take-profit and stop-limit legs.
+- Validate price ordering, symbol filters, tracked position and available free base quantity.
+- Verify fill/sibling-cancel, whole-list cancellation, halt cleanup and stop-limit gap non-fill.
+- Document official Binance OCO endpoints, order-count impact, cancellation semantics and residual stop-limit risk.
+- Binance authenticated OCO placement remains unimplemented; no live requests or orders.
+
+
+## W2-332: production surge timing audit
+
+- Issue: #332; branch: w2/w2-332-production-surge-timing-audit-20261224; synchronized source baseline: main 3cb38fb5cce3c1888cc64a1c47544b6d69be018a.
+- Production surge_probability targets +5% before stop anywhere in the full horizon; first-third remains research-only.
+- Added quiet-base-conditional cohort: 12 completed contiguous 5m bars, width <=1%, feature close <= L * (1 + 0.05/3).
+- Defined all eligible rows across train/calibration/test, invalid-context exclusions, and a four-state early/late/stop/no-event proposal.
+- Added synthetic base-context membership and outcome-boundary cases; no target or feature semantics changed.
+- W1 PR #341 now enforces/persists the cap in the paper matcher; issue #331 is closed (owner VM ALL_BRANCHES=PASS, no suite totals supplied).
+- No label, feature, model, decision, evaluator or execution code changed in this PR.
+- No training, backfill, owner-data access, archive scan, replay or OOS evaluation performed.
+- PR #342 is docs-only; exact synchronized owner VMware validation pending; research-lead design signoff remains required.
+
+
+## W2-4 C4 — surge-only forecast contract
+
+- Pre-change main: `07dd0ee582b0469040fe1aa6cbe8273cc201eb8e`.
+- Remove directional probabilities/calibration and the three-class training head; preserve surge labels, decisions and expected-return output.
+- Bump model-artifact and forecast schemas to version 2; retain the existing feature and label versions.
+- Keep historical SQLite decision columns; new decisions leave those legacy columns unset.
+- Schema-v1 registry JSON is still listed and decoded by the legacy reader, but is not calibrated for current routing or promotion.
+- Tests retain the C2/C6 synthetic forecast/label/decision characterizations and add schema/legacy-row regressions.
+- Exact-head VMware validation: pending.
+
+
+## W2-3 C6 — remove isolated cross-venue research
+
+- Pre-change main: `5e6ffe3bdf297370d8b67e85d70e6b2af9efc396`.
+- Caller search found no production imports outside the isolated identity/cross-venue package; callers were its own modules and four dedicated tests.
+- Add a fixed single-venue characterization for surge labels, forecasts and LONG decisions before cleanup.
+- Remove `asset_identity.py`, the three `cross_venue_*.py` modules, their four tests and four feature-specific docs.
+- Move the local-first architecture and multi-strategy research notes to `docs/archive/`; keep short stubs at their old paths for existing links.
+- No production surge, market feature, training, model, risk, execution or stored-data code is changed.
+- Tests: Ruff passed; strict mypy passed (18 source files); pytest 638 passed / 1 skipped; coverage 82% (Python 3.12.3, 24 Dec 2026).
+- Exact-head VMware: main `c0716ecea7d917dbc7631f6b8c9638438e60e142` and C6 `88334fa7644ac5ba2999c7367bfd5b2903e17696` both passed; `ALL_BRANCHES=PASS`.
+
+
+## W2-2b — versioned lower-third surge entry guard
+
+- Derive the base low only from twelve contiguous, completed 5m candles before the feature candle; require a quiet-base width no greater than 1%.
+- Exclude the feature candle from the base and fail closed when the prior window is missing, gapped, incomplete or non-quiet.
+- Version 2 decisions require the feature close to be at or below `L * (1 + 0.05 / 3)`.
+- Keep the base low as decision-only context, outside the learned additional-feature mapping.
+- New decisions identify policy version 2; legacy decisions that omit the field continue to default to version 1.
+- Add synthetic guard regressions plus application-level 1m fail-closed and valid 5m order/expiry integration coverage.
+- No training, backfill, owner-data replay, real account, credentials or live orders.
+- 24 Dec VM: main 15c6716 passed (671 passed / 1 skipped); W2 514dc65 passed Ruff/mypy but had 664 passed / 4 failed / 1 skipped because the application fixture omitted quiet-base metadata. Fixture now derives it via `MarketFeatureEngine`; exact-head retest pending.
+
+
+## W2 — maximum order quantity risk gate
+
+- Implement H-W1-to-W2-004 in the independent risk boundary.
+- Default `RiskLimits.maximum_order_quantity` to the shared exchange hard ceiling.
+- Permit stricter limits; reject non-finite, non-positive or above-ceiling limits.
+- Reject oversized BUY and reduce-only SELL orders before portfolio approval paths.
+- Keep the existing positional `maximum_market_price_age_seconds` argument stable.
+- Use `Decimal`; retain the shared constant with no duplicate ceiling.
+- Add default, validation, over-limit, reduce-only and in-limit regressions.
+- Files: risk module, risk tests, W2 coordination/README status block, this fragment.
+- Exact-head VMware: prior run stopped at Ruff E501; corrected and synchronized, retest pending.
+
+
+## W2 maximum entry unit cost
+
+- Adds policy-v3 `TradeDecision.maximum_entry_unit_cost` using the frozen quiet-base formula.
+- Carries the positive Decimal cap to non-reduce-only BUY `OrderRequest` values.
+- Refuses new application LONG BUY construction when the cap is absent.
+- Keeps the cap outside model inputs; v1/v2 decisions and legacy/manual orders remain readable.
+- Documents quote/base units and the paper ask, slippage, tick and fee basis.
+- Adds exact/just-over, unsupported-timeframe, legacy and propagation regressions.
+- Hands actual fill enforcement and nullable persistence to W1 issue #331.
+- VMware: exact-head owner validation required; no merge yet.
+
+
+## W2-4 — data sufficiency note
+
+- Snapshot: `4ebc5ac27b74ea0c4fa53ed46291bdbda13d575f`.
+- Inventory committed surge-label, synthetic-evaluation and mocked archive-import fixtures only.
+- Primary synthetic universe: 6 observations, 1 event, one 15m horizon, one UTC date.
+- Per-symbol: TOWNS fixture 1/1; five flat controls 0/1 each.
+- Seven other primary horizons have no observations in that fixture.
+- Custom 3m and 100%-threshold unit cases are excluded from primary counts.
+- Mock archive fixtures do not form a real market or supervised-label dataset.
+- Real-data/OOS result: none produced; issue #94 / EVIDENCE: ON gate unchanged.
+- Docs-only; no Python behavior changes.
