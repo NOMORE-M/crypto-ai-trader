@@ -2,9 +2,9 @@
 
 **Status:** source-derived interface contract; descriptive, not an approval to trade.  
 **Owner:** Worker 2 (model/data contract); Worker 1 owns execution and risk integration.  
-**Source checked:** `src/crypto_trader/ai_prediction_decision.py`, `market_intelligence.py`, `learning_application.py`, and `trading_execution.py` on main `aebb4601b3bcb3efd3f6557ace7ee7c978119722` (24 December 2026); the W2-2b policy implementation is proposed in `w2/late-entry-guard-20261224`.
+**Source checked:** `src/crypto_trader/ai_prediction_decision.py`, `market_intelligence.py`, `learning_application.py`, and `trading_execution.py` on main `4611d8259cc7791a75cec1e8080ccbf1565b7235` (24 December 2026); the W2-2b late-entry guard is merged and issue #330 defines the subsequent entry-cost contract.
 
-This document records the existing interface and the proposed W2-2b decision-policy extension. The extension adds decision eligibility only; it does not add a learned model feature, enable training, or authorise live trading.
+This document records the current surge-only interface, the merged W2-2b decision eligibility rule, and the W2 P0 maximum-entry-unit-cost extension. The cost cap is decision/order metadata, not a learned model feature, training change or authorisation for live trading.
 
 ## 1. Boundary and call sequence
 
@@ -89,13 +89,19 @@ Temporal invariants:
 
 ## 4. Decision semantics
 
-`DecisionPolicy` version 2 has one decision path: calibrated upward-surge proposals for LONG Spot. The defaults remain an upward-surge probability threshold of 0.70 and zero additional edge above estimated round-trip costs. These are policy defaults, not empirical evidence that the values are profitable. A proposal must also have the decision-only quiet-base low `L` from twelve completed, contiguous 5m candles, and the feature-candle close must satisfy `latest_close <= L * (1 + 0.05 / 3)`. A wider-than-1% base, incomplete/gapped 5m window or unavailable base low yields no usable context and therefore `NO_TRADE`.
+Decision-policy version 3 has one decision path: calibrated upward-surge proposals for LONG Spot. The defaults remain an upward-surge probability threshold of 0.70 and zero additional edge above estimated round-trip costs. These are policy defaults, not empirical evidence that the values are profitable. A proposal must also have the decision-only quiet-base low `L` from twelve completed, contiguous 5m candles, and the feature-candle close must satisfy `latest_close <= L * (1 + 0.05 / 3)`. A wider-than-1% base, incomplete/gapped 5m window or unavailable base low yields no usable context and therefore `NO_TRADE`.
 
 A proposal is considered only when the instrument is active, the forecast is surge-calibrated, a finite non-negative round-trip cost estimate is available, the surge probability reaches the threshold, the instrument supports LONG, and expected return exceeds estimated costs plus the configured minimum edge. The forecast and decision contracts contain no directional-probability or directional-calibration fields; they cannot select or veto a surge proposal.
 
 The engine never proposes SHORT. An inactive instrument, uncalibrated forecast, missing cost, below-threshold surge probability, missing base context, late feature close, unsupported LONG side or insufficient after-cost edge produces `NO_TRADE`. The surge-threshold-met reason is also recorded independently when the probability reaches threshold. The entry guard is evaluated against the completed feature-candle close; it does not assume an intrabar fill or change the next-candle-open execution rule in section 8.
 
-New `TradeDecision` values carry `decision_policy_version=2`. The dataclass default for a payload/constructor that omits this field is version 1, preserving the readable legacy decision shape. The quiet-base value is kept outside the learned feature mapping; feature schema and market-feature definition versions do not change.
+New `TradeDecision` values carry `decision_policy_version=3`. Version 2 added the frozen one-third-of-target close guard; version 3 adds `maximum_entry_unit_cost`, an absolute positive `Decimal` in quote-currency units per one base-asset unit. For an eligible LONG proposal, the value is exactly `L * (1 + 0.05 / 3)`, where L is the low from the validated twelve-candle quiet base. The cap is present only on eligible LONG decisions; a v3 LONG without a positive cap is invalid. Versions 1 and 2 remain readable without a cap.
+
+The application copies this cap to the new model-generated BUY `OrderRequest` and refuses to build a LONG BUY when the cap is missing. The field is deliberately not a learned feature and does not change the feature/model-artifact schemas. Legacy/manual `OrderRequest` values may still have a null cap so old persisted rows remain readable; the W1 paper matcher owns compatible persistence and must enforce the cap for newly generated capped BUYs. **Until W1 issue #331 is implemented and merged, the current main matcher does not persist or enforce the new field, so this W2 contract alone is not fill-side protection.**
+
+**Unit and cost basis:** the cap is a maximum all-in entry debit per base unit, not a return fraction or a round-trip cost. At the paper fill, use the actual BUY ask (the ask already includes the displayed spread), apply configured BUY slippage once, round the resulting execution price upward to `price_increment` when that increment is present, and add the single entry-side quote fee equivalent. With the current paper quote-fee model, all-in unit cost is `rounded_execution_price * (1 + fee_rate)`; compare it directly with the cap using `Decimal`. Do not add a second spread amount or double the two-sided fee/slippage estimate. If tick metadata is absent, do not invent an increment; compare the exact Decimal execution price the paper matcher uses. Reduce-only SELL orders never carry or use this entry cap. This contract describes paper simulation only; non-quote fee conversion and live execution are not established.
+
+The dataclass default for a payload/constructor that omits `decision_policy_version` is version 1, preserving the readable legacy decision shape. The quiet-base value stays outside the learned feature mapping; feature schema and market-feature definition versions do not change.
 
 ## 5. Model feature and compatibility semantics
 
@@ -114,7 +120,7 @@ Current model-artifact source constants on the checked main head:
 | Calibration method | 3 |
 | Candidate evaluation | 3 |
 
-The W2-2b decision-policy version is 2 (merged in PR #310); it is runtime decision metadata, not a model-artifact compatibility version. Model-artifact schema 2 and forecast schema 2 are the surge-only contracts introduced by C4. The explicit legacy reader treats registry JSON without `model_schema_version` as schema 1, ignores the old directional weights/calibration fields, and keeps the row listable and decodable. A schema-v1 artifact is not calibrated for current inference, candidate fallback or promotion. Reading it does not rewrite the registry row, mutate the saved JSON or migrate/drop SQLite columns. Artifacts with incompatible feature/label/sampling/calibration definitions must not be silently routed or promoted. The registry and runtime compatibility gates are authoritative; do not infer compatibility from a model name or a successful JSON decode.
+W2-2b introduced decision-policy version 2 in PR #310; version 3 adds the maximum entry unit-cost cap described above. Decision-policy versions are runtime metadata, not model-artifact compatibility versions. Model-artifact schema 2 and forecast schema 2 are the surge-only contracts introduced by C4. The explicit legacy reader treats registry JSON without `model_schema_version` as schema 1, ignores the old directional weights/calibration fields, and keeps the row listable and decodable. A schema-v1 artifact is not calibrated for current inference, candidate fallback or promotion. Reading it does not rewrite the registry row, mutate the saved JSON or migrate/drop SQLite columns. Artifacts with incompatible feature/label/sampling/calibration definitions must not be silently routed or promoted. The registry and runtime compatibility gates are authoritative; do not infer compatibility from a model name or a successful JSON decode.
 
 The application-decision SQLite table retains its historical `probability_up` and `probability_down` columns so existing rows remain readable. New schema-v2 decisions leave those legacy columns NULL; the columns are not dropped or backfilled.
 

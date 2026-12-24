@@ -434,7 +434,93 @@ def test_surge_policy_allows_exact_lower_third_boundary_and_versions_decision() 
     )
 
     assert result.decision.direction is TradeDirection.LONG
-    assert result.decision.decision_policy_version == 2
+    assert result.decision.decision_policy_version == 3
+    assert result.decision.maximum_entry_unit_cost == limit
+
+
+def test_surge_policy_rejects_decimal_just_above_the_entry_unit_cap() -> None:
+    low = Decimal("100")
+    cap = low * (Decimal("1") + Decimal("0.05") / Decimal("3"))
+    just_above = cap + Decimal("0.000000000000000000000001")
+    module = AIPredictionDecisionModule(FixedModel(make_forecast()), clock=FixedClock())
+    result = module.predict(
+        make_analysis(
+            timeframe="5m",
+            latest_close=just_above,
+            quiet_base_low_12_bars=low,
+        ),
+        HORIZON,
+        estimated_round_trip_cost=Decimal("0.005"),
+    )
+
+    assert result.decision.direction is TradeDirection.NO_TRADE
+    assert result.decision.maximum_entry_unit_cost is None
+    assert "late_entry_guard_exceeded" in result.decision.reasons
+
+
+def test_v3_long_trade_decisions_require_a_positive_entry_unit_cost() -> None:
+    decision = TradeDecision(
+        instrument=make_instrument(),
+        horizon=HORIZON,
+        direction=TradeDirection.LONG,
+        confidence=Decimal("0.8"),
+        expected_return=Decimal("0.03"),
+        surge_probability=Decimal("0.8"),
+        is_surge=True,
+        estimated_round_trip_cost=Decimal("0.005"),
+        assessed_at=NOW,
+        model_id="test-model",
+        model_version="1",
+        reasons=("eligible_surge",),
+        decision_policy_version=3,
+        maximum_entry_unit_cost=Decimal("101.6666666666666666666666667"),
+    )
+
+    assert decision.maximum_entry_unit_cost == Decimal(
+        "101.6666666666666666666666667"
+    )
+    legacy_decision = replace(
+        decision,
+        decision_policy_version=1,
+        maximum_entry_unit_cost=None,
+    )
+    assert legacy_decision.decision_policy_version == 1
+    assert legacy_decision.maximum_entry_unit_cost is None
+    with pytest.raises(ValueError, match="(?i)maximum entry unit cost"):
+        replace(decision, maximum_entry_unit_cost=None)
+    with pytest.raises(ValueError, match="(?i)maximum entry unit cost"):
+        replace(decision, maximum_entry_unit_cost=Decimal("0"))
+
+
+def test_legacy_manual_order_request_without_entry_cost_remains_readable() -> None:
+    order = OrderRequest(
+        instrument=make_instrument(),
+        side=OrderSide.BUY,
+        order_type=OrderType.MARKET,
+        quantity=Decimal("1"),
+        client_order_id="legacy-manual-buy",
+        created_at=NOW,
+    )
+
+    assert order.maximum_entry_unit_cost is None
+
+    reduce_only_sell = OrderRequest(
+        instrument=make_instrument(),
+        side=OrderSide.SELL,
+        order_type=OrderType.MARKET,
+        quantity=Decimal("1"),
+        client_order_id="legacy-reduce-only-sell",
+        created_at=NOW,
+        reduce_only=True,
+    )
+    assert reduce_only_sell.maximum_entry_unit_cost is None
+
+    capped_order = replace(order, maximum_entry_unit_cost=Decimal("100.5"))
+    assert capped_order.maximum_entry_unit_cost == Decimal("100.5")
+    with pytest.raises(ValueError, match="maximum_entry_unit_cost"):
+        replace(capped_order, maximum_entry_unit_cost=Decimal("0"))
+    with pytest.raises(ValueError, match="only applies to non-reduce-only BUY"):
+        replace(capped_order, side=OrderSide.SELL)
 
 
 def test_prediction_features_keep_quiet_base_context_out_of_model_features() -> None:
@@ -445,7 +531,21 @@ def test_prediction_features_keep_quiet_base_context_out_of_model_features() -> 
     features = PredictionFeatures.from_analysis(analysis)
 
     assert not hasattr(features, "quiet_base_low_12_bars")
+    assert not hasattr(features, "maximum_entry_unit_cost")
     assert "surge.quiet_base_low_12_bars" not in features.additional_features
+
+
+def test_prediction_features_reject_quiet_base_context_for_unsupported_timeframe() -> None:
+    analysis = make_analysis(
+        timeframe="1m",
+        quiet_base_low_12_bars=Decimal("99"),
+    )
+
+    with pytest.raises(
+        PredictionInputError,
+        match="(?i)quiet base low decision context requires a 5m feature timeframe",
+    ):
+        PredictionFeatures.from_analysis(analysis)
 
 
 def test_prediction_features_reject_non_positive_quiet_base_low() -> None:

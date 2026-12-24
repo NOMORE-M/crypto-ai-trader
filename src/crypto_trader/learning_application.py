@@ -8444,6 +8444,8 @@ class LocalApplicationOrchestrator:
         if self.config.order_notional <= _ZERO:
             return None
         if decision.direction is TradeDirection.LONG:
+            if decision.maximum_entry_unit_cost is None:
+                return None
             side = OrderSide.BUY
             reference_price = ticker.ask_price or ticker.last_price
         elif decision.direction is TradeDirection.SHORT:
@@ -8481,6 +8483,9 @@ class LocalApplicationOrchestrator:
             model_id=decision.model_id,
             model_version=decision.model_version,
             model_registry_status=model_registry_status,
+            maximum_entry_unit_cost=(
+                decision.maximum_entry_unit_cost if side is OrderSide.BUY else None
+            ),
         )
 
     def _update_decision_order_link(
