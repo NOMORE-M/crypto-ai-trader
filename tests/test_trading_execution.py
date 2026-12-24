@@ -188,7 +188,9 @@ def make_order(
 
 
 
-def _paper_money_snapshot(module: TradingExecutionModule) -> tuple[tuple[tuple[object, ...], ...], ...]:
+def _paper_money_snapshot(
+    module: TradingExecutionModule,
+) -> tuple[tuple[tuple[object, ...], ...], ...]:
     connection = module.store._connection
     queries = (
         "SELECT * FROM paper_account ORDER BY quote_asset",
@@ -570,6 +572,23 @@ async def test_capped_buy_requires_ask_and_never_falls_back_to_last_price() -> N
     await module.close()
 
 
+
+@pytest.mark.asyncio
+async def test_uncapped_legacy_buy_keeps_last_price_fallback_when_ask_is_missing() -> None:
+    instrument = make_instrument()
+    clock = FakeClock()
+    module, source = make_module(instrument, clock)
+    source.set_quote(instrument, last="100", bid="99", ask=None)
+
+    result = await module.submit_order(
+        make_order(instrument, clock, "legacy-buy-without-ask")
+    )
+
+    assert result.status is OrderStatus.FILLED
+    assert result.average_fill_price == Decimal("100")
+    await module.close()
+
+
 @pytest.mark.parametrize("quote_state", ["stale", "future", "mismatched"])
 @pytest.mark.asyncio
 async def test_capped_buy_rejects_stale_future_and_mismatched_quotes(
@@ -693,7 +712,9 @@ async def test_capped_buy_order_persists_through_restart_and_idempotent_retry(tm
 
     retry = await restarted.submit_order(order)
     assert retry == details.result
-    assert len((await restarted.get_order_details(order.client_order_id)).fills) == 1
+    after_retry = await restarted.get_order_details(order.client_order_id)
+    assert after_retry is not None
+    assert len(after_retry.fills) == 1
     with pytest.raises(DuplicateClientOrderIdError):
         await restarted.submit_order(
             make_order(
@@ -1276,6 +1297,11 @@ async def test_model_attribution_columns_migrate_existing_paper_ledger_additivel
             );
             """
         )
+        connection.execute(
+            "INSERT INTO paper_orders (client_order_id, status, created_at) "
+            "VALUES (?, ?, ?)",
+            ("legacy-capless-order", "PENDING", "2026-12-10T12:00:00+00:00"),
+        )
 
     module, _ = make_module(make_instrument(), FakeClock(), database_path=path)
     try:
@@ -1289,14 +1315,26 @@ async def test_model_attribution_columns_migrate_existing_paper_ledger_additivel
                 "PRAGMA table_info(paper_positions)"
             )
         }
-        expected = {
+        expected_order_columns = {
             "model_id",
             "model_version",
             "model_registry_status",
             "maximum_entry_unit_cost",
         }
-        assert expected.issubset(order_columns)
-        assert expected.issubset(position_columns)
+        expected_position_columns = {
+            "model_id",
+            "model_version",
+            "model_registry_status",
+        }
+        assert expected_order_columns.issubset(order_columns)
+        assert expected_position_columns.issubset(position_columns)
+        legacy_cap = module.store._connection.execute(
+            "SELECT maximum_entry_unit_cost FROM paper_orders "
+            "WHERE client_order_id = ?",
+            ("legacy-capless-order",),
+        ).fetchone()
+        assert legacy_cap is not None
+        assert legacy_cap["maximum_entry_unit_cost"] is None
     finally:
         await module.close()
 
