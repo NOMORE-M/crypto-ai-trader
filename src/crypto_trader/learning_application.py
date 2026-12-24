@@ -83,7 +83,7 @@ from .learning_labels import (
     OutcomeLabel,
 )
 from .learning_labels import _DEFAULT_DIRECTIONAL_DEADBAND as _DEFAULT_DIRECTIONAL_DEADBAND
-from .learning_labels import _DEFAULT_SURGE_LABEL_CONFIGURATION_FINGERPRINT as _DEFAULT_SURGE_LABEL_CONFIGURATION_FINGERPRINT
+from .learning_labels import _DEFAULT_SURGE_LABEL_CONFIGURATION_FINGERPRINT as _SURGE_LABEL_FP
 from .learning_labels import _DEFAULT_SURGE_THRESHOLD as _DEFAULT_SURGE_THRESHOLD
 from .learning_labels import _has_partial_candles
 from .market_intelligence import (
@@ -104,6 +104,8 @@ from .market_intelligence import (
     _timeframe_duration,
 )
 from .trading_execution import PaperExecutionConfig, TradingExecutionModule
+
+_DEFAULT_SURGE_LABEL_CONFIGURATION_FINGERPRINT = _SURGE_LABEL_FP
 
 MODULE_ID = "05"
 MODULE_NAME = "LEARNING & APPLICATION"
