@@ -641,6 +641,50 @@ async def test_capped_buy_rejects_stale_future_and_mismatched_quotes(
     await module.close()
 
 
+@pytest.mark.parametrize("quote_state", ["stale", "future"])
+@pytest.mark.asyncio
+async def test_capped_buy_rejects_stale_or_future_internal_quote_override(
+    quote_state: str,
+) -> None:
+    instrument = make_instrument()
+    clock = FakeClock()
+    module, _source = make_module(instrument, clock)
+    observed_at = clock.now_utc()
+    if quote_state == "stale":
+        observed_at -= timedelta(seconds=60)
+    else:
+        observed_at += timedelta(seconds=60)
+    override = MarketTicker(
+        instrument=instrument,
+        observed_at=observed_at,
+        last_price=Decimal("100"),
+        bid_price=Decimal("99"),
+        ask_price=Decimal("101"),
+    )
+    before = _paper_money_snapshot(module)
+
+    result = await module.submit_order(
+        make_order(
+            instrument,
+            clock,
+            f"entry-cap-{quote_state}-override",
+            maximum_entry_unit_cost=Decimal("110"),
+        ),
+        _ticker_override=override,
+    )
+
+    details = await module.get_order_details(f"entry-cap-{quote_state}-override")
+    assert result.status is OrderStatus.REJECTED
+    assert details is not None
+    assert details.rejection_reasons == (
+        "market_ticker_unavailable:future_quote"
+        if quote_state == "future"
+        else "market_ticker_unavailable:stale_quote",
+    )
+    assert _paper_money_snapshot(module) == before
+    await module.close()
+
+
 @pytest.mark.asyncio
 async def test_partial_capped_buy_cancels_later_over_cap_slice_without_chasing() -> None:
     instrument = make_instrument()
