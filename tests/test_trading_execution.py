@@ -743,7 +743,7 @@ async def test_capped_buy_order_persists_through_restart_and_idempotent_retry(tm
     assert first.filled_quantity == Decimal("0.4")
     await first_module.close()
 
-    restarted, _ = make_module(
+    restarted, restarted_source = make_module(
         instrument,
         clock,
         database_path=database_path,
@@ -768,6 +768,15 @@ async def test_capped_buy_order_persists_through_restart_and_idempotent_retry(tm
                 maximum_entry_unit_cost=Decimal("111"),
             )
         )
+
+    restarted_source.set_quote(instrument, last="111", bid="110", ask="111")
+    resumed = (await restarted.process_open_orders())[0]
+    resumed_details = await restarted.get_order_details(order.client_order_id)
+    assert resumed.status is OrderStatus.CANCELLED
+    assert resumed.filled_quantity == Decimal("0.4")
+    assert resumed_details is not None
+    assert resumed_details.request.maximum_entry_unit_cost == Decimal("110")
+    assert len(resumed_details.fills) == 1
     await restarted.close()
 
 
