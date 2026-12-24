@@ -502,7 +502,7 @@ async def test_apply_fill_preserves_partial_fill_accounting_and_ledger_records(t
         mark_price=Decimal("100"),
         filled_at=clock.now_utc(),
     )
-    assert first.status is OrderStatus.PARTIALLY_FILLED
+    assert first.result.status is OrderStatus.PARTIALLY_FILLED
     second = module.store.apply_fill(
         order,
         quantity=Decimal("0.5"),
@@ -511,7 +511,7 @@ async def test_apply_fill_preserves_partial_fill_accounting_and_ledger_records(t
         mark_price=Decimal("110"),
         filled_at=clock.now_utc(),
     )
-    assert second.status is OrderStatus.PARTIALLY_FILLED
+    assert second.result.status is OrderStatus.PARTIALLY_FILLED
     await module.close()
 
     with sqlite3.connect(database_path) as connection:
