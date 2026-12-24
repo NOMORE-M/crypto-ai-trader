@@ -840,6 +840,7 @@ def _same_order_payload(left: OrderRequest, right: OrderRequest) -> bool:
         and left.model_id == right.model_id
         and left.model_version == right.model_version
         and left.model_registry_status == right.model_registry_status
+        and left.maximum_entry_unit_cost == right.maximum_entry_unit_cost
     )
 
 
@@ -1018,7 +1019,8 @@ class SQLitePaperTradingStore:
                 updated_at TEXT NOT NULL,
                 model_id TEXT,
                 model_version TEXT,
-                model_registry_status TEXT
+                model_registry_status TEXT,
+                maximum_entry_unit_cost TEXT
             );
 
             CREATE INDEX IF NOT EXISTS idx_paper_orders_status
@@ -1142,6 +1144,7 @@ class SQLitePaperTradingStore:
         )
         self._ensure_exit_plan_trailing_columns()
         self._ensure_model_attribution_columns()
+        self._ensure_maximum_entry_unit_cost_column()
 
     def _ensure_model_attribution_columns(self) -> None:
         """Add nullable model provenance columns without disturbing existing ledger rows."""
@@ -1159,6 +1162,17 @@ class SQLitePaperTradingStore:
             "CREATE INDEX IF NOT EXISTS idx_paper_orders_model "
             "ON paper_orders (model_id, model_version)"
         )
+
+    def _ensure_maximum_entry_unit_cost_column(self) -> None:
+        """Add the nullable Decimal-text cap without rewriting legacy paper orders."""
+        columns = {
+            str(row["name"])
+            for row in self._connection.execute("PRAGMA table_info(paper_orders)")
+        }
+        if "maximum_entry_unit_cost" not in columns:
+            self._connection.execute(
+                "ALTER TABLE paper_orders ADD COLUMN maximum_entry_unit_cost TEXT"
+            )
 
     def _ensure_exit_plan_trailing_columns(self) -> None:
         """Add trailing, deferred and monitor state without dropping existing plans."""
@@ -1209,6 +1223,10 @@ class SQLitePaperTradingStore:
                 str(row["model_registry_status"])
                 if row["model_registry_status"] is not None else None
             ),
+            maximum_entry_unit_cost=(
+                Decimal(row["maximum_entry_unit_cost"])
+                if row["maximum_entry_unit_cost"] is not None else None
+            ),
         )
 
     @staticmethod
@@ -1256,10 +1274,11 @@ class SQLitePaperTradingStore:
                     price_increment, quantity_increment, side, order_type, quantity,
                     limit_price, reduce_only, status, filled_quantity,
                     average_fill_price, fee_amount, fee_currency, rejection_reasons,
-                    created_at, updated_at, model_id, model_version, model_registry_status
+                    created_at, updated_at, model_id, model_version, model_registry_status,
+                    maximum_entry_unit_cost
                 ) VALUES (
                     ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
-                    ?, '0', NULL, '0', NULL, '[]', ?, ?, ?, ?, ?
+                    ?, '0', NULL, '0', NULL, '[]', ?, ?, ?, ?, ?, ?
                 )
                 """,
                 (
@@ -1277,6 +1296,10 @@ class SQLitePaperTradingStore:
                     order.model_id,
                     order.model_version,
                     order.model_registry_status,
+                    (
+                        str(order.maximum_entry_unit_cost)
+                        if order.maximum_entry_unit_cost is not None else None
+                    ),
                 ),
             )
             return True
@@ -3254,6 +3277,19 @@ class TradingExecutionModule(OrderExecutor):
                     )
                     return self._require_result(order.client_order_id)
 
+            cap_rejection = self._maximum_entry_unit_cost_rejection_reason(
+                order,
+                ticker,
+            )
+            if cap_rejection is not None:
+                self.store.set_order_state(
+                    order.client_order_id,
+                    OrderStatus.REJECTED,
+                    now,
+                    (cap_rejection,),
+                )
+                return self._require_result(order.client_order_id)
+
             self.store.update_mark(order.instrument, ticker.last_price, ticker.observed_at)
             minimum_notional_price = (
                 order.limit_price
@@ -3366,16 +3402,44 @@ class TradingExecutionModule(OrderExecutor):
                 self.clock.now_utc(),
             )
 
+    def _maximum_entry_unit_cost_rejection_reason(
+        self,
+        order: OrderRequest,
+        ticker: MarketTicker,
+    ) -> str | None:
+        """Return a fail-closed reason before a capped BUY can mutate the ledger."""
+        cap = order.maximum_entry_unit_cost
+        if cap is None:
+            return None
+        if order.side is not OrderSide.BUY or order.reduce_only:
+            return "maximum_entry_unit_cost_order_invalid"
+        if ticker.instrument != order.instrument:
+            return "market_ticker_instrument_mismatch"
+        if ticker.ask_price is None:
+            return "paper_buy_ask_unavailable"
+        execution_price = self._execution_price(order, ticker)
+        if execution_price is None:
+            return None
+        all_in_unit_cost = execution_price * (_ONE + self.config.fee_rate)
+        if all_in_unit_cost > cap:
+            return "maximum_entry_unit_cost_exceeded"
+        return None
+
     def _execution_price(
         self,
         order: OrderRequest,
         ticker: MarketTicker,
     ) -> Decimal | None:
-        base_price = (
-            ticker.ask_price or ticker.last_price
-            if order.side is OrderSide.BUY
-            else ticker.bid_price or ticker.last_price
-        )
+        if order.side is OrderSide.BUY and order.maximum_entry_unit_cost is not None:
+            base_price = ticker.ask_price
+            if base_price is None:
+                return None
+        else:
+            base_price = (
+                ticker.ask_price or ticker.last_price
+                if order.side is OrderSide.BUY
+                else ticker.bid_price or ticker.last_price
+            )
         slippage = self.config.slippage_basis_points / _TEN_THOUSAND
         if order.side is OrderSide.BUY:
             slipped = base_price * (_ONE + slippage)
@@ -3386,6 +3450,16 @@ class TradingExecutionModule(OrderExecutor):
                 if base_price > limit_price:
                     return None
                 slipped = min(slipped, limit_price)
+            if order.maximum_entry_unit_cost is not None:
+                increment = order.instrument.price_increment
+                if increment is not None:
+                    slipped = _round_up_to_increment(slipped, increment)
+                if (
+                    order.order_type is OrderType.LIMIT
+                    and order.limit_price is not None
+                    and slipped > order.limit_price
+                ):
+                    return None
         else:
             slipped = base_price * (_ONE - slippage)
             if order.order_type is OrderType.LIMIT:
@@ -3421,6 +3495,20 @@ class TradingExecutionModule(OrderExecutor):
         remaining = order.quantity - details.result.filled_quantity
         if remaining <= _ZERO:
             return details.result
+        cap_rejection = self._maximum_entry_unit_cost_rejection_reason(order, ticker)
+        if cap_rejection is not None:
+            status = (
+                OrderStatus.REJECTED
+                if details.result.filled_quantity == _ZERO
+                else OrderStatus.CANCELLED
+            )
+            self.store.set_order_state(
+                order.client_order_id,
+                status,
+                self.clock.now_utc(),
+                (cap_rejection,),
+            )
+            return self._require_result(order.client_order_id)
         execution_price = self._execution_price(order, ticker)
         if execution_price is None:
             resting_status = (
@@ -3568,6 +3656,19 @@ class TradingExecutionModule(OrderExecutor):
                     )
                     results.append(self._require_result(order.client_order_id))
                     continue
+                cap_rejection = self._maximum_entry_unit_cost_rejection_reason(
+                    order,
+                    ticker,
+                )
+                if cap_rejection is not None:
+                    self.store.set_order_state(
+                        order.client_order_id,
+                        OrderStatus.CANCELLED,
+                        now,
+                        (cap_rejection,),
+                    )
+                    results.append(self._require_result(order.client_order_id))
+                    continue
                 self.store.update_mark(
                     order.instrument, ticker.last_price, ticker.observed_at
                 )
@@ -3580,6 +3681,7 @@ class TradingExecutionModule(OrderExecutor):
                     created_at=order.created_at,
                     limit_price=order.limit_price,
                     reduce_only=order.reduce_only,
+                    maximum_entry_unit_cost=order.maximum_entry_unit_cost,
                 )
                 risk = await self.risk_manager.evaluate(
                     risk_order,
