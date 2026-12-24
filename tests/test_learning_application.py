@@ -35,10 +35,8 @@ from crypto_trader.foundation import (
     AppSettings,
     Instrument,
     MarketTicker,
-    OrderRequest,
     OrderSide,
     OrderStatus,
-    OrderType,
     TradeDirection,
 )
 from crypto_trader.learning_application import (
