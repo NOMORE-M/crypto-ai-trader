@@ -30,7 +30,6 @@ from crypto_trader.trading_execution import (
     TradingExecutionModule,
 )
 
-
 class FakeClock:
     def __init__(self) -> None:
         self.current = datetime(2026, 12, 10, 12, 0, tzinfo=UTC)
@@ -40,7 +39,6 @@ class FakeClock:
 
     def advance(self, delta: timedelta) -> None:
         self.current += delta
-
 
 class FakeMarketDataSource:
     exchange_id = "fixture"
@@ -83,7 +81,6 @@ class FakeMarketDataSource:
             ask_price=Decimal(ask) if ask is not None else None,
         )
 
-
 def make_instrument(
     *,
     legacy_supports_short: bool = False,
@@ -103,7 +100,6 @@ def make_instrument(
         price_increment=price_increment,
     )
 
-
 def make_limits(
     *,
     maximum_order_notional: Decimal = Decimal("5000"),
@@ -119,7 +115,6 @@ def make_limits(
         maximum_open_positions=10,
         maximum_market_price_age_seconds=10,
     )
-
 
 def make_module(
     instrument: Instrument,
@@ -155,7 +150,6 @@ def make_module(
     )
     return module, source
 
-
 def make_order(
     instrument: Instrument,
     clock: FakeClock,
@@ -186,8 +180,6 @@ def make_order(
         maximum_entry_unit_cost=maximum_entry_unit_cost,
     )
 
-
-
 def _paper_money_snapshot(
     module: TradingExecutionModule,
 ) -> tuple[tuple[tuple[object, ...], ...], ...]:
@@ -203,7 +195,6 @@ def _paper_money_snapshot(
         tuple(tuple(row) for row in connection.execute(query))
         for query in queries
     )
-
 
 @pytest.mark.asyncio
 async def test_paper_hard_maximum_order_quantity_rejects_new_and_resting_orders() -> None:
@@ -236,7 +227,6 @@ async def test_paper_hard_maximum_order_quantity_rejects_new_and_resting_orders(
     assert "maximum_order_quantity_exceeded" in resting_details.rejection_reasons
     assert source.ticker_request_count == 0
     await module.close()
-
 
 @pytest.mark.asyncio
 async def test_market_buy_uses_ask_slippage_fee_and_updates_portfolio() -> None:
@@ -272,7 +262,6 @@ async def test_market_buy_uses_ask_slippage_fee_and_updates_portfolio() -> None:
     assert not portfolio.halted
     await module.close()
 
-
 @pytest.mark.asyncio
 async def test_market_order_risk_notional_includes_configured_slippage_reserve() -> None:
     instrument = make_instrument()
@@ -294,7 +283,6 @@ async def test_market_order_risk_notional_includes_configured_slippage_reserve()
     assert "maximum_order_notional_exceeded" in details.rejection_reasons
     assert result.filled_quantity == Decimal("0")
     await module.close()
-
 
 @pytest.mark.asyncio
 async def test_market_order_rechecks_risk_with_the_exact_quote_used_for_fill() -> None:
@@ -326,7 +314,6 @@ async def test_market_order_rechecks_risk_with_the_exact_quote_used_for_fill() -
     assert source.ticker_request_count == 1
     await module.close()
 
-
 @pytest.mark.asyncio
 async def test_market_buy_minimum_notional_uses_executable_fill_price() -> None:
     instrument = make_instrument(min_notional=Decimal("100"))
@@ -341,7 +328,6 @@ async def test_market_buy_minimum_notional_uses_executable_fill_price() -> None:
     assert result.status is OrderStatus.FILLED
     assert result.average_fill_price == Decimal("100.1")
     await module.close()
-
 
 @pytest.mark.asyncio
 async def test_market_sell_minimum_notional_uses_executable_fill_price() -> None:
@@ -371,7 +357,6 @@ async def test_market_sell_minimum_notional_uses_executable_fill_price() -> None
     assert result.filled_quantity == Decimal("0")
     assert (await module.get_position(instrument)).quantity == Decimal("1")
     await module.close()
-
 
 @pytest.mark.asyncio
 async def test_dashboard_snapshot_reports_fee_aware_open_and_closed_position_pnl() -> None:
@@ -413,7 +398,6 @@ async def test_dashboard_snapshot_reports_fee_aware_open_and_closed_position_pnl
     assert closed_snapshot.fees_paid == Decimal("0.210")
     await module.close()
 
-
 @pytest.mark.asyncio
 async def test_dashboard_snapshot_paginates_closed_position_history() -> None:
     instrument = make_instrument()
@@ -451,7 +435,6 @@ async def test_dashboard_snapshot_paginates_closed_position_history() -> None:
         module.get_dashboard_snapshot(closed_positions_limit=201)
     await module.close()
 
-
 @pytest.mark.asyncio
 async def test_client_order_id_is_idempotent_and_payload_conflicts_reject() -> None:
     instrument = make_instrument()
@@ -471,8 +454,6 @@ async def test_client_order_id_is_idempotent_and_payload_conflicts_reject() -> N
             make_order(instrument, clock, "same-id", quantity="2")
         )
     await module.close()
-
-
 
 @pytest.mark.asyncio
 async def test_capped_buy_uses_ask_slippage_tick_rounding_and_one_quote_fee() -> None:
@@ -501,7 +482,6 @@ async def test_capped_buy_uses_ask_slippage_tick_rounding_and_one_quote_fee() ->
     assert details is not None
     assert details.request.maximum_entry_unit_cost == Decimal("100.65055")
     await module.close()
-
 
 @pytest.mark.asyncio
 async def test_capped_buy_over_cap_rejects_before_any_paper_ledger_mutation() -> None:
@@ -534,7 +514,6 @@ async def test_capped_buy_over_cap_rejects_before_any_paper_ledger_mutation() ->
     assert details.fills == ()
     assert _paper_money_snapshot(module) == before
     await module.close()
-
 
 @pytest.mark.asyncio
 async def test_capped_buy_requires_ask_and_never_falls_back_to_last_price() -> None:
@@ -571,8 +550,6 @@ async def test_capped_buy_requires_ask_and_never_falls_back_to_last_price() -> N
         )
     await module.close()
 
-
-
 @pytest.mark.asyncio
 async def test_uncapped_legacy_buy_keeps_last_price_fallback_when_ask_is_missing() -> None:
     instrument = make_instrument()
@@ -587,7 +564,6 @@ async def test_uncapped_legacy_buy_keeps_last_price_fallback_when_ask_is_missing
     assert result.status is OrderStatus.FILLED
     assert result.average_fill_price == Decimal("100")
     await module.close()
-
 
 @pytest.mark.parametrize("quote_state", ["stale", "future", "mismatched"])
 @pytest.mark.asyncio
@@ -640,7 +616,6 @@ async def test_capped_buy_rejects_stale_future_and_mismatched_quotes(
     assert _paper_money_snapshot(module) == before
     await module.close()
 
-
 @pytest.mark.parametrize("quote_state", ["stale", "future"])
 @pytest.mark.asyncio
 async def test_capped_buy_rejects_stale_or_future_internal_quote_override(
@@ -684,7 +659,6 @@ async def test_capped_buy_rejects_stale_or_future_internal_quote_override(
     assert _paper_money_snapshot(module) == before
     await module.close()
 
-
 @pytest.mark.asyncio
 async def test_partial_capped_buy_cancels_later_over_cap_slice_without_chasing() -> None:
     instrument = make_instrument()
@@ -718,7 +692,6 @@ async def test_partial_capped_buy_cancels_later_over_cap_slice_without_chasing()
     assert len(details.fills) == 1
     assert _paper_money_snapshot(module) == after_first
     await module.close()
-
 
 @pytest.mark.asyncio
 async def test_capped_buy_order_persists_through_restart_and_idempotent_retry(tmp_path) -> None:
@@ -770,7 +743,6 @@ async def test_capped_buy_order_persists_through_restart_and_idempotent_retry(tm
         )
     await restarted.close()
 
-
 @pytest.mark.asyncio
 async def test_reduce_only_sell_is_not_subject_to_entry_unit_cost_cap() -> None:
     instrument = make_instrument()
@@ -796,7 +768,6 @@ async def test_reduce_only_sell_is_not_subject_to_entry_unit_cost_cap() -> None:
     assert details is not None
     assert details.request.maximum_entry_unit_cost is None
     await module.close()
-
 
 @pytest.mark.asyncio
 async def test_limit_order_waits_until_crossed_then_fills_at_bounded_price() -> None:
@@ -826,7 +797,6 @@ async def test_limit_order_waits_until_crossed_then_fills_at_bounded_price() -> 
     assert processed[0].status is OrderStatus.FILLED
     assert processed[0].average_fill_price == Decimal("99.495")
     await module.close()
-
 
 @pytest.mark.asyncio
 async def test_apply_fill_preserves_partial_fill_accounting_and_ledger_records(tmp_path) -> None:
@@ -932,7 +902,6 @@ async def test_apply_fill_preserves_partial_fill_accounting_and_ledger_records(t
         (instrument.base_asset, Decimal("0.5"), "base_position_flow"),
     ]
 
-
 @pytest.mark.asyncio
 async def test_partial_market_fills_resume_until_order_is_complete() -> None:
     instrument = make_instrument()
@@ -958,7 +927,6 @@ async def test_partial_market_fills_resume_until_order_is_complete() -> None:
     position = await module.get_position(instrument)
     assert position.quantity == Decimal("1")
     await module.close()
-
 
 @pytest.mark.asyncio
 async def test_partial_market_order_rechecks_remaining_risk_at_the_fill_quote() -> None:
@@ -1006,7 +974,6 @@ async def test_partial_market_order_rechecks_remaining_risk_at_the_fill_quote() 
     assert source.ticker_request_count == 2
     await module.close()
 
-
 @pytest.mark.asyncio
 async def test_reduce_only_close_realises_pnl_and_cannot_reverse_position() -> None:
     instrument = make_instrument()
@@ -1043,7 +1010,6 @@ async def test_reduce_only_close_realises_pnl_and_cannot_reverse_position() -> N
     assert "reduce_only_order_without_existing_position" in details.rejection_reasons
     await module.close()
 
-
 @pytest.mark.asyncio
 async def test_paper_execution_rejects_sell_entries_even_with_legacy_short_flag() -> None:
     instrument = make_instrument(legacy_supports_short=True)
@@ -1077,7 +1043,6 @@ async def test_paper_execution_rejects_sell_entries_even_with_legacy_short_flag(
     # cannot create a SHORT direction or a negative paper position.
     assert TradeDirection("short") is TradeDirection.SHORT
     await module.close()
-
 
 @pytest.mark.asyncio
 async def test_legacy_negative_position_rows_remain_readable_but_not_tradeable(tmp_path) -> None:
@@ -1122,7 +1087,6 @@ async def test_legacy_negative_position_rows_remain_readable_but_not_tradeable(t
     assert len(reopened.store.list_orders()) == 1
     await reopened.close()
 
-
 @pytest.mark.asyncio
 async def test_process_open_orders_cancels_legacy_non_reduce_only_sell_entries() -> None:
     instrument = make_instrument(legacy_supports_short=True)
@@ -1161,7 +1125,6 @@ async def test_process_open_orders_cancels_legacy_non_reduce_only_sell_entries()
     assert (await module.get_position(instrument)).quantity == Decimal("0")
     await module.close()
 
-
 @pytest.mark.asyncio
 async def test_cancel_limit_order_and_reject_unknown_order() -> None:
     instrument = make_instrument()
@@ -1184,7 +1147,6 @@ async def test_cancel_limit_order_and_reject_unknown_order() -> None:
     with pytest.raises(PaperOrderNotFoundError):
         await module.cancel_order("missing")
     await module.close()
-
 
 @pytest.mark.asyncio
 async def test_emergency_halt_cancels_open_orders_and_persists_until_resumed() -> None:
@@ -1217,7 +1179,6 @@ async def test_emergency_halt_cancels_open_orders_and_persists_until_resumed() -
     assert accepted.status is OrderStatus.FILLED
     await module.close()
 
-
 @pytest.mark.asyncio
 async def test_paper_ledger_and_positions_survive_module_restart(tmp_path) -> None:
     instrument = make_instrument()
@@ -1240,7 +1201,6 @@ async def test_paper_ledger_and_positions_survive_module_restart(tmp_path) -> No
     assert after.cash_balance == before.cash_balance
     assert after.equity == before.equity
     await second.close()
-
 
 @pytest.mark.asyncio
 async def test_open_order_expires_after_configured_ttl() -> None:
@@ -1267,7 +1227,6 @@ async def test_open_order_expires_after_configured_ttl() -> None:
     assert expired.status is OrderStatus.EXPIRED
     await module.close()
 
-
 @pytest.mark.asyncio
 async def test_stale_ticker_rejects_submission_before_risk_approval() -> None:
     instrument = make_instrument()
@@ -1285,7 +1244,6 @@ async def test_stale_ticker_rejects_submission_before_risk_approval() -> None:
     assert details is not None
     assert details.rejection_reasons[0].startswith("market_ticker_unavailable")
     await module.close()
-
 
 @pytest.mark.asyncio
 async def test_quote_asset_mismatch_is_fail_closed() -> None:
@@ -1310,7 +1268,6 @@ async def test_quote_asset_mismatch_is_fail_closed() -> None:
     assert details.rejection_reasons == ("paper_quote_asset_not_supported",)
     await module.close()
 
-
 def test_paper_execution_config_rejects_invalid_fees_and_slippage() -> None:
     with pytest.raises(ValueError, match="maximum_order_quantity"):
         PaperExecutionConfig(maximum_order_quantity=Decimal("0"))
@@ -1320,7 +1277,6 @@ def test_paper_execution_config_rejects_invalid_fees_and_slippage() -> None:
         PaperExecutionConfig(fee_rate=Decimal("0.1"))
     with pytest.raises(ValueError, match="slippage"):
         PaperExecutionConfig(slippage_basis_points=Decimal("10000"))
-
 
 @pytest.mark.asyncio
 async def test_model_attribution_columns_migrate_existing_paper_ledger_additively(
@@ -1381,7 +1337,6 @@ async def test_model_attribution_columns_migrate_existing_paper_ledger_additivel
         assert legacy_cap["maximum_entry_unit_cost"] is None
     finally:
         await module.close()
-
 
 @pytest.mark.asyncio
 async def test_paper_store_account_order_schema_contract_is_preserved() -> None:
@@ -1449,7 +1404,6 @@ async def test_paper_store_account_order_schema_contract_is_preserved() -> None:
     finally:
         await module.close()
 
-
 @pytest.mark.asyncio
 async def test_model_identity_persists_from_entry_order_to_open_and_closed_position(
     tmp_path,
@@ -1502,7 +1456,6 @@ async def test_model_identity_persists_from_entry_order_to_open_and_closed_posit
     assert await module.get_order_details("model-attributed-exit") is not None
     await module.close()
 
-
 def test_order_request_rejects_incomplete_model_attribution() -> None:
     instrument = make_instrument()
     clock = FakeClock()
@@ -1513,9 +1466,6 @@ def test_order_request_rejects_incomplete_model_attribution() -> None:
             "incomplete-model-attribution",
             model_id="some-model",
         )
-
-
-
 
 @pytest.mark.asyncio
 async def test_stale_protective_quote_at_trigger_is_deferred_and_counted(
@@ -1559,7 +1509,6 @@ async def test_stale_protective_quote_at_trigger_is_deferred_and_counted(
     assert (await module.get_position(instrument)).quantity == Decimal("1")
     assert any("consecutive failures=1" in record.message for record in caplog.records)
     await module.close()
-
 
 @pytest.mark.asyncio
 async def test_three_quote_failures_halt_new_entries_until_recovery(caplog) -> None:
@@ -1641,9 +1590,6 @@ async def test_three_quote_failures_halt_new_entries_until_recovery(caplog) -> N
     assert resumed_entry.status is OrderStatus.FILLED
     await module.close()
 
-
-
-
 @pytest.mark.asyncio
 async def test_monitor_entry_halt_does_not_block_reduce_only_exits() -> None:
     instrument = make_instrument()
@@ -1682,7 +1628,6 @@ async def test_monitor_entry_halt_does_not_block_reduce_only_exits() -> None:
     assert module.store.protective_monitor_entries_halted(3)
     await module.close()
 
-
 @pytest.mark.asyncio
 async def test_limit_execution_price_rejects_missing_limit_without_assertion() -> None:
     instrument = make_instrument()
@@ -1702,7 +1647,6 @@ async def test_limit_execution_price_rejects_missing_limit_without_assertion() -
         module._execution_price(order, source.tickers[instrument.symbol])
 
     await module.close()
-
 
 @pytest.mark.asyncio
 async def test_long_stop_loss_triggers_reduce_only_market_exit() -> None:
@@ -1729,7 +1673,6 @@ async def test_long_stop_loss_triggers_reduce_only_market_exit() -> None:
     assert await module.get_exit_plan(instrument) is None
     await module.close()
 
-
 @pytest.mark.asyncio
 async def test_long_take_profit_triggers_reduce_only_market_exit() -> None:
     instrument = make_instrument()
@@ -1750,7 +1693,6 @@ async def test_long_take_profit_triggers_reduce_only_market_exit() -> None:
     assert position.quantity == Decimal("0")
     assert position.realised_pnl == Decimal("8")
     await module.close()
-
 
 @pytest.mark.asyncio
 async def test_protective_exit_waits_for_trigger_and_validates_direction() -> None:
@@ -1773,7 +1715,6 @@ async def test_protective_exit_waits_for_trigger_and_validates_direction() -> No
     assert await module.process_protective_exits() == tuple()
     assert await module.get_exit_plan(instrument) is not None
     await module.close()
-
 
 @pytest.mark.asyncio
 async def test_deferred_exit_does_not_reuse_another_instruments_quote_basis(monkeypatch) -> None:
@@ -1852,7 +1793,6 @@ async def test_deferred_exit_does_not_reuse_another_instruments_quote_basis(monk
     assert calls[failing_instrument.symbol] >= 2
     assert (await module.get_position(failing_instrument)).quantity == Decimal("1")
     await module.close()
-
 
 @pytest.mark.asyncio
 async def test_protective_exit_below_minimum_is_deferred_persisted_and_resumed(
@@ -1946,7 +1886,6 @@ async def test_protective_exit_below_minimum_is_deferred_persisted_and_resumed(
     assert (await module.reconcile()).consistent
     await module.close()
 
-
 @pytest.mark.asyncio
 async def test_deferred_exit_columns_are_added_to_existing_paper_store(tmp_path) -> None:
     instrument = make_instrument()
@@ -1988,7 +1927,6 @@ async def test_deferred_exit_columns_are_added_to_existing_paper_store(tmp_path)
     assert set(deferred_columns).issubset(columns)
     await reopened.close()
 
-
 @pytest.mark.asyncio
 async def test_partial_protective_exit_resumes_until_position_is_closed() -> None:
     instrument = make_instrument()
@@ -2023,7 +1961,6 @@ async def test_partial_protective_exit_resumes_until_position_is_closed() -> Non
     assert (await module.get_position(instrument)).quantity == Decimal("0")
     assert await module.get_exit_plan(instrument) is None
     await module.close()
-
 
 @pytest.mark.asyncio
 async def test_daily_equity_loss_baseline_rolls_over_and_survives_restart(tmp_path) -> None:
@@ -2093,7 +2030,6 @@ async def test_daily_equity_loss_baseline_rolls_over_and_survives_restart(tmp_pa
     assert "maximum_daily_loss_reached" in details.rejection_reasons
     await restarted.close()
 
-
 def test_paper_execution_config_loads_explicit_environment_values() -> None:
     config = PaperExecutionConfig.from_env(
         {
@@ -2131,7 +2067,6 @@ def test_paper_execution_config_loads_explicit_environment_values() -> None:
     assert config.maximum_daily_loss_fraction == Decimal("0.04")
     assert config.maximum_drawdown_fraction == Decimal("0.12")
 
-
 def test_paper_execution_config_defaults_and_validates_open_position_limit() -> None:
     defaults = PaperExecutionConfig()
     assert defaults.maximum_open_positions == 5
@@ -2153,7 +2088,6 @@ def test_paper_execution_config_defaults_and_validates_open_position_limit() -> 
         PaperExecutionConfig(maximum_ticker_age_seconds=True)  # type: ignore[arg-type]
     with pytest.raises(ValueError, match="order_expiry_seconds"):
         PaperExecutionConfig(order_expiry_seconds=True)  # type: ignore[arg-type]
-
 
 @pytest.mark.asyncio
 async def test_trading_module_uses_configured_risk_limits_by_default() -> None:
@@ -2183,7 +2117,6 @@ async def test_trading_module_uses_configured_risk_limits_by_default() -> None:
     assert module.risk_manager.limits.maximum_daily_loss_fraction == Decimal("0.03")
     assert module.risk_manager.limits.maximum_drawdown_fraction == Decimal("0.10")
     await module.close()
-
 
 def test_paper_execution_config_rejects_invalid_environment_numbers() -> None:
     with pytest.raises(ValueError, match="invalid numeric setting"):
@@ -2223,7 +2156,6 @@ def test_paper_execution_config_rejects_invalid_environment_numbers() -> None:
             {"PAPER_TRADING_MAX_DAILY_LOSS_FRACTION": "0"}
         )
 
-
 @pytest.mark.asyncio
 async def test_paper_ledger_reconciliation_detects_position_mismatch() -> None:
     instrument = make_instrument()
@@ -2253,7 +2185,6 @@ async def test_paper_ledger_reconciliation_detects_position_mismatch() -> None:
     )
     await module.close()
 
-
 def test_paper_execution_config_loads_and_validates_environment() -> None:
     config = PaperExecutionConfig.from_env(
         {
@@ -2280,7 +2211,6 @@ def test_paper_execution_config_loads_and_validates_environment() -> None:
     with pytest.raises(ValueError, match="invalid numeric setting"):
         PaperExecutionConfig.from_env({"PAPER_TRADING_FEE_RATE": "not-a-fee"})
 
-
 @pytest.mark.asyncio
 async def test_horizon_exit_timestamp_survives_paper_store_restart(tmp_path) -> None:
     instrument = make_instrument()
@@ -2305,7 +2235,6 @@ async def test_horizon_exit_timestamp_survives_paper_store_restart(tmp_path) -> 
     assert plan.horizon_exit_at == expected_expiry
     assert plan.stop_loss_price == Decimal("90")
     await reopened.close()
-
 
 @pytest.mark.asyncio
 async def test_expired_horizon_closes_position_through_reduce_only_path() -> None:
@@ -2334,7 +2263,6 @@ async def test_expired_horizon_closes_position_through_reduce_only_path() -> Non
     report = await module.reconcile()
     assert report.consistent
     await module.close()
-
 
 @pytest.mark.asyncio
 async def test_horizon_expiry_partial_reduce_only_order_resumes_in_monitor_mode() -> None:
@@ -2374,7 +2302,6 @@ async def test_horizon_expiry_partial_reduce_only_order_resumes_in_monitor_mode(
     assert await module.get_exit_plan(instrument) is None
     await module.close()
 
-
 @pytest.mark.asyncio
 async def test_read_only_ledger_reconciliation_passes_after_long_round_trip() -> None:
     instrument = make_instrument()
@@ -2405,7 +2332,6 @@ async def test_read_only_ledger_reconciliation_passes_after_long_round_trip() ->
     assert report.ledger_entries_audited >= 4
     await module.close()
 
-
 @pytest.mark.asyncio
 async def test_protective_partial_fill_can_resume_without_clock_advance() -> None:
     instrument = make_instrument()
@@ -2435,7 +2361,6 @@ async def test_protective_partial_fill_can_resume_without_clock_advance() -> Non
     assert report.issues == ()
     await module.close()
 
-
 @pytest.mark.asyncio
 async def test_partial_manual_close_keeps_protective_plan_within_remaining_position() -> None:
     instrument = make_instrument()
@@ -2463,7 +2388,6 @@ async def test_partial_manual_close_keeps_protective_plan_within_remaining_posit
     assert report.consistent
     assert report.issues == ()
     await module.close()
-
 
 @pytest.mark.asyncio
 async def test_partial_manual_close_does_not_expand_a_smaller_protective_plan() -> None:
@@ -2498,7 +2422,6 @@ async def test_partial_manual_close_does_not_expand_a_smaller_protective_plan() 
     assert report.consistent
     await module.close()
 
-
 @pytest.mark.asyncio
 async def test_ledger_reconciliation_detects_average_fill_price_mismatch() -> None:
     instrument = make_instrument()
@@ -2524,7 +2447,6 @@ async def test_ledger_reconciliation_detects_average_fill_price_mismatch() -> No
         for issue in report.issues
     )
     await module.close()
-
 
 @pytest.mark.asyncio
 async def test_paper_reconciliation_preserves_protective_plan_issue_order() -> None:
@@ -2571,7 +2493,6 @@ async def test_paper_reconciliation_preserves_protective_plan_issue_order() -> N
     assert report.protective_plans_audited == 1
     await module.close()
 
-
 @pytest.mark.asyncio
 async def test_paper_ledger_reconciliation_preserves_order_fill_issue_order() -> None:
     instrument = make_instrument()
@@ -2603,7 +2524,6 @@ async def test_paper_ledger_reconciliation_preserves_order_fill_issue_order() ->
     assert report.fills_audited == 1
     await module.close()
 
-
 @pytest.mark.asyncio
 async def test_paper_ledger_refuses_a_second_quote_currency(tmp_path) -> None:
     clock = FakeClock()
@@ -2630,7 +2550,6 @@ async def test_paper_ledger_refuses_a_second_quote_currency(tmp_path) -> None:
             clock,
             database_path=path,
         )
-
 
 @pytest.mark.asyncio
 async def test_unmarketable_partial_limit_order_keeps_partial_status() -> None:
@@ -2663,7 +2582,6 @@ async def test_unmarketable_partial_limit_order_keeps_partial_status() -> None:
     assert completed.filled_quantity == Decimal("1")
     await module.close()
 
-
 @pytest.mark.asyncio
 async def test_manual_close_cancels_resting_entry_orders_before_exit() -> None:
     instrument = make_instrument()
@@ -2691,7 +2609,6 @@ async def test_manual_close_cancels_resting_entry_orders_before_exit() -> None:
     assert await module.process_open_orders() == tuple()
     assert (await module.get_position(instrument)).quantity == Decimal("0")
     await module.close()
-
 
 @pytest.mark.asyncio
 async def test_protective_stop_cancels_resting_take_profit_before_exit() -> None:
@@ -2736,7 +2653,6 @@ async def test_protective_stop_cancels_resting_take_profit_before_exit() -> None
     assert report.consistent
     await module.close()
 
-
 @pytest.mark.asyncio
 async def test_protective_exit_cancels_resting_entry_orders_before_closing() -> None:
     instrument = make_instrument()
@@ -2765,7 +2681,6 @@ async def test_protective_exit_cancels_resting_entry_orders_before_closing() -> 
     report = await module.reconcile()
     assert report.consistent
     await module.close()
-
 
 @pytest.mark.asyncio
 async def test_protective_scheduler_cancels_marketable_entry_before_advancing_orders() -> None:
@@ -2803,7 +2718,6 @@ async def test_protective_scheduler_cancels_marketable_entry_before_advancing_or
     assert report.consistent
     await module.close()
 
-
 def test_paper_ledger_path_cannot_equal_market_history_database_path() -> None:
     with pytest.raises(ValueError, match="must be separate"):
         PaperExecutionConfig.from_env(
@@ -2812,7 +2726,6 @@ def test_paper_ledger_path_cannot_equal_market_history_database_path() -> None:
                 "MARKET_DATA_DATABASE_PATH": "data/market_data.sqlite3",
             }
         )
-
 
 @pytest.mark.asyncio
 async def test_ledger_reconciliation_detects_cash_balance_mismatch() -> None:
@@ -2838,7 +2751,6 @@ async def test_ledger_reconciliation_detects_cash_balance_mismatch() -> None:
     assert not report.consistent
     assert "cash_balance_ledger_mismatch" in report.issues
     await module.close()
-
 
 @pytest.mark.asyncio
 async def test_ledger_reconciliation_detects_position_realised_pnl_mismatch() -> None:
@@ -2897,7 +2809,6 @@ def test_paper_ledger_rolls_back_when_sqlite_commit_fails(tmp_path) -> None:
     ).fetchone() is None
     store.close()
 
-
 @pytest.mark.asyncio
 async def test_protective_monitor_mode_does_not_advance_open_orders(monkeypatch) -> None:
     instrument = make_instrument()
@@ -2925,7 +2836,6 @@ async def test_protective_monitor_mode_does_not_advance_open_orders(monkeypatch)
     assert observed_filters == [({instrument}, True)]
     assert await module.get_exit_plan(instrument) is not None
     await module.close()
-
 
 @pytest.mark.asyncio
 async def test_long_trailing_stop_ratchets_up_and_closes_position_in_profit() -> None:
@@ -2986,7 +2896,6 @@ async def test_long_trailing_stop_ratchets_up_and_closes_position_in_profit() ->
     assert closed.realised_pnl > Decimal("0")
     assert await module.get_exit_plan(instrument) is None
     await module.close()
-
 
 def test_closed_position_history_characterizes_partial_closes_and_fee_allocation() -> None:
     instrument = make_instrument()
@@ -3056,7 +2965,6 @@ def test_closed_position_history_characterizes_partial_closes_and_fee_allocation
     assert position.model_registry_status == "active"
     assert realised_total == Decimal("27")
     assert open_entry_fees == Decimal("0")
-
 
 @pytest.mark.asyncio
 async def test_protective_partial_fill_consumes_only_the_filled_exit_plan_tranche() -> None:
