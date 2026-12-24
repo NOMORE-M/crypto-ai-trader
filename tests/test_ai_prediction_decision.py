@@ -438,6 +438,26 @@ def test_surge_policy_allows_exact_lower_third_boundary_and_versions_decision() 
     assert result.decision.maximum_entry_unit_cost == limit
 
 
+def test_surge_policy_rejects_decimal_just_above_the_entry_unit_cap() -> None:
+    low = Decimal("100")
+    cap = low * (Decimal("1") + Decimal("0.05") / Decimal("3"))
+    just_above = cap + Decimal("0.000000000000000000000001")
+    module = AIPredictionDecisionModule(FixedModel(make_forecast()), clock=FixedClock())
+    result = module.predict(
+        make_analysis(
+            timeframe="5m",
+            latest_close=just_above,
+            quiet_base_low_12_bars=low,
+        ),
+        HORIZON,
+        estimated_round_trip_cost=Decimal("0.005"),
+    )
+
+    assert result.decision.direction is TradeDirection.NO_TRADE
+    assert result.decision.maximum_entry_unit_cost is None
+    assert "late_entry_guard_exceeded" in result.decision.reasons
+
+
 def test_v3_long_trade_decisions_require_a_positive_entry_unit_cost() -> None:
     decision = TradeDecision(
         instrument=make_instrument(),
