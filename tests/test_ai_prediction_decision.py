@@ -497,6 +497,17 @@ def test_legacy_manual_order_request_without_entry_cost_remains_readable() -> No
 
     assert order.maximum_entry_unit_cost is None
 
+    reduce_only_sell = OrderRequest(
+        instrument=make_instrument(),
+        side=OrderSide.SELL,
+        order_type=OrderType.MARKET,
+        quantity=Decimal("1"),
+        client_order_id="legacy-reduce-only-sell",
+        created_at=NOW,
+        reduce_only=True,
+    )
+    assert reduce_only_sell.maximum_entry_unit_cost is None
+
     capped_order = replace(order, maximum_entry_unit_cost=Decimal("100.5"))
     assert capped_order.maximum_entry_unit_cost == Decimal("100.5")
     with pytest.raises(ValueError, match="maximum_entry_unit_cost"):
@@ -514,6 +525,19 @@ def test_prediction_features_keep_quiet_base_context_out_of_model_features() -> 
 
     assert not hasattr(features, "quiet_base_low_12_bars")
     assert "surge.quiet_base_low_12_bars" not in features.additional_features
+
+
+def test_prediction_features_reject_quiet_base_context_for_unsupported_timeframe() -> None:
+    analysis = make_analysis(
+        timeframe="1m",
+        quiet_base_low_12_bars=Decimal("99"),
+    )
+
+    with pytest.raises(
+        PredictionInputError,
+        match="quiet base low decision context requires a 5m feature timeframe",
+    ):
+        PredictionFeatures.from_analysis(analysis)
 
 
 def test_prediction_features_reject_non_positive_quiet_base_low() -> None:
