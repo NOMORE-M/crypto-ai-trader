@@ -1427,9 +1427,16 @@ async def test_binance_submit_rejects_insufficient_available_balances_before_jou
     monkeypatch.setattr(adapter, "get_fee_schedule", fee_schedule)
     validate_available_balance = adapter._validate_available_balance
 
-    def validate_balance(*args, **kwargs):
+    def validate_balance(
+        candidate: OrderRequest,
+        available_balances: dict[str, ExchangeBalance],
+        reference_price: Decimal,
+        schedule: FeeSchedule,
+    ) -> None:
         preflight_events.append("available_balance")
-        return validate_available_balance(*args, **kwargs)
+        validate_available_balance(
+            candidate, available_balances, reference_price, schedule
+        )
 
     monkeypatch.setattr(adapter, "_validate_available_balance", validate_balance)
 
