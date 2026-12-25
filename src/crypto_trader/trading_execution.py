@@ -3006,6 +3006,8 @@ class SQLitePaperTradingStore:
                 issues.append(f"fill_without_order:{order_id}")
                 continue
             order = order_by_id[order_id]
+            if str(fill["side"]) != str(order["side"]):
+                issues.append(f"fill_side_order_side_mismatch:{fill['fill_id']}")
             filled_at = _parse_timestamp(str(fill["filled_at"]))
             day = (filled_at or datetime.now(UTC)).date().isoformat()
             daily_delta = (
