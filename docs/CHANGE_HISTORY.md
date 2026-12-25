@@ -2571,4 +2571,4 @@ VM result: fresh exact-head Ruff, strict mypy and pytest validation pending.
 - Merged (UTC): pending
 - Merge commit: pending
 - Pull request: [#428](https://github.com/NOMORE-M/crypto-ai-trader/pull/428)
-- Summary: Corrected SymbolRules missing-reference validation for MARKET orders when NOTIONAL min/max applicability flags are false, preserving LIMIT and enabled-MARKET fail-closed checks with targeted synthetic regressions.
+- Summary: Corrected SymbolRules missing-reference validation for MARKET orders when NOTIONAL min/max applicability flags are false, preserving LIMIT and enabled-MARKET fail-closed checks with targeted synthetic regressions; also cleared three pre-existing W1 script Ruff findings without behavior changes.
