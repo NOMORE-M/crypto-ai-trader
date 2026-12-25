@@ -2043,6 +2043,23 @@ async def test_application_uses_forecast_time_for_submission_and_post_submission
     clock_model = ClockGeneratedApplicationPredictionModel(application.clock)
     assert application.prediction is not None
     application.prediction.model = clock_model
+    original_predict = application.prediction.predict
+    captured_assessments: list[Any] = []
+
+    def capture_assessment(
+        analysis: MarketAnalysis,
+        horizon: PredictionHorizon,
+        estimated_round_trip_cost: Decimal | None,
+    ) -> Any:
+        assessment = original_predict(
+            analysis,
+            horizon,
+            estimated_round_trip_cost,
+        )
+        captured_assessments.append(assessment)
+        return assessment
+
+    monkeypatch.setattr(application.prediction, "predict", capture_assessment)
 
     submitted_requests: list[OrderRequest] = []
     original_submit = trading.submit_order
@@ -2069,8 +2086,10 @@ async def test_application_uses_forecast_time_for_submission_and_post_submission
     assert summary.orders_filled == 1
     assert clock_model.generated_at is not None
     assert len(submitted_requests) == 1
+    assert len(captured_assessments) == 1
     order = submitted_requests[0]
     assert order.created_at == clock_model.generated_at
+    assert order.created_at >= captured_assessments[0].inference_completed_at
     first_future_open = (
         application.market.candles_by_symbol[selected.symbol][-1].close_time
         + timedelta(milliseconds=1)
@@ -3567,6 +3586,7 @@ def test_c2_surge_forecast_characterization_is_stable() -> None:
     forecast = LinearPredictionModel(artifact).predict(features, HORIZON_1M)
 
     assert forecast.model_id == "c2-surge-characterization"
+    assert forecast.generated_at == features.as_of
     assert forecast.forecast_schema_version == 2
     assert not hasattr(forecast, "probability_up")
     assert not hasattr(forecast, "direction_calibrated")
