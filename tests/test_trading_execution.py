@@ -269,15 +269,22 @@ async def test_protective_exit_with_zero_bid_defers_with_unavailable_price_basis
         stop_loss_price=Decimal("96"),
     )
     before = _paper_money_snapshot(module)
-    ticker = MarketTicker(
+    valid_trigger_quote = MarketTicker(
         instrument=instrument,
         observed_at=clock.now_utc(),
         last_price=Decimal("95"),
         bid_price=Decimal("94"),
         ask_price=Decimal("96"),
     )
-    object.__setattr__(ticker, "bid_price", Decimal("0"))
-    source.tickers[instrument.symbol] = ticker
+    zero_bid_revalidation = MarketTicker(
+        instrument=instrument,
+        observed_at=clock.now_utc(),
+        last_price=Decimal("95"),
+        bid_price=Decimal("94"),
+        ask_price=Decimal("96"),
+    )
+    object.__setattr__(zero_bid_revalidation, "bid_price", Decimal("0"))
+    source.queue_tickers(valid_trigger_quote, zero_bid_revalidation)
 
     results = await module.process_protective_exits()
 
