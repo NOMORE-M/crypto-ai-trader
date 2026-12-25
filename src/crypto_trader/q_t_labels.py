@@ -392,7 +392,7 @@ def _complete_horizon_path(
     open_times = tuple(
         _aware_utc(candle.open_time, "candle_open_time") for candle in candidates
     )
-    for previous, current in zip(open_times, open_times[1:], strict=True):
+    for previous, current in zip(open_times, open_times[1:], strict=False):
         if current == previous:
             return (), "duplicate_candle"
         if current < previous:
