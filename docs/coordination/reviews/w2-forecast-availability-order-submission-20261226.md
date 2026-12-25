@@ -19,6 +19,6 @@
 
 The reviewed normal entry path has no cached quote path: the request is persisted, then the Binance public ticker GET is performed and timestamped on successful response receipt. Triggered protective exits intentionally use their just-fetched validated trigger quote through the private override path; that distinct W1 flow was not changed by #409 and retains its existing recovery/ledger regressions.
 
-**Repository state:** after W1 PR #408 merged, main advanced to `7981e37d499d353c2b946af2532bce1f7ac4bfc4`. GitHub compare reports PR #409 head `02a3bfe559cd97880d03a688cdac8460e7dd1c1b` as 19 commits ahead / 1 behind and its current PR metadata reports `mergeable=false`. W2 must synchronize its own branch to current main and rerun the required exact-head VMware validation before merge. This review does not alter W2 files or branch.
+**Repository state:** after W1 PR #408 merged, main advanced to `7981e37d499d353c2b946af2532bce1f7ac4bfc4`. W2 synchronized PR #409 to that base; the current reviewed head is `9e32465e663a0ae58a046ee1c77e1da98552a541`, 26 commits ahead / 0 behind, and GitHub reports `mergeable=true`. W2's final exact-head VMware validation remains pending before merge. This review does not alter W2 files or branch.
 
 **Validation performed by W1:** source/diff review only. No local pytest, Ruff or mypy run, and no VM result is claimed for PR #409. The supplied VM PASS applied to W1 PR #408's exact head/base pair only.
