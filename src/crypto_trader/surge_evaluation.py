@@ -6,6 +6,7 @@ not train models, mutate registries, read owner stores, or submit orders.
 
 from __future__ import annotations
 
+import hashlib
 from collections import defaultdict
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
@@ -30,6 +31,7 @@ _DEFAULT_SPREAD_FEE_SIDE = Decimal("0.001")
 _DEFAULT_SLIPPAGE_BPS_SIDE = Decimal("5")
 _DEFAULT_QUOTE_BUDGET = Decimal("100")
 _DEFAULT_ECE_BINS = 10
+_DEFAULT_EARLY_EVENT_FALSE_ALERT_BUDGET = Decimal("0.1")
 
 
 DEFAULT_SURGE_HORIZONS: tuple[tuple[str, timedelta], ...] = (
@@ -430,12 +432,89 @@ class SurgeCohortRow:
     base_low_time: datetime
     outcome_state: Literal["early_target", "late_target", "stop_first", "no_event"]
     unseen_instrument: bool
+    q_episode_id: str = ""
+    target_touch_at: datetime | None = None
+    outcome_finalized_at: datetime | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class SurgeQEpisode:
+    """One model-independent run of consecutive eligible completed Q_t rows."""
+
+    q_episode_id: str
+    instrument_key: str
+    symbol: str
+    timeframe: str
+    start_feature_as_of: datetime
+    end_feature_as_of: datetime
+    feature_times: tuple[datetime, ...]
+    outcome_finalized_at: datetime | None
+    censored_reason: str | None
+    unseen_instrument: bool
 
 
 @dataclass(frozen=True, slots=True)
 class SurgeCohortBuildResult:
     rows: tuple[SurgeCohortRow, ...]
     exclusions: Mapping[str, int]
+    episodes: tuple[SurgeQEpisode, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class SurgeEventEpisodeResult:
+    """One Q episode evaluated separately for a horizon and early-window variant."""
+
+    event_evaluation_id: str
+    q_episode_id: str
+    instrument_key: str
+    symbol: str
+    horizon: str
+    tau_id: str
+    tau: timedelta
+    source_row_ids: tuple[str, ...]
+    is_early_event: bool
+    target_time: datetime | None
+    first_warning_generated_at: datetime | None
+    first_warning_feature_as_of: datetime | None
+    warning_lead_seconds: Decimal | None
+    first_alert_generated_at: datetime | None
+    false_alert_class: Literal["late_target_only", "stop_first", "no_event"] | None
+
+
+@dataclass(frozen=True, slots=True)
+class SurgeEventVariantMetrics:
+    """Event-level metrics for one horizon/window, separate from row-level metrics."""
+
+    horizon: str
+    tau_id: str
+    tau: timedelta
+    eligible_early_event_count: int
+    detected_event_count: int
+    missed_event_count: int
+    event_recall: Decimal | None
+    false_alert_episode_count: int
+    late_target_only_false_alerts: int
+    stop_first_false_alerts: int
+    no_event_false_alerts: int
+    complete_eligible_utc_days: tuple[str, ...]
+    false_alert_episodes_per_complete_utc_day: Decimal | None
+    eligible_instrument_day_count: int
+    false_alert_episodes_per_eligible_instrument_day: Decimal | None
+    false_alert_episodes_by_instrument: Mapping[str, int]
+    false_alert_rate_by_instrument: Mapping[str, Decimal | None]
+    censored_episode_count: int
+    false_alert_budget: Decimal
+    meets_false_alert_budget: bool | None
+
+
+@dataclass(frozen=True, slots=True)
+class SurgeEventEvaluationReport:
+    """Q-episode event metrics; legacy row-level evaluator outputs remain unchanged."""
+
+    episodes: tuple[SurgeEventEpisodeResult, ...]
+    by_horizon_window: Mapping[str, SurgeEventVariantMetrics]
+    exclusions: Mapping[str, int]
+    empty_eligible_cohort: bool
 
 
 @dataclass(frozen=True, slots=True)
