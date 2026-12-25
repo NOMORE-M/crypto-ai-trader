@@ -2189,6 +2189,65 @@ async def test_reconciliation_reconstructs_buy_and_sell_tick_rounded_fill_prices
 
 
 @pytest.mark.asyncio
+async def test_reconciliation_reconstructs_limit_caps_with_nullable_opposite_quotes() -> None:
+    instrument = make_instrument(price_increment=Decimal("0.1"))
+    clock = FakeClock()
+    module, source = make_module(
+        instrument,
+        clock,
+        fee_rate=Decimal("0.001"),
+        slippage_basis_points=Decimal("5"),
+    )
+    source.tickers[instrument.symbol] = MarketTicker(
+        instrument,
+        clock.now_utc(),
+        Decimal("100"),
+        None,
+        Decimal("100.2"),
+    )
+    opened = await module.submit_order(
+        make_order(
+            instrument,
+            clock,
+            "quote-limit-audit-open",
+            order_type=OrderType.LIMIT,
+            limit_price="100.2",
+        )
+    )
+    assert opened.status is OrderStatus.FILLED
+    entry_fill = (await module.get_order_details("quote-limit-audit-open")).fills[0]
+    assert entry_fill.quote_bid_price is None
+    assert entry_fill.reference_price == Decimal("100.2")
+    assert entry_fill.price == Decimal("100.2")
+
+    source.tickers[instrument.symbol] = MarketTicker(
+        instrument,
+        clock.now_utc(),
+        Decimal("100.5"),
+        Decimal("100.2"),
+        None,
+    )
+    closed = await module.submit_order(
+        make_order(
+            instrument,
+            clock,
+            "quote-limit-audit-close",
+            side=OrderSide.SELL,
+            order_type=OrderType.LIMIT,
+            limit_price="100.2",
+            reduce_only=True,
+        )
+    )
+    assert closed.status is OrderStatus.FILLED
+    exit_fill = (await module.get_order_details("quote-limit-audit-close")).fills[0]
+    assert exit_fill.quote_ask_price is None
+    assert exit_fill.reference_price == Decimal("100.2")
+    assert exit_fill.price == Decimal("100.2")
+    assert (await module.reconcile()).consistent
+    await module.close()
+
+
+@pytest.mark.asyncio
 async def test_fill_rejects_quote_outside_submission_to_fill_window_without_mutation(
     quote_offset_seconds: int,
 ) -> None:
