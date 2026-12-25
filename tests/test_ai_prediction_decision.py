@@ -749,6 +749,21 @@ def test_prediction_config_rejects_negative_inference_delay() -> None:
         PredictionConfig(maximum_inference_delay=timedelta(seconds=-1))
 
 
+def test_inference_with_clock_moving_backwards_is_rejected() -> None:
+    clock = FixedClock(NOW)
+    module = AIPredictionDecisionModule(
+        AdvancingClockModel(clock, timedelta(seconds=-1)),
+        clock=clock,
+    )
+
+    with pytest.raises(ModelForecastError, match="precedes inference start"):
+        module.predict(
+            make_analysis(as_of=NOW),
+            HORIZON,
+            estimated_round_trip_cost=Decimal("0.001"),
+        )
+
+
 def test_forecast_exceeding_maximum_inference_delay_is_rejected() -> None:
     features_as_of = NOW - timedelta(seconds=10)
     module = AIPredictionDecisionModule(
