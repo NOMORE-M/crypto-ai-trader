@@ -179,7 +179,7 @@ def _required_int(value: object, label: str) -> int:
 
 
 def _utc_milliseconds(value: object, label: str) -> int:
-    text = _required_text(value, label, 20)
+    text = _required_text(value, label, 64)
     try:
         parsed = datetime.strptime(text, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=UTC)
         if parsed.strftime("%Y-%m-%dT%H:%M:%SZ") != text:
@@ -209,7 +209,7 @@ def _validate_manifest(value: object) -> PilotManifest:
     if _required_int(document["manifest_version"], "manifest_version") != 1:
         raise QuotePilotReportError("Only manifest_version 1 is supported.")
     pilot_id = _required_text(document["pilot_id"], "pilot_id", 128)
-    frozen_at = _required_text(document["frozen_at_utc"], "frozen_at_utc", 20)
+    frozen_at = _required_text(document["frozen_at_utc"], "frozen_at_utc", 64)
     frozen_at_ms = _utc_milliseconds(frozen_at, "frozen_at_utc")
     capture_commit = _required_text(document["capture_commit"], "capture_commit", 40)
     if re.fullmatch(r"[0-9a-fA-F]{40}", capture_commit) is None:
@@ -230,8 +230,8 @@ def _validate_manifest(value: object) -> PilotManifest:
         if document[key] != expected or type(document[key]) is not type(expected):
             raise QuotePilotReportError(f"Manifest {key} must be {expected!r}.")
 
-    start_text = _required_text(document["window_start_utc"], "window_start_utc", 20)
-    end_text = _required_text(document["window_end_utc"], "window_end_utc", 20)
+    start_text = _required_text(document["window_start_utc"], "window_start_utc", 64)
+    end_text = _required_text(document["window_end_utc"], "window_end_utc", 64)
     start_ms = _utc_milliseconds(start_text, "window_start_utc")
     end_ms = _utc_milliseconds(end_text, "window_end_utc")
     if start_ms % CADENCE_MS != 0 or end_ms % CADENCE_MS != 0:
