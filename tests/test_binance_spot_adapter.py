@@ -1253,9 +1253,11 @@ async def test_binance_exchange_info_filters_preserve_market_notional_flags() ->
         client_order_id="market-filter-example",
         created_at=clock.now_utc(),
     )
+    # The production MARKET preflight has no notional reference when both
+    # NOTIONAL applicability flags are false. The filter must not require one.
     assert rules.validate_order(
         market_order,
-        reference_price=Decimal("100"),
+        reference_price=None,
     ) == ()
     limit_order = OrderRequest(
         instrument=pair,
@@ -1270,6 +1272,71 @@ async def test_binance_exchange_info_filters_preserve_market_notional_flags() ->
         limit_order,
         reference_price=Decimal("100"),
     )
+
+
+@pytest.mark.parametrize(
+    ("minimum_applies", "maximum_applies"),
+    [(True, False), (False, True)],
+)
+def test_market_order_requires_reference_when_any_notional_bound_applies(
+    minimum_applies: bool,
+    maximum_applies: bool,
+) -> None:
+    clock = FakeClock()
+    pair = instrument()
+    rules = SymbolRules(
+        instrument=pair,
+        price_tick=None,
+        quantity_step=None,
+        minimum_quantity=None,
+        maximum_quantity=None,
+        minimum_notional=Decimal("10"),
+        maximum_notional=Decimal("100"),
+        minimum_notional_applies_to_market=minimum_applies,
+        maximum_notional_applies_to_market=maximum_applies,
+    )
+    market_order = OrderRequest(
+        instrument=pair,
+        side=OrderSide.BUY,
+        order_type=OrderType.MARKET,
+        quantity=Decimal("1"),
+        client_order_id="market-notional-reference-required",
+        created_at=clock.now_utc(),
+    )
+
+    assert rules.validate_order(market_order, reference_price=None) == (
+        "notional_reference_price_unavailable",
+    )
+
+
+def test_limit_order_still_requires_reference_when_market_notional_flags_are_false() -> None:
+    clock = FakeClock()
+    pair = instrument()
+    rules = SymbolRules(
+        instrument=pair,
+        price_tick=None,
+        quantity_step=None,
+        minimum_quantity=None,
+        maximum_quantity=None,
+        minimum_notional=Decimal("10"),
+        maximum_notional=Decimal("100"),
+        minimum_notional_applies_to_market=False,
+        maximum_notional_applies_to_market=False,
+    )
+    limit_order = OrderRequest(
+        instrument=pair,
+        side=OrderSide.BUY,
+        order_type=OrderType.LIMIT,
+        quantity=Decimal("1"),
+        limit_price=Decimal("20"),
+        client_order_id="limit-notional-reference-required",
+        created_at=clock.now_utc(),
+    )
+
+    assert rules.validate_order(limit_order, reference_price=None) == (
+        "notional_reference_price_unavailable",
+    )
+
     rate_limits = await adapter.get_rate_limits()
     assert rate_limits[0].capacity == 6000
     await adapter.close()
