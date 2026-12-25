@@ -764,19 +764,24 @@ def test_inference_with_clock_moving_backwards_is_rejected() -> None:
         )
 
 
-def test_forecast_exceeding_maximum_inference_delay_is_rejected() -> None:
+def test_event_time_offset_can_exceed_inference_delay_when_call_is_fast() -> None:
     features_as_of = NOW - timedelta(seconds=10)
+    generated_at = NOW - timedelta(seconds=4)
     module = AIPredictionDecisionModule(
-        FixedModel(make_forecast(generated_at=NOW - timedelta(seconds=4))),
+        FixedModel(make_forecast(generated_at=generated_at)),
         clock=FixedClock(NOW),
     )
 
-    with pytest.raises(ModelForecastError, match="maximum inference delay"):
-        module.predict(
-            make_analysis(as_of=features_as_of),
-            HORIZON,
-            estimated_round_trip_cost=Decimal("0.001"),
-        )
+    assessment = module.predict(
+        make_analysis(as_of=features_as_of),
+        HORIZON,
+        estimated_round_trip_cost=Decimal("0.001"),
+    )
+
+    assert generated_at - features_as_of > module.config.maximum_inference_delay
+    assert assessment.forecast.generated_at == generated_at
+    assert assessment.inference_completed_at == NOW
+    assert assessment.decision.assessed_at == NOW
 
 
 def test_forecast_horizon_must_match_request() -> None:
