@@ -663,6 +663,51 @@ def test_mismatched_analysis_instrument_is_rejected() -> None:
         )
 
 
+def test_forecast_generated_after_current_clock_is_rejected() -> None:
+    module = AIPredictionDecisionModule(
+        FixedModel(make_forecast(generated_at=NOW + timedelta(seconds=4))),
+        clock=FixedClock(NOW),
+    )
+
+    with pytest.raises(ModelForecastError, match="later than the current clock"):
+        module.predict(
+            make_analysis(as_of=NOW),
+            HORIZON,
+            estimated_round_trip_cost=Decimal("0.001"),
+        )
+
+
+def test_forecast_generated_at_current_clock_is_allowed() -> None:
+    module = AIPredictionDecisionModule(
+        FixedModel(make_forecast(generated_at=NOW)),
+        clock=FixedClock(NOW),
+    )
+
+    assessment = module.predict(
+        make_analysis(as_of=NOW),
+        HORIZON,
+        estimated_round_trip_cost=Decimal("0.001"),
+    )
+
+    assert assessment.forecast.generated_at == NOW
+    assert assessment.decision.assessed_at == NOW
+
+
+def test_forecast_exceeding_maximum_inference_delay_is_rejected() -> None:
+    features_as_of = NOW - timedelta(seconds=10)
+    module = AIPredictionDecisionModule(
+        FixedModel(make_forecast(generated_at=NOW - timedelta(seconds=4))),
+        clock=FixedClock(NOW),
+    )
+
+    with pytest.raises(ModelForecastError, match="maximum inference delay"):
+        module.predict(
+            make_analysis(as_of=features_as_of),
+            HORIZON,
+            estimated_round_trip_cost=Decimal("0.001"),
+        )
+
+
 def test_forecast_horizon_must_match_request() -> None:
     other_horizon = PredictionHorizon("4h", timedelta(hours=4))
     module = AIPredictionDecisionModule(
