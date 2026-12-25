@@ -2,12 +2,13 @@
 
 Date: 25 December 2026  
 Issue: [#344 — production early-surge forecast design](https://github.com/NOMORE-M/crypto-ai-trader/issues/344)  
-Design baseline: main at d800a0f16c8115626208f23cf45c45e39728dab0.  
+Original design baseline: main at d800a0f16c8115626208f23cf45c45e39728dab0.  
+Contract-correction baseline: main at 7e39dd8c2aff6b94f1d6e209cc6aa373a05bbd6e (after merged PR #355).  
 Cohort dependency: [#347 proposal / PR #352](https://github.com/NOMORE-M/crypto-ai-trader/pull/352), merged at d800a0f16c8115626208f23cf45c45e39728dab0.
 
 ## Disposition and scope
 
-This note proposes an independently fitted early-event forecast conditional on the quiet-base population Q_t. It is a design deliverable only. It does not approve production labels, features, model artifacts, inference, decisions, training, replay, evaluation, threshold changes, promotion or live activity.
+This note records the accepted research design for an independently fitted early-event forecast conditional on the quiet-base population Q_t, including the research-lead corrections made after PR #353. It remains a design deliverable only. It does not approve production labels, features, model artifacts, inference, decisions, training, replay, evaluation, threshold changes, promotion or live activity.
 
 The intended first product population is source-backed ordinary crypto-native Binance Spot. The research lead has accepted exclusion of exact-identity bStocks/tokenised securities from this initial population. Unmatched historical symbols remain unknown and excluded, not presumed ordinary crypto. PR #352's current proposal admits zero exact historical symbols under the complete corporate-action source-history standard. Consequently there is presently no approved historical cohort on which to train, calibrate or evaluate this design. A later exact-identity and event-coverage decision, plus the independent issue #94 acceptance, is required before any owner-data or real-data work.
 
@@ -100,7 +101,7 @@ The existing synthetic contract uses H/3 as its reference early definition. It i
 
 A fixed window equal to or longer than H collapses to the full-horizon target and is not a distinct early-timing task. Do not report it as an early success. Where a 5m event target uses a 5m candle, the recorded candle close-time upper bound (not an idealised exact five-minute instant) is compared with τ.
 
-**Recommended candidate primary cutoff:** τ_H = min(H/3, 15m). This retains the current first-third reference as an upper bound while preventing an "early" label from stretching beyond a 15-minute action window. It gives 5m for H=15m, 10m for H=30m, and 15m for H>=1h. This is a design recommendation for research-lead approval, not a frozen production threshold.
+**Research-lead accepted primary validation candidate:** τ_H = min(H/3, 15m). This is accepted for validation comparisons only; it is not a production-frozen target, threshold or decision policy. This retains the current first-third reference as an upper bound while preventing an "early" label from stretching beyond a 15-minute action window. It gives 5m for H=15m, 10m for H=30m, and 15m for H>=1h. This is a design recommendation for research-lead approval, not a frozen production threshold.
 
 Also evaluate the standalone H/3 reference and fixed 5m, 15m and 30m alternatives. For each distinct (H, τ), fit/calibrate a separate four-state baseline on the same Q_t row IDs and same partition map. Deduplicate identical candidates (for example H/3 and fixed 5m at H=15m) and mark τ>=H candidates as full-horizon-only. Select the primary τ using validation only under the pre-registered false-alert budget described in section 8; never select it by the final temporal test, unseen instruments or economic result.
 
@@ -140,31 +141,34 @@ Temperature scaling is a suitable low-parameter multiclass starting point becaus
 
 ## 5. Event identity, deduplication and earliest warning
 
-Row-level Q_t labels overlap: adjacent feature times can describe the same underlying upward move. Counting each successful row as a separate event inflates the recall denominator and gives repeated warnings credit for one price excursion. The model score must not define the event identity.
+Adjacent Q_t rows overlap and may describe the same underlying price move. They must not be counted as independent surge events. Event identity is defined from the quiet-base episode and exact instrument, never from a forecast score.
 
-**Proposed deterministic episode definition for research-lead approval:**
+**Accepted research-lead contract:**
 
-1. Key data by exact exchange, market type, product type, symbol and 5m timeframe. Walk the full completed feature-time grid chronologically and calculate Q_t without forecasts.
-2. A Q episode begins at the first Q_t=1 row after a re-arm. Consecutive Q_t=1 rows on consecutive 5m feature timestamps remain in the same episode. A gap, invalid row or Q_t=0 ends the active run.
-3. A Q_t=0 row or data gap ends the active run but does not by itself permit a new event. For re-arm, first wait for the episode's canonical terminal time: the earliest stop/target barrier time among its rows, or the full H expiry when no row has a barrier event. Then require twelve contiguous completed 5m candles whose open times are strictly after that terminal candle/expiry, whose combined range is <=1%, and whose low is positive; the following completed feature candle must close <= the new low × (1 + 0.05/3). Those twelve reset candles cannot overlap the prior episode's terminal candle or its earlier base. Only the next valid Q_t row can start the next episode. If no such reset occurs, do not create another event.
-4. The stable episode key is the exact instrument identity + timeframe + horizon + episode-start feature_as_of timestamp. The persisted/reporting event_id is a SHA-256 of that canonical key. The rule is deterministic, uses no model output and must be fixed before any evaluation.
-5. For each episode, collect all valid Q_t rows and their first-target/stop outcome times. An episode is an early event if at least one row in that episode has an early_target under the chosen τ. Count it once. Retain the earliest canonical target-touch close-time upper bound as the event time and retain all source row IDs for audit. A late-only episode remains a full-horizon surge but is not an early event.
-6. A warning is valid only when its Q_t feature_as_of is strictly before the canonical event target time and the event target lies within τ from that row's next-candle-open anchor. For each event, count at most one true detection: the earliest valid threshold-crossing warning. Keep later alerts for diagnostics, not extra true positives.
-7. A threshold-crossing episode with no early_target is one false early-alert episode, classified separately as late_target-only, stop_first or no_event. Count false alarms per complete eligible instrument-day and report the denominator of complete scan days; a day with missing scans must not dilute the rate.
+1. Key the completed feature grid by exact exchange, market type, product type, symbol and 5m timeframe. Calculate Q_t over the full grid without forecasts. Consecutive Q_t=1 rows on consecutive completed 5m feature timestamps form one active Q episode. A Q_t=0 row, invalid row or data gap ends that active run but does not itself re-arm the instrument.
+2. Define the stable `q_episode_id` as a SHA-256 of the canonical exact-instrument identity + 5m timeframe + episode-start `feature_as_of` timestamp. This identity is independent of horizon H, early window τ and model score.
+3. For evaluation, derive a separate `event_evaluation_id = (q_episode_id, H, τ_id)`. Keep results separate by H and τ. Never add or pool counts across horizons/windows as if they were distinct physical market events.
+4. A Q episode cannot re-arm at its first or earliest barrier. For every Q_t row in the episode and every configured horizon H, define that row/horizon's outcome-finalisation time as its first target/stop barrier time when a barrier occurs within H; otherwise use the full-H expiry. The episode's re-arm time is the **latest** of those finalisation times across all rows and configured horizons. This makes the Q episode identity/re-arm independent of whichever horizon is later reported.
+5. If any required forward interval is incomplete or gapped, it is excluded/censored and is not converted to `no_event`. Do not re-arm on the basis of an unresolved outcome; wait until all required row/horizon outcomes are finalised or leave the episode unrearmed for that evaluation set.
+6. Only after the latest finalisation time, require twelve contiguous completed 5m reset candles with open times strictly after that time, a positive low, and combined range `(max(high)-min(low))/min(low) <= 1%`. These reset candles must not overlap any prior episode base or any prior outcome-finalisation candle. The following completed feature candle must close at or below the new reset low × (1 + 0.05/3). Only the next valid Q_t row may begin a new `q_episode_id`.
+7. For each `event_evaluation_id`, retain all source Q_t row IDs and row-specific outcomes. It is an early event if at least one row in that Q episode reaches the target before the selected τ and before the stop. Count it once for that H/τ variant. Retain the earliest qualifying target-candle close-time upper bound as that event's canonical target time. A late-only episode remains a full-horizon surge but is not an early event.
+8. A warning is available only at `forecast.generated_at`, not at the earlier input cutoff. It is valid only when `forecast.generated_at < canonical_target_time` and the event target falls within τ measured from that row's next-future-candle-open anchor. Credit at most one true detection per `event_evaluation_id`: its earliest valid threshold-crossing forecast. Keep later warnings for diagnostics, not additional true positives.
+9. A threshold-crossing episode with no early target is one false early-alert episode, classified separately as late-target-only, stop-first or no-event. Count false alarms against fully observed cohort days as defined in Section 8, and also report false alerts per eligible instrument-day and per instrument.
 
-The event episode/re-arm algorithm is itself a target contract and needs research-lead review before implementation. Synthetic cases must prove: repeated Q_t alarms for one surge count once; a late-only event is not early; an event after a valid re-arm gets a new event_id; overlapping horizon rows do not double count one event; and a warning at or after target touch cannot capture that event.
+The event segmentation and re-arm rule is part of the target/evaluation contract and must be frozen before implementation or validation. Synthetic cases must prove that adjacent Q rows count once, horizon variants are not pooled, a late-only event is not early, no new episode starts before the latest prior outcome finalisation, twelve reset bars are required, unresolved forward history does not re-arm, and a forecast generated at/after target time cannot detect that event.
 
 ### Event metrics
 
 Primary:
-- event recall = distinct eligible early-event episodes with at least one valid pre-event warning / all distinct eligible early-event episodes;
-- false early-alert episodes per complete eligible instrument-day;
-- warning lead time = canonical target-candle close-time upper bound minus earliest valid warning feature_as_of, strictly positive;
-- first-warning timestamp, event timestamp, base-low candle/time, horizon H, cutoff τ and exact product identity for each N=1/case-level event.
+- event recall = distinct eligible early `event_evaluation_id` values with at least one valid pre-event forecast / all distinct eligible early `event_evaluation_id` values, reported separately for each H/τ;
+- false early-alert episodes per complete eligible-cohort UTC day, with the pre-registered budget B in Section 8;
+- false early-alert episodes per eligible instrument-day and per instrument;
+- warning lead time = canonical target-candle close-time upper bound minus the earliest valid `forecast.generated_at`, strictly positive;
+- first-warning generation timestamp, separate feature-data cutoff, event timestamp, base-low candle/time, H, τ, exact product identity and source row IDs for each N=1/case-level event.
 
-Also report row-level early/late/stop/no-event precision/recall, class confusion matrix, p_early and p_any calibration, multiclass Brier/log loss, per-class reliability, false warnings by UTC time window and instrument, and support/exclusion counts.
+Also report row-level early/late/stop/no-event precision/recall, class confusion matrix, p_early and p_any calibration, multiclass Brier/log loss, per-class reliability, false warnings by UTC time window and instrument, and support/exclusion counts. Preserve exact case-level results for N=1 with an explicit small-sample caveat. Do not impose >=70% observed trade precision, win rate, or an executed-trade count as the primary success criterion.
 
-Keep the existing Entry-low quality / Capture ratio / Exit giveback / MAE / base-low lead-time metrics as separate execution diagnostics. The existing contract defines base-low lead as signal feature time relative to the candle containing L; do not silently relabel it as event-warning lead time. Preserve exact case-level results for N=1 with an explicit small-sample caveat. Do not impose >=70% observed trade precision, win rate, or an executed-trade count as the primary success criterion.
+Keep Entry-low quality, Capture ratio, Exit giveback, MAE and base-low lead-time as separate execution diagnostics. Base-low lead remains the signal feature time relative to the candle containing L; it is not event-warning lead time. Event-warning lead uses `forecast.generated_at` only.
 
 ## 6. Splits, purging and leakage controls
 
@@ -178,29 +182,32 @@ Fit scaling/model weights only on training; calibration only on an earlier purge
 
 ## 7. Execution feasibility as a separate axis
 
-A forecast event is counted as detected whether or not it can be traded; executable entry is then assessed separately. For each earliest valid warning, evaluate a new paper-only order attempt with the matching instrument and time:
-- use a positive, non-crossed point-in-time ask for BUY and bid for SELL/exit; a BUY consumes ask and that ask already includes displayed spread;
-- quote receive time must be at/after order submission and no later than simulated fill time; enforce the existing maximum quote age (2 seconds in the synthetic evaluator); never use a future, stale, mismatched or locked quote;
-- enforce tick, lot, minimum quantity/notional and the decision's maximum_entry_unit_cost; calculate the cap from Q_t's L × (1 + 0.05/3);
-- apply slippage once, round BUY execution price up and quantity down, add one entry-side fee, and compare the complete all-in per-unit debit with the cap before any fill/accounting mutation; do not add spread twice or double fees;
-- record partial fills, unfilled remainder and expiry/cancellation (the existing synthetic execution contract uses a 2-second order lifetime); never assume the requested quantity fully filled;
-- use the existing paper LONG protective path (initial 6% stop, trailing activation +5%, trailing distance 2%, horizon-close fallback), preserving conservative candle ordering. Do not introduce a second matcher.
+A forecast event is counted as detected whether or not it can be traded; executable entry is assessed separately. For each earliest valid warning:
+- Use `warning_available_at = forecast.generated_at`. Keep `feature_as_of` as the input-data cutoff only.
+- Set `order_submitted_at = max(forecast.generated_at, first_future_candle.open_time)`. Never back-date an order to the next-candle open when forecast generation occurs later.
+- A quote may fill only when it matches the exact instrument, `quote.received_at >= order_submitted_at`, `quote.received_at <= simulated_fill_at`, and `simulated_fill_at <= order_submitted_at + market_order_max_lifetime`. Enforce the configured quote-age bound at fill (2 seconds in the existing synthetic evaluator). Start the order lifetime at `order_submitted_at`, not at feature cutoff or candle open.
+- Use a positive, non-crossed point-in-time ask for BUY and bid for SELL/exit; a BUY consumes ask and that ask already includes displayed spread.
+- Enforce tick, lot, minimum quantity/notional and the decision's `maximum_entry_unit_cost`; calculate the cap from Q_t's L × (1 + 0.05/3).
+- Apply slippage once, round BUY execution price up and quantity down, add one entry-side fee, and compare the complete all-in per-unit debit with the cap before any fill/accounting mutation; do not add spread twice or double fees.
+- Record partial fills, unfilled remainder and expiry/cancellation (the existing synthetic execution contract uses a 2-second order lifetime); never assume the requested quantity fully filled.
+- One top-of-book observation may supply its displayed size only once per exact-instrument simulated order. Repeated normalized UTC receive timestamps are duplicate observations even if their simulated fill timestamps differ; the H-007 one-use rule is in merged PR #355.
+- Use the existing paper LONG protective path (initial 6% stop, trailing activation +5%, trailing distance 2%, horizon-close fallback), preserving conservative candle ordering. Do not introduce a second matcher.
 
-Report (a) event recall, (b) warning lead time, (c) quote/filter coverage, (d) entry fill feasibility, (e) partial/unfilled rates, and (f) after-cost outcomes separately. A forecast can be correct and still be unfillable because the next ask is stale, unavailable, above the all-in cap or fails a filter. Withhold aggregate after-cost expectancy if any selected signal lacks complete quote/filter-based execution evidence, as required by the existing contract. These are paper/synthetic estimates, not exchange-fill or live-performance evidence.
+A forecast can be a correct early detection and still be unfillable because the next ask is stale, unavailable, above the all-in cap or fails an exchange filter. Report separately: (a) event recall, (b) warning lead time, (c) quote/filter coverage, (d) entry fill feasibility, (e) partial/unfilled rates and (f) after-cost outcomes. Withhold aggregate after-cost expectancy if any selected signal lacks complete quote/filter-based execution evidence, as required by the existing contract. These are paper/synthetic estimates, not exchange-fill or live-performance evidence.
 
-See [model_signal.md — execution/cost/metric contract](https://github.com/NOMORE-M/crypto-ai-trader/blob/d800a0f16c8115626208f23cf45c45e39728dab0/docs/contracts/model_signal.md#L160-L230), [surge_evaluation.py — quote timing and execution](https://github.com/NOMORE-M/crypto-ai-trader/blob/d800a0f16c8115626208f23cf45c45e39728dab0/src/crypto_trader/surge_evaluation.py#L325-L450), and [trading_execution.py — capped paper BUY matching](https://github.com/NOMORE-M/crypto-ai-trader/blob/d800a0f16c8115626208f23cf45c45e39728dab0/src/crypto_trader/trading_execution.py#L3405-L3690).
+See [model_signal.md — execution/cost/metric contract](https://github.com/NOMORE-M/crypto-ai-trader/blob/7e39dd8c2aff6b94f1d6e209cc6aa373a05bbd6e/docs/contracts/model_signal.md#L160-L255), [W1 timestamp review and handoffs PR #354](https://github.com/NOMORE-M/crypto-ai-trader/pull/354), [surge_evaluation.py — quote timing and execution](https://github.com/NOMORE-M/crypto-ai-trader/blob/7e39dd8c2aff6b94f1d6e209cc6aa373a05bbd6e/src/crypto_trader/surge_evaluation.py#L325-L450), and [trading_execution.py — capped paper BUY matching](https://github.com/NOMORE-M/crypto-ai-trader/blob/7e39dd8c2aff6b94f1d6e209cc6aa373a05bbd6e/src/crypto_trader/trading_execution.py#L3405-L3690).
 
 ## 8. Validation-only window and probability-cutoff selection
 
 The legacy 0.70 threshold remains attached only to the full-horizon benchmark. It is not copied as an early-probability threshold and is not interpreted as empirical precision.
 
-Before any eligible data is examined, the research lead must pre-register:
-- the selected candidate window family (recommended τ_H, plus H/3 and fixed-window challengers);
-- the maximum acceptable false early-alert episode budget B per complete eligible instrument-day;
-- any minimum quote/filter coverage requirement for reporting executable outcomes;
-- the candidate probability-cutoff grid and tie-breaking rule.
+Before any eligible data is examined, freeze:
+- the selected candidate window family (accepted primary validation candidate τ_H = min(H/3, 15m), plus H/3 and distinct fixed 5m/15m/30m challengers);
+- **B = 0.1 false early-alert episodes per complete eligible-cohort UTC day**, calculated as total false early-alert episodes divided by the number of complete cohort-days across the untouched validation-audit interval;
+- the candidate probability-cutoff grid and tie-breaking rule;
+- any later minimum quote/filter coverage floor before the relevant data is examined. No numeric quote-coverage floor is set by this design while the admitted historical cohort is empty.
 
-For each candidate τ, fit and calibrate independently. Evaluate a frozen probability-cutoff grid on the validation-audit partition only. Choose the cutoff with the highest event recall while satisfying the pre-registered false-alert budget B; tie-break by lower false-alert rate, then longer median warning lead, then higher cutoff. Do not optimise observed trade precision/win rate or maximize partial-subset PnL. If no cutoff meets B, return no approved decision threshold and report the validation frontier. If B has not been specified, report the recall/false-alert frontier and do not choose a production cutoff. Then freeze τ and cutoff before one final temporal-test and unseen-instrument report.
+For each candidate τ, fit and calibrate independently. Evaluate a frozen probability-cutoff grid on the validation-audit partition only. Choose the cutoff with the highest event recall while satisfying the pre-registered false-alert budget B; tie-break by lower false-alert rate, then longer median warning lead, then higher cutoff. Do not optimise observed trade precision/win rate or maximize partial-subset PnL. If no cutoff meets B, return no approved decision threshold and report the validation frontier. A complete eligible-cohort UTC day requires the full expected completed 5m feature-scan grid for every instrument in the separately approved eligible cohort; Q_t=0 rows count as observed scans. If any eligible instrument is missing required scan intervals, that cohort-day is incomplete and is excluded from the B denominator, not treated as a zero-alert day. Also report false alerts per eligible instrument-day and per instrument. The budget is a validation constraint, not a measured capability or production guarantee. If no candidate meets B, report no qualifying cutoff and the recall/false-alert frontier; do not relax B after inspecting results. Then freeze τ and cutoff before one final temporal-test and unseen-instrument report.
 
 This selects a warning policy, not a production trading policy. Any policy that consumes the new probability requires separate research-lead approval, a reviewed production change, its own exact-head VM run, and #94/evidence authorization where applicable.
 
@@ -251,9 +258,11 @@ A coherent model output such as (p_early, p_late, p_stop, p_no_event) = (0.20, 0
 
 ### Event and execution boundaries
 
-Two qualifying warnings for the same Q episode and one target episode count as one detected event; only the earliest valid warning is credited. A warning whose feature_as_of equals or follows the target-touch close-time upper bound is not a pre-event detection. A second surge after the defined 12-bar quiet-base re-arm receives a new event ID.
+Two qualifying warnings for the same `event_evaluation_id` count as one detection, credited to the earliest forecast actually available before the target. A forecast whose `generated_at` equals or follows the target-touch close-time upper bound is late/missed even if its `feature_as_of` precedes the target. `q_episode_id` remains independent of H/τ, and a separate evaluation ID is used for each H/τ variant. A second surge receives a new episode ID only after the latest outcome finalisation across every prior episode row/horizon and twelve qualifying reset bars.
 
-A correctly predicted early event whose next positive ask is stale, missing, locked or makes the all-in debit exceed L × (1 + 0.05/3) remains a detected forecast but an unfilled/infeasible entry. It must not be silently counted as a trade or assigned a free fill.
+A correctly predicted early event whose next positive ask is stale, missing, locked or makes the all-in debit exceed L × (1 + 0.05/3) remains a detected forecast but an unfilled/infeasible entry. Its order submission cannot precede `max(forecast.generated_at, first_future_candle.open_time)`; a quote received before that time cannot fill it. It must not be silently counted as a trade or assigned a free fill.
+
+Synthetic delayed-forecast example: the first future candle opens at 10:05:00 and the forecast is generated at 10:06:00. An otherwise valid quote received at 10:05:30 is ineligible; the order may be submitted only at 10:06:00 and a fresh quote received at/after then may fill within the configured two-second lifetime. For event scoring, with a canonical target time of 10:10:00, a forecast generated at 10:09:00 receives one minute of warning lead; the same feature row forecast generated at 10:10:00 or later is late and receives no event credit.
 
 ## 11. Research context and what it does not prove
 
@@ -273,19 +282,20 @@ Before any model implementation is proposed for production, a separate synthetic
 5. Four-state probabilities sum to one, are finite and bounded, and p_early <= p_any by derivation.
 6. Missing class support returns insufficient/unavailable and uncalibrated status; no oversampling/fabricated class examples.
 7. Independent training normalization, softmax fitting and calibration-fit temperature; no full-horizon weight/temperature reuse; calibration audit and test untouched.
-8. Stable Q episode IDs and re-arm; adjacent warnings count once; a new quiet-base reset produces a new event; earliest warning must be strictly before target.
+8. Stable horizon-independent q_episode_id, separate event_evaluation_id per H/τ, no cross-horizon pooling, re-arm only after the latest outcome finalisation across every prior row/horizon, twelve non-overlapping reset bars, and no re-arm from incomplete outcomes.
 9. Same row IDs, event IDs, instrument holdout and split cutoffs reused across all τ variants; full H outcome windows purged even for short τ.
 10. Event recall denominator and numerator hand-computed; false early-alert episodes per complete instrument-day; separate late-only, stop and no-event false-alert causes; explicit N=1 reporting.
 11. Point-in-time ask/bid, stale/future/mismatched/locked quote rejects, fee/slippage once, tick/lot and min filters, per-fill all-in cap, partial/unfilled expiry and no ledger mutation after rejected fills.
-12. Forecast event recall remains independent of execution feasibility; no missing quote or filter becomes a free fill or a zero-cost return.
+12. Forecast event recall remains independent of execution feasibility; no missing quote or filter becomes a free fill or a zero-cost return. Warning availability must use forecast.generated_at; order submission must use max(generated_at, first_future_candle.open_time), with a delayed-generation quote regression.
 
-## 13. Research-lead decisions requested
+## 13. Research-lead decisions recorded and remaining gates
 
-1. Approve or revise the recommended early cutoff τ_H=min(H/3,15m), while retaining H/3 and fixed 5m/15m/30m challengers.
-2. Approve the deterministic Q-episode/event ID and 12-bar quiet-base re-arm definition, or supply a replacement event segmentation rule before implementation.
-3. Approve the four-state deterministic softmax baseline as the first architecture, conditional on synthetic correctness and adequate natural class support; retain competing-risk hazard as a later option.
-4. Pre-register the false-alert episode budget B and any execution-coverage floor before validation-based probability cutoff selection.
-5. Confirm that no early model can be trained/evaluated until a non-empty exact ordinary-crypto cohort and source-coverage interval are separately approved; current admitted symbol set remains empty.
+1. **Early window accepted for validation:** τ_H=min(H/3,15m) is the primary candidate; retain H/3 and distinct fixed 5m/15m/30m challengers, deduplicating equivalent/full-horizon windows. No production target or threshold is frozen.
+2. **Four-state baseline accepted as first candidate:** regularised deterministic multinomial logistic/softmax, only when natural class support is adequate in training, calibration-fit and audit partitions. No class merging, fabricated examples or oversampling to force support; otherwise output remains unavailable/insufficient.
+3. **Episode identity/re-arm corrected:** horizon-independent `q_episode_id`; separate `event_evaluation_id` per H/τ; re-arm after the latest outcome-finalisation time across all prior episode rows and configured horizons plus twelve non-overlapping reset bars.
+4. **Forecast-availability timing accepted:** warning time and lead time use `forecast.generated_at`; actual order submission is `max(forecast.generated_at, first_future_candle.open_time)`. See W1 H-008/H-009 handoffs in PR #354.
+5. **False-alert budget pre-registered:** B=0.1 false early-alert episodes per fully observed eligible-cohort UTC day on the validation-audit interval. No quote-coverage floor is selected yet; any such floor must be fixed before eligible data are examined.
+6. **Hard data gate remains:** no early model may be trained or evaluated until a non-empty exact ordinary-crypto cohort and supported source-coverage interval are separately approved and issue #94 is accepted. The current admitted historical exact-symbol set remains empty.
 
 ## Safety, limitations and explicit non-actions
 
