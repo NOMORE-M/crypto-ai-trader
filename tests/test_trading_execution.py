@@ -889,6 +889,55 @@ async def test_sell_below_minimum_after_tick_rounding_leaves_financial_state_unc
     await module.close()
 
 
+@pytest.mark.asyncio
+async def test_marketable_limit_buy_preflights_rounded_executable_minimum() -> None:
+    instrument = make_instrument(
+        min_notional=Decimal("100.075"),
+        price_increment=Decimal("0.05"),
+    )
+    clock = FakeClock()
+    module, source = make_module(instrument, clock)
+    opened = await module.submit_order(
+        make_order(instrument, clock, "open-before-limit-buy-minimum")
+    )
+    assert opened.status is OrderStatus.FILLED
+    before = _paper_money_snapshot(module)
+    before_position = await module.get_position(instrument)
+    assert before_position is not None
+    assert before_position.mark_price == Decimal("100")
+
+    # The LIMIT price clears min-notional (101), but the marketable ask
+    # rounds adversely up to 100.05, which is below the 100.075 minimum.
+    source.set_quote(instrument, last="110", bid="99", ask="100.02")
+    rejected = await module.submit_order(
+        make_order(
+            instrument,
+            clock,
+            "limit-buy-below-executable-minimum",
+            quantity="1",
+            order_type=OrderType.LIMIT,
+            limit_price="101",
+        )
+    )
+
+    details = await module.get_order_details("limit-buy-below-executable-minimum")
+    assert rejected.status is OrderStatus.REJECTED
+    assert rejected.filled_quantity == Decimal("0")
+    assert rejected.fee_amount == Decimal("0")
+    assert details is not None
+    assert details.rejection_reasons == ("minimum_order_notional_not_met",)
+    assert details.fills == ()
+    assert _paper_money_snapshot(module) == before
+    after_position = await module.get_position(instrument)
+    assert after_position is not None
+    assert after_position.mark_price == before_position.mark_price
+    assert after_position.quantity == before_position.quantity
+    reconciliation = module.reconciliation_report()
+    assert reconciliation.consistent
+    assert reconciliation.issues == ()
+    await module.close()
+
+
 @pytest.mark.parametrize(
     ("later_bid", "expected_status"),
     (
