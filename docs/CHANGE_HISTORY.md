@@ -2566,3 +2566,9 @@ VM result: fresh exact-head Ruff, strict mypy and pytest validation pending.
 - **Scope:** `src/crypto_trader/surge_evaluation.py`, `tests/test_surge_evaluation.py`, and research-only additions to `docs/contracts/model_signal.md`.
 - **Result boundary:** deterministic synthetic point-in-time cohort and quote/fill replay correctness only. No owner data, real-data replay, training, backfill, held-out economic/OOS evaluation or market-performance claim.
 - **Safety:** production labels/features/decisions/routing/promotion were not changed; issue #94 remains OPEN / NOT ACCEPTED and paper/live-disabled safeguards remain in force.
+
+## PR #424 — docs(review): W1 post-merge review of inference completion gate
+- Merged (UTC): pending
+- Merge commit: pending
+- Pull request: [#424](https://github.com/NOMORE-M/crypto-ai-trader/pull/424)
+- Summary: Recorded W1's post-merge review of W2 PR #415, including the CHANGES REQUESTED finding and H-W1-to-W2-014 handoff separating measured inference duration from forecast/event time.
