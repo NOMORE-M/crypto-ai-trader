@@ -881,7 +881,8 @@ async def test_sell_below_minimum_after_tick_rounding_leaves_financial_state_unc
     assert _paper_money_snapshot(module) == before
     position = await module.get_position(instrument)
     assert position.quantity == Decimal("1")
-    assert position.mark_price == Decimal("101.15")
+    # The mark remains the prior ticker last_price; 101.15 was the BUY fill.
+    assert position.mark_price == Decimal("100")
     reconciliation = module.reconciliation_report()
     assert reconciliation.consistent
     assert reconciliation.issues == ()
