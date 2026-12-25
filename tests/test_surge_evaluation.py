@@ -1330,6 +1330,32 @@ def test_incomplete_longer_horizon_censors_episode_and_prevents_rearm() -> None:
     assert cohort.exclusions["prior_episode_outcome_unresolved"] > 0
 
 
+def test_late_threshold_crossing_outside_tau_is_not_a_false_early_alert() -> None:
+    series = make_q_event_series(
+        target=False,
+        generated_at_by_index={
+            12: make_candle(
+                make_instrument("QEVENT/USDT"), 13, "100.5", "101", "100", "100.8"
+            ).open_time + timedelta(minutes=5, seconds=2),
+            13: make_candle(
+                make_instrument("QEVENT/USDT"), 14, "100.5", "101", "100", "100.8"
+            ).open_time + timedelta(minutes=5, seconds=2),
+        },
+    )
+    cohort = build_surge_conditional_cohort(
+        (series,), horizons=(("15m", timedelta(minutes=15)),)
+    )
+    report = evaluate_surge_event_episodes(
+        (series,),
+        cohort,
+        tau_variants={"15m": (("five", timedelta(minutes=5)),)},
+    )
+
+    assert report.episodes[0].first_alert_generated_at is None
+    assert report.episodes[0].false_alert_class is None
+    assert report.by_horizon_window["15m|five"].false_alert_episode_count == 0
+
+
 def test_false_alerts_require_a_fully_scanned_eligible_utc_day() -> None:
     complete_series = make_complete_scan_event_series()
     complete_cohort = build_surge_conditional_cohort(
