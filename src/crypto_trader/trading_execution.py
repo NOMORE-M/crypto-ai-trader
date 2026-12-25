@@ -3323,7 +3323,6 @@ class TradingExecutionModule(OrderExecutor):
             if order.side is OrderSide.SELL and ticker.bid_price is None:
                 return await self._match_order(order, ticker)
 
-            self.store.update_mark(order.instrument, ticker.last_price, ticker.observed_at)
             risk = await self.risk_manager.evaluate(
                 order,
                 ticker_override=ticker,
