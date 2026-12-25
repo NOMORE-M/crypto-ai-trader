@@ -1004,11 +1004,11 @@ async def test_marketable_limit_partial_fill_keeps_order_valid_below_slice_minim
         maximum_fill_quantity_per_tick=Decimal("0.5"),
     )
 
-    # The original LIMIT order passes at 51 * 2 = 102. Its ask-side
-    # executable notional is only 50 * 2 = 100, while each 0.5 fill slice
-    # and the 1.5 residual are individually below min-notional.
-    source.set_quote(instrument, last="50", bid="49.95", ask="49.98")
-    first = await module.submit_order(
+    # The original LIMIT order passes at 51 * 2 = 102 while it is resting.
+    # When it later becomes marketable, executable notional is only 50 * 2 =
+    # 100, and each 0.5 slice plus the 1.5 residual are below min-notional.
+    source.set_quote(instrument, last="60", bid="59", ask="60")
+    resting = await module.submit_order(
         make_order(
             instrument,
             clock,
@@ -1018,7 +1018,13 @@ async def test_marketable_limit_partial_fill_keeps_order_valid_below_slice_minim
             limit_price="51",
         )
     )
+    assert resting.status is OrderStatus.OPEN
+    assert resting.filled_quantity == Decimal("0")
 
+    # Resume the persisted LIMIT against a quote whose executable notional is
+    # below the minimum; the submitted order price remains the filter basis.
+    source.set_quote(instrument, last="50", bid="49.95", ask="49.98")
+    first = (await module.process_open_orders(instruments={instrument}))[0]
     assert first.status is OrderStatus.PARTIALLY_FILLED
     assert first.filled_quantity == Decimal("0.5")
     assert first.average_fill_price == Decimal("50.00")
