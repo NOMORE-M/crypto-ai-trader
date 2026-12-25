@@ -1168,7 +1168,15 @@ class SQLitePaperTradingStore:
     def _ensure_fill_quote_provenance_columns(self) -> None:
         """Add nullable quote provenance fields; legacy fills remain unknown."""
         columns = {str(row["name"]) for row in self._connection.execute("PRAGMA table_info(paper_fills)")}
-        for name in ("quote_observed_at", "quote_bid_price", "quote_ask_price", "quote_last_price", "reference_price", "fee_rate", "slippage_basis_points"):
+        for name in (
+            "quote_observed_at",
+            "quote_bid_price",
+            "quote_ask_price",
+            "quote_last_price",
+            "reference_price",
+            "fee_rate",
+            "slippage_basis_points",
+        ):
             if name not in columns:
                 self._connection.execute(f"ALTER TABLE paper_fills ADD COLUMN {name} TEXT")
 
@@ -2465,7 +2473,14 @@ class SQLitePaperTradingStore:
                 raise PaperPortfolioError(f"Fill quote {name} price is invalid.")
         if ticker.bid_price is not None and ticker.ask_price is not None and ticker.bid_price > ticker.ask_price:
             raise PaperPortfolioError("Fill quote bid exceeds ask.")
-        if (not fee_rate.is_finite() or fee_rate < _ZERO or fee_rate >= Decimal("0.10") or not slippage_basis_points.is_finite() or slippage_basis_points < _ZERO or slippage_basis_points >= _TEN_THOUSAND):
+        if (
+            not fee_rate.is_finite()
+            or fee_rate < _ZERO
+            or fee_rate >= Decimal("0.10")
+            or not slippage_basis_points.is_finite()
+            or slippage_basis_points < _ZERO
+            or slippage_basis_points >= _TEN_THOUSAND
+        ):
             raise PaperPortfolioError("Fill fee/slippage assumptions are invalid.")
         key = _instrument_key(order.instrument)
 
@@ -3013,15 +3028,34 @@ class SQLitePaperTradingStore:
         return daily_pnl_from_fills, realised_pnl_from_fills
 
     @staticmethod
-    def _audit_fill_quote_provenance(order_rows: Sequence[sqlite3.Row], fill_rows: Sequence[sqlite3.Row], issues: list[str]) -> None:
+    def _audit_fill_quote_provenance(
+        order_rows: Sequence[sqlite3.Row],
+        fill_rows: Sequence[sqlite3.Row],
+        issues: list[str],
+    ) -> None:
         """Validate new quote snapshots while allowing wholly unknown legacy rows."""
         orders = {str(row["client_order_id"]): row for row in order_rows}
-        fields = ("quote_observed_at", "quote_bid_price", "quote_ask_price", "quote_last_price", "reference_price", "fee_rate", "slippage_basis_points")
+        fields = (
+            "quote_observed_at",
+            "quote_bid_price",
+            "quote_ask_price",
+            "quote_last_price",
+            "reference_price",
+            "fee_rate",
+            "slippage_basis_points",
+        )
         for fill in fill_rows:
             fid = str(fill["fill_id"])
             if all(fill[name] is None for name in fields):
                 continue
-            if any(fill[name] is None for name in ("quote_observed_at", "quote_last_price", "reference_price", "fee_rate", "slippage_basis_points")):
+            required = (
+                "quote_observed_at",
+                "quote_last_price",
+                "reference_price",
+                "fee_rate",
+                "slippage_basis_points",
+            )
+            if any(fill[name] is None for name in required):
                 issues.append(f"fill_quote_provenance_incomplete:{fid}")
                 continue
             order = orders.get(str(fill["client_order_id"]))
@@ -3036,7 +3070,25 @@ class SQLitePaperTradingStore:
                 bid = Decimal(fill["quote_bid_price"]) if fill["quote_bid_price"] is not None else None
                 ask = Decimal(fill["quote_ask_price"]) if fill["quote_ask_price"] is not None else None
                 expected = ask if str(fill["side"]) == OrderSide.BUY.value else bid
-                valid = (observed is not None and submitted is not None and filled is not None and submitted <= observed <= filled and last.is_finite() and last > _ZERO and reference.is_finite() and reference > _ZERO and (bid is None or (bid.is_finite() and bid > _ZERO)) and (ask is None or (ask.is_finite() and ask > _ZERO)) and (bid is None or ask is None or bid <= ask) and fee_rate.is_finite() and _ZERO <= fee_rate < Decimal("0.10") and slippage.is_finite() and _ZERO <= slippage < _TEN_THOUSAND and expected is not None and reference == expected)
+                valid = (
+                    observed is not None
+                    and submitted is not None
+                    and filled is not None
+                    and submitted <= observed <= filled
+                    and last.is_finite()
+                    and last > _ZERO
+                    and reference.is_finite()
+                    and reference > _ZERO
+                    and (bid is None or (bid.is_finite() and bid > _ZERO))
+                    and (ask is None or (ask.is_finite() and ask > _ZERO))
+                    and (bid is None or ask is None or bid <= ask)
+                    and fee_rate.is_finite()
+                    and _ZERO <= fee_rate < Decimal("0.10")
+                    and slippage.is_finite()
+                    and _ZERO <= slippage < _TEN_THOUSAND
+                    and expected is not None
+                    and reference == expected
+                )
                 if not valid:
                     issues.append(f"fill_quote_provenance_invalid:{fid}")
             except (InvalidOperation, TypeError, ValueError):
