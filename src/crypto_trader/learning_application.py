@@ -6787,21 +6787,6 @@ class LocalApplicationOrchestrator:
                 horizon_exit_at = (
                     best.features.as_of + best.decision.horizon.duration
                 )
-                submission_time = _aware(
-                    self.clock.now_utc(),
-                    "paper order submission time",
-                )
-                if horizon_exit_at <= submission_time:
-                    skipped += 1
-                    self._record_issue(
-                        cycle_id,
-                        "expired_prediction_horizon",
-                        ValueError(
-                            "Forecast outcome window expired before paper order submission."
-                        ),
-                        _application_instrument_key(instrument),
-                    )
-                    continue
                 if submitted >= self.config.maximum_orders_per_cycle:
                     skipped += 1
                     continue
@@ -6814,11 +6799,54 @@ class LocalApplicationOrchestrator:
                     if position.quantity != _ZERO:
                         skipped += 1
                         continue
+                    # This timestamp is the paper order's actual submission boundary.
+                    # Do not use the earlier feature cutoff or ticker receive time.
+                    submission_time = _aware(
+                        self.clock.now_utc(),
+                        "paper order submission time",
+                    )
+                    first_future_candle_open = (
+                        completed_candles[-1].close_time + timedelta(milliseconds=1)
+                    )
+                    if submission_time < best.forecast.generated_at:
+                        skipped += 1
+                        self._record_issue(
+                            cycle_id,
+                            "forecast_not_available_at_submission",
+                            ValueError(
+                                "Forecast was not available at paper order submission."
+                            ),
+                            _application_instrument_key(instrument),
+                        )
+                        continue
+                    if submission_time < first_future_candle_open:
+                        skipped += 1
+                        self._record_issue(
+                            cycle_id,
+                            "first_future_candle_not_open",
+                            ValueError(
+                                "The first future candle had not opened at paper order submission."
+                            ),
+                            _application_instrument_key(instrument),
+                        )
+                        continue
+                    if horizon_exit_at <= submission_time:
+                        skipped += 1
+                        self._record_issue(
+                            cycle_id,
+                            "expired_prediction_horizon",
+                            ValueError(
+                                "Forecast outcome window expired before paper order submission."
+                            ),
+                            _application_instrument_key(instrument),
+                        )
+                        continue
                     order = self._build_market_order(
                         cycle_id,
                         instrument,
                         ticker,
                         best.decision,
+                        order_submitted_at=submission_time,
                         model_registry_status=best.forecast.model_registry_status,
                     )
                     if order is None:
@@ -8439,6 +8467,7 @@ class LocalApplicationOrchestrator:
         ticker: MarketTicker,
         decision: TradeDecision,
         *,
+        order_submitted_at: datetime,
         model_registry_status: str = "unregistered",
     ) -> OrderRequest | None:
         if self.config.order_notional <= _ZERO:
@@ -8479,7 +8508,7 @@ class LocalApplicationOrchestrator:
             order_type=OrderType.MARKET,
             quantity=quantity,
             client_order_id=client_order_id,
-            created_at=_aware(self.clock.now_utc(), "order creation"),
+            created_at=_aware(order_submitted_at, "paper order submission time"),
             model_id=decision.model_id,
             model_version=decision.model_version,
             model_registry_status=model_registry_status,

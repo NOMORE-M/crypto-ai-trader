@@ -47,6 +47,8 @@ _SURGE_ENTRY_LIMIT_FRACTION = _SURGE_TARGET_RETURN / Decimal("3")
 _ZERO = Decimal("0")
 _ONE = Decimal("1")
 _DEFAULT_FUTURE_TOLERANCE = timedelta(seconds=5)
+# Keep aligned with ForecastEvaluator's default point-in-time inference limit.
+_DEFAULT_MAXIMUM_INFERENCE_DELAY = timedelta(seconds=5)
 
 
 class PredictionError(RuntimeError):
@@ -481,12 +483,27 @@ class AIPredictionDecisionModule:
             raise PredictionInputError("Market data quality is below the configured threshold.")
 
         forecast = self.model.predict(features, horizon)
+        forecast_checked_at = _aware_utc(
+            self.clock.now_utc(),
+            "forecast validation clock time",
+        )
+        latest_feature_age_seconds = (forecast_checked_at - features.as_of).total_seconds()
+        if latest_feature_age_seconds < -_DEFAULT_FUTURE_TOLERANCE.total_seconds():
+            raise PredictionInputError("Market features are dated in the future.")
+        if latest_feature_age_seconds > self.config.maximum_feature_age_seconds:
+            raise PredictionInputError("Market features became too old during inference.")
         if forecast.horizon != horizon:
             raise ModelForecastError("Model forecast horizon does not match the request.")
         if forecast.generated_at < features.as_of:
             raise ModelForecastError("Forecast generation time precedes its input features.")
-        if forecast.generated_at > now + _DEFAULT_FUTURE_TOLERANCE:
-            raise ModelForecastError("Forecast generation time is in the future.")
+        if forecast.generated_at > forecast_checked_at:
+            raise ModelForecastError(
+                "Forecast generation time is later than the current clock time."
+            )
+        if forecast.generated_at > features.as_of + _DEFAULT_MAXIMUM_INFERENCE_DELAY:
+            raise ModelForecastError(
+                "Forecast generation time exceeds the maximum inference delay."
+            )
         if forecast.training_data_cutoff >= features.as_of:
             raise ModelForecastError(
                 "Model training data must end strictly before the prediction input time."
@@ -496,7 +513,7 @@ class AIPredictionDecisionModule:
             instrument=features.instrument,
             forecast=forecast,
             estimated_round_trip_cost=estimated_round_trip_cost,
-            assessed_at=now,
+            assessed_at=forecast_checked_at,
             latest_close=features.latest_close,
             quiet_base_low_12_bars=quiet_base_low,
         )

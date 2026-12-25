@@ -35,6 +35,7 @@ from crypto_trader.foundation import (
     AppSettings,
     Instrument,
     MarketTicker,
+    OrderRequest,
     OrderSide,
     OrderStatus,
     TradeDirection,
@@ -1460,11 +1461,37 @@ class FixedApplicationPredictionModel:
             features,
             generated_at=features.as_of,
             training_cutoff=features.as_of - timedelta(days=1),
-
             surge_probability=Decimal("0.80"),
             expected_return=Decimal("0.06"),
             lower=Decimal("0.02"),
             upper=Decimal("0.10"),
+            horizon=horizon,
+        )
+
+
+class ClockGeneratedApplicationPredictionModel:
+    """Returns a forecast generated at the injected clock's exact current instant."""
+
+    def __init__(
+        self,
+        clock: ApplicationTestClock,
+        *,
+        generated_at_offset: timedelta = timedelta(0),
+    ) -> None:
+        self.clock = clock
+        self.generated_at_offset = generated_at_offset
+        self.generated_at: datetime | None = None
+
+    def predict(
+        self,
+        features: PredictionFeatures,
+        horizon: PredictionHorizon,
+    ) -> ModelForecast:
+        self.generated_at = self.clock.now_utc() + self.generated_at_offset
+        return forecast_for(
+            features,
+            generated_at=self.generated_at,
+            training_cutoff=features.as_of - timedelta(days=1),
             horizon=horizon,
         )
 
@@ -1942,6 +1969,115 @@ async def test_application_skips_signal_after_forecast_horizon_has_expired() -> 
     ).fetchone()
     assert issue is not None
     assert issue["stage"] == "expired_prediction_horizon"
+    await trading.close()
+    application.close()
+
+
+@pytest.mark.asyncio
+async def test_application_rejects_future_generated_forecast_without_order() -> None:
+    application, trading, selected = make_application_runtime(
+        with_model=True,
+        timeframe="5m",
+        prediction_horizon=HORIZON_5M,
+    )
+    assert application.prediction is not None
+    application.prediction.model = ClockGeneratedApplicationPredictionModel(
+        application.clock,
+        generated_at_offset=timedelta(seconds=4),
+    )
+
+    summary = await application.run_cycle()
+
+    # PredictionError is recorded as an application issue, so the cycle is degraded.
+    # The signal still fails closed: no directional decision or paper order is produced.
+    assert summary.status == "degraded"
+    assert summary.error_count == 1
+    assert summary.directional_decisions == 0
+    assert summary.no_trade_decisions == 1
+    assert summary.orders_submitted == 0
+    assert (await trading.get_position(selected)).quantity == Decimal("0")
+    issue = application.store._connection.execute(
+        "SELECT stage FROM application_issues ORDER BY occurred_at_ms DESC LIMIT 1"
+    ).fetchone()
+    assert issue is not None
+    assert issue["stage"] == "prediction"
+    await trading.close()
+    application.close()
+
+
+@pytest.mark.asyncio
+async def test_application_waits_until_first_future_candle_opens_before_order() -> None:
+    application, trading, selected = make_application_runtime(
+        with_model=True,
+        timeframe="5m",
+        prediction_horizon=HORIZON_5M,
+    )
+    feature_as_of = application.market.candles_by_symbol[selected.symbol][-1].close_time
+    application.clock.current = feature_as_of
+
+    summary = await application.run_cycle()
+
+    assert summary.status == "completed"
+    assert summary.directional_decisions == 1
+    assert summary.execution_skips == 1
+    assert summary.orders_submitted == 0
+    issue = application.store._connection.execute(
+        "SELECT stage FROM application_issues ORDER BY occurred_at_ms DESC LIMIT 1"
+    ).fetchone()
+    assert issue is not None
+    assert issue["stage"] == "first_future_candle_not_open"
+    assert (await trading.get_position(selected)).quantity == Decimal("0")
+    await trading.close()
+    application.close()
+
+
+@pytest.mark.asyncio
+async def test_application_uses_forecast_time_for_submission_and_post_submission_quote(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    application, trading, selected = make_application_runtime(
+        with_model=True,
+        timeframe="5m",
+        prediction_horizon=HORIZON_5M,
+    )
+    clock_model = ClockGeneratedApplicationPredictionModel(application.clock)
+    assert application.prediction is not None
+    application.prediction.model = clock_model
+
+    submitted_requests: list[OrderRequest] = []
+    original_submit = trading.submit_order
+
+    async def capture_submit(order: OrderRequest) -> Any:
+        submitted_requests.append(order)
+        return await original_submit(order)
+
+    monkeypatch.setattr(trading, "submit_order", capture_submit)
+
+    received_quotes: list[datetime] = []
+    original_get_ticker = application.market.get_ticker
+
+    async def capture_ticker(instrument: Instrument, persist: bool = True) -> MarketTicker:
+        ticker = await original_get_ticker(instrument, persist=persist)
+        received_quotes.append(ticker.observed_at)
+        return ticker
+
+    monkeypatch.setattr(application.market, "get_ticker", capture_ticker)
+
+    summary = await application.run_cycle()
+
+    assert summary.orders_submitted == 1
+    assert summary.orders_filled == 1
+    assert clock_model.generated_at is not None
+    assert len(submitted_requests) == 1
+    order = submitted_requests[0]
+    assert order.created_at == clock_model.generated_at
+    first_future_open = (
+        application.market.candles_by_symbol[selected.symbol][-1].close_time
+        + timedelta(milliseconds=1)
+    )
+    assert order.created_at >= first_future_open
+    assert len(received_quotes) >= 2
+    assert all(received_at >= order.created_at for received_at in received_quotes[1:])
     await trading.close()
     application.close()
 
@@ -4140,6 +4276,7 @@ async def test_application_order_builder_copies_model_registry_identity() -> Non
         selected,
         ticker,
         decision,
+        order_submitted_at=application.clock.now_utc(),
         model_registry_status="candidate",
     )
 
@@ -4155,6 +4292,7 @@ async def test_application_order_builder_copies_model_registry_identity() -> Non
         selected,
         ticker,
         legacy_decision,
+        order_submitted_at=application.clock.now_utc(),
     ) is None
 
     result = await trading.submit_order(order)

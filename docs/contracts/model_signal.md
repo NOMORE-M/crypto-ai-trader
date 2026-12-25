@@ -2,7 +2,7 @@
 
 **Status:** source-derived interface contract; descriptive, not an approval to trade.  
 **Owner:** Worker 2 (model/data contract); Worker 1 owns execution and risk integration.  
-**Source checked:** `src/crypto_trader/ai_prediction_decision.py`, `market_intelligence.py`, `learning_application.py`, and `trading_execution.py` on main `4611d8259cc7791a75cec1e8080ccbf1565b7235` (24 December 2026); the W2-2b late-entry guard is merged and issue #330 defines the subsequent entry-cost contract.
+**Source checked:** `src/crypto_trader/ai_prediction_decision.py`, `market_intelligence.py`, `learning_application.py`, and `trading_execution.py` on main `46324dbbab8f87c4293482e40580208aed988f93` (26 December 2026); issue #405 adds the paper forecast-to-order timestamp gate.
 
 This document records the current surge-only interface, the merged W2-2b decision eligibility rule, and the W2 P0 maximum-entry-unit-cost extension. The cost cap is decision/order metadata, not a learned model feature, training change or authorisation for live trading.
 
@@ -83,9 +83,18 @@ Temporal invariants:
 
 - `training_data_cutoff <= generated_at` is enforced by `ModelForecast`.
 - The prediction coordinator requires `training_data_cutoff < features.as_of`.
-- Forecast generation cannot precede the input feature timestamp and cannot be in the future beyond the configured tolerance.
+- Forecast generation cannot precede the input feature timestamp, must be no later than the clock sampled immediately after inference (equality is allowed), and must be within the five-second maximum inference delay after `features.as_of`.
+- Feature freshness is checked again after inference; an inference that makes the input too old is rejected.
 - The coordinator rejects stale/future-dated features and quality scores below the configured minimum.
 - The forecast horizon must equal the requested horizon.
+
+### Paper order submission boundary (W2 issue #405)
+
+The paper application keeps four moments separate: `features.as_of` is the completed feature-candle cutoff; `forecast.generated_at` is supplied by the model and is never rewritten by the coordinator; `training_data_cutoff` remains the model's training boundary; and `order_submitted_at` is the application clock sampled after the flat-position check. The application requires `order_submitted_at >= forecast.generated_at` and `order_submitted_at >= first_future_candle_open`. The first future candle open is the last complete candle's inclusive `close_time + 1 ms`. A forecast that is not yet available, a candle that has not opened, or an expired horizon fails closed without submitting an order. The validated submission instant is copied to `OrderRequest.created_at`; no forecast schema version or field is changed.
+
+**Existing model timestamp limitation:** `LinearPredictionModel.predict()` currently sets `generated_at=features.as_of` (`learning_application.py:1976`). That is event-time stamping, not the wall-clock instant at which inference returns. This W2 change deliberately does not rewrite the model-supplied timestamp or make historical inference depend on the local wall clock. The synchronous paper call completes before the application can submit, but the explicit forecast-availability timestamp remains only as truthful as the model implementation that supplies it. A separate model/runtime design is needed to provide actual inference-completion timestamps while preserving deterministic historical evaluation; W1 review must not treat this existing model timestamp as wall-clock proof.
+
+For an ordinary application entry, `TradingExecutionModule.submit_order()` records the order before fetching its execution quote. The ordinary path does not pass the private prevalidated ticker override. The execution adapter therefore obtains a fresh quote after the submission call; `MarketTicker.observed_at` is the local quote-receive timestamp, distinct from the earlier analysis ticker. A source that returns a cached pre-submission observation would need to be rejected by the execution layer; W2 does not alter the W1-owned matcher in this change. Synthetic regression coverage asserts that execution quote receive times are not earlier than the submitted request timestamp.
 
 ## 4. Decision semantics
 
