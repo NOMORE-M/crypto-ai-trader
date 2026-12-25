@@ -1,9 +1,9 @@
 # W2-397 — Q_t first-baseline feature/data interface
 
-**Status:** design/specification only; not a production implementation approval.  
+**Status:** accepted design/specification plus a separately authorised isolated Q_t feature-row implementation under issue #413; not a production implementation approval.  
 **Source baseline:** current main `dad53938799333e6978dea93b269affb9ed3a264` (W2 PR #402 merged).  
 **Depends on:** accepted design #344/#353/#356, synthetic evaluator #362/#358, and the point-in-time source audit in #392.  
-**Scope:** exact input/forecast/evaluator interface plus a synthetic-only test plan. No source, test, model, label, inference, decision or execution behavior is changed.
+**Scope:** exact input/forecast/evaluator interface plus a synthetic-only test plan. The base #397 change is documentation-only; issue #413 separately authorises the isolated feature-row builder and synthetic tests, with no production model, label, inference, decision or execution behavior changes.
 
 ## 1. Contract decision
 
@@ -34,8 +34,8 @@ All source values below are finite `Decimal`s from completed Binance Spot 5m kli
 | `return_1` | `MarketFeatureEngine._return(closes, 1)` = `C[t] / C[t-1] - 1`. | Two completed closes; signed decimal return. | Required for an eligible row. A measured flat return is `0`, not missing. |
 | `return_3` | `MarketFeatureEngine._return(closes, 3)` = `C[t] / C[t-3] - 1`. | Four completed closes; signed decimal return over three 5m bars. | Required for an eligible row. A measured flat return is `0`. |
 | `trend_strength` | Existing `MarketContextEngine.classify()` value = `SMA5 / SMA20 - 1`, where each SMA is a simple arithmetic mean of completed closes. Do not also encode the thresholded `trend_regime` or two redundant SMA-distance columns. | 20 completed closes; signed decimal fraction. | Required for an eligible row. A flat trend is `0`. |
-| `rsi_fraction` | `rsi_14 / 100`, using the existing Wilder RSI implementation: 14 close changes, first 14-change arithmetic seed, then Wilder recursive smoothing. Flat sequence returns RSI 50; positive gain with zero loss returns 100. | 15 completed closes; [0, 1]. | Required for an eligible row. RSI 50 on a flat sequence is `0.5`, not missing. |
-| `atr_fraction` | `atr_14 / C[t]`. Existing ATR uses true range `max(high-low, abs(high-prev_close), abs(low-prev_close))`, first-14 mean seed and Wilder recursive smoothing. | 15 completed candles; non-negative price fraction. | Required for an eligible row. A zero-range series can validly produce `0`. |
+| `rsi_fraction` | `rsi_14 / 100` on exactly the final 15 closes: 14 close changes and one arithmetic 14-change seed; no older recursive state or updates beyond this fixed window (#413). Flat sequence returns RSI 50; positive gain with zero loss returns 100. | 15 completed closes; [0, 1]. | Required for an eligible row. RSI 50 on a flat sequence is `0.5`, not missing. |
+| `atr_fraction` | `atr_14 / C[t]`. ATR uses true range `max(high-low, abs(high-prev_close), abs(low-prev_close))` on exactly the final 15 candles: 14 true ranges and one arithmetic 14-range seed; no older recursive state or updates beyond this fixed window (#413). | 15 completed candles; non-negative price fraction. | Required for an eligible row. A zero-range series can validly produce `0`. |
 | `realised_volatility_20` | Population standard deviation of the 20 simple close-to-close returns across `C[t-20] ... C[t]`: `sqrt(sum((r[i]-mean(r))^2)/20)`. No annualisation and no log-return substitution. | 21 completed closes; non-negative per-5m-bar fraction. | Required for an eligible row. A flat series validly produces `0`. |
 | `log_volume_ratio_20` | `ln(1 + V[t] / mean(V[t-20:t]))`, using **base volume**; the baseline is the previous 20 bars and excludes the feature bar. In the current numerical adapter use `math.log1p(volume_ratio_20)` after finite non-negative validation, matching the existing encoder transform. | 21 completed bars; natural-log of a dimensionless ratio. | If the previous-20 mean volume is zero, retain raw value `None` and set its missing bit to `1`. If the baseline is positive and current volume is zero, the value is valid `0` with missing bit `0`. |
 
@@ -142,7 +142,7 @@ Current production constants on the source head remain `model_schema_version=2`,
 
 For a separately approved implementation, use the new Q_t feature/forecast schema identifiers above plus a Q_t population/label fingerprint that includes the exact source cohort, timeframe, Q_t definition, horizon/τ, outcome rules and feature contract. Bump the relevant model-artifact/candidate-evaluation compatibility version when the new schema is introduced. Preserve legacy v1/v2 readers and old registry rows; never route an old full-horizon v2 artifact into the new early forecast, silently relabel its probability, or migrate/overwrite its saved JSON. Bump market-feature definition only if the source feature definitions themselves change; bump production decision policy only if a future approved decision actually consumes the new early probability.
 
-## 8. Synthetic-only test plan (not implemented or run)
+## 8. Synthetic-only test plan and implementation boundary
 
 | Test group | Required fixture / assertion |
 |---|---|
@@ -158,7 +158,7 @@ For a separately approved implementation, use the new Q_t feature/forecast schem
 | Evaluator integration | Forecast rows join only by exact feature_row_id and H/τ. Adjacent Q rows count one physical episode per H/τ; same q_episode_id persists across H/τ while event_evaluation_id differs. Missing/late forecast does not turn an actual early event into no_event. Earliest strict pre-event warning only; no cross-horizon pooling. |
 | Re-arm / denominators | Re-arm waits for maximum finalisation over all rows/horizons and twelve post-boundary reset bars; incomplete outcomes censor. Missing scan slots exclude a UTC day; missing forecasts do not; an empty cohort has no evaluable days. |
 
-Test files to target only after a separate implementation approval: `tests/test_market_intelligence.py` for candle/feature projection; `tests/test_learning_application.py` for vector/schema/missingness and split compatibility; `tests/test_surge_evaluation.py` for four-state forecast/evaluator joins, H/τ/event identity and timestamp boundaries. This issue itself adds no tests and claims no test results.
+The feature-row portion of this plan is implemented separately under #413 in `src/crypto_trader/q_t_features.py` with synthetic tests in `tests/test_q_t_features.py`. The remaining `tests/test_learning_application.py` and `tests/test_surge_evaluation.py` items cover future, separately scoped four-state forecast/evaluator integration; they are not part of #413.
 
 ## 9. Blockers before implementation or evidence
 
@@ -182,7 +182,48 @@ Test files to target only after a separate implementation approval: `tests/test_
 
 ## Safety and evidence status
 
-Design/specification only. No production code, tests, label, features, model, forecast, inference, decision or execution changes; no model fitting, calibration, training, artifacts, registry access, threshold selection, owner data, market-data capture, public archive download, backfill, replay, OOS/economic evaluation, promotion, TOWNS runner, testnet or live activity. Existing source/tests were inspected, not run. No market/OOS result is claimed. Issue #94 remains OPEN / NOT ACCEPTED; training remains disabled and the TOWNS runner hard-locked.
+The #397 deliverable is the design contract. The separate #413 branch adds only the isolated Q_t feature-row module and synthetic tests. No production prediction vector, forecast, label, inference, decision or execution path changes; no model fitting, calibration, training, artefacts, registry access, threshold selection, owner data, market-data capture, public archive download, backfill, replay, OOS/economic evaluation, promotion, TOWNS runner, testnet or live activity. No tests are claimed as run until owner VMware exact-head validation. No market/OOS result is claimed. Issue #94 remains OPEN / NOT ACCEPTED; training remains disabled and the TOWNS runner hard-locked.
 
 **Proposed interface:** `q_t_feature_schema_v1` + `q_t_early_forecast_schema_v1` (documentation-only identifiers; no source constants or runtime DTOs added).  
-**Next gate:** research-lead acceptance of this exact interface and separate authorization before any implementation. Historical Q_t cohort admission and owner-data evidence remain separately gated.
+**Next gate:** owner VMware exact-head validation of the isolated #413 feature-row implementation before its merge. The independently queued #418 synthetic four-state labeler starts only after #413 completes and merges. Historical Q_t cohort admission and owner-data evidence remain separately gated.
+
+
+## Addendum — exact-suffix implementation contract (#413, 26 December 2026)
+
+Issue #413 authorises a pure, synthetic-only implementation of the Q_t feature row described above. This addendum freezes the exact suffix semantics for that implementation; it does not authorise production inference, training, calibration, model artefacts, labels, cohort admission or execution integration.
+
+### Input and row boundary
+
+- A row uses **exactly the final 21 candles at or before the requested feature cutoff**, regardless of how much older history the caller supplies. The final selected candle must have `close_time == feature_as_of`; candles after the cutoff are ignored and cannot affect the result.
+- Every selected candle must share the exact four-field identity `(exchange_id, market_type, product_type, symbol)`, be Binance ordinary-crypto Spot, and use `timeframe="5m"`.
+- Each selected `open_time` is UTC-aligned to a five-minute boundary; each `close_time` is exactly `open_time + 5 minutes - 1 millisecond`. Opens are strictly increasing and exactly five minutes apart; duplicate, reordered, missing, shortened, unfinished, mismatched-identity and mismatched-timeframe candles fail closed.
+- The caller supplies the actual `available_at` timestamp. It must be timezone-aware and no earlier than `feature_as_of`; this timestamp is metadata, not a learned feature. A candle row is not evidence that its symbol has been admitted by #347.
+
+### Frozen feature windows and arithmetic
+
+All inputs and outputs are finite `Decimal` values. The order below is fixed; there is no recursive indicator state carried from candles older than the stated suffix.
+
+| Feature | Exact calculation window |
+|---|---|
+| `return_1` | `C[t] / C[t-1] - 1`, final 2 closes. |
+| `return_3` | `C[t] / C[t-3] - 1`, final 4 closes. |
+| `trend_strength` | `SMA(final 5 closes) / SMA(final 20 closes) - 1`. |
+| `rsi_fraction` | Exactly final 15 closes: 14 close changes, positive/negative changes, arithmetic 14-change Wilder seed, no older recursive updates, RSI divided by 100. Flat changes produce 0.5; positive gains with no losses produce 1. |
+| `atr_fraction` | Exactly final 15 candles: 14 true ranges `max(high-low, abs(high-previous_close), abs(low-previous_close))`, arithmetic 14-range seed, divided by final close. No older recursive updates. |
+| `realised_volatility_20` | Population standard deviation (`/20`) of the 20 simple close returns from the final 21 closes. No annualisation. |
+| `log_volume_ratio_20` | `ln(1 + V[t] / mean(V[t-20:t]))`; base volume from the final 21 candles, with the previous-20 denominator excluding the feature candle. A zero denominator yields raw `None`. |
+
+The 14-column vector remains the seven continuous values in this order followed by the seven matching `.is_missing` bits. Only `log_volume_ratio_20` may be missing on an otherwise valid row. A valid numeric zero has missing bit 0; a zero previous-20 base-volume mean has raw `None` and missing bit 1. No imputation, scaling, clipping, NaN/Infinity conversion or feature discovery is part of #413.
+
+### Q_t context and row identity
+
+- Compute the quiet base from the 12 candles immediately before the feature candle, not from the feature candle: `L=min(low)`, `base_high=max(high)`, `base_width=(base_high-L)/L`. Require `L>0` and `base_width<=0.01` (inclusive).
+- Require `feature_candle.close <= L * (1 + 0.05/3)` (inclusive). The feature candle high/low never changes its own base low/high or width.
+- Preserve eligibility, base low/high/width, base boundaries and low-candle timestamp as row metadata. None of those values, exact instrument identity, timeframe or timestamps are columns in the learned vector.
+- `feature_row_id` is SHA-256 of UTF-8 fields joined by the unit-separator byte `\x1f`: exact `exchange_id`, `market_type`, `product_type`, `symbol`, literal `5m`, and UTC `feature_as_of.isoformat()`.
+
+### Implementation boundary
+
+The isolated implementation is `src/crypto_trader/q_t_features.py`, with synthetic tests in `tests/test_q_t_features.py`. It imports only the shared `Instrument` and `Candle` domain contracts and is not imported by production prediction, training, dashboard or execution paths. Its structural Q_t eligibility result does not establish historical source coverage or #347 admission. The production 15-column vector, existing feature/model/forecast/label versions and all production behavior remain unchanged.
+
+All validation for this implementation is synthetic-only. Passing the tests establishes transform and row-validation correctness only; it is not predictive, market, OOS, economic, cohort-admission or live-readiness evidence.

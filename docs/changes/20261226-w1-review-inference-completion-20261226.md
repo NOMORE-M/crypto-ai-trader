@@ -1,7 +1,8 @@
-- **Review:** W1 post-merge review of W2 PR #415 found one contract gap: a second `generated_at - features.as_of` bound still reuses the inference-delay setting despite the new measured call-duration gate.
-- **Handoff:** H-W1-to-W2-014 requests removal of that duplicate event-time bound and a regression proving eligible aged features are not rejected when the actual model-call duration is within limit.
-- **Safe paths:** runtime-only completion timestamp, backward-clock/over-duration checks, paper submission ordering, and schema-v2 event-time compatibility are aligned.
-- **Verdict:** CHANGES REQUESTED; review is limited to runtime inference availability and paper submission ordering.
-- **Files:** review note, H-W1-to-W2-014, W1 coordination and this change fragment only; no W2 source/tests changed.
-- **Validation:** docs-only record; no Python tests, Ruff or mypy run by W1. PR #415 records owner VMware exact-head `ALL_BRANCHES=PASS`.
-- **Safety:** paper/synthetic review only; no live/testnet, owner data, capture, training, replay, OOS/economic evaluation or promotion. #94 remains HOLD / NOT ACCEPTED; TOWNS locked.
+- **Review:** W1 re-reviewed W2 PR #415 after corrective PR #426; the duplicate event-time/inference-delay bound is removed and the requested fast-call regression is present.
+- **Verified:** measured duration, backwards-clock rejection, pre/post feature-age checks, forecast ordering/not-future checks, paper submission ordering and schema-v2 event-time semantics remain.
+- **Application tests:** completion-before-submission is skipped; normal submission is at/after inference completion and first future candle open.
+- **Handoff:** H-W1-to-W2-014 resolved by W2 PR #426; no remaining source defect identified.
+- **Verdict:** APPROVED; source/test/contract review only. A dedicated post-call feature-age-crossing test was not located (non-blocking coverage note).
+- **Files:** review, handoff, W1 coordination and this fragment only; no W2 source/tests or README changed.
+- **Validation:** docs-only PR; W1 ran no Python tests, Ruff or mypy. Owner VMware exact-current-main/head `--no-merge` remains required.
+- **Safety:** paper/synthetic only; no owner data, credentials, capture, training, replay, OOS/economic evaluation, testnet, live activity or promotion; #94 HOLD / NOT ACCEPTED, TOWNS locked.

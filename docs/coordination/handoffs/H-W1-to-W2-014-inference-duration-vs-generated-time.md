@@ -3,7 +3,7 @@
 **From:** W1  
 **To:** W2  
 **Related:** merged PR [#415](https://github.com/NOMORE-M/crypto-ai-trader/pull/415), W1 review issue #417  
-**Status:** actionable source-level finding; W1 review verdict is CHANGES REQUESTED.
+**Status:** RESOLVED by W2 PR #426; W1 final review verdict is APPROVED.
 
 ## Finding
 
@@ -35,3 +35,10 @@ The current test expects `ModelForecastError` because the generated-at offset ex
 3. Replace/update `test_forecast_exceeding_maximum_inference_delay_is_rejected` with a regression that accepts the above case (or equivalent), while retaining the over-duration, future-generated, pre-feature and stale-feature rejection tests.
 
 This is a bounded W2-owned prediction-contract correction. W1 did not edit `ai_prediction_decision.py`, W2 tests or the model-signal contract. No change to `ModelForecast` schema v2 or historical event-time semantics is requested. Paper/synthetic only; no real-data or trading inference follows from this handoff.
+
+
+## Resolution
+
+W2 [PR #426](https://github.com/NOMORE-M/crypto-ai-trader/pull/426) removed the redundant `forecast.generated_at > features.as_of + maximum_inference_delay` check. It retained the measured injected-clock call interval, negative/over-limit rejection, independent pre/post feature-age checks, forecast feature-ordering and not-future checks, and runtime-only paper submission gate. The replacement `test_event_time_offset_can_exceed_inference_delay_when_call_is_fast` accepts the six-second event-time offset when feature age remains within its separate limit and the synchronous call completes immediately.
+
+W1 re-reviewed current main at `b1d594b88d2e052344667f5a60a5c812a7448b1f` and found no remaining source-level defect in this handoff's scope. The post-call feature-age guard is source-verified; a dedicated test that crosses the feature-age limit during inference was not located and is recorded as a non-blocking coverage note in the formal review. No W2 action remains for H-W1-to-W2-014.

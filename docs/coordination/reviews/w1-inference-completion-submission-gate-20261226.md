@@ -1,25 +1,29 @@
 # W1 post-merge review — W2 inference-completion and paper-submission gate
 
-**PR:** [#415](https://github.com/NOMORE-M/crypto-ai-trader/pull/415)  
-**Merged commit:** `ba51da2ea38dbc9e571a7e52c98abba74cedce0e` (tested W2 head `8664c538930b9ddc5f0638d9b144d17d0d48d978`; tested base `f60df830e893a925465cc83efbfd14c55b8aca73`).  
-**Reviewed source:** current `main` after W1 PR #416 merge `e13f511f7907d381c9fd8b53960c23593b0583f8`.  
-**Validation evidence:** the PR records owner VMware exact-head `ALL_BRANCHES=PASS` for its tested base/head. W1 did not rerun the VM or local tests, Ruff or mypy for this source-only review.
+**Original change:** [W2 PR #415](https://github.com/NOMORE-M/crypto-ai-trader/pull/415), merged as `ba51da2ea38dbc9e571a7e52c98abba74cedce0e`.
+**Correction:** [W2 PR #426](https://github.com/NOMORE-M/crypto-ai-trader/pull/426), exact tested head `e1921cdace25c234fa32aefa03b8a938e02dfee9`, merged as `d997f44e9bf64b8961c248bb6c7b56570a76d739`.
+**Reviewed source baseline:** main `b1d594b88d2e052344667f5a60a5c812a7448b1f` (after W2 PR #430).
+**Review method:** current-main source, tests and contract inspection. W1 did not run Python tests, Ruff, mypy or VMware validation for this review.
 
-## Review
+## Review findings
 
-- `src/crypto_trader/ai_prediction_decision.py:444-463`: **SAFE.** `PredictionAssessment.inference_completed_at` is a runtime-only assessment field, normalised as aware UTC, and is explicitly not a `ModelForecast` schema-v2 field.
-- `src/crypto_trader/ai_prediction_decision.py:503-516`: **SAFE.** The injected clock is sampled immediately before and after synchronous `model.predict()`; the duration is the post-call minus pre-call sample. A backwards interval fails closed.
-- `src/crypto_trader/ai_prediction_decision.py:531-541`: **CHANGES REQUESTED.** The implementation correctly checks measured call duration against `maximum_inference_delay` at lines 531-534, but then reuses that same bound at lines 535-541 to reject `forecast.generated_at - features.as_of`. That second condition is not a measurement of the model-call interval and couples the inference-delay setting back to feature/event time. Feature age already has its own before/after checks at lines 494-501 and 517-522.
-- `tests/test_ai_prediction_decision.py:709-765`: **SAFE coverage present.** Tests cover exact delay-boundary acceptance, over-bound call rejection, invalid negative configuration and backwards-clock rejection.
-- `tests/test_ai_prediction_decision.py:767-779`: **GAP / incorrect expectation.** The retained test named `test_forecast_exceeding_maximum_inference_delay_is_rejected` uses features aged 10 seconds (within the 120-second default feature-age limit), an instantaneous `FixedModel` call and a `generated_at` six seconds after the feature cutoff. It expects rejection solely because the second generated-at bound at lines 535-541 fires. Under the new contract, the call duration is zero and the feature remains within its independently configured age limit; the inference-duration gate should not reject it.
-- `src/crypto_trader/learning_application.py:6811-6860`: **SAFE.** Before order construction the application requires submission time to be at or after `inference_completed_at`, model-supplied `forecast.generated_at`, and the first future candle open. The validated `submission_time` is passed to `_build_market_order(order_submitted_at=...)`.
-- `src/crypto_trader/learning_application.py:1966-1978`: **SAFE.** `LinearPredictionModel.predict()` still sets `generated_at=features.as_of` and emits forecast schema v2; the runtime completion timestamp does not rewrite historical model event time.
-- `tests/test_learning_application.py:2038-2180` (including the completion-before-submission and normal-submission cases): **SAFE coverage present.** The application has a synthetic regression that skips a request when its submission-clock sample precedes inference completion, and a normal-path assertion that the submitted order time is at or after completion and the first future candle open.
+- `src/crypto_trader/ai_prediction_decision.py:444-463`: **SAFE.** `PredictionAssessment.inference_completed_at` is a runtime-only, aware-UTC assessment field. It is not added to `ModelForecast` or its persisted schema-v2 event-time contract.
+- `src/crypto_trader/ai_prediction_decision.py:494-501, 503-522`: **SAFE.** Feature freshness is checked before inference and independently rechecked against the post-call completion sample. The injected clock is sampled immediately before and after synchronous `model.predict()`; a negative interval fails closed.
+- `src/crypto_trader/ai_prediction_decision.py:523-538`: **SAFE.** Horizon identity is checked; `forecast.generated_at` cannot precede `features.as_of` or exceed the post-inference clock; the measured call duration alone is compared with `maximum_inference_delay`. The former `generated_at - features.as_of` comparison against that duration limit is absent.
+- `tests/test_ai_prediction_decision.py:709-785`: **SAFE coverage.** Exact five-second duration is accepted; a call one millisecond over the configured limit and a backwards clock are rejected; negative configuration is rejected; and `test_event_time_offset_can_exceed_inference_delay_when_call_is_fast` accepts a six-second event-time offset with a ten-second-old (still eligible) feature and a zero-duration call. The regression also confirms the model-supplied event time is preserved.
+- `tests/test_ai_prediction_decision.py:646-657`: stale input features are rejected before inference. The independent post-call freshness guard is present in source at lines 517-522; I did not locate a dedicated test that deliberately ages an otherwise-fresh feature past its configured maximum during the model call. This is a coverage note, not a remaining source defect.
+- `src/crypto_trader/learning_application.py:6803-6860`: **SAFE.** The paper application skips submission unless its sampled submission time is at or after inference completion, `forecast.generated_at`, and the first future candle open (`last completed close_time + 1 ms`). That validated instant is passed into order construction as `order_submitted_at`.
+- `tests/test_learning_application.py:2009-2152`: **SAFE coverage.** Tests prove the application waits for the first future candle, skips when submission time precedes inference completion, and on the normal path submits no earlier than inference completion and first-future-candle open.
+- `src/crypto_trader/ai_prediction_decision.py:243-248`, `src/crypto_trader/learning_application.py:962-965, 1966-1978`, and `docs/contracts/model_signal.md:84-98`: **SAFE.** Forecast schema v2 remains enforced; the linear model still stamps `generated_at=features.as_of`; historical evaluation retains its event-time ordering; runtime completion remains separate metadata.
+
+## Resolution
+
+H-W1-to-W2-014 is resolved by W2 PR #426. The corrective change removes only the duplicate event-time-offset comparison and replaces the false-rejection expectation with the fast-call acceptance regression. The independent measured-duration, feature-freshness, forecast event-time, and paper submission-time gates remain intact. No further source-level defect was found in the requested review scope.
 
 ## Scope and limitations
 
-This is a source/test review of runtime inference availability and paper order-submission ordering only. The main timing path, runtime-only field, backward-clock rejection, application ordering and schema-v2 compatibility are aligned. One remaining generated-at-versus-feature-cutoff check undermines the explicit separation between measured model-call duration and feature age. The finding is assigned to W2 in [H-W1-to-W2-014](../handoffs/H-W1-to-W2-014-inference-duration-vs-generated-time.md).
+This is an independent source/test review of inference availability and paper submission ordering. W1 changed no W2 source or tests and ran no tests or tooling for this review. The existing post-call freshness guard was source-verified; the test-coverage note above is non-blocking.
 
-No W2 source or tests were edited. No live/authenticated execution, testnet, owner runtime/data, credentials, capture, training, replay, archive/backfill, OOS/economic evaluation or promotion was performed. Issue #94 remains HOLD / NOT ACCEPTED; TOWNS remains hard-locked.
+No live/authenticated execution, testnet, owner runtime/data, credentials, capture, training, replay, archive/backfill, OOS/economic evaluation or promotion was performed. Issue #94 remains HOLD / NOT ACCEPTED; TOWNS remains hard-locked.
 
-VERDICT: CHANGES REQUESTED
+VERDICT: APPROVED
