@@ -2072,6 +2072,9 @@ def evaluate_surge_event_episodes(
         rows_by_episode_horizon[(row.q_episode_id, row.horizon)].append(row)
 
     forecasts: dict[tuple[str, datetime, str], SurgeForecastObservation] = {}
+    episodes_out: list[SurgeEventEpisodeResult] = []
+    metrics_out: dict[str, SurgeEventVariantMetrics] = {}
+    exclusions: dict[str, int] = defaultdict(int)
     for item in series:
         instrument_key = _instrument_key(item.instrument)
         for point in item.forecasts:
@@ -2088,11 +2091,11 @@ def evaluate_surge_event_episodes(
                 raise ValueError("Duplicate forecast for one instrument feature time and horizon.")
             forecasts[forecast_key] = point
 
-    episodes_out: list[SurgeEventEpisodeResult] = []
-    metrics_out: dict[str, SurgeEventVariantMetrics] = {}
-    exclusions: dict[str, int] = defaultdict(int)
     for horizon_name, variants in windows_by_horizon.items():
-        horizon_episodes = cohort.episodes
+        horizon_episodes = tuple(
+            episode for episode in cohort.episodes
+            if (episode.q_episode_id, horizon_name) in rows_by_episode_horizon
+        )
         complete_days = _complete_eligible_utc_scan_days(series, horizon_name)
         complete_day_set = set(complete_days)
         for tau_id, tau in variants:
@@ -2137,7 +2140,9 @@ def evaluate_surge_event_episodes(
                         continue
                     generated_at = _aware_utc(point.forecast.generated_at)
                     candidate_alert = (generated_at, row.feature_as_of)
-                    if first_alert is None or candidate_alert < first_alert:
+                    if generated_at <= row.outcome_start_at + tau and (
+                        first_alert is None or candidate_alert < first_alert
+                    ):
                         first_alert = candidate_alert
                     if (
                         is_early_event
