@@ -47,6 +47,7 @@ _SURGE_ENTRY_LIMIT_FRACTION = _SURGE_TARGET_RETURN / Decimal("3")
 _ZERO = Decimal("0")
 _ONE = Decimal("1")
 _DEFAULT_FUTURE_TOLERANCE = timedelta(seconds=5)
+# Keep aligned with ForecastEvaluator's default point-in-time inference limit.
 _DEFAULT_MAXIMUM_INFERENCE_DELAY = timedelta(seconds=5)
 
 
