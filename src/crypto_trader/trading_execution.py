@@ -3290,7 +3290,6 @@ class TradingExecutionModule(OrderExecutor):
                 )
                 return self._require_result(order.client_order_id)
 
-            self.store.update_mark(order.instrument, ticker.last_price, ticker.observed_at)
             minimum_notional_price = (
                 order.limit_price
                 if order.order_type is OrderType.LIMIT
@@ -3307,6 +3306,13 @@ class TradingExecutionModule(OrderExecutor):
                     ("minimum_order_notional_not_met",),
                 )
                 return self._require_result(order.client_order_id)
+
+            # Do not persist a last-trade mark or run a risk snapshot for a SELL
+            # that has no executable bid. Leave it resting for the next quote.
+            if order.side is OrderSide.SELL and ticker.bid_price is None:
+                return await self._match_order(order, ticker)
+
+            self.store.update_mark(order.instrument, ticker.last_price, ticker.observed_at)
             risk = await self.risk_manager.evaluate(
                 order,
                 ticker_override=ticker,
@@ -3344,16 +3350,45 @@ class TradingExecutionModule(OrderExecutor):
             return "limit_price_required"
         return None
 
-    async def _get_valid_ticker(self, instrument: Instrument) -> MarketTicker:
-        ticker = await self.market_data_source.get_ticker(instrument)
+    @staticmethod
+    def _is_positive_finite_price(price: Decimal | None) -> bool:
+        return (
+            isinstance(price, Decimal)
+            and price.is_finite()
+            and price > _ZERO
+        )
+
+    def _validate_market_ticker(
+        self,
+        instrument: Instrument,
+        ticker: MarketTicker,
+    ) -> None:
         if ticker.instrument != instrument:
             raise PaperPortfolioError("Market ticker instrument does not match the request.")
+        if not self._is_positive_finite_price(ticker.last_price):
+            raise PaperPortfolioError("Market ticker last price is invalid.")
+        for name, value in (
+            ("bid", ticker.bid_price),
+            ("ask", ticker.ask_price),
+        ):
+            if value is not None and not self._is_positive_finite_price(value):
+                raise PaperPortfolioError(f"Market ticker {name} price is invalid.")
+        if (
+            ticker.bid_price is not None
+            and ticker.ask_price is not None
+            and ticker.bid_price > ticker.ask_price
+        ):
+            raise PaperPortfolioError("Market ticker bid price cannot exceed ask price.")
         now = _aware_utc(self.clock.now_utc(), "clock time")
         age = (now - ticker.observed_at).total_seconds()
         if age < -_FUTURE_TOLERANCE.total_seconds():
             raise PaperPortfolioError("Market ticker is dated in the future.")
         if age > self.config.maximum_ticker_age_seconds:
             raise PaperPortfolioError("Market ticker is stale.")
+
+    async def _get_valid_ticker(self, instrument: Instrument) -> MarketTicker:
+        ticker = await self.market_data_source.get_ticker(instrument)
+        self._validate_market_ticker(instrument, ticker)
         return ticker
 
     async def _record_protective_quote_unavailable(
@@ -3436,16 +3471,29 @@ class TradingExecutionModule(OrderExecutor):
         order: OrderRequest,
         ticker: MarketTicker,
     ) -> Decimal | None:
+        if not self._is_positive_finite_price(ticker.last_price):
+            return None
+        for quote_price in (ticker.bid_price, ticker.ask_price):
+            if quote_price is not None and not self._is_positive_finite_price(
+                quote_price
+            ):
+                return None
+        if (
+            ticker.bid_price is not None
+            and ticker.ask_price is not None
+            and ticker.bid_price > ticker.ask_price
+        ):
+            return None
         if order.side is OrderSide.BUY and order.maximum_entry_unit_cost is not None:
             base_price = ticker.ask_price
             if base_price is None:
                 return None
+        elif order.side is OrderSide.BUY:
+            base_price = ticker.ask_price or ticker.last_price
         else:
-            base_price = (
-                ticker.ask_price or ticker.last_price
-                if order.side is OrderSide.BUY
-                else ticker.bid_price or ticker.last_price
-            )
+            base_price = ticker.bid_price
+            if not self._is_positive_finite_price(base_price):
+                return None
         slippage = self.config.slippage_basis_points / _TEN_THOUSAND
         if order.side is OrderSide.BUY:
             slipped = base_price * (_ONE + slippage)
@@ -3674,6 +3722,11 @@ class TradingExecutionModule(OrderExecutor):
                         (cap_rejection,),
                     )
                     results.append(self._require_result(order.client_order_id))
+                    continue
+                if order.side is OrderSide.SELL and ticker.bid_price is None:
+                    # Keep a reduce-only SELL resting until a real bid exists.
+                    # Do not mark positions from last_price on this no-fill path.
+                    results.append(await self._match_order(order, ticker))
                     continue
                 self.store.update_mark(
                     order.instrument, ticker.last_price, ticker.observed_at
@@ -4105,9 +4158,6 @@ class TradingExecutionModule(OrderExecutor):
             )
             return None
         await self._reset_protective_quote_unavailable(plan.instrument)
-        self.store.update_mark(
-            plan.instrument, ticker.last_price, ticker.observed_at
-        )
         digest = hashlib.sha256(
             _instrument_key(plan.instrument).encode("utf-8")
         ).hexdigest()[:16]
@@ -4131,8 +4181,8 @@ class TradingExecutionModule(OrderExecutor):
         execution_price = self._execution_price(exit_order, ticker)
         price_basis = (
             "best_bid_after_slippage"
-            if ticker.bid_price is not None
-            else "last_trade_after_slippage"
+            if self._is_positive_finite_price(ticker.bid_price)
+            else "executable_quote_unavailable"
         )
         minimum_notional = plan.instrument.min_notional
         if execution_price is None:
@@ -4163,6 +4213,9 @@ class TradingExecutionModule(OrderExecutor):
             )
             return None
 
+        self.store.update_mark(
+            plan.instrument, ticker.last_price, ticker.observed_at
+        )
         if plan.deferred_reason is not None:
             self.store.clear_deferred_exit_plan(plan.instrument, now)
         result = await self.submit_order(
@@ -4233,9 +4286,6 @@ class TradingExecutionModule(OrderExecutor):
                 # A stale/unavailable quote must never trigger a guessed exit price.
                 await self._record_protective_quote_unavailable(plan.instrument, exc)
                 continue
-            self.store.update_mark(
-                plan.instrument, ticker.last_price, ticker.observed_at
-            )
             trailing_triggered = False
             trailing_extreme = plan.trailing_extreme_price
             trailing_stop = plan.trailing_stop_price
@@ -4298,6 +4348,9 @@ class TradingExecutionModule(OrderExecutor):
             if plan.deferred_trigger is not None:
                 trigger = plan.deferred_trigger
             if trigger is None:
+                self.store.update_mark(
+                    plan.instrument, ticker.last_price, ticker.observed_at
+                )
                 await self._reset_protective_quote_unavailable(plan.instrument)
                 if plan_quantity != plan.quantity:
                     self.store.update_exit_plan_quantity(
