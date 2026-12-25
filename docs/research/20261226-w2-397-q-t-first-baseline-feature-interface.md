@@ -186,3 +186,44 @@ Design/specification only. No production code, tests, label, features, model, fo
 
 **Proposed interface:** `q_t_feature_schema_v1` + `q_t_early_forecast_schema_v1` (documentation-only identifiers; no source constants or runtime DTOs added).  
 **Next gate:** research-lead acceptance of this exact interface and separate authorization before any implementation. Historical Q_t cohort admission and owner-data evidence remain separately gated.
+
+
+## Addendum — exact-suffix implementation contract (#413, 26 December 2026)
+
+Issue #413 authorises a pure, synthetic-only implementation of the Q_t feature row described above. This addendum freezes the exact suffix semantics for that implementation; it does not authorise production inference, training, calibration, model artefacts, labels, cohort admission or execution integration.
+
+### Input and row boundary
+
+- A row uses **exactly the final 21 candles at or before the requested feature cutoff**, regardless of how much older history the caller supplies. The final selected candle must have `close_time == feature_as_of`; candles after the cutoff are ignored and cannot affect the result.
+- Every selected candle must share the exact four-field identity `(exchange_id, market_type, product_type, symbol)`, be Binance ordinary-crypto Spot, and use `timeframe="5m"`.
+- Each selected `open_time` is UTC-aligned to a five-minute boundary; each `close_time` is exactly `open_time + 5 minutes - 1 millisecond`. Opens are strictly increasing and exactly five minutes apart; duplicate, reordered, missing, shortened, unfinished, mismatched-identity and mismatched-timeframe candles fail closed.
+- The caller supplies the actual `available_at` timestamp. It must be timezone-aware and no earlier than `feature_as_of`; this timestamp is metadata, not a learned feature. A candle row is not evidence that its symbol has been admitted by #347.
+
+### Frozen feature windows and arithmetic
+
+All inputs and outputs are finite `Decimal` values. The order below is fixed; there is no recursive indicator state carried from candles older than the stated suffix.
+
+| Feature | Exact calculation window |
+|---|---|
+| `return_1` | `C[t] / C[t-1] - 1`, final 2 closes. |
+| `return_3` | `C[t] / C[t-3] - 1`, final 4 closes. |
+| `trend_strength` | `SMA(final 5 closes) / SMA(final 20 closes) - 1`. |
+| `rsi_fraction` | Exactly final 15 closes: 14 close changes, positive/negative changes, arithmetic 14-change Wilder seed, no older recursive updates, RSI divided by 100. Flat changes produce 0.5; positive gains with no losses produce 1. |
+| `atr_fraction` | Exactly final 15 candles: 14 true ranges `max(high-low, abs(high-previous_close), abs(low-previous_close))`, arithmetic 14-range seed, divided by final close. No older recursive updates. |
+| `realised_volatility_20` | Population standard deviation (`/20`) of the 20 simple close returns from the final 21 closes. No annualisation. |
+| `log_volume_ratio_20` | `ln(1 + V[t] / mean(V[t-20:t]))`; base volume from the final 21 candles, with the previous-20 denominator excluding the feature candle. A zero denominator yields raw `None`. |
+
+The 14-column vector remains the seven continuous values in this order followed by the seven matching `.is_missing` bits. Only `log_volume_ratio_20` may be missing on an otherwise valid row. A valid numeric zero has missing bit 0; a zero previous-20 base-volume mean has raw `None` and missing bit 1. No imputation, scaling, clipping, NaN/Infinity conversion or feature discovery is part of #413.
+
+### Q_t context and row identity
+
+- Compute the quiet base from the 12 candles immediately before the feature candle, not from the feature candle: `L=min(low)`, `base_high=max(high)`, `base_width=(base_high-L)/L`. Require `L>0` and `base_width<=0.01` (inclusive).
+- Require `feature_candle.close <= L * (1 + 0.05/3)` (inclusive). The feature candle high/low never changes its own base low/high or width.
+- Preserve eligibility, base low/high/width, base boundaries and low-candle timestamp as row metadata. None of those values, exact instrument identity, timeframe or timestamps are columns in the learned vector.
+- `feature_row_id` is SHA-256 of UTF-8 fields joined by the unit-separator byte `\x1f`: exact `exchange_id`, `market_type`, `product_type`, `symbol`, literal `5m`, and UTC `feature_as_of.isoformat()`.
+
+### Implementation boundary
+
+The isolated implementation is `src/crypto_trader/q_t_features.py`, with synthetic tests in `tests/test_q_t_features.py`. It imports only the shared `Instrument` and `Candle` domain contracts and is not imported by production prediction, training, dashboard or execution paths. Its structural Q_t eligibility result does not establish historical source coverage or #347 admission. The production 15-column vector, existing feature/model/forecast/label versions and all production behavior remain unchanged.
+
+All validation for this implementation is synthetic-only. Passing the tests establishes transform and row-validation correctness only; it is not predictive, market, OOS, economic, cohort-admission or live-readiness evidence.
