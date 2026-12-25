@@ -3121,6 +3121,10 @@ class SQLitePaperTradingStore:
                     if fill["quote_ask_price"] is not None else None
                 )
                 expected = ask if str(fill["side"]) == OrderSide.BUY.value else bid
+                fill_quantity = Decimal(fill["quantity"])
+                fill_price = Decimal(fill["price"])
+                fill_fee = Decimal(fill["fee_amount"])
+                expected_fee = fill_quantity * fill_price * fee_rate
                 valid = (
                     observed is not None
                     and submitted is not None
@@ -3139,6 +3143,12 @@ class SQLitePaperTradingStore:
                     and _ZERO <= slippage < _TEN_THOUSAND
                     and expected is not None
                     and reference == expected
+                    and fill_quantity.is_finite()
+                    and fill_quantity > _ZERO
+                    and fill_price.is_finite()
+                    and fill_price > _ZERO
+                    and fill_fee.is_finite()
+                    and fill_fee == expected_fee
                 )
                 if not valid:
                     issues.append(f"fill_quote_provenance_invalid:{fid}")
