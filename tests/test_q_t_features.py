@@ -99,7 +99,7 @@ def build(
     feature_as_of: datetime | None = None,
     available_at: datetime | None = None,
 ) -> QTFeatureRow:
-    cutoff = feature_as_of or candles[20].close_time
+    cutoff = feature_as_of or candles[-1].close_time
     return build_qt_feature_row(
         candles,
         feature_as_of=cutoff,
