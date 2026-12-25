@@ -1651,6 +1651,8 @@ def test_bidirectional_evaluator_classifies_symmetric_up_and_down_events() -> No
     assert down_result.is_early_event is True
     assert down_result.up_model_event_class == "down_opposite_up_alert"
     assert down_result.first_up_warning_generated_at is None
+    assert len(up_result.source_row_ids) == 2
+    assert len(down_result.source_row_ids) == 2
 
     assert metrics.resolved_directional_event_count == 2
     assert metrics.ambiguous_episode_count == 0
