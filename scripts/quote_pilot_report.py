@@ -182,6 +182,8 @@ def _utc_milliseconds(value: object, label: str) -> int:
     text = _required_text(value, label, 20)
     try:
         parsed = datetime.strptime(text, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=UTC)
+        if parsed.strftime("%Y-%m-%dT%H:%M:%SZ") != text:
+            raise ValueError("timestamp is not canonical UTC text")
     except ValueError as exc:
         raise QuotePilotReportError(
             f"{label} must use the exact UTC format YYYY-MM-DDTHH:MM:SSZ."
