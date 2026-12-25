@@ -19,7 +19,6 @@ from .market_intelligence import Candle
 from .q_t_features import QTFeatureRow
 
 _ZERO = Decimal("0")
-_ONE = Decimal("1")
 _TARGET_FRACTION = Decimal("0.05")
 _STOP_FRACTION = Decimal("0.06")
 _FIVE_MINUTES = timedelta(minutes=5)
