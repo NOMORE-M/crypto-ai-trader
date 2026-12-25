@@ -3307,10 +3307,6 @@ class TradingExecutionModule(OrderExecutor):
             if order.side is OrderSide.BUY and ticker.ask_price is None:
                 return await self._match_order(order, ticker)
 
-            if not (order.side is OrderSide.SELL and ticker.bid_price is None):
-                self.store.update_mark(
-                    order.instrument, ticker.last_price, ticker.observed_at
-                )
             defer_market_sell_without_bid = (
                 order.side is OrderSide.SELL
                 and order.reduce_only
@@ -3343,6 +3339,10 @@ class TradingExecutionModule(OrderExecutor):
             if order.side is OrderSide.SELL and ticker.bid_price is None:
                 return await self._match_order(order, ticker)
 
+            # A valid quote can update the mark only after execution preflight succeeds.
+            self.store.update_mark(
+                order.instrument, ticker.last_price, ticker.observed_at
+            )
             risk = await self.risk_manager.evaluate(
                 order,
                 ticker_override=ticker,
