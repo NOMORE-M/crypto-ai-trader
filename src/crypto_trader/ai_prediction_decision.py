@@ -482,11 +482,20 @@ class AIPredictionDecisionModule:
             raise PredictionInputError("Market data quality is below the configured threshold.")
 
         forecast = self.model.predict(features, horizon)
+        forecast_checked_at = _aware_utc(
+            self.clock.now_utc(),
+            "forecast validation clock time",
+        )
+        latest_feature_age_seconds = (forecast_checked_at - features.as_of).total_seconds()
+        if latest_feature_age_seconds < -_DEFAULT_FUTURE_TOLERANCE.total_seconds():
+            raise PredictionInputError("Market features are dated in the future.")
+        if latest_feature_age_seconds > self.config.maximum_feature_age_seconds:
+            raise PredictionInputError("Market features became too old during inference.")
         if forecast.horizon != horizon:
             raise ModelForecastError("Model forecast horizon does not match the request.")
         if forecast.generated_at < features.as_of:
             raise ModelForecastError("Forecast generation time precedes its input features.")
-        if forecast.generated_at > now:
+        if forecast.generated_at > forecast_checked_at:
             raise ModelForecastError(
                 "Forecast generation time is later than the current clock time."
             )
@@ -503,7 +512,7 @@ class AIPredictionDecisionModule:
             instrument=features.instrument,
             forecast=forecast,
             estimated_round_trip_cost=estimated_round_trip_cost,
-            assessed_at=now,
+            assessed_at=forecast_checked_at,
             latest_close=features.latest_close,
             quiet_base_low_12_bars=quiet_base_low,
         )
