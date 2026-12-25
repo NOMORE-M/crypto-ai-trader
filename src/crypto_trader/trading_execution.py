@@ -3502,7 +3502,7 @@ class TradingExecutionModule(OrderExecutor):
             base_price = ticker.ask_price or ticker.last_price
         else:
             base_price = ticker.bid_price
-            if not self._is_positive_finite_price(base_price):
+            if base_price is None or not self._is_positive_finite_price(base_price):
                 return None
         slippage = self.config.slippage_basis_points / _TEN_THOUSAND
         if order.side is OrderSide.BUY:
