@@ -2487,6 +2487,13 @@ def evaluate_surge_event_episodes(
 
 
 
+_DIRECTIONAL_METRIC_DIRECTIONS: tuple[Literal["UP", "DOWN", "NONE"], ...] = (
+    "UP",
+    "DOWN",
+    "NONE",
+)
+
+
 _DIRECTIONAL_NUMERIC_FEATURE_NAMES: tuple[str, ...] = (
     "return_1",
     "return_3",
@@ -2825,7 +2832,7 @@ def evaluate_bidirectional_surge_events(
                         direction: _directional_episode_metrics(
                             direction, (), ()
                         )
-                        for direction in ("UP", "DOWN", "NONE")
+                        for direction in _DIRECTIONAL_METRIC_DIRECTIONS
                     }),
                 )
                 empty_features[key] = _empty_directional_feature_comparison()
@@ -3005,6 +3012,17 @@ def evaluate_bidirectional_surge_events(
                     else None
                 )
 
+                alert_class: Literal[
+                    "up_detected",
+                    "up_missed",
+                    "late_up_target",
+                    "down_opposite_up_alert",
+                    "down_without_up_alert",
+                    "no_event_false_up_alert",
+                    "no_alert",
+                    "ambiguous",
+                    "censored",
+                ]
                 if event_direction == "CENSORED":
                     alert_class = "censored"
                 elif event_direction == "AMBIGUOUS":
