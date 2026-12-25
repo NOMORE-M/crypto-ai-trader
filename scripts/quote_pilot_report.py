@@ -482,25 +482,15 @@ def _instrument_report(
     }
 
 
-def quote_pilot_coverage(
-    directory: Path,
-    manifest_path: Path | None,
-    expected_manifest_sha256: str | None,
-) -> dict[str, object]:
-    """Calculate the Stage A 5m denominator from a frozen manifest, never DB inventory."""
+def _accumulate_observations(
+    connection: sqlite3.Connection,
+    manifest: PilotManifest,
+    accumulators: dict[str, InstrumentAccumulator],
+) -> tuple[int, int]:
+    """Count source rows and account for exact-identity quote buckets."""
 
-    manifest, manifest_sha256 = load_verified_manifest(
-        manifest_path,
-        expected_manifest_sha256,
-    )
-    expected_buckets = (manifest.window_end_ms - manifest.window_start_ms) // CADENCE_MS
-    accumulators = {
-        identity.symbol: InstrumentAccumulator(identity, expected_buckets)
-        for identity in manifest.instruments
-    }
-    out_of_cohort_rows = 0
     total_rows = 0
-    connection, database_path = _read_only_database(directory)
+    out_of_cohort_rows = 0
     try:
         cursor = connection.execute(
             """
@@ -575,6 +565,32 @@ def quote_pilot_coverage(
                 accumulator.duplicate_rows += 1
     except sqlite3.Error as exc:
         raise QuotePilotReportError("Read-only quote observation query failed.") from exc
+    return total_rows, out_of_cohort_rows
+
+
+def quote_pilot_coverage(
+    directory: Path,
+    manifest_path: Path | None,
+    expected_manifest_sha256: str | None,
+) -> dict[str, object]:
+    """Calculate the Stage A 5m denominator from a frozen manifest, never DB inventory."""
+
+    manifest, manifest_sha256 = load_verified_manifest(
+        manifest_path,
+        expected_manifest_sha256,
+    )
+    expected_buckets = (manifest.window_end_ms - manifest.window_start_ms) // CADENCE_MS
+    accumulators = {
+        identity.symbol: InstrumentAccumulator(identity, expected_buckets)
+        for identity in manifest.instruments
+    }
+    connection, database_path = _read_only_database(directory)
+    try:
+        total_rows, out_of_cohort_rows = _accumulate_observations(
+            connection,
+            manifest,
+            accumulators,
+        )
     finally:
         connection.close()
 
@@ -632,8 +648,6 @@ def quote_pilot_coverage(
         ),
         "database": database_path.name,
     }
-
-
 def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         description=(
