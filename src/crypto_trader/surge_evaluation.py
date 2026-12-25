@@ -2522,9 +2522,9 @@ def _bidirectional_row_outcome(
         down_adverse_touched = candle.high >= down_adverse
 
         if (
-            up_adverse_touched
-            or down_adverse_touched
-            or (up_target_touched and down_target_touched)
+            (up_target_touched and down_target_touched)
+            or (up_target_touched and up_adverse_touched)
+            or (down_target_touched and down_adverse_touched)
         ):
             return "AMBIGUOUS", _aware_utc(candle.close_time)
         if up_target_touched:
