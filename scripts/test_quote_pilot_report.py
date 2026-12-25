@@ -177,6 +177,54 @@ def _insert_observation(
         connection.close()
 
 
+def _insert_valid_buckets(
+    database: Path,
+    symbol: str,
+    bucket_indices: range,
+) -> None:
+    identity_json = json.dumps(
+        _instrument(symbol),
+        separators=(",", ":"),
+        sort_keys=True,
+    )
+    rows = []
+    for index in bucket_indices:
+        bucket_ms = START_MS + index * CADENCE_MS
+        observed_at_ms = bucket_ms + 1_000
+        payload_json = json.dumps(
+            _payload(bucket_ms, observed_at_ms),
+            separators=(",", ":"),
+        )
+        rows.append(
+            (
+                f"{symbol.replace('/', '')}-{index}",
+                "binance-spot",
+                "spot_quote_snapshot_5m",
+                1,
+                "binance",
+                symbol,
+                identity_json,
+                observed_at_ms,
+                f"{symbol.replace('/', '')}:5m:{bucket_ms}",
+                payload_json,
+            )
+        )
+    connection = sqlite3.connect(database)
+    try:
+        connection.executemany(
+            """
+            INSERT INTO market_observations (
+                observation_id, source_id, dataset, schema_version, exchange_id,
+                symbol, instrument_json, observed_at_ms, external_id, payload_json
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            rows,
+        )
+        connection.commit()
+    finally:
+        connection.close()
+
+
 def _report(
     data_dir: Path,
     manifest_path: Path,
@@ -303,6 +351,28 @@ def test_report_counts_full_window_edges_and_zero_row_instruments_read_only(
     assert eth["missing_bucket_count"] == 2_016
     assert eth["coverage_rate"] == 0.0
     assert report["attempt_failure_observability"]["status"] == "UNOBSERVABLE"
+
+
+def test_target_is_per_instrument_not_weighted_across_the_cohort(
+    tmp_path: Path,
+) -> None:
+    data_dir = tmp_path / "data"
+    database = _create_database(data_dir)
+    manifest_path, digest = _write_manifest(tmp_path)
+    _insert_valid_buckets(database, "BTC/USDT", range(2_016))
+    _insert_valid_buckets(database, "ETH/USDT", range(2_015))
+
+    report = _report(data_dir, manifest_path, digest)
+    btc = next(item for item in report["instruments"] if item["instrument"]["symbol"] == "BTC/USDT")
+    eth = next(item for item in report["instruments"] if item["instrument"]["symbol"] == "ETH/USDT")
+
+    assert btc["coverage_rate"] == 1.0
+    assert btc["meets_95_percent_target"] is True
+    assert eth["valid_buckets"] == 2_015
+    assert eth["meets_95_percent_target"] is False
+    assert report["weighted_coverage_rate"] > 0.99
+    assert report["pilot_target_met"] is False
+    assert report["target_status"] == "PILOT_TARGET_NOT_MET"
 
 
 def test_duplicate_bucket_never_increases_valid_numerator(tmp_path: Path) -> None:
