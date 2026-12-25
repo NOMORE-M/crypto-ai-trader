@@ -648,12 +648,18 @@ class IndependentRiskManager:
         if order.quantity > self.limits.maximum_order_quantity:
             return self._rejected(assessed_at, "maximum_order_quantity_exceeded")
 
-        # The Spot strategy only opens LONG exposure. Legacy instrument
-        # capability metadata remains readable but cannot authorize SELL
-        # entries through this independent risk gate.
+        # The independent gate only authorizes active crypto Spot instruments.
+        # Apply identity before portfolio or quote access for both entries and
+        # reduce-only exits; legacy capability metadata remains readable.
+        if (
+            order.instrument.market_type != "crypto"
+            or order.instrument.product_type != "spot"
+        ):
+            return self._rejected(assessed_at, "instrument_not_crypto_spot")
+        if not order.instrument.is_active:
+            return self._rejected(assessed_at, "instrument_inactive")
+
         if not order.reduce_only:
-            if not order.instrument.is_active:
-                return self._rejected(assessed_at, "instrument_inactive")
             if order.side is OrderSide.BUY and not order.instrument.supports_long:
                 return self._rejected(
                     assessed_at,

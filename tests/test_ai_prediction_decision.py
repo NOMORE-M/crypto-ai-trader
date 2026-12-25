@@ -224,8 +224,10 @@ def make_snapshot(
 class FixedRiskProvider:
     def __init__(self, snapshot: PortfolioRiskSnapshot | None = None) -> None:
         self.snapshot = snapshot or make_snapshot()
+        self.request_count = 0
 
     async def get_snapshot(self, instrument: Instrument) -> PortfolioRiskSnapshot:
+        self.request_count += 1
         return self.snapshot
 
 
@@ -240,11 +242,13 @@ class FixedMarketDataSource:
     ) -> None:
         self.ticker = ticker
         self.error = error
+        self.request_count = 0
 
     async def list_instruments(self, market_type: str | None = None) -> tuple[Instrument, ...]:
         return ()
 
     async def get_ticker(self, instrument: Instrument) -> MarketTicker:
+        self.request_count += 1
         if self.error is not None:
             raise self.error
         if self.ticker is None:
@@ -754,6 +758,91 @@ async def test_independent_risk_manager_rejects_inactive_instrument_orders() -> 
     assert decision.reasons == ("instrument_inactive",)
 
 
+@pytest.mark.parametrize(
+    ("market_type", "product_type"),
+    (("crypto", "perpetual"), ("equity", "spot")),
+)
+@pytest.mark.parametrize(
+    ("side", "reduce_only"),
+    ((OrderSide.BUY, False), (OrderSide.SELL, True)),
+)
+@pytest.mark.asyncio
+async def test_independent_risk_manager_rejects_non_spot_before_snapshot_or_quote_access(
+    market_type: str,
+    product_type: str,
+    side: OrderSide,
+    reduce_only: bool,
+) -> None:
+    selected = replace(
+        make_instrument(product_type=product_type),
+        market_type=market_type,
+    )
+    snapshot = make_snapshot(
+        instrument_exposure=Decimal("250"),
+        instrument_position_quantity=Decimal("2.5"),
+    )
+    provider = FixedRiskProvider(snapshot)
+    market_data = FixedMarketDataSource(
+        make_ticker(
+            instrument=selected,
+            observed_at=NOW,
+            last_price=Decimal("100"),
+            bid_price=Decimal("99"),
+            ask_price=Decimal("101"),
+        )
+    )
+    manager = IndependentRiskManager(
+        limits=make_limits(),
+        portfolio_provider=provider,
+        market_data_source=market_data,
+        clock=FixedClock(),
+    )
+
+    result = await manager.evaluate(
+        make_order(
+            instrument=selected,
+            side=side,
+            reduce_only=reduce_only,
+        )
+    )
+
+    assert result.status is RiskDecisionStatus.REJECTED
+    assert result.reasons == ("instrument_not_crypto_spot",)
+    assert provider.request_count == 0
+    assert market_data.request_count == 0
+
+
+@pytest.mark.asyncio
+async def test_inactive_reduce_only_rejected_before_snapshot_access() -> None:
+    selected = replace(make_instrument(), is_active=False)
+    provider = FixedRiskProvider(
+        make_snapshot(
+            instrument_exposure=Decimal("250"),
+            instrument_position_quantity=Decimal("2.5"),
+        )
+    )
+    market_data = FixedMarketDataSource(make_ticker(instrument=selected))
+    manager = IndependentRiskManager(
+        limits=make_limits(),
+        portfolio_provider=provider,
+        market_data_source=market_data,
+        clock=FixedClock(),
+    )
+
+    result = await manager.evaluate(
+        make_order(
+            instrument=selected,
+            side=OrderSide.SELL,
+            reduce_only=True,
+        )
+    )
+
+    assert result.status is RiskDecisionStatus.REJECTED
+    assert result.reasons == ("instrument_inactive",)
+    assert provider.request_count == 0
+    assert market_data.request_count == 0
+
+
 async def test_independent_risk_manager_approves_order_within_limits() -> None:
     manager = make_risk_manager(ticker=make_ticker())
     result = await manager.evaluate(make_order())
@@ -1052,7 +1141,7 @@ async def test_short_reduce_only_buy_is_rejected_even_when_instrument_supports_s
 
 @pytest.mark.asyncio
 async def test_legacy_short_position_is_rejected_regardless_of_metadata() -> None:
-    selected = make_instrument(product_type="margin", supports_short=True)
+    selected = make_instrument(supports_short=True)
     snapshot = make_snapshot(
         instrument_exposure=Decimal("250"),
         instrument_position_quantity=Decimal("-2.5"),
