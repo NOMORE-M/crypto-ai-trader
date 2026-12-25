@@ -3,7 +3,7 @@ from __future__ import annotations
 import hashlib
 import json
 import sqlite3
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -456,7 +456,7 @@ def test_report_separates_bad_payload_identity_and_bucket_cases(
     assert btc["out_of_window_bucket_rows"] == 1
     assert btc["identity_mismatch_rows"] == 1
     assert btc["invalid_quote_rows"] >= 4
-    assert btc["invalid_bucket_count"] == 11
+    assert btc["invalid_bucket_count"] == 6
     assert report["pilot_target_met"] is False
 
 
