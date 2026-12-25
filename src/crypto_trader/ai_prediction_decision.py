@@ -277,6 +277,7 @@ class PredictionConfig:
 
     minimum_data_quality_score: Decimal = Decimal("0.90")
     maximum_feature_age_seconds: float = 120.0
+    maximum_inference_delay: timedelta = _DEFAULT_MAXIMUM_INFERENCE_DELAY
 
     def __post_init__(self) -> None:
         _probability(self.minimum_data_quality_score, "minimum data quality score")
@@ -284,6 +285,10 @@ class PredictionConfig:
             raise ValueError("Maximum feature age must be finite.")
         if self.maximum_feature_age_seconds <= 0:
             raise ValueError("Maximum feature age must be positive.")
+        if not isinstance(self.maximum_inference_delay, timedelta):
+            raise ValueError("Maximum inference delay must be a timedelta.")
+        if self.maximum_inference_delay < timedelta(0):
+            raise ValueError("Maximum inference delay cannot be negative.")
 
 
 @dataclass(frozen=True, slots=True)
@@ -438,11 +443,24 @@ class TradeDecisionEngine:
 
 @dataclass(frozen=True, slots=True)
 class PredictionAssessment:
-    """Validated model forecast and its separate trading decision."""
+    """Validated forecast, runtime inference time, and separate trade decision.
+
+    inference_completed_at is runtime-only availability metadata sampled from
+    the injected clock after synchronous model inference. It is not part of
+    ModelForecast schema v2 and does not rewrite historical forecasts.
+    """
 
     features: PredictionFeatures
     forecast: ModelForecast
     decision: TradeDecision
+    inference_completed_at: datetime
+
+    def __post_init__(self) -> None:
+        object.__setattr__(
+            self,
+            "inference_completed_at",
+            _aware_utc(self.inference_completed_at, "inference completion time"),
+        )
 
 
 class AIPredictionDecisionModule:
@@ -482,11 +500,21 @@ class AIPredictionDecisionModule:
         if features.data_quality_score < self.config.minimum_data_quality_score:
             raise PredictionInputError("Market data quality is below the configured threshold.")
 
-        forecast = self.model.predict(features, horizon)
-        forecast_checked_at = _aware_utc(
+        # Measure the synchronous call duration, not the age of the input data.
+        # ModelForecast.generated_at remains the model's schema-v2/event-time field.
+        inference_started_at = _aware_utc(
             self.clock.now_utc(),
-            "forecast validation clock time",
+            "inference start clock time",
         )
+        forecast = self.model.predict(features, horizon)
+        inference_completed_at = _aware_utc(
+            self.clock.now_utc(),
+            "inference completion clock time",
+        )
+        inference_duration = inference_completed_at - inference_started_at
+        if inference_duration < timedelta(0):
+            raise ModelForecastError("Inference completion clock precedes inference start.")
+        forecast_checked_at = inference_completed_at
         latest_feature_age_seconds = (forecast_checked_at - features.as_of).total_seconds()
         if latest_feature_age_seconds < -_DEFAULT_FUTURE_TOLERANCE.total_seconds():
             raise PredictionInputError("Market features are dated in the future.")
@@ -500,7 +528,14 @@ class AIPredictionDecisionModule:
             raise ModelForecastError(
                 "Forecast generation time is later than the current clock time."
             )
-        if forecast.generated_at > features.as_of + _DEFAULT_MAXIMUM_INFERENCE_DELAY:
+        if inference_duration > self.config.maximum_inference_delay:
+            raise ModelForecastError(
+                "Measured inference duration exceeds the maximum inference delay."
+            )
+        if (
+            forecast.generated_at
+            > features.as_of + self.config.maximum_inference_delay
+        ):
             raise ModelForecastError(
                 "Forecast generation time exceeds the maximum inference delay."
             )
@@ -521,6 +556,7 @@ class AIPredictionDecisionModule:
             features=features,
             forecast=forecast,
             decision=decision,
+            inference_completed_at=inference_completed_at,
         )
 
 
