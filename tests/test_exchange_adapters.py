@@ -824,7 +824,8 @@ async def test_paper_adapter_delegates_market_reads_and_does_not_own_dependencie
     await market.close()
 
 
-def test_paper_adapter_rejects_mismatched_market_data_exchange() -> None:
+@pytest.mark.asyncio
+async def test_paper_adapter_rejects_mismatched_market_data_exchange() -> None:
     clock = FakeClock()
     instrument = make_instrument()
     adapter, execution = make_paper_adapter(instrument, clock, ":memory:")
@@ -838,4 +839,5 @@ def test_paper_adapter_rejects_mismatched_market_data_exchange() -> None:
         PaperExchangeAdapter(mismatched_market, execution, clock)
 
     assert execution.store._closed is False
-    execution.store.close()
+    await execution.close()
+    await mismatched_market.close()
