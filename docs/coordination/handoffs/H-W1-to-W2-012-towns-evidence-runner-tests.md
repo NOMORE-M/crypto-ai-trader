@@ -24,3 +24,37 @@ Add `tests/test_evidence_run.py` on a W2-owned branch after the W1 runner PR is 
 ## Boundary
 
 This handoff is fire-and-forget and does not block W1's script PR. The script is not executed in the current task. Issue #94 remains OPEN / NOT ACCEPTED; real-data replay remains none produced.
+
+
+## P0 authorization correction — issue #376 (25 December 2026)
+
+W1 has now made the runner unconditionally fail-closed because no approved
+trust root, named issuer or durable one-shot nonce-consumption authority exists.
+The legacy environment flags are ignored, and manifest approval/status fields
+are explicitly untrusted provenance only. The updated design and missing
+governance decisions are in `scripts/EVIDENCE_RUNNER.md`.
+
+Please extend the W2-owned offline tests on a W2 branch after reviewing the
+source contract. Without setting process environment flags or invoking the
+runner, prove:
+
+- `require_evidence_authorization()` rejects even a synthetic mapping with
+  both legacy values set to `ON`.
+- `main()` and `run_towns_case()` block before argument-driven manifest
+  reads, path access, adapter construction, public requests or output writes.
+- Direct `load_json()` calls block before `Path.read_bytes()`.
+- Direct `fetch_public_candles()` calls block before
+  `BinanceSpotAdapter` construction or public requests.
+- Direct `create_output_directory()` calls block before any directory exists
+  or is created.
+- Assert zero file-read, adapter/network, directory and report-write side
+  effects for each blocked path. Use monkeypatches and temporary paths only;
+  do not build real manifests or contact Binance.
+- Verify caller-provided ACCEPTED / APPROVED manifest values cannot change
+  the result. Keep the existing selected-signal incomplete-evidence rule
+  covered as a separate pure evaluator/report contract.
+
+The source contract is now stable on W1's branch
+`w1/hard-lock-towns-evidence-runner-20261225`. Do not edit W1-owned
+`scripts/**`; return any source issue as a handoff. Tests remain W2-owned.
+Issue #94 remains OPEN / NOT ACCEPTED and the runner must not be executed.
