@@ -3120,11 +3120,64 @@ class SQLitePaperTradingStore:
                     Decimal(fill["quote_ask_price"])
                     if fill["quote_ask_price"] is not None else None
                 )
-                expected = ask if str(fill["side"]) == OrderSide.BUY.value else bid
+                side = OrderSide(str(fill["side"]))
+                order_type = OrderType(str(order["order_type"]))
+                expected = ask if side is OrderSide.BUY else bid
                 fill_quantity = Decimal(fill["quantity"])
                 fill_price = Decimal(fill["price"])
                 fill_fee = Decimal(fill["fee_amount"])
                 expected_fee = fill_quantity * fill_price * fee_rate
+                limit_price = (
+                    Decimal(order["limit_price"])
+                    if order["limit_price"] is not None else None
+                )
+                price_increment = (
+                    Decimal(order["price_increment"])
+                    if order["price_increment"] is not None else None
+                )
+                expected_execution_price: Decimal | None = None
+                if expected is not None:
+                    slippage_fraction = slippage / _TEN_THOUSAND
+                    if side is OrderSide.BUY:
+                        expected_execution_price = expected * (_ONE + slippage_fraction)
+                        if order_type is OrderType.LIMIT:
+                            if limit_price is None or expected > limit_price:
+                                expected_execution_price = None
+                            elif expected_execution_price is not None:
+                                expected_execution_price = min(
+                                    expected_execution_price, limit_price
+                                )
+                        if expected_execution_price is not None and price_increment is not None:
+                            expected_execution_price = _round_up_to_increment(
+                                expected_execution_price, price_increment
+                            )
+                        if (
+                            order_type is OrderType.LIMIT
+                            and limit_price is not None
+                            and expected_execution_price is not None
+                            and expected_execution_price > limit_price
+                        ):
+                            expected_execution_price = None
+                    else:
+                        expected_execution_price = expected * (_ONE - slippage_fraction)
+                        if order_type is OrderType.LIMIT:
+                            if limit_price is None or expected < limit_price:
+                                expected_execution_price = None
+                            elif expected_execution_price is not None:
+                                expected_execution_price = max(
+                                    expected_execution_price, limit_price
+                                )
+                        if expected_execution_price is not None and price_increment is not None:
+                            expected_execution_price = _round_down_to_increment(
+                                expected_execution_price, price_increment
+                            )
+                        if (
+                            order_type is OrderType.LIMIT
+                            and limit_price is not None
+                            and expected_execution_price is not None
+                            and expected_execution_price < limit_price
+                        ):
+                            expected_execution_price = None
                 valid = (
                     observed is not None
                     and submitted is not None
@@ -3143,6 +3196,8 @@ class SQLitePaperTradingStore:
                     and _ZERO <= slippage < _TEN_THOUSAND
                     and expected is not None
                     and reference == expected
+                    and expected_execution_price is not None
+                    and fill_price == expected_execution_price
                     and fill_quantity.is_finite()
                     and fill_quantity > _ZERO
                     and fill_price.is_finite()
