@@ -1442,8 +1442,14 @@ class SQLitePaperTradingStore:
                             Decimal(fill["reference_price"])
                             if fill["reference_price"] is not None else None
                         ),
-                        fee_rate=Decimal(fill["fee_rate"]) if fill["fee_rate"] is not None else None,
-                        slippage_basis_points=Decimal(fill["slippage_basis_points"]) if fill["slippage_basis_points"] is not None else None,
+                        fee_rate=(
+                            Decimal(fill["fee_rate"])
+                            if fill["fee_rate"] is not None else None
+                        ),
+                        slippage_basis_points=(
+                            Decimal(fill["slippage_basis_points"])
+                            if fill["slippage_basis_points"] is not None else None
+                        ),
                     )
                     for fill in fills
                 ),
@@ -1650,8 +1656,14 @@ class SQLitePaperTradingStore:
                     Decimal(row["fill_reference_price"])
                     if row["fill_reference_price"] is not None else None
                 ),
-                fee_rate=Decimal(row["fill_fee_rate"]) if row["fill_fee_rate"] is not None else None,
-                slippage_basis_points=Decimal(row["fill_slippage_basis_points"]) if row["fill_slippage_basis_points"] is not None else None,
+                fee_rate=(
+                    Decimal(row["fill_fee_rate"])
+                    if row["fill_fee_rate"] is not None else None
+                ),
+                slippage_basis_points=(
+                    Decimal(row["fill_slippage_basis_points"])
+                    if row["fill_slippage_basis_points"] is not None else None
+                ),
             )
             for row in rows
         )
