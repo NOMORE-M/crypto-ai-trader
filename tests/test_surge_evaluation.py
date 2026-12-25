@@ -1151,7 +1151,7 @@ def make_bidirectional_q_series(
         )
     elif direction == "DOWN":
         candles[14] = make_candle(
-            instrument, 14, "100.5", "101", "95.0", "95.2"
+            instrument, 14, "100.5", "102", "95.0", "102"
         )
     elif direction == "AMBIGUOUS":
         candles[14] = make_candle(
@@ -1687,7 +1687,7 @@ def test_bidirectional_barrier_collisions_are_ambiguous(
     series_item = make_bidirectional_q_series("COLLISION/USDT", "NONE")
     candles = list(series_item.candles)
     candles[14] = make_candle(
-        series_item.instrument, 14, "100.5", high, low, "100"
+        series_item.instrument, 14, "100.5", high, low, "102"
     )
     series_item = replace(series_item, candles=tuple(candles))
     cohort = build_surge_conditional_cohort(
@@ -1875,7 +1875,7 @@ def test_one_sided_move_beyond_opposite_adverse_boundary_keeps_its_direction() -
         up.instrument, 14, "100.5", "106.6", "100", "106.2"
     )
     down_candles[14] = make_candle(
-        down.instrument, 14, "100.5", "101", "94.4", "94.8"
+        down.instrument, 14, "100.5", "102", "94.4", "102"
     )
     up = replace(up, candles=tuple(up_candles))
     down = replace(down, candles=tuple(down_candles))
