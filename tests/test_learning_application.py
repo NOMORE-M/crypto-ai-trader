@@ -4234,6 +4234,7 @@ async def test_application_order_builder_copies_model_registry_identity() -> Non
         selected,
         ticker,
         decision,
+        order_submitted_at=application.clock.now_utc(),
         model_registry_status="candidate",
     )
 
@@ -4249,6 +4250,7 @@ async def test_application_order_builder_copies_model_registry_identity() -> Non
         selected,
         ticker,
         legacy_decision,
+        order_submitted_at=application.clock.now_utc(),
     ) is None
 
     result = await trading.submit_order(order)
