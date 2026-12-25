@@ -120,8 +120,9 @@ def default_qt_tau_variants(
     horizons: Sequence[tuple[str, timedelta]] = DEFAULT_QT_HORIZONS,
 ) -> Mapping[str, tuple[tuple[str, timedelta], ...]]:
     """Return primary and challenger tau variants, deduplicated by duration."""
+    selected_horizons = _validate_horizons(horizons)
     variants: dict[str, tuple[tuple[str, timedelta], ...]] = {}
-    for horizon_name, horizon in horizons:
+    for horizon_name, horizon in selected_horizons:
         if not horizon_name or horizon <= timedelta(0):
             raise QTLabelValidationError("invalid_horizon_configuration")
         candidates = (
@@ -160,6 +161,12 @@ def build_qt_outcome_labels(
     received_at = _aware_utc(available_at, "available_at")
     if received_at < feature_as_of:
         raise QTLabelValidationError("available_at_precedes_feature_as_of")
+    feature_available_at = _aware_utc(
+        feature_row.available_at,
+        "feature_row_available_at",
+    )
+    if received_at < feature_available_at:
+        raise QTLabelValidationError("available_at_precedes_feature_row_availability")
 
     episode_start = _aware_utc(
         episode_start_feature_as_of or feature_as_of,
@@ -178,6 +185,8 @@ def build_qt_outcome_labels(
     identity = feature_row.instrument_identity
     q_episode_id = _q_episode_identifier(identity, episode_start)
     anchor = feature_as_of + _ONE_MILLISECOND
+    if not _is_five_minute_open(anchor):
+        raise QTLabelValidationError("feature_as_of_not_5m_aligned")
     records: list[QTOutcomeLabel] = []
     exclusions: Counter[str] = Counter()
 
