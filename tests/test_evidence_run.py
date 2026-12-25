@@ -1,21 +1,27 @@
 from __future__ import annotations
 
+import importlib.util
+import sys
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
 from typing import NoReturn
 
-import importlib.util
-import sys
-
 import pytest
 
-from crypto_trader.ai_prediction_decision import (
 from crypto_trader.ai_prediction_decision import (
     ModelForecast,
     PredictionFeatures,
     PredictionHorizon,
 )
+from crypto_trader.foundation import Instrument
+from crypto_trader.market_intelligence import Candle, TrendRegime, VolatilityRegime
+from crypto_trader.surge_evaluation import (
+    SurgeForecastObservation,
+    SurgeSymbolSeries,
+    evaluate_surge_universe,
+)
+
 
 def _load_evidence_run_module():
     module_path = Path(__file__).resolve().parents[1] / "scripts" / "evidence_run.py"
@@ -29,13 +35,6 @@ def _load_evidence_run_module():
 
 
 evidence_run = _load_evidence_run_module()
-from crypto_trader.foundation import Instrument
-from crypto_trader.market_intelligence import Candle, TrendRegime, VolatilityRegime
-from crypto_trader.surge_evaluation import (
-    SurgeForecastObservation,
-    SurgeSymbolSeries,
-    evaluate_surge_universe,
-)
 
 
 def _unexpected_path_access(
