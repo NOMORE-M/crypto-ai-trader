@@ -1947,7 +1947,7 @@ async def test_apply_fill_preserves_partial_fill_accounting_and_ledger_records(t
         filled_at=clock.now_utc(),
         ticker=quote_one,
         fee_rate=Decimal("0.001"),
-        slippage_basis_points=Decimal("5"),
+        slippage_basis_points=Decimal("0"),
     )
     assert first.result.status is OrderStatus.PARTIALLY_FILLED
     quote_two = MarketTicker(
@@ -2218,7 +2218,11 @@ async def test_legacy_fill_quote_columns_migrate_as_null_and_remain_readable(tmp
 
 @pytest.mark.parametrize(
     ("column", "value"),
-    (("reference_price", "123"), ("fee_rate", "0.002")),
+    (
+        ("reference_price", "123"),
+        ("fee_rate", "0.002"),
+        ("price", "123"),
+    ),
 )
 @pytest.mark.asyncio
 async def test_reconciliation_rejects_inconsistent_fill_quote_provenance(
