@@ -1137,7 +1137,7 @@ def make_bidirectional_q_series(
 ) -> SurgeSymbolSeries:
     """Build one synthetic Q episode with a symmetric UP/DOWN candle path."""
     base = make_q_event_series(
-        target=direction == "UP",
+        target=False,
         generated_at_by_index=generated_at_by_index,
     )
     instrument = make_instrument(symbol)
