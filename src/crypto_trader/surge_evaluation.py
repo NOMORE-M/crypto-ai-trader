@@ -1913,7 +1913,6 @@ def default_surge_early_windows(
 
 def _complete_eligible_utc_scan_days(
     series: Sequence[SurgeSymbolSeries],
-    horizon_name: str,
 ) -> tuple[str, ...]:
     """Return UTC days with all 288 five-minute scans for every eligible instrument."""
     if not series or any(item.timeframe != "5m" for item in series):
@@ -1947,18 +1946,6 @@ def _complete_eligible_utc_scan_days(
                     day_is_complete = False
                     break
             if not day_is_complete:
-                break
-            expected_horizon = dict(DEFAULT_SURGE_HORIZONS)[horizon_name]
-            forecast_times = {
-                _aware_utc(point.features.as_of)
-                for point in item.forecasts
-                if (
-                    point.forecast.horizon.name == horizon_name
-                    and point.forecast.horizon.duration == expected_horizon
-                )
-            }
-            if not expected_times.issubset(forecast_times):
-                day_is_complete = False
                 break
         if day_is_complete:
             complete_days.append(day.isoformat())
@@ -2096,7 +2083,7 @@ def evaluate_surge_event_episodes(
             episode for episode in cohort.episodes
             if (episode.q_episode_id, horizon_name) in rows_by_episode_horizon
         )
-        complete_days = _complete_eligible_utc_scan_days(series, horizon_name)
+        complete_days = _complete_eligible_utc_scan_days(series)
         complete_day_set = set(complete_days)
         for tau_id, tau in variants:
             event_results: list[SurgeEventEpisodeResult] = []
