@@ -172,9 +172,13 @@ def test_rsi_and_atr_use_exactly_the_final_15_candles() -> None:
     changed_in_window[6] = replace(
         changed_in_window[6],
         open=Decimal("100.80"),
-        high=Decimal("101.2"),
+        high=Decimal("101"),
         low=Decimal("100"),
         close=Decimal("100.80"),
+    )
+    changed_in_window[7] = replace(
+        changed_in_window[7],
+        high=Decimal("101.2"),
     )
     changed = build(tuple(changed_in_window))
     assert changed.raw_values[3] != original.raw_values[3]
