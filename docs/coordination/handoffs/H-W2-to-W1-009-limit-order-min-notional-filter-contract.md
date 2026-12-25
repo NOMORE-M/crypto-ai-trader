@@ -32,3 +32,7 @@ W2's earlier suggestion to add a SELL test expecting executable-price treatment 
 ## Evidence and limits
 
 PR #390 head `72357685365080cc47d15bde8d65fa7e71b01e3c` passed the owner VMware no-merge run with main `78fdc7b0ffe48c796bc6ed7de742962c3200ec74`; W1 reports Ruff/mypy clean, pytest 751 passed / 1 skipped and quote-pilot report 19 passed. This is validation evidence, not contract approval. W2 performed source/documentation inspection only; no tests were run by W2.
+
+## Current W1 test-only follow-up (25 December 2026)
+
+W1 opened [PR #395](https://github.com/NOMORE-M/crypto-ai-trader/pull/395), issue #394, at head `15c2fb9cfb607188e352210e59259a2c6a60bc7e`. Its proposed reduce-only LIMIT SELL has submitted limit 100 × quantity 1 (below min-notional 100.075) but bid-side executable price 100.10 and expects a fill. This expectation is the superseded W2 instruction and is inconsistent with the official LIMIT filter basis. The case must instead assert rejection from the submitted limit price before mark/risk/fill mutation. W2 posted this correction on PR #395 comment `8065623967`. This branch is not ready for owner VM validation or merge until its expected behaviour is corrected.
