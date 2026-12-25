@@ -42,6 +42,7 @@ from crypto_trader.foundation import (
 from crypto_trader.learning_application import (
     _BASE_MISSINGNESS_FEATURE_NAMES,
     _LINEAR_FEATURE_NAMES,
+    ApplicationDecisionRecord,
     ApplicationRunStore,
     ApplicationRuntimeConfig,
     ForecastEvaluationExample,
@@ -4144,6 +4145,7 @@ async def test_application_order_builder_copies_model_registry_identity() -> Non
     )
 
     assert order is not None
+    assert order.side is OrderSide.BUY
     assert order.model_id == "paper-candidate-8h"
     assert order.model_version == "20261215T144648077819Z"
     assert order.model_registry_status == "candidate"
@@ -4167,6 +4169,79 @@ async def test_application_order_builder_copies_model_registry_identity() -> Non
     assert open_position["model_registry_status"] == "candidate"
     await trading.close()
     application.close()
+
+
+@pytest.mark.asyncio
+async def test_application_order_builder_rejects_legacy_short_and_no_trade() -> None:
+    application, trading, selected = make_application_runtime(with_model=False)
+    short_capable = replace(selected, supports_short=True)
+    ticker = MarketTicker(
+        instrument=short_capable,
+        observed_at=BASE,
+        last_price=Decimal("100"),
+        bid_price=Decimal("99"),
+        ask_price=Decimal("101"),
+    )
+    legacy_short = TradeDecision(
+        instrument=short_capable,
+        horizon=HORIZON_1M,
+        direction=TradeDirection.SHORT,
+        confidence=Decimal("0.8"),
+        expected_return=Decimal("-0.06"),
+        surge_probability=Decimal("0.1"),
+        is_surge=False,
+        estimated_round_trip_cost=Decimal("0.01"),
+        assessed_at=BASE,
+        model_id="legacy-model",
+        model_version="legacy-version",
+        reasons=("legacy_short_fixture",),
+        decision_policy_version=2,
+    )
+
+    assert TradeDirection("short") is TradeDirection.SHORT
+    assert application._build_market_order(
+        "legacy-short-cycle",
+        short_capable,
+        ticker,
+        legacy_short,
+    ) is None
+
+    no_trade = replace(
+        legacy_short,
+        direction=TradeDirection.NO_TRADE,
+        reasons=("no_trade_fixture",),
+    )
+    assert application._build_market_order(
+        "no-trade-cycle",
+        short_capable,
+        ticker,
+        no_trade,
+    ) is None
+    await trading.close()
+    application.close()
+
+
+def test_application_store_preserves_legacy_short_direction_text() -> None:
+    selected = instrument()
+    store = ApplicationRunStore(":memory:")
+    store.start_cycle("legacy-short-cycle", BASE)
+    store.record_decision(
+        ApplicationDecisionRecord(
+            decision_id="legacy-short-decision",
+            cycle_id="legacy-short-cycle",
+            instrument=selected,
+            horizon_name=HORIZON_1M.name,
+            direction=TradeDirection.SHORT,
+            assessed_at=BASE,
+            reasons=("legacy_short_record",),
+        )
+    )
+
+    recent = store.recent_decisions()
+    assert recent[0]["direction"] == "short"
+    diagnostics = store.decision_diagnostics("legacy-short-cycle")
+    assert diagnostics["directional_count"] == 1
+    store.close()
 
 
 def test_paper_router_uses_eligible_candidate_without_promoting_it(tmp_path) -> None:
