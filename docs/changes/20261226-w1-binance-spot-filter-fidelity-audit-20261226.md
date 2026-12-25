@@ -1,0 +1,5 @@
+- **Issue #422 audit:** paper `Instrument.min_notional` is generic, not Binance Spot filter parity. LIMIT submitted-price minimum is aligned; MARKET min, max-notional, `avgPriceMins` and `MARKET_LOT_SIZE` remain approximations/gaps.
+- **Adapter defect:** `NOTIONAL` with both MARKET flags false skips reference acquisition, but `SymbolRules` still demands a notional reference; follow-up W1 issue #425 records the false rejection and test gap.
+- **Shared-contract handoff:** H-W1-to-W2-015 recommends a separate timestamped filter snapshot or explicit `generic_minimum_only` / fidelity-unknown marker; no W2 `Instrument` edits.
+- **Verdict:** APPROXIMATION WITH GAPS; docs-only audit, no Python tests, Ruff or mypy run by W1.
+- **Safety:** source/synthetic review only; no live/testnet, authenticated order placement, account/owner data, capture, training, replay, OOS/economic evaluation or promotion; #94 HOLD / NOT ACCEPTED, TOWNS locked.
