@@ -1,9 +1,10 @@
 # Bounded TOWNS evidence-runner manifest contract
 
-The runner consumes two pre-reviewed files from the ignored `data/research/`
-tree. It does not create either manifest, fit a model, run calibration,
-access the model registry, or infer missing evidence. Keep credentials and
-owner-local stores out of both files.
+The future runner design consumes two pre-reviewed files from the ignored
+`data/research/` tree. The current code is unconditionally hard-locked, so no
+manifest is read and no real-data run is possible. It does not create either
+manifest, fit a model, run calibration, access the model registry, or infer
+missing evidence. Keep credentials and owner-local stores out of both files.
 
 ## Authorization status — HARD-LOCKED
 
