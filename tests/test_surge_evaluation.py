@@ -1251,8 +1251,9 @@ def test_forecast_generated_at_at_target_is_late_even_when_feature_cutoff_is_ear
     assert metrics.eligible_early_event_count == 1
     assert metrics.detected_event_count == 0
     assert metrics.missed_event_count == 1
-    assert result.first_warning_generated_at == target_time
-    assert result.first_warning_feature_as_of < target_time
+    assert result.first_warning_generated_at is None
+    assert result.first_warning_feature_as_of is None
+    assert result.first_alert_generated_at == target_time
     assert result.warning_lead_seconds is None
 
 
@@ -1306,7 +1307,7 @@ def test_episode_rearm_waits_for_latest_horizon_finalisation_and_twelve_reset_ba
     assert cohort.exclusions["rearm_reset_bars_not_satisfied"] > 0
 
 
-def test_unfinished_q_row_ends_episode_without_immediate_rearm() -> None:
+def test_unfinished_forward_path_censors_episode_and_blocks_rearm() -> None:
     original = make_long_flat_series("INVALID-Q/USDT", candle_count=50)
     candles = list(original.candles)
     candles[14] = replace(
@@ -1322,14 +1323,16 @@ def test_unfinished_q_row_ends_episode_without_immediate_rearm() -> None:
         ),
     )
 
-    assert len(cohort.episodes) == 2
-    assert cohort.episodes[0].feature_times == (
+    assert len(cohort.episodes) == 1
+    episode = cohort.episodes[0]
+    assert episode.feature_times == (
         candles[12].close_time,
         candles[13].close_time,
     )
-    assert cohort.episodes[1].start_feature_as_of == candles[32].close_time
+    assert episode.outcome_finalized_at is None
+    assert episode.censored_reason == "invalid_forward_candle_duration"
     assert cohort.exclusions["invalid_candle_duration"] > 0
-    assert cohort.exclusions["rearm_reset_bars_not_satisfied"] > 0
+    assert cohort.exclusions["prior_episode_outcome_unresolved"] > 0
 
 
 def test_reset_range_and_next_feature_close_guard_both_fail_closed() -> None:
@@ -1480,7 +1483,7 @@ def test_false_alerts_require_a_fully_scanned_eligible_utc_day() -> None:
     assert complete_metrics.false_alert_episodes_per_eligible_instrument_day == Decimal("1")
     assert complete_metrics.meets_false_alert_budget is False
     assert complete_metrics.false_alert_episodes_by_instrument == {
-        "binance|spot|spot|FULLSCAN/USDT": 1
+        "binance|crypto|spot|FULLSCAN/USDT": 1
     }
 
     incomplete_series = make_complete_scan_event_series(missing_candle_index=200)
