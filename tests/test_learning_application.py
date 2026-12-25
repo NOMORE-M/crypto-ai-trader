@@ -2032,6 +2032,58 @@ async def test_application_waits_until_first_future_candle_opens_before_order() 
 
 
 @pytest.mark.asyncio
+async def test_application_skips_order_if_submission_clock_precedes_inference_completion(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    application, trading, selected = make_application_runtime(
+        with_model=True,
+        timeframe="5m",
+        prediction_horizon=HORIZON_5M,
+    )
+    assert application.prediction is not None
+
+    class DelayedApplicationPredictionModel:
+        def predict(
+            self,
+            features: PredictionFeatures,
+            horizon: PredictionHorizon,
+        ) -> ModelForecast:
+            application.clock.current += timedelta(seconds=3)
+            return forecast_for(
+                features,
+                generated_at=features.as_of,
+                horizon=horizon,
+            )
+
+    application.prediction.model = DelayedApplicationPredictionModel()
+    original_get_position = trading.get_position
+
+    async def rewind_clock_after_position(instrument: Instrument) -> Any:
+        position = await original_get_position(instrument)
+        last_close = application.market.candles_by_symbol[selected.symbol][-1].close_time
+        # Keep the submission after the first future candle opens, but before
+        # the completion instant sampled after the delayed inference call.
+        application.clock.current = last_close + timedelta(seconds=1)
+        return position
+
+    monkeypatch.setattr(trading, "get_position", rewind_clock_after_position)
+
+    summary = await application.run_cycle()
+
+    assert summary.status == "completed"
+    assert summary.directional_decisions == 1
+    assert summary.execution_skips == 1
+    assert summary.orders_submitted == 0
+    issue = application.store._connection.execute(
+        "SELECT stage FROM application_issues ORDER BY occurred_at_ms DESC LIMIT 1"
+    ).fetchone()
+    assert issue is not None
+    assert issue["stage"] == "inference_not_completed_at_submission"
+    await trading.close()
+    application.close()
+
+
+@pytest.mark.asyncio
 async def test_application_uses_forecast_time_for_submission_and_post_submission_quote(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
