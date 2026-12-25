@@ -53,6 +53,7 @@ _ZERO = Decimal("0")
 _ONE = Decimal("1")
 _TEN_THOUSAND = Decimal("10000")
 _FUTURE_TOLERANCE = timedelta(seconds=5)
+_TRUSTED_PROTECTIVE_EXIT_ORIGIN = object()
 _PROTECTIVE_MONITOR_QUOTE_FAILURE_HALT_THRESHOLD = 3
 _LOGGER = logging.getLogger(__name__)
 _OPEN_STATUSES = (
@@ -3209,7 +3210,7 @@ class TradingExecutionModule(OrderExecutor):
         order: OrderRequest,
         *,
         _ticker_override: MarketTicker | None = None,
-        _is_protective_exit: bool = False,
+        _origin_token: object | None = None,
     ) -> OrderResult:
         """Submit an idempotent paper order through risk checks and simulated matching.
 
@@ -3220,7 +3221,12 @@ class TradingExecutionModule(OrderExecutor):
         self._ensure_open()
         async with self._order_lock:
             now = _aware_utc(self.clock.now_utc(), "clock time")
-            if _is_protective_exit and not (
+            is_protective_exit = (
+                _origin_token is _TRUSTED_PROTECTIVE_EXIT_ORIGIN
+            )
+            if _origin_token is not None and not is_protective_exit:
+                raise PaperPortfolioError("Protective-exit origin token is invalid.")
+            if is_protective_exit and not (
                 order.side is OrderSide.SELL
                 and order.order_type is OrderType.MARKET
                 and order.reduce_only
@@ -3231,7 +3237,7 @@ class TradingExecutionModule(OrderExecutor):
             created = self.store.create_order(
                 order,
                 now,
-                is_protective_exit=_is_protective_exit,
+                is_protective_exit=is_protective_exit,
             )
             if not created:
                 details = self.store.get_order_details(order.client_order_id)
@@ -4371,7 +4377,7 @@ class TradingExecutionModule(OrderExecutor):
         result = await self.submit_order(
             exit_order,
             _ticker_override=ticker,
-            _is_protective_exit=True,
+            _origin_token=_TRUSTED_PROTECTIVE_EXIT_ORIGIN,
         )
         return result
 
