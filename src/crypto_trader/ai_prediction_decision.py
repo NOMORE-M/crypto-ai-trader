@@ -500,13 +500,20 @@ class AIPredictionDecisionModule:
         if features.data_quality_score < self.config.minimum_data_quality_score:
             raise PredictionInputError("Market data quality is below the configured threshold.")
 
+        # Measure the synchronous call duration, not the age of the input data.
+        # ModelForecast.generated_at remains the model's schema-v2/event-time field.
+        inference_started_at = _aware_utc(
+            self.clock.now_utc(),
+            "inference start clock time",
+        )
         forecast = self.model.predict(features, horizon)
-        # Measure runtime availability separately from ModelForecast.generated_at.
-        # The latter remains the model's schema-v2/event-time field.
         inference_completed_at = _aware_utc(
             self.clock.now_utc(),
             "inference completion clock time",
         )
+        inference_duration = inference_completed_at - inference_started_at
+        if inference_duration < timedelta(0):
+            raise ModelForecastError("Inference completion clock precedes inference start.")
         forecast_checked_at = inference_completed_at
         latest_feature_age_seconds = (forecast_checked_at - features.as_of).total_seconds()
         if latest_feature_age_seconds < -_DEFAULT_FUTURE_TOLERANCE.total_seconds():
@@ -521,12 +528,9 @@ class AIPredictionDecisionModule:
             raise ModelForecastError(
                 "Forecast generation time is later than the current clock time."
             )
-        if (
-            inference_completed_at
-            > features.as_of + self.config.maximum_inference_delay
-        ):
+        if inference_duration > self.config.maximum_inference_delay:
             raise ModelForecastError(
-                "Inference completion time exceeds the maximum inference delay."
+                "Measured inference duration exceeds the maximum inference delay."
             )
         if (
             forecast.generated_at
