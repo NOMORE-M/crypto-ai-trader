@@ -1807,8 +1807,8 @@ def test_bidirectional_q_episode_identity_is_shared_across_horizons_and_features
     assert comparison.up_minus_down_feature_mean["return_1"] == Decimal("0.05")
     assert "rsi_14" in comparison.common_numeric_feature_names
     assert "order_book_imbalance" in comparison.unavailable_numeric_feature_names
-    assert comparison.up_trend_regime_counts == {"SIDEWAYS": 1}
-    assert comparison.down_volatility_regime_counts == {"NORMAL": 1}
+    assert comparison.up_trend_regime_counts == {"sideways": 1}
+    assert comparison.down_volatility_regime_counts == {"normal": 1}
 
 
 def test_bidirectional_incomplete_forward_outcome_is_censored_not_none() -> None:
