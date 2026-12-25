@@ -1988,7 +1988,10 @@ async def test_application_rejects_future_generated_forecast_without_order() -> 
 
     summary = await application.run_cycle()
 
-    assert summary.status == "completed"
+    # PredictionError is recorded as an application issue, so the cycle is degraded.
+    # The signal still fails closed: no directional decision or paper order is produced.
+    assert summary.status == "degraded"
+    assert summary.error_count == 1
     assert summary.directional_decisions == 0
     assert summary.no_trade_decisions == 1
     assert summary.orders_submitted == 0
