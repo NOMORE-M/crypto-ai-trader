@@ -1414,6 +1414,27 @@ def test_incomplete_longer_horizon_censors_episode_and_prevents_rearm() -> None:
     assert cohort.exclusions["prior_episode_outcome_unresolved"] > 0
 
 
+def test_stop_first_episode_is_classified_separately_from_no_event() -> None:
+    series = make_q_event_series(target=False)
+    candles = list(series.candles)
+    candles[14] = make_candle(
+        series.instrument, 14, "100.5", "101.7", "94", "100.8"
+    )
+    series = replace(series, candles=tuple(candles))
+    cohort = build_surge_conditional_cohort(
+        (series,), horizons=(("15m", timedelta(minutes=15)),)
+    )
+    report = evaluate_surge_event_episodes(
+        (series,),
+        cohort,
+        tau_variants={"15m": (("five", timedelta(minutes=5)),)},
+    )
+
+    assert len(report.episodes) == 1
+    assert report.episodes[0].false_alert_class == "stop_first"
+    assert report.episodes[0].first_alert_generated_at is not None
+
+
 def test_late_threshold_crossing_outside_tau_is_not_a_false_early_alert() -> None:
     series = make_q_event_series(
         target=False,
