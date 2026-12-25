@@ -627,7 +627,7 @@ def quote_pilot_coverage(
             "Duplicate, invalid and missing slots do not increase the numerator. "
             "The report does not write to the database or manifest."
         ),
-        "database": str(database_path),
+        "database": database_path.name,
     }
 
 
