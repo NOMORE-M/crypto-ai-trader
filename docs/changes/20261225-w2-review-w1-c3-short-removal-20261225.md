@@ -1,5 +1,4 @@
 # W2 review of W1 C3 — Spot identity boundary
-
 - What: review merged W1 PR #303 and identify the remaining non-Spot order path.
 - Why: C3 states paper execution is long-only Spot; order-shape checks alone do not enforce product identity.
 - Files reviewed: paper executor, independent risk gate, Binance Spot adapter and C3 tests.
