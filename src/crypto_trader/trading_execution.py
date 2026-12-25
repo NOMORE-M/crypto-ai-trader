@@ -3304,9 +3304,11 @@ class TradingExecutionModule(OrderExecutor):
                 )
                 return self._require_result(order.client_order_id)
 
-            if order.side is OrderSide.BUY and ticker.ask_price is None:
-                return await self._match_order(order, ticker)
-
+            defer_market_buy_without_ask = (
+                order.side is OrderSide.BUY
+                and order.order_type is OrderType.MARKET
+                and ticker.ask_price is None
+            )
             defer_market_sell_without_bid = (
                 order.side is OrderSide.SELL
                 and order.reduce_only
@@ -3320,7 +3322,8 @@ class TradingExecutionModule(OrderExecutor):
                 else execution_price
             )
             if (
-                not defer_market_sell_without_bid
+                not defer_market_buy_without_ask
+                and not defer_market_sell_without_bid
                 and order.instrument.min_notional is not None
                 and (
                     minimum_notional_price is None
@@ -3334,6 +3337,11 @@ class TradingExecutionModule(OrderExecutor):
                     ("minimum_order_notional_not_met",),
                 )
                 return self._require_result(order.client_order_id)
+
+            # A MARKET BUY without an ask stays resting. LIMIT BUYs have
+            # already been validated against their submitted order price.
+            if order.side is OrderSide.BUY and ticker.ask_price is None:
+                return await self._match_order(order, ticker)
 
             # Do not persist a last-trade mark or run a risk snapshot for a SELL
             # that has no executable bid. Leave it resting for the next quote.
