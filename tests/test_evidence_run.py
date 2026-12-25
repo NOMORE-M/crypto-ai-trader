@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import NoReturn
 
 import pytest
+from scripts import evidence_run
 
 from crypto_trader.ai_prediction_decision import (
     ModelForecast,
@@ -19,7 +20,6 @@ from crypto_trader.surge_evaluation import (
     SurgeSymbolSeries,
     evaluate_surge_universe,
 )
-from scripts import evidence_run
 
 
 def _unexpected_path_access(
