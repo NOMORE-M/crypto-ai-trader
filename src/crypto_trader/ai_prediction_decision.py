@@ -47,6 +47,7 @@ _SURGE_ENTRY_LIMIT_FRACTION = _SURGE_TARGET_RETURN / Decimal("3")
 _ZERO = Decimal("0")
 _ONE = Decimal("1")
 _DEFAULT_FUTURE_TOLERANCE = timedelta(seconds=5)
+_DEFAULT_MAXIMUM_INFERENCE_DELAY = timedelta(seconds=5)
 
 
 class PredictionError(RuntimeError):
@@ -485,8 +486,14 @@ class AIPredictionDecisionModule:
             raise ModelForecastError("Model forecast horizon does not match the request.")
         if forecast.generated_at < features.as_of:
             raise ModelForecastError("Forecast generation time precedes its input features.")
-        if forecast.generated_at > now + _DEFAULT_FUTURE_TOLERANCE:
-            raise ModelForecastError("Forecast generation time is in the future.")
+        if forecast.generated_at > now:
+            raise ModelForecastError(
+                "Forecast generation time is later than the current clock time."
+            )
+        if forecast.generated_at > features.as_of + _DEFAULT_MAXIMUM_INFERENCE_DELAY:
+            raise ModelForecastError(
+                "Forecast generation time exceeds the maximum inference delay."
+            )
         if forecast.training_data_cutoff >= features.as_of:
             raise ModelForecastError(
                 "Model training data must end strictly before the prediction input time."
