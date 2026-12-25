@@ -1,7 +1,7 @@
 # Live readiness checklist
 
 Last reviewed: 26 December 2026  
-Baseline: `main` at `ba51da2ea38dbc9e571a7e52c98abba74cedce0e`.
+Baseline: `main` at `e13f511f7907d381c9fd8b53960c23593b0583f8`.
 
 This is an evidence register for the mandatory live gate in `AGENTS.md` §9 and §16. It does not authorize live trading, private API access, testnet use, or owner-data inspection. A gate is complete only when the evidence slot is filled with a source commit, exact test/review result, date, and an approval where required. "Not verified" is not a pass.
 
@@ -36,3 +36,4 @@ Issue [#94](https://github.com/NOMORE-M/crypto-ai-trader/issues/94) remains OPEN
 | 25 Dec 2026 | Initial checklist created. All live gates remain blocked, partial or unverified as recorded above. | Repository documents on baseline `2320bb5e3ce79a6ea560bb8241e04da1db9ac572`; no live checks or owner-local inspection performed. |
 | 25 Dec 2026 | Refined kill-switch status after locating code-level paper/mock/adapter tests; integration remains unproven. | `tests/test_exchange_adapters.py::test_mock_adapter_validates_filters_and_kill_switch`; `tests/test_binance_spot_adapter.py::test_binance_persistent_kill_switch_blocks_orders_after_restart`; repository audit says no application live-order route is wired. |
 | 26 Dec 2026 | Added W2's approved post-merge review of W1 PR #408 and recorded W2 PR #415 as a paper submission-time money-path change with independent W1 review still unrecorded; inventory gate remains blocked. | docs/coordination/reviews/w1-persist-protective-exit-provenance-20261226.md; PR #408 merge 7981e37d499d353c2b946af7f0a9bfb11f96ae; PR #415 merge ba51da2ea38dbc9e571a7e52c98abba74cedce0e. |
+| 26 Dec 2026 | Added W2's APPROVED post-merge review of W1 PR #416 and resolved H-W2-to-W1-012; the overall money-path inventory remains BLOCKED because W2 PR #415 still lacks an independent W1 review record. | `docs/coordination/reviews/w1-persist-paper-fill-quote-provenance-20261226.md`; tested PR #416 head `bce4632f14acb47abea6d0d4472226b7bfc15393`; merge `e13f511f7907d381c9fd8b53960c23593b0583f8`; owner VMware exact base/head PASS. |
