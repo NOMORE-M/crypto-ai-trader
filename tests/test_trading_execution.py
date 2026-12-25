@@ -890,7 +890,7 @@ async def test_sell_below_minimum_after_tick_rounding_leaves_financial_state_unc
 
 
 @pytest.mark.asyncio
-async def test_marketable_limit_buy_preflights_rounded_executable_minimum() -> None:
+async def test_marketable_limit_buy_uses_submitted_notional_and_ask_fill_price() -> None:
     instrument = make_instrument(
         min_notional=Decimal("100.075"),
         price_increment=Decimal("0.05"),
@@ -902,25 +902,77 @@ async def test_marketable_limit_buy_preflights_rounded_executable_minimum() -> N
     )
     assert opened.status is OrderStatus.FILLED
     before = _paper_money_snapshot(module)
-    before_position = await module.get_position(instrument)
-    assert before_position is not None
-    assert before_position.mark_price == Decimal("100")
 
-    # The LIMIT price clears min-notional (101), but the marketable ask
-    # rounds adversely up to 100.05, which is below the 100.075 minimum.
+    # The submitted LIMIT notional is 101, which clears min-notional. The
+    # marketable ask rounds up to 100.05, below min-notional, but remains
+    # within the submitted BUY limit and must not replace the filter price.
     source.set_quote(instrument, last="110", bid="99", ask="100.02")
-    rejected = await module.submit_order(
+    filled = await module.submit_order(
         make_order(
             instrument,
             clock,
-            "limit-buy-below-executable-minimum",
+            "limit-buy-submitted-price-minimum",
             quantity="1",
             order_type=OrderType.LIMIT,
             limit_price="101",
         )
     )
 
-    details = await module.get_order_details("limit-buy-below-executable-minimum")
+    details = await module.get_order_details("limit-buy-submitted-price-minimum")
+    assert filled.status is OrderStatus.FILLED
+    assert filled.filled_quantity == Decimal("1")
+    assert filled.average_fill_price == Decimal("100.05")
+    assert filled.fee_amount == Decimal("0")
+    assert details is not None
+    assert details.rejection_reasons == ()
+    assert len(details.fills) == 1
+    assert details.fills[0].price == Decimal("100.05")
+    assert _paper_money_snapshot(module) != before
+    reconciliation = module.reconciliation_report()
+    assert reconciliation.consistent
+    assert reconciliation.issues == ()
+    await module.close()
+
+
+@pytest.mark.asyncio
+async def test_marketable_limit_sell_rejects_below_submitted_minimum_before_mutation() -> None:
+    instrument = make_instrument(
+        min_notional=Decimal("100.075"),
+        price_increment=Decimal("0.05"),
+    )
+    clock = FakeClock()
+    module, source = make_module(
+        instrument,
+        clock,
+        slippage_basis_points=Decimal("10"),
+    )
+    opened = await module.submit_order(
+        make_order(instrument, clock, "open-before-limit-sell-minimum")
+    )
+    assert opened.status is OrderStatus.FILLED
+    before = _paper_money_snapshot(module)
+    before_position = await module.get_position(instrument)
+    assert before_position is not None
+    assert before_position.mark_price == Decimal("100")
+
+    # The submitted SELL limit (100) is below min-notional. The current bid
+    # would execute at 100.10 after 10 bp adverse slippage and 0.05 tick
+    # rounding, but executable proceeds must not rescue an invalid LIMIT.
+    source.set_quote(instrument, last="100.5", bid="100.23", ask="101")
+    rejected = await module.submit_order(
+        make_order(
+            instrument,
+            clock,
+            "limit-sell-below-submitted-minimum",
+            side=OrderSide.SELL,
+            reduce_only=True,
+            quantity="1",
+            order_type=OrderType.LIMIT,
+            limit_price="100",
+        )
+    )
+
+    details = await module.get_order_details("limit-sell-below-submitted-minimum")
     assert rejected.status is OrderStatus.REJECTED
     assert rejected.filled_quantity == Decimal("0")
     assert rejected.fee_amount == Decimal("0")
@@ -932,6 +984,76 @@ async def test_marketable_limit_buy_preflights_rounded_executable_minimum() -> N
     assert after_position is not None
     assert after_position.mark_price == before_position.mark_price
     assert after_position.quantity == before_position.quantity
+    reconciliation = module.reconciliation_report()
+    assert reconciliation.consistent
+    assert reconciliation.issues == ()
+    await module.close()
+
+
+@pytest.mark.asyncio
+async def test_marketable_limit_partial_fill_keeps_order_valid_below_slice_minimum() -> None:
+    minimum_notional = Decimal("100.075")
+    instrument = make_instrument(
+        min_notional=minimum_notional,
+        price_increment=Decimal("0.05"),
+    )
+    clock = FakeClock()
+    module, source = make_module(
+        instrument,
+        clock,
+        maximum_fill_quantity_per_tick=Decimal("0.5"),
+    )
+
+    # The original LIMIT order passes at 51 * 2 = 102 while it is resting.
+    # When it later becomes marketable, executable notional is only 50 * 2 =
+    # 100, and each 0.5 slice plus the 1.5 residual are below min-notional.
+    source.set_quote(instrument, last="60", bid="59", ask="60")
+    resting = await module.submit_order(
+        make_order(
+            instrument,
+            clock,
+            "limit-buy-partial-below-slice-minimum",
+            quantity="2",
+            order_type=OrderType.LIMIT,
+            limit_price="51",
+        )
+    )
+    assert resting.status is OrderStatus.OPEN
+    assert resting.filled_quantity == Decimal("0")
+
+    # Resume the persisted LIMIT against a quote whose executable notional is
+    # below the minimum; the submitted order price remains the filter basis.
+    source.set_quote(instrument, last="50", bid="49.95", ask="49.98")
+    first = (await module.process_open_orders(instruments={instrument}))[0]
+    assert first.status is OrderStatus.PARTIALLY_FILLED
+    assert first.filled_quantity == Decimal("0.5")
+    assert first.average_fill_price == Decimal("50.00")
+    details = await module.get_order_details("limit-buy-partial-below-slice-minimum")
+    assert details is not None
+    assert len(details.fills) == 1
+    assert details.fills[0].quantity * details.fills[0].price < minimum_notional
+
+    # A persisted partially-filled LIMIT must keep matching even though its
+    # residual notional (1.5 * 50) is below the order-level minimum.
+    second = (await module.process_open_orders(instruments={instrument}))[0]
+    assert second.status is OrderStatus.PARTIALLY_FILLED
+    assert second.filled_quantity == Decimal("1.0")
+    third = (await module.process_open_orders(instruments={instrument}))[0]
+    assert third.status is OrderStatus.PARTIALLY_FILLED
+    assert third.filled_quantity == Decimal("1.5")
+    completed = (await module.process_open_orders(instruments={instrument}))[0]
+    assert completed.status is OrderStatus.FILLED
+    assert completed.filled_quantity == Decimal("2")
+    final_details = await module.get_order_details("limit-buy-partial-below-slice-minimum")
+    assert final_details is not None
+    assert len(final_details.fills) == 4
+    assert all(
+        fill.quantity * fill.price < minimum_notional
+        for fill in final_details.fills
+    )
+    position = await module.get_position(instrument)
+    assert position is not None
+    assert position.quantity == Decimal("2")
     reconciliation = module.reconciliation_report()
     assert reconciliation.consistent
     assert reconciliation.issues == ()
@@ -1271,6 +1393,106 @@ async def test_uncapped_legacy_buy_waits_for_ask_without_financial_mutation() ->
     assert resumed.fee_amount == Decimal("0.045125")
     position = await module.get_position(instrument)
     assert position.quantity == Decimal("1.5")
+    await module.close()
+
+
+
+@pytest.mark.asyncio
+async def test_below_minimum_limit_buy_rejects_before_missing_ask_deferral() -> None:
+    instrument = make_instrument(
+        min_notional=Decimal("100.075"),
+        price_increment=Decimal("0.05"),
+    )
+    clock = FakeClock()
+    module, source = make_module(instrument, clock)
+    opened = await module.submit_order(
+        make_order(instrument, clock, "open-before-invalid-no-ask-limit")
+    )
+    assert opened.status is OrderStatus.FILLED
+    before = _paper_money_snapshot(module)
+    before_position = await module.get_position(instrument)
+    assert before_position is not None
+    assert before_position.mark_price == Decimal("100")
+
+    source.set_quote(instrument, last="100", bid="99", ask=None)
+    rejected = await module.submit_order(
+        make_order(
+            instrument,
+            clock,
+            "invalid-limit-buy-without-ask",
+            quantity="1",
+            order_type=OrderType.LIMIT,
+            limit_price="90",
+        )
+    )
+
+    details = await module.get_order_details("invalid-limit-buy-without-ask")
+    assert rejected.status is OrderStatus.REJECTED
+    assert rejected.filled_quantity == Decimal("0")
+    assert details is not None
+    assert details.rejection_reasons == ("minimum_order_notional_not_met",)
+    assert details.fills == ()
+    assert _paper_money_snapshot(module) == before
+    after_position = await module.get_position(instrument)
+    assert after_position is not None
+    assert after_position.quantity == before_position.quantity
+    assert after_position.mark_price == before_position.mark_price
+    reconciliation = module.reconciliation_report()
+    assert reconciliation.consistent
+    assert reconciliation.issues == ()
+    await module.close()
+
+
+@pytest.mark.asyncio
+async def test_valid_limit_buy_waits_for_ask_then_fills() -> None:
+    instrument = make_instrument(
+        min_notional=Decimal("100.075"),
+        price_increment=Decimal("0.05"),
+    )
+    clock = FakeClock()
+    module, source = make_module(instrument, clock)
+    opened = await module.submit_order(
+        make_order(instrument, clock, "open-before-valid-no-ask-limit")
+    )
+    assert opened.status is OrderStatus.FILLED
+    before_missing_ask = _paper_money_snapshot(module)
+    before_position = await module.get_position(instrument)
+    assert before_position is not None
+
+    source.set_quote(instrument, last="100", bid="99", ask=None)
+    deferred = await module.submit_order(
+        make_order(
+            instrument,
+            clock,
+            "valid-limit-buy-without-ask",
+            quantity="1",
+            order_type=OrderType.LIMIT,
+            limit_price="101",
+        )
+    )
+
+    assert deferred.status is OrderStatus.OPEN
+    assert deferred.filled_quantity == Decimal("0")
+    assert _paper_money_snapshot(module) == before_missing_ask
+    still_deferred = (await module.process_open_orders())[0]
+    assert still_deferred.status is OrderStatus.OPEN
+    assert _paper_money_snapshot(module) == before_missing_ask
+
+    source.set_quote(instrument, last="100", bid="99", ask="100.02")
+    resumed = (await module.process_open_orders())[0]
+    assert resumed.status is OrderStatus.FILLED
+    assert resumed.filled_quantity == Decimal("1")
+    assert resumed.average_fill_price == Decimal("100.05")
+    details = await module.get_order_details("valid-limit-buy-without-ask")
+    assert details is not None
+    assert details.rejection_reasons == ()
+    assert len(details.fills) == 1
+    position = await module.get_position(instrument)
+    assert position is not None
+    assert position.quantity == before_position.quantity + Decimal("1")
+    reconciliation = module.reconciliation_report()
+    assert reconciliation.consistent
+    assert reconciliation.issues == ()
     await module.close()
 
 
@@ -3999,51 +4221,3 @@ async def test_process_open_orders_revalidates_persisted_order_before_quote_acce
     await module.close()
 
 
-@pytest.mark.asyncio
-async def test_marketable_limit_sell_preflights_rounded_executable_minimum() -> None:
-    instrument = make_instrument(
-        min_notional=Decimal("100.075"),
-        price_increment=Decimal("0.05"),
-    )
-    clock = FakeClock()
-    module, source = make_module(
-        instrument,
-        clock,
-        slippage_basis_points=Decimal("10"),
-    )
-    opened = await module.submit_order(
-        make_order(instrument, clock, "open-before-limit-sell-minimum")
-    )
-    assert opened.status is OrderStatus.FILLED
-    assert opened.filled_quantity == Decimal("1")
-
-    # The LIMIT price is below min-notional (100), but the marketable bid
-    # rounds adversely down to 100.10, which clears the 100.075 minimum.
-    source.set_quote(instrument, last="110", bid="100.23", ask="101")
-    filled = await module.submit_order(
-        make_order(
-            instrument,
-            clock,
-            "limit-sell-above-executable-minimum",
-            side=OrderSide.SELL,
-            quantity="1",
-            order_type=OrderType.LIMIT,
-            limit_price="100",
-            reduce_only=True,
-        )
-    )
-
-    details = await module.get_order_details("limit-sell-above-executable-minimum")
-    assert filled.status is OrderStatus.FILLED
-    assert filled.filled_quantity == Decimal("1")
-    assert filled.average_fill_price == Decimal("100.10")
-    assert details is not None
-    assert details.rejection_reasons == ()
-    assert len(details.fills) == 1
-    assert details.fills[0].price == Decimal("100.10")
-    position = await module.get_position(instrument)
-    assert position.quantity == Decimal("0")
-    reconciliation = module.reconciliation_report()
-    assert reconciliation.consistent
-    assert reconciliation.issues == ()
-    await module.close()
