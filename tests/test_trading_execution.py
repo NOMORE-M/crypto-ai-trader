@@ -256,7 +256,8 @@ async def test_reduce_only_sell_without_bid_does_not_fall_back_or_mutate_financi
 
 
 @pytest.mark.asyncio
-async def test_triggered_protective_exit_without_bid_is_deferred_without_financial_mutation() -> None:
+async def test_triggered_protective_exit_without_bid_is_deferred_without_financial_mutation(
+) -> None:
     instrument = make_instrument()
     clock = FakeClock()
     module, source = make_module(instrument, clock)
@@ -363,7 +364,8 @@ async def test_reduce_only_sell_rejects_invalid_quote_without_financial_mutation
 
 
 @pytest.mark.asyncio
-async def test_partial_protective_sell_keeps_valid_fills_and_does_not_invent_missing_bid_proceeds() -> None:
+async def test_partial_protective_sell_keeps_valid_fills_and_does_not_invent_missing_bid_proceeds(
+) -> None:
     instrument = make_instrument()
     clock = FakeClock()
     module, source = make_module(
