@@ -1167,7 +1167,10 @@ class SQLitePaperTradingStore:
 
     def _ensure_fill_quote_provenance_columns(self) -> None:
         """Add nullable quote provenance fields; legacy fills remain unknown."""
-        columns = {str(row["name"]) for row in self._connection.execute("PRAGMA table_info(paper_fills)")}
+        columns = {
+            str(row["name"])
+            for row in self._connection.execute("PRAGMA table_info(paper_fills)")
+        }
         for name in (
             "quote_observed_at",
             "quote_bid_price",
@@ -2471,7 +2474,11 @@ class SQLitePaperTradingStore:
         for name, value in (("bid", ticker.bid_price), ("ask", ticker.ask_price)):
             if value is not None and (not value.is_finite() or value <= _ZERO):
                 raise PaperPortfolioError(f"Fill quote {name} price is invalid.")
-        if ticker.bid_price is not None and ticker.ask_price is not None and ticker.bid_price > ticker.ask_price:
+        if (
+            ticker.bid_price is not None
+            and ticker.ask_price is not None
+            and ticker.bid_price > ticker.ask_price
+        ):
             raise PaperPortfolioError("Fill quote bid exceeds ask.")
         if (
             not fee_rate.is_finite()
@@ -3065,10 +3072,18 @@ class SQLitePaperTradingStore:
                 observed = _parse_timestamp(str(fill["quote_observed_at"]))
                 submitted = _parse_timestamp(str(order["created_at"]))
                 filled = _parse_timestamp(str(fill["filled_at"]))
-                last, reference = Decimal(fill["quote_last_price"]), Decimal(fill["reference_price"])
-                fee_rate, slippage = Decimal(fill["fee_rate"]), Decimal(fill["slippage_basis_points"])
-                bid = Decimal(fill["quote_bid_price"]) if fill["quote_bid_price"] is not None else None
-                ask = Decimal(fill["quote_ask_price"]) if fill["quote_ask_price"] is not None else None
+                last = Decimal(fill["quote_last_price"])
+                reference = Decimal(fill["reference_price"])
+                fee_rate = Decimal(fill["fee_rate"])
+                slippage = Decimal(fill["slippage_basis_points"])
+                bid = (
+                    Decimal(fill["quote_bid_price"])
+                    if fill["quote_bid_price"] is not None else None
+                )
+                ask = (
+                    Decimal(fill["quote_ask_price"])
+                    if fill["quote_ask_price"] is not None else None
+                )
                 expected = ask if str(fill["side"]) == OrderSide.BUY.value else bid
                 valid = (
                     observed is not None
