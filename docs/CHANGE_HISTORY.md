@@ -2566,3 +2566,9 @@ VM result: fresh exact-head Ruff, strict mypy and pytest validation pending.
 - **Scope:** `src/crypto_trader/surge_evaluation.py`, `tests/test_surge_evaluation.py`, and research-only additions to `docs/contracts/model_signal.md`.
 - **Result boundary:** deterministic synthetic point-in-time cohort and quote/fill replay correctness only. No owner data, real-data replay, training, backfill, held-out economic/OOS evaluation or market-performance claim.
 - **Safety:** production labels/features/decisions/routing/promotion were not changed; issue #94 remains OPEN / NOT ACCEPTED and paper/live-disabled safeguards remain in force.
+
+## PR #428 — fix(exchanges): honor MARKET notional applicability flags
+- Merged (UTC): 2026-12-25 16:55:37 UTC
+- Merge commit: [c3ab836a0e08a52f53d2c88a1ce358c13079cddf](https://github.com/NOMORE-M/crypto-ai-trader/commit/c3ab836a0e08a52f53d2c88a1ce358c13079cddf)
+- Pull request: [#428](https://github.com/NOMORE-M/crypto-ai-trader/pull/428)
+- Summary: Corrected SymbolRules missing-reference validation for MARKET orders when NOTIONAL min/max applicability flags are false, preserving LIMIT and enabled-MARKET fail-closed checks with targeted synthetic regressions; also cleared three pre-existing W1 script Ruff findings without behavior changes.
