@@ -310,6 +310,41 @@ def test_next_candle_anchor_not_yet_available_is_excluded() -> None:
     assert label.exclusion_reason == "next_candle_anchor_not_available"
 
 
+
+def test_label_availability_cannot_precede_feature_row_availability() -> None:
+    row = make_feature_row()
+    future = make_future(row, 3)
+    delayed_feature_row = replace(
+        row,
+        available_at=row.feature_as_of + timedelta(minutes=1),
+    )
+
+    with pytest.raises(
+        ValueError,
+        match="available_at_precedes_feature_row_availability",
+    ):
+        build_labels(
+            delayed_feature_row,
+            future,
+            available_at=future[-1].close_time,
+        )
+
+
+def test_feature_cutoff_must_preserve_the_next_5m_open_boundary() -> None:
+    row = make_feature_row()
+    misaligned_row = replace(
+        row,
+        feature_as_of=row.feature_as_of + timedelta(seconds=1),
+    )
+
+    with pytest.raises(ValueError, match="feature_as_of_not_5m_aligned"):
+        build_labels(
+            misaligned_row,
+            make_future(row, 3),
+            available_at=make_future(row, 3)[-1].close_time,
+        )
+
+
 def test_non_aligned_horizon_endpoint_is_excluded_not_labelled() -> None:
     row = make_feature_row()
     future = make_future(row, 3)
