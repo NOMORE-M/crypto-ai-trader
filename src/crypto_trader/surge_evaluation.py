@@ -458,6 +458,7 @@ class SurgeCohortBuildResult:
     rows: tuple[SurgeCohortRow, ...]
     exclusions: Mapping[str, int]
     episodes: tuple[SurgeQEpisode, ...] = ()
+    horizons: tuple[tuple[str, timedelta], ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -1785,6 +1786,7 @@ def build_surge_conditional_cohort(
             rows=(),
             exclusions=MappingProxyType({"empty_approved_cohort": 1}),
             episodes=(),
+            horizons=tuple(horizons),
         )
     keys = [_instrument_key(item.instrument) for item in series]
     if len(set(keys)) != len(keys):
@@ -1881,6 +1883,7 @@ def build_surge_conditional_cohort(
         rows=tuple(rows),
         exclusions=MappingProxyType(dict(exclusions)),
         episodes=tuple(episodes),
+        horizons=tuple(horizons),
     )
 
 
