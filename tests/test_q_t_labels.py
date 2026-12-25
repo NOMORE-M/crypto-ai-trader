@@ -11,6 +11,7 @@ from crypto_trader.foundation import Instrument
 from crypto_trader.market_intelligence import Candle
 from crypto_trader.q_t_features import QTFeatureRow, build_qt_feature_row
 from crypto_trader.q_t_labels import (
+    DEFAULT_QT_HORIZONS,
     QTLabelBuildResult,
     QTLabelStatus,
     QTOutcomeLabel,
@@ -435,6 +436,23 @@ def test_q_episode_identity_is_horizon_neutral_and_event_ids_are_horizon_tau_spe
         for label in result.labels
     )
     assert all(label.feature_row_id == row.feature_row_id for label in result.labels)
+
+
+def test_default_horizons_match_the_eight_frozen_5m_base_durations() -> None:
+    assert tuple(name for name, _duration in DEFAULT_QT_HORIZONS) == (
+        "15m",
+        "30m",
+        "1h",
+        "4h",
+        "8h",
+        "12h",
+        "18h",
+        "24h",
+    )
+    assert all(
+        duration.total_seconds() % FIVE_MINUTES.total_seconds() == 0
+        for _name, duration in DEFAULT_QT_HORIZONS
+    )
 
 
 def test_tau_candidate_variants_are_deduplicated_but_remain_distinct() -> None:
