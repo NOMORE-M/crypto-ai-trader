@@ -3626,6 +3626,7 @@ async def test_non_spot_paper_orders_fail_closed_and_keep_legacy_position_readab
     assert position.quantity == Decimal("1")
     await module.close()
 
+
 @pytest.mark.parametrize(
     ("market_type", "product_type", "is_active", "expected_reason"),
     (
