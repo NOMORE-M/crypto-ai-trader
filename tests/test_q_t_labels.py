@@ -1,9 +1,9 @@
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from hashlib import sha256
-from dataclasses import replace
 
 import pytest
 
@@ -292,6 +292,22 @@ def test_invalid_forward_paths_are_excluded_with_explicit_reasons(
     assert result.exclusions[reason] == 1
 
 
+def test_next_candle_anchor_not_yet_available_is_excluded() -> None:
+    row = make_feature_row()
+    future = make_future(row, 3)
+    label = only_label(
+        build_labels(
+            row,
+            future,
+            available_at=row.feature_as_of,
+        )
+    )
+
+    assert label.status is QTLabelStatus.EXCLUDED
+    assert label.outcome_state is None
+    assert label.exclusion_reason == "next_candle_anchor_not_available"
+
+
 def test_non_aligned_horizon_endpoint_is_excluded_not_labelled() -> None:
     row = make_feature_row()
     future = make_future(row, 3)
@@ -336,7 +352,18 @@ def test_decimal_barriers_use_the_exact_entry_open_without_float_conversion() ->
 def test_feature_candle_is_not_part_of_the_forward_barrier_path() -> None:
     row = make_feature_row()
     future = make_future(row, 3)
-    label = only_label(build_labels(row, future))
+    feature_candle = Candle(
+        instrument=make_instrument(),
+        timeframe="5m",
+        open_time=row.feature_as_of - FIVE_MINUTES + ONE_MILLISECOND,
+        close_time=row.feature_as_of,
+        open=ENTRY,
+        high=Decimal("200"),
+        low=Decimal("1"),
+        close=ENTRY,
+        base_volume=Decimal("10"),
+    )
+    label = only_label(build_labels(row, (feature_candle, *future)))
 
     assert row.feature_as_of < label.entry_anchor_at
     assert label.target_touch_at is None
@@ -397,7 +424,7 @@ def test_tau_candidate_variants_are_deduplicated_but_remain_distinct() -> None:
 
 def test_same_q_episode_gets_separate_labels_for_each_horizon_and_tau() -> None:
     row = make_feature_row()
-    future = make_future(row, 6, target_indices=(1,))
+    future = make_future(row, 6, target_indices=(3,))
     result = build_labels(
         row,
         future,
