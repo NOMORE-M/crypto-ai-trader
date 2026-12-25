@@ -4042,7 +4042,7 @@ async def test_marketable_limit_sell_preflights_rounded_executable_minimum() -> 
     assert len(details.fills) == 1
     assert details.fills[0].price == Decimal("100.10")
     position = await module.get_position(instrument)
-    assert position is None
+    assert position.quantity == Decimal("0")
     reconciliation = module.reconciliation_report()
     assert reconciliation.consistent
     assert reconciliation.issues == ()
