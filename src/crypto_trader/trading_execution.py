@@ -1268,9 +1268,22 @@ class SQLitePaperTradingStore:
         order: OrderRequest,
         now: datetime,
         *,
-        is_protective_exit: bool = False,
+        _origin_token: object | None = None,
     ) -> bool:
-        """Persist an order and its trusted internal protective-exit provenance."""
+        """Persist an order with provenance supplied only by the internal origin token."""
+        is_protective_exit = (
+            _origin_token is _TRUSTED_PROTECTIVE_EXIT_ORIGIN
+        )
+        if _origin_token is not None and not is_protective_exit:
+            raise PaperPortfolioError("Protective-exit origin token is invalid.")
+        if is_protective_exit and not (
+            order.side is OrderSide.SELL
+            and order.order_type is OrderType.MARKET
+            and order.reduce_only
+        ):
+            raise PaperPortfolioError(
+                "Protective-exit provenance requires a reduce-only MARKET SELL."
+            )
         instrument = order.instrument
         instrument_key = _instrument_key(instrument)
         values = _instrument_values(instrument)
@@ -3239,7 +3252,7 @@ class TradingExecutionModule(OrderExecutor):
             created = self.store.create_order(
                 order,
                 now,
-                is_protective_exit=is_protective_exit,
+                _origin_token=_origin_token,
             )
             if not created:
                 details = self.store.get_order_details(order.client_order_id)
