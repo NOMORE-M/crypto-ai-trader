@@ -813,7 +813,7 @@ async def test_independent_risk_manager_rejects_non_spot_before_snapshot_or_quot
 
 
 @pytest.mark.asyncio
-async def test_independent_risk_manager_rejects_inactive_reduce_only_before_snapshot_access() -> None:
+async def test_inactive_reduce_only_rejected_before_snapshot_access() -> None:
     selected = replace(make_instrument(), is_active=False)
     provider = FixedRiskProvider(
         make_snapshot(
