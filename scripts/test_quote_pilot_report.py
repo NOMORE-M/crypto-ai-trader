@@ -135,6 +135,7 @@ def _insert_observation(
     observed_at_ms: int | None = None,
     payload: dict[str, Any] | str | None = None,
     instrument: dict[str, str] | None = None,
+    exchange_id: str = "binance",
     observation_id: str = "observation",
 ) -> None:
     receive_time = observed_at_ms if observed_at_ms is not None else bucket_ms + 1_000
@@ -163,7 +164,7 @@ def _insert_observation(
                 "binance-spot",
                 "spot_quote_snapshot_5m",
                 1,
-                "binance",
+                exchange_id,
                 symbol,
                 json.dumps(identity, separators=(",", ":"), sort_keys=True),
                 receive_time,
@@ -442,6 +443,14 @@ def test_report_separates_bad_payload_identity_and_bucket_cases(
         observation_id="non-finite-quantity",
     )
 
+    _insert_observation(
+        database,
+        "BTC/USDT",
+        START_MS + 11 * CADENCE_MS,
+        exchange_id="other-exchange",
+        observation_id="row-envelope-identity-mismatch",
+    )
+
     report = _report(data_dir, manifest_path, digest)
     btc = report["instruments"][0]
     assert btc["valid_buckets"] == 0
@@ -454,7 +463,7 @@ def test_report_separates_bad_payload_identity_and_bucket_cases(
     assert btc["invalid_bucket_key_rows"] == 1
     assert btc["unaligned_bucket_rows"] == 1
     assert btc["out_of_window_bucket_rows"] == 1
-    assert btc["identity_mismatch_rows"] == 1
+    assert btc["identity_mismatch_rows"] == 2
     assert btc["invalid_quote_rows"] >= 4
     assert btc["invalid_bucket_count"] == 6
     assert report["pilot_target_met"] is False
