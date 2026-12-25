@@ -3447,3 +3447,100 @@ async def test_protective_partial_fill_consumes_only_the_filled_exit_plan_tranch
     assert report.consistent
     assert report.issues == ()
     await module.close()
+
+
+@pytest.mark.parametrize(
+    ("side", "reduce_only"),
+    (
+        (OrderSide.BUY, False),
+        (OrderSide.SELL, True),
+    ),
+)
+@pytest.mark.asyncio
+async def test_non_spot_paper_orders_fail_closed_and_keep_legacy_position_readable(
+    side: OrderSide,
+    reduce_only: bool,
+) -> None:
+    instrument = Instrument(
+        exchange_id="fixture",
+        symbol="BTC/USDT",
+        base_asset="BTC",
+        quote_asset="USDT",
+        market_type="crypto",
+        product_type="perpetual",
+        supports_long=True,
+        supports_short=False,
+    )
+    clock = FakeClock()
+    module, source = make_module(instrument, clock)
+    instrument_key = "\x1f".join(
+        (
+            instrument.exchange_id,
+            instrument.market_type,
+            instrument.product_type,
+            instrument.symbol,
+        )
+    )
+    timestamp = clock.now_utc().isoformat()
+    with module.store._transaction() as connection:
+        connection.execute(
+            """
+            INSERT INTO paper_positions (
+                instrument_key, exchange_id, market_type, product_type, symbol,
+                base_asset, quote_asset, supports_long, supports_short, is_active,
+                min_quantity, min_notional, price_increment, quantity_increment,
+                quantity, average_entry_price, reserved_margin, mark_price,
+                mark_observed_at, realised_pnl, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                instrument_key,
+                instrument.exchange_id,
+                instrument.market_type,
+                instrument.product_type,
+                instrument.symbol,
+                instrument.base_asset,
+                instrument.quote_asset,
+                1,
+                0,
+                1,
+                None,
+                None,
+                None,
+                None,
+                "1",
+                "100",
+                "0",
+                "100",
+                timestamp,
+                "0",
+                timestamp,
+            ),
+        )
+
+    before = _paper_money_snapshot(module)
+    seeded_position = await module.get_position(instrument)
+    assert seeded_position.quantity == Decimal("1")
+    assert source.ticker_request_count == 0
+
+    order_id = f"non-spot-{side.value}"
+    result = await module.submit_order(
+        make_order(
+            instrument,
+            clock,
+            order_id,
+            side=side,
+            reduce_only=reduce_only,
+        )
+    )
+
+    details = await module.get_order_details(order_id)
+    assert result.status is OrderStatus.REJECTED
+    assert details is not None
+    assert details.rejection_reasons == ("instrument_not_crypto_spot",)
+    assert result.filled_quantity == Decimal("0")
+    assert source.ticker_request_count == 0
+    assert _paper_money_snapshot(module) == before
+    position = await module.get_position(instrument)
+    assert position.quantity == Decimal("1")
+    await module.close()
