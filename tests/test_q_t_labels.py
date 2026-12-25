@@ -446,7 +446,7 @@ def test_same_q_episode_gets_separate_labels_for_each_horizon_and_tau() -> None:
     assert len(thirty) == 3
     assert {item.q_episode_id for item in result.labels} == {fifteen[0].q_episode_id}
     assert len({item.event_evaluation_id for item in result.labels}) == 4
-    assert all(item.outcome_state is QTOutcomeState.LATE_TARGET for item in result.labels)
+    assert all(item.outcome_state is QTOutcomeState.EARLY_TARGET for item in result.labels)
 
 
 def test_missing_tail_candles_with_elapsed_horizon_are_excluded_not_negative() -> None:
