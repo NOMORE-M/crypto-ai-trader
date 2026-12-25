@@ -516,6 +516,33 @@ async def test_valid_bid_sell_preserves_lot_rounding_minimum_slippage_and_fee() 
     assert completed_sell.average_fill_price == Decimal("108.85")
     assert completed_sell.fee_amount == Decimal("0.054425")
     assert (await module.get_position(instrument)).quantity == Decimal("0")
+    sell_details = await module.get_order_details("lot-rounding-sell")
+    assert sell_details is not None
+    assert [
+        (fill.quantity, fill.price, fill.fee_amount, fill.fee_currency, fill.realised_pnl)
+        for fill in sell_details.fills
+    ] == [
+        (
+            Decimal("0.3"),
+            Decimal("108.85"),
+            Decimal("0.032655"),
+            instrument.quote_asset,
+            Decimal("2.277345"),
+        ),
+        (
+            Decimal("0.2"),
+            Decimal("108.85"),
+            Decimal("0.021770"),
+            instrument.quote_asset,
+            Decimal("1.518230"),
+        ),
+    ]
+    dashboard = module.get_dashboard_snapshot()
+    assert dashboard.cash_balance == Decimal("10003.745")
+    assert dashboard.fees_paid == Decimal("0.105")
+    assert dashboard.realised_pnl == Decimal("3.745")
+    assert len(dashboard.closed_positions) == 1
+    assert dashboard.closed_positions[0].realised_pnl == Decimal("3.745")
     reconciliation = module.reconciliation_report()
     assert reconciliation.consistent
     assert reconciliation.issues == ()
