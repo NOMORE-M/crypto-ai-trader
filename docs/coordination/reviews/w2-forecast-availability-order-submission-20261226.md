@@ -1,7 +1,7 @@
 # W1 review — forecast availability before paper order submission
 
 **Date:** 26 December 2026  
-**Target:** [W2 PR #409](https://github.com/NOMORE-M/crypto-ai-trader/pull/409), head `02a3bfe559cd97880d03a688cdac8460e7dd1c1b`; review requested by [issue #406](https://github.com/NOMORE-M/crypto-ai-trader/issues/406).  
+**Target:** [W2 PR #409](https://github.com/NOMORE-M/crypto-ai-trader/pull/409), head `9e32465e663a0ae58a046ee1c77e1da98552a541`; review requested by [issue #406](https://github.com/NOMORE-M/crypto-ai-trader/issues/406).  
 **Review base:** main `7981e37d499d353c2b946af2532bce1f7ac4bfc4`.
 
 | Contract | Source and tests | Verdict |
