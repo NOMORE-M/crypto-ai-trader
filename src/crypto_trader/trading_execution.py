@@ -53,6 +53,7 @@ _ZERO = Decimal("0")
 _ONE = Decimal("1")
 _TEN_THOUSAND = Decimal("10000")
 _FUTURE_TOLERANCE = timedelta(seconds=5)
+_TRUSTED_PROTECTIVE_EXIT_ORIGIN = object()
 _PROTECTIVE_MONITOR_QUOTE_FAILURE_HALT_THRESHOLD = 3
 _LOGGER = logging.getLogger(__name__)
 _OPEN_STATUSES = (
@@ -670,6 +671,7 @@ class PaperOrderDetails:
     result: OrderResult
     rejection_reasons: tuple[str, ...]
     fills: tuple[PaperFill, ...]
+    is_protective_exit: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -1020,7 +1022,8 @@ class SQLitePaperTradingStore:
                 model_id TEXT,
                 model_version TEXT,
                 model_registry_status TEXT,
-                maximum_entry_unit_cost TEXT
+                maximum_entry_unit_cost TEXT,
+                is_protective_exit INTEGER NOT NULL DEFAULT 0
             );
 
             CREATE INDEX IF NOT EXISTS idx_paper_orders_status
@@ -1145,6 +1148,7 @@ class SQLitePaperTradingStore:
         self._ensure_exit_plan_trailing_columns()
         self._ensure_model_attribution_columns()
         self._ensure_maximum_entry_unit_cost_column()
+        self._ensure_protective_exit_provenance_column()
 
     def _ensure_model_attribution_columns(self) -> None:
         """Add nullable model provenance columns without disturbing existing ledger rows."""
@@ -1172,6 +1176,18 @@ class SQLitePaperTradingStore:
         if "maximum_entry_unit_cost" not in columns:
             self._connection.execute(
                 "ALTER TABLE paper_orders ADD COLUMN maximum_entry_unit_cost TEXT"
+            )
+
+    def _ensure_protective_exit_provenance_column(self) -> None:
+        """Add a fail-closed persisted origin marker to legacy paper orders."""
+        columns = {
+            str(row["name"])
+            for row in self._connection.execute("PRAGMA table_info(paper_orders)")
+        }
+        if "is_protective_exit" not in columns:
+            self._connection.execute(
+                "ALTER TABLE paper_orders ADD COLUMN "
+                "is_protective_exit INTEGER NOT NULL DEFAULT 0"
             )
 
     def _ensure_exit_plan_trailing_columns(self) -> None:
@@ -1247,8 +1263,27 @@ class SQLitePaperTradingStore:
             fee_currency=str(row["fee_currency"]) if row["fee_currency"] else None,
         )
 
-    def create_order(self, order: OrderRequest, now: datetime) -> bool:
-        """Persist an order once. Return False for an identical idempotent retry."""
+    def create_order(
+        self,
+        order: OrderRequest,
+        now: datetime,
+        *,
+        _origin_token: object | None = None,
+    ) -> bool:
+        """Persist an order with provenance supplied only by the internal origin token."""
+        is_protective_exit = (
+            _origin_token is _TRUSTED_PROTECTIVE_EXIT_ORIGIN
+        )
+        if _origin_token is not None and not is_protective_exit:
+            raise PaperPortfolioError("Protective-exit origin token is invalid.")
+        if is_protective_exit and not (
+            order.side is OrderSide.SELL
+            and order.order_type is OrderType.MARKET
+            and order.reduce_only
+        ):
+            raise PaperPortfolioError(
+                "Protective-exit provenance requires a reduce-only MARKET SELL."
+            )
         instrument = order.instrument
         instrument_key = _instrument_key(instrument)
         values = _instrument_values(instrument)
@@ -1259,7 +1294,10 @@ class SQLitePaperTradingStore:
             ).fetchone()
             if existing is not None:
                 stored = self._row_to_request(existing)
-                if not _same_order_payload(stored, order):
+                if (
+                    not _same_order_payload(stored, order)
+                    or bool(existing["is_protective_exit"]) != is_protective_exit
+                ):
                     raise DuplicateClientOrderIdError(
                         "client_order_id already belongs to a different order request."
                     )
@@ -1275,10 +1313,10 @@ class SQLitePaperTradingStore:
                     limit_price, reduce_only, status, filled_quantity,
                     average_fill_price, fee_amount, fee_currency, rejection_reasons,
                     created_at, updated_at, model_id, model_version, model_registry_status,
-                    maximum_entry_unit_cost
+                    maximum_entry_unit_cost, is_protective_exit
                 ) VALUES (
                     ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
-                    ?, '0', NULL, '0', NULL, '[]', ?, ?, ?, ?, ?, ?
+                    ?, '0', NULL, '0', NULL, '[]', ?, ?, ?, ?, ?, ?, ?
                 )
                 """,
                 (
@@ -1300,6 +1338,7 @@ class SQLitePaperTradingStore:
                         str(order.maximum_entry_unit_cost)
                         if order.maximum_entry_unit_cost is not None else None
                     ),
+                    int(is_protective_exit),
                 ),
             )
             return True
@@ -1322,6 +1361,7 @@ class SQLitePaperTradingStore:
                 request=self._row_to_request(row),
                 result=self._row_to_result(row),
                 rejection_reasons=tuple(json.loads(str(row["rejection_reasons"]))),
+                is_protective_exit=bool(row["is_protective_exit"]),
                 fills=tuple(
                     PaperFill(
                         fill_id=int(fill["fill_id"]),
@@ -1973,6 +2013,7 @@ class SQLitePaperTradingStore:
     def _update_protective_plan_after_fill(
         connection: sqlite3.Connection,
         order: OrderRequest,
+        is_protective_exit: bool,
         instrument_key: str,
         filled_quantity: Decimal,
         remaining_position_quantity: Decimal,
@@ -1986,8 +2027,8 @@ class SQLitePaperTradingStore:
         if plan_row is None:
             return
         stored_plan_quantity = Decimal(plan_row["quantity"])
-        if order.reduce_only and order.client_order_id.startswith("protect-"):
-            # A protective order owns only the plan's protected tranche.
+        if is_protective_exit:
+            # A trusted protective order owns only the plan's protected tranche.
             # Consume each fill atomically, including later fills when an
             # already-open partial order is advanced by the monitor.
             adjusted_plan_quantity = max(
@@ -2210,6 +2251,7 @@ class SQLitePaperTradingStore:
         self._update_protective_plan_after_fill(
             connection,
             order,
+            bool(accounting.order_row["is_protective_exit"]),
             accounting.instrument_key,
             quantity,
             accounting.new_quantity,
@@ -3183,6 +3225,7 @@ class TradingExecutionModule(OrderExecutor):
         order: OrderRequest,
         *,
         _ticker_override: MarketTicker | None = None,
+        _origin_token: object | None = None,
     ) -> OrderResult:
         """Submit an idempotent paper order through risk checks and simulated matching.
 
@@ -3193,7 +3236,24 @@ class TradingExecutionModule(OrderExecutor):
         self._ensure_open()
         async with self._order_lock:
             now = _aware_utc(self.clock.now_utc(), "clock time")
-            created = self.store.create_order(order, now)
+            is_protective_exit = (
+                _origin_token is _TRUSTED_PROTECTIVE_EXIT_ORIGIN
+            )
+            if _origin_token is not None and not is_protective_exit:
+                raise PaperPortfolioError("Protective-exit origin token is invalid.")
+            if is_protective_exit and not (
+                order.side is OrderSide.SELL
+                and order.order_type is OrderType.MARKET
+                and order.reduce_only
+            ):
+                raise PaperPortfolioError(
+                    "Protective-exit provenance requires a reduce-only MARKET SELL."
+                )
+            created = self.store.create_order(
+                order,
+                now,
+                _origin_token=_origin_token,
+            )
             if not created:
                 details = self.store.get_order_details(order.client_order_id)
                 if details is None:
@@ -3778,13 +3838,14 @@ class TradingExecutionModule(OrderExecutor):
                     ticker = await self._get_valid_ticker(order.instrument)
                 except Exception as exc:
                     if (
-                        order.reduce_only
+                        details.is_protective_exit
+                        and order.side is OrderSide.SELL
+                        and order.reduce_only
                         and order.order_type is OrderType.MARKET
-                        and order.client_order_id.startswith("protect-")
                     ):
-                        # A triggered protective exit already owns this residual.
-                        # Preserve it across a transient invalid quote; the next
-                        # fresh bid can complete the same idempotent order.
+                        # Only the persisted internal origin marker can preserve
+                        # a triggered protective exit across an invalid quote.
+                        # Caller-controlled order IDs confer no special treatment.
                         results.append(self._require_result(order.client_order_id))
                         continue
                     self.store.set_order_state(
@@ -4331,6 +4392,7 @@ class TradingExecutionModule(OrderExecutor):
         result = await self.submit_order(
             exit_order,
             _ticker_override=ticker,
+            _origin_token=_TRUSTED_PROTECTIVE_EXIT_ORIGIN,
         )
         return result
 

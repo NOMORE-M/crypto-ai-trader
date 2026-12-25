@@ -460,12 +460,16 @@ async def test_partial_protective_sell_defers_remainder_when_bid_disappears() ->
 
 
 @pytest.mark.asyncio
-async def test_partial_protective_exit_survives_stale_quote_and_resumes_after_rebound() -> None:
+async def test_partial_protective_exit_survives_stale_quote_and_resumes_after_rebound(
+    tmp_path,
+) -> None:
     instrument = make_instrument()
     clock = FakeClock()
+    database_path = str(tmp_path / "protective-exit-provenance.sqlite3")
     module, source = make_module(
         instrument,
         clock,
+        database_path=database_path,
         maximum_fill_quantity_per_tick=Decimal("0.5"),
     )
     opened = await module.submit_order(
@@ -482,6 +486,22 @@ async def test_partial_protective_exit_survives_stale_quote_and_resumes_after_re
     assert first_exit.filled_quantity == Decimal("0.5")
     protective_order_id = first_exit.client_order_id
     assert protective_order_id.startswith("protect-")
+    initial_details = await module.get_order_details(protective_order_id)
+    assert initial_details is not None
+    assert initial_details.is_protective_exit is True
+    await module.close()
+
+    # The trusted marker must be durable; a process restart cannot downgrade
+    # an already-triggered protective residual into an ordinary SELL order.
+    module, source = make_module(
+        instrument,
+        clock,
+        database_path=database_path,
+        maximum_fill_quantity_per_tick=Decimal("0.5"),
+    )
+    restored_details = await module.get_order_details(protective_order_id)
+    assert restored_details is not None
+    assert restored_details.is_protective_exit is True
 
     stale_quote = MarketTicker(
         instrument=instrument,
@@ -527,6 +547,92 @@ async def test_partial_protective_exit_survives_stale_quote_and_resumes_after_re
     reconciliation = module.reconciliation_report()
     assert reconciliation.consistent
     assert reconciliation.issues == ()
+    await module.close()
+
+
+@pytest.mark.asyncio
+async def test_caller_supplied_protect_prefix_does_not_mark_order_protective() -> None:
+    instrument = make_instrument()
+    clock = FakeClock()
+    module, source = make_module(
+        instrument,
+        clock,
+        maximum_fill_quantity_per_tick=Decimal("0.5"),
+    )
+    opened = await module.submit_order(
+        make_order(instrument, clock, "caller-prefix-position-open", quantity="1")
+    )
+    assert opened.status is OrderStatus.PARTIALLY_FILLED
+    opened = (await module.process_open_orders())[0]
+    assert opened.status is OrderStatus.FILLED
+
+    ordinary_sell = await module.submit_order(
+        make_order(
+            instrument,
+            clock,
+            "protect-caller-supplied-prefix",
+            side=OrderSide.SELL,
+            quantity="1",
+            reduce_only=True,
+        )
+    )
+    assert ordinary_sell.status is OrderStatus.PARTIALLY_FILLED
+    details = await module.get_order_details(ordinary_sell.client_order_id)
+    assert details is not None
+    assert details.is_protective_exit is False
+
+    stale_quote = MarketTicker(
+        instrument=instrument,
+        observed_at=clock.now_utc() - timedelta(seconds=60),
+        last_price=Decimal("100"),
+        bid_price=Decimal("99"),
+        ask_price=Decimal("101"),
+    )
+    source.queue_tickers(stale_quote)
+    cancelled = (await module.process_open_orders())[0]
+
+    assert cancelled.status is OrderStatus.CANCELLED
+    restored = await module.get_order_details(ordinary_sell.client_order_id)
+    assert restored is not None
+    assert restored.is_protective_exit is False
+    assert restored.rejection_reasons == ("market_ticker_unavailable:PaperPortfolioError",)
+    assert (await module.get_position(instrument)).quantity == Decimal("0.5")
+    await module.close()
+
+
+@pytest.mark.asyncio
+async def test_caller_supplied_protect_prefix_does_not_consume_protective_plan_tranche() -> None:
+    instrument = make_instrument()
+    clock = FakeClock()
+    module, _source = make_module(instrument, clock)
+    opened = await module.submit_order(
+        make_order(instrument, clock, "caller-plan-prefix-open", quantity="2")
+    )
+    assert opened.status is OrderStatus.FILLED
+    await module.set_exit_plan(
+        instrument,
+        quantity=Decimal("1"),
+        stop_loss_price=Decimal("96"),
+    )
+
+    ordinary_sell = await module.submit_order(
+        make_order(
+            instrument,
+            clock,
+            "protect-caller-plan-prefix",
+            side=OrderSide.SELL,
+            quantity="0.5",
+            reduce_only=True,
+        )
+    )
+    assert ordinary_sell.status is OrderStatus.FILLED
+    details = await module.get_order_details(ordinary_sell.client_order_id)
+    assert details is not None
+    assert details.is_protective_exit is False
+    assert (await module.get_position(instrument)).quantity == Decimal("1.5")
+    plan = await module.get_exit_plan(instrument)
+    assert plan is not None
+    assert plan.quantity == Decimal("1")
     await module.close()
 
 
@@ -2351,6 +2457,7 @@ async def test_model_attribution_columns_migrate_existing_paper_ledger_additivel
             "model_version",
             "model_registry_status",
             "maximum_entry_unit_cost",
+            "is_protective_exit",
         }
         expected_position_columns = {
             "model_id",
@@ -2366,6 +2473,13 @@ async def test_model_attribution_columns_migrate_existing_paper_ledger_additivel
         ).fetchone()
         assert legacy_cap is not None
         assert legacy_cap["maximum_entry_unit_cost"] is None
+        legacy_provenance = module.store._connection.execute(
+            "SELECT is_protective_exit FROM paper_orders "
+            "WHERE client_order_id = ?",
+            ("legacy-capless-order",),
+        ).fetchone()
+        assert legacy_provenance is not None
+        assert legacy_provenance["is_protective_exit"] == 0
     finally:
         await module.close()
 
@@ -2427,6 +2541,7 @@ async def test_paper_store_account_order_schema_contract_is_preserved() -> None:
             "model_version",
             "model_registry_status",
             "maximum_entry_unit_cost",
+            "is_protective_exit",
         )
         order_indexes = {
             str(row["name"])
