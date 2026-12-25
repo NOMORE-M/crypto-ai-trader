@@ -256,6 +256,46 @@ async def test_reduce_only_sell_without_bid_does_not_fall_back_or_mutate_financi
 
 
 @pytest.mark.asyncio
+async def test_protective_exit_with_zero_bid_defers_with_unavailable_price_basis() -> None:
+    instrument = make_instrument()
+    clock = FakeClock()
+    module, source = make_module(instrument, clock)
+    opened = await module.submit_order(
+        make_order(instrument, clock, "protect-zero-bid-open")
+    )
+    assert opened.status is OrderStatus.FILLED
+    await module.set_exit_plan(
+        instrument,
+        stop_loss_price=Decimal("96"),
+    )
+    before = _paper_money_snapshot(module)
+    ticker = MarketTicker(
+        instrument=instrument,
+        observed_at=clock.now_utc(),
+        last_price=Decimal("95"),
+        bid_price=Decimal("94"),
+        ask_price=Decimal("96"),
+    )
+    object.__setattr__(ticker, "bid_price", Decimal("0"))
+    source.tickers[instrument.symbol] = ticker
+
+    results = await module.process_protective_exits()
+
+    assert results == tuple()
+    plan = await module.get_exit_plan(instrument)
+    assert plan is not None
+    assert plan.deferred_reason == "protective_exit_executable_price_unavailable"
+    assert plan.deferred_trigger == "stop-loss"
+    assert plan.deferred_price_basis == "executable_quote_unavailable"
+    assert plan.deferred_executable_price is None
+    assert _paper_money_snapshot(module) == before
+    position = await module.get_position(instrument)
+    assert position.quantity == Decimal("1")
+    assert position.mark_price == Decimal("100")
+    await module.close()
+
+
+@pytest.mark.asyncio
 async def test_protective_exit_without_bid_defers_without_financial_mutation() -> None:
     instrument = make_instrument()
     clock = FakeClock()
@@ -409,6 +449,65 @@ async def test_partial_protective_sell_defers_remainder_when_bid_disappears() ->
     assert plan is not None
     assert plan.quantity == Decimal("0.5")
     assert plan.deferred_reason == "protective_exit_executable_price_unavailable"
+    await module.close()
+
+
+@pytest.mark.asyncio
+async def test_valid_bid_sell_preserves_lot_rounding_minimum_slippage_and_fee() -> None:
+    instrument = Instrument(
+        exchange_id="fixture",
+        symbol="BTC/USDT",
+        base_asset="BTC",
+        quote_asset="USDT",
+        market_type="crypto",
+        product_type="spot",
+        supports_long=True,
+        supports_short=False,
+        min_quantity=Decimal("0.1"),
+        min_notional=Decimal("10"),
+        quantity_increment=Decimal("0.1"),
+    )
+    clock = FakeClock()
+    module, source = make_module(
+        instrument,
+        clock,
+        fee_rate=Decimal("0.001"),
+        slippage_basis_points=Decimal("10"),
+        maximum_fill_quantity_per_tick=Decimal("0.35"),
+    )
+    opened = await module.submit_order(
+        make_order(instrument, clock, "lot-rounding-open", quantity="0.5")
+    )
+    assert opened.status is OrderStatus.PARTIALLY_FILLED
+    assert opened.filled_quantity == Decimal("0.3")
+    completed_open = (await module.process_open_orders())[0]
+    assert completed_open.status is OrderStatus.FILLED
+    assert completed_open.filled_quantity == Decimal("0.5")
+
+    source.set_quote(instrument, last="110", bid="109", ask="111")
+    sold = await module.submit_order(
+        make_order(
+            instrument,
+            clock,
+            "lot-rounding-sell",
+            side=OrderSide.SELL,
+            quantity="0.5",
+            reduce_only=True,
+        )
+    )
+
+    assert sold.status is OrderStatus.PARTIALLY_FILLED
+    assert sold.filled_quantity == Decimal("0.3")
+    assert sold.average_fill_price == Decimal("108.891")
+    assert sold.fee_amount == Decimal("0.0326673")
+    assert (await module.get_position(instrument)).quantity == Decimal("0.2")
+
+    completed_sell = (await module.process_open_orders())[0]
+    assert completed_sell.status is OrderStatus.FILLED
+    assert completed_sell.filled_quantity == Decimal("0.5")
+    assert completed_sell.average_fill_price == Decimal("108.891")
+    assert completed_sell.fee_amount == Decimal("0.0544455")
+    assert (await module.get_position(instrument)).quantity == Decimal("0")
     await module.close()
 
 
