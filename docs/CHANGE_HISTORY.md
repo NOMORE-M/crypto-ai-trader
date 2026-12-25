@@ -2572,3 +2572,13 @@ VM result: fresh exact-head Ruff, strict mypy and pytest validation pending.
 - Merge commit: [c3ab836a0e08a52f53d2c88a1ce358c13079cddf](https://github.com/NOMORE-M/crypto-ai-trader/commit/c3ab836a0e08a52f53d2c88a1ce358c13079cddf)
 - Pull request: [#428](https://github.com/NOMORE-M/crypto-ai-trader/pull/428)
 - Summary: Corrected SymbolRules missing-reference validation for MARKET orders when NOTIONAL min/max applicability flags are false, preserving LIMIT and enabled-MARKET fail-closed checks with targeted synthetic regressions; also cleared three pre-existing W1 script Ruff findings without behavior changes.
+
+
+## PR #435 — feat(research): add synthetic-only Q_t four-state outcome labels (26 December 2026)
+
+- Merged (UTC): pending.
+- Merge commit: pending.
+- Pull request: [#435](https://github.com/NOMORE-M/crypto-ai-trader/pull/435).
+- Summary: Added an isolated synthetic-only Q_t four-state label constructor and typed outcome/exclusion records for the eight accepted 5m-base horizons and deduplicated primary/challenger tau variants. Uses Decimal +5%/-6% barriers, stop-first same-candle handling, full-horizon integrity/completeness checks, explicit censor reasons, horizon-neutral Q-episode IDs and distinct horizon/tau evaluation IDs.
+- Scope: Research-only module, synthetic tests, design note, <=10-line change fragment, W2 coordination and README status. No production label, model, training, calibration, inference, cohort or execution changes.
+- Exact owner VMware validation: pending; no local pytest, Ruff or mypy result is claimed.
