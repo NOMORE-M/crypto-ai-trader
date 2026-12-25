@@ -3625,3 +3625,117 @@ async def test_non_spot_paper_orders_fail_closed_and_keep_legacy_position_readab
     position = await module.get_position(instrument)
     assert position.quantity == Decimal("1")
     await module.close()
+
+
+@pytest.mark.parametrize(
+    ("market_type", "product_type", "is_active", "expected_reason"),
+    (
+        ("crypto", "perpetual", True, "instrument_not_crypto_spot"),
+        ("crypto", "spot", False, "instrument_inactive"),
+    ),
+)
+@pytest.mark.parametrize(
+    ("side", "reduce_only"),
+    (
+        (OrderSide.BUY, False),
+        (OrderSide.SELL, True),
+    ),
+)
+@pytest.mark.asyncio
+async def test_process_open_orders_revalidates_persisted_order_before_quote_access(
+    market_type: str,
+    product_type: str,
+    is_active: bool,
+    expected_reason: str,
+    side: OrderSide,
+    reduce_only: bool,
+) -> None:
+    instrument = Instrument(
+        exchange_id="fixture",
+        symbol="BTC/USDT",
+        base_asset="BTC",
+        quote_asset="USDT",
+        market_type=market_type,
+        product_type=product_type,
+        supports_long=True,
+        supports_short=False,
+        is_active=is_active,
+    )
+    clock = FakeClock()
+    module, source = make_module(instrument, clock)
+    instrument_key = "\x1f".join(
+        (
+            instrument.exchange_id,
+            instrument.market_type,
+            instrument.product_type,
+            instrument.symbol,
+        )
+    )
+    timestamp = clock.now_utc().isoformat()
+    with module.store._transaction() as connection:
+        connection.execute(
+            """
+            INSERT INTO paper_positions (
+                instrument_key, exchange_id, market_type, product_type, symbol,
+                base_asset, quote_asset, supports_long, supports_short, is_active,
+                min_quantity, min_notional, price_increment, quantity_increment,
+                quantity, average_entry_price, reserved_margin, mark_price,
+                mark_observed_at, realised_pnl, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                instrument_key,
+                instrument.exchange_id,
+                instrument.market_type,
+                instrument.product_type,
+                instrument.symbol,
+                instrument.base_asset,
+                instrument.quote_asset,
+                1,
+                0,
+                int(is_active),
+                None,
+                None,
+                None,
+                None,
+                "1",
+                "100",
+                "0",
+                "100",
+                timestamp,
+                "0",
+                timestamp,
+            ),
+        )
+
+    source.tickers[instrument.symbol] = MarketTicker(
+        instrument=instrument,
+        observed_at=clock.now_utc(),
+        last_price=Decimal("100"),
+        bid_price=None if side is OrderSide.SELL else Decimal("99"),
+        ask_price=Decimal("101"),
+    )
+    before = _paper_money_snapshot(module)
+    order_id = f"resume-contract-{market_type}-{product_type}-{side.value}-{is_active}"
+    order = make_order(
+        instrument,
+        clock,
+        order_id,
+        side=side,
+        reduce_only=reduce_only,
+    )
+    assert module.store.create_order(order, clock.now_utc())
+
+    results = await module.process_open_orders()
+
+    assert len(results) == 1
+    assert results[0].status is OrderStatus.CANCELLED
+    details = await module.get_order_details(order_id)
+    assert details is not None
+    assert details.rejection_reasons == (expected_reason,)
+    assert source.ticker_request_count == 0
+    assert _paper_money_snapshot(module) == before
+    position = await module.get_position(instrument)
+    assert position.quantity == Decimal("1")
+    assert position.mark_price == Decimal("100")
+    await module.close()

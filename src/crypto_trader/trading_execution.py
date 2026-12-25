@@ -3687,6 +3687,17 @@ class TradingExecutionModule(OrderExecutor):
         async with self._order_lock:
             for details in self.store.list_open_orders():
                 order = details.request
+                contract_reason = self._validate_order_contract(order)
+                if contract_reason is not None:
+                    self.store.set_order_state(
+                        order.client_order_id,
+                        OrderStatus.CANCELLED,
+                        self.clock.now_utc(),
+                        (contract_reason,),
+                    )
+                    results.append(self._require_result(order.client_order_id))
+                    continue
+
                 if order.side is OrderSide.SELL and not order.reduce_only:
                     self.store.set_order_state(
                         order.client_order_id,
