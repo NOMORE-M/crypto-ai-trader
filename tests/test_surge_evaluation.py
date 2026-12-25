@@ -25,8 +25,8 @@ from crypto_trader.surge_evaluation import (
     _simulate_long_exit,
     build_surge_conditional_cohort,
     default_surge_early_windows,
-    evaluate_surge_event_episodes,
     evaluate_bidirectional_surge_events,
+    evaluate_surge_event_episodes,
     evaluate_surge_universe,
     simulate_surge_execution_path,
     simulate_surge_market_order,
@@ -1165,7 +1165,7 @@ def make_bidirectional_q_series(
         raise ValueError(f"Unsupported synthetic direction: {direction}")
 
     selected_features = dict(feature_values or {})
-    forecasts = []
+    forecasts: list[SurgeForecastObservation] = []
     for point in base.forecasts:
         features = replace(
             point.features,
