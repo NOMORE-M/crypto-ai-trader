@@ -6,6 +6,7 @@ not train models, mutate registries, read owner stores, or submit orders.
 
 from __future__ import annotations
 
+import hashlib
 from collections import defaultdict
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
@@ -30,6 +31,7 @@ _DEFAULT_SPREAD_FEE_SIDE = Decimal("0.001")
 _DEFAULT_SLIPPAGE_BPS_SIDE = Decimal("5")
 _DEFAULT_QUOTE_BUDGET = Decimal("100")
 _DEFAULT_ECE_BINS = 10
+_DEFAULT_EARLY_EVENT_FALSE_ALERT_BUDGET = Decimal("0.1")
 
 
 DEFAULT_SURGE_HORIZONS: tuple[tuple[str, timedelta], ...] = (
@@ -430,12 +432,90 @@ class SurgeCohortRow:
     base_low_time: datetime
     outcome_state: Literal["early_target", "late_target", "stop_first", "no_event"]
     unseen_instrument: bool
+    q_episode_id: str = ""
+    target_touch_at: datetime | None = None
+    outcome_finalized_at: datetime | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class SurgeQEpisode:
+    """One model-independent run of consecutive eligible completed Q_t rows."""
+
+    q_episode_id: str
+    instrument_key: str
+    symbol: str
+    timeframe: str
+    start_feature_as_of: datetime
+    end_feature_as_of: datetime
+    feature_times: tuple[datetime, ...]
+    outcome_finalized_at: datetime | None
+    censored_reason: str | None
+    unseen_instrument: bool
 
 
 @dataclass(frozen=True, slots=True)
 class SurgeCohortBuildResult:
     rows: tuple[SurgeCohortRow, ...]
     exclusions: Mapping[str, int]
+    episodes: tuple[SurgeQEpisode, ...] = ()
+    horizons: tuple[tuple[str, timedelta], ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class SurgeEventEpisodeResult:
+    """One Q episode evaluated separately for a horizon and early-window variant."""
+
+    event_evaluation_id: str
+    q_episode_id: str
+    instrument_key: str
+    symbol: str
+    horizon: str
+    tau_id: str
+    tau: timedelta
+    source_row_ids: tuple[str, ...]
+    is_early_event: bool
+    target_time: datetime | None
+    first_warning_generated_at: datetime | None
+    first_warning_feature_as_of: datetime | None
+    warning_lead_seconds: Decimal | None
+    first_alert_generated_at: datetime | None
+    false_alert_class: Literal["late_target_only", "stop_first", "no_event"] | None
+
+
+@dataclass(frozen=True, slots=True)
+class SurgeEventVariantMetrics:
+    """Event-level metrics for one horizon/window, separate from row-level metrics."""
+
+    horizon: str
+    tau_id: str
+    tau: timedelta
+    eligible_early_event_count: int
+    detected_event_count: int
+    missed_event_count: int
+    event_recall: Decimal | None
+    false_alert_episode_count: int | None
+    late_target_only_false_alerts: int | None
+    stop_first_false_alerts: int | None
+    no_event_false_alerts: int | None
+    complete_eligible_utc_days: tuple[str, ...]
+    false_alert_episodes_per_complete_utc_day: Decimal | None
+    eligible_instrument_day_count: int
+    false_alert_episodes_per_eligible_instrument_day: Decimal | None
+    false_alert_episodes_by_instrument: Mapping[str, int]
+    false_alert_rate_by_instrument: Mapping[str, Decimal | None]
+    censored_episode_count: int
+    false_alert_budget: Decimal
+    meets_false_alert_budget: bool | None
+
+
+@dataclass(frozen=True, slots=True)
+class SurgeEventEvaluationReport:
+    """Q-episode event metrics; legacy row-level evaluator outputs remain unchanged."""
+
+    episodes: tuple[SurgeEventEpisodeResult, ...]
+    by_horizon_window: Mapping[str, SurgeEventVariantMetrics]
+    exclusions: Mapping[str, int]
+    empty_eligible_cohort: bool
 
 
 @dataclass(frozen=True, slots=True)
@@ -1482,17 +1562,218 @@ def _cohort_base_exclusion(
     return base_low, base_low_candle.close_time, None
 
 
+def _conditional_future_window(
+    series: SurgeSymbolSeries,
+    feature_index: int,
+    horizon_duration: timedelta,
+) -> tuple[tuple[Candle, ...] | None, str | None]:
+    """Return a complete contiguous future path, or its explicit exclusion reason."""
+    bar_duration = timedelta(minutes=5)
+    horizon_bars = _duration_seconds(horizon_duration) / _duration_seconds(bar_duration)
+    if horizon_bars != horizon_bars.to_integral_value():
+        return None, "horizon_not_aligned_to_timeframe"
+    future_count = int(horizon_bars)
+    future = series.candles[feature_index + 1:feature_index + future_count + 1]
+    if len(future) != future_count:
+        return None, "incomplete_forward_horizon"
+    selected_window = (series.candles[feature_index], *future)
+    if any(
+        current.open_time - previous.open_time != bar_duration
+        for previous, current in zip(selected_window, selected_window[1:], strict=False)
+    ):
+        return None, "missing_forward_candle_interval"
+    expected_duration = bar_duration - timedelta(milliseconds=1)
+    if any(
+        candle.close_time - candle.open_time != expected_duration
+        for candle in future
+    ):
+        return None, "invalid_forward_candle_duration"
+    if _aware_utc(future[-1].close_time) != (
+        _aware_utc(series.candles[feature_index].close_time) + horizon_duration
+    ):
+        return None, "forward_horizon_endpoint_mismatch"
+    return tuple(future), None
+
+
+def _conditional_outcome_details(
+    future: Sequence[Candle],
+    raw_entry: Decimal,
+    horizon: timedelta,
+    config: SurgeEvaluationConfig,
+) -> tuple[
+    Literal["early_target", "late_target", "stop_first", "no_event"],
+    datetime | None,
+    datetime,
+]:
+    """Return row outcome, target-time upper bound, and finalisation upper bound."""
+    if not future:
+        raise ValueError("A conditional outcome requires a complete future path.")
+    target = raw_entry * (_ONE + config.surge_target_fraction)
+    stop = raw_entry * (_ONE - config.initial_stop_fraction)
+    early_limit = _duration_seconds(horizon) / Decimal("3")
+    for candle in future:
+        finalised_at = _aware_utc(candle.close_time)
+        if candle.open <= stop or candle.low <= stop:
+            return "stop_first", None, finalised_at
+        if candle.high >= target:
+            elapsed = _duration_seconds(candle.close_time - future[0].open_time)
+            state: Literal["early_target", "late_target"] = (
+                "early_target" if elapsed <= early_limit else "late_target"
+            )
+            return state, finalised_at, finalised_at
+    return "no_event", None, _aware_utc(future[-1].close_time)
+
+
+def _q_episode_identifier(instrument: Instrument, feature_as_of: datetime) -> str:
+    """Stable identity from exact instrument provenance, timeframe and episode start."""
+    payload = "\x1f".join(
+        (
+            instrument.exchange_id,
+            instrument.market_type,
+            instrument.product_type,
+            instrument.symbol,
+            "5m",
+            _aware_utc(feature_as_of).isoformat(),
+        )
+    )
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()
+
+
+def _reset_base_is_valid(
+    base: Sequence[Candle],
+    *,
+    prior_finalized_at: datetime,
+    prior_episode_end_as_of: datetime,
+    config: SurgeEvaluationConfig,
+) -> bool:
+    """Require twelve clean 5m reset bars wholly after prior outcomes and episode."""
+    if len(base) != 12:
+        return False
+    bar_duration = timedelta(minutes=5)
+    expected_duration = bar_duration - timedelta(milliseconds=1)
+    if any(
+        current.open_time - previous.open_time != bar_duration
+        for previous, current in zip(base, base[1:], strict=False)
+    ):
+        return False
+    if any(
+        candle.close_time - candle.open_time != expected_duration
+        for candle in base
+    ):
+        return False
+    boundary = max(prior_finalized_at, prior_episode_end_as_of)
+    if any(_aware_utc(candle.open_time) <= boundary for candle in base):
+        return False
+    base_low = min(candle.low for candle in base)
+    base_high = max(candle.high for candle in base)
+    return (
+        base_low > _ZERO
+        and (base_high - base_low) / base_low <= config.quiet_base_max_range_fraction
+    )
+
+
+def _collect_q_episodes_for_series(
+    series: SurgeSymbolSeries,
+    *,
+    q_rows: Mapping[int, tuple[Decimal, datetime]],
+    horizons: Sequence[tuple[str, timedelta]],
+    config: SurgeEvaluationConfig,
+) -> tuple[tuple[SurgeQEpisode, ...], Mapping[int, str], Mapping[int, str]]:
+    """Segment full-grid Q rows and enforce the all-row/all-horizon re-arm rule."""
+    episodes: list[SurgeQEpisode] = []
+    episode_by_index: dict[int, str] = {}
+    rearm_exclusions: dict[int, str] = {}
+    active_indices: list[int] = []
+
+    def finish_active_episode() -> None:
+        if not active_indices:
+            return
+        feature_times = tuple(
+            _aware_utc(series.candles[index].close_time) for index in active_indices
+        )
+        latest_finalisation: datetime | None = None
+        censored_reason: str | None = None
+        for feature_index in active_indices:
+            for _horizon_name, horizon_duration in horizons:
+                future, reason = _conditional_future_window(
+                    series, feature_index, horizon_duration
+                )
+                if future is None:
+                    censored_reason = reason or "incomplete_forward_horizon"
+                    break
+                _state, _target_at, finalised_at = _conditional_outcome_details(
+                    future, future[0].open, horizon_duration, config
+                )
+                if latest_finalisation is None or finalised_at > latest_finalisation:
+                    latest_finalisation = finalised_at
+            if censored_reason is not None:
+                break
+        episode_id = _q_episode_identifier(
+            series.instrument, feature_times[0]
+        )
+        episode = SurgeQEpisode(
+            q_episode_id=episode_id,
+            instrument_key=_instrument_key(series.instrument),
+            symbol=series.instrument.symbol,
+            timeframe="5m",
+            start_feature_as_of=feature_times[0],
+            end_feature_as_of=feature_times[-1],
+            feature_times=feature_times,
+            outcome_finalized_at=(
+                None if censored_reason is not None else latest_finalisation
+            ),
+            censored_reason=censored_reason,
+            unseen_instrument=series.unseen_instrument,
+        )
+        episodes.append(episode)
+        for index in active_indices:
+            episode_by_index[index] = episode_id
+        active_indices.clear()
+
+    for feature_index in range(12, len(series.candles)):
+        is_q_row = feature_index in q_rows
+        if active_indices and (
+            not is_q_row or feature_index != active_indices[-1] + 1
+        ):
+            finish_active_episode()
+        if not is_q_row:
+            continue
+        if active_indices:
+            active_indices.append(feature_index)
+            continue
+        if episodes:
+            prior_episode = episodes[-1]
+            if prior_episode.outcome_finalized_at is None:
+                rearm_exclusions[feature_index] = "prior_episode_outcome_unresolved"
+                continue
+            reset_base = series.candles[feature_index - 12:feature_index]
+            if not _reset_base_is_valid(
+                reset_base,
+                prior_finalized_at=prior_episode.outcome_finalized_at,
+                prior_episode_end_as_of=prior_episode.end_feature_as_of,
+                config=config,
+            ):
+                rearm_exclusions[feature_index] = "rearm_reset_bars_not_satisfied"
+                continue
+        active_indices.append(feature_index)
+
+    finish_active_episode()
+    return (
+        tuple(episodes),
+        MappingProxyType(episode_by_index),
+        MappingProxyType(rearm_exclusions),
+    )
+
+
 def build_surge_conditional_cohort(
     series: Sequence[SurgeSymbolSeries],
     *,
     horizons: Sequence[tuple[str, timedelta]] = DEFAULT_SURGE_HORIZONS,
     config: SurgeEvaluationConfig | None = None,
 ) -> SurgeCohortBuildResult:
-    """Build all eligible Q_t rows from completed feature candles, not forecast alerts."""
+    """Build Q_t rows and stable Q episodes from the full completed 5m feature grid."""
     selected_config = config or SurgeEvaluationConfig()
     _require_conditional_evaluator_config(selected_config)
-    if not series:
-        raise ValueError("At least one Spot series is required.")
     if not horizons or any(
         (name, duration) not in DEFAULT_SURGE_HORIZONS
         for name, duration in horizons
@@ -1500,13 +1781,20 @@ def build_surge_conditional_cohort(
         raise ValueError("Only the frozen eight surge horizons are supported.")
     if len(set(horizons)) != len(horizons):
         raise ValueError("Cohort horizons must be unique.")
+    if not series:
+        return SurgeCohortBuildResult(
+            rows=(),
+            exclusions=MappingProxyType({"empty_approved_cohort": 1}),
+            episodes=(),
+            horizons=tuple(horizons),
+        )
     keys = [_instrument_key(item.instrument) for item in series]
     if len(set(keys)) != len(keys):
         raise ValueError("A conditional cohort cannot contain duplicate instruments.")
 
     rows: list[SurgeCohortRow] = []
+    episodes: list[SurgeQEpisode] = []
     exclusions: dict[str, int] = defaultdict(int)
-    bar_duration = timedelta(minutes=5)
     for item in series:
         if item.timeframe != "5m":
             exclusions["non_5m_feature_timeframe"] += max(1, len(item.candles)) * len(horizons)
@@ -1514,49 +1802,50 @@ def build_surge_conditional_cohort(
         candle_opens = [candle.open_time for candle in item.candles]
         if any(right <= left for left, right in zip(candle_opens, candle_opens[1:], strict=False)):
             raise ValueError("Candle open timestamps must be strictly increasing.")
+
+        q_rows: dict[int, tuple[Decimal, datetime]] = {}
+        q_reasons: dict[int, str] = {}
         for feature_index, feature_candle in enumerate(item.candles):
             if feature_index < 12:
-                exclusions["insufficient_quiet_base_history"] += len(horizons)
+                q_reasons[feature_index] = "insufficient_quiet_base_history"
                 continue
             base = item.candles[feature_index - 12:feature_index]
             base_low, base_low_time, reason = _cohort_base_exclusion(
                 base, feature_candle, selected_config
             )
             if reason is not None or base_low is None or base_low_time is None:
-                exclusions[reason or "invalid_quiet_base"] += len(horizons)
+                q_reasons[feature_index] = reason or "invalid_quiet_base"
                 continue
+            q_rows[feature_index] = (base_low, base_low_time)
+
+        item_episodes, episode_by_index, rearm_exclusions = _collect_q_episodes_for_series(
+            item,
+            q_rows=q_rows,
+            horizons=horizons,
+            config=selected_config,
+        )
+        episodes.extend(item_episodes)
+
+        for feature_index, feature_candle in enumerate(item.candles):
+            if feature_index not in q_rows:
+                exclusions[q_reasons.get(feature_index, "invalid_quiet_base")] += len(horizons)
+                continue
+            q_episode_id = episode_by_index.get(feature_index)
+            if q_episode_id is None:
+                exclusions[
+                    rearm_exclusions.get(feature_index, "rearm_reset_bars_not_satisfied")
+                ] += len(horizons)
+                continue
+            base_low, base_low_time = q_rows[feature_index]
             for horizon_name, horizon_duration in horizons:
-                horizon_bars = _duration_seconds(horizon_duration) / _duration_seconds(bar_duration)
-                if horizon_bars != horizon_bars.to_integral_value():
-                    exclusions["horizon_not_aligned_to_timeframe"] += 1
+                future, reason = _conditional_future_window(
+                    item, feature_index, horizon_duration
+                )
+                if future is None:
+                    exclusions[reason or "incomplete_forward_horizon"] += 1
                     continue
-                future_count = int(horizon_bars)
-                future = item.candles[feature_index + 1:feature_index + future_count + 1]
-                if len(future) != future_count:
-                    exclusions["incomplete_forward_horizon"] += 1
-                    continue
-                selected_window = (feature_candle, *future)
-                if any(
-                    current.open_time - previous.open_time != bar_duration
-                    for previous, current in zip(selected_window, selected_window[1:], strict=False)
-                ):
-                    exclusions["missing_forward_candle_interval"] += 1
-                    continue
-                expected_duration = bar_duration - timedelta(milliseconds=1)
-                if any(
-                    candle.close_time - candle.open_time != expected_duration
-                    for candle in future
-                ):
-                    exclusions["invalid_forward_candle_duration"] += 1
-                    continue
-                if _aware_utc(future[-1].close_time) != (
-                    _aware_utc(feature_candle.close_time) + horizon_duration
-                ):
-                    exclusions["forward_horizon_endpoint_mismatch"] += 1
-                    continue
-                raw_entry = future[0].open
-                outcome_state = _conditional_outcome_state(
-                    future, raw_entry, horizon_duration, selected_config
+                outcome_state, target_touch_at, finalised_at = _conditional_outcome_details(
+                    future, future[0].open, horizon_duration, selected_config
                 )
                 feature_time = _aware_utc(feature_candle.close_time)
                 outcome_start = _aware_utc(future[0].open_time)
@@ -1583,12 +1872,520 @@ def build_surge_conditional_cohort(
                         base_low_time=_aware_utc(base_low_time),
                         outcome_state=outcome_state,
                         unseen_instrument=item.unseen_instrument,
+                        q_episode_id=q_episode_id,
+                        target_touch_at=target_touch_at,
+                        outcome_finalized_at=finalised_at,
                     )
                 )
     rows.sort(key=lambda row: (row.feature_as_of, row.instrument_key, row.horizon))
+    episodes.sort(key=lambda episode: (episode.start_feature_as_of, episode.instrument_key))
     return SurgeCohortBuildResult(
         rows=tuple(rows),
         exclusions=MappingProxyType(dict(exclusions)),
+        episodes=tuple(episodes),
+        horizons=tuple(horizons),
+    )
+
+
+def default_surge_early_windows(
+    horizons: Sequence[tuple[str, timedelta]] = DEFAULT_SURGE_HORIZONS,
+) -> Mapping[str, tuple[tuple[str, timedelta], ...]]:
+    """Return the accepted primary and distinct H/3 and fixed early-window variants."""
+    fixed_windows = (
+        ("fixed_5m", timedelta(minutes=5)),
+        ("fixed_15m", timedelta(minutes=15)),
+        ("fixed_30m", timedelta(minutes=30)),
+    )
+    variants: dict[str, tuple[tuple[str, timedelta], ...]] = {}
+    for horizon_name, horizon_duration in horizons:
+        candidates = (
+            ("primary_min_h3_15m", min(horizon_duration / 3, timedelta(minutes=15))),
+            ("horizon_third", horizon_duration / 3),
+            *fixed_windows,
+        )
+        selected: list[tuple[str, timedelta]] = []
+        seen_durations: set[timedelta] = set()
+        for tau_id, tau in candidates:
+            if tau <= timedelta(0) or tau >= horizon_duration or tau in seen_durations:
+                continue
+            selected.append((tau_id, tau))
+            seen_durations.add(tau)
+        variants[horizon_name] = tuple(selected)
+    return MappingProxyType(variants)
+
+
+def _complete_eligible_utc_scan_days(
+    series: Sequence[SurgeSymbolSeries],
+) -> tuple[str, ...]:
+    """Return UTC days with all 288 five-minute scans for every eligible instrument."""
+    if not series or any(item.timeframe != "5m" for item in series):
+        return ()
+    candidate_days = sorted({
+        _aware_utc(candle.close_time).date()
+        for candle in series[0].candles
+    })
+    expected_duration = timedelta(minutes=5) - timedelta(milliseconds=1)
+    complete_days: list[str] = []
+    for day in candidate_days:
+        midnight = datetime.combine(day, datetime.min.time(), tzinfo=UTC)
+        expected_times = {
+            midnight + timedelta(minutes=5 * index) + expected_duration
+            for index in range(288)
+        }
+        day_is_complete = True
+        for item in series:
+            candle_by_close = {
+                _aware_utc(candle.close_time): candle for candle in item.candles
+            }
+            if not expected_times.issubset(candle_by_close):
+                day_is_complete = False
+                break
+            for feature_time in expected_times:
+                candle = candle_by_close[feature_time]
+                if (
+                    candle.close_time - candle.open_time != expected_duration
+                    or _aware_utc(candle.open_time) + expected_duration != feature_time
+                ):
+                    day_is_complete = False
+                    break
+            if not day_is_complete:
+                break
+        if day_is_complete:
+            complete_days.append(day.isoformat())
+    return tuple(complete_days)
+
+
+def _normalise_surge_event_windows(
+    cohort_horizons: Sequence[tuple[str, timedelta]],
+    tau_variants: Mapping[str, Sequence[tuple[str, timedelta]]] | None,
+) -> Mapping[str, tuple[tuple[str, timedelta], ...]]:
+    """Validate explicit H/τ variants or generate the accepted distinct defaults."""
+    available = tuple(cohort_horizons) or tuple(DEFAULT_SURGE_HORIZONS)
+    available_durations = dict(available)
+    selected = (
+        default_surge_early_windows(available)
+        if tau_variants is None
+        else tau_variants
+    )
+    windows: dict[str, tuple[tuple[str, timedelta], ...]] = {}
+    for horizon_name, variants in selected.items():
+        if horizon_name not in available_durations:
+            raise ValueError(f"Unsupported cohort horizon: {horizon_name}.")
+        horizon_duration = available_durations[horizon_name]
+        seen_ids: set[str] = set()
+        seen_durations: set[timedelta] = set()
+        normalised: list[tuple[str, timedelta]] = []
+        for tau_id, tau in variants:
+            if (
+                not isinstance(tau_id, str)
+                or not tau_id
+                or "|" in tau_id
+                or tau_id in seen_ids
+                or not isinstance(tau, timedelta)
+                or tau <= timedelta(0)
+                or tau >= horizon_duration
+                or tau in seen_durations
+            ):
+                raise ValueError("Each early window must have a unique ID and duration in (0, H).")
+            seen_ids.add(tau_id)
+            seen_durations.add(tau)
+            normalised.append((tau_id, tau))
+        if not normalised:
+            raise ValueError(f"At least one distinct early window is required for {horizon_name}.")
+        windows[horizon_name] = tuple(normalised)
+    if not windows:
+        raise ValueError("At least one horizon/window evaluation is required.")
+    return MappingProxyType(windows)
+
+
+def _empty_surge_event_report(
+    windows_by_horizon: Mapping[str, Sequence[tuple[str, timedelta]]],
+) -> SurgeEventEvaluationReport:
+    """Represent an empty admitted instrument cohort as not evaluable."""
+    metrics: dict[str, SurgeEventVariantMetrics] = {}
+    for horizon_name, variants in windows_by_horizon.items():
+        for tau_id, tau in variants:
+            key = f"{horizon_name}|{tau_id}"
+            metrics[key] = SurgeEventVariantMetrics(
+                horizon=horizon_name,
+                tau_id=tau_id,
+                tau=tau,
+                eligible_early_event_count=0,
+                detected_event_count=0,
+                missed_event_count=0,
+                event_recall=None,
+                false_alert_episode_count=None,
+                late_target_only_false_alerts=None,
+                stop_first_false_alerts=None,
+                no_event_false_alerts=None,
+                complete_eligible_utc_days=(),
+                false_alert_episodes_per_complete_utc_day=None,
+                eligible_instrument_day_count=0,
+                false_alert_episodes_per_eligible_instrument_day=None,
+                false_alert_episodes_by_instrument=MappingProxyType({}),
+                false_alert_rate_by_instrument=MappingProxyType({}),
+                censored_episode_count=0,
+                false_alert_budget=_DEFAULT_EARLY_EVENT_FALSE_ALERT_BUDGET,
+                meets_false_alert_budget=None,
+            )
+    return SurgeEventEvaluationReport(
+        episodes=(),
+        by_horizon_window=MappingProxyType(metrics),
+        exclusions=MappingProxyType({"empty_approved_cohort": 1}),
+        empty_eligible_cohort=True,
+    )
+
+
+def _index_surge_event_rows(
+    cohort: SurgeCohortBuildResult,
+) -> Mapping[tuple[str, str], tuple[SurgeCohortRow, ...]]:
+    """Index the preserved row-level outcomes by independent episode and horizon."""
+    grouped: dict[tuple[str, str], list[SurgeCohortRow]] = defaultdict(list)
+    episode_ids = {episode.q_episode_id for episode in cohort.episodes}
+    for row in cohort.rows:
+        if not row.q_episode_id or row.q_episode_id not in episode_ids:
+            raise ValueError("Cohort rows must reference a known stable q_episode_id.")
+        grouped[(row.q_episode_id, row.horizon)].append(row)
+    return MappingProxyType({
+        key: tuple(sorted(rows, key=lambda row: row.feature_as_of))
+        for key, rows in grouped.items()
+    })
+
+
+def _index_surge_event_forecasts(
+    series: Sequence[SurgeSymbolSeries],
+) -> tuple[
+    Mapping[tuple[str, datetime, str], SurgeForecastObservation],
+    Mapping[str, int],
+]:
+    """Index exact instrument/time/horizon forecasts without accepting aliases."""
+    forecasts: dict[tuple[str, datetime, str], SurgeForecastObservation] = {}
+    exclusions: dict[str, int] = defaultdict(int)
+    supported = dict(DEFAULT_SURGE_HORIZONS)
+    for item in series:
+        instrument_key = _instrument_key(item.instrument)
+        for point in item.forecasts:
+            expected_horizon = supported.get(point.forecast.horizon.name)
+            if expected_horizon is None or point.forecast.horizon.duration != expected_horizon:
+                exclusions["unsupported_or_mismatched_forecast_horizon"] += 1
+                continue
+            key = (
+                instrument_key,
+                _aware_utc(point.features.as_of),
+                point.forecast.horizon.name,
+            )
+            if key in forecasts:
+                raise ValueError("Duplicate forecast for one instrument feature time and horizon.")
+            forecasts[key] = point
+    return MappingProxyType(forecasts), MappingProxyType(dict(exclusions))
+
+
+def _score_surge_event_episode(
+    episode: SurgeQEpisode,
+    episode_rows: Sequence[SurgeCohortRow],
+    forecasts: Mapping[tuple[str, datetime, str], SurgeForecastObservation],
+    *,
+    horizon_name: str,
+    tau_id: str,
+    tau: timedelta,
+    threshold: Decimal,
+) -> SurgeEventEpisodeResult:
+    """Score one fully resolved Q episode once for one horizon/window variant."""
+    positive_rows = [
+        row
+        for row in episode_rows
+        if row.target_touch_at is not None
+        and timedelta(0) <= row.target_touch_at - row.outcome_start_at <= tau
+    ]
+    is_early_event = bool(positive_rows)
+    target_time = (
+        min(
+            row.target_touch_at
+            for row in positive_rows
+            if row.target_touch_at is not None
+        )
+        if positive_rows
+        else None
+    )
+    first_alert: tuple[datetime, datetime] | None = None
+    valid_warnings: list[tuple[datetime, datetime, Decimal]] = []
+    for row in episode_rows:
+        point = forecasts.get((row.instrument_key, row.feature_as_of, horizon_name))
+        if point is None or point.forecast.surge_probability < threshold:
+            continue
+        generated_at = _aware_utc(point.forecast.generated_at)
+        candidate_alert = (generated_at, row.feature_as_of)
+        if generated_at <= row.outcome_start_at + tau and (
+            first_alert is None or candidate_alert < first_alert
+        ):
+            first_alert = candidate_alert
+        if (
+            is_early_event
+            and target_time is not None
+            and generated_at < target_time
+            and timedelta(0) <= target_time - row.outcome_start_at <= tau
+        ):
+            lead = _duration_seconds(target_time - generated_at)
+            if lead > _ZERO:
+                valid_warnings.append((generated_at, row.feature_as_of, lead))
+    first_warning = (
+        min(valid_warnings, key=lambda value: (value[0], value[1]))
+        if valid_warnings
+        else None
+    )
+
+    false_alert_class: Literal["late_target_only", "stop_first", "no_event"] | None = None
+    if not is_early_event and first_alert is not None:
+        states = {row.outcome_state for row in episode_rows}
+        if "early_target" in states or "late_target" in states:
+            false_alert_class = "late_target_only"
+        elif "stop_first" in states:
+            false_alert_class = "stop_first"
+        else:
+            false_alert_class = "no_event"
+
+    return SurgeEventEpisodeResult(
+        event_evaluation_id=f"{episode.q_episode_id}|{horizon_name}|{tau_id}",
+        q_episode_id=episode.q_episode_id,
+        instrument_key=episode.instrument_key,
+        symbol=episode.symbol,
+        horizon=horizon_name,
+        tau_id=tau_id,
+        tau=tau,
+        source_row_ids=tuple(row.row_id for row in episode_rows),
+        is_early_event=is_early_event,
+        target_time=target_time,
+        first_warning_generated_at=(
+            first_warning[0] if first_warning is not None else None
+        ),
+        first_warning_feature_as_of=(
+            first_warning[1] if first_warning is not None else None
+        ),
+        warning_lead_seconds=(
+            first_warning[2] if first_warning is not None else None
+        ),
+        first_alert_generated_at=first_alert[0] if first_alert is not None else None,
+        false_alert_class=false_alert_class,
+    )
+
+
+def _build_surge_event_variant_metrics(
+    *,
+    horizon_name: str,
+    tau_id: str,
+    tau: timedelta,
+    eligible_early_events: int,
+    detected_events: int,
+    false_by_instrument: Mapping[str, int],
+    false_by_class: Mapping[str, int],
+    complete_days: tuple[str, ...],
+    instrument_keys: Sequence[str],
+    censored_episodes: int,
+) -> SurgeEventVariantMetrics:
+    """Aggregate per-event counts and full eligible-day rates for one H/τ."""
+    false_alert_count = sum(false_by_instrument.values())
+    eligible_instrument_days = len(complete_days) * len(instrument_keys)
+    per_day = (
+        Decimal(false_alert_count) / Decimal(len(complete_days))
+        if complete_days
+        else None
+    )
+    per_instrument_day = (
+        Decimal(false_alert_count) / Decimal(eligible_instrument_days)
+        if eligible_instrument_days
+        else None
+    )
+    by_instrument = MappingProxyType(dict(false_by_instrument))
+    per_instrument = MappingProxyType({
+        key: (
+            Decimal(false_by_instrument[key]) / Decimal(len(complete_days))
+            if complete_days
+            else None
+        )
+        for key in instrument_keys
+    })
+    return SurgeEventVariantMetrics(
+        horizon=horizon_name,
+        tau_id=tau_id,
+        tau=tau,
+        eligible_early_event_count=eligible_early_events,
+        detected_event_count=detected_events,
+        missed_event_count=eligible_early_events - detected_events,
+        event_recall=(
+            Decimal(detected_events) / Decimal(eligible_early_events)
+            if eligible_early_events
+            else None
+        ),
+        false_alert_episode_count=false_alert_count,
+        late_target_only_false_alerts=false_by_class["late_target_only"],
+        stop_first_false_alerts=false_by_class["stop_first"],
+        no_event_false_alerts=false_by_class["no_event"],
+        complete_eligible_utc_days=complete_days,
+        false_alert_episodes_per_complete_utc_day=per_day,
+        eligible_instrument_day_count=eligible_instrument_days,
+        false_alert_episodes_per_eligible_instrument_day=per_instrument_day,
+        false_alert_episodes_by_instrument=by_instrument,
+        false_alert_rate_by_instrument=per_instrument,
+        censored_episode_count=censored_episodes,
+        false_alert_budget=_DEFAULT_EARLY_EVENT_FALSE_ALERT_BUDGET,
+        meets_false_alert_budget=(
+            per_day <= _DEFAULT_EARLY_EVENT_FALSE_ALERT_BUDGET
+            if per_day is not None
+            else None
+        ),
+    )
+
+
+def _evaluate_surge_event_variant(
+    episodes: Sequence[SurgeQEpisode],
+    rows_by_episode_horizon: Mapping[tuple[str, str], Sequence[SurgeCohortRow]],
+    forecasts: Mapping[tuple[str, datetime, str], SurgeForecastObservation],
+    *,
+    horizon_name: str,
+    tau_id: str,
+    tau: timedelta,
+    threshold: Decimal,
+    complete_days: tuple[str, ...],
+    instrument_keys: Sequence[str],
+    censored_episodes: int,
+) -> tuple[tuple[SurgeEventEpisodeResult, ...], SurgeEventVariantMetrics]:
+    """Evaluate one H/τ variant without expanding overlapping Q rows into events."""
+    event_results: list[SurgeEventEpisodeResult] = []
+    detected_events = 0
+    eligible_early_events = 0
+    false_by_instrument = {key: 0 for key in instrument_keys}
+    false_by_class = {
+        "late_target_only": 0,
+        "stop_first": 0,
+        "no_event": 0,
+    }
+    complete_day_set = set(complete_days)
+    for episode in episodes:
+        episode_rows = rows_by_episode_horizon[(episode.q_episode_id, horizon_name)]
+        result = _score_surge_event_episode(
+            episode,
+            episode_rows,
+            forecasts,
+            horizon_name=horizon_name,
+            tau_id=tau_id,
+            tau=tau,
+            threshold=threshold,
+        )
+        event_results.append(result)
+        if result.is_early_event:
+            eligible_early_events += 1
+            if result.first_warning_generated_at is not None:
+                detected_events += 1
+        elif (
+            result.false_alert_class is not None
+            and result.first_alert_generated_at is not None
+            and result.first_alert_generated_at.date().isoformat() in complete_day_set
+        ):
+            false_by_instrument[result.instrument_key] += 1
+            false_by_class[result.false_alert_class] += 1
+
+    event_results.sort(
+        key=lambda result: (
+            result.horizon,
+            result.tau_id,
+            result.instrument_key,
+            result.q_episode_id,
+        )
+    )
+    metrics = _build_surge_event_variant_metrics(
+        horizon_name=horizon_name,
+        tau_id=tau_id,
+        tau=tau,
+        eligible_early_events=eligible_early_events,
+        detected_events=detected_events,
+        false_by_instrument=false_by_instrument,
+        false_by_class=false_by_class,
+        complete_days=complete_days,
+        instrument_keys=instrument_keys,
+        censored_episodes=censored_episodes,
+    )
+    return tuple(event_results), metrics
+
+
+def evaluate_surge_event_episodes(
+    series: Sequence[SurgeSymbolSeries],
+    cohort: SurgeCohortBuildResult,
+    *,
+    tau_variants: Mapping[str, Sequence[tuple[str, timedelta]]] | None = None,
+    probability_threshold: Decimal | None = None,
+    config: SurgeEvaluationConfig | None = None,
+) -> SurgeEventEvaluationReport:
+    """Score each completed Q episode once per H/τ, separate from row-level metrics."""
+    selected_config = config or SurgeEvaluationConfig()
+    threshold = (
+        selected_config.surge_probability_threshold
+        if probability_threshold is None
+        else probability_threshold
+    )
+    if (
+        not isinstance(threshold, Decimal)
+        or not threshold.is_finite()
+        or threshold < _ZERO
+        or threshold > _ONE
+    ):
+        raise ValueError("probability_threshold must be a finite Decimal in [0, 1].")
+    windows_by_horizon = _normalise_surge_event_windows(
+        cohort.horizons,
+        tau_variants,
+    )
+    if not series:
+        if cohort.rows or cohort.episodes:
+            raise ValueError("An empty instrument cohort cannot contain Q episodes or rows.")
+        return _empty_surge_event_report(windows_by_horizon)
+
+    instrument_keys = tuple(_instrument_key(item.instrument) for item in series)
+    if len(set(instrument_keys)) != len(instrument_keys):
+        raise ValueError("An event evaluation universe cannot contain duplicate instruments.")
+    instrument_key_set = set(instrument_keys)
+    for episode in cohort.episodes:
+        if episode.instrument_key not in instrument_key_set:
+            raise ValueError("A Q episode instrument is absent from the declared universe.")
+    rows_by_episode_horizon = _index_surge_event_rows(cohort)
+    forecasts, forecast_exclusions = _index_surge_event_forecasts(series)
+    exclusions: dict[str, int] = defaultdict(int, forecast_exclusions)
+
+    episodes_out: list[SurgeEventEpisodeResult] = []
+    metrics_out: dict[str, SurgeEventVariantMetrics] = {}
+    for horizon_name, variants in windows_by_horizon.items():
+        eligible_episodes: list[SurgeQEpisode] = []
+        censored_episodes = 0
+        for episode in cohort.episodes:
+            episode_rows = rows_by_episode_horizon.get(
+                (episode.q_episode_id, horizon_name), ()
+            )
+            if len(episode_rows) != len(episode.feature_times):
+                censored_episodes += 1
+            else:
+                eligible_episodes.append(episode)
+        if censored_episodes:
+            exclusions["incomplete_episode_forward_outcome"] += censored_episodes
+        complete_days = _complete_eligible_utc_scan_days(series)
+        for tau_id, tau in variants:
+            results, metrics = _evaluate_surge_event_variant(
+                eligible_episodes,
+                rows_by_episode_horizon,
+                forecasts,
+                horizon_name=horizon_name,
+                tau_id=tau_id,
+                tau=tau,
+                threshold=threshold,
+                complete_days=complete_days,
+                instrument_keys=instrument_keys,
+                censored_episodes=censored_episodes,
+            )
+            episodes_out.extend(results)
+            metrics_out[f"{horizon_name}|{tau_id}"] = metrics
+
+    return SurgeEventEvaluationReport(
+        episodes=tuple(episodes_out),
+        by_horizon_window=MappingProxyType(metrics_out),
+        exclusions=MappingProxyType(dict(exclusions)),
+        empty_eligible_cohort=False,
     )
 
 
