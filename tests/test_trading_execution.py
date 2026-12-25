@@ -2114,6 +2114,11 @@ async def test_paper_fill_persists_side_specific_quote_and_cost_assumptions(tmp_
     assert restored.fills == details.fills
     assert restored.fills[0].fee_rate == Decimal("0.002")
     assert restored.fills[0].slippage_basis_points == Decimal("12")
+    listed_fills = reopened.store.list_fills("USDT")
+    assert [fill.reference_price for fill in listed_fills] == [
+        Decimal("101"),
+        Decimal("106"),
+    ]
     await reopened.close()
 
 
@@ -2145,17 +2150,20 @@ async def test_reduce_only_sell_fill_persists_bid_reference_and_nullable_ask() -
     await module.close()
 
 
+@pytest.mark.parametrize("quote_offset_seconds", (-1, 1))
 @pytest.mark.asyncio
-async def test_fill_rejects_quote_observed_before_submission_without_accounting_mutation() -> None:
+async def test_fill_rejects_quote_outside_submission_to_fill_window_without_mutation(
+    quote_offset_seconds: int,
+) -> None:
     instrument = make_instrument()
     clock = FakeClock()
     module, _ = make_module(instrument, clock)
-    order = make_order(instrument, clock, "impossible-fill-quote")
+    order = make_order(instrument, clock, f"impossible-fill-quote-{quote_offset_seconds}")
     assert module.store.create_order(order, clock.now_utc())
     before = _paper_money_snapshot(module)
-    old_quote = MarketTicker(
+    invalid_quote = MarketTicker(
         instrument,
-        clock.now_utc() - timedelta(seconds=1),
+        clock.now_utc() + timedelta(seconds=quote_offset_seconds),
         Decimal("100"),
         Decimal("99"),
         Decimal("101"),
@@ -2168,7 +2176,7 @@ async def test_fill_rejects_quote_observed_before_submission_without_accounting_
             Decimal("0"),
             Decimal("100"),
             clock.now_utc(),
-            old_quote,
+            invalid_quote,
             Decimal("0"),
             Decimal("0"),
         )
