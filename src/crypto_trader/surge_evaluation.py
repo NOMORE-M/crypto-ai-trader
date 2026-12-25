@@ -1561,17 +1561,218 @@ def _cohort_base_exclusion(
     return base_low, base_low_candle.close_time, None
 
 
+def _conditional_future_window(
+    series: SurgeSymbolSeries,
+    feature_index: int,
+    horizon_duration: timedelta,
+) -> tuple[tuple[Candle, ...] | None, str | None]:
+    """Return a complete contiguous future path, or its explicit exclusion reason."""
+    bar_duration = timedelta(minutes=5)
+    horizon_bars = _duration_seconds(horizon_duration) / _duration_seconds(bar_duration)
+    if horizon_bars != horizon_bars.to_integral_value():
+        return None, "horizon_not_aligned_to_timeframe"
+    future_count = int(horizon_bars)
+    future = series.candles[feature_index + 1:feature_index + future_count + 1]
+    if len(future) != future_count:
+        return None, "incomplete_forward_horizon"
+    selected_window = (series.candles[feature_index], *future)
+    if any(
+        current.open_time - previous.open_time != bar_duration
+        for previous, current in zip(selected_window, selected_window[1:], strict=False)
+    ):
+        return None, "missing_forward_candle_interval"
+    expected_duration = bar_duration - timedelta(milliseconds=1)
+    if any(
+        candle.close_time - candle.open_time != expected_duration
+        for candle in future
+    ):
+        return None, "invalid_forward_candle_duration"
+    if _aware_utc(future[-1].close_time) != (
+        _aware_utc(series.candles[feature_index].close_time) + horizon_duration
+    ):
+        return None, "forward_horizon_endpoint_mismatch"
+    return tuple(future), None
+
+
+def _conditional_outcome_details(
+    future: Sequence[Candle],
+    raw_entry: Decimal,
+    horizon: timedelta,
+    config: SurgeEvaluationConfig,
+) -> tuple[
+    Literal["early_target", "late_target", "stop_first", "no_event"],
+    datetime | None,
+    datetime,
+]:
+    """Return row outcome, target-time upper bound, and finalisation upper bound."""
+    if not future:
+        raise ValueError("A conditional outcome requires a complete future path.")
+    target = raw_entry * (_ONE + config.surge_target_fraction)
+    stop = raw_entry * (_ONE - config.initial_stop_fraction)
+    early_limit = _duration_seconds(horizon) / Decimal("3")
+    for candle in future:
+        finalised_at = _aware_utc(candle.close_time)
+        if candle.open <= stop or candle.low <= stop:
+            return "stop_first", None, finalised_at
+        if candle.high >= target:
+            elapsed = _duration_seconds(candle.close_time - future[0].open_time)
+            state: Literal["early_target", "late_target"] = (
+                "early_target" if elapsed <= early_limit else "late_target"
+            )
+            return state, finalised_at, finalised_at
+    return "no_event", None, _aware_utc(future[-1].close_time)
+
+
+def _q_episode_identifier(instrument: Instrument, feature_as_of: datetime) -> str:
+    """Stable identity from exact instrument provenance, timeframe and episode start."""
+    payload = "\x1f".join(
+        (
+            instrument.exchange_id,
+            instrument.market_type,
+            instrument.product_type,
+            instrument.symbol,
+            "5m",
+            _aware_utc(feature_as_of).isoformat(),
+        )
+    )
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()
+
+
+def _reset_base_is_valid(
+    base: Sequence[Candle],
+    *,
+    prior_finalized_at: datetime,
+    prior_episode_end_as_of: datetime,
+    config: SurgeEvaluationConfig,
+) -> bool:
+    """Require twelve clean 5m reset bars wholly after prior outcomes and episode."""
+    if len(base) != 12:
+        return False
+    bar_duration = timedelta(minutes=5)
+    expected_duration = bar_duration - timedelta(milliseconds=1)
+    if any(
+        current.open_time - previous.open_time != bar_duration
+        for previous, current in zip(base, base[1:], strict=False)
+    ):
+        return False
+    if any(
+        candle.close_time - candle.open_time != expected_duration
+        for candle in base
+    ):
+        return False
+    boundary = max(prior_finalized_at, prior_episode_end_as_of)
+    if any(_aware_utc(candle.open_time) <= boundary for candle in base):
+        return False
+    base_low = min(candle.low for candle in base)
+    base_high = max(candle.high for candle in base)
+    return (
+        base_low > _ZERO
+        and (base_high - base_low) / base_low <= config.quiet_base_max_range_fraction
+    )
+
+
+def _collect_q_episodes_for_series(
+    series: SurgeSymbolSeries,
+    *,
+    q_rows: Mapping[int, tuple[Decimal, datetime]],
+    horizons: Sequence[tuple[str, timedelta]],
+    config: SurgeEvaluationConfig,
+) -> tuple[tuple[SurgeQEpisode, ...], Mapping[int, str], Mapping[int, str]]:
+    """Segment full-grid Q rows and enforce the all-row/all-horizon re-arm rule."""
+    episodes: list[SurgeQEpisode] = []
+    episode_by_index: dict[int, str] = {}
+    rearm_exclusions: dict[int, str] = {}
+    active_indices: list[int] = []
+
+    def finish_active_episode() -> None:
+        if not active_indices:
+            return
+        feature_times = tuple(
+            _aware_utc(series.candles[index].close_time) for index in active_indices
+        )
+        latest_finalisation: datetime | None = None
+        censored_reason: str | None = None
+        for feature_index in active_indices:
+            for _horizon_name, horizon_duration in horizons:
+                future, reason = _conditional_future_window(
+                    series, feature_index, horizon_duration
+                )
+                if future is None:
+                    censored_reason = reason or "incomplete_forward_horizon"
+                    break
+                _state, _target_at, finalised_at = _conditional_outcome_details(
+                    future, future[0].open, horizon_duration, config
+                )
+                if latest_finalisation is None or finalised_at > latest_finalisation:
+                    latest_finalisation = finalised_at
+            if censored_reason is not None:
+                break
+        episode_id = _q_episode_identifier(
+            series.instrument, feature_times[0]
+        )
+        episode = SurgeQEpisode(
+            q_episode_id=episode_id,
+            instrument_key=_instrument_key(series.instrument),
+            symbol=series.instrument.symbol,
+            timeframe="5m",
+            start_feature_as_of=feature_times[0],
+            end_feature_as_of=feature_times[-1],
+            feature_times=feature_times,
+            outcome_finalized_at=(
+                None if censored_reason is not None else latest_finalisation
+            ),
+            censored_reason=censored_reason,
+            unseen_instrument=series.unseen_instrument,
+        )
+        episodes.append(episode)
+        for index in active_indices:
+            episode_by_index[index] = episode_id
+        active_indices.clear()
+
+    for feature_index in range(12, len(series.candles)):
+        is_q_row = feature_index in q_rows
+        if active_indices and (
+            not is_q_row or feature_index != active_indices[-1] + 1
+        ):
+            finish_active_episode()
+        if not is_q_row:
+            continue
+        if active_indices:
+            active_indices.append(feature_index)
+            continue
+        if episodes:
+            prior_episode = episodes[-1]
+            if prior_episode.outcome_finalized_at is None:
+                rearm_exclusions[feature_index] = "prior_episode_outcome_unresolved"
+                continue
+            reset_base = series.candles[feature_index - 12:feature_index]
+            if not _reset_base_is_valid(
+                reset_base,
+                prior_finalized_at=prior_episode.outcome_finalized_at,
+                prior_episode_end_as_of=prior_episode.end_feature_as_of,
+                config=config,
+            ):
+                rearm_exclusions[feature_index] = "rearm_reset_bars_not_satisfied"
+                continue
+        active_indices.append(feature_index)
+
+    finish_active_episode()
+    return (
+        tuple(episodes),
+        MappingProxyType(episode_by_index),
+        MappingProxyType(rearm_exclusions),
+    )
+
+
 def build_surge_conditional_cohort(
     series: Sequence[SurgeSymbolSeries],
     *,
     horizons: Sequence[tuple[str, timedelta]] = DEFAULT_SURGE_HORIZONS,
     config: SurgeEvaluationConfig | None = None,
 ) -> SurgeCohortBuildResult:
-    """Build all eligible Q_t rows from completed feature candles, not forecast alerts."""
+    """Build Q_t rows and stable Q episodes from the full completed 5m feature grid."""
     selected_config = config or SurgeEvaluationConfig()
     _require_conditional_evaluator_config(selected_config)
-    if not series:
-        raise ValueError("At least one Spot series is required.")
     if not horizons or any(
         (name, duration) not in DEFAULT_SURGE_HORIZONS
         for name, duration in horizons
@@ -1579,13 +1780,19 @@ def build_surge_conditional_cohort(
         raise ValueError("Only the frozen eight surge horizons are supported.")
     if len(set(horizons)) != len(horizons):
         raise ValueError("Cohort horizons must be unique.")
+    if not series:
+        return SurgeCohortBuildResult(
+            rows=(),
+            exclusions=MappingProxyType({"empty_approved_cohort": 1}),
+            episodes=(),
+        )
     keys = [_instrument_key(item.instrument) for item in series]
     if len(set(keys)) != len(keys):
         raise ValueError("A conditional cohort cannot contain duplicate instruments.")
 
     rows: list[SurgeCohortRow] = []
+    episodes: list[SurgeQEpisode] = []
     exclusions: dict[str, int] = defaultdict(int)
-    bar_duration = timedelta(minutes=5)
     for item in series:
         if item.timeframe != "5m":
             exclusions["non_5m_feature_timeframe"] += max(1, len(item.candles)) * len(horizons)
@@ -1593,49 +1800,50 @@ def build_surge_conditional_cohort(
         candle_opens = [candle.open_time for candle in item.candles]
         if any(right <= left for left, right in zip(candle_opens, candle_opens[1:], strict=False)):
             raise ValueError("Candle open timestamps must be strictly increasing.")
+
+        q_rows: dict[int, tuple[Decimal, datetime]] = {}
+        q_reasons: dict[int, str] = {}
         for feature_index, feature_candle in enumerate(item.candles):
             if feature_index < 12:
-                exclusions["insufficient_quiet_base_history"] += len(horizons)
+                q_reasons[feature_index] = "insufficient_quiet_base_history"
                 continue
             base = item.candles[feature_index - 12:feature_index]
             base_low, base_low_time, reason = _cohort_base_exclusion(
                 base, feature_candle, selected_config
             )
             if reason is not None or base_low is None or base_low_time is None:
-                exclusions[reason or "invalid_quiet_base"] += len(horizons)
+                q_reasons[feature_index] = reason or "invalid_quiet_base"
                 continue
+            q_rows[feature_index] = (base_low, base_low_time)
+
+        item_episodes, episode_by_index, rearm_exclusions = _collect_q_episodes_for_series(
+            item,
+            q_rows=q_rows,
+            horizons=horizons,
+            config=selected_config,
+        )
+        episodes.extend(item_episodes)
+
+        for feature_index, feature_candle in enumerate(item.candles):
+            if feature_index not in q_rows:
+                exclusions[q_reasons.get(feature_index, "invalid_quiet_base")] += len(horizons)
+                continue
+            q_episode_id = episode_by_index.get(feature_index)
+            if q_episode_id is None:
+                exclusions[
+                    rearm_exclusions.get(feature_index, "rearm_reset_bars_not_satisfied")
+                ] += len(horizons)
+                continue
+            base_low, base_low_time = q_rows[feature_index]
             for horizon_name, horizon_duration in horizons:
-                horizon_bars = _duration_seconds(horizon_duration) / _duration_seconds(bar_duration)
-                if horizon_bars != horizon_bars.to_integral_value():
-                    exclusions["horizon_not_aligned_to_timeframe"] += 1
+                future, reason = _conditional_future_window(
+                    item, feature_index, horizon_duration
+                )
+                if future is None:
+                    exclusions[reason or "incomplete_forward_horizon"] += 1
                     continue
-                future_count = int(horizon_bars)
-                future = item.candles[feature_index + 1:feature_index + future_count + 1]
-                if len(future) != future_count:
-                    exclusions["incomplete_forward_horizon"] += 1
-                    continue
-                selected_window = (feature_candle, *future)
-                if any(
-                    current.open_time - previous.open_time != bar_duration
-                    for previous, current in zip(selected_window, selected_window[1:], strict=False)
-                ):
-                    exclusions["missing_forward_candle_interval"] += 1
-                    continue
-                expected_duration = bar_duration - timedelta(milliseconds=1)
-                if any(
-                    candle.close_time - candle.open_time != expected_duration
-                    for candle in future
-                ):
-                    exclusions["invalid_forward_candle_duration"] += 1
-                    continue
-                if _aware_utc(future[-1].close_time) != (
-                    _aware_utc(feature_candle.close_time) + horizon_duration
-                ):
-                    exclusions["forward_horizon_endpoint_mismatch"] += 1
-                    continue
-                raw_entry = future[0].open
-                outcome_state = _conditional_outcome_state(
-                    future, raw_entry, horizon_duration, selected_config
+                outcome_state, target_touch_at, finalised_at = _conditional_outcome_details(
+                    future, future[0].open, horizon_duration, selected_config
                 )
                 feature_time = _aware_utc(feature_candle.close_time)
                 outcome_start = _aware_utc(future[0].open_time)
@@ -1662,12 +1870,17 @@ def build_surge_conditional_cohort(
                         base_low_time=_aware_utc(base_low_time),
                         outcome_state=outcome_state,
                         unseen_instrument=item.unseen_instrument,
+                        q_episode_id=q_episode_id,
+                        target_touch_at=target_touch_at,
+                        outcome_finalized_at=finalised_at,
                     )
                 )
     rows.sort(key=lambda row: (row.feature_as_of, row.instrument_key, row.horizon))
+    episodes.sort(key=lambda episode: (episode.start_feature_as_of, episode.instrument_key))
     return SurgeCohortBuildResult(
         rows=tuple(rows),
         exclusions=MappingProxyType(dict(exclusions)),
+        episodes=tuple(episodes),
     )
 
 
