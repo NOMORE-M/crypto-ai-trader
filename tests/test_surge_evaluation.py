@@ -1266,7 +1266,7 @@ def test_tau_boundary_is_inclusive_and_just_outside_is_not_an_early_event() -> N
         cohort,
         tau_variants={
             "15m": (
-                ("inclusive", timedelta(minutes=5)),
+                ("inclusive", timedelta(minutes=5) - timedelta(milliseconds=1)),
                 ("outside", timedelta(minutes=5) - timedelta(milliseconds=2)),
             )
         },
@@ -1303,6 +1303,88 @@ def test_episode_rearm_waits_for_latest_horizon_finalisation_and_twelve_reset_ba
     assert first.outcome_finalized_at == candles[19].close_time
     assert second.start_feature_as_of == candles[32].close_time
     assert second.q_episode_id != first.q_episode_id
+    assert cohort.exclusions["rearm_reset_bars_not_satisfied"] > 0
+
+
+def test_unfinished_q_row_ends_episode_without_immediate_rearm() -> None:
+    original = make_long_flat_series("INVALID-Q/USDT", candle_count=50)
+    candles = list(original.candles)
+    candles[14] = replace(
+        candles[14],
+        close_time=candles[14].open_time + timedelta(minutes=4),
+    )
+    series = replace(original, candles=tuple(candles))
+    cohort = build_surge_conditional_cohort(
+        (series,),
+        horizons=(
+            ("15m", timedelta(minutes=15)),
+            ("30m", timedelta(minutes=30)),
+        ),
+    )
+
+    assert len(cohort.episodes) == 2
+    assert cohort.episodes[0].feature_times == (
+        candles[12].close_time,
+        candles[13].close_time,
+    )
+    assert cohort.episodes[1].start_feature_as_of == candles[32].close_time
+    assert cohort.exclusions["invalid_candle_duration"] > 0
+    assert cohort.exclusions["rearm_reset_bars_not_satisfied"] > 0
+
+
+def test_reset_range_and_next_feature_close_guard_both_fail_closed() -> None:
+    original = make_long_flat_series("RESET-GUARD/USDT", candle_count=70)
+    candles = list(original.candles)
+    candles[14] = make_candle(
+        original.instrument, 14, "100.5", "101.7", "100", "101.7"
+    )
+    candles[31] = replace(candles[31], high=Decimal("102"))
+    candles[44] = replace(
+        candles[44], high=Decimal("101.7"), close=Decimal("101.7")
+    )
+    series = replace(original, candles=tuple(candles))
+    cohort = build_surge_conditional_cohort(
+        (series,),
+        horizons=(
+            ("15m", timedelta(minutes=15)),
+            ("30m", timedelta(minutes=30)),
+        ),
+    )
+
+    assert len(cohort.episodes) == 2
+    assert cohort.episodes[1].start_feature_as_of == candles[57].close_time
+    assert cohort.exclusions["quiet_base_range_exceeded"] > 0
+    assert cohort.exclusions["late_entry_refused"] > 0
+
+
+def test_data_gap_ends_q_run_and_does_not_immediately_rearm() -> None:
+    original = make_long_flat_series("Q-GAP/USDT", candle_count=70)
+    candles = list(original.candles)
+    candles[14] = make_candle(
+        original.instrument, 14, "100.5", "101.7", "100", "101.7"
+    )
+    for index in range(30, len(candles)):
+        candles[index] = replace(
+            candles[index],
+            open_time=candles[index].open_time + timedelta(minutes=5),
+            close_time=candles[index].close_time + timedelta(minutes=5),
+        )
+    series = replace(original, candles=tuple(candles))
+    cohort = build_surge_conditional_cohort(
+        (series,),
+        horizons=(
+            ("15m", timedelta(minutes=15)),
+            ("30m", timedelta(minutes=30)),
+        ),
+    )
+
+    assert len(cohort.episodes) == 2
+    assert cohort.episodes[0].feature_times == (
+        candles[12].close_time,
+        candles[13].close_time,
+    )
+    assert cohort.episodes[1].start_feature_as_of == candles[42].close_time
+    assert cohort.exclusions["missing_candle_interval"] > 0
     assert cohort.exclusions["rearm_reset_bars_not_satisfied"] > 0
 
 
