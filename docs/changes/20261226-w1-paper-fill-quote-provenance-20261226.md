@@ -3,6 +3,6 @@
 - Added nullable per-fill quote snapshot fields and additive SQLite migration; historical fills remain NULL.
 - Atomic fill writes now persist the exact matcher ticker, BUY ask / SELL bid reference, fee rate and slippage basis points.
 - Reject quote timestamps outside order submission through fill time before accounting mutation.
-- Reads and reconciliation validate quote/reference consistency, timestamp ordering and saved cost assumptions.
-- Synthetic regressions cover side-specific quotes, changing partial-fill snapshots, restart, legacy migration, both invalid timestamp boundaries and quote/fee provenance tampering.
+- Reads and reconciliation validate quote/reference consistency, timestamp ordering, saved fee assumptions and reconstructed execution-price basis.
+- Synthetic regressions cover side-specific quotes, changing partial-fill snapshots, restart, legacy migration, both invalid timestamp boundaries, quote/fee provenance tampering and execution-price reconstruction.
 - Paper/synthetic only; no owner-local ledger or runtime data accessed.
