@@ -2032,6 +2032,58 @@ async def test_application_waits_until_first_future_candle_opens_before_order() 
 
 
 @pytest.mark.asyncio
+async def test_application_skips_order_if_submission_clock_precedes_inference_completion(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    application, trading, selected = make_application_runtime(
+        with_model=True,
+        timeframe="5m",
+        prediction_horizon=HORIZON_5M,
+    )
+    assert application.prediction is not None
+
+    class DelayedApplicationPredictionModel:
+        def predict(
+            self,
+            features: PredictionFeatures,
+            horizon: PredictionHorizon,
+        ) -> ModelForecast:
+            application.clock.current += timedelta(seconds=3)
+            return forecast_for(
+                features,
+                generated_at=features.as_of,
+                horizon=horizon,
+            )
+
+    application.prediction.model = DelayedApplicationPredictionModel()
+    original_get_position = trading.get_position
+
+    async def rewind_clock_after_position(instrument: Instrument) -> Any:
+        position = await original_get_position(instrument)
+        last_close = application.market.candles_by_symbol[selected.symbol][-1].close_time
+        # Keep the submission after the first future candle opens, but before
+        # the completion instant sampled after the delayed inference call.
+        application.clock.current = last_close + timedelta(seconds=1)
+        return position
+
+    monkeypatch.setattr(trading, "get_position", rewind_clock_after_position)
+
+    summary = await application.run_cycle()
+
+    assert summary.status == "completed"
+    assert summary.directional_decisions == 1
+    assert summary.execution_skips == 1
+    assert summary.orders_submitted == 0
+    issue = application.store._connection.execute(
+        "SELECT stage FROM application_issues ORDER BY occurred_at_ms DESC LIMIT 1"
+    ).fetchone()
+    assert issue is not None
+    assert issue["stage"] == "inference_not_completed_at_submission"
+    await trading.close()
+    application.close()
+
+
+@pytest.mark.asyncio
 async def test_application_uses_forecast_time_for_submission_and_post_submission_quote(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -2043,6 +2095,23 @@ async def test_application_uses_forecast_time_for_submission_and_post_submission
     clock_model = ClockGeneratedApplicationPredictionModel(application.clock)
     assert application.prediction is not None
     application.prediction.model = clock_model
+    original_predict = application.prediction.predict
+    captured_assessments: list[Any] = []
+
+    def capture_assessment(
+        analysis: MarketAnalysis,
+        horizon: PredictionHorizon,
+        estimated_round_trip_cost: Decimal | None,
+    ) -> Any:
+        assessment = original_predict(
+            analysis,
+            horizon,
+            estimated_round_trip_cost,
+        )
+        captured_assessments.append(assessment)
+        return assessment
+
+    monkeypatch.setattr(application.prediction, "predict", capture_assessment)
 
     submitted_requests: list[OrderRequest] = []
     original_submit = trading.submit_order
@@ -2069,8 +2138,10 @@ async def test_application_uses_forecast_time_for_submission_and_post_submission
     assert summary.orders_filled == 1
     assert clock_model.generated_at is not None
     assert len(submitted_requests) == 1
+    assert len(captured_assessments) == 1
     order = submitted_requests[0]
     assert order.created_at == clock_model.generated_at
+    assert order.created_at >= captured_assessments[0].inference_completed_at
     first_future_open = (
         application.market.candles_by_symbol[selected.symbol][-1].close_time
         + timedelta(milliseconds=1)
@@ -3567,6 +3638,7 @@ def test_c2_surge_forecast_characterization_is_stable() -> None:
     forecast = LinearPredictionModel(artifact).predict(features, HORIZON_1M)
 
     assert forecast.model_id == "c2-surge-characterization"
+    assert forecast.generated_at == features.as_of
     assert forecast.forecast_schema_version == 2
     assert not hasattr(forecast, "probability_up")
     assert not hasattr(forecast, "direction_calibrated")

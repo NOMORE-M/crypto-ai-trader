@@ -160,6 +160,18 @@ class FixedModel:
         return self.forecast
 
 
+class AdvancingClockModel:
+    """Advance the injected wall clock while keeping generated_at on event time."""
+
+    def __init__(self, clock: FixedClock, inference_duration: timedelta) -> None:
+        self.clock = clock
+        self.inference_duration = inference_duration
+
+    def predict(self, features: PredictionFeatures, horizon: PredictionHorizon) -> ModelForecast:
+        self.clock.now += self.inference_duration
+        return make_forecast(horizon=horizon, generated_at=features.as_of)
+
+
 def make_order(
     instrument: Instrument | None = None,
     *,
@@ -691,6 +703,65 @@ def test_forecast_generated_at_current_clock_is_allowed() -> None:
 
     assert assessment.forecast.generated_at == NOW
     assert assessment.decision.assessed_at == NOW
+    assert assessment.inference_completed_at == NOW
+
+
+def test_inference_completion_at_configured_delay_boundary_is_allowed() -> None:
+    clock = FixedClock(NOW)
+    delay = timedelta(seconds=5)
+    module = AIPredictionDecisionModule(
+        AdvancingClockModel(clock, delay),
+        config=PredictionConfig(maximum_inference_delay=delay),
+        clock=clock,
+    )
+
+    assessment = module.predict(
+        make_analysis(as_of=NOW),
+        HORIZON,
+        estimated_round_trip_cost=Decimal("0.001"),
+    )
+
+    assert assessment.forecast.generated_at == NOW
+    assert assessment.forecast.forecast_schema_version == 2
+    assert assessment.inference_completed_at == NOW + delay
+    assert assessment.decision.assessed_at == assessment.inference_completed_at
+
+
+def test_inference_completion_beyond_configured_delay_is_rejected() -> None:
+    clock = FixedClock(NOW)
+    delay = timedelta(seconds=5, milliseconds=1)
+    module = AIPredictionDecisionModule(
+        AdvancingClockModel(clock, delay),
+        config=PredictionConfig(maximum_inference_delay=timedelta(seconds=5)),
+        clock=clock,
+    )
+
+    with pytest.raises(ModelForecastError, match="maximum inference delay"):
+        module.predict(
+            make_analysis(as_of=NOW),
+            HORIZON,
+            estimated_round_trip_cost=Decimal("0.001"),
+        )
+
+
+def test_prediction_config_rejects_negative_inference_delay() -> None:
+    with pytest.raises(ValueError, match="cannot be negative"):
+        PredictionConfig(maximum_inference_delay=timedelta(seconds=-1))
+
+
+def test_inference_with_clock_moving_backwards_is_rejected() -> None:
+    clock = FixedClock(NOW)
+    module = AIPredictionDecisionModule(
+        AdvancingClockModel(clock, timedelta(seconds=-1)),
+        clock=clock,
+    )
+
+    with pytest.raises(ModelForecastError, match="precedes inference start"):
+        module.predict(
+            make_analysis(as_of=NOW),
+            HORIZON,
+            estimated_round_trip_cost=Decimal("0.001"),
+        )
 
 
 def test_forecast_exceeding_maximum_inference_delay_is_rejected() -> None:
