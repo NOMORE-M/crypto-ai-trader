@@ -20,6 +20,10 @@ Please independently confirm the exact call sequence in `TradingExecutionModule.
 
 Review for any delay/lock edge that could invalidate the `OrderRequest.created_at` boundary, and for regression to BUY ask / SELL bid, entry unit-cost caps, protective exits, fees, partial fills, idempotency and ledger reconciliation. If an adapter can return a cached pre-submission ticker, treat that as a separate execution-layer hardening gap and identify the exact adapter/test path; do not silently assume a fresh response.
 
+## Known model timestamp limitation
+
+The existing `LinearPredictionModel.predict()` implementation sets `generated_at=features.as_of` (`src/crypto_trader/learning_application.py:1976`). That is a historical/event-time convention, not a measured wall-clock inference-completion timestamp. This branch does not rewrite model output or make historical inference wall-clock-dependent. The synchronous runtime call returns before submission, so the call order itself still puts submission after the computation; however, the model-supplied `generated_at` is not independent proof of that availability instant. Please assess whether a separate injected-clock/model-port follow-up is required before treating that field as real inference availability. Keep it separate from this minimal future-timestamp rejection and order-submission gate.
+
 ## Reproduction and remaining limits
 
 With a fixed clock at T, return valid features and a forecast timestamp T+4 seconds: inference must reject and the application must submit no order. At generated time exactly T, prediction is allowed; the application can submit only at or after both T and the next candle open. A generated time more than five seconds after the feature cutoff is rejected even when it is not future-dated relative to the current clock. Tests are deterministic synthetic fixtures only. This does not measure exchange latency, queueing, network delay or fills, and does not authorize new Q_t production models, training, calibration, replay, OOS or live execution.
