@@ -779,6 +779,7 @@ def test_event_time_offset_can_exceed_inference_delay_when_call_is_fast() -> Non
     )
 
     assert generated_at - features_as_of > module.config.maximum_inference_delay
+    assert (NOW - features_as_of).total_seconds() <= module.config.maximum_feature_age_seconds
     assert assessment.forecast.generated_at == generated_at
     assert assessment.inference_completed_at == NOW
     assert assessment.decision.assessed_at == NOW
