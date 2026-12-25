@@ -2566,3 +2566,9 @@ VM result: fresh exact-head Ruff, strict mypy and pytest validation pending.
 - **Scope:** `src/crypto_trader/surge_evaluation.py`, `tests/test_surge_evaluation.py`, and research-only additions to `docs/contracts/model_signal.md`.
 - **Result boundary:** deterministic synthetic point-in-time cohort and quote/fill replay correctness only. No owner data, real-data replay, training, backfill, held-out economic/OOS evaluation or market-performance claim.
 - **Safety:** production labels/features/decisions/routing/promotion were not changed; issue #94 remains OPEN / NOT ACCEPTED and paper/live-disabled safeguards remain in force.
+
+## PR #427 — docs(audit): W1 paper simulator Binance Spot filter fidelity
+- Merged (UTC): pending
+- Merge commit: pending
+- Pull request: [#427](https://github.com/NOMORE-M/crypto-ai-trader/pull/427)
+- Summary: Recorded W1's read-only paper-simulator versus Binance Spot filter-fidelity audit, including the LIMIT/MARKET behaviour matrix, missing venue-filter fidelity boundaries, and W1-to-W2 handoff H-W1-to-W2-015.
