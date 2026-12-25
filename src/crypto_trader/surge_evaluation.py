@@ -588,7 +588,9 @@ class SurgeDirectionalFeatureComparison:
     """Descriptive pre-event feature summaries from the existing feature schema."""
 
     up_event_feature_snapshot_count: int
+    up_event_feature_snapshot_missing_count: int
     down_event_feature_snapshot_count: int
+    down_event_feature_snapshot_missing_count: int
     up_feature_means: Mapping[str, Decimal | None]
     down_feature_means: Mapping[str, Decimal | None]
     up_minus_down_feature_mean: Mapping[str, Decimal | None]
@@ -2658,7 +2660,15 @@ def _build_directional_feature_comparison(
     )
     return SurgeDirectionalFeatureComparison(
         up_event_feature_snapshot_count=snapshot_counts["UP"],
+        up_event_feature_snapshot_missing_count=(
+            sum(item.event_direction == "UP" for item in episodes)
+            - snapshot_counts["UP"]
+        ),
         down_event_feature_snapshot_count=snapshot_counts["DOWN"],
+        down_event_feature_snapshot_missing_count=(
+            sum(item.event_direction == "DOWN" for item in episodes)
+            - snapshot_counts["DOWN"]
+        ),
         up_feature_means=MappingProxyType(up_means),
         down_feature_means=MappingProxyType(down_means),
         up_minus_down_feature_mean=MappingProxyType(differences),
@@ -2679,7 +2689,9 @@ def _empty_directional_feature_comparison() -> SurgeDirectionalFeatureComparison
     })
     return SurgeDirectionalFeatureComparison(
         up_event_feature_snapshot_count=0,
+        up_event_feature_snapshot_missing_count=0,
         down_event_feature_snapshot_count=0,
+        down_event_feature_snapshot_missing_count=0,
         up_feature_means=empty_means,
         down_feature_means=empty_means,
         up_minus_down_feature_mean=empty_means,
