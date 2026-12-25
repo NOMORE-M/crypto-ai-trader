@@ -1382,7 +1382,7 @@ def test_empty_approved_cohort_has_no_evaluable_days_not_zero_false_alerts() -> 
     assert report.empty_eligible_cohort is True
     assert report.exclusions["empty_approved_cohort"] == 1
     assert metrics.complete_eligible_utc_days == ()
-    assert metrics.false_alert_episode_count == 0
+    assert metrics.false_alert_episode_count is None
     assert metrics.false_alert_episodes_per_complete_utc_day is None
     assert metrics.meets_false_alert_budget is None
 
