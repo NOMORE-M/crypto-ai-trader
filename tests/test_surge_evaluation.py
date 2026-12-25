@@ -23,6 +23,8 @@ from crypto_trader.surge_evaluation import (
     _conditional_outcome_state,
     _simulate_long_exit,
     build_surge_conditional_cohort,
+    default_surge_early_windows,
+    evaluate_surge_event_episodes,
     evaluate_surge_universe,
     simulate_surge_execution_path,
     simulate_surge_market_order,
@@ -1038,3 +1040,365 @@ def test_execution_path_does_not_fill_from_a_quote_after_horizon_end() -> None:
     assert replay.entry_order.fills == ()
     assert replay.net_return is None
 
+
+
+def make_event_forecast(
+    instrument: Instrument,
+    candle: Candle,
+    *,
+    probability: Decimal,
+    generated_at: datetime | None = None,
+    horizon: PredictionHorizon = HORIZON_15M,
+) -> SurgeForecastObservation:
+    as_of = candle.close_time
+    features = PredictionFeatures(
+        instrument=instrument,
+        timeframe="5m",
+        as_of=as_of,
+        latest_close=candle.close,
+        return_1=None,
+        return_3=None,
+        sma_5=None,
+        sma_20=None,
+        rsi_14=None,
+        atr_14=None,
+        realised_volatility_20=None,
+        volume_ratio_20=None,
+        spread_percent=Decimal("0.20"),
+        order_book_imbalance=None,
+        trend_regime=TrendRegime.SIDEWAYS,
+        volatility_regime=VolatilityRegime.NORMAL,
+        trend_strength=None,
+        context_confidence=Decimal("1"),
+        data_quality_score=Decimal("1"),
+    )
+    forecast = ModelForecast(
+        horizon=horizon,
+        generated_at=generated_at or as_of + timedelta(seconds=1),
+        training_data_cutoff=as_of - timedelta(days=1),
+        surge_probability=probability,
+        expected_return=Decimal("0.05"),
+        lower_return_bound=Decimal("-0.02"),
+        upper_return_bound=Decimal("0.10"),
+        model_id="synthetic-event-test",
+        model_version="1",
+        calibrated=True,
+    )
+    return SurgeForecastObservation(features=features, forecast=forecast)
+
+
+def make_q_event_series(
+    *,
+    target: bool,
+    generated_at_by_index: Mapping[int, datetime] | None = None,
+    forecast_indices: tuple[int, ...] = (12, 13),
+) -> SurgeSymbolSeries:
+    instrument = make_instrument("QEVENT/USDT")
+    candles = [
+        make_candle(instrument, index, "100", "100.4", "99.6", "100.2")
+        for index in range(20)
+    ]
+    candles[14] = make_candle(
+        instrument,
+        14,
+        "100.5",
+        "106" if target else "101.7",
+        "100",
+        "105" if target else "101.7",
+    )
+    generated = generated_at_by_index or {}
+    forecasts = tuple(
+        make_event_forecast(
+            instrument,
+            candles[index],
+            probability=Decimal("0.90"),
+            generated_at=generated.get(index),
+        )
+        for index in forecast_indices
+    )
+    return SurgeSymbolSeries(
+        instrument=instrument,
+        timeframe="5m",
+        candles=tuple(candles),
+        forecasts=forecasts,
+    )
+
+
+def make_complete_scan_event_series(
+    *,
+    missing_forecast_index: int | None = None,
+) -> SurgeSymbolSeries:
+    instrument = make_instrument("FULLSCAN/USDT")
+    candles = [
+        make_candle(instrument, index, "100", "100.4", "99.6", "100.2")
+        for index in range(291)
+    ]
+    candles[14] = make_candle(
+        instrument, 14, "100.5", "101.7", "100", "101.7"
+    )
+    forecasts = tuple(
+        make_event_forecast(
+            instrument,
+            candles[index],
+            probability=Decimal("0.90") if index in {12, 13} else Decimal("0.10"),
+        )
+        for index in range(288)
+        if index != missing_forecast_index
+    )
+    return SurgeSymbolSeries(
+        instrument=instrument,
+        timeframe="5m",
+        candles=tuple(candles),
+        forecasts=forecasts,
+    )
+
+
+def test_q_episode_identity_is_horizon_independent_and_window_ids_are_separate() -> None:
+    series = make_q_event_series(target=True)
+    horizons = (
+        ("15m", timedelta(minutes=15)),
+        ("30m", timedelta(minutes=30)),
+    )
+    cohort = build_surge_conditional_cohort((series,), horizons=horizons)
+
+    assert len(cohort.episodes) == 1
+    episode = cohort.episodes[0]
+    assert len(episode.feature_times) == 2
+    assert len(episode.q_episode_id) == 64
+    assert {
+        row.q_episode_id for row in cohort.rows
+    } == {episode.q_episode_id}
+    assert {row.horizon for row in cohort.rows} == {"15m", "30m"}
+
+    report = evaluate_surge_event_episodes(
+        (series,),
+        cohort,
+        tau_variants={
+            "15m": (("five", timedelta(minutes=5)), ("ten", timedelta(minutes=10))),
+            "30m": (("five", timedelta(minutes=5)),),
+        },
+    )
+    results = {
+        (row.horizon, row.tau_id): row for row in report.episodes
+    }
+    assert results[("15m", "five")].q_episode_id == results[("30m", "five")].q_episode_id
+    assert (
+        results[("15m", "five")].event_evaluation_id
+        != results[("30m", "five")].event_evaluation_id
+    )
+    assert (
+        results[("15m", "five")].event_evaluation_id
+        != results[("15m", "ten")].event_evaluation_id
+    )
+
+
+def test_event_detection_counts_episode_once_and_keeps_earliest_valid_warning() -> None:
+    series = make_q_event_series(target=True)
+    cohort = build_surge_conditional_cohort(
+        (series,), horizons=(("15m", timedelta(minutes=15)),)
+    )
+    report = evaluate_surge_event_episodes(
+        (series,),
+        cohort,
+        tau_variants={
+            "15m": (("five", timedelta(minutes=5)), ("ten", timedelta(minutes=10)))
+        },
+    )
+
+    by_variant = report.by_horizon_window
+    five = by_variant["15m|five"]
+    ten = by_variant["15m|ten"]
+    assert five.eligible_early_event_count == 1
+    assert five.detected_event_count == 1
+    assert five.event_recall == Decimal("1")
+    assert ten.eligible_early_event_count == 1
+    assert ten.detected_event_count == 1
+    assert ten.event_recall == Decimal("1")
+
+    results = {row.tau_id: row for row in report.episodes}
+    five_result = results["five"]
+    ten_result = results["ten"]
+    assert five_result.first_warning_feature_as_of == series.candles[13].close_time
+    assert ten_result.first_warning_feature_as_of == series.candles[12].close_time
+    assert ten_result.source_row_ids == tuple(row.row_id for row in cohort.rows)
+    assert ten_result.warning_lead_seconds is not None
+    assert ten_result.warning_lead_seconds > Decimal("0")
+
+
+def test_forecast_generated_at_at_target_is_late_even_when_feature_cutoff_is_earlier() -> None:
+    target_time = make_candle(
+        make_instrument("QEVENT/USDT"), 14, "100.5", "106", "100", "105"
+    ).close_time
+    series = make_q_event_series(
+        target=True,
+        generated_at_by_index={12: target_time, 13: target_time},
+    )
+    cohort = build_surge_conditional_cohort(
+        (series,), horizons=(("15m", timedelta(minutes=15)),)
+    )
+    report = evaluate_surge_event_episodes(
+        (series,),
+        cohort,
+        tau_variants={"15m": (("ten", timedelta(minutes=10)),)},
+    )
+
+    metrics = report.by_horizon_window["15m|ten"]
+    result = report.episodes[0]
+    assert metrics.eligible_early_event_count == 1
+    assert metrics.detected_event_count == 0
+    assert metrics.missed_event_count == 1
+    assert result.first_warning_generated_at == target_time
+    assert result.first_warning_feature_as_of < target_time
+    assert result.warning_lead_seconds is None
+
+
+def test_tau_boundary_is_inclusive_and_just_outside_is_not_an_early_event() -> None:
+    series = make_q_event_series(target=True)
+    cohort = build_surge_conditional_cohort(
+        (series,), horizons=(("15m", timedelta(minutes=15)),)
+    )
+    report = evaluate_surge_event_episodes(
+        (series,),
+        cohort,
+        tau_variants={
+            "15m": (
+                ("inclusive", timedelta(minutes=5)),
+                ("outside", timedelta(minutes=5) - timedelta(milliseconds=2)),
+            )
+        },
+    )
+
+    inclusive = report.by_horizon_window["15m|inclusive"]
+    outside = report.by_horizon_window["15m|outside"]
+    assert inclusive.eligible_early_event_count == 1
+    assert outside.eligible_early_event_count == 0
+    assert outside.late_target_only_false_alerts == 0
+    outside_result = next(row for row in report.episodes if row.tau_id == "outside")
+    assert outside_result.is_early_event is False
+    assert outside_result.false_alert_class == "late_target_only"
+
+
+def test_episode_rearm_waits_for_latest_horizon_finalisation_and_twelve_reset_bars() -> None:
+    original = make_long_flat_series("REARM/USDT", candle_count=40)
+    candles = list(original.candles)
+    candles[14] = make_candle(
+        original.instrument, 14, "100.5", "101.7", "100", "101.7"
+    )
+    series = replace(original, candles=tuple(candles))
+    cohort = build_surge_conditional_cohort(
+        (series,),
+        horizons=(
+            ("15m", timedelta(minutes=15)),
+            ("30m", timedelta(minutes=30)),
+        ),
+    )
+
+    assert len(cohort.episodes) == 2
+    first, second = cohort.episodes
+    assert first.end_feature_as_of == candles[13].close_time
+    assert first.outcome_finalized_at == candles[19].close_time
+    assert second.start_feature_as_of == candles[32].close_time
+    assert second.q_episode_id != first.q_episode_id
+    assert cohort.exclusions["rearm_reset_bars_not_satisfied"] > 0
+
+
+def test_incomplete_longer_horizon_censors_episode_and_prevents_rearm() -> None:
+    original = make_long_flat_series("CENSORED/USDT", candle_count=45)
+    candles = list(original.candles)
+    candles[14] = make_candle(
+        original.instrument, 14, "100.5", "101.7", "100", "101.7"
+    )
+    for index in range(18, len(candles)):
+        candles[index] = replace(
+            candles[index],
+            open_time=candles[index].open_time + timedelta(minutes=5),
+            close_time=candles[index].close_time + timedelta(minutes=5),
+        )
+    gapped = replace(original, candles=tuple(candles))
+    cohort = build_surge_conditional_cohort(
+        (gapped,),
+        horizons=(
+            ("15m", timedelta(minutes=15)),
+            ("30m", timedelta(minutes=30)),
+        ),
+    )
+
+    assert len(cohort.episodes) == 1
+    assert cohort.episodes[0].outcome_finalized_at is None
+    assert cohort.episodes[0].censored_reason == "missing_forward_candle_interval"
+    assert cohort.exclusions["prior_episode_outcome_unresolved"] > 0
+
+
+def test_false_alerts_require_a_fully_scanned_eligible_utc_day() -> None:
+    complete_series = make_complete_scan_event_series()
+    complete_cohort = build_surge_conditional_cohort(
+        (complete_series,), horizons=(("15m", timedelta(minutes=15)),)
+    )
+    complete_report = evaluate_surge_event_episodes(
+        (complete_series,),
+        complete_cohort,
+        tau_variants={"15m": (("five", timedelta(minutes=5)),)},
+    )
+    complete_metrics = complete_report.by_horizon_window["15m|five"]
+
+    assert complete_metrics.complete_eligible_utc_days == ("2026-01-01",)
+    assert complete_metrics.false_alert_episode_count == 1
+    assert complete_metrics.no_event_false_alerts == 1
+    assert complete_metrics.false_alert_episodes_per_complete_utc_day == Decimal("1")
+    assert complete_metrics.false_alert_episodes_per_eligible_instrument_day == Decimal("1")
+    assert complete_metrics.meets_false_alert_budget is False
+    assert complete_metrics.false_alert_episodes_by_instrument == {
+        "binance|spot|spot|FULLSCAN/USDT": 1
+    }
+
+    incomplete_series = make_complete_scan_event_series(missing_forecast_index=200)
+    incomplete_cohort = build_surge_conditional_cohort(
+        (incomplete_series,), horizons=(("15m", timedelta(minutes=15)),)
+    )
+    incomplete_report = evaluate_surge_event_episodes(
+        (incomplete_series,),
+        incomplete_cohort,
+        tau_variants={"15m": (("five", timedelta(minutes=5)),)},
+    )
+    incomplete_metrics = incomplete_report.by_horizon_window["15m|five"]
+    assert incomplete_metrics.complete_eligible_utc_days == ()
+    assert incomplete_metrics.false_alert_episode_count == 0
+    assert incomplete_metrics.false_alert_episodes_per_complete_utc_day is None
+    assert incomplete_metrics.meets_false_alert_budget is None
+
+
+def test_empty_approved_cohort_has_no_evaluable_days_not_zero_false_alerts() -> None:
+    cohort = build_surge_conditional_cohort(
+        (), horizons=(("15m", timedelta(minutes=15)),)
+    )
+    report = evaluate_surge_event_episodes(
+        (),
+        cohort,
+        tau_variants={"15m": (("five", timedelta(minutes=5)),)},
+    )
+
+    metrics = report.by_horizon_window["15m|five"]
+    assert report.empty_eligible_cohort is True
+    assert report.exclusions["empty_approved_cohort"] == 1
+    assert metrics.complete_eligible_utc_days == ()
+    assert metrics.false_alert_episode_count == 0
+    assert metrics.false_alert_episodes_per_complete_utc_day is None
+    assert metrics.meets_false_alert_budget is None
+
+
+def test_default_early_windows_deduplicate_horizon_and_fixed_window_aliases() -> None:
+    windows = default_surge_early_windows(
+        (
+            ("15m", timedelta(minutes=15)),
+            ("30m", timedelta(minutes=30)),
+        )
+    )
+
+    assert windows["15m"] == (
+        ("primary_min_h3_15m", timedelta(minutes=5)),
+    )
+    assert dict((name, tau) for name, tau in windows["30m"]) == {
+        "primary_min_h3_15m": timedelta(minutes=10),
+        "fixed_5m": timedelta(minutes=5),
+        "fixed_15m": timedelta(minutes=15),
+    }
