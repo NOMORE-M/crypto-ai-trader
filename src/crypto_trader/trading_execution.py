@@ -3268,12 +3268,19 @@ class TradingExecutionModule(OrderExecutor):
                     return self._require_result(order.client_order_id)
             else:
                 ticker = _ticker_override
-                if ticker.instrument != order.instrument:
+                try:
+                    self._validate_market_ticker(order.instrument, ticker)
+                except PaperPortfolioError as exc:
+                    reason = (
+                        "market_ticker_instrument_mismatch"
+                        if ticker.instrument != order.instrument
+                        else f"market_ticker_unavailable:{type(exc).__name__}"
+                    )
                     self.store.set_order_state(
                         order.client_order_id,
                         OrderStatus.REJECTED,
                         now,
-                        ("market_ticker_instrument_mismatch",),
+                        (reason,),
                     )
                     return self._require_result(order.client_order_id)
 
@@ -3290,6 +3297,10 @@ class TradingExecutionModule(OrderExecutor):
                 )
                 return self._require_result(order.client_order_id)
 
+            if not (order.side is OrderSide.SELL and ticker.bid_price is None):
+                self.store.update_mark(
+                    order.instrument, ticker.last_price, ticker.observed_at
+                )
             minimum_notional_price = (
                 order.limit_price
                 if order.order_type is OrderType.LIMIT
@@ -4197,6 +4208,9 @@ class TradingExecutionModule(OrderExecutor):
                 checked_at=now,
             )
             return None
+        self.store.update_mark(
+            plan.instrument, ticker.last_price, ticker.observed_at
+        )
         if (
             minimum_notional is not None
             and plan_quantity * execution_price < minimum_notional
@@ -4213,9 +4227,6 @@ class TradingExecutionModule(OrderExecutor):
             )
             return None
 
-        self.store.update_mark(
-            plan.instrument, ticker.last_price, ticker.observed_at
-        )
         if plan.deferred_reason is not None:
             self.store.clear_deferred_exit_plan(plan.instrument, now)
         result = await self.submit_order(
