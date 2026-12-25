@@ -779,3 +779,63 @@ def test_symbol_rules_validate_order_preserves_complete_violation_order() -> Non
         "maximum_position_exceeded",
     )
 
+
+
+@pytest.mark.asyncio
+async def test_paper_adapter_delegates_market_reads_and_does_not_own_dependencies() -> None:
+    clock = FakeClock()
+    instrument = make_instrument()
+    adapter, execution = make_paper_adapter(instrument, clock, ":memory:")
+    market = execution.market_data_source
+    start = clock.now_utc() - timedelta(minutes=5)
+    end = clock.now_utc()
+
+    assert adapter.exchange_id == market.exchange_id
+    assert adapter.capabilities == market.capabilities
+    assert await adapter.list_instruments("crypto") == (instrument,)
+    assert await adapter.list_instruments("equity") == ()
+    assert await adapter.get_ticker(instrument) == market.ticker
+    assert await adapter.get_ohlcv(
+        instrument,
+        "5m",
+        start_time=start,
+        end_time=end,
+        limit=17,
+    ) == ()
+    assert await adapter.has_aggregate_trades(instrument, start, end) is False
+
+    book = await adapter.get_order_book(instrument, limit=7)
+    assert book.instrument == instrument
+    assert book.bids[0].price == Decimal("99")
+    assert book.asks[0].price == Decimal("101")
+
+    rules = await adapter.get_symbol_rules(instrument)
+    assert rules.quantity_step == Decimal("0.01")
+    fees = await adapter.get_fee_schedule(instrument)
+    assert fees.taker_fraction == Decimal("0.001")
+    assert await adapter.get_rate_limits() == ()
+    assert await adapter.synchronize_clock() == timedelta(0)
+
+    # Closing this thin adapter must not close either injected dependency.
+    await adapter.close()
+    assert market._closed is False
+    assert execution.store._closed is False
+    await execution.close()
+    await market.close()
+
+
+def test_paper_adapter_rejects_mismatched_market_data_exchange() -> None:
+    clock = FakeClock()
+    instrument = make_instrument()
+    adapter, execution = make_paper_adapter(instrument, clock, ":memory:")
+    mismatched_market = FakeMarketData(instrument, clock)
+    mismatched_market.exchange_id = "other"
+
+    with pytest.raises(
+        ValueError,
+        match="market-data and execution exchanges must match",
+    ):
+        PaperExchangeAdapter(mismatched_market, execution, clock)
+
+    assert execution.store._closed is False
+    execution.store.close()
