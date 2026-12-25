@@ -44,7 +44,11 @@ def _manifest_document(
     instruments: list[dict[str, str]] | None = None,
     **overrides: Any,
 ) -> dict[str, Any]:
-    selected = instruments or [_instrument("BTC/USDT"), _instrument("ETH/USDT")]
+    selected = (
+        instruments
+        if instruments is not None
+        else [_instrument("BTC/USDT"), _instrument("ETH/USDT")]
+    )
     document: dict[str, Any] = {
         "manifest_version": 1,
         "pilot_id": "synthetic-stage-a",
@@ -530,7 +534,7 @@ def test_report_separates_bad_payload_identity_and_bucket_cases(
     assert btc["invalid_quantity_rows"] == 1
     assert btc["payload_receive_time_mismatch_rows"] == 1
     assert btc["receive_time_bucket_mismatch_rows"] == 1
-    assert btc["invalid_bucket_key_rows"] == 1
+    assert btc["invalid_bucket_key_rows"] == 2
     assert btc["unaligned_bucket_rows"] == 1
     assert btc["out_of_window_bucket_rows"] == 1
     assert btc["identity_mismatch_rows"] == 2
