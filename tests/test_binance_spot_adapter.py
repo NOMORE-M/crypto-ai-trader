@@ -1312,7 +1312,7 @@ def test_market_order_requires_reference_when_any_notional_bound_applies(
     )
 
 
-def test_limit_order_still_requires_reference_when_market_flags_are_false() -> None:
+def test_limit_order_notional_bounds_apply_when_market_flags_are_false() -> None:
     clock = FakeClock()
     pair = instrument()
     rules = SymbolRules(
@@ -1331,13 +1331,13 @@ def test_limit_order_still_requires_reference_when_market_flags_are_false() -> N
         side=OrderSide.BUY,
         order_type=OrderType.LIMIT,
         quantity=Decimal("1"),
-        limit_price=Decimal("20"),
-        client_order_id="limit-notional-reference-required",
+        limit_price=Decimal("5"),
+        client_order_id="limit-notional-bounds-still-apply",
         created_at=clock.now_utc(),
     )
 
     assert rules.validate_order(limit_order, reference_price=None) == (
-        "notional_reference_price_unavailable",
+        "minimum_notional_not_met",
     )
 
 
