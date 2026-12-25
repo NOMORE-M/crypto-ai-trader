@@ -2000,6 +2000,7 @@ class SQLitePaperTradingStore:
     def _update_protective_plan_after_fill(
         connection: sqlite3.Connection,
         order: OrderRequest,
+        is_protective_exit: bool,
         instrument_key: str,
         filled_quantity: Decimal,
         remaining_position_quantity: Decimal,
@@ -2013,8 +2014,8 @@ class SQLitePaperTradingStore:
         if plan_row is None:
             return
         stored_plan_quantity = Decimal(plan_row["quantity"])
-        if order.reduce_only and order.client_order_id.startswith("protect-"):
-            # A protective order owns only the plan's protected tranche.
+        if is_protective_exit:
+            # A trusted protective order owns only the plan's protected tranche.
             # Consume each fill atomically, including later fills when an
             # already-open partial order is advanced by the monitor.
             adjusted_plan_quantity = max(
@@ -2237,6 +2238,7 @@ class SQLitePaperTradingStore:
         self._update_protective_plan_after_fill(
             connection,
             order,
+            bool(accounting.order_row["is_protective_exit"]),
             accounting.instrument_key,
             quantity,
             accounting.new_quantity,

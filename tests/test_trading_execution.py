@@ -601,6 +601,42 @@ async def test_caller_supplied_protect_prefix_does_not_mark_order_protective() -
 
 
 @pytest.mark.asyncio
+async def test_caller_supplied_protect_prefix_does_not_consume_protective_plan_tranche() -> None:
+    instrument = make_instrument()
+    clock = FakeClock()
+    module, _source = make_module(instrument, clock)
+    opened = await module.submit_order(
+        make_order(instrument, clock, "caller-plan-prefix-open", quantity="2")
+    )
+    assert opened.status is OrderStatus.FILLED
+    await module.set_exit_plan(
+        instrument,
+        quantity=Decimal("1"),
+        stop_loss_price=Decimal("96"),
+    )
+
+    ordinary_sell = await module.submit_order(
+        make_order(
+            instrument,
+            clock,
+            "protect-caller-plan-prefix",
+            side=OrderSide.SELL,
+            quantity="0.5",
+            reduce_only=True,
+        )
+    )
+    assert ordinary_sell.status is OrderStatus.FILLED
+    details = await module.get_order_details(ordinary_sell.client_order_id)
+    assert details is not None
+    assert details.is_protective_exit is False
+    assert (await module.get_position(instrument)).quantity == Decimal("1.5")
+    plan = await module.get_exit_plan(instrument)
+    assert plan is not None
+    assert plan.quantity == Decimal("1")
+    await module.close()
+
+
+@pytest.mark.asyncio
 async def test_valid_bid_sell_preserves_lot_rounding_minimum_slippage_and_fee() -> None:
     instrument = Instrument(
         exchange_id="fixture",
