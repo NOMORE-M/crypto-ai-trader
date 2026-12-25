@@ -5,14 +5,30 @@ from decimal import Decimal
 from pathlib import Path
 from typing import NoReturn
 
-import pytest
-from scripts import evidence_run
+import importlib.util
+import sys
 
+import pytest
+
+from crypto_trader.ai_prediction_decision import (
 from crypto_trader.ai_prediction_decision import (
     ModelForecast,
     PredictionFeatures,
     PredictionHorizon,
 )
+
+def _load_evidence_run_module():
+    module_path = Path(__file__).resolve().parents[1] / "scripts" / "evidence_run.py"
+    spec = importlib.util.spec_from_file_location("_repo_evidence_run", module_path)
+    if spec is None or spec.loader is None:
+        raise ImportError(f"Cannot load evidence runner module from {module_path}")
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+evidence_run = _load_evidence_run_module()
 from crypto_trader.foundation import Instrument
 from crypto_trader.market_intelligence import Candle, TrendRegime, VolatilityRegime
 from crypto_trader.surge_evaluation import (
