@@ -12,7 +12,7 @@
 - `src/crypto_trader/learning_application.py:6808-6850` samples the paper submission clock after confirming the position is flat, requires it to be no earlier than `forecast.generated_at` and `last_complete_candle.close_time + 1 ms`, rechecks horizon expiry, and passes the same instant into the order builder.
 - `src/crypto_trader/learning_application.py:8463-8505` writes the validated submission instant to `OrderRequest.created_at`; it does not rewrite the forecast timestamp.
 - `tests/test_ai_prediction_decision.py:666-713` covers future-generated (+4s), equal-now and inference-delay (>5s) forecasts.
-- `tests/test_learning_application.py:1977-2003` proves a future-generated forecast yields no paper order; `2006-2030` covers first-future-open gating; `2032-2109` covers equal-now order submission and post-submission execution quote receive timestamps. `tests/test_learning_application.py:4244-4285` covers the explicit order-builder timestamp input.
+- `tests/test_learning_application.py:1977-2006` proves a future-generated forecast yields no paper order and asserts the existing degraded-cycle behavior; `2009-2033` covers first-future-open gating; `2035-2112` covers equal-now order submission and post-submission execution quote receive timestamps. `tests/test_learning_application.py:4247-4288` covers the explicit order-builder timestamp input.
 
 ## W1 review request
 
