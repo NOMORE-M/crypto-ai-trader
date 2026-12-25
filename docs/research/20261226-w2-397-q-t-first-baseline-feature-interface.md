@@ -119,8 +119,8 @@ The production surge-only v2 forecast, its legacy `surge_probability`, and the e
 ### Q-episode and event-evaluation IDs
 
 - Build the cohort from the full completed 5m feature grid, independent of forecasts, alerts and scores.
-- `q_episode_id = SHA256(exact exchange/market/product/symbol identity || '5m' || episode-start feature_as_of)`. It is independent of horizon, τ and model score.
-- `event_evaluation_id = (q_episode_id, H, tau_id)`. Report each H/τ separately; never sum horizon/window event IDs as different physical market events.
+- `q_episode_id` follows the existing `_q_episode_identifier()` serialization: SHA-256 of the UTF-8 payload formed by joining, with the unit-separator byte `\x1f`, the instrument's exact `exchange_id`, `market_type`, `product_type`, `symbol`, literal `5m`, and UTC episode-start `feature_as_of.isoformat()` (`surge_evaluation.py:1624-1639`). It is independent of horizon, τ and model score.
+- `event_evaluation_id = f"{q_episode_id}|{horizon_name}|{tau_id}"`, matching the existing evaluator contract (`surge_evaluation.py:2148`). Report each H/τ separately; never sum horizon/window event IDs as different physical market events.
 - Adjacent Q_t=1 rows remain one active episode. Q_t=0, an invalid row or a gap ends that active run but does not itself re-arm.
 - Re-arm only after the **latest outcome-finalisation time across every Q row in the prior episode and every configured H**. For each row, finalisation is its first target/stop barrier candle close-time upper bound, or full-H expiry for no-event. Any incomplete forward outcome censors re-arm. Then require twelve contiguous reset bars opening strictly after that boundary, positive low, combined width <=1%, and no overlap with the prior episode base/finalisation candle; the following feature row must satisfy the ordinary Q_t close bound.
 - Earliest qualifying target upper bound is canonical for event timing. Keep all row IDs and row-level outcomes even though each physical event is counted once per `event_evaluation_id`.
