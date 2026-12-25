@@ -9,9 +9,11 @@ import pytest
 
 from crypto_trader.foundation import Instrument
 from crypto_trader.market_intelligence import Candle
-from crypto_trader.q_t_features import build_qt_feature_row
+from crypto_trader.q_t_features import QTFeatureRow, build_qt_feature_row
 from crypto_trader.q_t_labels import (
+    QTLabelBuildResult,
     QTLabelStatus,
+    QTOutcomeLabel,
     QTOutcomeState,
     _classify_outcome_state,
     build_qt_outcome_labels,
@@ -39,7 +41,7 @@ def make_instrument(symbol: str = "TEST/USDT") -> Instrument:
     )
 
 
-def make_feature_row():
+def make_feature_row() -> QTFeatureRow:
     instrument = make_instrument()
     candles = tuple(
         Candle(
@@ -64,7 +66,7 @@ def make_feature_row():
 
 
 def make_future(
-    feature_row,
+    feature_row: QTFeatureRow,
     count: int,
     *,
     target_indices: tuple[int, ...] = (),
@@ -97,23 +99,23 @@ def make_future(
 
 
 def build_labels(
-    feature_row,
+    feature_row: QTFeatureRow,
     candles: tuple[Candle, ...],
     *,
     available_at: datetime | None = None,
     horizons: tuple[tuple[str, timedelta], ...] = (("15m", timedelta(minutes=15)),),
     episode_start_feature_as_of: datetime | None = None,
-):
+) -> QTLabelBuildResult:
     return build_qt_outcome_labels(
         feature_row,
         candles,
-        available_at=available_at or candles[-1].close_time,
+        available_at=(available_at if available_at is not None else candles[-1].close_time),
         horizons=horizons,
         episode_start_feature_as_of=episode_start_feature_as_of,
     )
 
 
-def only_label(result):
+def only_label(result: QTLabelBuildResult) -> QTOutcomeLabel:
     assert len(result.labels) == 1
     return result.labels[0]
 
@@ -427,7 +429,7 @@ def test_tau_candidate_variants_are_deduplicated_but_remain_distinct() -> None:
 
 def test_same_q_episode_gets_separate_labels_for_each_horizon_and_tau() -> None:
     row = make_feature_row()
-    future = make_future(row, 6, target_indices=(3,))
+    future = make_future(row, 6, target_indices=(0,))
     result = build_labels(
         row,
         future,
