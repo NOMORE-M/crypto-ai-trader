@@ -1131,11 +1131,16 @@ def simulate_surge_market_order(
             "requested_quantity_below_minimum", None, order_expires_at
         )
 
-    quote_keys = [
-        (quote.received_at, quote.simulated_fill_at) for quote in quotes
+    quote_receive_times = [
+        _aware_utc(quote.received_at)
+        for quote in quotes
+        if quote.instrument == instrument
     ]
-    if len(set(quote_keys)) != len(quote_keys):
-        raise ValueError("Duplicate quote-event timestamps are not allowed.")
+    if len(set(quote_receive_times)) != len(quote_receive_times):
+        raise ValueError(
+            "Duplicate quote-observation receive timestamps are not allowed "
+            "for one instrument order."
+        )
 
     remaining = rounded_quantity
     fills: list[SurgeExecutionFill] = []
