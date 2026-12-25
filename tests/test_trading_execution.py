@@ -2342,6 +2342,60 @@ async def test_reconciliation_rejects_inconsistent_fill_quote_provenance(
     await module.close()
 
 
+@pytest.mark.parametrize("legacy_provenance", (False, True), ids=("new-fill", "legacy-fill"))
+@pytest.mark.asyncio
+async def test_reconciliation_rejects_fill_side_mismatch_even_with_zero_spread(
+    legacy_provenance: bool,
+) -> None:
+    instrument = make_instrument()
+    clock = FakeClock()
+    module, source = make_module(
+        instrument,
+        clock,
+        fee_rate=Decimal("0.001"),
+        slippage_basis_points=Decimal("0"),
+    )
+    source.set_quote(instrument, last="100", bid="100", ask="100")
+    client_order_id = f"zero-spread-side-audit-{legacy_provenance}"
+    opened = await module.submit_order(
+        make_order(instrument, clock, client_order_id, side=OrderSide.BUY)
+    )
+    assert opened.status is OrderStatus.FILLED
+    fill_row = module.store._connection.execute(
+        "SELECT fill_id FROM paper_fills WHERE client_order_id = ?",
+        (client_order_id,),
+    ).fetchone()
+    assert fill_row is not None
+    fill_id = int(fill_row["fill_id"])
+
+    if legacy_provenance:
+        module.store._connection.execute(
+            """
+            UPDATE paper_fills
+            SET side = ?, quote_observed_at = NULL, quote_bid_price = NULL,
+                quote_ask_price = NULL, quote_last_price = NULL,
+                reference_price = NULL, fee_rate = NULL,
+                slippage_basis_points = NULL
+            WHERE fill_id = ?
+            """,
+            (OrderSide.SELL.value, fill_id),
+        )
+    else:
+        module.store._connection.execute(
+            "UPDATE paper_fills SET side = ? WHERE fill_id = ?",
+            (OrderSide.SELL.value, fill_id),
+        )
+
+    report = await module.reconcile()
+
+    assert not report.consistent
+    assert f"fill_side_order_side_mismatch:{fill_id}" in report.issues
+    if legacy_provenance:
+        assert not any(
+            issue.startswith("fill_quote_provenance_") for issue in report.issues
+        )
+    await module.close()
+
 @pytest.mark.asyncio
 async def test_partial_market_order_rechecks_remaining_risk_at_the_fill_quote() -> None:
     instrument = make_instrument()
