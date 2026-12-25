@@ -1396,6 +1396,106 @@ async def test_uncapped_legacy_buy_waits_for_ask_without_financial_mutation() ->
     await module.close()
 
 
+
+@pytest.mark.asyncio
+async def test_below_minimum_limit_buy_rejects_before_missing_ask_deferral() -> None:
+    instrument = make_instrument(
+        min_notional=Decimal("100.075"),
+        price_increment=Decimal("0.05"),
+    )
+    clock = FakeClock()
+    module, source = make_module(instrument, clock)
+    opened = await module.submit_order(
+        make_order(instrument, clock, "open-before-invalid-no-ask-limit")
+    )
+    assert opened.status is OrderStatus.FILLED
+    before = _paper_money_snapshot(module)
+    before_position = await module.get_position(instrument)
+    assert before_position is not None
+    assert before_position.mark_price == Decimal("100")
+
+    source.set_quote(instrument, last="100", bid="99", ask=None)
+    rejected = await module.submit_order(
+        make_order(
+            instrument,
+            clock,
+            "invalid-limit-buy-without-ask",
+            quantity="1",
+            order_type=OrderType.LIMIT,
+            limit_price="90",
+        )
+    )
+
+    details = await module.get_order_details("invalid-limit-buy-without-ask")
+    assert rejected.status is OrderStatus.REJECTED
+    assert rejected.filled_quantity == Decimal("0")
+    assert details is not None
+    assert details.rejection_reasons == ("minimum_order_notional_not_met",)
+    assert details.fills == ()
+    assert _paper_money_snapshot(module) == before
+    after_position = await module.get_position(instrument)
+    assert after_position is not None
+    assert after_position.quantity == before_position.quantity
+    assert after_position.mark_price == before_position.mark_price
+    reconciliation = module.reconciliation_report()
+    assert reconciliation.consistent
+    assert reconciliation.issues == ()
+    await module.close()
+
+
+@pytest.mark.asyncio
+async def test_valid_limit_buy_waits_for_ask_then_fills() -> None:
+    instrument = make_instrument(
+        min_notional=Decimal("100.075"),
+        price_increment=Decimal("0.05"),
+    )
+    clock = FakeClock()
+    module, source = make_module(instrument, clock)
+    opened = await module.submit_order(
+        make_order(instrument, clock, "open-before-valid-no-ask-limit")
+    )
+    assert opened.status is OrderStatus.FILLED
+    before_missing_ask = _paper_money_snapshot(module)
+    before_position = await module.get_position(instrument)
+    assert before_position is not None
+
+    source.set_quote(instrument, last="100", bid="99", ask=None)
+    deferred = await module.submit_order(
+        make_order(
+            instrument,
+            clock,
+            "valid-limit-buy-without-ask",
+            quantity="1",
+            order_type=OrderType.LIMIT,
+            limit_price="101",
+        )
+    )
+
+    assert deferred.status is OrderStatus.OPEN
+    assert deferred.filled_quantity == Decimal("0")
+    assert _paper_money_snapshot(module) == before_missing_ask
+    still_deferred = (await module.process_open_orders())[0]
+    assert still_deferred.status is OrderStatus.OPEN
+    assert _paper_money_snapshot(module) == before_missing_ask
+
+    source.set_quote(instrument, last="100", bid="99", ask="100.02")
+    resumed = (await module.process_open_orders())[0]
+    assert resumed.status is OrderStatus.FILLED
+    assert resumed.filled_quantity == Decimal("1")
+    assert resumed.average_fill_price == Decimal("100.05")
+    details = await module.get_order_details("valid-limit-buy-without-ask")
+    assert details is not None
+    assert details.rejection_reasons == ()
+    assert len(details.fills) == 1
+    position = await module.get_position(instrument)
+    assert position is not None
+    assert position.quantity == before_position.quantity + Decimal("1")
+    reconciliation = module.reconciliation_report()
+    assert reconciliation.consistent
+    assert reconciliation.issues == ()
+    await module.close()
+
+
 @pytest.mark.parametrize("quote_state", ["stale", "future", "mismatched"])
 @pytest.mark.asyncio
 async def test_capped_buy_rejects_stale_future_and_mismatched_quotes(
