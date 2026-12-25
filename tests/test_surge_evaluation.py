@@ -740,6 +740,36 @@ def test_partial_buy_then_cap_breach_preserves_prior_fill_and_remainder() -> Non
     assert result.fills[0].unit_value == Decimal("100.2001")
 
 
+def test_market_order_rejects_reusing_one_quote_snapshot_at_two_fill_times() -> None:
+    instrument = make_instrument("SNAPSHOT/USDT")
+    submitted = BASE + timedelta(hours=1)
+    received_at = submitted + timedelta(milliseconds=100)
+    quotes = (
+        make_quote(
+            instrument, received_at, received_at,
+            ask_quantity="0.5",
+        ),
+        make_quote(
+            instrument, received_at, received_at + timedelta(seconds=1),
+            ask_quantity="0.5",
+        ),
+    )
+
+    one_observation = simulate_surge_market_order(
+        instrument, "BUY", Decimal("1"), submitted, (quotes[0],),
+        maximum_entry_unit_cost=Decimal("200"),
+    )
+    assert one_observation.status == "partial"
+    assert one_observation.filled_quantity == Decimal("0.5")
+    assert one_observation.unfilled_quantity == Decimal("0.5")
+
+    with pytest.raises(ValueError, match="Duplicate quote-observation receive timestamps"):
+        simulate_surge_market_order(
+            instrument, "BUY", Decimal("1"), submitted, quotes,
+            maximum_entry_unit_cost=Decimal("200"),
+        )
+
+
 def test_sell_consumes_bid_rounds_down_and_charges_one_fee() -> None:
     instrument = make_instrument("BID/USDT")
     submitted = BASE + timedelta(hours=1)
