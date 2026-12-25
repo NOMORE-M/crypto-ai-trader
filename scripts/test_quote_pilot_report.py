@@ -371,23 +371,27 @@ def test_target_is_per_instrument_not_weighted_across_the_cohort(
 ) -> None:
     data_dir = tmp_path / "data"
     database = _create_database(data_dir)
-    manifest_path, digest = _write_manifest(tmp_path)
-    _insert_valid_buckets(database, "BTC/USDT", range(2_016))
-    _insert_valid_buckets(database, "ETH/USDT", range(2_015))
+    symbols = [f"COIN{index}/USDT" for index in range(10)]
+    manifest_path, digest = _write_manifest(
+        tmp_path,
+        _manifest_document(instruments=[_instrument(symbol) for symbol in symbols]),
+    )
+    for symbol in symbols[:-1]:
+        _insert_valid_buckets(database, symbol, range(2_016))
+    _insert_valid_buckets(database, symbols[-1], range(1_915))
 
     report = _report(data_dir, manifest_path, digest)
-    btc = next(item for item in report["instruments"] if item["instrument"]["symbol"] == "BTC/USDT")
-    eth = next(item for item in report["instruments"] if item["instrument"]["symbol"] == "ETH/USDT")
+    instruments = {
+        item["instrument"]["symbol"]: item for item in report["instruments"]
+    }
 
-    assert btc["coverage_rate"] == 1.0
-    assert btc["meets_95_percent_target"] is True
-    assert eth["valid_buckets"] == 2_015
-    assert eth["meets_95_percent_target"] is False
+    assert instruments[symbols[0]]["coverage_rate"] == 1.0
+    assert instruments[symbols[0]]["meets_95_percent_target"] is True
+    assert instruments[symbols[-1]]["valid_buckets"] == 1_915
+    assert instruments[symbols[-1]]["meets_95_percent_target"] is False
     assert report["weighted_coverage_rate"] > 0.99
     assert report["pilot_target_met"] is False
     assert report["target_status"] == "PILOT_TARGET_NOT_MET"
-
-
 def test_duplicate_bucket_never_increases_valid_numerator(tmp_path: Path) -> None:
     data_dir = tmp_path / "data"
     database = _create_database(data_dir)
