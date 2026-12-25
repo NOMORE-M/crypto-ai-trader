@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """Bounded, read-only TOWNS reference-case evaluator.
 
-Only public Binance Spot klines are fetched. Forecasts must be supplied in an
-explicit export; this script never trains, calibrates, reads the registry or
-owner stores, or submits orders. Execution is locked until issue #94 is
-accepted and EVIDENCE=ON is explicitly supplied.
+The future runner design is limited to public Binance Spot klines and
+precomputed forecasts. It never trains, calibrates, reads the registry or
+owner stores, or submits orders. Real-data execution is currently
+unconditionally hard-locked because no trusted authorization mechanism has
+been approved. Caller-controlled flags and manifest fields are not authority.
 """
 from __future__ import annotations
 
@@ -123,6 +124,8 @@ def decimal_value(value: object, field_name: str) -> Decimal:
 
 def require_evidence_authorization(environ: Mapping[str, str]) -> None:
     """Keep real-data execution disabled until an approved trust model exists."""
+    # Retain the parameter for call compatibility; never trust caller values.
+    _ = environ
     raise EvidenceRunError(REAL_DATA_EXECUTION_LOCK_REASON)
 
 
