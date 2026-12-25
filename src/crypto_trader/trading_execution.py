@@ -3347,6 +3347,8 @@ class TradingExecutionModule(OrderExecutor):
 
     def _validate_order_contract(self, order: OrderRequest) -> str | None:
         instrument = order.instrument
+        if instrument.market_type != "crypto" or instrument.product_type != "spot":
+            return "instrument_not_crypto_spot"
         if instrument.quote_asset != self.config.quote_asset:
             return "paper_quote_asset_not_supported"
         if not instrument.is_active:
