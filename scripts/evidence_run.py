@@ -22,7 +22,11 @@ from datetime import UTC, datetime, timedelta
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
-from crypto_trader.ai_prediction_decision import ModelForecast, PredictionFeatures, PredictionHorizon
+from crypto_trader.ai_prediction_decision import (
+    ModelForecast,
+    PredictionFeatures,
+    PredictionHorizon,
+)
 from crypto_trader.foundation import Instrument
 from crypto_trader.market_intelligence import (
     BinanceSpotAdapter,
@@ -55,6 +59,10 @@ MAX_SYMBOLS = 250
 MIN_COHORT_SYMBOLS = 6
 MAX_QUOTE_AGE = timedelta(minutes=10)
 BINANCE_PUBLIC_REST = "https://data-api.binance.vision"
+REAL_DATA_EXECUTION_LOCK_REASON = (
+    "Real-data execution is hard-locked: no approved trust root, authorized issuer, "
+    "or durable one-shot authorization ledger is configured."
+)
 
 
 class EvidenceRunError(RuntimeError):
@@ -63,8 +71,14 @@ class EvidenceRunError(RuntimeError):
 
 def identity_key(identity: Mapping[str, object]) -> str:
     required = ("exchange_id", "market_type", "product_type", "symbol")
-    if any(not isinstance(identity.get(name), str) or not str(identity[name]).strip() for name in required):
-        raise EvidenceRunError("Every instrument identity requires exchange, market, product and symbol.")
+    if any(
+        not isinstance(identity.get(name), str) or not str(identity[name]).strip()
+        for name in required
+    ):
+        raise EvidenceRunError(
+            "Every instrument identity requires exchange, market, "
+            "product and symbol."
+        )
     return "|".join(
         str(identity[name]).strip().upper() if name == "symbol"
         else str(identity[name]).strip().lower()
@@ -74,7 +88,12 @@ def identity_key(identity: Mapping[str, object]) -> str:
 
 def instrument_key(instrument: Instrument) -> str:
     return "|".join(
-        (instrument.exchange_id, instrument.market_type, instrument.product_type, instrument.symbol.upper())
+        (
+            instrument.exchange_id,
+            instrument.market_type,
+            instrument.product_type,
+            instrument.symbol.upper(),
+        )
     )
 
 
@@ -103,11 +122,8 @@ def decimal_value(value: object, field_name: str) -> Decimal:
 
 
 def require_evidence_authorization(environ: Mapping[str, str]) -> None:
-    """Fail closed before any network request or output-directory creation."""
-    if environ.get("EVIDENCE") != "ON":
-        raise EvidenceRunError("Replay locked: EVIDENCE=ON is required in an explicitly authorized task.")
-    if environ.get("ISSUE_94_ACCEPTED") != "ON":
-        raise EvidenceRunError("Replay locked until issue #94 is accepted (ISSUE_94_ACCEPTED=ON).")
+    """Keep real-data execution disabled until an approved trust model exists."""
+    raise EvidenceRunError(REAL_DATA_EXECUTION_LOCK_REASON)
 
 
 def research_path(path_value: str | Path, repo_root: Path, field_name: str) -> Path:
@@ -121,7 +137,9 @@ def research_path(path_value: str | Path, repo_root: Path, field_name: str) -> P
         resolved = candidate.resolve(strict=True)
         resolved.relative_to(research_root.resolve(strict=False))
     except (OSError, ValueError) as exc:
-        raise EvidenceRunError(f"{field_name} must be an existing file under data/research/.") from exc
+        raise EvidenceRunError(
+            f"{field_name} must be an existing file under data/research/."
+        ) from exc
     if not resolved.is_file() or candidate.is_symlink():
         raise EvidenceRunError(f"{field_name} must be a regular, non-symlink file.")
     cursor = candidate
@@ -133,6 +151,7 @@ def research_path(path_value: str | Path, repo_root: Path, field_name: str) -> P
 
 
 def load_json(path: Path, field_name: str) -> tuple[dict[str, object], str]:
+    require_evidence_authorization(os.environ)
     raw = path.read_bytes()
     digest = hashlib.sha256(raw).hexdigest()
     try:
@@ -153,10 +172,20 @@ def validate_coverage_review(
     for name in ("source", "evidence_ref"):
         if not isinstance(item.get(name), str) or not str(item[name]).strip():
             raise EvidenceRunError(f"{field_name}.{name} is required.")
-    observed_start = parse_utc_datetime(item.get("coverage_start_utc"), f"{field_name}.coverage_start_utc")
-    observed_end = parse_utc_datetime(item.get("coverage_end_utc"), f"{field_name}.coverage_end_utc")
-    if observed_start > coverage_start or observed_end < coverage_end or observed_start >= observed_end:
-        raise EvidenceRunError(f"{field_name} does not cover the required UTC interval.")
+    observed_start = parse_utc_datetime(
+        item.get("coverage_start_utc"), f"{field_name}.coverage_start_utc"
+    )
+    observed_end = parse_utc_datetime(
+        item.get("coverage_end_utc"), f"{field_name}.coverage_end_utc"
+    )
+    if (
+        observed_start > coverage_start
+        or observed_end < coverage_end
+        or observed_start >= observed_end
+    ):
+        raise EvidenceRunError(
+            f"{field_name} does not cover the required UTC interval."
+        )
 
 
 def validate_cohort_manifest(
@@ -165,8 +194,14 @@ def validate_cohort_manifest(
 ) -> tuple[dict[str, dict[str, object]], str]:
     if manifest.get("schema_version") != MODULE_SCHEMA_VERSION:
         raise EvidenceRunError("Unsupported cohort manifest schema_version.")
-    if manifest.get("issue_94_status") != "ACCEPTED" or manifest.get("approval_status") != "APPROVED":
-        raise EvidenceRunError("Cohort manifest must record issue #94 ACCEPTED and an APPROVED cohort decision.")
+    if (
+        manifest.get("issue_94_status") != "ACCEPTED"
+        or manifest.get("approval_status") != "APPROVED"
+    ):
+        raise EvidenceRunError(
+            "Cohort manifest must record issue #94 ACCEPTED and an "
+            "APPROVED cohort decision."
+        )
     for name in ("approval_reference", "approved_by"):
         if not isinstance(manifest.get(name), str) or not str(manifest[name]).strip():
             raise EvidenceRunError(f"Cohort manifest requires {name}.")
@@ -180,7 +215,10 @@ def validate_cohort_manifest(
         raise EvidenceRunError("Cohort manifest end_utc does not match the requested window.")
     entries = manifest.get("cohort")
     if not isinstance(entries, list) or len(entries) < MIN_COHORT_SYMBOLS:
-        raise EvidenceRunError(f"Cohort must contain at least {MIN_COHORT_SYMBOLS} approved Spot instruments.")
+        raise EvidenceRunError(
+            f"Cohort must contain at least {MIN_COHORT_SYMBOLS} "
+            "approved Spot instruments."
+        )
     if len(entries) > max_symbols or len(entries) > MAX_SYMBOLS:
         raise EvidenceRunError("Approved cohort exceeds the configured symbol ceiling.")
     selected: dict[str, dict[str, object]] = {}
@@ -198,7 +236,10 @@ def validate_cohort_manifest(
             raise EvidenceRunError(f"Cohort instrument {key} is not Binance crypto Spot.")
         symbol = str(identity["symbol"]).strip().upper()
         if not symbol.endswith("/USDT") or symbol in symbols:
-            raise EvidenceRunError(f"Cohort instrument {key} must be a unique USDT-quoted Spot pair.")
+            raise EvidenceRunError(
+                f"Cohort instrument {key} must be a unique "
+                "USDT-quoted Spot pair."
+            )
         symbols.add(symbol)
         corporate_review = entry.get("corporate_action_coverage")
         quote_review = entry.get("quote_coverage")
@@ -208,7 +249,10 @@ def validate_cohort_manifest(
             or not isinstance(quote_review, Mapping)
             or not isinstance(rules_review, Mapping)
         ):
-            raise EvidenceRunError(f"Cohort instrument {key} is missing corporate-action, quote or symbol-rule reviews.")
+            raise EvidenceRunError(
+                f"Cohort instrument {key} is missing corporate-action, "
+                "quote or symbol-rule reviews."
+            )
         validate_coverage_review(
             corporate_review, field_name=f"cohort[{index}].corporate_action_coverage",
             coverage_start=fetch_start, coverage_end=fetch_end,
@@ -222,12 +266,20 @@ def validate_cohort_manifest(
             coverage_start=fetch_start, coverage_end=fetch_end,
         )
         if rules_review.get("constant_for_interval") is not True:
-            raise EvidenceRunError(f"cohort[{index}].symbol_rules must confirm constant rules for the entire interval.")
+            raise EvidenceRunError(
+                f"cohort[{index}].symbol_rules must confirm constant "
+                "rules for the entire interval."
+            )
         parsed_rules: dict[str, Decimal | None] = {}
         for rule_name in ("price_increment", "quantity_increment"):
-            rule_value = decimal_value(rules_review.get(rule_name), f"cohort[{index}].symbol_rules.{rule_name}")
+            rule_value = decimal_value(
+                rules_review.get(rule_name),
+                f"cohort[{index}].symbol_rules.{rule_name}",
+            )
             if rule_value <= 0:
-                raise EvidenceRunError(f"cohort[{index}].symbol_rules.{rule_name} must be positive.")
+                raise EvidenceRunError(
+                    f"cohort[{index}].symbol_rules.{rule_name} must be positive."
+                )
             parsed_rules[rule_name] = rule_value
         for rule_name in ("min_quantity", "min_notional"):
             raw_value = rules_review.get(rule_name)
@@ -236,7 +288,10 @@ def validate_cohort_manifest(
             else:
                 rule_value = decimal_value(raw_value, f"cohort[{index}].symbol_rules.{rule_name}")
                 if rule_value <= 0:
-                    raise EvidenceRunError(f"cohort[{index}].symbol_rules.{rule_name} must be positive when supplied.")
+                    raise EvidenceRunError(
+                        f"cohort[{index}].symbol_rules.{rule_name} "
+                        "must be positive when supplied."
+                    )
                 parsed_rules[rule_name] = rule_value
         selected[key] = {
             "identity": dict(identity),
@@ -257,13 +312,17 @@ def validate_cohort_manifest(
     return selected, target_key
 
 
-def forecast_quote_spread(quote: object, feature_as_of: datetime) -> tuple[Decimal | None, str | None]:
+def forecast_quote_spread(
+    quote: object, feature_as_of: datetime
+) -> tuple[Decimal | None, str | None]:
     if quote is None:
         return None, "missing_quote"
     if not isinstance(quote, Mapping):
         return None, "malformed_quote"
     try:
-        observed_at = parse_utc_datetime(quote.get("observed_at_utc"), "spread_quote.observed_at_utc")
+        observed_at = parse_utc_datetime(
+            quote.get("observed_at_utc"), "spread_quote.observed_at_utc"
+        )
         bid = decimal_value(quote.get("bid_price"), "spread_quote.bid_price")
         ask = decimal_value(quote.get("ask_price"), "spread_quote.ask_price")
     except EvidenceRunError:
@@ -290,27 +349,52 @@ def load_forecast_manifest(
     if manifest.get("schema_version") != FORECAST_SCHEMA_VERSION:
         raise EvidenceRunError("Unsupported forecast manifest schema_version.")
     model_id, model_version = manifest.get("model_id"), manifest.get("model_version")
-    if not isinstance(model_id, str) or not model_id.strip() or not isinstance(model_version, str) or not model_version.strip():
+    if (
+        not isinstance(model_id, str)
+        or not model_id.strip()
+        or not isinstance(model_version, str)
+        or not model_version.strip()
+    ):
         raise EvidenceRunError("Forecast manifest requires model_id and model_version.")
     training = manifest.get("training_instruments")
     calibration = manifest.get("calibration_instruments")
     threshold_selection = manifest.get("threshold_selection_instruments")
     if not isinstance(training, list) or not training:
         raise EvidenceRunError("Forecast manifest requires training_instruments provenance.")
-    if not isinstance(calibration, list) or not calibration or not isinstance(threshold_selection, list):
-        raise EvidenceRunError("Forecast manifest requires non-empty calibration_instruments and a threshold_selection_instruments list.")
-    if not isinstance(manifest.get("calibration_reference"), str) or not str(manifest["calibration_reference"]).strip():
+    if (
+        not isinstance(calibration, list)
+        or not calibration
+        or not isinstance(threshold_selection, list)
+    ):
+        raise EvidenceRunError(
+            "Forecast manifest requires non-empty calibration_instruments "
+            "and a threshold_selection_instruments list."
+        )
+    if (
+        not isinstance(manifest.get("calibration_reference"), str)
+        or not str(manifest["calibration_reference"]).strip()
+    ):
         raise EvidenceRunError("Forecast manifest requires calibration_reference.")
     if threshold_selection and (
         not isinstance(manifest.get("threshold_selection_reference"), str)
         or not str(manifest["threshold_selection_reference"]).strip()
     ):
-        raise EvidenceRunError("A non-empty threshold_selection_instruments list requires threshold_selection_reference.")
+        raise EvidenceRunError(
+            "A non-empty threshold_selection_instruments list requires "
+            "threshold_selection_reference."
+        )
     training_keys = {identity_key(row) for row in training if isinstance(row, Mapping)}
     calibration_keys = {identity_key(row) for row in calibration if isinstance(row, Mapping)}
     threshold_keys = {identity_key(row) for row in threshold_selection if isinstance(row, Mapping)}
-    if len(training_keys) != len(training) or len(calibration_keys) != len(calibration) or len(threshold_keys) != len(threshold_selection):
-        raise EvidenceRunError("Model provenance instrument lists contain malformed or duplicate identities.")
+    if (
+        len(training_keys) != len(training)
+        or len(calibration_keys) != len(calibration)
+        or len(threshold_keys) != len(threshold_selection)
+    ):
+        raise EvidenceRunError(
+            "Model provenance instrument lists contain malformed "
+            "or duplicate identities."
+        )
     if target_key in training_keys:
         raise EvidenceRunError("TOWNS/USDT must be excluded from fitting.")
     if target_key in calibration_keys:
@@ -330,7 +414,11 @@ def load_forecast_manifest(
         if candles
     }
     feature_candles = {
-        key: {candle.close_time: candle for candle in candles if start_utc <= candle.close_time <= end_utc}
+        key: {
+            candle.close_time: candle
+            for candle in candles
+            if start_utc <= candle.close_time <= end_utc
+        }
         for key, candles in candles_by_key.items()
     }
     result: dict[str, list[SurgeForecastObservation]] = {key: [] for key in cohort}
@@ -342,8 +430,14 @@ def load_forecast_manifest(
             raise EvidenceRunError(f"forecasts[{index}] requires an identity object.")
         key = identity_key(row["identity"])
         if key not in cohort:
-            raise EvidenceRunError(f"Forecast references an instrument outside the approved cohort: {key}.")
-        feature_time = parse_utc_datetime(row.get("feature_as_of_utc"), f"forecasts[{index}].feature_as_of_utc")
+            raise EvidenceRunError(
+                f"Forecast references an instrument outside the "
+                f"approved cohort: {key}."
+            )
+        feature_time = parse_utc_datetime(
+            row.get("feature_as_of_utc"),
+            f"forecasts[{index}].feature_as_of_utc",
+        )
         if not start_utc <= feature_time <= end_utc:
             raise EvidenceRunError("Forecast timestamp is outside the approved feature window.")
         horizon_name = row.get("horizon")
@@ -355,17 +449,30 @@ def load_forecast_manifest(
         seen.add(lookup)
         candle = feature_candles[key].get(feature_time)
         if candle is None:
-            raise EvidenceRunError("Forecast feature_as_of_utc does not match a completed candle close.")
-        generated_at = parse_utc_datetime(row.get("generated_at_utc"), f"forecasts[{index}].generated_at_utc")
-        training_cutoff = parse_utc_datetime(row.get("training_data_cutoff_utc"), f"forecasts[{index}].training_data_cutoff_utc")
+            raise EvidenceRunError(
+                "Forecast feature_as_of_utc does not match a completed candle close."
+            )
+        generated_at = parse_utc_datetime(
+            row.get("generated_at_utc"), f"forecasts[{index}].generated_at_utc"
+        )
+        training_cutoff = parse_utc_datetime(
+            row.get("training_data_cutoff_utc"),
+            f"forecasts[{index}].training_data_cutoff_utc",
+        )
         if generated_at < feature_time:
             raise EvidenceRunError("Forecast generated_at_utc cannot precede feature_as_of_utc.")
         if training_cutoff >= feature_time:
-            raise EvidenceRunError("training_data_cutoff_utc must strictly precede feature_as_of_utc.")
+            raise EvidenceRunError(
+                "training_data_cutoff_utc must strictly precede "
+                "feature_as_of_utc."
+            )
         if generated_at > now:
             raise EvidenceRunError("Forecast generated_at_utc cannot be in the future.")
         if row.get("calibrated") is not True:
-            raise EvidenceRunError("Every forecast used by this frozen threshold evaluation must be calibrated.")
+            raise EvidenceRunError(
+                "Every forecast used by this frozen threshold evaluation "
+                "must be calibrated."
+            )
         spread, quote_reason = forecast_quote_spread(row.get("spread_quote"), feature_time)
         if quote_reason is not None:
             quote_exclusions[quote_reason] += 1
@@ -397,15 +504,31 @@ def load_forecast_manifest(
                 expected.add((key, feature_time, horizon_name))
     missing = expected - seen
     if missing:
-        samples = sorted(f"{key} {time.isoformat()} {horizon}" for key, time, horizon in missing)[:5]
+        samples = sorted(
+            f"{key} {time.isoformat()} {horizon}"
+            for key, time, horizon in missing
+        )[:5]
         raise EvidenceRunError(
-            f"Forecast manifest is incomplete: {len(missing)} exact scan/horizon rows missing; examples={samples}"
+            (
+                f"Forecast manifest is incomplete: {len(missing)} "
+                f"exact scan/horizon rows missing; examples={samples}"
+            )
         )
     if seen - expected:
         raise EvidenceRunError("Forecast manifest contains rows outside the observed scan grid.")
     return (
-        {key: tuple(sorted(value, key=lambda item: (item.features.as_of, item.forecast.horizon.name)))
-         for key, value in result.items()},
+        {
+            key: tuple(
+                sorted(
+                    value,
+                    key=lambda item: (
+                        item.features.as_of,
+                        item.forecast.horizon.name,
+                    ),
+                )
+            )
+            for key, value in result.items()
+        },
         {
             "model_id": model_id,
             "model_version": model_version,
@@ -497,55 +620,84 @@ def render_markdown(summary: Mapping[str, object]) -> str:
     row_report = summary["row_level_report"]
     event_report = summary["event_level_report"]
     reference_case = summary["reference_case"]
+    first_signal = reference_case["first_signal"]
+    first_signal_time = (
+        first_signal["feature_as_of"] if first_signal else "none"
+    )
+    first_signal_price = (
+        first_signal["signal_price"] if first_signal else "unavailable"
+    )
     lines = [
         "# TOWNS reference-case evaluation",
         "",
         f"Status: {summary['status']}",
         "",
-        "This report uses already-generated forecasts. It does not train, fit or calibrate a model.",
+        (
+            "This report uses already-generated forecasts. It does not train, "
+            "fit or calibrate a model."
+        ),
         "",
         f"- Feature window: {summary['window']['start_utc']} to {summary['window']['end_utc']}",
         f"- Approved cohort size: {summary['cohort']['instrument_count']}",
-        f"- Model: {summary['forecast_provenance']['model_id']} / {summary['forecast_provenance']['model_version']}",
+        (
+            f"- Model: {summary['forecast_provenance']['model_id']} / "
+            f"{summary['forecast_provenance']['model_version']}"
+        ),
         f"- TOWNS excluded from training/calibration/threshold selection: "
         f"{summary['forecast_provenance']['target_excluded_from_training']}/"
         f"{summary['forecast_provenance']['target_excluded_from_calibration']}/"
         f"{summary['forecast_provenance']['target_excluded_from_threshold_selection']}",
-        f"- First TOWNS signal: {reference_case['first_signal']['feature_as_of'] if reference_case['first_signal'] else 'none'} "
-        f"at {reference_case['first_signal']['signal_price'] if reference_case['first_signal'] else 'unavailable'}",
+        f"- First TOWNS signal: {first_signal_time} at {first_signal_price}",
         "",
         "## Row-level metrics by horizon",
         "",
-        "| Horizon | Samples | Events | Early | Signals | Precision | Recall | False/full scan | False/symbol-day | Brier | ECE | EQ | CR | GB | MAE | Lead s | Entry cost/move | Drawdown | Naive precision | Naive recall | Naive after-cost | Buy/hold mean | Spread coverage | After-cost mean | Scans |",
-        "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|",
+        (
+            "| Horizon | Samples | Events | Early | Signals | Precision | Recall | "
+            "False/full scan | False/symbol-day | Brier | ECE | EQ | CR | GB | "
+            "MAE | Lead s | Entry cost/move | Drawdown | Naive precision | "
+            "Naive recall | Naive after-cost | Buy/hold mean | Spread coverage | "
+            "After-cost mean | Scans |"
+        ),
+        (
+            "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|"
+            "---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|"
+            "---:|---:|---:|"
+        ),
     ]
     for horizon, metrics in row_report["by_horizon"].items():
         lines.append(
             f"| {horizon} | {metrics['sample_count']} | {metrics['actual_surge_count']} | "
             f"{metrics['early_surge_count']} | {metrics['model_signal_count']} | "
             f"{metrics['precision']} | {metrics['recall']} | "
-            f"{metrics['false_alarms_per_full_universe_scan']} | {metrics['false_alarms_per_symbol_day']} | "
+            f"{metrics['false_alarms_per_full_universe_scan']} | "
+            f"{metrics['false_alarms_per_symbol_day']} | "
             f"{metrics['brier_score']} | {metrics['expected_calibration_error']} | "
             f"{metrics['mean_entry_low_quality']} | {metrics['mean_capture_ratio']} | "
             f"{metrics['mean_exit_giveback']} | {metrics['mean_maximum_adverse_excursion']} | "
-            f"{metrics['median_lead_time_seconds']} | {metrics['mean_entry_cost_fraction_of_move']} | "
+            f"{metrics['median_lead_time_seconds']} | "
+            f"{metrics['mean_entry_cost_fraction_of_move']} | "
             f"{metrics['sequential_signal_max_drawdown']} | "
             f"{metrics['naive_breakout_precision']} | {metrics['naive_breakout_recall']} | "
             f"{metrics['naive_breakout_after_cost_expectancy']} | "
             f"{metrics['buy_and_hold_after_cost_mean_return']} | "
-            f"{metrics['selected_signal_spread_coverage']} | {metrics['after_cost_expectancy_per_signal']} | "
+            f"{metrics['selected_signal_spread_coverage']} | "
+            f"{metrics['after_cost_expectancy_per_signal']} | "
             f"{row_report['complete_scans_by_horizon'].get(horizon, 0)} |"
         )
     lines.extend([
         "",
         "## Event-level Q-episode metrics",
         "",
-        "| Variant | Eligible events | Detected | Recall | False episodes | False/day | False/instrument-day | Budget | Meets | Complete days |",
+        (
+            "| Variant | Eligible events | Detected | Recall | False episodes | "
+            "False/day | False/instrument-day | Budget | Meets | Complete days |"
+        ),
         "|---|---:|---:|---:|---:|---:|---:|---:|---|---|",
     ])
     for variant, metrics in event_report["by_horizon_window"].items():
         lines.append(
-            f"| {variant} | {metrics['eligible_early_event_count']} | {metrics['detected_event_count']} | "
+            f"| {variant} | {metrics['eligible_early_event_count']} | "
+            f"{metrics['detected_event_count']} | "
             f"{metrics['event_recall']} | {metrics['false_alert_episode_count']} | "
             f"{metrics['false_alert_episodes_per_complete_utc_day']} | "
             f"{metrics['false_alert_episodes_per_eligible_instrument_day']} | "
@@ -557,7 +709,10 @@ def render_markdown(summary: Mapping[str, object]) -> str:
         "## TOWNS reference case",
         "",
         f"- Selected TOWNS model signals: {len(reference_case['selected_signals'])}",
-        f"- Other symbols with a selected model signal: {', '.join(reference_case['other_flagged_symbols']) or 'none'}",
+        (
+            "- Other symbols with a selected model signal: "
+            f"{', '.join(reference_case['other_flagged_symbols']) or 'none'}"
+        ),
         f"- All selected symbols: {', '.join(reference_case['flagged_symbols']) or 'none'}",
         "",
     ])
@@ -584,17 +739,27 @@ def render_markdown(summary: Mapping[str, object]) -> str:
         f"- Row-level evaluator exclusions: {row_report['exclusions']}",
         f"- False-alert classes by horizon/window are in the machine-readable report.",
         "- Missing spreads remain unavailable, not zero-cost fills.",
-        "- After-cost aggregate metrics are withheld when selected-signal execution evidence is incomplete.",
+        (
+            "- After-cost aggregate metrics are withheld when selected-signal "
+            "execution evidence is incomplete."
+        ),
         "- One reference case is N=1 evidence, not a market-performance estimate.",
-        "- No training, registry access, owner stores, private APIs, promotion or live orders were used.",
+        (
+            "- No training, registry access, owner stores, private APIs, "
+            "promotion or live orders were used."
+        ),
         "",
     ])
     return "\n".join(lines)
 
 
 async def fetch_public_candles(
-    instruments: Sequence[Instrument], *, fetch_start: datetime, fetch_end: datetime,
+    instruments: Sequence[Instrument],
+    *,
+    fetch_start: datetime,
+    fetch_end: datetime,
 ) -> tuple[dict[str, tuple[Candle, ...]], dict[str, str]]:
+    require_evidence_authorization(os.environ)
     config = MarketIntelligenceConfig(
         rest_base_url=BINANCE_PUBLIC_REST, request_timeout_seconds=20.0,
         max_retries=3, retry_backoff_seconds=1.0,
@@ -602,15 +767,25 @@ async def fetch_public_candles(
     )
     adapter = BinanceSpotAdapter(config)
     try:
-        async def fetch_one(instrument: Instrument) -> tuple[str, tuple[Candle, ...] | None, str | None]:
+        async def fetch_one(
+            instrument: Instrument,
+        ) -> tuple[str, tuple[Candle, ...] | None, str | None]:
             key = instrument_key(instrument)
             try:
                 values = tuple(await adapter.get_ohlcv(
-                    instrument, BASE_TIMEFRAME, start_time=fetch_start, end_time=fetch_end, limit=1000,
+                    instrument,
+                    BASE_TIMEFRAME,
+                    start_time=fetch_start,
+                    end_time=fetch_end,
+                    limit=1000,
                 ))
                 if not values:
                     return key, None, "no_candles_returned"
-                if any(candle.instrument != instrument or candle.timeframe != BASE_TIMEFRAME for candle in values):
+                if any(
+                    candle.instrument != instrument
+                    or candle.timeframe != BASE_TIMEFRAME
+                    for candle in values
+                ):
                     return key, None, "instrument_or_timeframe_mismatch"
                 ordered = tuple(sorted(values, key=lambda candle: candle.open_time))
                 if len({candle.open_time for candle in ordered}) != len(ordered):
@@ -633,8 +808,13 @@ async def fetch_public_candles(
 
 
 def create_output_directory(
-    repo_root: Path, *, start_utc: datetime, end_utc: datetime, digest: str,
+    repo_root: Path,
+    *,
+    start_utc: datetime,
+    end_utc: datetime,
+    digest: str,
 ) -> Path:
+    require_evidence_authorization(os.environ)
     data_root = repo_root / "data"
     research_root = data_root / "research"
     for path in (data_root, research_root):
@@ -670,7 +850,10 @@ async def run_towns_case(
         if int(value.timestamp() * 1000) % 300_000 != 299_999:
             raise EvidenceRunError(f"{name} must be an exact completed 5m candle-close timestamp.")
     if end + timedelta(hours=24, minutes=5) > datetime.now(UTC):
-        raise EvidenceRunError("End timestamp is too recent for a fully completed 24h outcome horizon.")
+        raise EvidenceRunError(
+            "End timestamp is too recent for a fully completed "
+            "24h outcome horizon."
+        )
     if isinstance(max_symbols, bool) or not 1 <= max_symbols <= MAX_SYMBOLS:
         raise EvidenceRunError(f"max_symbols must be between 1 and {MAX_SYMBOLS}.")
 
@@ -698,7 +881,8 @@ async def run_towns_case(
     missing = sorted(set(cohort) - set(by_key))
     if missing:
         raise EvidenceRunError(
-            "Approved identities are not returned by Binance Spot exchangeInfo: " + ", ".join(missing[:10])
+            "Approved identities are not returned by Binance Spot "
+            "exchangeInfo: " + ", ".join(missing[:10])
         )
     instruments = tuple(
         replace(
@@ -725,7 +909,10 @@ async def run_towns_case(
             }, indent=2, sort_keys=True) + "\n",
             encoding="utf-8",
         )
-        raise EvidenceRunError(f"Public candle fetch failed for {len(fetch_failures)} approved instruments; see {output}")
+        raise EvidenceRunError(
+            f"Public candle fetch failed for {len(fetch_failures)} "
+            f"approved instruments; see {output}"
+        )
 
     forecasts_by_key, forecast_metadata = load_forecast_manifest(
         forecast_manifest, cohort=cohort, candles_by_key=candles_by_key,
@@ -764,7 +951,11 @@ async def run_towns_case(
         output = create_output_directory(root, start_utc=start, end_utc=end, digest=cohort_digest)
         failure = {
             "status": "INCOMPLETE_SELECTED_SIGNAL_EXECUTION_EVIDENCE",
-            "reason": "A selected model signal lacks accepted point-in-time spread or historical filter execution support; no performance metrics are emitted.",
+            "reason": (
+                "A selected model signal lacks accepted point-in-time spread "
+                "or historical filter execution support; no performance "
+                "metrics are emitted."
+            ),
             "unavailable_selected_signals": unavailable_selected_signals,
             "cohort_manifest_sha256": cohort_digest,
             "forecast_manifest_sha256": forecast_digest,
@@ -774,7 +965,8 @@ async def run_towns_case(
             encoding="utf-8",
         )
         raise EvidenceRunError(
-            f"{len(unavailable_selected_signals)} selected signals lack execution evidence; no metrics emitted (see {output})."
+            f"{len(unavailable_selected_signals)} selected signals lack "
+            f"execution evidence; no metrics emitted (see {output})."
         )
     horizon_order = {
         name: index for index, (name, _duration) in enumerate(DEFAULT_SURGE_HORIZONS)
@@ -786,7 +978,11 @@ async def run_towns_case(
         ),
         key=lambda row: (row.feature_as_of, horizon_order[row.horizon]),
     )
-    flagged_symbols = sorted({row.symbol.upper() for row in row_report.observations if row.model_signal})
+    flagged_symbols = sorted(
+        row.symbol.upper()
+        for row in row_report.observations
+        if row.model_signal
+    )
     reference_case = {
         "symbol": TARGET_SYMBOL,
         "first_signal": (
@@ -824,7 +1020,9 @@ async def run_towns_case(
     split = split_surge_conditional_cohort(window_cohort.rows)
     split_counts: dict[str, int] = {}
     for partition in set(split.assignments.values()):
-        split_counts[partition] = sum(1 for value in split.assignments.values() if value == partition)
+        split_counts[partition] = sum(
+            1 for value in split.assignments.values() if value == partition
+        )
     event_report = evaluate_surge_event_episodes(
         scan_only_series, window_cohort,
         tau_variants=default_surge_early_windows(window_cohort.horizons),
@@ -858,7 +1056,9 @@ async def run_towns_case(
             "training_instruments": forecast_manifest.get("training_instruments"),
             "calibration_instruments": forecast_manifest.get("calibration_instruments"),
             "calibration_reference": forecast_manifest.get("calibration_reference"),
-            "threshold_selection_instruments": forecast_manifest.get("threshold_selection_instruments"),
+            "threshold_selection_instruments": forecast_manifest.get(
+                "threshold_selection_instruments"
+            ),
             "threshold_selection_reference": forecast_manifest.get("threshold_selection_reference"),
         },
         "data_quality": {
@@ -890,18 +1090,39 @@ async def run_towns_case(
 def parse_arguments(argv: Sequence[str]) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("case", choices=("towns-case",))
-    parser.add_argument("--start-utc", required=True, help="First feature candle close timestamp (ISO-8601).")
-    parser.add_argument("--end-utc", required=True, help="Last feature candle close timestamp (ISO-8601).")
-    parser.add_argument("--cohort-manifest", required=True, help="Approved JSON under data/research/.")
-    parser.add_argument("--forecast-manifest", required=True, help="Precomputed forecast JSON under data/research/.")
-    parser.add_argument("--max-symbols", type=int, default=100, help="Maximum approved instruments (1-250).")
+    parser.add_argument(
+        "--start-utc",
+        required=True,
+        help="First feature candle close timestamp (ISO-8601).",
+    )
+    parser.add_argument(
+        "--end-utc",
+        required=True,
+        help="Last feature candle close timestamp (ISO-8601).",
+    )
+    parser.add_argument(
+        "--cohort-manifest",
+        required=True,
+        help="Approved JSON under data/research/.",
+    )
+    parser.add_argument(
+        "--forecast-manifest",
+        required=True,
+        help="Precomputed forecast JSON under data/research/.",
+    )
+    parser.add_argument(
+        "--max-symbols",
+        type=int,
+        default=100,
+        help="Maximum approved instruments (1-250).",
+    )
     return parser.parse_args(argv)
 
 
 def main(argv: Sequence[str] | None = None) -> int:
     try:
-        args = parse_arguments(sys.argv[1:] if argv is None else argv)
         require_evidence_authorization(os.environ)
+        args = parse_arguments(sys.argv[1:] if argv is None else argv)
         output = asyncio.run(run_towns_case(
             start_utc=parse_utc_datetime(args.start_utc, "start-utc"),
             end_utc=parse_utc_datetime(args.end_utc, "end-utc"),
