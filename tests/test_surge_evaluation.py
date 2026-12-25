@@ -1865,3 +1865,34 @@ def test_bidirectional_no_event_alert_uses_only_complete_utc_day_denominator() -
     assert none_metrics.nonmatching_up_alerts_per_complete_utc_day == Decimal("1")
 
 
+
+def test_one_sided_move_beyond_opposite_adverse_boundary_keeps_its_direction() -> None:
+    up = make_bidirectional_q_series("UP-BEYOND/USDT", "NONE")
+    down = make_bidirectional_q_series("DOWN-BEYOND/USDT", "NONE")
+    up_candles = list(up.candles)
+    down_candles = list(down.candles)
+    up_candles[14] = make_candle(
+        up.instrument, 14, "100.5", "106.6", "100", "106.2"
+    )
+    down_candles[14] = make_candle(
+        down.instrument, 14, "100.5", "101", "94.4", "94.8"
+    )
+    up = replace(up, candles=tuple(up_candles))
+    down = replace(down, candles=tuple(down_candles))
+    series = (up, down)
+    cohort = build_surge_conditional_cohort(
+        series, horizons=(("15m", timedelta(minutes=15)),)
+    )
+
+    report = evaluate_bidirectional_surge_events(
+        series,
+        cohort,
+        tau_variants={"15m": (("five", timedelta(minutes=5)),)},
+    )
+
+    results = {item.symbol: item for item in report.episodes}
+    assert results["UP-BEYOND/USDT"].event_direction == "UP"
+    assert results["DOWN-BEYOND/USDT"].event_direction == "DOWN"
+    assert report.by_horizon_window["15m|five"].ambiguous_episode_count == 0
+
+
