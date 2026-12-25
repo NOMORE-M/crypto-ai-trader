@@ -991,9 +991,10 @@ async def test_marketable_limit_sell_rejects_below_submitted_minimum_before_muta
 
 
 @pytest.mark.asyncio
-async def test_market_limit_partial_fill_keeps_order_valid_below_slice_minimum() -> None:
+async def test_marketable_limit_partial_fill_keeps_order_valid_below_slice_minimum() -> None:
+    minimum_notional = Decimal("100.075")
     instrument = make_instrument(
-        min_notional=Decimal("100.075"),
+        min_notional=minimum_notional,
         price_increment=Decimal("0.05"),
     )
     clock = FakeClock()
@@ -1024,7 +1025,7 @@ async def test_market_limit_partial_fill_keeps_order_valid_below_slice_minimum()
     details = await module.get_order_details("limit-buy-partial-below-slice-minimum")
     assert details is not None
     assert len(details.fills) == 1
-    assert details.fills[0].quantity * details.fills[0].price < instrument.min_notional
+    assert details.fills[0].quantity * details.fills[0].price < minimum_notional
 
     # A persisted partially-filled LIMIT must keep matching even though its
     # residual notional (1.5 * 50) is below the order-level minimum.
@@ -1041,7 +1042,7 @@ async def test_market_limit_partial_fill_keeps_order_valid_below_slice_minimum()
     assert final_details is not None
     assert len(final_details.fills) == 4
     assert all(
-        fill.quantity * fill.price < instrument.min_notional
+        fill.quantity * fill.price < minimum_notional
         for fill in final_details.fills
     )
     position = await module.get_position(instrument)
