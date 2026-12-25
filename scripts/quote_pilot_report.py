@@ -506,7 +506,6 @@ def quote_pilot_coverage(
             WHERE source_id = ?
               AND dataset = ?
               AND schema_version = ?
-              AND exchange_id = ?
               AND observed_at_ms >= ?
               AND observed_at_ms < ?
             ORDER BY symbol, observed_at_ms, rowid
@@ -515,7 +514,6 @@ def quote_pilot_coverage(
                 manifest.source_id,
                 manifest.dataset,
                 manifest.schema_version,
-                "binance",
                 manifest.window_start_ms,
                 manifest.window_end_ms,
             ),
@@ -533,9 +531,13 @@ def quote_pilot_coverage(
             if stored_identity is None:
                 accumulator.counters["invalid_identity_rows"] += 1
                 continue
-            if any(
-                stored_identity.get(field_name) != getattr(accumulator.identity, field_name)
-                for field_name in IDENTITY_FIELDS
+            if (
+                row["exchange_id"] != accumulator.identity.exchange_id
+                or row["symbol"] != accumulator.identity.symbol
+                or any(
+                    stored_identity.get(field_name) != getattr(accumulator.identity, field_name)
+                    for field_name in IDENTITY_FIELDS
+                )
             ):
                 accumulator.counters["identity_mismatch_rows"] += 1
                 continue
