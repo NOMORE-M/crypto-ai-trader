@@ -2399,3 +2399,82 @@ async def test_binance_signed_request_copies_params_before_adding_signature() ->
     assert signed_params["symbol"] == "BTCUSDT"
     assert signed_params["recvWindow"] == "5000"
     await adapter.close()
+
+
+@pytest.mark.asyncio
+async def test_binance_http_418_ban_is_not_retried_even_with_read_retry_budget(
+    monkeypatch,
+) -> None:
+    clock = FakeClock()
+    pair = instrument()
+    calls = 0
+    delays: list[float] = []
+
+    async def capture_sleep(delay: float) -> None:
+        delays.append(delay)
+
+    monkeypatch.setattr(
+        "crypto_trader.exchanges.binance.spot.asyncio.sleep",
+        capture_sleep,
+    )
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal calls
+        assert request.method == "GET"
+        assert request.url.path == "/api/v3/exchangeInfo"
+        calls += 1
+        return httpx.Response(418, headers={"Retry-After": "2"})
+
+    adapter = make_adapter(
+        httpx.MockTransport(handler),
+        clock,
+        pair,
+        max_read_retries=3,
+    )
+    with pytest.raises(ExchangeAdapterError) as banned:
+        await adapter.get_rate_limits()
+
+    assert banned.value.code is ExchangeErrorCode.RATE_LIMIT
+    assert banned.value.venue_code == "418"
+    assert banned.value.retry_after == pytest.approx(2.0)
+    assert banned.value.retryable is False
+    assert calls == 1
+    assert delays == []
+    await adapter.close()
+
+
+@pytest.mark.asyncio
+async def test_binance_mutation_timestamp_skew_is_not_replayed() -> None:
+    clock = FakeClock()
+    pair = instrument()
+    local_time_ms = int(clock.now_utc().timestamp() * 1000)
+    time_calls = 0
+    mutation_timestamps: list[int] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal time_calls
+        if request.url.path == "/api/v3/time":
+            time_calls += 1
+            return httpx.Response(200, json={"serverTime": local_time_ms})
+        if request.url.path == "/api/v3/order" and request.method == "POST":
+            mutation_timestamps.append(int(request.url.params["timestamp"]))
+            return httpx.Response(
+                400,
+                json={"code": -1021, "msg": "Timestamp outside recvWindow."},
+            )
+        raise AssertionError(f"Unexpected mocked route: {request.method} {request.url}")
+
+    adapter = make_adapter(httpx.MockTransport(handler), clock, pair)
+    with pytest.raises(ExchangeAdapterError) as skew:
+        await adapter._signed_request(
+            "POST",
+            "/api/v3/order",
+            {"symbol": "BTCUSDT", "newClientOrderId": "clock-skew-mutation"},
+            mutation=True,
+        )
+
+    assert skew.value.venue_code == "-1021"
+    assert skew.value.outcome_unknown is False
+    assert time_calls == 1
+    assert mutation_timestamps == [local_time_ms]
+    await adapter.close()
