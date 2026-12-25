@@ -581,3 +581,202 @@ State your worker number, then:
 11. Branch audit: one line per branch of yours (merged, useless with
     reason, or active with status)
 12. The owner's test command (section 5), and nothing else for the owner
+## 18. AUTHORITATIVE SURGE-ONLY CLARIFICATIONS (23 Dec 2026)
+
+This section is a current, explicit clarification of the mission and
+supersedes stale implementation-status and queue statements above where
+they conflict. It does not relax any paper-only, data-safety, or live gate.
+
+### The one prediction target
+
+Predict a sudden, material UPWARD price surge early enough to enter while
+the asset is still near its quiet base/low. The desired event is a large
+positive excursion within a defined forward horizon, not merely a positive
+close-to-close return. The system must predict the event before the price
+expansion, not recognize it after the move.
+
+- A falling price, oversold indicator, cheap asset, ordinary positive drift,
+  generic uptrend, or breakout already in progress is not a buy signal.
+- A downward move is never a target event. No SHORT entries, no short
+  predictions, no down-direction model, no "trade either direction" mode.
+- The only entry proposal is LONG Spot. If evidence is missing, stale,
+  uncalibrated, late, too costly, or below the frozen surge threshold, the
+  result is NO_TRADE.
+- The eight existing time horizons are alternative windows for the same
+  upward-surge event, not eight different trading missions.
+- Do not add a second strategy, dip-buying, DCA entry, market-making,
+  trend-following, or generic direction strategy.
+
+### Signal-to-fill timing is part of the prediction
+
+The feature timestamp, signal timestamp, order submission, and executable
+fill are different times. The current policy's lower-third guard is based
+on the completed feature-candle close relative to the quiet-base low, while
+the paper market order is sized from the later ticker ask and filled by the
+execution path. Therefore the close-time guard alone does NOT prove that
+the actual fill was early.
+
+Before any surge-only signal can be counted as an eligible entry, enforce
+the frozen late-entry limit again against the executable entry quote/fill
+used by the paper simulator. If the next-candle open, ask, spread, slippage,
+or gap has carried price beyond the allowed fraction of the base-to-surge
+move, reject it as NO_TRADE. Never assume a next-candle fill at a price
+that was not available. Record both signal-time and fill-time EQ, and test
+gap-up, spread widening, delayed execution, partial fill, and stale quote
+cases. Use Decimal throughout. The threshold and event definition must be
+frozen in the model-signal contract before evaluating held-out results.
+
+### Required proof, not just a plausible architecture
+
+Do not claim the bot predicts surges successfully because it has a model,
+high confidence, passing unit tests, or a surge-only decision gate. Success
+requires repeatable, point-in-time, held-out event replay with:
+- calibrated surge probabilities and a declared probability threshold;
+- event precision/recall and false alarms per symbol/day and per full scan;
+- first eligible signal time, signal price, executable entry price, and
+  lead time relative to the base low and surge expansion;
+- entry-low quality (EQ), maximum adverse excursion, after-cost expectancy;
+- exit capture ratio (CR), exit giveback (GB), drawdown and exposure time;
+- spread, fees, slippage, tick/lot rounding, gaps, partial fills and rejected
+  late fills represented realistically;
+- chronological purged/embargoed splits and unseen-instrument holdout;
+- naive breakout and buy-and-hold baselines, sample sizes and date ranges;
+- stability by horizon, instrument, volatility/liquidity regime and period.
+
+Use a full-universe scan. A good result on one hand-picked symbol is not
+evidence of a working predictor. The TOWNS/USDT owner observation is a
+reference case to investigate, never a symbol-specific rule or proof by
+itself. Do not tune thresholds or labels to make that anecdote pass.
+
+### Scope and code hygiene
+
+Keep the production path minimal: validated market data -> point-in-time
+surge features -> calibrated upward-surge forecast -> quiet-base and
+late-entry eligibility -> cost-aware LONG-only decision -> independent
+risk gate -> paper execution -> protective exit -> immutable evaluation
+record.
+
+Keep research-only code out of production training, promotion and order
+paths. Cross-venue or other auxiliary research is not a production feature
+unless it has point-in-time coverage, unseen-instrument evidence and a
+measured after-cost improvement. Remove unused research and duplicate
+abstractions only after proving there are no production callers and keeping
+legacy persisted data readable. Prefer deleting dead code over maintaining
+large, unvalidated frameworks. Do not delete a helper that the upward-surge
+label or evaluation path actually uses.
+
+The current decision path is surge-led and requires a calibrated surge
+forecast, cost estimate and quiet-base context before proposing LONG. That
+is directionally aligned with this mission, but it is not proof of predictive
+performance. Preserve the fail-closed NO_TRADE behaviour.
+
+### Immediate priorities
+
+1. Close the signal-to-fill late-entry gap described above. Add regression
+   tests for a next-candle gap/ask that crosses the frozen late-entry limit.
+2. Finish the event-driven, after-cost, full-universe surge evaluation and
+   report real held-out results. Do not report fabricated or synthetic
+   metrics as market evidence; synthetic fixtures are for correctness tests.
+3. Audit surge label construction and feature timing for look-ahead,
+   overlapping labels, unclosed candles, survivorship/listing bias and
+   corporate-action contamination. Freeze label/feature versions.
+4. Validate the exit path against CR, GB and maximum adverse excursion.
+   Send concrete exit-path defects to the execution lane with file:line,
+   impact and a reproducible case.
+5. Remove remaining off-mission directional/SHORT/cross-venue research and
+   dead code in small, tested PRs. Keep legacy database and model-registry
+   reads compatible. No new architecture or model family until the baseline
+   has credible held-out evidence.
+6. Keep all runtime activity paper-only. Never enable live trading, use real
+   exchange credentials, mutate owner-local stores, or bypass promotion gates.
+
+### Status correction
+
+Merged work already visible in the inspected main history includes:
+- PR #299: surge-only decision proposal policy.
+- PR #302: removal of off-mission first-passage research.
+- PR #303: removal of unreachable SHORT support from Spot execution.
+
+Do not re-run these as if they are still pending. Re-check main and the
+current coordination files before assigning remaining cleanup. The older
+"VERIFIED SNAPSHOT" and queue entries above are historical notes, not
+evidence of current state; re-verify them against main before acting.
+
+
+## 19. RESEARCH LEAD, WORKER ROLES AND ACTIVE ASSIGNMENTS
+
+**Last live audit:** 24 December 2026 (Sydney). **Current main:** `2fa329702f10cc108d248b19bb93ccf1c00d43c4`. Sections 11 and 14 above are historical snapshots/queues; this Section 19 and GitHub issue [#334](https://github.com/NOMORE-M/crypto-ai-trader/issues/334) plus linked task issues govern current assignments.
+
+### Role split
+
+Research lead owns mission clarity, research, architecture, prioritisation, worker handoffs, acceptance criteria and evidence review. Research lead inspects GitHub code, source, tests, contracts, PRs, issues and worker reports, but does not run local commands, builds, tests, training, backtests, historical replay, quote capture, archive scans, owner-data diagnostics or data collection. Research lead does not merge/close PRs.
+
+Worker 1 owns paper execution, exchange adapters, order lifecycle, fill pricing, persistence, execution risk, protective exits and execution tests.
+
+Worker 2 owns market features, point-in-time context, surge labels, forecast/model contracts, calibration, decision policy, application orchestration and research-only evaluation code.
+
+Every active/next/blocked/deferred task must have one GitHub destination, one owner, priority, dependency, exact file scope, acceptance tests, exclusions and status. Keep source lanes separate. Every cross-worker handoff specifies field/type, units, cost basis, timestamps, persistence and legacy behavior.
+
+### Main checkpoint and completed work
+
+- Current main: `2fa329702f10cc108d248b19bb93ccf1c00d43c4`, commit 2026-12-24 05:09:57Z, PR #337 merge.
+- PR #324 established the surge-only forecast contract; no directional forecast heads.
+- PR #328 completed the bounded fixture inventory. It is synthetic/mocked only, not real event-frequency or OOS evidence.
+- PR #326 merged as `1f0f9a7e7f3fd1219545b663b85e2d4016e6e674`; W1's account order eligibility extraction is complete.
+- PR #329 merged as `e3b9d9dd7d21b3a68b5ca8c043a36aa0726df23c`; shared maximum-order-quantity gate is complete. W1's cross-review is APPROVED in issue #331 comment `8014713348`.
+- PR #336 merged as `4611d8259cc7791a75cec1e8080ccbf1565b7235`; paper fill accounting helpers were extracted while preserving the transaction boundary/order. Exact tested head `3cb5786d2729b7ab95d2f66e51c5d649e9b98f78) has owner VMware `ALL_BRANCHES=PASS` recorded in PR comment `8015261040`; the pasted summary has no suite totals. Actions separately showed 650 passed / 1 skipped on Python 3.11 and 3.12.
+- PR #337 merged as main `2fa329702f10cc108d248b19bb93ccf1c00d43c4`. It was a characterization-led, behavior-preserving Binance Spot submission-preflight extraction. W1 coordination records owner VMware `ALL_BRANCHES=PASS` at prior main `4611d8259cc7791a75cec1e8080ccbf1565b7235` and exact branch head `08015f98002bfbb3ce92af9bd4f13829ca8b5dee`; no suite totals were supplied. Actions Python 3.11/3.12 quality passed; the separate history job failed. This generic refactor does not itself improve surge detection or paper fill protection.
+
+### WORKER 2 — AI / research lane
+
+**P0 ACTIVE — canonical maximum entry unit cost: issue [#330](https://github.com/NOMORE-M/crypto-ai-trader/issues/330), PR [#338](https://github.com/NOMORE-M/crypto-ai-trader/pull/338).**
+
+- Branch: `w2/maximum-entry-unit-cost-20261224).
+- Current head: `adbc4cf2d52fea65211b4d87e1ca67baa9b91d4d); base main `2fa329702f10cc108d248b19bb93ccf1c00d43c4`; open/mergeable, 13 commits ahead / zero behind.
+- Ten-file scope: decision policy, shared OrderRequest field, application propagation, model-signal contract, W2 handoff/coordination, one docs change fragment, README status and focused tests. Do not edit paper matcher or SQLite execution code.
+- Frozen cap: positive finite Decimal `maximum_entry_unit_cost = L * (1 + 0.05 / 3)); L is the minimum low of twelve contiguous completed 5m quiet-base candles immediately before the feature candle; base width <=1%. Keep cap and quiet-base source context out of learned features. Missing/invalid/gapped/non-quiet/unsupported timeframe context fails closed. New model-generated LONG BUY cannot be built without cap. Legacy v1/v2 decisions and cap-less manual orders remain readable; reduce-only SELL has no cap.
+- Cost handoff to W1: maximum all-in quote-currency debit per base unit. Fresh BUY ask embeds spread; apply slippage once; round post-slippage price upward to price_increment when present; add one entry quote fee. Do not double-count spread or round-trip cost.
+- Latest Actions run `51515434979` on current head: Python 3.11 and 3.12 quality jobs both passed lint, type-check and tests. The separate history job fails because it requires `docs/CHANGE_HISTORY.md`; do not edit that file or workflow.
+- A previous owner VMware PASS exists only for older PR head `03f99a22675a8a0278ba2f1d0fbb1a96a4e28c78` against main `4611d8259cc7791a75cec1e8080ccbf1565b7235`. Main advanced via PR #337; this result does not validate current head/base. No exact-head VMware result or formal PR review is recorded for `adbc4cf...`.
+- Next: W2 must obtain exact-head owner VMware no-merge validation at main `2fa329...` plus branch `adbc4cf...`, record command/runtime/output, then request formal review/merge. Do not broaden the PR. This PR carries the decision/order contract only; it does **not** persist or enforce the cap at actual simulated fill.
+
+**P2 AFTER #330 HANDOFF — non-blocking review of merged PR [#336](https://github.com/NOMORE-M/crypto-ai-trader/pull/336).** Inspect only preserved SQLite transaction boundary, persistence statement order and two-slice partial-fill characterization. Record a concise verdict in the existing W2 review artifact/coordination and link from #334. It must not delay W1 #331; no code changes.
+
+**P1 AFTER #330 — production surge timing audit: issue [#332](https://github.com/NOMORE-M/crypto-ai-trader/issues/332).** Trace HistoricalOutcomeLabeler -> OutcomeLabel.is_surge/time_to_surge_seconds -> target construction -> calibrated surge_probability -> decision threshold -> evaluator. Determine whether production predicts +5% anywhere in the full horizon while first-third timing remains research-only. Deliver exact source/line evidence, timestamp/leakage/purging risks, entry-low implications and a versioned target recommendation. No label/feature edits or training; research lead reviews design.
+
+**P1 BLOCKED — point-in-time executable replay: issue [#333](https://github.com/NOMORE-M/crypto-ai-trader/issues/333).** Blocked on #332 and explicit research-lead design approval. Research-only evaluator in surge_evaluation.py, contract docs/contracts/model_signal.md, tests/test_surge_evaluation.py. Separate feature/signal/order/quote/fill/exit timestamps; no future quotes, impossible fills or free missing costs. Synthetic fixtures only while #94 remains open. Do not duplicate the production matcher.
+
+### WORKER 1 — execution lane
+
+**P0 BLOCKED — actual paper fill cost enforcement: issue [#331](https://github.com/NOMORE-M/crypto-ai-trader/issues/331), dependency PR [#338](https://github.com/NOMORE-M/crypto-ai-trader/pull/338) / issue #330.**
+
+- W1's #329 review is APPROVED and read-only #331 fill-path map is complete; do not repeat either.
+- Do not alter OrderRequest, SQLite order persistence or matcher until PR #338 is exact-head validated, reviewed and merged to current main.
+- After merge, W1 owns nullable SQLite persistence, idempotency equality, restore/restart and every paper BUY slice check before apply_fill().
+- Current paper execution paths after PR #336 remain: trading_execution.py:832 idempotency; :990 order schema; :1194,1232 restore/create; :3311 fresh ticker; :3369 execution price; :3413 _match_order; :3488 process_open_orders. PR #336 fill helpers: :1997 calculation, :2128 account/position persistence, :2196 order/fill/ledger persistence, :2318 apply_fill.
+- **Critical source gap:** capped surge BUY must require a fresh positive ask. Current _execution_price() chooses ticker.ask_price or ticker.last_price for BUY; last trade is not an executable ask. For capped BUY, missing/zero/stale ask means no fill even if last_price exists. Preserve uncapped legacy/manual behavior unless separately reviewed.
+- Fill basis: ask already embeds spread, BUY slippage once, upward tick rounding after slippage when price_increment exists, one quote fee. All-in unit debit = rounded_execution_price * (1 + fee_rate), Decimal only. Reject before apply_fill and any balance/position/reserved cash/fee/fill/PnL/ledger mutation. Preserve valid earlier partial slices; refuse later over-cap remainder and persist clear reason. Reduce-only SELL exempt.
+- Acceptance: gap-up; ask above cap while feature close passes; missing ask with last_price present; stale/future/mismatched quote; spread/slippage/tick/fee boundary; partial fill then breach; restart/idempotency; reduce-only unaffected; no mutation for rejected slice. Exact-head VMware result must state main SHA, branch SHA, command/runtime and output.
+
+**DEFERRED / PARKED — PR [#339](https://github.com/NOMORE-M/crypto-ai-trader/pull/339).** W1 branch w1/c10-symbol-rules-validation-extraction-20261224; head c1b428a08f8b6083cddbcd01af7dccd2d7d73c87; base current main 2fa329702f10cc108d248b19bb93ccf1c00d43c4; 6 ahead / 0 behind. Files: exchanges/base.py, tests/test_exchange_adapters.py, W1 coordination and one change fragment. It splits SymbolRules.validate_order() into helpers and pins ordered violations; intended behavior-preserving. Actions run 51515567104 passed Python 3.11/3.12 quality; legacy history job failed. This generic exchange cleanup does not advance the surge objective or unblock #331. Leave open/unmerged, no scope expansion or more generic C10 work before #338 -> #331.
+
+### Parked work and documentation
+
+- **PR [#335](https://github.com/NOMORE-M/crypto-ai-trader/pull/335), C8 historical-label extraction:** parked. Head `06d2489000532b677e3f8c803d298bd9d4ebfc3f), base `e3b9d9dd7d21b3a68b5ca8c043a36aa0726df23c`; current compare 14 ahead / 2 behind, diverged. Actions run `51477020003` Ruff I001 on Python 3.11/3.12; type-check/tests skipped. Owner VMware comment `8015330286` reports FAIL without diagnostics. Do not resume ahead of #338 -> #331 -> #332.
+- **PR [#327](https://github.com/NOMORE-M/crypto-ai-trader/pull/327), AGENTS documentation:** open, documentation only, head `8e0ecbaa7b7216b4d1d0b81929e0a2b7025e43`, base `4ebc5ac27b74ea0c4fa53ed46291bdbda13d575f`; current compare 8 ahead / 6 behind, diverged. Actions run `51479917479`: Python 3.11/3.12 quality pass; history job fails. Sync with main and refresh this section plus PR body before review; no Python tests claimed for docs.
+- Alternate docs branch docs/agents-surge-only-mission-20261223 remains stale/duplicate. No active W1 #331 implementation branch exists yet.
+
+### Canonical GitHub board and issue #94 hold
+
+- Issue [#334](https://github.com/NOMORE-M/crypto-ai-trader/issues/334) is the single cross-worker board. #330 -> #331 is the P0 handoff; #332 follows #330; #333 follows #332 and explicit design review. PR #336 review is non-blocking after #330 handoff.
+- Issue [#94](https://github.com/NOMORE-M/crypto-ai-trader/issues/94) remains OPEN. Last recorded owner evidence: 1,166/1,653 aligned 5m batches (70.54%), 487 unobserved slots, 230 gaps, longest gap 535 minutes; separate eight-candidate record had 63 selected signals and zero valid point-in-time spreads, after-cost metrics blank and no promoted candidate. 2,089/2,616 recent grid match was pre-split/pre-selection, not selected-signal held-out coverage. Exact-instrument corporate-action coverage remains unaccepted.
+- While #94 is open: no owner-local diagnostics, app GET/POST, quote capture, archive scans/backfill, training, replay, held-out economic evaluation, promotion or owner-data requests. Missing/stale/crossed quotes and incomplete corporate-action coverage fail closed.
+
+### Non-negotiable safeguards
+
+Keep TRADING_MODE=paper, LIVE_TRADING_ENABLED=false, APP_MODEL_TRAINING_ENABLED=false, credentials blank. No generic direction/SHORT work, no new collector, no unrelated cleanup or unsupported performance claims. Do not edit docs/CHANGE_HISTORY.md or workflow files to satisfy the legacy history gate. Research lead does not merge/close PRs or run local commands/tests/data work.
+
+### End-of-task reporting
+
+Every worker reports its issue/PR, exact head/base, files changed, acceptance results, command/runtime, exact owner VMware output, remaining blockers and next handoff. Hosted Actions are reported separately from owner VMware. Never claim a test, owner-data result or market evidence unless exact source/output is visible in GitHub.
+
