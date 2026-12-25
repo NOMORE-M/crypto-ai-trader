@@ -29,3 +29,10 @@ python --version
 ruff check src tests &&
 mypy &&
 pytest --cov=crypto_trader --cov-report=term-missing
+
+# The branch-specific report suite runs only when the tested worktree carries it.
+# This keeps a main-first no-merge batch valid when main predates the new report.
+if [[ -f "$REPO_ROOT/scripts/quote_pilot_report.py" && -f "$REPO_ROOT/scripts/test_quote_pilot_report.py" ]]; then
+    ruff check scripts/quote_pilot_report.py scripts/test_quote_pilot_report.py &&
+    pytest scripts/test_quote_pilot_report.py
+fi
