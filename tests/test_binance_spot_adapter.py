@@ -1341,7 +1341,6 @@ def test_limit_order_still_requires_reference_when_market_flags_are_false() -> N
     )
 
 
-
 @pytest.mark.asyncio
 async def test_binance_new_orders_fail_closed_without_startup_reconciliation(tmp_path) -> None:
     clock = FakeClock()
