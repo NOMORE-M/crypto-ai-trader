@@ -3473,7 +3473,7 @@ async def test_non_spot_paper_orders_fail_closed_and_keep_legacy_position_readab
     )
     clock = FakeClock()
     module, source = make_module(instrument, clock)
-    instrument_key = "\\x1f".join(
+    instrument_key = "\x1f".join(
         (
             instrument.exchange_id,
             instrument.market_type,
