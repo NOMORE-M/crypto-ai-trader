@@ -13,6 +13,7 @@ from crypto_trader.q_t_features import (
     QT_CONTINUOUS_FEATURE_NAMES,
     QT_MISSINGNESS_FEATURE_NAMES,
     QT_VECTOR_FEATURE_NAMES,
+    QTFeatureRow,
     QTFeatureValidationError,
     build_qt_feature_row,
 )
@@ -97,7 +98,7 @@ def build(
     *,
     feature_as_of: datetime | None = None,
     available_at: datetime | None = None,
-):
+) -> QTFeatureRow:
     cutoff = feature_as_of or candles[20].close_time
     return build_qt_feature_row(
         candles,
@@ -209,7 +210,7 @@ def test_prepending_older_candles_does_not_change_the_final_21_suffix_row() -> N
 
 def test_appending_future_candles_after_feature_cutoff_does_not_leak() -> None:
     candles = make_candles()
-    future = []
+    future: list[Candle] = []
     for index in range(21, 24):
         opened = BASE + FIVE_MINUTES * index
         future.append(
