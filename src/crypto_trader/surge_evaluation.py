@@ -492,10 +492,10 @@ class SurgeEventVariantMetrics:
     detected_event_count: int
     missed_event_count: int
     event_recall: Decimal | None
-    false_alert_episode_count: int
-    late_target_only_false_alerts: int
-    stop_first_false_alerts: int
-    no_event_false_alerts: int
+    false_alert_episode_count: int | None
+    late_target_only_false_alerts: int | None
+    stop_first_false_alerts: int | None
+    no_event_false_alerts: int | None
     complete_eligible_utc_days: tuple[str, ...]
     false_alert_episodes_per_complete_utc_day: Decimal | None
     eligible_instrument_day_count: int
@@ -1948,10 +1948,14 @@ def _complete_eligible_utc_scan_days(
                     break
             if not day_is_complete:
                 break
+            expected_horizon = dict(DEFAULT_SURGE_HORIZONS)[horizon_name]
             forecast_times = {
                 _aware_utc(point.features.as_of)
                 for point in item.forecasts
-                if point.forecast.horizon.name == horizon_name
+                if (
+                    point.forecast.horizon.name == horizon_name
+                    and point.forecast.horizon.duration == expected_horizon
+                )
             }
             if not expected_times.issubset(forecast_times):
                 day_is_complete = False
@@ -2030,10 +2034,10 @@ def evaluate_surge_event_episodes(
                     detected_event_count=0,
                     missed_event_count=0,
                     event_recall=None,
-                    false_alert_episode_count=0,
-                    late_target_only_false_alerts=0,
-                    stop_first_false_alerts=0,
-                    no_event_false_alerts=0,
+                    false_alert_episode_count=None,
+                    late_target_only_false_alerts=None,
+                    stop_first_false_alerts=None,
+                    no_event_false_alerts=None,
                     complete_eligible_utc_days=(),
                     false_alert_episodes_per_complete_utc_day=None,
                     eligible_instrument_day_count=0,
@@ -2071,6 +2075,10 @@ def evaluate_surge_event_episodes(
     for item in series:
         instrument_key = _instrument_key(item.instrument)
         for point in item.forecasts:
+            expected_horizon = dict(DEFAULT_SURGE_HORIZONS).get(point.forecast.horizon.name)
+            if expected_horizon is None or point.forecast.horizon.duration != expected_horizon:
+                exclusions["unsupported_or_mismatched_forecast_horizon"] += 1
+                continue
             forecast_key = (
                 instrument_key,
                 _aware_utc(point.features.as_of),
