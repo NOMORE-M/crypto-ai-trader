@@ -2846,7 +2846,9 @@ def evaluate_bidirectional_surge_events(
 
     instrument_keys = tuple(_instrument_key(item.instrument) for item in series)
     if len(set(instrument_keys)) != len(instrument_keys):
-        raise ValueError("A bidirectional evaluation universe cannot contain duplicate instruments.")
+        raise ValueError(
+            "A bidirectional evaluation universe cannot contain duplicate instruments."
+        )
     series_by_instrument = {
         _instrument_key(item.instrument): item for item in series
     }
