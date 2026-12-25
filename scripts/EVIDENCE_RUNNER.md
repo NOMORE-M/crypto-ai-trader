@@ -144,7 +144,10 @@ runner will also treat malformed, crossed, future or older-than-10-minute
 quotes as unavailable, never as zero spread. The spread is computed as
 `100 * (ask - bid) / midpoint`, matching the repository market-data feature.
 All eight horizons must have calibrated forecasts; missing/un-calibrated rows
-are not silently counted as no-signal outcomes.
+are not silently counted as no-signal outcomes. If any selected model signal
+lacks a positive feature-time spread or an executable historical tick/lot/
+minimum-rule result, the run writes an incomplete-evidence notice and emits
+no row/event performance metrics.
 
 ## Command and outputs
 
