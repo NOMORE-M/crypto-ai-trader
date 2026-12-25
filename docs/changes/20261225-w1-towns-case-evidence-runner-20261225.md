@@ -1,5 +1,5 @@
 # TOWNS reference-case runner
-- Add a gated, read-only runner for a reviewed Binance Spot cohort.
+- Add a gated, read-only runner for a reviewed Binance Spot cohort; selected signals without executable spread/filter support suppress all performance metrics.
 - Require EVIDENCE and issue #94 acceptance flags plus reviewed cohort/forecast manifests.
 - Reuse the frozen surge evaluator; no training, model fitting, registry access or live path.
 - Write public candles and summaries only under ignored data/research/towns-case/.
