@@ -1754,7 +1754,7 @@ def test_bidirectional_up_warning_requires_generation_strictly_before_target() -
     assert result.feature_snapshot_as_of < event_time
 
 
-def test_bidirectional_q_episode_identity_is_shared_across_horizons_and_features_are_compared() -> None:
+def test_bidirectional_q_identity_and_point_in_time_features() -> None:
     up_values = {
         "return_1": Decimal("0.03"),
         "return_3": Decimal("0.05"),
