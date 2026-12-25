@@ -373,8 +373,14 @@ class SymbolRules:
                 reasons.append("minimum_price_not_met")
             if self.maximum_price is not None and order.limit_price > self.maximum_price:
                 reasons.append("maximum_price_exceeded")
+        notional_check_applies = (
+            self.minimum_notional is not None
+            and (not is_market or self.minimum_notional_applies_to_market)
+            or self.maximum_notional is not None
+            and (not is_market or self.maximum_notional_applies_to_market)
+        )
         if price is None:
-            if self.minimum_notional is not None or self.maximum_notional is not None:
+            if notional_check_applies:
                 reasons.append("notional_reference_price_unavailable")
         else:
             notional = order.quantity * price
