@@ -263,6 +263,7 @@ def test_manifest_is_required_and_sha256_must_be_external_and_exact(
         ({"capture_commit": "not-a-commit"}, "capture_commit"),
         ({"window_end_utc": _utc_text(END_MS - CADENCE_MS)}, "exactly seven days"),
         ({"window_start_utc": _utc_text(START_MS + 1_000)}, "align"),
+        ({"window_start_utc": _utc_text(START_MS).replace("Z", "+00:00")}, "exact UTC format"),
         ({"frozen_at_utc": _utc_text(START_MS + 1_000)}, "frozen no later"),
         ({"instrument_count": 99}, "does not match"),
     ],
@@ -301,6 +302,14 @@ def test_manifest_rejects_missing_fields_duplicate_and_wrong_identity(
     wrong_scope = _manifest_document(instruments=[wrong_market])
     path, digest = _write_manifest(tmp_path, wrong_scope)
     with pytest.raises(QuotePilotReportError, match="outside"):
+        load_verified_manifest(path, digest)
+
+
+def test_manifest_rejects_oversized_input(tmp_path: Path) -> None:
+    path = tmp_path / "oversized.json"
+    path.write_bytes(b" " * (1_048_577))
+    digest = hashlib.sha256(path.read_bytes()).hexdigest()
+    with pytest.raises(QuotePilotReportError, match="1 MiB"):
         load_verified_manifest(path, digest)
 
 
