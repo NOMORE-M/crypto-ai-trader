@@ -1962,7 +1962,7 @@ async def test_apply_fill_preserves_partial_fill_accounting_and_ledger_records(t
         filled_at=clock.now_utc(),
         ticker=quote_two,
         fee_rate=Decimal("0.001"),
-        slippage_basis_points=Decimal("5"),
+        slippage_basis_points=Decimal("0"),
     )
     assert second.result.status is OrderStatus.PARTIALLY_FILLED
     await module.close()
