@@ -750,6 +750,32 @@ async def run_towns_case(
     )
     evaluation_config = SurgeEvaluationConfig()
     row_report = evaluate_surge_universe(series, config=evaluation_config)
+    unavailable_selected_signals = [
+        {
+            "identity": cohort[row.instrument_key]["identity"],
+            "feature_as_of_utc": row.feature_as_of,
+            "horizon": row.horizon,
+            "execution_unavailable_reason": row.execution_unavailable_reason,
+        }
+        for row in row_report.observations
+        if row.model_signal and row.execution_unavailable_reason is not None
+    ]
+    if unavailable_selected_signals:
+        output = create_output_directory(root, start_utc=start, end_utc=end, digest=cohort_digest)
+        failure = {
+            "status": "INCOMPLETE_SELECTED_SIGNAL_EXECUTION_EVIDENCE",
+            "reason": "A selected model signal lacks accepted point-in-time spread or historical filter execution support; no performance metrics are emitted.",
+            "unavailable_selected_signals": unavailable_selected_signals,
+            "cohort_manifest_sha256": cohort_digest,
+            "forecast_manifest_sha256": forecast_digest,
+        }
+        (output / "preflight-failure.json").write_text(
+            json.dumps(json_value(failure), indent=2, sort_keys=True) + "\\n",
+            encoding="utf-8",
+        )
+        raise EvidenceRunError(
+            f"{len(unavailable_selected_signals)} selected signals lack execution evidence; no metrics emitted (see {output})."
+        )
     horizon_order = {
         name: index for index, (name, _duration) in enumerate(DEFAULT_SURGE_HORIZONS)
     }
