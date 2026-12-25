@@ -358,7 +358,7 @@ def test_report_counts_full_window_edges_and_zero_row_instruments_read_only(
     assert btc["expected_buckets"] == 2_016
     assert btc["valid_buckets"] == 2
     assert btc["missing_bucket_count"] == 2_014
-    assert btc["coverage_rate"] == pytest.approx(2 / 2_016)
+    assert btc["coverage_rate"] == pytest.approx(round(2 / 2_016, 6))
     assert eth["stored_observations"] == 0
     assert eth["valid_buckets"] == 0
     assert eth["missing_bucket_count"] == 2_016
