@@ -460,6 +460,77 @@ async def test_partial_protective_sell_defers_remainder_when_bid_disappears() ->
 
 
 @pytest.mark.asyncio
+async def test_partial_protective_exit_survives_stale_quote_and_resumes_after_rebound() -> None:
+    instrument = make_instrument()
+    clock = FakeClock()
+    module, source = make_module(
+        instrument,
+        clock,
+        maximum_fill_quantity_per_tick=Decimal("0.5"),
+    )
+    opened = await module.submit_order(
+        make_order(instrument, clock, "stale-resume-protective-open", quantity="1")
+    )
+    assert opened.status is OrderStatus.PARTIALLY_FILLED
+    opened = (await module.process_open_orders())[0]
+    assert opened.status is OrderStatus.FILLED
+    await module.set_exit_plan(instrument, stop_loss_price=Decimal("96"))
+
+    source.set_quote(instrument, last="95", bid="94", ask="96")
+    first_exit = (await module.process_protective_exits())[0]
+    assert first_exit.status is OrderStatus.PARTIALLY_FILLED
+    assert first_exit.filled_quantity == Decimal("0.5")
+    protective_order_id = first_exit.client_order_id
+    assert protective_order_id.startswith("protect-")
+
+    stale_quote = MarketTicker(
+        instrument=instrument,
+        observed_at=clock.now_utc() - timedelta(seconds=60),
+        last_price=Decimal("100"),
+        bid_price=Decimal("99"),
+        ask_price=Decimal("101"),
+    )
+    rebound_quote = MarketTicker(
+        instrument=instrument,
+        observed_at=clock.now_utc(),
+        last_price=Decimal("100"),
+        bid_price=Decimal("99"),
+        ask_price=Decimal("101"),
+    )
+    # process_open_orders sees the stale quote first; the protective monitor
+    # then sees a valid rebound above the stop. The already-triggered residual
+    # must stay active rather than being cancelled and forgotten.
+    source.queue_tickers(stale_quote, rebound_quote)
+    still_open = (await module.process_protective_exits())[0]
+
+    assert still_open.client_order_id == protective_order_id
+    assert still_open.status is OrderStatus.PARTIALLY_FILLED
+    details = await module.get_order_details(protective_order_id)
+    assert details is not None
+    assert details.rejection_reasons == ()
+    assert len(details.fills) == 1
+    position = await module.get_position(instrument)
+    assert position.quantity == Decimal("0.5")
+    plan = await module.get_exit_plan(instrument)
+    assert plan is not None
+    assert plan.quantity == Decimal("0.5")
+
+    # A later fresh bid resumes the same residual MARKET SELL even though the
+    # last trade has rebounded above the original stop trigger.
+    source.set_quote(instrument, last="100", bid="99", ask="101")
+    resumed = (await module.process_protective_exits())[0]
+    assert resumed.client_order_id == protective_order_id
+    assert resumed.status is OrderStatus.FILLED
+    assert resumed.filled_quantity == Decimal("1")
+    assert (await module.get_position(instrument)).quantity == Decimal("0")
+    assert await module.get_exit_plan(instrument) is None
+    reconciliation = module.reconciliation_report()
+    assert reconciliation.consistent
+    assert reconciliation.issues == ()
+    await module.close()
+
+
+@pytest.mark.asyncio
 async def test_valid_bid_sell_preserves_lot_rounding_minimum_slippage_and_fee() -> None:
     instrument = Instrument(
         exchange_id="fixture",

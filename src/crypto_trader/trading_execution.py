@@ -3777,6 +3777,16 @@ class TradingExecutionModule(OrderExecutor):
                 try:
                     ticker = await self._get_valid_ticker(order.instrument)
                 except Exception as exc:
+                    if (
+                        order.reduce_only
+                        and order.order_type is OrderType.MARKET
+                        and order.client_order_id.startswith("protect-")
+                    ):
+                        # A triggered protective exit already owns this residual.
+                        # Preserve it across a transient invalid quote; the next
+                        # fresh bid can complete the same idempotent order.
+                        results.append(self._require_result(order.client_order_id))
+                        continue
                     self.store.set_order_state(
                         order.client_order_id,
                         OrderStatus.CANCELLED,
