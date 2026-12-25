@@ -35,6 +35,7 @@ from crypto_trader.foundation import (
     AppSettings,
     Instrument,
     MarketTicker,
+    OrderRequest,
     OrderSide,
     OrderStatus,
     TradeDirection,
@@ -2002,12 +2003,13 @@ async def test_application_uses_forecast_time_for_submission_and_post_submission
         prediction_horizon=HORIZON_5M,
     )
     clock_model = ClockGeneratedApplicationPredictionModel(application.clock)
+    assert application.prediction is not None
     application.prediction.model = clock_model
 
-    submitted_requests = []
+    submitted_requests: list[OrderRequest] = []
     original_submit = trading.submit_order
 
-    async def capture_submit(order):
+    async def capture_submit(order: OrderRequest):
         submitted_requests.append(order)
         return await original_submit(order)
 
@@ -2031,9 +2033,11 @@ async def test_application_uses_forecast_time_for_submission_and_post_submission
     assert len(submitted_requests) == 1
     order = submitted_requests[0]
     assert order.created_at == clock_model.generated_at
-    assert order.created_at >= application.market.candles_by_symbol[selected.symbol][-1].close_time + timedelta(
-        milliseconds=1
+    first_future_open = (
+        application.market.candles_by_symbol[selected.symbol][-1].close_time
+        + timedelta(milliseconds=1)
     )
+    assert order.created_at >= first_future_open
     assert len(received_quotes) >= 2
     assert all(received_at >= order.created_at for received_at in received_quotes[1:])
     await trading.close()
