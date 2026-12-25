@@ -14,7 +14,11 @@ from crypto_trader.ai_prediction_decision import (
 )
 from crypto_trader.foundation import Instrument
 from crypto_trader.market_intelligence import Candle, TrendRegime, VolatilityRegime
-from crypto_trader.surge_evaluation import SurgeForecastObservation, SurgeSymbolSeries, evaluate_surge_universe
+from crypto_trader.surge_evaluation import (
+    SurgeForecastObservation,
+    SurgeSymbolSeries,
+    evaluate_surge_universe,
+)
 from scripts import evidence_run
 
 
