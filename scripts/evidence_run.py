@@ -512,10 +512,8 @@ def load_forecast_manifest(
             for key, time, horizon in missing
         )[:5]
         raise EvidenceRunError(
-            (
-                f"Forecast manifest is incomplete: {len(missing)} "
-                f"exact scan/horizon rows missing; examples={samples}"
-            )
+            f"Forecast manifest is incomplete: {len(missing)} "
+            f"exact scan/horizon rows missing; examples={samples}"
         )
     if seen - expected:
         raise EvidenceRunError("Forecast manifest contains rows outside the observed scan grid.")
@@ -589,7 +587,7 @@ def count_candle_gaps(candles: Sequence[Candle]) -> int:
     ordered = sorted(candles, key=lambda candle: candle.open_time)
     return sum(
         max(0, int((right.open_time - left.open_time).total_seconds() // 300) - 1)
-        for left, right in zip(ordered, ordered[1:])
+        for left, right in zip(ordered, ordered[1:], strict=False)
     )
 
 
@@ -740,7 +738,7 @@ def render_markdown(summary: Mapping[str, object]) -> str:
         f"- Candle gaps by instrument: {summary['data_quality']['candle_gaps_by_instrument']}",
         f"- Conditional cohort exclusions: {event_report['exclusions']}",
         f"- Row-level evaluator exclusions: {row_report['exclusions']}",
-        f"- False-alert classes by horizon/window are in the machine-readable report.",
+        "- False-alert classes by horizon/window are in the machine-readable report.",
         "- Missing spreads remain unavailable, not zero-cost fills.",
         (
             "- After-cost aggregate metrics are withheld when selected-signal "
