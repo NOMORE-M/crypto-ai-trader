@@ -723,6 +723,55 @@ async def test_market_sell_minimum_notional_uses_executable_fill_price() -> None
     await module.close()
 
 
+@pytest.mark.asyncio
+async def test_sell_below_minimum_after_tick_rounding_leaves_financial_state_unchanged() -> None:
+    instrument = make_instrument(
+        min_notional=Decimal("100.075"),
+        price_increment=Decimal("0.05"),
+    )
+    clock = FakeClock()
+    module, source = make_module(
+        instrument,
+        clock,
+        fee_rate=Decimal("0.001"),
+        slippage_basis_points=Decimal("10"),
+    )
+    opened = await module.submit_order(
+        make_order(instrument, clock, "open-before-rounded-minimum")
+    )
+    assert opened.status is OrderStatus.FILLED
+    before = _paper_money_snapshot(module)
+
+    # Raw post-slippage proceeds are 100.0998, but the adverse SELL tick
+    # rounding reduces the executable fill price to 100.05 (< 100.075).
+    source.set_quote(instrument, last="100.5", bid="100.2", ask="101")
+    rejected = await module.submit_order(
+        make_order(
+            instrument,
+            clock,
+            "sell-below-rounded-minimum",
+            side=OrderSide.SELL,
+            reduce_only=True,
+        )
+    )
+
+    details = await module.get_order_details("sell-below-rounded-minimum")
+    assert rejected.status is OrderStatus.REJECTED
+    assert rejected.filled_quantity == Decimal("0")
+    assert rejected.fee_amount == Decimal("0")
+    assert details is not None
+    assert details.rejection_reasons == ("minimum_order_notional_not_met",)
+    assert details.fills == ()
+    assert _paper_money_snapshot(module) == before
+    position = await module.get_position(instrument)
+    assert position.quantity == Decimal("1")
+    assert position.mark_price == Decimal("101.15")
+    reconciliation = module.reconciliation_report()
+    assert reconciliation.consistent
+    assert reconciliation.issues == ()
+    await module.close()
+
+
 @pytest.mark.parametrize(
     ("later_bid", "expected_status"),
     (
