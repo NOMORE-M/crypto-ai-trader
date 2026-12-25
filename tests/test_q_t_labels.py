@@ -393,7 +393,10 @@ def test_q_episode_identity_is_horizon_neutral_and_event_ids_are_horizon_tau_spe
     )
     expected_episode_id = sha256(expected_payload.encode("utf-8")).hexdigest()
     assert {label.q_episode_id for label in result.labels} == {expected_episode_id}
-    assert all(label.event_evaluation_id.startswith(expected_episode_id + "|") for label in result.labels)
+    assert all(
+        label.event_evaluation_id.startswith(expected_episode_id + "|")
+        for label in result.labels
+    )
     assert all(label.feature_row_id == row.feature_row_id for label in result.labels)
 
 
