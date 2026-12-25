@@ -1172,13 +1172,18 @@ def make_bidirectional_q_series(
             instrument=instrument,
             **selected_features,
         )
-        forecast = replace(
-            point.forecast,
-            surge_probability=up_probability,
-        )
-        forecasts.append(
-            replace(point, features=features, forecast=forecast)
-        )
+        for horizon_name, horizon_duration in (
+            ("15m", timedelta(minutes=15)),
+            ("30m", timedelta(minutes=30)),
+        ):
+            forecast = replace(
+                point.forecast,
+                horizon=PredictionHorizon(horizon_name, horizon_duration),
+                surge_probability=up_probability,
+            )
+            forecasts.append(
+                replace(point, features=features, forecast=forecast)
+            )
     return SurgeSymbolSeries(
         instrument=instrument,
         timeframe="5m",
@@ -1800,7 +1805,9 @@ def test_bidirectional_q_episode_identity_is_shared_across_horizons_and_features
 
     comparison = report.feature_comparisons["15m|five"]
     assert comparison.up_event_feature_snapshot_count == 1
+    assert comparison.up_event_feature_snapshot_missing_count == 0
     assert comparison.down_event_feature_snapshot_count == 1
+    assert comparison.down_event_feature_snapshot_missing_count == 0
     assert "return_1" in comparison.common_numeric_feature_names
     assert comparison.up_feature_means["return_1"] == Decimal("0.03")
     assert comparison.down_feature_means["return_1"] == Decimal("-0.02")
