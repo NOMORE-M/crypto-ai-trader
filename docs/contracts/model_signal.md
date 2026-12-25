@@ -2,7 +2,7 @@
 
 **Status:** source-derived interface contract; descriptive, not an approval to trade.  
 **Owner:** Worker 2 (model/data contract); Worker 1 owns execution and risk integration.  
-**Source checked:** `src/crypto_trader/ai_prediction_decision.py`, `market_intelligence.py`, `learning_application.py`, and `trading_execution.py` on main `46324dbbab8f87c4293482e40580208aed988f93` (26 December 2026); issue #405 adds the paper forecast-to-order timestamp gate.
+**Source checked:** `src/crypto_trader/ai_prediction_decision.py`, `market_intelligence.py`, `learning_application.py`, and `trading_execution.py` on main `f60df830e893a925465cc83efbfd14c55b8aca73` (26 December 2026); issue #405 adds the paper forecast-to-order timestamp gate.
 
 This document records the current surge-only interface, the merged W2-2b decision eligibility rule, and the W2 P0 maximum-entry-unit-cost extension. The cost cap is decision/order metadata, not a learned model feature, training change or authorisation for live trading.
 
@@ -14,7 +14,7 @@ The current prediction path is:
 2. `PredictionFeatures.from_analysis(analysis)` rejects invalid or mismatched analysis and builds the version-neutral prediction input.
 3. `PredictionModel.predict(features, horizon)` returns one `ModelForecast` for that horizon. The model call is inference-only; it must not train or mutate model state.
 4. `TradeDecisionEngine.decide(...)` converts forecast probabilities, capabilities and an estimated round-trip cost into a `TradeDecision`.
-5. `AIPredictionDecisionModule.predict(...)` coordinates freshness, model-time and data-quality checks, then returns a `PredictionAssessment`.
+5. `AIPredictionDecisionModule.predict(...)` coordinates freshness, model-time and data-quality checks, samples runtime inference completion from its injected clock, then returns a `PredictionAssessment`.
 
 A `TradeDecision` is a model-derived proposal, not an order, position size, exchange-filter approval or independent risk approval. Every non-`NO_TRADE` decision retains `requires_risk_approval=True`.
 
