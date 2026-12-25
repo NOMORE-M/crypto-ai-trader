@@ -1272,6 +1272,9 @@ async def test_binance_exchange_info_filters_preserve_market_notional_flags() ->
         limit_order,
         reference_price=Decimal("100"),
     )
+    rate_limits = await adapter.get_rate_limits()
+    assert rate_limits[0].capacity == 6000
+    await adapter.close()
 
 
 @pytest.mark.parametrize(
@@ -1309,7 +1312,7 @@ def test_market_order_requires_reference_when_any_notional_bound_applies(
     )
 
 
-def test_limit_order_still_requires_reference_when_market_notional_flags_are_false() -> None:
+def test_limit_order_still_requires_reference_when_market_flags_are_false() -> None:
     clock = FakeClock()
     pair = instrument()
     rules = SymbolRules(
@@ -1337,9 +1340,6 @@ def test_limit_order_still_requires_reference_when_market_notional_flags_are_fal
         "notional_reference_price_unavailable",
     )
 
-    rate_limits = await adapter.get_rate_limits()
-    assert rate_limits[0].capacity == 6000
-    await adapter.close()
 
 
 @pytest.mark.asyncio
