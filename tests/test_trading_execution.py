@@ -2216,18 +2216,25 @@ async def test_legacy_fill_quote_columns_migrate_as_null_and_remain_readable(tmp
     await reopened.close()
 
 
+@pytest.mark.parametrize(
+    ("column", "value"),
+    (("reference_price", "123"), ("fee_rate", "0.002")),
+)
 @pytest.mark.asyncio
-async def test_reconciliation_rejects_inconsistent_fill_quote_provenance() -> None:
+async def test_reconciliation_rejects_inconsistent_fill_quote_provenance(
+    column: str,
+    value: str,
+) -> None:
     instrument = make_instrument()
     clock = FakeClock()
     module, _ = make_module(instrument, clock)
     opened = await module.submit_order(
-        make_order(instrument, clock, "tampered-quote-fill")
+        make_order(instrument, clock, f"tampered-quote-fill-{column}")
     )
     assert opened.status is OrderStatus.FILLED
     module.store._connection.execute(
-        "UPDATE paper_fills SET reference_price = '123' WHERE client_order_id = ?",
-        ("tampered-quote-fill",),
+        f"UPDATE paper_fills SET {column} = ? WHERE client_order_id = ?",
+        (value, f"tampered-quote-fill-{column}"),
     )
     report = module.reconcile()
     assert not report.consistent
