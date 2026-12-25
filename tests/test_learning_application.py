@@ -4171,7 +4171,6 @@ async def test_application_order_builder_copies_model_registry_identity() -> Non
     application.close()
 
 
-
 @pytest.mark.asyncio
 async def test_application_order_builder_rejects_legacy_short_and_no_trade() -> None:
     application, trading, selected = make_application_runtime(with_model=False)
@@ -4243,6 +4242,7 @@ def test_application_store_preserves_legacy_short_direction_text() -> None:
     diagnostics = store.decision_diagnostics("legacy-short-cycle")
     assert diagnostics["directional_count"] == 1
     store.close()
+
 
 def test_paper_router_uses_eligible_candidate_without_promoting_it(tmp_path) -> None:
     split = diverse_walk_forward_split()
