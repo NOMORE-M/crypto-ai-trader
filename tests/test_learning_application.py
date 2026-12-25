@@ -1472,8 +1472,14 @@ class FixedApplicationPredictionModel:
 class ClockGeneratedApplicationPredictionModel:
     """Returns a forecast generated at the injected clock's exact current instant."""
 
-    def __init__(self, clock: ApplicationTestClock) -> None:
+    def __init__(
+        self,
+        clock: ApplicationTestClock,
+        *,
+        generated_at_offset: timedelta = timedelta(0),
+    ) -> None:
         self.clock = clock
+        self.generated_at_offset = generated_at_offset
         self.generated_at: datetime | None = None
 
     def predict(
@@ -1481,7 +1487,7 @@ class ClockGeneratedApplicationPredictionModel:
         features: PredictionFeatures,
         horizon: PredictionHorizon,
     ) -> ModelForecast:
-        self.generated_at = self.clock.now_utc()
+        self.generated_at = self.clock.now_utc() + self.generated_at_offset
         return forecast_for(
             features,
             generated_at=self.generated_at,
@@ -1968,6 +1974,35 @@ async def test_application_skips_signal_after_forecast_horizon_has_expired() -> 
 
 
 @pytest.mark.asyncio
+async def test_application_rejects_future_generated_forecast_without_order() -> None:
+    application, trading, selected = make_application_runtime(
+        with_model=True,
+        timeframe="5m",
+        prediction_horizon=HORIZON_5M,
+    )
+    assert application.prediction is not None
+    application.prediction.model = ClockGeneratedApplicationPredictionModel(
+        application.clock,
+        generated_at_offset=timedelta(seconds=4),
+    )
+
+    summary = await application.run_cycle()
+
+    assert summary.status == "completed"
+    assert summary.directional_decisions == 0
+    assert summary.no_trade_decisions == 1
+    assert summary.orders_submitted == 0
+    assert (await trading.get_position(selected)).quantity == Decimal("0")
+    issue = application.store._connection.execute(
+        "SELECT stage FROM application_issues ORDER BY occurred_at_ms DESC LIMIT 1"
+    ).fetchone()
+    assert issue is not None
+    assert issue["stage"] == "prediction"
+    await trading.close()
+    application.close()
+
+
+@pytest.mark.asyncio
 async def test_application_waits_until_first_future_candle_opens_before_order() -> None:
     application, trading, selected = make_application_runtime(
         with_model=True,
@@ -2009,7 +2044,7 @@ async def test_application_uses_forecast_time_for_submission_and_post_submission
     submitted_requests: list[OrderRequest] = []
     original_submit = trading.submit_order
 
-    async def capture_submit(order: OrderRequest):
+    async def capture_submit(order: OrderRequest) -> Any:
         submitted_requests.append(order)
         return await original_submit(order)
 
