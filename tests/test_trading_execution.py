@@ -472,6 +472,7 @@ async def test_valid_bid_sell_preserves_lot_rounding_minimum_slippage_and_fee() 
         supports_short=False,
         min_quantity=Decimal("0.1"),
         min_notional=Decimal("10"),
+        price_increment=Decimal("0.05"),
         quantity_increment=Decimal("0.1"),
     )
     clock = FakeClock()
@@ -505,22 +506,25 @@ async def test_valid_bid_sell_preserves_lot_rounding_minimum_slippage_and_fee() 
 
     assert sold.status is OrderStatus.PARTIALLY_FILLED
     assert sold.filled_quantity == Decimal("0.3")
-    assert sold.average_fill_price == Decimal("108.891")
-    assert sold.fee_amount == Decimal("0.0326673")
+    assert sold.average_fill_price == Decimal("108.85")
+    assert sold.fee_amount == Decimal("0.032655")
     assert (await module.get_position(instrument)).quantity == Decimal("0.2")
 
     completed_sell = (await module.process_open_orders())[0]
     assert completed_sell.status is OrderStatus.FILLED
     assert completed_sell.filled_quantity == Decimal("0.5")
-    assert completed_sell.average_fill_price == Decimal("108.891")
-    assert completed_sell.fee_amount == Decimal("0.0544455")
+    assert completed_sell.average_fill_price == Decimal("108.85")
+    assert completed_sell.fee_amount == Decimal("0.054425")
     assert (await module.get_position(instrument)).quantity == Decimal("0")
+    reconciliation = module.reconciliation_report()
+    assert reconciliation.consistent
+    assert reconciliation.issues == ()
     await module.close()
 
 
 @pytest.mark.asyncio
 async def test_market_sell_keeps_valid_bid_slippage_and_single_fee() -> None:
-    instrument = make_instrument()
+    instrument = make_instrument(price_increment=Decimal("0.05"))
     clock = FakeClock()
     module, source = make_module(
         instrument,
@@ -545,8 +549,8 @@ async def test_market_sell_keeps_valid_bid_slippage_and_single_fee() -> None:
     )
 
     assert result.status is OrderStatus.FILLED
-    assert result.average_fill_price == Decimal("108.891")
-    assert result.fee_amount == Decimal("0.108891")
+    assert result.average_fill_price == Decimal("108.85")
+    assert result.fee_amount == Decimal("0.10885")
     assert (await module.get_position(instrument)).quantity == Decimal("0")
     await module.close()
 
@@ -1001,18 +1005,57 @@ async def test_capped_buy_requires_ask_and_never_falls_back_to_last_price() -> N
 
 
 @pytest.mark.asyncio
-async def test_uncapped_legacy_buy_keeps_last_price_fallback_when_ask_is_missing() -> None:
-    instrument = make_instrument()
+async def test_uncapped_legacy_buy_waits_for_ask_without_financial_mutation() -> None:
+    instrument = make_instrument(price_increment=Decimal("0.05"))
     clock = FakeClock()
-    module, source = make_module(instrument, clock)
-    source.set_quote(instrument, last="100", bid="99", ask=None)
+    module, source = make_module(
+        instrument,
+        clock,
+        fee_rate=Decimal("0.001"),
+        slippage_basis_points=Decimal("10"),
+    )
+    opened = await module.submit_order(
+        make_order(instrument, clock, "legacy-buy-no-ask-position")
+    )
+    assert opened.status is OrderStatus.FILLED
+    before_missing_ask = _paper_money_snapshot(module)
 
-    result = await module.submit_order(
-        make_order(instrument, clock, "legacy-buy-without-ask")
+    source.set_quote(instrument, last="90", bid="89", ask=None)
+    deferred = await module.submit_order(
+        make_order(
+            instrument,
+            clock,
+            "legacy-buy-without-ask",
+            quantity="0.5",
+        )
     )
 
-    assert result.status is OrderStatus.FILLED
-    assert result.average_fill_price == Decimal("100")
+    assert deferred.status is OrderStatus.OPEN
+    assert deferred.filled_quantity == Decimal("0")
+    assert deferred.fee_amount == Decimal("0")
+    assert _paper_money_snapshot(module) == before_missing_ask
+    details = await module.get_order_details("legacy-buy-without-ask")
+    assert details is not None
+    assert details.fills == ()
+    position = await module.get_position(instrument)
+    assert position.quantity == Decimal("1")
+    assert position.mark_price == Decimal("100")
+
+    still_deferred = (await module.process_open_orders())[0]
+    assert still_deferred.status is OrderStatus.OPEN
+    assert _paper_money_snapshot(module) == before_missing_ask
+    position = await module.get_position(instrument)
+    assert position.quantity == Decimal("1")
+    assert position.mark_price == Decimal("100")
+
+    source.set_quote(instrument, last="90", bid="90", ask="90.11")
+    resumed = (await module.process_open_orders())[0]
+    assert resumed.status is OrderStatus.FILLED
+    assert resumed.filled_quantity == Decimal("0.5")
+    assert resumed.average_fill_price == Decimal("90.25")
+    assert resumed.fee_amount == Decimal("0.045125")
+    position = await module.get_position(instrument)
+    assert position.quantity == Decimal("1.5")
     await module.close()
 
 
