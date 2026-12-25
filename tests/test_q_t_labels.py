@@ -1,0 +1,435 @@
+from __future__ import annotations
+
+from datetime import UTC, datetime, timedelta
+from decimal import Decimal
+from hashlib import sha256
+from dataclasses import replace
+
+import pytest
+
+from crypto_trader.foundation import Instrument
+from crypto_trader.market_intelligence import Candle
+from crypto_trader.q_t_features import build_qt_feature_row
+from crypto_trader.q_t_labels import (
+    QTLabelStatus,
+    QTOutcomeState,
+    _classify_outcome_state,
+    build_qt_outcome_labels,
+    default_qt_tau_variants,
+)
+
+BASE = datetime(2026, 1, 1, tzinfo=UTC)
+FIVE_MINUTES = timedelta(minutes=5)
+ONE_MILLISECOND = timedelta(milliseconds=1)
+ENTRY = Decimal("100")
+TARGET = ENTRY * Decimal("1.05")
+STOP = ENTRY * Decimal("0.94")
+
+
+def make_instrument(symbol: str = "TEST/USDT") -> Instrument:
+    return Instrument(
+        exchange_id="binance",
+        symbol=symbol,
+        base_asset=symbol.split("/", maxsplit=1)[0],
+        quote_asset="USDT",
+        market_type="crypto",
+        product_type="spot",
+        supports_long=True,
+        supports_short=False,
+    )
+
+
+def make_feature_row():
+    instrument = make_instrument()
+    candles = tuple(
+        Candle(
+            instrument=instrument,
+            timeframe="5m",
+            open_time=BASE + FIVE_MINUTES * index,
+            close_time=BASE + FIVE_MINUTES * index + FIVE_MINUTES - ONE_MILLISECOND,
+            open=Decimal("100.5"),
+            high=Decimal("101"),
+            low=Decimal("100"),
+            close=Decimal("100.5"),
+            base_volume=Decimal("100"),
+        )
+        for index in range(21)
+    )
+    feature_as_of = candles[-1].close_time
+    return build_qt_feature_row(
+        candles,
+        feature_as_of=feature_as_of,
+        available_at=feature_as_of,
+    )
+
+
+def make_future(
+    feature_row,
+    count: int,
+    *,
+    target_indices: tuple[int, ...] = (),
+    stop_indices: tuple[int, ...] = (),
+    entry: Decimal = ENTRY,
+) -> tuple[Candle, ...]:
+    anchor = feature_row.feature_as_of + ONE_MILLISECOND
+    instrument = make_instrument()
+    result: list[Candle] = []
+    target = entry * Decimal("1.05")
+    stop = entry * Decimal("0.94")
+    for index in range(count):
+        opened = anchor + FIVE_MINUTES * index
+        high = target if index in target_indices else entry + Decimal("4")
+        low = stop if index in stop_indices else entry - Decimal("1")
+        result.append(
+            Candle(
+                instrument=instrument,
+                timeframe="5m",
+                open_time=opened,
+                close_time=opened + FIVE_MINUTES - ONE_MILLISECOND,
+                open=entry,
+                high=high,
+                low=low,
+                close=entry,
+                base_volume=Decimal("10"),
+            )
+        )
+    return tuple(result)
+
+
+def build_labels(
+    feature_row,
+    candles: tuple[Candle, ...],
+    *,
+    available_at: datetime | None = None,
+    horizons: tuple[tuple[str, timedelta], ...] = (("15m", timedelta(minutes=15)),),
+    episode_start_feature_as_of: datetime | None = None,
+):
+    return build_qt_outcome_labels(
+        feature_row,
+        candles,
+        available_at=available_at or candles[-1].close_time,
+        horizons=horizons,
+        episode_start_feature_as_of=episode_start_feature_as_of,
+    )
+
+
+def only_label(result):
+    assert len(result.labels) == 1
+    return result.labels[0]
+
+
+def test_target_before_stop_within_primary_tau_is_early_target() -> None:
+    row = make_feature_row()
+    future = make_future(row, 3, target_indices=(0,))
+    label = only_label(build_labels(row, future))
+
+    assert label.status is QTLabelStatus.LABELLED
+    assert label.outcome_state is QTOutcomeState.EARLY_TARGET
+    assert label.entry_anchor_at == future[0].open_time
+    assert label.entry_anchor_at == row.feature_as_of + ONE_MILLISECOND
+    assert label.entry_price == ENTRY
+    assert label.target_price == TARGET
+    assert label.stop_price == STOP
+    assert label.target_touch_at == future[0].close_time
+    assert label.stop_touch_at is None
+    assert label.outcome_finalized_at == future[0].close_time
+    assert label.observed_through == future[-1].close_time
+
+
+def test_target_after_primary_tau_but_before_stop_is_late_target() -> None:
+    row = make_feature_row()
+    future = make_future(row, 3, target_indices=(1,))
+    label = only_label(build_labels(row, future))
+
+    assert label.outcome_state is QTOutcomeState.LATE_TARGET
+    assert label.target_touch_at == future[1].close_time
+    assert label.outcome_finalized_at == future[1].close_time
+
+
+def test_stop_only_path_is_stop_first() -> None:
+    row = make_feature_row()
+    future = make_future(row, 3, stop_indices=(0,))
+    label = only_label(build_labels(row, future))
+
+    assert label.outcome_state is QTOutcomeState.STOP_FIRST
+    assert label.target_touch_at is None
+    assert label.stop_touch_at == future[0].close_time
+    assert label.outcome_finalized_at == future[0].close_time
+
+
+def test_complete_path_with_neither_barrier_is_no_event() -> None:
+    row = make_feature_row()
+    future = make_future(row, 3)
+    label = only_label(build_labels(row, future))
+
+    assert label.outcome_state is QTOutcomeState.NO_EVENT
+    assert label.target_touch_at is None
+    assert label.stop_touch_at is None
+    assert label.outcome_finalized_at == future[-1].close_time
+    assert label.horizon_end_at == future[-1].close_time + ONE_MILLISECOND
+
+
+def test_exact_tau_boundary_is_inclusive() -> None:
+    anchor = BASE
+    tau = FIVE_MINUTES
+    assert _classify_outcome_state(
+        anchor=anchor,
+        tau=tau,
+        target_touch_at=anchor + tau,
+        stop_touch_at=None,
+    ) is QTOutcomeState.EARLY_TARGET
+    assert _classify_outcome_state(
+        anchor=anchor,
+        tau=tau,
+        target_touch_at=anchor + tau + ONE_MILLISECOND,
+        stop_touch_at=None,
+    ) is QTOutcomeState.LATE_TARGET
+
+
+def test_target_on_last_candle_before_horizon_end_is_included() -> None:
+    row = make_feature_row()
+    future = make_future(row, 3, target_indices=(2,))
+    label = only_label(build_labels(row, future))
+
+    assert label.outcome_state is QTOutcomeState.LATE_TARGET
+    assert label.target_touch_at == label.horizon_end_at - ONE_MILLISECOND
+
+
+def test_target_on_candle_opening_at_horizon_endpoint_is_excluded_from_path() -> None:
+    row = make_feature_row()
+    future = make_future(row, 4, target_indices=(3,))
+    label = only_label(build_labels(row, future))
+
+    assert label.outcome_state is QTOutcomeState.NO_EVENT
+    assert label.target_touch_at is None
+    assert label.observed_through == future[2].close_time
+
+
+def test_same_candle_target_and_stop_collision_is_always_stop_first() -> None:
+    row = make_feature_row()
+    future = make_future(row, 3, target_indices=(0,), stop_indices=(0,))
+    label = only_label(build_labels(row, future))
+
+    assert label.outcome_state is QTOutcomeState.STOP_FIRST
+    assert label.target_touch_at == future[0].close_time
+    assert label.stop_touch_at == future[0].close_time
+    assert label.outcome_finalized_at == future[0].close_time
+
+
+def test_target_after_an_earlier_stop_does_not_reverse_stop_first() -> None:
+    row = make_feature_row()
+    future = make_future(row, 3, target_indices=(1,), stop_indices=(0,))
+    label = only_label(build_labels(row, future))
+
+    assert label.outcome_state is QTOutcomeState.STOP_FIRST
+    assert label.stop_touch_at == future[0].close_time
+    assert label.target_touch_at == future[1].close_time
+    assert label.outcome_finalized_at == future[0].close_time
+
+
+def test_incomplete_horizon_is_censored_even_when_a_barrier_was_touched() -> None:
+    row = make_feature_row()
+    partial = make_future(row, 1, target_indices=(0,))
+    label = only_label(
+        build_labels(
+            row,
+            partial,
+            available_at=partial[-1].close_time,
+        )
+    )
+
+    assert label.status is QTLabelStatus.EXCLUDED
+    assert label.outcome_state is None
+    assert label.exclusion_reason == "incomplete_forward_horizon"
+    assert label.outcome_finalized_at is None
+
+
+@pytest.mark.parametrize(
+    ("mutation", "reason"),
+    [
+        ("gap", "candle_gap"),
+        ("duplicate", "duplicate_candle"),
+        ("out_of_order", "candle_order_invalid"),
+        ("identity", "instrument_identity_mismatch"),
+        ("timeframe", "timeframe_mismatch"),
+        ("short_close", "candle_close_boundary_invalid"),
+        ("no_anchor", "next_candle_anchor_missing"),
+    ],
+)
+def test_invalid_forward_paths_are_excluded_with_explicit_reasons(
+    mutation: str,
+    reason: str,
+) -> None:
+    row = make_feature_row()
+    future = list(make_future(row, 3))
+    if mutation == "gap":
+        future = [future[0], future[2]]
+    elif mutation == "duplicate":
+        future.insert(1, future[0])
+    elif mutation == "out_of_order":
+        future[1], future[2] = future[2], future[1]
+    elif mutation == "identity":
+        future[1] = replace(future[1], instrument=make_instrument("OTHER/USDT"))
+    elif mutation == "timeframe":
+        future[1] = replace(future[1], timeframe="1m")
+    elif mutation == "short_close":
+        future[1] = replace(
+            future[1],
+            close_time=future[1].close_time - ONE_MILLISECOND,
+        )
+    elif mutation == "no_anchor":
+        future = list(make_future(row, 3))[1:]
+
+    result = build_labels(
+        row,
+        tuple(future),
+        available_at=BASE + timedelta(days=2),
+    )
+    label = only_label(result)
+    assert label.status is QTLabelStatus.EXCLUDED
+    assert label.outcome_state is None
+    assert label.exclusion_reason == reason
+    assert result.exclusions[reason] == 1
+
+
+def test_non_aligned_horizon_endpoint_is_excluded_not_labelled() -> None:
+    row = make_feature_row()
+    future = make_future(row, 3)
+    result = build_labels(
+        row,
+        future,
+        horizons=(("7m", timedelta(minutes=7)),),
+    )
+
+    assert result.labels
+    assert all(label.status is QTLabelStatus.EXCLUDED for label in result.labels)
+    assert all(label.outcome_state is None for label in result.labels)
+    assert {label.exclusion_reason for label in result.labels} == {
+        "horizon_not_5m_aligned"
+    }
+
+
+def test_invalid_or_zero_forward_price_is_excluded() -> None:
+    row = make_feature_row()
+    future = list(make_future(row, 3))
+    object.__setattr__(future[1], "low", Decimal("0"))
+    label = only_label(build_labels(row, tuple(future)))
+
+    assert label.status is QTLabelStatus.EXCLUDED
+    assert label.outcome_state is None
+    assert label.exclusion_reason == "invalid_or_non_positive_price"
+
+
+def test_decimal_barriers_use_the_exact_entry_open_without_float_conversion() -> None:
+    row = make_feature_row()
+    entry = Decimal("123.45")
+    future = make_future(row, 3, entry=entry, target_indices=(0,))
+    label = only_label(build_labels(row, future))
+
+    assert label.entry_price == entry
+    assert label.target_price == entry * Decimal("1.05")
+    assert label.stop_price == entry * Decimal("0.94")
+    assert label.target_price == Decimal("129.6225")
+    assert label.stop_price == Decimal("116.0430")
+
+
+def test_feature_candle_is_not_part_of_the_forward_barrier_path() -> None:
+    row = make_feature_row()
+    future = make_future(row, 3)
+    label = only_label(build_labels(row, future))
+
+    assert row.feature_as_of < label.entry_anchor_at
+    assert label.target_touch_at is None
+    assert label.stop_touch_at is None
+    assert label.outcome_state is QTOutcomeState.NO_EVENT
+
+
+def test_q_episode_identity_is_horizon_neutral_and_event_ids_are_horizon_tau_specific() -> None:
+    row = make_feature_row()
+    episode_start = row.feature_as_of - FIVE_MINUTES
+    future = make_future(row, 6, target_indices=(0,))
+    result = build_labels(
+        row,
+        future,
+        available_at=future[-1].close_time,
+        horizons=(
+            ("15m", timedelta(minutes=15)),
+            ("30m", timedelta(minutes=30)),
+        ),
+        episode_start_feature_as_of=episode_start,
+    )
+
+    assert len({label.q_episode_id for label in result.labels}) == 1
+    assert len({label.event_evaluation_id for label in result.labels}) == len(result.labels)
+    expected_payload = "\x1f".join(
+        (*row.instrument_identity, "5m", episode_start.isoformat())
+    )
+    expected_episode_id = sha256(expected_payload.encode("utf-8")).hexdigest()
+    assert {label.q_episode_id for label in result.labels} == {expected_episode_id}
+    assert all(label.event_evaluation_id.startswith(expected_episode_id + "|") for label in result.labels)
+    assert all(label.feature_row_id == row.feature_row_id for label in result.labels)
+
+
+def test_tau_candidate_variants_are_deduplicated_but_remain_distinct() -> None:
+    variants = default_qt_tau_variants(
+        (
+            ("15m", timedelta(minutes=15)),
+            ("30m", timedelta(minutes=30)),
+            ("1h", timedelta(hours=1)),
+        )
+    )
+
+    assert variants["15m"] == (
+        ("primary_min_h3_15m", timedelta(minutes=5)),
+    )
+    assert variants["30m"] == (
+        ("primary_min_h3_15m", timedelta(minutes=10)),
+        ("fixed_5m", timedelta(minutes=5)),
+        ("fixed_15m", timedelta(minutes=15)),
+    )
+    assert variants["1h"] == (
+        ("primary_min_h3_15m", timedelta(minutes=15)),
+        ("horizon_third", timedelta(minutes=20)),
+        ("fixed_5m", timedelta(minutes=5)),
+        ("fixed_30m", timedelta(minutes=30)),
+    )
+
+
+def test_same_q_episode_gets_separate_labels_for_each_horizon_and_tau() -> None:
+    row = make_feature_row()
+    future = make_future(row, 6, target_indices=(1,))
+    result = build_labels(
+        row,
+        future,
+        available_at=future[-1].close_time,
+        horizons=(
+            ("15m", timedelta(minutes=15)),
+            ("30m", timedelta(minutes=30)),
+        ),
+    )
+
+    fifteen = [item for item in result.labels if item.horizon_name == "15m"]
+    thirty = [item for item in result.labels if item.horizon_name == "30m"]
+    assert len(fifteen) == 1
+    assert len(thirty) == 3
+    assert {item.q_episode_id for item in result.labels} == {fifteen[0].q_episode_id}
+    assert len({item.event_evaluation_id for item in result.labels}) == 4
+    assert all(item.outcome_state is QTOutcomeState.LATE_TARGET for item in result.labels)
+
+
+def test_missing_tail_candles_with_elapsed_horizon_are_excluded_not_negative() -> None:
+    row = make_feature_row()
+    partial = make_future(row, 2)
+    available_after_expiry = partial[-1].close_time + FIVE_MINUTES
+    label = only_label(
+        build_labels(
+            row,
+            partial,
+            available_at=available_after_expiry,
+        )
+    )
+
+    assert label.status is QTLabelStatus.EXCLUDED
+    assert label.outcome_state is None
+    assert label.exclusion_reason == "missing_forward_candles"
+    assert label.outcome_finalized_at is None
