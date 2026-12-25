@@ -2308,7 +2308,7 @@ async def test_legacy_fill_quote_columns_migrate_as_null_and_remain_readable(tmp
     assert fill.quote_bid_price is None and fill.quote_ask_price is None
     assert fill.quote_last_price is None and fill.reference_price is None
     assert fill.fee_rate is None and fill.slippage_basis_points is None
-    assert reopened.reconcile().consistent
+    assert (await reopened.reconcile()).consistent
     await reopened.close()
 
 
@@ -2336,7 +2336,7 @@ async def test_reconciliation_rejects_inconsistent_fill_quote_provenance(
         f"UPDATE paper_fills SET {column} = ? WHERE client_order_id = ?",
         (value, f"tampered-quote-fill-{column}"),
     )
-    report = module.reconcile()
+    report = await module.reconcile()
     assert not report.consistent
     assert any(issue.startswith("fill_quote_provenance_invalid:") for issue in report.issues)
     await module.close()
