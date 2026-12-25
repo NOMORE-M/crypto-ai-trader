@@ -6808,6 +6808,17 @@ class LocalApplicationOrchestrator:
                     first_future_candle_open = (
                         completed_candles[-1].close_time + timedelta(milliseconds=1)
                     )
+                    if submission_time < best.inference_completed_at:
+                        skipped += 1
+                        self._record_issue(
+                            cycle_id,
+                            "inference_not_completed_at_submission",
+                            ValueError(
+                                "Inference had not completed at paper order submission."
+                            ),
+                            _application_instrument_key(instrument),
+                        )
+                        continue
                     if submission_time < best.forecast.generated_at:
                         skipped += 1
                         self._record_issue(
