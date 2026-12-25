@@ -1676,8 +1676,8 @@ def test_bidirectional_evaluator_classifies_symmetric_up_and_down_events() -> No
     ("high", "low"),
     (
         ("105.8", "95.0"),  # both directional targets in one candle
-        ("106.6", "100"),   # UP target and DOWN adverse boundary
-        ("100", "94.4"),    # DOWN target and UP adverse boundary
+        ("105.8", "94.4"),  # UP target and UP adverse boundary
+        ("106.6", "95.0"),  # DOWN target and DOWN adverse boundary
     ),
 )
 def test_bidirectional_barrier_collisions_are_ambiguous(
