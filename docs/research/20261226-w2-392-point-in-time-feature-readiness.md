@@ -18,7 +18,7 @@ The smallest existing-candle candidate vector is:
 
 Use it only on a pinned Binance Spot instrument identity and one fixed 5m feature timeframe, with complete, contiguous, closed candles. Keep each optional field as `None` when absent and pair it with a frozen missingness indicator; a measured zero is not missing. This is a proposed input whitelist for the next interface-freeze task, not an implemented vector or an approval to train.
 
-The current linear encoder is broader: it hard-requires 15 base columns, including spread, top-of-book, regimes, context confidence and data-quality score; it also discovers additional feature names from training rows when no family allow-list is supplied (`learning_application.py:1313-1349,1447-1552,2126-2176`). The seven-key shortlist therefore cannot be assumed to be the current artifact schema. Issue #397 must freeze exact names, transforms, units, missingness and schema version before implementation or training.
+The current linear encoder is broader: its fixed artifact schema always reserves 15 base columns, including spread, top-of-book, regimes, context confidence and data-quality score. Those source values may be unavailable; the encoder maps them to numeric zero with corresponding `.is_missing` flags. It also discovers additional feature names from training rows when no family allow-list is supplied (`learning_application.py:1313-1349,1447-1552,2126-2176`). The seven-key shortlist therefore cannot be assumed to be the current artifact schema. Issue #397 must freeze exact names, transforms, units, missingness and schema version before implementation or training.
 
 ## Evidence table
 
