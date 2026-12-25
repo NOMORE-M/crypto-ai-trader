@@ -456,7 +456,11 @@ def _instrument_report(
     missing_buckets = 0
     invalid_buckets = 0
     duplicate_buckets = 0
-    for row_count, valid in zip(accumulator.bucket_rows, accumulator.bucket_valid):
+    for row_count, valid in zip(
+        accumulator.bucket_rows,
+        accumulator.bucket_valid,
+        strict=True,
+    ):
         if row_count == 0:
             missing_buckets += 1
         elif row_count > 1:
