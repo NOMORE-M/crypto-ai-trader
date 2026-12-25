@@ -3662,7 +3662,7 @@ async def test_process_open_orders_revalidates_persisted_order_before_quote_acce
     )
     clock = FakeClock()
     module, source = make_module(instrument, clock)
-    instrument_key = "\\x1f".join(
+    instrument_key = "\x1f".join(
         (
             instrument.exchange_id,
             instrument.market_type,
