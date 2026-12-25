@@ -1935,7 +1935,9 @@ async def test_apply_fill_preserves_partial_fill_accounting_and_ledger_records(t
     order = make_order(instrument, clock, "fill-accounting-characterization", quantity="2")
     assert module.store.create_order(order, clock.now_utc())
 
-    quote_one = MarketTicker(instrument, clock.now_utc(), Decimal("100"), Decimal("99"), Decimal("100"))
+    quote_one = MarketTicker(
+        instrument, clock.now_utc(), Decimal("100"), Decimal("99"), Decimal("100")
+    )
     first = module.store.apply_fill(
         order,
         quantity=Decimal("0.5"),
@@ -1948,7 +1950,9 @@ async def test_apply_fill_preserves_partial_fill_accounting_and_ledger_records(t
         slippage_basis_points=Decimal("5"),
     )
     assert first.result.status is OrderStatus.PARTIALLY_FILLED
-    quote_two = MarketTicker(instrument, clock.now_utc(), Decimal("110"), Decimal("109"), Decimal("110"))
+    quote_two = MarketTicker(
+        instrument, clock.now_utc(), Decimal("110"), Decimal("109"), Decimal("110")
+    )
     second = module.store.apply_fill(
         order,
         quantity=Decimal("0.5"),
@@ -2123,9 +2127,25 @@ async def test_fill_rejects_quote_observed_before_submission_without_accounting_
     order = make_order(instrument, clock, "impossible-fill-quote")
     assert module.store.create_order(order, clock.now_utc())
     before = _paper_money_snapshot(module)
-    old_quote = MarketTicker(instrument, clock.now_utc() - timedelta(seconds=1), Decimal("100"), Decimal("99"), Decimal("101"))
+    old_quote = MarketTicker(
+        instrument,
+        clock.now_utc() - timedelta(seconds=1),
+        Decimal("100"),
+        Decimal("99"),
+        Decimal("101"),
+    )
     with pytest.raises(PaperPortfolioError, match="outside order submission/fill time"):
-        module.store.apply_fill(order, Decimal("1"), Decimal("101"), Decimal("0"), Decimal("100"), clock.now_utc(), old_quote, Decimal("0"), Decimal("0"))
+        module.store.apply_fill(
+            order,
+            Decimal("1"),
+            Decimal("101"),
+            Decimal("0"),
+            Decimal("100"),
+            clock.now_utc(),
+            old_quote,
+            Decimal("0"),
+            Decimal("0"),
+        )
     assert _paper_money_snapshot(module) == before
     await module.close()
 
@@ -2182,7 +2202,13 @@ async def test_partial_market_order_rechecks_remaining_risk_at_the_fill_quote() 
         fee=Decimal("0"),
         mark_price=Decimal("100"),
         filled_at=clock.now_utc(),
-        ticker=MarketTicker(instrument, clock.now_utc(), Decimal("100"), Decimal("99"), Decimal("100")),
+        ticker=MarketTicker(
+            instrument,
+            clock.now_utc(),
+            Decimal("100"),
+            Decimal("99"),
+            Decimal("100"),
+        ),
         fee_rate=Decimal("0"),
         slippage_basis_points=Decimal("0"),
     )
