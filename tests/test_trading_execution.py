@@ -1935,6 +1935,9 @@ async def test_apply_fill_preserves_partial_fill_accounting_and_ledger_records(t
     order = make_order(instrument, clock, "fill-accounting-characterization", quantity="2")
     assert module.store.create_order(order, clock.now_utc())
 
+    quote_one = MarketTicker(
+        instrument, clock.now_utc(), Decimal("100"), Decimal("99"), Decimal("100")
+    )
     first = module.store.apply_fill(
         order,
         quantity=Decimal("0.5"),
@@ -1942,8 +1945,14 @@ async def test_apply_fill_preserves_partial_fill_accounting_and_ledger_records(t
         fee=Decimal("0.05"),
         mark_price=Decimal("100"),
         filled_at=clock.now_utc(),
+        ticker=quote_one,
+        fee_rate=Decimal("0.001"),
+        slippage_basis_points=Decimal("0"),
     )
     assert first.result.status is OrderStatus.PARTIALLY_FILLED
+    quote_two = MarketTicker(
+        instrument, clock.now_utc(), Decimal("110"), Decimal("109"), Decimal("110")
+    )
     second = module.store.apply_fill(
         order,
         quantity=Decimal("0.5"),
@@ -1951,6 +1960,9 @@ async def test_apply_fill_preserves_partial_fill_accounting_and_ledger_records(t
         fee=Decimal("0.055"),
         mark_price=Decimal("110"),
         filled_at=clock.now_utc(),
+        ticker=quote_two,
+        fee_rate=Decimal("0.001"),
+        slippage_basis_points=Decimal("0"),
     )
     assert second.result.status is OrderStatus.PARTIALLY_FILLED
     await module.close()
@@ -2054,6 +2066,337 @@ async def test_partial_market_fills_resume_until_order_is_complete() -> None:
 
 
 @pytest.mark.asyncio
+async def test_paper_fill_persists_side_specific_quote_and_cost_assumptions(tmp_path) -> None:
+    instrument = make_instrument()
+    clock = FakeClock()
+    path = str(tmp_path / "fill-quote-provenance.sqlite3")
+    module, source = make_module(
+        instrument,
+        clock,
+        database_path=path,
+        fee_rate=Decimal("0.002"),
+        slippage_basis_points=Decimal("12"),
+        maximum_fill_quantity_per_tick=Decimal("0.5"),
+    )
+    source.set_quote(instrument, last="100", bid="99", ask="101")
+    first = await module.submit_order(
+        make_order(instrument, clock, "quote-provenance-buy", quantity="1")
+    )
+    assert first.status is OrderStatus.PARTIALLY_FILLED
+    first_fill = (await module.get_order_details("quote-provenance-buy")).fills[0]
+    assert first_fill.quote_observed_at == clock.now_utc()
+    assert first_fill.quote_bid_price == Decimal("99")
+    assert first_fill.quote_ask_price == Decimal("101")
+    assert first_fill.quote_last_price == Decimal("100")
+    assert first_fill.reference_price == Decimal("101")
+    assert first_fill.fee_rate == Decimal("0.002")
+    assert first_fill.slippage_basis_points == Decimal("12")
+
+    clock.advance(timedelta(seconds=1))
+    source.set_quote(instrument, last="105", bid="104", ask="106")
+    second = (await module.process_open_orders())[0]
+    assert second.status is OrderStatus.FILLED
+    details = await module.get_order_details("quote-provenance-buy")
+    assert details is not None
+    assert [fill.reference_price for fill in details.fills] == [Decimal("101"), Decimal("106")]
+    assert [fill.quote_last_price for fill in details.fills] == [Decimal("100"), Decimal("105")]
+    await module.close()
+
+    reopened, _ = make_module(
+        instrument,
+        clock,
+        database_path=path,
+        fee_rate=Decimal("0.009"),
+        slippage_basis_points=Decimal("90"),
+    )
+    restored = await reopened.get_order_details("quote-provenance-buy")
+    assert restored is not None
+    assert restored.fills == details.fills
+    assert restored.fills[0].fee_rate == Decimal("0.002")
+    assert restored.fills[0].slippage_basis_points == Decimal("12")
+    listed_fills = reopened.store.list_fills("USDT")
+    assert [fill.reference_price for fill in listed_fills] == [
+        Decimal("101"),
+        Decimal("106"),
+    ]
+    await reopened.close()
+
+
+@pytest.mark.asyncio
+async def test_reduce_only_sell_fill_persists_bid_reference_and_nullable_ask() -> None:
+    instrument = make_instrument()
+    clock = FakeClock()
+    module, source = make_module(instrument, clock)
+    opened = await module.submit_order(
+        make_order(instrument, clock, "quote-sell-open")
+    )
+    assert opened.status is OrderStatus.FILLED
+    sell_quote = MarketTicker(instrument, clock.now_utc(), Decimal("100"), Decimal("99"), None)
+    source.tickers[instrument.symbol] = sell_quote
+    result = await module.submit_order(
+        make_order(
+            instrument,
+            clock,
+            "quote-sell-close",
+            side=OrderSide.SELL,
+            reduce_only=True,
+        )
+    )
+    assert result.status is OrderStatus.FILLED
+    fill = (await module.get_order_details("quote-sell-close")).fills[0]
+    assert fill.quote_bid_price == Decimal("99")
+    assert fill.quote_ask_price is None
+    assert fill.reference_price == Decimal("99")
+    await module.close()
+
+
+@pytest.mark.asyncio
+async def test_reconciliation_reconstructs_buy_and_sell_tick_rounded_fill_prices() -> None:
+    instrument = make_instrument(price_increment=Decimal("0.1"))
+    clock = FakeClock()
+    module, source = make_module(
+        instrument,
+        clock,
+        fee_rate=Decimal("0.001"),
+        slippage_basis_points=Decimal("5"),
+    )
+    source.set_quote(instrument, last="100", bid="99.9", ask="100.2")
+    opened = await module.submit_order(
+        make_order(instrument, clock, "quote-price-audit-open")
+    )
+    assert opened.status is OrderStatus.FILLED
+    entry_fill = (await module.get_order_details("quote-price-audit-open")).fills[0]
+    assert entry_fill.reference_price == Decimal("100.2")
+    assert entry_fill.price == Decimal("100.3")
+
+    source.set_quote(instrument, last="101", bid="100.2", ask="100.4")
+    closed = await module.submit_order(
+        make_order(
+            instrument,
+            clock,
+            "quote-price-audit-close",
+            side=OrderSide.SELL,
+            reduce_only=True,
+        )
+    )
+    assert closed.status is OrderStatus.FILLED
+    exit_fill = (await module.get_order_details("quote-price-audit-close")).fills[0]
+    assert exit_fill.reference_price == Decimal("100.2")
+    assert exit_fill.price == Decimal("100.1")
+    assert (await module.reconcile()).consistent
+    await module.close()
+
+
+@pytest.mark.asyncio
+async def test_reconciliation_reconstructs_limit_caps_with_nullable_opposite_quotes() -> None:
+    instrument = make_instrument(price_increment=Decimal("0.1"))
+    clock = FakeClock()
+    module, source = make_module(
+        instrument,
+        clock,
+        fee_rate=Decimal("0.001"),
+        slippage_basis_points=Decimal("5"),
+    )
+    source.tickers[instrument.symbol] = MarketTicker(
+        instrument,
+        clock.now_utc(),
+        Decimal("100"),
+        None,
+        Decimal("100.2"),
+    )
+    opened = await module.submit_order(
+        make_order(
+            instrument,
+            clock,
+            "quote-limit-audit-open",
+            order_type=OrderType.LIMIT,
+            limit_price="100.2",
+        )
+    )
+    assert opened.status is OrderStatus.FILLED
+    entry_fill = (await module.get_order_details("quote-limit-audit-open")).fills[0]
+    assert entry_fill.quote_bid_price is None
+    assert entry_fill.reference_price == Decimal("100.2")
+    assert entry_fill.price == Decimal("100.2")
+
+    source.tickers[instrument.symbol] = MarketTicker(
+        instrument,
+        clock.now_utc(),
+        Decimal("100.5"),
+        Decimal("100.2"),
+        None,
+    )
+    closed = await module.submit_order(
+        make_order(
+            instrument,
+            clock,
+            "quote-limit-audit-close",
+            side=OrderSide.SELL,
+            order_type=OrderType.LIMIT,
+            limit_price="100.2",
+            reduce_only=True,
+        )
+    )
+    assert closed.status is OrderStatus.FILLED
+    exit_fill = (await module.get_order_details("quote-limit-audit-close")).fills[0]
+    assert exit_fill.quote_ask_price is None
+    assert exit_fill.reference_price == Decimal("100.2")
+    assert exit_fill.price == Decimal("100.2")
+    assert (await module.reconcile()).consistent
+    await module.close()
+
+
+@pytest.mark.parametrize("quote_offset_seconds", (-1, 1))
+@pytest.mark.asyncio
+async def test_fill_rejects_quote_outside_submission_to_fill_window_without_mutation(
+    quote_offset_seconds: int,
+) -> None:
+    instrument = make_instrument()
+    clock = FakeClock()
+    module, _ = make_module(instrument, clock)
+    order = make_order(instrument, clock, f"impossible-fill-quote-{quote_offset_seconds}")
+    assert module.store.create_order(order, clock.now_utc())
+    before = _paper_money_snapshot(module)
+    invalid_quote = MarketTicker(
+        instrument,
+        clock.now_utc() + timedelta(seconds=quote_offset_seconds),
+        Decimal("100"),
+        Decimal("99"),
+        Decimal("101"),
+    )
+    with pytest.raises(PaperPortfolioError, match="outside order submission/fill time"):
+        module.store.apply_fill(
+            order,
+            Decimal("1"),
+            Decimal("101"),
+            Decimal("0"),
+            Decimal("100"),
+            clock.now_utc(),
+            invalid_quote,
+            Decimal("0"),
+            Decimal("0"),
+        )
+    assert _paper_money_snapshot(module) == before
+    await module.close()
+
+
+@pytest.mark.asyncio
+async def test_legacy_fill_quote_columns_migrate_as_null_and_remain_readable(tmp_path) -> None:
+    instrument = make_instrument()
+    clock = FakeClock()
+    path = str(tmp_path / "legacy-fill-quote.sqlite3")
+    module, _ = make_module(instrument, clock, database_path=path)
+    opened = await module.submit_order(
+        make_order(instrument, clock, "legacy-quote-fill")
+    )
+    assert opened.status is OrderStatus.FILLED
+    await module.close()
+    with sqlite3.connect(path) as connection:
+        for column in (
+            "quote_observed_at",
+            "quote_bid_price",
+            "quote_ask_price",
+            "quote_last_price",
+            "reference_price",
+            "fee_rate",
+            "slippage_basis_points",
+        ):
+            connection.execute(f"ALTER TABLE paper_fills DROP COLUMN {column}")
+    reopened, _ = make_module(instrument, clock, database_path=path)
+    fill = (await reopened.get_order_details("legacy-quote-fill")).fills[0]
+    assert fill.quote_observed_at is None
+    assert fill.quote_bid_price is None and fill.quote_ask_price is None
+    assert fill.quote_last_price is None and fill.reference_price is None
+    assert fill.fee_rate is None and fill.slippage_basis_points is None
+    assert (await reopened.reconcile()).consistent
+    await reopened.close()
+
+
+@pytest.mark.parametrize(
+    ("column", "value"),
+    (
+        ("reference_price", "123"),
+        ("fee_rate", "0.002"),
+        ("price", "123"),
+    ),
+)
+@pytest.mark.asyncio
+async def test_reconciliation_rejects_inconsistent_fill_quote_provenance(
+    column: str,
+    value: str,
+) -> None:
+    instrument = make_instrument()
+    clock = FakeClock()
+    module, _ = make_module(instrument, clock)
+    opened = await module.submit_order(
+        make_order(instrument, clock, f"tampered-quote-fill-{column}")
+    )
+    assert opened.status is OrderStatus.FILLED
+    module.store._connection.execute(
+        f"UPDATE paper_fills SET {column} = ? WHERE client_order_id = ?",
+        (value, f"tampered-quote-fill-{column}"),
+    )
+    report = await module.reconcile()
+    assert not report.consistent
+    assert any(issue.startswith("fill_quote_provenance_invalid:") for issue in report.issues)
+    await module.close()
+
+
+@pytest.mark.parametrize("legacy_provenance", (False, True), ids=("new-fill", "legacy-fill"))
+@pytest.mark.asyncio
+async def test_reconciliation_rejects_fill_side_mismatch_even_with_zero_spread(
+    legacy_provenance: bool,
+) -> None:
+    instrument = make_instrument()
+    clock = FakeClock()
+    module, source = make_module(
+        instrument,
+        clock,
+        fee_rate=Decimal("0.001"),
+        slippage_basis_points=Decimal("0"),
+    )
+    source.set_quote(instrument, last="100", bid="100", ask="100")
+    client_order_id = f"zero-spread-side-audit-{legacy_provenance}"
+    opened = await module.submit_order(
+        make_order(instrument, clock, client_order_id, side=OrderSide.BUY)
+    )
+    assert opened.status is OrderStatus.FILLED
+    fill_row = module.store._connection.execute(
+        "SELECT fill_id FROM paper_fills WHERE client_order_id = ?",
+        (client_order_id,),
+    ).fetchone()
+    assert fill_row is not None
+    fill_id = int(fill_row["fill_id"])
+
+    if legacy_provenance:
+        module.store._connection.execute(
+            """
+            UPDATE paper_fills
+            SET side = ?, quote_observed_at = NULL, quote_bid_price = NULL,
+                quote_ask_price = NULL, quote_last_price = NULL,
+                reference_price = NULL, fee_rate = NULL,
+                slippage_basis_points = NULL
+            WHERE fill_id = ?
+            """,
+            (OrderSide.SELL.value, fill_id),
+        )
+    else:
+        module.store._connection.execute(
+            "UPDATE paper_fills SET side = ? WHERE fill_id = ?",
+            (OrderSide.SELL.value, fill_id),
+        )
+
+    report = await module.reconcile()
+
+    assert not report.consistent
+    assert f"fill_side_order_side_mismatch:{fill_id}" in report.issues
+    if legacy_provenance:
+        assert not any(
+            issue.startswith("fill_quote_provenance_") for issue in report.issues
+        )
+    await module.close()
+
+@pytest.mark.asyncio
 async def test_partial_market_order_rechecks_remaining_risk_at_the_fill_quote() -> None:
     instrument = make_instrument()
     clock = FakeClock()
@@ -2071,6 +2414,15 @@ async def test_partial_market_order_rechecks_remaining_risk_at_the_fill_quote() 
         fee=Decimal("0"),
         mark_price=Decimal("100"),
         filled_at=clock.now_utc(),
+        ticker=MarketTicker(
+            instrument,
+            clock.now_utc(),
+            Decimal("100"),
+            Decimal("99"),
+            Decimal("100"),
+        ),
+        fee_rate=Decimal("0"),
+        slippage_basis_points=Decimal("0"),
     )
     fill_quote = MarketTicker(
         instrument=instrument,
