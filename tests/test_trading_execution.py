@@ -2150,7 +2150,6 @@ async def test_reduce_only_sell_fill_persists_bid_reference_and_nullable_ask() -
     await module.close()
 
 
-@pytest.mark.parametrize("quote_offset_seconds", (-1, 1))
 @pytest.mark.asyncio
 async def test_reconciliation_reconstructs_buy_and_sell_tick_rounded_fill_prices() -> None:
     instrument = make_instrument(price_increment=Decimal("0.1"))
@@ -2247,6 +2246,7 @@ async def test_reconciliation_reconstructs_limit_caps_with_nullable_opposite_quo
     await module.close()
 
 
+@pytest.mark.parametrize("quote_offset_seconds", (-1, 1))
 @pytest.mark.asyncio
 async def test_fill_rejects_quote_outside_submission_to_fill_window_without_mutation(
     quote_offset_seconds: int,
