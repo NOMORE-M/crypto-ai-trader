@@ -3271,11 +3271,18 @@ class TradingExecutionModule(OrderExecutor):
                 try:
                     self._validate_market_ticker(order.instrument, ticker)
                 except PaperPortfolioError as exc:
-                    reason = (
-                        "market_ticker_instrument_mismatch"
-                        if ticker.instrument != order.instrument
-                        else f"market_ticker_unavailable:{type(exc).__name__}"
-                    )
+                    age_seconds = (
+                        _aware_utc(self.clock.now_utc(), "clock time")
+                        - ticker.observed_at
+                    ).total_seconds()
+                    if ticker.instrument != order.instrument:
+                        reason = "market_ticker_instrument_mismatch"
+                    elif age_seconds < -_FUTURE_TOLERANCE.total_seconds():
+                        reason = "market_ticker_unavailable:future_quote"
+                    elif age_seconds > self.config.maximum_ticker_age_seconds:
+                        reason = "market_ticker_unavailable:stale_quote"
+                    else:
+                        reason = f"market_ticker_unavailable:{type(exc).__name__}"
                     self.store.set_order_state(
                         order.client_order_id,
                         OrderStatus.REJECTED,
