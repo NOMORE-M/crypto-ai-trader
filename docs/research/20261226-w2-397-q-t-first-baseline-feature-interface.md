@@ -1,9 +1,9 @@
 # W2-397 — Q_t first-baseline feature/data interface
 
-**Status:** design/specification only; not a production implementation approval.  
+**Status:** accepted design/specification plus a separately authorised isolated Q_t feature-row implementation under issue #413; not a production implementation approval.  
 **Source baseline:** current main `dad53938799333e6978dea93b269affb9ed3a264` (W2 PR #402 merged).  
 **Depends on:** accepted design #344/#353/#356, synthetic evaluator #362/#358, and the point-in-time source audit in #392.  
-**Scope:** exact input/forecast/evaluator interface plus a synthetic-only test plan. No source, test, model, label, inference, decision or execution behavior is changed.
+**Scope:** exact input/forecast/evaluator interface plus a synthetic-only test plan. The base #397 change is documentation-only; issue #413 separately authorises the isolated feature-row builder and synthetic tests, with no production model, label, inference, decision or execution behavior changes.
 
 ## 1. Contract decision
 
@@ -142,7 +142,7 @@ Current production constants on the source head remain `model_schema_version=2`,
 
 For a separately approved implementation, use the new Q_t feature/forecast schema identifiers above plus a Q_t population/label fingerprint that includes the exact source cohort, timeframe, Q_t definition, horizon/τ, outcome rules and feature contract. Bump the relevant model-artifact/candidate-evaluation compatibility version when the new schema is introduced. Preserve legacy v1/v2 readers and old registry rows; never route an old full-horizon v2 artifact into the new early forecast, silently relabel its probability, or migrate/overwrite its saved JSON. Bump market-feature definition only if the source feature definitions themselves change; bump production decision policy only if a future approved decision actually consumes the new early probability.
 
-## 8. Synthetic-only test plan (not implemented or run)
+## 8. Synthetic-only test plan and implementation boundary
 
 | Test group | Required fixture / assertion |
 |---|---|
@@ -158,7 +158,7 @@ For a separately approved implementation, use the new Q_t feature/forecast schem
 | Evaluator integration | Forecast rows join only by exact feature_row_id and H/τ. Adjacent Q rows count one physical episode per H/τ; same q_episode_id persists across H/τ while event_evaluation_id differs. Missing/late forecast does not turn an actual early event into no_event. Earliest strict pre-event warning only; no cross-horizon pooling. |
 | Re-arm / denominators | Re-arm waits for maximum finalisation over all rows/horizons and twelve post-boundary reset bars; incomplete outcomes censor. Missing scan slots exclude a UTC day; missing forecasts do not; an empty cohort has no evaluable days. |
 
-Test files to target only after a separate implementation approval: `tests/test_market_intelligence.py` for candle/feature projection; `tests/test_learning_application.py` for vector/schema/missingness and split compatibility; `tests/test_surge_evaluation.py` for four-state forecast/evaluator joins, H/τ/event identity and timestamp boundaries. This issue itself adds no tests and claims no test results.
+The feature-row portion of this plan is implemented separately under #413 in `src/crypto_trader/q_t_features.py` with synthetic tests in `tests/test_q_t_features.py`. The remaining `tests/test_learning_application.py` and `tests/test_surge_evaluation.py` items cover future, separately scoped four-state forecast/evaluator integration; they are not part of #413.
 
 ## 9. Blockers before implementation or evidence
 
@@ -182,10 +182,10 @@ Test files to target only after a separate implementation approval: `tests/test_
 
 ## Safety and evidence status
 
-Design/specification only. No production code, tests, label, features, model, forecast, inference, decision or execution changes; no model fitting, calibration, training, artifacts, registry access, threshold selection, owner data, market-data capture, public archive download, backfill, replay, OOS/economic evaluation, promotion, TOWNS runner, testnet or live activity. Existing source/tests were inspected, not run. No market/OOS result is claimed. Issue #94 remains OPEN / NOT ACCEPTED; training remains disabled and the TOWNS runner hard-locked.
+The #397 deliverable is the design contract. The separate #413 branch adds only the isolated Q_t feature-row module and synthetic tests. No production prediction vector, forecast, label, inference, decision or execution path changes; no model fitting, calibration, training, artefacts, registry access, threshold selection, owner data, market-data capture, public archive download, backfill, replay, OOS/economic evaluation, promotion, TOWNS runner, testnet or live activity. No tests are claimed as run until owner VMware exact-head validation. No market/OOS result is claimed. Issue #94 remains OPEN / NOT ACCEPTED; training remains disabled and the TOWNS runner hard-locked.
 
 **Proposed interface:** `q_t_feature_schema_v1` + `q_t_early_forecast_schema_v1` (documentation-only identifiers; no source constants or runtime DTOs added).  
-**Next gate:** research-lead acceptance of this exact interface and separate authorization before any implementation. Historical Q_t cohort admission and owner-data evidence remain separately gated.
+**Next gate:** owner VMware exact-head validation of the isolated #413 feature-row implementation before its merge. The independently queued #418 synthetic four-state labeler starts only after #413 completes and merges. Historical Q_t cohort admission and owner-data evidence remain separately gated.
 
 
 ## Addendum — exact-suffix implementation contract (#413, 26 December 2026)
