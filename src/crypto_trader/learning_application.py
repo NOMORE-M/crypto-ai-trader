@@ -8443,16 +8443,12 @@ class LocalApplicationOrchestrator:
     ) -> OrderRequest | None:
         if self.config.order_notional <= _ZERO:
             return None
-        if decision.direction is TradeDirection.LONG:
-            if decision.maximum_entry_unit_cost is None:
-                return None
-            side = OrderSide.BUY
-            reference_price = ticker.ask_price or ticker.last_price
-        elif decision.direction is TradeDirection.SHORT:
-            side = OrderSide.SELL
-            reference_price = ticker.bid_price or ticker.last_price
-        else:
+        if decision.direction is not TradeDirection.LONG:
             return None
+        if decision.maximum_entry_unit_cost is None:
+            return None
+        side = OrderSide.BUY
+        reference_price = ticker.ask_price or ticker.last_price
         if reference_price <= _ZERO:
             return None
         quantity = _application_round_down(
@@ -8483,9 +8479,7 @@ class LocalApplicationOrchestrator:
             model_id=decision.model_id,
             model_version=decision.model_version,
             model_registry_status=model_registry_status,
-            maximum_entry_unit_cost=(
-                decision.maximum_entry_unit_cost if side is OrderSide.BUY else None
-            ),
+            maximum_entry_unit_cost=decision.maximum_entry_unit_cost,
         )
 
     def _update_decision_order_link(
