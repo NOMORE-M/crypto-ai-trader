@@ -2070,9 +2070,18 @@ async def test_paper_fill_persists_side_specific_quote_and_cost_assumptions(tmp_
     instrument = make_instrument()
     clock = FakeClock()
     path = str(tmp_path / "fill-quote-provenance.sqlite3")
-    module, source = make_module(instrument, clock, database_path=path, fee_rate=Decimal("0.002"), slippage_basis_points=Decimal("12"), maximum_fill_quantity_per_tick=Decimal("0.5"))
+    module, source = make_module(
+        instrument,
+        clock,
+        database_path=path,
+        fee_rate=Decimal("0.002"),
+        slippage_basis_points=Decimal("12"),
+        maximum_fill_quantity_per_tick=Decimal("0.5"),
+    )
     source.set_quote(instrument, last="100", bid="99", ask="101")
-    first = await module.submit_order(make_order(instrument, clock, "quote-provenance-buy", quantity="1"))
+    first = await module.submit_order(
+        make_order(instrument, clock, "quote-provenance-buy", quantity="1")
+    )
     assert first.status is OrderStatus.PARTIALLY_FILLED
     first_fill = (await module.get_order_details("quote-provenance-buy")).fills[0]
     assert first_fill.quote_observed_at == clock.now_utc()
@@ -2093,7 +2102,13 @@ async def test_paper_fill_persists_side_specific_quote_and_cost_assumptions(tmp_
     assert [fill.quote_last_price for fill in details.fills] == [Decimal("100"), Decimal("105")]
     await module.close()
 
-    reopened, _ = make_module(instrument, clock, database_path=path, fee_rate=Decimal("0.009"), slippage_basis_points=Decimal("90"))
+    reopened, _ = make_module(
+        instrument,
+        clock,
+        database_path=path,
+        fee_rate=Decimal("0.009"),
+        slippage_basis_points=Decimal("90"),
+    )
     restored = await reopened.get_order_details("quote-provenance-buy")
     assert restored is not None
     assert restored.fills == details.fills
@@ -2107,10 +2122,21 @@ async def test_reduce_only_sell_fill_persists_bid_reference_and_nullable_ask() -
     instrument = make_instrument()
     clock = FakeClock()
     module, source = make_module(instrument, clock)
-    assert (await module.submit_order(make_order(instrument, clock, "quote-sell-open"))).status is OrderStatus.FILLED
+    opened = await module.submit_order(
+        make_order(instrument, clock, "quote-sell-open")
+    )
+    assert opened.status is OrderStatus.FILLED
     sell_quote = MarketTicker(instrument, clock.now_utc(), Decimal("100"), Decimal("99"), None)
     source.tickers[instrument.symbol] = sell_quote
-    result = await module.submit_order(make_order(instrument, clock, "quote-sell-close", side=OrderSide.SELL, reduce_only=True))
+    result = await module.submit_order(
+        make_order(
+            instrument,
+            clock,
+            "quote-sell-close",
+            side=OrderSide.SELL,
+            reduce_only=True,
+        )
+    )
     assert result.status is OrderStatus.FILLED
     fill = (await module.get_order_details("quote-sell-close")).fills[0]
     assert fill.quote_bid_price == Decimal("99")
@@ -2156,10 +2182,21 @@ async def test_legacy_fill_quote_columns_migrate_as_null_and_remain_readable(tmp
     clock = FakeClock()
     path = str(tmp_path / "legacy-fill-quote.sqlite3")
     module, _ = make_module(instrument, clock, database_path=path)
-    assert (await module.submit_order(make_order(instrument, clock, "legacy-quote-fill"))).status is OrderStatus.FILLED
+    opened = await module.submit_order(
+        make_order(instrument, clock, "legacy-quote-fill")
+    )
+    assert opened.status is OrderStatus.FILLED
     await module.close()
     with sqlite3.connect(path) as connection:
-        for column in ("quote_observed_at", "quote_bid_price", "quote_ask_price", "quote_last_price", "reference_price", "fee_rate", "slippage_basis_points"):
+        for column in (
+            "quote_observed_at",
+            "quote_bid_price",
+            "quote_ask_price",
+            "quote_last_price",
+            "reference_price",
+            "fee_rate",
+            "slippage_basis_points",
+        ):
             connection.execute(f"ALTER TABLE paper_fills DROP COLUMN {column}")
     reopened, _ = make_module(instrument, clock, database_path=path)
     fill = (await reopened.get_order_details("legacy-quote-fill")).fills[0]
@@ -2176,8 +2213,14 @@ async def test_reconciliation_rejects_inconsistent_fill_quote_provenance() -> No
     instrument = make_instrument()
     clock = FakeClock()
     module, _ = make_module(instrument, clock)
-    assert (await module.submit_order(make_order(instrument, clock, "tampered-quote-fill"))).status is OrderStatus.FILLED
-    module.store._connection.execute("UPDATE paper_fills SET reference_price = '123' WHERE client_order_id = ?", ("tampered-quote-fill",))
+    opened = await module.submit_order(
+        make_order(instrument, clock, "tampered-quote-fill")
+    )
+    assert opened.status is OrderStatus.FILLED
+    module.store._connection.execute(
+        "UPDATE paper_fills SET reference_price = '123' WHERE client_order_id = ?",
+        ("tampered-quote-fill",),
+    )
     report = module.reconcile()
     assert not report.consistent
     assert any(issue.startswith("fill_quote_provenance_invalid:") for issue in report.issues)
