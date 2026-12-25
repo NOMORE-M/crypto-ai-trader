@@ -632,6 +632,13 @@ class PaperFill:
     model_id: str | None = None
     model_version: str | None = None
     model_registry_status: str | None = None
+    quote_observed_at: datetime | None = None
+    quote_bid_price: Decimal | None = None
+    quote_ask_price: Decimal | None = None
+    quote_last_price: Decimal | None = None
+    reference_price: Decimal | None = None
+    fee_rate: Decimal | None = None
+    slippage_basis_points: Decimal | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -1073,7 +1080,14 @@ class SQLitePaperTradingStore:
                 fee_amount TEXT NOT NULL,
                 fee_currency TEXT NOT NULL,
                 realised_pnl TEXT NOT NULL,
-                filled_at TEXT NOT NULL
+                filled_at TEXT NOT NULL,
+                quote_observed_at TEXT,
+                quote_bid_price TEXT,
+                quote_ask_price TEXT,
+                quote_last_price TEXT,
+                reference_price TEXT,
+                fee_rate TEXT,
+                slippage_basis_points TEXT
             );
 
             CREATE INDEX IF NOT EXISTS idx_paper_fills_order
@@ -1149,6 +1163,14 @@ class SQLitePaperTradingStore:
         self._ensure_model_attribution_columns()
         self._ensure_maximum_entry_unit_cost_column()
         self._ensure_protective_exit_provenance_column()
+        self._ensure_fill_quote_provenance_columns()
+
+    def _ensure_fill_quote_provenance_columns(self) -> None:
+        """Add nullable quote provenance fields; legacy fills remain unknown."""
+        columns = {str(row["name"]) for row in self._connection.execute("PRAGMA table_info(paper_fills)")}
+        for name in ("quote_observed_at", "quote_bid_price", "quote_ask_price", "quote_last_price", "reference_price", "fee_rate", "slippage_basis_points"):
+            if name not in columns:
+                self._connection.execute(f"ALTER TABLE paper_fills ADD COLUMN {name} TEXT")
 
     def _ensure_model_attribution_columns(self) -> None:
         """Add nullable model provenance columns without disturbing existing ledger rows."""
@@ -1392,6 +1414,13 @@ class SQLitePaperTradingStore:
                             str(row["model_registry_status"])
                             if row["model_registry_status"] is not None else None
                         ),
+                        quote_observed_at=_parse_timestamp(fill["quote_observed_at"]),
+                        quote_bid_price=Decimal(fill["quote_bid_price"]) if fill["quote_bid_price"] is not None else None,
+                        quote_ask_price=Decimal(fill["quote_ask_price"]) if fill["quote_ask_price"] is not None else None,
+                        quote_last_price=Decimal(fill["quote_last_price"]) if fill["quote_last_price"] is not None else None,
+                        reference_price=Decimal(fill["reference_price"]) if fill["reference_price"] is not None else None,
+                        fee_rate=Decimal(fill["fee_rate"]) if fill["fee_rate"] is not None else None,
+                        slippage_basis_points=Decimal(fill["slippage_basis_points"]) if fill["slippage_basis_points"] is not None else None,
                     )
                     for fill in fills
                 ),
@@ -1546,6 +1575,13 @@ class SQLitePaperTradingStore:
                     f.fee_currency AS fill_fee_currency,
                     f.realised_pnl AS fill_realised_pnl,
                     f.filled_at AS fill_filled_at,
+                    f.quote_observed_at AS fill_quote_observed_at,
+                    f.quote_bid_price AS fill_quote_bid_price,
+                    f.quote_ask_price AS fill_quote_ask_price,
+                    f.quote_last_price AS fill_quote_last_price,
+                    f.reference_price AS fill_reference_price,
+                    f.fee_rate AS fill_fee_rate,
+                    f.slippage_basis_points AS fill_slippage_basis_points,
                     o.*
                 FROM paper_fills AS f
                 JOIN paper_orders AS o ON o.client_order_id = f.client_order_id
@@ -1574,6 +1610,13 @@ class SQLitePaperTradingStore:
                     str(row["model_registry_status"])
                     if row["model_registry_status"] is not None else None
                 ),
+                quote_observed_at=_parse_timestamp(row["fill_quote_observed_at"]),
+                quote_bid_price=Decimal(row["fill_quote_bid_price"]) if row["fill_quote_bid_price"] is not None else None,
+                quote_ask_price=Decimal(row["fill_quote_ask_price"]) if row["fill_quote_ask_price"] is not None else None,
+                quote_last_price=Decimal(row["fill_quote_last_price"]) if row["fill_quote_last_price"] is not None else None,
+                reference_price=Decimal(row["fill_reference_price"]) if row["fill_reference_price"] is not None else None,
+                fee_rate=Decimal(row["fill_fee_rate"]) if row["fill_fee_rate"] is not None else None,
+                slippage_basis_points=Decimal(row["fill_slippage_basis_points"]) if row["fill_slippage_basis_points"] is not None else None,
             )
             for row in rows
         )
@@ -2267,6 +2310,9 @@ class SQLitePaperTradingStore:
         price: Decimal,
         fee: Decimal,
         now: datetime,
+        ticker: MarketTicker,
+        fee_rate: Decimal,
+        slippage_basis_points: Decimal,
     ) -> None:
         utc_day = now.date().isoformat()
         daily_row = connection.execute(
@@ -2294,8 +2340,10 @@ class SQLitePaperTradingStore:
             """
             INSERT INTO paper_fills (
                 client_order_id, instrument_key, side, quantity, price,
-                fee_amount, fee_currency, realised_pnl, filled_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                fee_amount, fee_currency, realised_pnl, filled_at,
+                quote_observed_at, quote_bid_price, quote_ask_price,
+                quote_last_price, reference_price, fee_rate, slippage_basis_points
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 order.client_order_id,
@@ -2307,6 +2355,13 @@ class SQLitePaperTradingStore:
                 order.instrument.quote_asset,
                 str(accounting.realised_pnl),
                 _timestamp(now),
+                _timestamp(ticker.observed_at),
+                str(ticker.bid_price) if ticker.bid_price is not None else None,
+                str(ticker.ask_price) if ticker.ask_price is not None else None,
+                str(ticker.last_price),
+                str(ticker.ask_price if order.side is OrderSide.BUY else ticker.bid_price),
+                str(fee_rate),
+                str(slippage_basis_points),
             ),
         )
         for asset, amount, entry_type in (
@@ -2388,11 +2443,30 @@ class SQLitePaperTradingStore:
         fee: Decimal,
         mark_price: Decimal,
         filled_at: datetime,
+        ticker: MarketTicker,
+        fee_rate: Decimal,
+        slippage_basis_points: Decimal,
     ) -> PaperOrderDetails:
-        """Atomically update order, cash, margin, position, daily P&L and ledger."""
+        """Atomically persist fill accounting and its exact quote snapshot."""
         if quantity <= _ZERO or price <= _ZERO or fee < _ZERO:
             raise ValueError("Fill quantity/price must be positive and fee non-negative.")
         now = _aware_utc(filled_at, "filled_at")
+        observed_at = _aware_utc(ticker.observed_at, "quote observed_at")
+        reference_price = ticker.ask_price if order.side is OrderSide.BUY else ticker.bid_price
+        if ticker.instrument != order.instrument:
+            raise PaperPortfolioError("Fill quote instrument does not match the order.")
+        if observed_at < order.created_at or observed_at > now:
+            raise PaperPortfolioError("Fill quote timestamp is outside order submission/fill time.")
+        for name, value in (("last", ticker.last_price), ("reference", reference_price)):
+            if value is None or not value.is_finite() or value <= _ZERO:
+                raise PaperPortfolioError(f"Fill quote {name} price is invalid.")
+        for name, value in (("bid", ticker.bid_price), ("ask", ticker.ask_price)):
+            if value is not None and (not value.is_finite() or value <= _ZERO):
+                raise PaperPortfolioError(f"Fill quote {name} price is invalid.")
+        if ticker.bid_price is not None and ticker.ask_price is not None and ticker.bid_price > ticker.ask_price:
+            raise PaperPortfolioError("Fill quote bid exceeds ask.")
+        if (not fee_rate.is_finite() or fee_rate < _ZERO or fee_rate >= Decimal("0.10") or not slippage_basis_points.is_finite() or slippage_basis_points < _ZERO or slippage_basis_points >= _TEN_THOUSAND):
+            raise PaperPortfolioError("Fill fee/slippage assumptions are invalid.")
         key = _instrument_key(order.instrument)
 
         with self._transaction() as connection:
@@ -2420,6 +2494,9 @@ class SQLitePaperTradingStore:
                 price,
                 fee,
                 now,
+                ticker,
+                fee_rate,
+                slippage_basis_points,
             )
 
         details = self.get_order_details(order.client_order_id)
@@ -2936,6 +3013,36 @@ class SQLitePaperTradingStore:
         return daily_pnl_from_fills, realised_pnl_from_fills
 
     @staticmethod
+    def _audit_fill_quote_provenance(order_rows: Sequence[sqlite3.Row], fill_rows: Sequence[sqlite3.Row], issues: list[str]) -> None:
+        """Validate new quote snapshots while allowing wholly unknown legacy rows."""
+        orders = {str(row["client_order_id"]): row for row in order_rows}
+        fields = ("quote_observed_at", "quote_bid_price", "quote_ask_price", "quote_last_price", "reference_price", "fee_rate", "slippage_basis_points")
+        for fill in fill_rows:
+            fid = str(fill["fill_id"])
+            if all(fill[name] is None for name in fields):
+                continue
+            if any(fill[name] is None for name in ("quote_observed_at", "quote_last_price", "reference_price", "fee_rate", "slippage_basis_points")):
+                issues.append(f"fill_quote_provenance_incomplete:{fid}")
+                continue
+            order = orders.get(str(fill["client_order_id"]))
+            if order is None:
+                continue
+            try:
+                observed = _parse_timestamp(str(fill["quote_observed_at"]))
+                submitted = _parse_timestamp(str(order["created_at"]))
+                filled = _parse_timestamp(str(fill["filled_at"]))
+                last, reference = Decimal(fill["quote_last_price"]), Decimal(fill["reference_price"])
+                fee_rate, slippage = Decimal(fill["fee_rate"]), Decimal(fill["slippage_basis_points"])
+                bid = Decimal(fill["quote_bid_price"]) if fill["quote_bid_price"] is not None else None
+                ask = Decimal(fill["quote_ask_price"]) if fill["quote_ask_price"] is not None else None
+                expected = ask if str(fill["side"]) == OrderSide.BUY.value else bid
+                valid = (observed is not None and submitted is not None and filled is not None and submitted <= observed <= filled and last.is_finite() and last > _ZERO and reference.is_finite() and reference > _ZERO and (bid is None or (bid.is_finite() and bid > _ZERO)) and (ask is None or (ask.is_finite() and ask > _ZERO)) and (bid is None or ask is None or bid <= ask) and fee_rate.is_finite() and _ZERO <= fee_rate < Decimal("0.10") and slippage.is_finite() and _ZERO <= slippage < _TEN_THOUSAND and expected is not None and reference == expected)
+                if not valid:
+                    issues.append(f"fill_quote_provenance_invalid:{fid}")
+            except (InvalidOperation, TypeError, ValueError):
+                issues.append(f"fill_quote_provenance_invalid:{fid}")
+
+    @staticmethod
     def _audit_protective_plan_consistency(
         plan_rows: Sequence[sqlite3.Row],
         position_by_key: dict[str, sqlite3.Row],
@@ -3066,6 +3173,7 @@ class SQLitePaperTradingStore:
         daily_pnl_from_fills, realised_pnl_from_fills = (
             self._audit_order_fill_consistency(order_rows, fill_rows, issues)
         )
+        self._audit_fill_quote_provenance(order_rows, fill_rows, issues)
 
         base_flows: dict[str, Decimal] = {}
         collateral_flows: dict[str, Decimal] = {}
@@ -3738,6 +3846,9 @@ class TradingExecutionModule(OrderExecutor):
                 fee,
                 ticker.last_price,
                 self.clock.now_utc(),
+                ticker,
+                self.config.fee_rate,
+                self.config.slippage_basis_points,
             )
         except TradingExecutionError as exc:
             self.store.set_order_state(
