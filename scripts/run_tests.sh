@@ -26,6 +26,7 @@ printf 'Repository: %s\n' "$REPO_ROOT"
 printf 'Commit: %s\n' "$(git rev-parse HEAD)"
 python --version
 
-ruff check src tests &&
+ruff check src tests scripts/quote_pilot_report.py scripts/test_quote_pilot_report.py &&
 mypy &&
-pytest --cov=crypto_trader --cov-report=term-missing
+pytest --cov=crypto_trader --cov-report=term-missing &&
+pytest scripts/test_quote_pilot_report.py
