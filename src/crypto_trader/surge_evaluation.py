@@ -518,6 +518,101 @@ class SurgeEventEvaluationReport:
     empty_eligible_cohort: bool
 
 
+
+@dataclass(frozen=True, slots=True)
+class SurgeBidirectionalEventEpisodeResult:
+    """One Q episode classified observationally for one horizon and early window."""
+
+    event_evaluation_id: str
+    q_episode_id: str
+    instrument_key: str
+    symbol: str
+    horizon: str
+    tau_id: str
+    tau: timedelta
+    source_row_ids: tuple[str, ...]
+    event_direction: Literal["UP", "DOWN", "NONE", "AMBIGUOUS", "CENSORED"]
+    event_time: datetime | None
+    is_early_event: bool
+    first_up_alert_generated_at: datetime | None
+    first_up_warning_generated_at: datetime | None
+    warning_lead_seconds: Decimal | None
+    up_model_event_class: Literal[
+        "up_detected",
+        "up_missed",
+        "late_up_target",
+        "down_opposite_up_alert",
+        "down_without_up_alert",
+        "no_event_false_up_alert",
+        "no_alert",
+        "ambiguous",
+        "censored",
+    ]
+    feature_snapshot_as_of: datetime | None
+
+
+@dataclass(frozen=True, slots=True)
+class SurgeDirectionalEpisodeMetrics:
+    """Event counts and the existing UP-only forecast's relationship to one class."""
+
+    direction: Literal["UP", "DOWN", "NONE"]
+    episode_count: int
+    early_event_count: int
+    late_event_count: int
+    up_model_detected_early_event_count: int | None
+    up_model_missed_early_event_count: int | None
+    unmatched_by_up_only_model_early_event_count: int
+    nonmatching_up_alert_count: int
+    nonmatching_up_alert_count_on_complete_days: int
+    nonmatching_up_alerts_per_complete_utc_day: Decimal | None
+
+
+@dataclass(frozen=True, slots=True)
+class SurgeBidirectionalVariantMetrics:
+    """Symmetric event counts for one horizon/window; no execution or PnL fields."""
+
+    horizon: str
+    tau_id: str
+    tau: timedelta
+    total_episode_count: int
+    resolved_directional_event_count: int
+    none_event_count: int
+    ambiguous_episode_count: int
+    censored_episode_count: int
+    complete_eligible_utc_days: tuple[str, ...]
+    by_direction: Mapping[str, SurgeDirectionalEpisodeMetrics]
+
+
+@dataclass(frozen=True, slots=True)
+class SurgeDirectionalFeatureComparison:
+    """Descriptive pre-event feature summaries from the existing feature schema."""
+
+    up_event_feature_snapshot_count: int
+    down_event_feature_snapshot_count: int
+    up_feature_means: Mapping[str, Decimal | None]
+    down_feature_means: Mapping[str, Decimal | None]
+    up_minus_down_feature_mean: Mapping[str, Decimal | None]
+    common_numeric_feature_names: tuple[str, ...]
+    up_only_numeric_feature_names: tuple[str, ...]
+    down_only_numeric_feature_names: tuple[str, ...]
+    unavailable_numeric_feature_names: tuple[str, ...]
+    up_trend_regime_counts: Mapping[str, int]
+    down_trend_regime_counts: Mapping[str, int]
+    up_volatility_regime_counts: Mapping[str, int]
+    down_volatility_regime_counts: Mapping[str, int]
+
+
+@dataclass(frozen=True, slots=True)
+class SurgeBidirectionalEventEvaluationReport:
+    """Synthetic/source-only UP/DOWN event report, separate from trading replay."""
+
+    episodes: tuple[SurgeBidirectionalEventEpisodeResult, ...]
+    by_horizon_window: Mapping[str, SurgeBidirectionalVariantMetrics]
+    feature_comparisons: Mapping[str, SurgeDirectionalFeatureComparison]
+    exclusions: Mapping[str, int]
+    empty_eligible_cohort: bool
+
+
 @dataclass(frozen=True, slots=True)
 class SurgeCohortSplit:
     """One frozen row-id-to-partition map shared by all target comparisons."""
@@ -2384,6 +2479,643 @@ def evaluate_surge_event_episodes(
     return SurgeEventEvaluationReport(
         episodes=tuple(episodes_out),
         by_horizon_window=MappingProxyType(metrics_out),
+        exclusions=MappingProxyType(dict(exclusions)),
+        empty_eligible_cohort=False,
+    )
+
+
+
+_DIRECTIONAL_NUMERIC_FEATURE_NAMES: tuple[str, ...] = (
+    "return_1",
+    "return_3",
+    "rsi_14",
+    "atr_14_fraction_of_close",
+    "realised_volatility_20",
+    "volume_ratio_20",
+    "spread_percent",
+    "order_book_imbalance",
+    "trend_strength",
+    "context_confidence",
+    "data_quality_score",
+    "close_vs_sma_5_fraction",
+    "close_vs_sma_20_fraction",
+)
+
+
+def _bidirectional_row_outcome(
+    future: Sequence[Candle],
+    raw_entry: Decimal,
+    config: SurgeEvaluationConfig,
+) -> tuple[Literal["UP", "DOWN", "NONE", "AMBIGUOUS"], datetime | None]:
+    """Resolve the first symmetric +/-5% target without guessing intrabar order."""
+    up_target = raw_entry * (_ONE + config.surge_target_fraction)
+    down_target = raw_entry * (_ONE - config.surge_target_fraction)
+    up_adverse = raw_entry * (_ONE - config.initial_stop_fraction)
+    down_adverse = raw_entry * (_ONE + config.initial_stop_fraction)
+
+    for candle in future:
+        up_target_touched = candle.high >= up_target
+        down_target_touched = candle.low <= down_target
+        up_adverse_touched = candle.low <= up_adverse
+        down_adverse_touched = candle.high >= down_adverse
+
+        if (
+            up_adverse_touched
+            or down_adverse_touched
+            or (up_target_touched and down_target_touched)
+        ):
+            return "AMBIGUOUS", _aware_utc(candle.close_time)
+        if up_target_touched:
+            touch_time = (
+                candle.open_time
+                if candle.open >= up_target
+                else candle.close_time
+            )
+            return "UP", _aware_utc(touch_time)
+        if down_target_touched:
+            touch_time = (
+                candle.open_time
+                if candle.open <= down_target
+                else candle.close_time
+            )
+            return "DOWN", _aware_utc(touch_time)
+    return "NONE", None
+
+
+def _directional_feature_values(
+    point: SurgeForecastObservation,
+) -> Mapping[str, Decimal]:
+    """Return dimensionless or already-normalised numeric values at feature as_of."""
+    features = point.features
+    values: dict[str, Decimal] = {}
+    direct_values = {
+        "return_1": features.return_1,
+        "return_3": features.return_3,
+        "rsi_14": features.rsi_14,
+        "realised_volatility_20": features.realised_volatility_20,
+        "volume_ratio_20": features.volume_ratio_20,
+        "spread_percent": point.spread_percent,
+        "order_book_imbalance": features.order_book_imbalance,
+        "trend_strength": features.trend_strength,
+        "context_confidence": features.context_confidence,
+        "data_quality_score": features.data_quality_score,
+    }
+    for name, value in direct_values.items():
+        if value is not None:
+            values[name] = value
+    if features.latest_close > _ZERO:
+        if features.atr_14 is not None:
+            values["atr_14_fraction_of_close"] = (
+                features.atr_14 / features.latest_close
+            )
+        if features.sma_5 is not None and features.sma_5 > _ZERO:
+            values["close_vs_sma_5_fraction"] = (
+                features.latest_close / features.sma_5
+            ) - _ONE
+        if features.sma_20 is not None and features.sma_20 > _ZERO:
+            values["close_vs_sma_20_fraction"] = (
+                features.latest_close / features.sma_20
+            ) - _ONE
+    return MappingProxyType(values)
+
+
+def _directional_category_label(value: object) -> str:
+    selected = getattr(value, "value", value)
+    return str(selected)
+
+
+def _build_directional_feature_comparison(
+    episodes: Sequence[SurgeBidirectionalEventEpisodeResult],
+    snapshots: Mapping[str, SurgeForecastObservation],
+) -> SurgeDirectionalFeatureComparison:
+    """Compare one latest pre-event feature snapshot per physical Q episode."""
+    values_by_direction: dict[str, dict[str, list[Decimal]]] = {
+        "UP": defaultdict(list),
+        "DOWN": defaultdict(list),
+    }
+    trend_counts: dict[str, dict[str, int]] = {
+        "UP": defaultdict(int),
+        "DOWN": defaultdict(int),
+    }
+    volatility_counts: dict[str, dict[str, int]] = {
+        "UP": defaultdict(int),
+        "DOWN": defaultdict(int),
+    }
+    snapshot_counts = {"UP": 0, "DOWN": 0}
+
+    for episode in episodes:
+        direction = episode.event_direction
+        if direction not in {"UP", "DOWN"}:
+            continue
+        point = snapshots.get(episode.event_evaluation_id)
+        if point is None:
+            continue
+        snapshot_counts[direction] += 1
+        for name, value in _directional_feature_values(point).items():
+            values_by_direction[direction][name].append(value)
+        trend_counts[direction][
+            _directional_category_label(point.features.trend_regime)
+        ] += 1
+        volatility_counts[direction][
+            _directional_category_label(point.features.volatility_regime)
+        ] += 1
+
+    up_means = {
+        name: _mean(values_by_direction["UP"].get(name, ()))
+        for name in _DIRECTIONAL_NUMERIC_FEATURE_NAMES
+    }
+    down_means = {
+        name: _mean(values_by_direction["DOWN"].get(name, ()))
+        for name in _DIRECTIONAL_NUMERIC_FEATURE_NAMES
+    }
+    differences = {
+        name: (
+            up_means[name] - down_means[name]
+            if up_means[name] is not None and down_means[name] is not None
+            else None
+        )
+        for name in _DIRECTIONAL_NUMERIC_FEATURE_NAMES
+    }
+    common = tuple(
+        name
+        for name in _DIRECTIONAL_NUMERIC_FEATURE_NAMES
+        if up_means[name] is not None and down_means[name] is not None
+    )
+    up_only = tuple(
+        name
+        for name in _DIRECTIONAL_NUMERIC_FEATURE_NAMES
+        if up_means[name] is not None and down_means[name] is None
+    )
+    down_only = tuple(
+        name
+        for name in _DIRECTIONAL_NUMERIC_FEATURE_NAMES
+        if up_means[name] is None and down_means[name] is not None
+    )
+    unavailable = tuple(
+        name
+        for name in _DIRECTIONAL_NUMERIC_FEATURE_NAMES
+        if up_means[name] is None and down_means[name] is None
+    )
+    return SurgeDirectionalFeatureComparison(
+        up_event_feature_snapshot_count=snapshot_counts["UP"],
+        down_event_feature_snapshot_count=snapshot_counts["DOWN"],
+        up_feature_means=MappingProxyType(up_means),
+        down_feature_means=MappingProxyType(down_means),
+        up_minus_down_feature_mean=MappingProxyType(differences),
+        common_numeric_feature_names=common,
+        up_only_numeric_feature_names=up_only,
+        down_only_numeric_feature_names=down_only,
+        unavailable_numeric_feature_names=unavailable,
+        up_trend_regime_counts=MappingProxyType(dict(trend_counts["UP"])),
+        down_trend_regime_counts=MappingProxyType(dict(trend_counts["DOWN"])),
+        up_volatility_regime_counts=MappingProxyType(dict(volatility_counts["UP"])),
+        down_volatility_regime_counts=MappingProxyType(dict(volatility_counts["DOWN"])),
+    )
+
+
+def _empty_directional_feature_comparison() -> SurgeDirectionalFeatureComparison:
+    empty_means = MappingProxyType({
+        name: None for name in _DIRECTIONAL_NUMERIC_FEATURE_NAMES
+    })
+    return SurgeDirectionalFeatureComparison(
+        up_event_feature_snapshot_count=0,
+        down_event_feature_snapshot_count=0,
+        up_feature_means=empty_means,
+        down_feature_means=empty_means,
+        up_minus_down_feature_mean=empty_means,
+        common_numeric_feature_names=(),
+        up_only_numeric_feature_names=(),
+        down_only_numeric_feature_names=(),
+        unavailable_numeric_feature_names=_DIRECTIONAL_NUMERIC_FEATURE_NAMES,
+        up_trend_regime_counts=MappingProxyType({}),
+        down_trend_regime_counts=MappingProxyType({}),
+        up_volatility_regime_counts=MappingProxyType({}),
+        down_volatility_regime_counts=MappingProxyType({}),
+    )
+
+
+def _directional_episode_metrics(
+    direction: Literal["UP", "DOWN", "NONE"],
+    episodes: Sequence[SurgeBidirectionalEventEpisodeResult],
+    complete_days: tuple[str, ...],
+) -> SurgeDirectionalEpisodeMetrics:
+    selected = tuple(item for item in episodes if item.event_direction == direction)
+    early_count = sum(item.is_early_event for item in selected)
+    late_count = sum(
+        item.event_direction in {"UP", "DOWN"} and not item.is_early_event
+        for item in selected
+    )
+    if direction == "UP":
+        detected: int | None = sum(
+            item.up_model_event_class == "up_detected" for item in selected
+        )
+        missed: int | None = sum(
+            item.up_model_event_class == "up_missed" for item in selected
+        )
+        unmatched = 0
+        nonmatching = sum(
+            item.up_model_event_class == "late_up_target" for item in selected
+        )
+    elif direction == "DOWN":
+        detected = None
+        missed = None
+        unmatched = early_count
+        nonmatching = sum(
+            item.up_model_event_class == "down_opposite_up_alert"
+            for item in selected
+        )
+    else:
+        detected = None
+        missed = None
+        unmatched = 0
+        nonmatching = sum(
+            item.up_model_event_class == "no_event_false_up_alert"
+            for item in selected
+        )
+    complete_day_set = set(complete_days)
+    nonmatching_on_complete_days = sum(
+        item.up_model_event_class
+        in {
+            "late_up_target",
+            "down_opposite_up_alert",
+            "no_event_false_up_alert",
+        }
+        and item.event_direction == direction
+        and item.first_up_alert_generated_at is not None
+        and item.first_up_alert_generated_at.date().isoformat() in complete_day_set
+        for item in selected
+    )
+    rate = (
+        Decimal(nonmatching_on_complete_days) / Decimal(len(complete_days))
+        if complete_days
+        else None
+    )
+    return SurgeDirectionalEpisodeMetrics(
+        direction=direction,
+        episode_count=len(selected),
+        early_event_count=early_count,
+        late_event_count=late_count,
+        up_model_detected_early_event_count=detected,
+        up_model_missed_early_event_count=missed,
+        unmatched_by_up_only_model_early_event_count=unmatched,
+        nonmatching_up_alert_count=nonmatching,
+        nonmatching_up_alert_count_on_complete_days=nonmatching_on_complete_days,
+        nonmatching_up_alerts_per_complete_utc_day=rate,
+    )
+
+
+def evaluate_bidirectional_surge_events(
+    series: Sequence[SurgeSymbolSeries],
+    cohort: SurgeCohortBuildResult,
+    *,
+    tau_variants: Mapping[str, Sequence[tuple[str, timedelta]]] | None = None,
+    probability_threshold: Decimal | None = None,
+    config: SurgeEvaluationConfig | None = None,
+) -> SurgeBidirectionalEventEvaluationReport:
+    """Classify symmetric UP/DOWN OHLC events; DOWN remains observational, never a trade."""
+    selected_config = config or SurgeEvaluationConfig()
+    _require_conditional_evaluator_config(selected_config)
+    threshold = (
+        selected_config.surge_probability_threshold
+        if probability_threshold is None
+        else probability_threshold
+    )
+    if (
+        not isinstance(threshold, Decimal)
+        or not threshold.is_finite()
+        or threshold < _ZERO
+        or threshold > _ONE
+    ):
+        raise ValueError("probability_threshold must be a finite Decimal in [0, 1].")
+    windows_by_horizon = _normalise_surge_event_windows(
+        cohort.horizons,
+        tau_variants,
+    )
+    if not series:
+        if cohort.rows or cohort.episodes:
+            raise ValueError("An empty instrument cohort cannot contain Q episodes or rows.")
+        empty_metrics: dict[str, SurgeBidirectionalVariantMetrics] = {}
+        empty_features: dict[str, SurgeDirectionalFeatureComparison] = {}
+        for horizon_name, variants in windows_by_horizon.items():
+            for tau_id, tau in variants:
+                key = f"{horizon_name}|{tau_id}"
+                empty_metrics[key] = SurgeBidirectionalVariantMetrics(
+                    horizon=horizon_name,
+                    tau_id=tau_id,
+                    tau=tau,
+                    total_episode_count=0,
+                    resolved_directional_event_count=0,
+                    none_event_count=0,
+                    ambiguous_episode_count=0,
+                    censored_episode_count=0,
+                    complete_eligible_utc_days=(),
+                    by_direction=MappingProxyType({
+                        direction: _directional_episode_metrics(
+                            direction, (), ()
+                        )
+                        for direction in ("UP", "DOWN", "NONE")
+                    }),
+                )
+                empty_features[key] = _empty_directional_feature_comparison()
+        return SurgeBidirectionalEventEvaluationReport(
+            episodes=(),
+            by_horizon_window=MappingProxyType(empty_metrics),
+            feature_comparisons=MappingProxyType(empty_features),
+            exclusions=MappingProxyType({"empty_approved_cohort": 1}),
+            empty_eligible_cohort=True,
+        )
+
+    instrument_keys = tuple(_instrument_key(item.instrument) for item in series)
+    if len(set(instrument_keys)) != len(instrument_keys):
+        raise ValueError("A bidirectional evaluation universe cannot contain duplicate instruments.")
+    series_by_instrument = {
+        _instrument_key(item.instrument): item for item in series
+    }
+    if any(
+        episode.instrument_key not in series_by_instrument
+        for episode in cohort.episodes
+    ):
+        raise ValueError("A Q episode instrument is absent from the declared universe.")
+
+    rows_by_episode_horizon = _index_surge_event_rows(cohort)
+    forecasts, forecast_exclusions = _index_surge_event_forecasts(series)
+    exclusions: dict[str, int] = defaultdict(int, cohort.exclusions)
+    exclusions.update({
+        key: exclusions[key] + count
+        for key, count in forecast_exclusions.items()
+    })
+    complete_days = _complete_eligible_utc_scan_days(series)
+    episodes_out: list[SurgeBidirectionalEventEpisodeResult] = []
+    metrics_out: dict[str, SurgeBidirectionalVariantMetrics] = {}
+    features_out: dict[str, SurgeDirectionalFeatureComparison] = {}
+
+    for horizon_name, variants in windows_by_horizon.items():
+        horizon_duration = dict(cohort.horizons)[horizon_name]
+        for tau_id, tau in variants:
+            variant_episodes: list[SurgeBidirectionalEventEpisodeResult] = []
+            feature_snapshots: dict[str, SurgeForecastObservation] = {}
+            for episode in cohort.episodes:
+                episode_rows = rows_by_episode_horizon.get(
+                    (episode.q_episode_id, horizon_name), ()
+                )
+                event_direction: Literal[
+                    "UP", "DOWN", "NONE", "AMBIGUOUS", "CENSORED"
+                ] = "CENSORED"
+                event_time: datetime | None = None
+                is_early_event = False
+                if len(episode_rows) != len(episode.feature_times):
+                    exclusions["incomplete_episode_forward_outcome"] += 1
+                else:
+                    source_series = series_by_instrument[episode.instrument_key]
+                    candle_index = {
+                        _aware_utc(candle.close_time): index
+                        for index, candle in enumerate(source_series.candles)
+                    }
+                    row_outcomes: list[
+                        tuple[
+                            SurgeCohortRow,
+                            Literal["UP", "DOWN", "NONE", "AMBIGUOUS"],
+                            datetime | None,
+                        ]
+                    ] = []
+                    incomplete_row = False
+                    for row in episode_rows:
+                        feature_index = candle_index.get(row.feature_as_of)
+                        if feature_index is None:
+                            incomplete_row = True
+                            break
+                        future, reason = _conditional_future_window(
+                            source_series,
+                            feature_index,
+                            horizon_duration,
+                        )
+                        if future is None:
+                            incomplete_row = True
+                            exclusions[reason or "incomplete_forward_horizon"] += 1
+                            break
+                        row_direction, row_event_time = _bidirectional_row_outcome(
+                            future, future[0].open, selected_config
+                        )
+                        row_outcomes.append((row, row_direction, row_event_time))
+                    if incomplete_row or len(row_outcomes) != len(episode_rows):
+                        exclusions["incomplete_episode_forward_outcome"] += 1
+                    else:
+                        resolved_rows = [
+                            (row, direction, time)
+                            for row, direction, time in row_outcomes
+                            if direction != "NONE" and time is not None
+                        ]
+                        if not resolved_rows:
+                            event_direction = "NONE"
+                        else:
+                            earliest_time = min(
+                                time for _row, _direction, time in resolved_rows
+                                if time is not None
+                            )
+                            earliest_rows = [
+                                (row, direction)
+                                for row, direction, time in resolved_rows
+                                if time == earliest_time
+                            ]
+                            earliest_directions = {
+                                direction for _row, direction in earliest_rows
+                            }
+                            if (
+                                "AMBIGUOUS" in earliest_directions
+                                or {"UP", "DOWN"}.issubset(earliest_directions)
+                            ):
+                                event_direction = "AMBIGUOUS"
+                                event_time = earliest_time
+                            else:
+                                event_direction = (
+                                    "UP" if "UP" in earliest_directions else "DOWN"
+                                )
+                                event_time = earliest_time
+                                is_early_event = any(
+                                    row_direction == event_direction
+                                    and row_event_time is not None
+                                    and timedelta(0)
+                                    <= row_event_time - row.outcome_start_at
+                                    <= tau
+                                    for row, row_direction, row_event_time in row_outcomes
+                                )
+
+                first_alert_candidates: list[tuple[datetime, datetime]] = []
+                if event_direction != "CENSORED" and event_direction != "AMBIGUOUS":
+                    for row in episode_rows:
+                        point = forecasts.get(
+                            (row.instrument_key, row.feature_as_of, horizon_name)
+                        )
+                        if point is None or point.forecast.surge_probability < threshold:
+                            continue
+                        generated_at = _aware_utc(point.forecast.generated_at)
+                        if generated_at <= _aware_utc(row.outcome_start_at + tau):
+                            first_alert_candidates.append(
+                                (generated_at, _aware_utc(row.feature_as_of))
+                            )
+                first_alert = (
+                    min(first_alert_candidates)
+                    if first_alert_candidates
+                    else None
+                )
+
+                warning_candidates: list[tuple[datetime, datetime, Decimal]] = []
+                if (
+                    event_direction == "UP"
+                    and is_early_event
+                    and event_time is not None
+                ):
+                    for row in episode_rows:
+                        point = forecasts.get(
+                            (row.instrument_key, row.feature_as_of, horizon_name)
+                        )
+                        if point is None or point.forecast.surge_probability < threshold:
+                            continue
+                        generated_at = _aware_utc(point.forecast.generated_at)
+                        if (
+                            generated_at < event_time
+                            and timedelta(0)
+                            <= event_time - _aware_utc(row.outcome_start_at)
+                            <= tau
+                        ):
+                            lead = _duration_seconds(event_time - generated_at)
+                            if lead > _ZERO:
+                                warning_candidates.append(
+                                    (
+                                        generated_at,
+                                        _aware_utc(row.feature_as_of),
+                                        lead,
+                                    )
+                                )
+                first_warning = (
+                    min(warning_candidates, key=lambda value: (value[0], value[1]))
+                    if warning_candidates
+                    else None
+                )
+
+                if event_direction == "CENSORED":
+                    alert_class = "censored"
+                elif event_direction == "AMBIGUOUS":
+                    alert_class = "ambiguous"
+                elif event_direction == "UP":
+                    if is_early_event:
+                        alert_class = (
+                            "up_detected" if first_warning is not None else "up_missed"
+                        )
+                    else:
+                        alert_class = (
+                            "late_up_target" if first_alert is not None else "no_alert"
+                        )
+                elif event_direction == "DOWN":
+                    if (
+                        first_alert is not None
+                        and event_time is not None
+                        and first_alert[0] < event_time
+                    ):
+                        alert_class = "down_opposite_up_alert"
+                    else:
+                        alert_class = "down_without_up_alert"
+                else:
+                    alert_class = (
+                        "no_event_false_up_alert" if first_alert is not None else "no_alert"
+                    )
+
+                snapshot: tuple[datetime, SurgeForecastObservation] | None = None
+                if event_direction in {"UP", "DOWN"} and event_time is not None:
+                    eligible_snapshots = [
+                        (row.feature_as_of, forecasts.get(
+                            (row.instrument_key, row.feature_as_of, horizon_name)
+                        ))
+                        for row in episode_rows
+                        if row.feature_as_of < event_time
+                    ]
+                    available_snapshots = [
+                        (as_of, point)
+                        for as_of, point in eligible_snapshots
+                        if point is not None
+                    ]
+                    if available_snapshots:
+                        snapshot = max(available_snapshots, key=lambda value: value[0])
+
+                evaluation_id = (
+                    f"{episode.q_episode_id}|{horizon_name}|{tau_id}|{event_direction}"
+                )
+                result = SurgeBidirectionalEventEpisodeResult(
+                    event_evaluation_id=evaluation_id,
+                    q_episode_id=episode.q_episode_id,
+                    instrument_key=episode.instrument_key,
+                    symbol=episode.symbol,
+                    horizon=horizon_name,
+                    tau_id=tau_id,
+                    tau=tau,
+                    source_row_ids=tuple(row.row_id for row in episode_rows),
+                    event_direction=event_direction,
+                    event_time=event_time,
+                    is_early_event=is_early_event,
+                    first_up_alert_generated_at=(
+                        first_alert[0] if first_alert is not None else None
+                    ),
+                    first_up_warning_generated_at=(
+                        first_warning[0] if first_warning is not None else None
+                    ),
+                    warning_lead_seconds=(
+                        first_warning[2] if first_warning is not None else None
+                    ),
+                    up_model_event_class=alert_class,
+                    feature_snapshot_as_of=(
+                        snapshot[0] if snapshot is not None else None
+                    ),
+                )
+                variant_episodes.append(result)
+                if snapshot is not None:
+                    feature_snapshots[evaluation_id] = snapshot[1]
+
+            variant_episodes.sort(
+                key=lambda item: (
+                    item.instrument_key,
+                    item.q_episode_id,
+                    item.event_evaluation_id,
+                )
+            )
+            direction_metrics = MappingProxyType({
+                direction: _directional_episode_metrics(
+                    direction, variant_episodes, complete_days
+                )
+                for direction in ("UP", "DOWN", "NONE")
+            })
+            ambiguous_count = sum(
+                item.event_direction == "AMBIGUOUS" for item in variant_episodes
+            )
+            censored_count = sum(
+                item.event_direction == "CENSORED" for item in variant_episodes
+            )
+            none_count = sum(
+                item.event_direction == "NONE" for item in variant_episodes
+            )
+            up_count = direction_metrics["UP"].episode_count
+            down_count = direction_metrics["DOWN"].episode_count
+            key = f"{horizon_name}|{tau_id}"
+            metrics_out[key] = SurgeBidirectionalVariantMetrics(
+                horizon=horizon_name,
+                tau_id=tau_id,
+                tau=tau,
+                total_episode_count=len(variant_episodes),
+                resolved_directional_event_count=up_count + down_count,
+                none_event_count=none_count,
+                ambiguous_episode_count=ambiguous_count,
+                censored_episode_count=censored_count,
+                complete_eligible_utc_days=complete_days,
+                by_direction=direction_metrics,
+            )
+            features_out[key] = _build_directional_feature_comparison(
+                variant_episodes, feature_snapshots
+            )
+            episodes_out.extend(variant_episodes)
+
+    return SurgeBidirectionalEventEvaluationReport(
+        episodes=tuple(episodes_out),
+        by_horizon_window=MappingProxyType(metrics_out),
+        feature_comparisons=MappingProxyType(features_out),
         exclusions=MappingProxyType(dict(exclusions)),
         empty_eligible_cohort=False,
     )
