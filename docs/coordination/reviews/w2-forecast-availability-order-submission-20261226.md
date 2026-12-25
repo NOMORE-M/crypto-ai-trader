@@ -1,7 +1,7 @@
 # W1 review — forecast availability before paper order submission
 
 **Date:** 26 December 2026  
-**Target:** [W2 PR #409](https://github.com/NOMORE-M/crypto-ai-trader/pull/409), head `9e32465e663a0ae58a046ee1c77e1da98552a541`; review requested by [issue #406](https://github.com/NOMORE-M/crypto-ai-trader/issues/406).  
+**Target:** [W2 PR #409](https://github.com/NOMORE-M/crypto-ai-trader/pull/409), head `7cfbc1666660ce0f63ebe0722d98301acce67485`; review requested by [issue #406](https://github.com/NOMORE-M/crypto-ai-trader/issues/406).  
 **Review base:** main `7981e37d499d353c2b946af2532bce1f7ac4bfc4`.
 
 | Contract | Source and tests | Verdict |
@@ -19,6 +19,6 @@
 
 The reviewed normal entry path has no cached quote path: the request is persisted, then the Binance public ticker GET is performed and timestamped on successful response receipt. Triggered protective exits intentionally use their just-fetched validated trigger quote through the private override path; that distinct W1 flow was not changed by #409 and retains its existing recovery/ledger regressions.
 
-**Repository state:** after W1 PR #408 merged, main advanced to `7981e37d499d353c2b946af2532bce1f7ac4bfc4`. W2 synchronized PR #409 to that base; the current reviewed head is `9e32465e663a0ae58a046ee1c77e1da98552a541`, 26 commits ahead / 0 behind, and GitHub reports `mergeable=true`. W2's final exact-head VMware validation remains pending before merge. This review does not alter W2 files or branch.
+**Repository state:** after W1 PR #408 merged, main advanced to `7981e37d499d353c2b946af2532bce1f7ac4bfc4`. W2 synchronized PR #409 to that base; the current reviewed head is `7cfbc1666660ce0f63ebe0722d98301acce67485`, 28 commits ahead / 0 behind, and GitHub reports `mergeable=true`. W2's final exact-head VMware validation remains pending before merge. This review does not alter W2 files or branch.
 
 **Validation performed by W1:** source/diff review only. No local pytest, Ruff or mypy run, and no VM result is claimed for PR #409. The supplied VM PASS applied to W1 PR #408's exact head/base pair only.
