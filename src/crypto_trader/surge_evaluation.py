@@ -1975,7 +1975,11 @@ def evaluate_surge_event_episodes(
     threshold. It is not represented as a fitted early-surge probability.
     """
     selected_config = config or SurgeEvaluationConfig()
-    threshold = probability_threshold or selected_config.surge_probability_threshold
+    threshold = (
+        selected_config.surge_probability_threshold
+        if probability_threshold is None
+        else probability_threshold
+    )
     if (
         not isinstance(threshold, Decimal)
         or not threshold.is_finite()
@@ -2050,17 +2054,12 @@ def evaluate_surge_event_episodes(
     instrument_keys = [_instrument_key(item.instrument) for item in series]
     if len(set(instrument_keys)) != len(instrument_keys):
         raise ValueError("An event evaluation universe cannot contain duplicate instruments.")
-    series_by_instrument = { _instrument_key(item.instrument): item for item in series }
-    if any(key not in series_by_instrument for key in instrument_keys):
-        raise ValueError("Every event episode must map to a declared instrument.")
+    instrument_key_set = set(instrument_keys)
     if not cohort.episodes and cohort.rows:
         raise ValueError("Event evaluation requires Q episode metadata from the cohort builder.")
-
-    episodes_by_instrument: dict[str, list[SurgeQEpisode]] = defaultdict(list)
     for episode in cohort.episodes:
-        if episode.instrument_key not in series_by_instrument:
+        if episode.instrument_key not in instrument_key_set:
             raise ValueError("A Q episode instrument is absent from the declared universe.")
-        episodes_by_instrument[episode.instrument_key].append(episode)
 
     rows_by_episode_horizon: dict[tuple[str, str], list[SurgeCohortRow]] = defaultdict(list)
     for row in cohort.rows:
@@ -2084,18 +2083,8 @@ def evaluate_surge_event_episodes(
     episodes_out: list[SurgeEventEpisodeResult] = []
     metrics_out: dict[str, SurgeEventVariantMetrics] = {}
     exclusions: dict[str, int] = defaultdict(int)
-    all_episode_by_id = {episode.q_episode_id: episode for episode in cohort.episodes}
-
     for horizon_name, variants in windows_by_horizon.items():
-        horizon_episodes = [
-            episode
-            for episode in cohort.episodes
-            if any(
-                (episode.q_episode_id, horizon_name) in rows_by_episode_horizon
-                or episode.feature_times
-                for _ in (0,)
-            )
-        ]
+        horizon_episodes = cohort.episodes
         complete_days = _complete_eligible_utc_scan_days(series, horizon_name)
         complete_day_set = set(complete_days)
         for tau_id, tau in variants:
