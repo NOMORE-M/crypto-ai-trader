@@ -472,6 +472,7 @@ async def test_valid_bid_sell_preserves_lot_rounding_minimum_slippage_and_fee() 
         supports_short=False,
         min_quantity=Decimal("0.1"),
         min_notional=Decimal("10"),
+        price_increment=Decimal("0.05"),
         quantity_increment=Decimal("0.1"),
     )
     clock = FakeClock()
@@ -505,22 +506,141 @@ async def test_valid_bid_sell_preserves_lot_rounding_minimum_slippage_and_fee() 
 
     assert sold.status is OrderStatus.PARTIALLY_FILLED
     assert sold.filled_quantity == Decimal("0.3")
-    assert sold.average_fill_price == Decimal("108.891")
-    assert sold.fee_amount == Decimal("0.0326673")
+    assert sold.average_fill_price == Decimal("108.85")
+    assert sold.fee_amount == Decimal("0.032655")
     assert (await module.get_position(instrument)).quantity == Decimal("0.2")
 
     completed_sell = (await module.process_open_orders())[0]
     assert completed_sell.status is OrderStatus.FILLED
     assert completed_sell.filled_quantity == Decimal("0.5")
-    assert completed_sell.average_fill_price == Decimal("108.891")
-    assert completed_sell.fee_amount == Decimal("0.0544455")
+    assert completed_sell.average_fill_price == Decimal("108.85")
+    assert completed_sell.fee_amount == Decimal("0.054425")
     assert (await module.get_position(instrument)).quantity == Decimal("0")
+    sell_details = await module.get_order_details("lot-rounding-sell")
+    assert sell_details is not None
+    assert [
+        (fill.quantity, fill.price, fill.fee_amount, fill.fee_currency, fill.realised_pnl)
+        for fill in sell_details.fills
+    ] == [
+        (
+            Decimal("0.3"),
+            Decimal("108.85"),
+            Decimal("0.032655"),
+            instrument.quote_asset,
+            Decimal("2.277345"),
+        ),
+        (
+            Decimal("0.2"),
+            Decimal("108.85"),
+            Decimal("0.021770"),
+            instrument.quote_asset,
+            Decimal("1.518230"),
+        ),
+    ]
+    dashboard = module.get_dashboard_snapshot()
+    assert dashboard.cash_balance == Decimal("10003.745")
+    assert dashboard.fees_paid == Decimal("0.105")
+    assert dashboard.realised_pnl == Decimal("3.745")
+    assert len(dashboard.closed_positions) == 1
+    assert dashboard.closed_positions[0].realised_pnl == Decimal("3.745")
+    reconciliation = module.reconciliation_report()
+    assert reconciliation.consistent
+    assert reconciliation.issues == ()
     await module.close()
 
 
 @pytest.mark.asyncio
+async def test_partial_market_sell_fees_and_ledger_resume_once_across_restart(
+    tmp_path,
+) -> None:
+    instrument = make_instrument(price_increment=Decimal("0.05"))
+    clock = FakeClock()
+    database_path = str(tmp_path / "partial-sell-restart.sqlite3")
+    module, source = make_module(
+        instrument,
+        clock,
+        database_path=database_path,
+        fee_rate=Decimal("0.001"),
+        slippage_basis_points=Decimal("10"),
+        maximum_fill_quantity_per_tick=Decimal("0.5"),
+    )
+    opened = await module.submit_order(
+        make_order(instrument, clock, "partial-sell-restart-entry", quantity="1")
+    )
+    assert opened.status is OrderStatus.PARTIALLY_FILLED
+    completed_entry = (await module.process_open_orders())[0]
+    assert completed_entry.status is OrderStatus.FILLED
+    assert completed_entry.average_fill_price == Decimal("101.15")
+    assert completed_entry.fee_amount == Decimal("0.10115")
+
+    source.set_quote(instrument, last="110", bid="109", ask="111")
+    sell_order = make_order(
+        instrument,
+        clock,
+        "partial-sell-restart-exit",
+        side=OrderSide.SELL,
+        quantity="1",
+        reduce_only=True,
+    )
+    first_sell = await module.submit_order(sell_order)
+    assert first_sell.status is OrderStatus.PARTIALLY_FILLED
+    assert first_sell.filled_quantity == Decimal("0.5")
+    assert first_sell.average_fill_price == Decimal("108.85")
+    assert first_sell.fee_amount == Decimal("0.054425")
+    partial_details = await module.get_order_details(sell_order.client_order_id)
+    assert partial_details is not None
+    assert len(partial_details.fills) == 1
+    await module.close()
+
+    restarted, restarted_source = make_module(
+        instrument,
+        clock,
+        database_path=database_path,
+        fee_rate=Decimal("0.001"),
+        slippage_basis_points=Decimal("10"),
+        maximum_fill_quantity_per_tick=Decimal("0.5"),
+    )
+    retry = await restarted.submit_order(sell_order)
+    assert retry == first_sell
+    retried_details = await restarted.get_order_details(sell_order.client_order_id)
+    assert retried_details is not None
+    assert len(retried_details.fills) == 1
+    assert retried_details.result.fee_amount == Decimal("0.054425")
+
+    restarted_source.set_quote(instrument, last="110", bid="109", ask="111")
+    resumed = (await restarted.process_open_orders())[0]
+    assert resumed.status is OrderStatus.FILLED
+    assert resumed.filled_quantity == Decimal("1")
+    assert resumed.average_fill_price == Decimal("108.85")
+    assert resumed.fee_amount == Decimal("0.108850")
+    final_details = await restarted.get_order_details(sell_order.client_order_id)
+    assert final_details is not None
+    assert len(final_details.fills) == 2
+    assert [
+        (fill.quantity, fill.price, fill.fee_amount)
+        for fill in final_details.fills
+    ] == [
+        (Decimal("0.5"), Decimal("108.85"), Decimal("0.054425")),
+        (Decimal("0.5"), Decimal("108.85"), Decimal("0.054425")),
+    ]
+    position = await restarted.get_position(instrument)
+    assert position.quantity == Decimal("0")
+    dashboard = restarted.get_dashboard_snapshot()
+    assert dashboard.cash_balance == Decimal("10007.49")
+    assert dashboard.fees_paid == Decimal("0.21000")
+    assert dashboard.realised_pnl == Decimal("7.49000")
+    assert len(dashboard.closed_positions) == 1
+    assert dashboard.closed_positions[0].fees_paid == Decimal("0.21000")
+    assert dashboard.closed_positions[0].realised_pnl == Decimal("7.49000")
+    reconciliation = restarted.reconciliation_report()
+    assert reconciliation.consistent
+    assert reconciliation.issues == ()
+    await restarted.close()
+
+
+@pytest.mark.asyncio
 async def test_market_sell_keeps_valid_bid_slippage_and_single_fee() -> None:
-    instrument = make_instrument()
+    instrument = make_instrument(price_increment=Decimal("0.05"))
     clock = FakeClock()
     module, source = make_module(
         instrument,
@@ -545,8 +665,8 @@ async def test_market_sell_keeps_valid_bid_slippage_and_single_fee() -> None:
     )
 
     assert result.status is OrderStatus.FILLED
-    assert result.average_fill_price == Decimal("108.891")
-    assert result.fee_amount == Decimal("0.108891")
+    assert result.average_fill_price == Decimal("108.85")
+    assert result.fee_amount == Decimal("0.10885")
     assert (await module.get_position(instrument)).quantity == Decimal("0")
     await module.close()
 
@@ -716,6 +836,56 @@ async def test_market_sell_minimum_notional_uses_executable_fill_price() -> None
     assert "minimum_order_notional_not_met" in details.rejection_reasons
     assert result.filled_quantity == Decimal("0")
     assert (await module.get_position(instrument)).quantity == Decimal("1")
+    await module.close()
+
+
+@pytest.mark.asyncio
+async def test_sell_below_minimum_after_tick_rounding_leaves_financial_state_unchanged() -> None:
+    instrument = make_instrument(
+        min_notional=Decimal("100.075"),
+        price_increment=Decimal("0.05"),
+    )
+    clock = FakeClock()
+    module, source = make_module(
+        instrument,
+        clock,
+        fee_rate=Decimal("0.001"),
+        slippage_basis_points=Decimal("10"),
+    )
+    opened = await module.submit_order(
+        make_order(instrument, clock, "open-before-rounded-minimum")
+    )
+    assert opened.status is OrderStatus.FILLED
+    before = _paper_money_snapshot(module)
+
+    # Raw post-slippage proceeds are 100.0998, but the adverse SELL tick
+    # rounding reduces the executable fill price to 100.05 (< 100.075).
+    source.set_quote(instrument, last="100.5", bid="100.2", ask="101")
+    rejected = await module.submit_order(
+        make_order(
+            instrument,
+            clock,
+            "sell-below-rounded-minimum",
+            side=OrderSide.SELL,
+            reduce_only=True,
+        )
+    )
+
+    details = await module.get_order_details("sell-below-rounded-minimum")
+    assert rejected.status is OrderStatus.REJECTED
+    assert rejected.filled_quantity == Decimal("0")
+    assert rejected.fee_amount == Decimal("0")
+    assert details is not None
+    assert details.rejection_reasons == ("minimum_order_notional_not_met",)
+    assert details.fills == ()
+    assert _paper_money_snapshot(module) == before
+    position = await module.get_position(instrument)
+    assert position.quantity == Decimal("1")
+    # The mark remains the prior ticker last_price; 101.15 was the BUY fill.
+    assert position.mark_price == Decimal("100")
+    reconciliation = module.reconciliation_report()
+    assert reconciliation.consistent
+    assert reconciliation.issues == ()
     await module.close()
 
 
@@ -1001,18 +1171,57 @@ async def test_capped_buy_requires_ask_and_never_falls_back_to_last_price() -> N
 
 
 @pytest.mark.asyncio
-async def test_uncapped_legacy_buy_keeps_last_price_fallback_when_ask_is_missing() -> None:
-    instrument = make_instrument()
+async def test_uncapped_legacy_buy_waits_for_ask_without_financial_mutation() -> None:
+    instrument = make_instrument(price_increment=Decimal("0.05"))
     clock = FakeClock()
-    module, source = make_module(instrument, clock)
-    source.set_quote(instrument, last="100", bid="99", ask=None)
+    module, source = make_module(
+        instrument,
+        clock,
+        fee_rate=Decimal("0.001"),
+        slippage_basis_points=Decimal("10"),
+    )
+    opened = await module.submit_order(
+        make_order(instrument, clock, "legacy-buy-no-ask-position")
+    )
+    assert opened.status is OrderStatus.FILLED
+    before_missing_ask = _paper_money_snapshot(module)
 
-    result = await module.submit_order(
-        make_order(instrument, clock, "legacy-buy-without-ask")
+    source.set_quote(instrument, last="90", bid="89", ask=None)
+    deferred = await module.submit_order(
+        make_order(
+            instrument,
+            clock,
+            "legacy-buy-without-ask",
+            quantity="0.5",
+        )
     )
 
-    assert result.status is OrderStatus.FILLED
-    assert result.average_fill_price == Decimal("100")
+    assert deferred.status is OrderStatus.OPEN
+    assert deferred.filled_quantity == Decimal("0")
+    assert deferred.fee_amount == Decimal("0")
+    assert _paper_money_snapshot(module) == before_missing_ask
+    details = await module.get_order_details("legacy-buy-without-ask")
+    assert details is not None
+    assert details.fills == ()
+    position = await module.get_position(instrument)
+    assert position.quantity == Decimal("1")
+    assert position.mark_price == Decimal("100")
+
+    still_deferred = (await module.process_open_orders())[0]
+    assert still_deferred.status is OrderStatus.OPEN
+    assert _paper_money_snapshot(module) == before_missing_ask
+    position = await module.get_position(instrument)
+    assert position.quantity == Decimal("1")
+    assert position.mark_price == Decimal("100")
+
+    source.set_quote(instrument, last="90", bid="90", ask="90.11")
+    resumed = (await module.process_open_orders())[0]
+    assert resumed.status is OrderStatus.FILLED
+    assert resumed.filled_quantity == Decimal("0.5")
+    assert resumed.average_fill_price == Decimal("90.25")
+    assert resumed.fee_amount == Decimal("0.045125")
+    position = await module.get_position(instrument)
+    assert position.quantity == Decimal("1.5")
     await module.close()
 
 

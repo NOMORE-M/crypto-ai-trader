@@ -3304,10 +3304,9 @@ class TradingExecutionModule(OrderExecutor):
                 )
                 return self._require_result(order.client_order_id)
 
-            if not (order.side is OrderSide.SELL and ticker.bid_price is None):
-                self.store.update_mark(
-                    order.instrument, ticker.last_price, ticker.observed_at
-                )
+            if order.side is OrderSide.BUY and ticker.ask_price is None:
+                return await self._match_order(order, ticker)
+
             defer_market_sell_without_bid = (
                 order.side is OrderSide.SELL
                 and order.reduce_only
@@ -3340,6 +3339,10 @@ class TradingExecutionModule(OrderExecutor):
             if order.side is OrderSide.SELL and ticker.bid_price is None:
                 return await self._match_order(order, ticker)
 
+            # A valid quote can update the mark only after execution preflight succeeds.
+            self.store.update_mark(
+                order.instrument, ticker.last_price, ticker.observed_at
+            )
             risk = await self.risk_manager.evaluate(
                 order,
                 ticker_override=ticker,
@@ -3518,7 +3521,9 @@ class TradingExecutionModule(OrderExecutor):
             if base_price is None:
                 return None
         elif order.side is OrderSide.BUY:
-            base_price = ticker.ask_price or ticker.last_price
+            base_price = ticker.ask_price
+            if base_price is None:
+                return None
         else:
             base_price = ticker.bid_price
             if base_price is None or not self._is_positive_finite_price(base_price):
@@ -3533,16 +3538,6 @@ class TradingExecutionModule(OrderExecutor):
                 if base_price > limit_price:
                     return None
                 slipped = min(slipped, limit_price)
-            if order.maximum_entry_unit_cost is not None:
-                increment = order.instrument.price_increment
-                if increment is not None:
-                    slipped = _round_up_to_increment(slipped, increment)
-                if (
-                    order.order_type is OrderType.LIMIT
-                    and order.limit_price is not None
-                    and slipped > order.limit_price
-                ):
-                    return None
         else:
             slipped = base_price * (_ONE - slippage)
             if order.order_type is OrderType.LIMIT:
@@ -3552,6 +3547,19 @@ class TradingExecutionModule(OrderExecutor):
                 if base_price < limit_price:
                     return None
                 slipped = max(slipped, limit_price)
+
+        increment = order.instrument.price_increment
+        if increment is not None:
+            slipped = (
+                _round_up_to_increment(slipped, increment)
+                if order.side is OrderSide.BUY
+                else _round_down_to_increment(slipped, increment)
+            )
+        if order.order_type is OrderType.LIMIT and order.limit_price is not None:
+            if order.side is OrderSide.BUY and slipped > order.limit_price:
+                return None
+            if order.side is OrderSide.SELL and slipped < order.limit_price:
+                return None
         return slipped if slipped > _ZERO else None
 
     def _affordable_fill_quantity(
@@ -3779,6 +3787,11 @@ class TradingExecutionModule(OrderExecutor):
                         (cap_rejection,),
                     )
                     results.append(self._require_result(order.client_order_id))
+                    continue
+                if order.side is OrderSide.BUY and ticker.ask_price is None:
+                    # Keep an uncapped legacy BUY resting until a real ask exists.
+                    # Do not mark positions from last_price on this no-fill path.
+                    results.append(await self._match_order(order, ticker))
                     continue
                 if order.side is OrderSide.SELL and ticker.bid_price is None:
                     # Keep a reduce-only SELL resting until a real bid exists.
