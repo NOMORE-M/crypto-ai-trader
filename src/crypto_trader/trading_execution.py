@@ -3313,11 +3313,15 @@ class TradingExecutionModule(OrderExecutor):
                 and order.order_type is OrderType.MARKET
                 and ticker.bid_price is None
             )
-            minimum_notional_price = (
-                order.limit_price
-                if order.order_type is OrderType.LIMIT
-                else self._execution_price(order, ticker)
-            )
+            execution_price = self._execution_price(order, ticker)
+            minimum_notional_price = execution_price
+            if (
+                order.order_type is OrderType.LIMIT
+                and execution_price is None
+            ):
+                # A resting LIMIT is checked at its order price; a marketable
+                # LIMIT must meet the minimum at its actual rounded execution.
+                minimum_notional_price = order.limit_price
             if (
                 not defer_market_sell_without_bid
                 and order.instrument.min_notional is not None
