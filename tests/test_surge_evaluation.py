@@ -26,6 +26,7 @@ from crypto_trader.surge_evaluation import (
     build_surge_conditional_cohort,
     default_surge_early_windows,
     evaluate_surge_event_episodes,
+    evaluate_bidirectional_surge_events,
     evaluate_surge_universe,
     simulate_surge_execution_path,
     simulate_surge_market_order,
@@ -1125,6 +1126,67 @@ def make_q_event_series(
     )
 
 
+
+def make_bidirectional_q_series(
+    symbol: str,
+    direction: str,
+    *,
+    up_probability: Decimal = Decimal("0.90"),
+    generated_at_by_index: Mapping[int, datetime] | None = None,
+    feature_values: Mapping[str, Decimal] | None = None,
+) -> SurgeSymbolSeries:
+    """Build one synthetic Q episode with a symmetric UP/DOWN candle path."""
+    base = make_q_event_series(
+        target=direction == "UP",
+        generated_at_by_index=generated_at_by_index,
+    )
+    instrument = make_instrument(symbol)
+    candles = [
+        replace(candle, instrument=instrument)
+        for candle in base.candles
+    ]
+    if direction == "UP":
+        candles[14] = make_candle(
+            instrument, 14, "100.5", "105.8", "100", "105.5"
+        )
+    elif direction == "DOWN":
+        candles[14] = make_candle(
+            instrument, 14, "100.5", "101", "95.0", "95.2"
+        )
+    elif direction == "AMBIGUOUS":
+        candles[14] = make_candle(
+            instrument, 14, "100.5", "105.8", "95.0", "100"
+        )
+    elif direction == "NONE":
+        candles[14] = make_candle(
+            instrument, 14, "100.5", "101.7", "100", "101.7"
+        )
+    else:
+        raise ValueError(f"Unsupported synthetic direction: {direction}")
+
+    selected_features = dict(feature_values or {})
+    forecasts = []
+    for point in base.forecasts:
+        features = replace(
+            point.features,
+            instrument=instrument,
+            **selected_features,
+        )
+        forecast = replace(
+            point.forecast,
+            surge_probability=up_probability,
+        )
+        forecasts.append(
+            replace(point, features=features, forecast=forecast)
+        )
+    return SurgeSymbolSeries(
+        instrument=instrument,
+        timeframe="5m",
+        candles=tuple(candles),
+        forecasts=tuple(forecasts),
+    )
+
+
 def make_complete_scan_event_series(
     *,
     missing_candle_index: int | None = None,
@@ -1552,3 +1614,247 @@ def test_default_early_windows_deduplicate_horizon_and_fixed_window_aliases() ->
         "fixed_5m": timedelta(minutes=5),
         "fixed_15m": timedelta(minutes=15),
     }
+
+
+def test_bidirectional_evaluator_classifies_symmetric_up_and_down_events() -> None:
+    up = make_bidirectional_q_series("UP/USDT", "UP")
+    down = make_bidirectional_q_series("DOWN/USDT", "DOWN")
+    series = (up, down)
+    cohort = build_surge_conditional_cohort(
+        series, horizons=(("15m", timedelta(minutes=15)),)
+    )
+
+    report = evaluate_bidirectional_surge_events(
+        series,
+        cohort,
+        tau_variants={"15m": (("five", timedelta(minutes=5)),)},
+    )
+
+    results = {item.symbol: item for item in report.episodes}
+    up_result = results["UP/USDT"]
+    down_result = results["DOWN/USDT"]
+    metrics = report.by_horizon_window["15m|five"]
+    up_metrics = metrics.by_direction["UP"]
+    down_metrics = metrics.by_direction["DOWN"]
+
+    assert up_result.event_direction == "UP"
+    assert up_result.is_early_event is True
+    assert up_result.up_model_event_class == "up_detected"
+    assert up_result.warning_lead_seconds is not None
+    assert up_result.warning_lead_seconds > Decimal("0")
+    assert down_result.event_direction == "DOWN"
+    assert down_result.is_early_event is True
+    assert down_result.up_model_event_class == "down_opposite_up_alert"
+    assert down_result.first_up_warning_generated_at is None
+
+    assert metrics.resolved_directional_event_count == 2
+    assert metrics.ambiguous_episode_count == 0
+    assert metrics.censored_episode_count == 0
+    assert up_metrics.episode_count == 1
+    assert up_metrics.early_event_count == 1
+    assert up_metrics.up_model_detected_early_event_count == 1
+    assert up_metrics.up_model_missed_early_event_count == 0
+    assert down_metrics.episode_count == 1
+    assert down_metrics.early_event_count == 1
+    assert down_metrics.up_model_detected_early_event_count is None
+    assert down_metrics.up_model_missed_early_event_count is None
+    assert down_metrics.unmatched_by_up_only_model_early_event_count == 1
+    assert down_metrics.nonmatching_up_alert_count == 1
+
+    # The DOWN observation result intentionally has no trade, order or PnL surface.
+    assert not hasattr(down_result, "order")
+    assert not hasattr(down_result, "execution")
+    assert not hasattr(down_result, "net_return")
+
+
+@pytest.mark.parametrize(
+    ("high", "low"),
+    (
+        ("105.8", "95.0"),  # both directional targets in one candle
+        ("106.6", "100"),   # UP target and DOWN adverse boundary
+        ("100", "94.4"),    # DOWN target and UP adverse boundary
+    ),
+)
+def test_bidirectional_barrier_collisions_are_ambiguous(
+    high: str,
+    low: str,
+) -> None:
+    series_item = make_bidirectional_q_series("COLLISION/USDT", "NONE")
+    candles = list(series_item.candles)
+    candles[14] = make_candle(
+        series_item.instrument, 14, "100.5", high, low, "100"
+    )
+    series_item = replace(series_item, candles=tuple(candles))
+    cohort = build_surge_conditional_cohort(
+        (series_item,), horizons=(("15m", timedelta(minutes=15)),)
+    )
+
+    report = evaluate_bidirectional_surge_events(
+        (series_item,),
+        cohort,
+        tau_variants={"15m": (("five", timedelta(minutes=5)),)},
+    )
+
+    assert len(report.episodes) == 1
+    result = report.episodes[0]
+    metrics = report.by_horizon_window["15m|five"]
+    assert result.event_direction == "AMBIGUOUS"
+    assert result.is_early_event is False
+    assert result.up_model_event_class == "ambiguous"
+    assert metrics.ambiguous_episode_count == 1
+    assert metrics.resolved_directional_event_count == 0
+    assert metrics.none_event_count == 0
+    assert metrics.by_direction["NONE"].nonmatching_up_alert_count == 0
+
+
+def test_bidirectional_up_warning_requires_generation_strictly_before_target() -> None:
+    event_time = make_candle(
+        make_instrument("LATE-WARNING/USDT"),
+        14,
+        "100.5",
+        "105.8",
+        "100",
+        "105.5",
+    ).close_time
+    series_item = make_bidirectional_q_series(
+        "LATE-WARNING/USDT",
+        "UP",
+        generated_at_by_index={12: event_time, 13: event_time},
+        feature_values={"return_1": Decimal("0.012")},
+    )
+    cohort = build_surge_conditional_cohort(
+        (series_item,), horizons=(("15m", timedelta(minutes=15)),)
+    )
+
+    report = evaluate_bidirectional_surge_events(
+        (series_item,),
+        cohort,
+        tau_variants={"15m": (("five", timedelta(minutes=5)),)},
+    )
+
+    result = report.episodes[0]
+    up_metrics = report.by_horizon_window["15m|five"].by_direction["UP"]
+    assert result.event_direction == "UP"
+    assert result.is_early_event is True
+    assert result.first_up_alert_generated_at == event_time
+    assert result.first_up_warning_generated_at is None
+    assert result.warning_lead_seconds is None
+    assert result.up_model_event_class == "up_missed"
+    assert up_metrics.up_model_detected_early_event_count == 0
+    assert up_metrics.up_model_missed_early_event_count == 1
+    # Feature data still belongs to the earlier feature cutoff, not generation time.
+    assert result.feature_snapshot_as_of == series_item.candles[13].close_time
+    assert result.feature_snapshot_as_of < event_time
+
+
+def test_bidirectional_q_episode_identity_is_shared_across_horizons_and_features_are_compared() -> None:
+    up_values = {
+        "return_1": Decimal("0.03"),
+        "return_3": Decimal("0.05"),
+        "rsi_14": Decimal("70"),
+        "atr_14": Decimal("2"),
+        "sma_5": Decimal("99"),
+        "sma_20": Decimal("98"),
+        "realised_volatility_20": Decimal("0.02"),
+        "volume_ratio_20": Decimal("1.5"),
+    }
+    down_values = {
+        "return_1": Decimal("-0.02"),
+        "return_3": Decimal("-0.04"),
+        "rsi_14": Decimal("30"),
+        "atr_14": Decimal("3"),
+        "sma_5": Decimal("101"),
+        "sma_20": Decimal("102"),
+        "realised_volatility_20": Decimal("0.04"),
+        "volume_ratio_20": Decimal("0.8"),
+    }
+    up = make_bidirectional_q_series(
+        "FEATURE-UP/USDT", "UP", feature_values=up_values
+    )
+    down = make_bidirectional_q_series(
+        "FEATURE-DOWN/USDT", "DOWN", feature_values=down_values
+    )
+    series = (up, down)
+    horizons = (
+        ("15m", timedelta(minutes=15)),
+        ("30m", timedelta(minutes=30)),
+    )
+    cohort = build_surge_conditional_cohort(series, horizons=horizons)
+    report = evaluate_bidirectional_surge_events(
+        series,
+        cohort,
+        tau_variants={
+            "15m": (("five", timedelta(minutes=5)),),
+            "30m": (("five", timedelta(minutes=5)),),
+        },
+    )
+
+    up_results = [
+        item for item in report.episodes
+        if item.symbol == "FEATURE-UP/USDT"
+    ]
+    assert len(up_results) == 2
+    assert up_results[0].q_episode_id == up_results[1].q_episode_id
+    assert up_results[0].event_evaluation_id != up_results[1].event_evaluation_id
+    assert all(item.event_evaluation_id.endswith("|UP") for item in up_results)
+
+    comparison = report.feature_comparisons["15m|five"]
+    assert comparison.up_event_feature_snapshot_count == 1
+    assert comparison.down_event_feature_snapshot_count == 1
+    assert "return_1" in comparison.common_numeric_feature_names
+    assert comparison.up_feature_means["return_1"] == Decimal("0.03")
+    assert comparison.down_feature_means["return_1"] == Decimal("-0.02")
+    assert comparison.up_minus_down_feature_mean["return_1"] == Decimal("0.05")
+    assert "rsi_14" in comparison.common_numeric_feature_names
+    assert "order_book_imbalance" in comparison.unavailable_numeric_feature_names
+    assert comparison.up_trend_regime_counts == {"SIDEWAYS": 1}
+    assert comparison.down_volatility_regime_counts == {"NORMAL": 1}
+
+
+def test_bidirectional_incomplete_forward_outcome_is_censored_not_none() -> None:
+    original = make_bidirectional_q_series("CENSORED-DIRECTION/USDT", "NONE")
+    candles = list(original.candles)
+    for index in range(16, len(candles)):
+        candles[index] = replace(
+            candles[index],
+            open_time=candles[index].open_time + timedelta(minutes=5),
+            close_time=candles[index].close_time + timedelta(minutes=5),
+        )
+    gapped = replace(original, candles=tuple(candles))
+    cohort = build_surge_conditional_cohort(
+        (gapped,), horizons=(("15m", timedelta(minutes=15)),)
+    )
+
+    report = evaluate_bidirectional_surge_events(
+        (gapped,),
+        cohort,
+        tau_variants={"15m": (("five", timedelta(minutes=5)),)},
+    )
+
+    assert len(report.episodes) == 1
+    assert report.episodes[0].event_direction == "CENSORED"
+    assert report.episodes[0].up_model_event_class == "censored"
+    assert report.by_horizon_window["15m|five"].censored_episode_count == 1
+    assert report.by_horizon_window["15m|five"].none_event_count == 0
+
+
+def test_bidirectional_no_event_alert_uses_only_complete_utc_day_denominator() -> None:
+    series_item = make_complete_scan_event_series()
+    cohort = build_surge_conditional_cohort(
+        (series_item,), horizons=(("15m", timedelta(minutes=15)),)
+    )
+
+    report = evaluate_bidirectional_surge_events(
+        (series_item,),
+        cohort,
+        tau_variants={"15m": (("five", timedelta(minutes=5)),)},
+    )
+
+    metrics = report.by_horizon_window["15m|five"]
+    none_metrics = metrics.by_direction["NONE"]
+    assert metrics.complete_eligible_utc_days == ("2026-01-01",)
+    assert none_metrics.nonmatching_up_alert_count == 1
+    assert none_metrics.nonmatching_up_alert_count_on_complete_days == 1
+    assert none_metrics.nonmatching_up_alerts_per_complete_utc_day == Decimal("1")
+
+
