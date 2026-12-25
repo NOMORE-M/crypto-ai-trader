@@ -2568,7 +2568,7 @@ VM result: fresh exact-head Ruff, strict mypy and pytest validation pending.
 - **Safety:** production labels/features/decisions/routing/promotion were not changed; issue #94 remains OPEN / NOT ACCEPTED and paper/live-disabled safeguards remain in force.
 
 ## PR #428 — fix(exchanges): honor MARKET notional applicability flags
-- Merged (UTC): pending
-- Merge commit: pending
+- Merged (UTC): 2026-12-25 16:55:37 UTC
+- Merge commit: [c3ab836a0e08a52f53d2c88a1ce358c13079cddf](https://github.com/NOMORE-M/crypto-ai-trader/commit/c3ab836a0e08a52f53d2c88a1ce358c13079cddf)
 - Pull request: [#428](https://github.com/NOMORE-M/crypto-ai-trader/pull/428)
 - Summary: Corrected SymbolRules missing-reference validation for MARKET orders when NOTIONAL min/max applicability flags are false, preserving LIMIT and enabled-MARKET fail-closed checks with targeted synthetic regressions; also cleared three pre-existing W1 script Ruff findings without behavior changes.
