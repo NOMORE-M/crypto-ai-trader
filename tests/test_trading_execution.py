@@ -205,6 +205,246 @@ def _paper_money_snapshot(
     )
 
 
+@pytest.mark.parametrize(
+    ("order_type", "limit_price"),
+    (
+        (OrderType.MARKET, None),
+        (OrderType.LIMIT, "90"),
+    ),
+)
+@pytest.mark.asyncio
+async def test_reduce_only_sell_without_bid_does_not_fall_back_or_mutate_financial_state(
+    order_type: OrderType,
+    limit_price: str | None,
+) -> None:
+    instrument = make_instrument()
+    clock = FakeClock()
+    module, source = make_module(instrument, clock)
+    opened = await module.submit_order(
+        make_order(instrument, clock, "missing-bid-open")
+    )
+    assert opened.status is OrderStatus.FILLED
+    before = _paper_money_snapshot(module)
+
+    source.tickers[instrument.symbol] = MarketTicker(
+        instrument=instrument,
+        observed_at=clock.now_utc(),
+        last_price=Decimal("95"),
+        bid_price=None,
+        ask_price=Decimal("96"),
+    )
+    sell = make_order(
+        instrument,
+        clock,
+        f"missing-bid-sell-{order_type.value}",
+        side=OrderSide.SELL,
+        order_type=order_type,
+        limit_price=limit_price,
+        reduce_only=True,
+    )
+
+    result = await module.submit_order(sell)
+
+    assert result.status is OrderStatus.OPEN
+    assert result.filled_quantity == Decimal("0")
+    assert result.fee_amount == Decimal("0")
+    assert _paper_money_snapshot(module) == before
+    position = await module.get_position(instrument)
+    assert position.quantity == Decimal("1")
+    assert position.mark_price == Decimal("100")
+    await module.close()
+
+
+@pytest.mark.asyncio
+async def test_triggered_protective_exit_without_bid_is_deferred_without_financial_mutation() -> None:
+    instrument = make_instrument()
+    clock = FakeClock()
+    module, source = make_module(instrument, clock)
+    opened = await module.submit_order(
+        make_order(instrument, clock, "protect-missing-bid-open")
+    )
+    assert opened.status is OrderStatus.FILLED
+    await module.set_exit_plan(
+        instrument,
+        stop_loss_price=Decimal("96"),
+    )
+    before = _paper_money_snapshot(module)
+    source.tickers[instrument.symbol] = MarketTicker(
+        instrument=instrument,
+        observed_at=clock.now_utc(),
+        last_price=Decimal("95"),
+        bid_price=None,
+        ask_price=Decimal("96"),
+    )
+
+    results = await module.process_protective_exits()
+
+    assert results == tuple()
+    plan = await module.get_exit_plan(instrument)
+    assert plan is not None
+    assert plan.deferred_reason == "protective_exit_executable_price_unavailable"
+    assert plan.deferred_trigger == "stop-loss"
+    assert plan.deferred_side is OrderSide.SELL
+    assert plan.deferred_price_basis == "executable_quote_unavailable"
+    assert plan.deferred_executable_price is None
+    assert _paper_money_snapshot(module) == before
+    position = await module.get_position(instrument)
+    assert position.quantity == Decimal("1")
+    assert position.mark_price == Decimal("100")
+    await module.close()
+
+
+@pytest.mark.parametrize(
+    "invalid_quote",
+    ("stale", "future", "instrument_mismatch", "zero_bid", "nonfinite_bid", "crossed"),
+)
+@pytest.mark.asyncio
+async def test_reduce_only_sell_rejects_invalid_quote_without_financial_mutation(
+    invalid_quote: str,
+) -> None:
+    instrument = make_instrument()
+    clock = FakeClock()
+    module, source = make_module(instrument, clock)
+    opened = await module.submit_order(
+        make_order(instrument, clock, f"invalid-{invalid_quote}-open")
+    )
+    assert opened.status is OrderStatus.FILLED
+    before = _paper_money_snapshot(module)
+
+    ticker_instrument = instrument
+    if invalid_quote == "instrument_mismatch":
+        ticker_instrument = Instrument(
+            exchange_id="other-fixture",
+            symbol=instrument.symbol,
+            base_asset=instrument.base_asset,
+            quote_asset=instrument.quote_asset,
+            market_type=instrument.market_type,
+            product_type=instrument.product_type,
+            supports_long=True,
+            supports_short=False,
+        )
+    observed_at = clock.now_utc()
+    if invalid_quote == "stale":
+        observed_at -= timedelta(seconds=60)
+    elif invalid_quote == "future":
+        observed_at += timedelta(seconds=10)
+    ticker = MarketTicker(
+        instrument=ticker_instrument,
+        observed_at=observed_at,
+        last_price=Decimal("95"),
+        bid_price=Decimal("94"),
+        ask_price=Decimal("96"),
+    )
+    if invalid_quote == "zero_bid":
+        object.__setattr__(ticker, "bid_price", Decimal("0"))
+    elif invalid_quote == "nonfinite_bid":
+        object.__setattr__(ticker, "bid_price", Decimal("NaN"))
+    elif invalid_quote == "crossed":
+        object.__setattr__(ticker, "bid_price", Decimal("97"))
+    source.tickers[instrument.symbol] = ticker
+
+    result = await module.submit_order(
+        make_order(
+            instrument,
+            clock,
+            f"invalid-{invalid_quote}-sell",
+            side=OrderSide.SELL,
+            reduce_only=True,
+        )
+    )
+
+    assert result.status is OrderStatus.REJECTED
+    assert result.filled_quantity == Decimal("0")
+    assert _paper_money_snapshot(module) == before
+    position = await module.get_position(instrument)
+    assert position.quantity == Decimal("1")
+    assert position.mark_price == Decimal("100")
+    await module.close()
+
+
+@pytest.mark.asyncio
+async def test_partial_protective_sell_keeps_valid_fills_and_does_not_invent_missing_bid_proceeds() -> None:
+    instrument = make_instrument()
+    clock = FakeClock()
+    module, source = make_module(
+        instrument,
+        clock,
+        fee_rate=Decimal("0.001"),
+        slippage_basis_points=Decimal("10"),
+        maximum_fill_quantity_per_tick=Decimal("0.5"),
+    )
+    opened = await module.submit_order(
+        make_order(instrument, clock, "partial-bid-open", quantity="1")
+    )
+    assert opened.status is OrderStatus.PARTIALLY_FILLED
+    completed_entry = (await module.process_open_orders())[0]
+    assert completed_entry.status is OrderStatus.FILLED
+    await module.set_exit_plan(
+        instrument,
+        stop_loss_price=Decimal("96"),
+    )
+
+    source.set_quote(instrument, last="95", bid="94", ask="96")
+    first_exit = (await module.process_protective_exits())[0]
+    assert first_exit.status is OrderStatus.PARTIALLY_FILLED
+    assert first_exit.filled_quantity == Decimal("0.5")
+    assert first_exit.average_fill_price == Decimal("93.906")
+    assert first_exit.fee_amount == Decimal("0.046953")
+    assert (await module.get_position(instrument)).quantity == Decimal("0.5")
+    before_missing_bid = _paper_money_snapshot(module)
+
+    source.tickers[instrument.symbol] = MarketTicker(
+        instrument=instrument,
+        observed_at=clock.now_utc(),
+        last_price=Decimal("95"),
+        bid_price=None,
+        ask_price=Decimal("96"),
+    )
+    await module.process_protective_exits()
+
+    assert _paper_money_snapshot(module) == before_missing_bid
+    position = await module.get_position(instrument)
+    assert position.quantity == Decimal("0.5")
+    plan = await module.get_exit_plan(instrument)
+    assert plan is not None
+    assert plan.quantity == Decimal("0.5")
+    assert plan.deferred_reason == "protective_exit_executable_price_unavailable"
+    await module.close()
+
+
+@pytest.mark.asyncio
+async def test_market_sell_keeps_valid_bid_slippage_and_single_fee() -> None:
+    instrument = make_instrument()
+    clock = FakeClock()
+    module, source = make_module(
+        instrument,
+        clock,
+        fee_rate=Decimal("0.001"),
+        slippage_basis_points=Decimal("10"),
+    )
+    opened = await module.submit_order(
+        make_order(instrument, clock, "valid-bid-open")
+    )
+    assert opened.status is OrderStatus.FILLED
+
+    source.set_quote(instrument, last="110", bid="109", ask="111")
+    result = await module.submit_order(
+        make_order(
+            instrument,
+            clock,
+            "valid-bid-sell",
+            side=OrderSide.SELL,
+            reduce_only=True,
+        )
+    )
+
+    assert result.status is OrderStatus.FILLED
+    assert result.average_fill_price == Decimal("108.891")
+    assert result.fee_amount == Decimal("0.108891")
+    assert (await module.get_position(instrument)).quantity == Decimal("0")
+    await module.close()
+
+
 @pytest.mark.asyncio
 async def test_paper_hard_maximum_order_quantity_rejects_new_and_resting_orders() -> None:
     instrument = make_instrument()
