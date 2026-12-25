@@ -101,7 +101,7 @@ The existing synthetic contract uses H/3 as its reference early definition. It i
 
 A fixed window equal to or longer than H collapses to the full-horizon target and is not a distinct early-timing task. Do not report it as an early success. Where a 5m event target uses a 5m candle, the recorded candle close-time upper bound (not an idealised exact five-minute instant) is compared with τ.
 
-**Research-lead accepted primary validation candidate:** τ_H = min(H/3, 15m). This is accepted for validation comparisons only; it is not a production-frozen target, threshold or decision policy. This retains the current first-third reference as an upper bound while preventing an "early" label from stretching beyond a 15-minute action window. It gives 5m for H=15m, 10m for H=30m, and 15m for H>=1h. This is a design recommendation for research-lead approval, not a frozen production threshold.
+**Research-lead accepted primary validation candidate:** τ_H = min(H/3, 15m). This is accepted for validation comparisons only; it is not a production-frozen target, threshold or decision policy. This retains the current first-third reference as an upper bound while preventing an "early" label from stretching beyond a 15-minute action window. It gives 5m for H=15m, 10m for H=30m, and 15m for H>=1h. This is the accepted validation candidate, not a production-frozen target or decision threshold.
 
 Also evaluate the standalone H/3 reference and fixed 5m, 15m and 30m alternatives. For each distinct (H, τ), fit/calibrate a separate four-state baseline on the same Q_t row IDs and same partition map. Deduplicate identical candidates (for example H/3 and fixed 5m at H=15m) and mark τ>=H candidates as full-horizon-only. Select the primary τ using validation only under the pre-registered false-alert budget described in section 8; never select it by the final temporal test, unseen instruments or economic result.
 
@@ -287,6 +287,7 @@ Before any model implementation is proposed for production, a separate synthetic
 10. Event recall denominator and numerator hand-computed; false early-alert episodes per complete instrument-day; separate late-only, stop and no-event false-alert causes; explicit N=1 reporting.
 11. Point-in-time ask/bid, stale/future/mismatched/locked quote rejects, fee/slippage once, tick/lot and min filters, per-fill all-in cap, partial/unfilled expiry and no ledger mutation after rejected fills.
 12. Forecast event recall remains independent of execution feasibility; no missing quote or filter becomes a free fill or a zero-cost return. Warning availability must use forecast.generated_at; order submission must use max(generated_at, first_future_candle.open_time), with a delayed-generation quote regression.
+13. Hand-compute B using complete cohort UTC days only; missing scan slots must mark the day incomplete, not create a zero-alert day. Verify both the aggregate B=0.1 constraint and separate per-instrument-day rates.
 
 ## 13. Research-lead decisions recorded and remaining gates
 
