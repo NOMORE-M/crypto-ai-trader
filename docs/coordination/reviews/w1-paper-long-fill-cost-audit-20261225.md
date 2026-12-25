@@ -1,10 +1,11 @@
-# W2 post-merge review — W1 PR #388 paper LONG fill-cost audit
+# W2 post-merge review — W1 PR #388 paper LONG fill-cost audit (corrected filter interpretation)
 
 Date: 25 December 2026
 Reviewer: NONOCAT-MORE (Worker 2)
 Reviewed baseline: `main` at `82763c5ef3e1073d84dbf31d033f1007c89ded10`
 Reviewed change: [PR #388](https://github.com/NOMORE-M/crypto-ai-trader/pull/388), merged as the baseline commit above
-Follow-up: [issue #389](https://github.com/NOMORE-M/crypto-ai-trader/issues/389) / [PR #390](https://github.com/NOMORE-M/crypto-ai-trader/pull/390)
+Related correction: issue [#389](https://github.com/NOMORE-M/crypto-ai-trader/issues/389) / W1 [PR #390](https://github.com/NOMORE-M/crypto-ai-trader/pull/390)
+Revised against: Binance official Spot [MIN_NOTIONAL filter contract](https://github.com/binance/binance-spot-api-docs/blob/master/filters.md#min_notional)
 
 ## Scope and method
 
@@ -12,45 +13,51 @@ Source/test inspection only. Reviewed the merged W1 changes in:
 
 - `src/crypto_trader/trading_execution.py`
 - `tests/test_trading_execution.py`
-- PR #388 body and its exact-head VMware result
+- PR #388 and the subsequent PR #390 source/test changes
+- Binance's official Spot filter definition and the research-lead correction on issue #389
 
 No local test commands were run by W2. No owner data, paper runtime, DB/WAL/SHM, credentials, exchange account, quote capture, archive/backfill, replay, training, OOS/economic evaluation, testnet or live orders were used.
 
-## Positive findings
+## Positive findings retained
 
 | Area | Source path | Review result |
 |---|---|---|
-| Executable quote side | `trading_execution.py`, `_execution_price()` around lines 3521–3563 | BUY requires a valid ask; SELL requires a valid bid. The old last-trade fallback for BUY is removed. Both sides validate positive finite price inputs and reject crossed bid/ask. |
-| Slippage and tick rounding | `_execution_price()` around lines 3521–3563 | Slippage is applied once. BUY rounds adversely up; SELL rounds adversely down. LIMIT bounds are rechecked after rounding. |
-| Missing-side resting paths | `submit_order()` around lines 3313–3356 and `process_open_orders()` around lines 3770–3838 | Missing-ask BUY and missing-bid reduce-only SELL paths remain resting without mark/risk/fill mutation; normal matching resumes when an executable side quote returns. |
-| Partial-fill accounting | `_match_order()` and `PaperTradingStore.apply_fill()` | Each fill slice derives its executable price, rounds quantity to the lot step, charges one configured quote-currency fee on that slice, and applies accounting transactionally. |
-| BUY/SELL ledger arithmetic | `_calculate_fill_accounting()` around lines 2020–2150 | BUY debits quote cash by notional plus fee. Reduce-only SELL credits notional less fee and records realised/daily P&L net of exit fee. |
-| Restart and reconciliation | `tests/test_trading_execution.py` partial SELL/restart coverage | Synthetic tests pin partial SELL fees/P&L, restart/idempotent retry, closed-position history and ledger reconciliation. |
+| Executable quote side | `trading_execution.py`, `_execution_price()` | BUY requires a valid ask; SELL requires a valid bid. Positive finite inputs and crossed-book checks remain in place. |
+| Slippage and tick rounding | `_execution_price()` | Slippage is applied once. BUY rounds adversely up; SELL rounds adversely down. LIMIT bounds are rechecked after rounding. |
+| Missing-side resting paths | `submit_order()` and `process_open_orders()` | Missing-ask BUY and missing-bid reduce-only SELL paths remain resting without mark/risk/fill mutation. |
+| Partial-fill accounting | `_match_order()` and `PaperTradingStore.apply_fill()` | Fill slices derive executable price, floor quantity to lot step, charge configured quote-currency fees and apply accounting transactionally. |
+| BUY/SELL ledger arithmetic | `_calculate_fill_accounting()` | BUY debits notional plus fee; reduce-only SELL credits notional less fee and records realised/daily P&L net of exit fee. |
+| Restart and reconciliation | `tests/test_trading_execution.py` | Synthetic tests cover partial SELL fees/P&L, restart/idempotent retry, closed-position history and ledger reconciliation. |
 
-The PR records an exact-head owner VMware PASS before merge. The final merge-candidate run reported main `199bfd1cfe465370624442cdd73a202dc475b21e` PASS, W1 branch `229be688739c3d07f6a652d5b657e5139906385e` PASS and `ALL_BRANCHES=PASS`. The compact final rerun did not include stage totals, so this review does not infer additional totals from it.
+The exact-head owner VMware run for PR #388 was recorded by W1 as PASS / `ALL_BRANCHES=PASS`. The compact final rerun supplied no suite totals or stage details; none are inferred here.
 
-## Finding — marketable LIMIT minimum-notional preflight used the limit price instead of executable price
+## Correction — submitted LIMIT price is the MIN_NOTIONAL filter price
 
-**Verdict on the merged code:** CHANGES REQUESTED.
+The prior version of this review treated the merged `submit_order()` preflight's use of `order.limit_price` as a defect when a LIMIT order was marketable. That finding was incorrect and is withdrawn.
 
-- **Source:** `src/crypto_trader/trading_execution.py`, `TradingExecutionModule.submit_order()`, approximately lines 3313–3356.
-- **Triggering order:** marketable LIMIT BUY whose limit price is above the current ask, where the limit-price notional clears `instrument.min_notional` but the ask-side execution price after adverse slippage and tick rounding does not.
-- **Failure mechanism:** the merged preflight selected `order.limit_price` for every LIMIT order. It then updated the paper mark and called the independent risk manager. `_match_order()` independently calculated the rounded executable ask and checked minimum notional again. A below-minimum marketable order could therefore mutate the mark before the matcher rejected it. Cash, position quantity, fills and fees were not applied, but the preflight no-mutation invariant was still violated.
-- **Deterministic reproduction:** limit price 101, ask 100.02, tick 0.05, quantity 1, minimum notional 100.075. The executable BUY rounds up to 100.05, so executable notional is below the minimum even though the submitted limit-price notional is above it.
-- **Consequence:** rejected BUY can update the mark and run risk work before rejection. This is an observable state mutation on a path intended to fail before marking.
-- **Minimal regression:** open a paper LONG, submit the marketable LIMIT BUY above, and assert rejection with no mark, cash, position, fill, fee, daily-P&L or ledger mutation.
+Binance's official Spot `MIN_NOTIONAL` definition says an order's notional is `price * quantity`. The average previous-trade reference is substituted only when the filter is applied to MARKET orders, because MARKET orders have no submitted price. A LIMIT order is evaluated using its submitted limit price, whether or not it immediately crosses the book. The research-lead correction on issue #389 comment `8065192682` made this explicit.
 
-W1 reproduced this failure test-first on VMware in issue #389: main `82763c5ef3e1073d84dbf31d033f1007c89ded10` passed; test-only head `9c58f011fe6f555edc1e59bd937b509bd11d2c4a` failed the no-mutation assertion with 749 passed / 1 failed / 1 skipped. W1 then applied the smallest preflight correction in PR #390: calculate `_execution_price(order, ticker)` once and use it for minimum notional whenever an executable price exists; for a resting LIMIT with no executable price, retain the submitted limit as its notional basis.
+Therefore, PR #388's initial LIMIT preflight use of `order.limit_price` was correct. The problem was downstream: the merged matcher and persisted-order refresh also evaluated LIMIT minimum notional against the executable quote-side price.
 
-PR #390's current head at the time of this review is `72357685365080cc47d15bde8d65fa7e71b01e3c`. A prior head `91867291046540a408fa95ad94c058b50ffe2835` passed the owner VMware command, but the documentation-only refresh advanced the PR head; exact-head validation is still required before W1 merges. This review does not claim that the refreshed head has passed.
+## Finding — matcher and resume paths apply executable-price minimum to LIMIT orders
 
-### Additional coverage recommendation for PR #390
+**Verdict on merged PR #388:** CHANGES REQUESTED.
 
-The source correction is side-symmetric, but the new regression currently exercises the BUY case. Add a marketable LIMIT SELL counterpart if convenient: choose a submitted limit price whose notional is below the minimum while the bid-side, slipped and adversely tick-rounded executable price is above the minimum. The old code would reject prematurely using the lower limit; the corrected code should preflight using executable price and allow matching. This is a coverage recommendation, not a finding that the current PR #390 source fix is incorrect.
+- **Source:** `src/crypto_trader/trading_execution.py`, `_match_order()` around lines 3622–3623 and `process_open_orders()` around lines 3805–3809.
+- **Cause:** both paths compute `_execution_price(order, ticker)` and compare `order.quantity * execution_price` against `instrument.min_notional` without distinguishing LIMIT from MARKET.
+- **Impact:** a LIMIT order whose submitted `limit_price * original order quantity` satisfies MIN_NOTIONAL can be rejected/cancelled merely because the current executable bid/ask after slippage and tick rounding is below the threshold. The pending-order refresh can also cancel an already-persisted compliant LIMIT order on a later quote.
+- **Correct basis:** for LIMIT, use `limit_price * original order quantity` consistently at entry and while matching/resuming. Do not replace the submitted order price with the execution quote to evaluate this filter.
+- **MARKET boundary:** Binance's MARKET filter uses a previous-trade reference, with `applyToMarket` and `avgPriceMins` semantics. The current `Instrument.min_notional` field does not carry those options; MARKET-specific handling must remain separate and must not be guessed as part of this narrow LIMIT correction.
+
+## PR #390 follow-up — incorrect correction merged
+
+W1 PR #390 changed the initial preflight to use `_execution_price()` for marketable LIMIT orders and added `test_marketable_limit_buy_preflights_rounded_executable_minimum`. That test expects a LIMIT BUY with limit 101, quantity 1 and min-notional 100.075 to be rejected because the ask-side executable price rounds to 100.05. Under the official LIMIT filter, submitted notional is 101 and passes.
+
+The merged PR #390 therefore introduces a new incorrect rejection at submission, while the pre-existing matcher/resume executable-price checks remain. W2 has recorded the separate post-merge finding in [w1-limit-order-min-notional-filter-contract-20261225.md](w1-limit-order-min-notional-filter-contract-20261225.md) and sent [H-W2-to-W1-009](../handoffs/H-W2-to-W1-009-limit-order-min-notional-filter-contract.md). W2's earlier suggestion to add a SELL test expecting executable-price treatment is withdrawn.
 
 ## Cost-model boundary
 
-The paper matcher still models one configured scalar fee rate in the configured quote asset. It does not model account-specific maker/taker tiers, BNB discounts, actual fee-asset selection or conversion of non-quote commissions. W2's public Binance fee/filter research is separately documented in #385 and does not establish this owner's actual rate. Do not describe the paper fee scalar as realised exchange commission or use this PR as market-economics evidence.
+The paper matcher models one configured scalar fee rate in the configured quote asset. It does not model account-specific maker/taker tiers, BNB discounts, actual fee-asset selection or conversion of non-quote commissions. W2's public fee/filter research in #385 does not establish the owner's account-specific rate.
 
 ## Safety and limitations
 
