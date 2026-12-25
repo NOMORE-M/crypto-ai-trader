@@ -2152,6 +2152,43 @@ async def test_reduce_only_sell_fill_persists_bid_reference_and_nullable_ask() -
 
 @pytest.mark.parametrize("quote_offset_seconds", (-1, 1))
 @pytest.mark.asyncio
+async def test_reconciliation_reconstructs_buy_and_sell_tick_rounded_fill_prices() -> None:
+    instrument = make_instrument(price_increment=Decimal("0.1"))
+    clock = FakeClock()
+    module, source = make_module(
+        instrument,
+        clock,
+        fee_rate=Decimal("0.001"),
+        slippage_basis_points=Decimal("5"),
+    )
+    source.set_quote(instrument, last="100", bid="99.9", ask="100.2")
+    opened = await module.submit_order(
+        make_order(instrument, clock, "quote-price-audit-open")
+    )
+    assert opened.status is OrderStatus.FILLED
+    entry_fill = (await module.get_order_details("quote-price-audit-open")).fills[0]
+    assert entry_fill.reference_price == Decimal("100.2")
+    assert entry_fill.price == Decimal("100.3")
+
+    source.set_quote(instrument, last="101", bid="100.2", ask="100.4")
+    closed = await module.submit_order(
+        make_order(
+            instrument,
+            clock,
+            "quote-price-audit-close",
+            side=OrderSide.SELL,
+            reduce_only=True,
+        )
+    )
+    assert closed.status is OrderStatus.FILLED
+    exit_fill = (await module.get_order_details("quote-price-audit-close")).fills[0]
+    assert exit_fill.reference_price == Decimal("100.2")
+    assert exit_fill.price == Decimal("100.1")
+    assert (await module.reconcile()).consistent
+    await module.close()
+
+
+@pytest.mark.asyncio
 async def test_fill_rejects_quote_outside_submission_to_fill_window_without_mutation(
     quote_offset_seconds: int,
 ) -> None:
