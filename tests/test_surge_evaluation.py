@@ -1127,24 +1127,27 @@ def make_q_event_series(
 
 def make_complete_scan_event_series(
     *,
+    missing_candle_index: int | None = None,
     missing_forecast_index: int | None = None,
 ) -> SurgeSymbolSeries:
     instrument = make_instrument("FULLSCAN/USDT")
-    candles = [
-        make_candle(instrument, index, "100", "100.4", "99.6", "100.2")
+    candles_by_index = {
+        index: make_candle(instrument, index, "100", "100.4", "99.6", "100.2")
         for index in range(291)
-    ]
-    candles[14] = make_candle(
+        if index != missing_candle_index
+    }
+    candles_by_index[14] = make_candle(
         instrument, 14, "100.5", "101.7", "100", "101.7"
     )
+    candles = [candles_by_index[index] for index in sorted(candles_by_index)]
     forecasts = tuple(
         make_event_forecast(
             instrument,
-            candles[index],
+            candles_by_index[index],
             probability=Decimal("0.90") if index in {12, 13} else Decimal("0.10"),
         )
         for index in range(288)
-        if index != missing_forecast_index
+        if index in candles_by_index and index != missing_forecast_index
     )
     return SurgeSymbolSeries(
         instrument=instrument,
@@ -1378,7 +1381,7 @@ def test_false_alerts_require_a_fully_scanned_eligible_utc_day() -> None:
         "binance|spot|spot|FULLSCAN/USDT": 1
     }
 
-    incomplete_series = make_complete_scan_event_series(missing_forecast_index=200)
+    incomplete_series = make_complete_scan_event_series(missing_candle_index=200)
     incomplete_cohort = build_surge_conditional_cohort(
         (incomplete_series,), horizons=(("15m", timedelta(minutes=15)),)
     )
@@ -1392,6 +1395,21 @@ def test_false_alerts_require_a_fully_scanned_eligible_utc_day() -> None:
     assert incomplete_metrics.false_alert_episode_count == 0
     assert incomplete_metrics.false_alert_episodes_per_complete_utc_day is None
     assert incomplete_metrics.meets_false_alert_budget is None
+
+    missing_forecast_series = make_complete_scan_event_series(
+        missing_forecast_index=200
+    )
+    missing_forecast_cohort = build_surge_conditional_cohort(
+        (missing_forecast_series,), horizons=(("15m", timedelta(minutes=15)),)
+    )
+    missing_forecast_report = evaluate_surge_event_episodes(
+        (missing_forecast_series,),
+        missing_forecast_cohort,
+        tau_variants={"15m": (("five", timedelta(minutes=5)),)},
+    )
+    assert missing_forecast_report.by_horizon_window[
+        "15m|five"
+    ].complete_eligible_utc_days == ("2026-01-01",)
 
 
 def test_empty_approved_cohort_has_no_evaluable_days_not_zero_false_alerts() -> None:
