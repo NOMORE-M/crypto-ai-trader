@@ -1357,13 +1357,10 @@ def test_reset_range_and_next_feature_close_guard_both_fail_closed() -> None:
     assert cohort.exclusions["late_entry_refused"] > 0
 
 
-def test_data_gap_ends_q_run_and_does_not_immediately_rearm() -> None:
+def test_data_gap_ends_active_q_run_and_censors_rearm() -> None:
     original = make_long_flat_series("Q-GAP/USDT", candle_count=70)
     candles = list(original.candles)
-    candles[14] = make_candle(
-        original.instrument, 14, "100.5", "101.7", "100", "101.7"
-    )
-    for index in range(30, len(candles)):
+    for index in range(15, len(candles)):
         candles[index] = replace(
             candles[index],
             open_time=candles[index].open_time + timedelta(minutes=5),
@@ -1378,14 +1375,16 @@ def test_data_gap_ends_q_run_and_does_not_immediately_rearm() -> None:
         ),
     )
 
-    assert len(cohort.episodes) == 2
+    assert len(cohort.episodes) == 1
     assert cohort.episodes[0].feature_times == (
         candles[12].close_time,
         candles[13].close_time,
+        candles[14].close_time,
     )
-    assert cohort.episodes[1].start_feature_as_of == candles[42].close_time
-    assert cohort.exclusions["missing_candle_interval"] > 0
-    assert cohort.exclusions["rearm_reset_bars_not_satisfied"] > 0
+    assert cohort.episodes[0].outcome_finalized_at is None
+    assert cohort.episodes[0].censored_reason == "missing_forward_candle_interval"
+    assert cohort.exclusions["missing_forward_candle_interval"] > 0
+    assert cohort.exclusions["prior_episode_outcome_unresolved"] > 0
 
 
 def test_incomplete_longer_horizon_censors_episode_and_prevents_rearm() -> None:
