@@ -770,7 +770,7 @@ async def run_towns_case(
             "forecast_manifest_sha256": forecast_digest,
         }
         (output / "preflight-failure.json").write_text(
-            json.dumps(json_value(failure), indent=2, sort_keys=True) + "\\n",
+            json.dumps(json_value(failure), indent=2, sort_keys=True) + "\n",
             encoding="utf-8",
         )
         raise EvidenceRunError(
