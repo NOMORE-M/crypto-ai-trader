@@ -30,6 +30,7 @@ DATASET = "spot_quote_snapshot_5m"
 TIMEFRAME = "5m"
 SCHEMA_VERSION = 1
 MAX_INSTRUMENTS = 1_000
+MAX_MANIFEST_BYTES = 1_048_576
 IDENTITY_FIELDS = (
     "exchange_id",
     "market_type",
@@ -310,6 +311,8 @@ def load_verified_manifest(
     except OSError as exc:
         raise QuotePilotReportError("Could not read the pilot manifest.") from exc
 
+    if len(raw) > MAX_MANIFEST_BYTES:
+        raise QuotePilotReportError("Manifest exceeds the 1 MiB size limit.")
     digest = hashlib.sha256(raw).hexdigest()
     if not hmac.compare_digest(digest, expected_sha256.lower()):
         raise QuotePilotReportError("Manifest SHA-256 does not match the frozen digest.")
