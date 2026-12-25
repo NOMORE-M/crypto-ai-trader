@@ -3308,14 +3308,24 @@ class TradingExecutionModule(OrderExecutor):
                 self.store.update_mark(
                     order.instrument, ticker.last_price, ticker.observed_at
                 )
+            defer_market_sell_without_bid = (
+                order.side is OrderSide.SELL
+                and order.reduce_only
+                and order.order_type is OrderType.MARKET
+                and ticker.bid_price is None
+            )
             minimum_notional_price = (
                 order.limit_price
                 if order.order_type is OrderType.LIMIT
                 else self._execution_price(order, ticker)
             )
-            if order.instrument.min_notional is not None and (
-                minimum_notional_price is None
-                or order.quantity * minimum_notional_price < order.instrument.min_notional
+            if (
+                not defer_market_sell_without_bid
+                and order.instrument.min_notional is not None
+                and (
+                    minimum_notional_price is None
+                    or order.quantity * minimum_notional_price < order.instrument.min_notional
+                )
             ):
                 self.store.set_order_state(
                     order.client_order_id,
@@ -3596,6 +3606,23 @@ class TradingExecutionModule(OrderExecutor):
             )
             return self._require_result(order.client_order_id)
 
+        if (
+            order.instrument.min_notional is not None
+            and order.quantity * execution_price < order.instrument.min_notional
+        ):
+            status = (
+                OrderStatus.REJECTED
+                if details.result.filled_quantity == _ZERO
+                else OrderStatus.CANCELLED
+            )
+            self.store.set_order_state(
+                order.client_order_id,
+                status,
+                self.clock.now_utc(),
+                ("minimum_order_notional_not_met",),
+            )
+            return self._require_result(order.client_order_id)
+
         fill_quantity = remaining
         if self.config.maximum_fill_quantity_per_tick is not None:
             fill_quantity = min(fill_quantity, self.config.maximum_fill_quantity_per_tick)
@@ -3746,6 +3773,25 @@ class TradingExecutionModule(OrderExecutor):
                     # Keep a reduce-only SELL resting until a real bid exists.
                     # Do not mark positions from last_price on this no-fill path.
                     results.append(await self._match_order(order, ticker))
+                    continue
+                execution_price = self._execution_price(order, ticker)
+                if (
+                    execution_price is not None
+                    and order.instrument.min_notional is not None
+                    and order.quantity * execution_price < order.instrument.min_notional
+                ):
+                    status = (
+                        OrderStatus.REJECTED
+                        if details.result.filled_quantity == _ZERO
+                        else OrderStatus.CANCELLED
+                    )
+                    self.store.set_order_state(
+                        order.client_order_id,
+                        status,
+                        now,
+                        ("minimum_order_notional_not_met",),
+                    )
+                    results.append(self._require_result(order.client_order_id))
                     continue
                 self.store.update_mark(
                     order.instrument, ticker.last_price, ticker.observed_at

@@ -719,6 +719,87 @@ async def test_market_sell_minimum_notional_uses_executable_fill_price() -> None
     await module.close()
 
 
+@pytest.mark.parametrize(
+    ("later_bid", "expected_status"),
+    (
+        ("99", OrderStatus.REJECTED),
+        ("102", OrderStatus.FILLED),
+    ),
+)
+@pytest.mark.asyncio
+async def test_no_bid_market_sell_defers_minimum_notional_until_later_executable_bid(
+    later_bid: str,
+    expected_status: OrderStatus,
+) -> None:
+    instrument = make_instrument(min_notional=Decimal("100"))
+    clock = FakeClock()
+    module, source = make_module(
+        instrument,
+        clock,
+        slippage_basis_points=Decimal("100"),
+    )
+    opened = await module.submit_order(
+        make_order(instrument, clock, "open-no-bid-min-notional")
+    )
+    assert opened.status is OrderStatus.FILLED
+    before = _paper_money_snapshot(module)
+
+    source.tickers[instrument.symbol] = MarketTicker(
+        instrument=instrument,
+        observed_at=clock.now_utc(),
+        last_price=Decimal("95"),
+        bid_price=None,
+        ask_price=Decimal("96"),
+    )
+    deferred = await module.submit_order(
+        make_order(
+            instrument,
+            clock,
+            "deferred-min-notional-market-sell",
+            side=OrderSide.SELL,
+            reduce_only=True,
+        )
+    )
+
+    assert deferred.status is OrderStatus.OPEN
+    assert deferred.filled_quantity == Decimal("0")
+    assert deferred.fee_amount == Decimal("0")
+    assert _paper_money_snapshot(module) == before
+    position = await module.get_position(instrument)
+    assert position.quantity == Decimal("1")
+    assert position.mark_price == Decimal("100")
+
+    source.set_quote(
+        instrument,
+        last=later_bid,
+        bid=later_bid,
+        ask=str(Decimal(later_bid) + Decimal("1")),
+    )
+    results = await module.process_open_orders(
+        instruments={instrument},
+        reduce_only_only=True,
+    )
+
+    assert len(results) == 1
+    result = results[0]
+    assert result.status is expected_status
+    if expected_status is OrderStatus.REJECTED:
+        details = await module.get_order_details("deferred-min-notional-market-sell")
+        assert details is not None
+        assert "minimum_order_notional_not_met" in details.rejection_reasons
+        assert result.filled_quantity == Decimal("0")
+        assert _paper_money_snapshot(module) == before
+        position = await module.get_position(instrument)
+        assert position.quantity == Decimal("1")
+        assert position.mark_price == Decimal("100")
+    else:
+        assert result.filled_quantity == Decimal("1")
+        assert result.average_fill_price == Decimal("100.98")
+        assert _paper_money_snapshot(module) != before
+        assert (await module.get_position(instrument)).quantity == Decimal("0")
+    await module.close()
+
+
 @pytest.mark.asyncio
 async def test_dashboard_snapshot_reports_fee_aware_open_and_closed_position_pnl() -> None:
     instrument = make_instrument()
