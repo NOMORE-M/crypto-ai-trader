@@ -6,5 +6,5 @@
 - Side effects: tests trap path reads/resolution, adapter construction, directory creation, file writes and public requests.
 - Evaluator: synthetic selected signals without positive spread or historical tick/lot increments remain unpriced; after-cost expectancy is withheld.
 - Scope: temporary paths and mocked boundaries only; no runner execution, flags, manifests, external requests or owner data.
-- Tests: not run in connector workspace; exact-head owner VMware no-merge validation pending.
+- VM 25 Dec 2026: main PASS at `5d57bbd07b8196112309cc7f0a617bf51c1abd5`; branch stopped at Ruff `I001` before mypy/pytest; import order corrected, rerun pending.
 - Safety: issue #94 remains OPEN / NOT ACCEPTED; paper-only, live and training disabled.
