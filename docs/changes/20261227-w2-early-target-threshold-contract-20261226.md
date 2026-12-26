@@ -1,10 +1,9 @@
-# W2 #473 — OHLC target-time interval censoring
-- Versioned the research Q_t four-state label contract as v2; production surge-label v5 is unchanged.
-- Record target-touch [open, close] bounds, exact open-through-barrier touches, and preserve close as the legacy upper-bound alias.
-- Exclude target intervals overlapping tau and censor episodes with no definite early row.
-- Require actual forecast availability strictly before the target lower bound; report EARLY / AMBIGUOUS / LATE / MISSING and interval width.
-- Keep stop-first collisions and naive/event/execution joins consistent; freeze the same bounds rule for any future sequential-persistence/CUSUM design (no such path exists).
-- Separate warning recall from complete pre-target filled BUY actionable-entry recall (persisted cap, fee-inclusive EQ < 1/3).
-- Retain EQ for all complete pre-target cap-respecting entries, including non-actionable high-EQ fills.
-- Added synthetic label, threshold, event-timing, execution and boundary regressions; no market/owner data or real-data evaluation.
-- Tests, Ruff and mypy not run in connector; exact-head owner VM validation pending.
+# W2 #450/#473 — interval-censored early-target threshold protocol
+- Freeze early_target probability, per-(Q episode,H,tau) scoring, calibration-fit cutoff selection and legacy-only 0.70 comparator.
+- Record target-touch [open, close] bounds (exact open when already through) and retain close as the backward-compatible alias.
+- Exclude tau-straddling row labels and censor episodes without a definitely early row; preserve same-candle stop-first.
+- Credit warnings only when actual availability is strictly before the lower bound; report EARLY / AMBIGUOUS / LATE / MISSING and interval width.
+- Apply the same timing to threshold selection, naive breakout and event-to-execution join; freeze the rule for future CUSUM/persistence designs.
+- Separate warning recall from complete pre-target filled BUY actionability (fee-inclusive persisted cap, EQ < 1/3); retain all complete-fill EQ values.
+- Add synthetic boundary, tau-censoring, stop-first, actionable-entry, selection and execution regressions.
+- Research/synthetic only; no market/owner data, production signal or label changes, real-data evaluation or promotion. Tests/Ruff/mypy remain pending owner exact-head VM run.
