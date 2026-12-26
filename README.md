@@ -99,7 +99,7 @@ The guarded owner helper `scripts/vm_test.sh` checks exact remote branch heads i
 ### Worker 2 status — current
 
 - **W2 #445 DONE:** [PR #451](https://github.com/NOMORE-M/crypto-ai-trader/pull/451) merged after exact-head owner VMware validation.
-- **W2 #446 ACTIVE:** isolated Decimal train-only scaler for the separate Q_t v1 and v2 schemas; mean imputation, population standard deviation and unchanged missingness bits.
+- **W2 #446 ACTIVE:** [PR #453](https://github.com/NOMORE-M/crypto-ai-trader/pull/453) adds isolated Decimal train-only scaling for the separate Q_t v1 and v2 schemas.
 - **NEXT #447:** research-only actual forecast-availability timestamp contract after #446 is merged.
 - **Safety:** synthetic-only preprocessing. No model training, calibration, owner data, replay, OOS/economic evaluation, promotion, testnet or live activity. #94 remains OPEN / NOT ACCEPTED; Stage A HOLD / NOT STARTED; Stage B BLOCKED / NOT RE-SCOPED; TOWNS runner hard-locked.
 <!-- /W2-STATUS -->
