@@ -1583,6 +1583,7 @@ class SQLitePaperTradingStore:
         evaluated_at: datetime,
         evidence: object | None,
         fallback_reason_codes: Sequence[str] = (),
+        require_venue_filter_fidelity: bool = False,
     ) -> tuple[int, str, str, tuple[str, ...]]:
         """Atomically persist an immutable filter snapshot and append-only evaluation."""
         evaluated = _aware_utc(evaluated_at, "venue filter evaluation time")
@@ -1743,7 +1744,11 @@ class SQLitePaperTradingStore:
                     order.client_order_id,
                     _timestamp(evaluated),
                     snapshot_id,
-                    "generic_minimum_only",
+                    (
+                        "venue_filter_fidelity_required"
+                        if require_venue_filter_fidelity
+                        else "generic_minimum_only"
+                    ),
                     fidelity_state,
                     symbol_filter_result,
                     json.dumps(reason_codes),
@@ -3761,8 +3766,16 @@ class SQLitePaperTradingStore:
                 or str(snapshot["completeness_state"]) != "complete"
             ):
                 reasons.append("complete_fidelity_missing_complete_snapshot")
-            if str(evaluation["paper_constraint_mode"]) != "generic_minimum_only":
+            if str(evaluation["paper_constraint_mode"]) not in {
+                "generic_minimum_only",
+                "venue_filter_fidelity_required",
+            }:
                 reasons.append("paper_constraint_mode_invalid")
+            elif (
+                str(evaluation["paper_constraint_mode"]) == "venue_filter_fidelity_required"
+                and (fidelity_state != "complete" or symbol_result != "pass")
+            ):
+                reasons.append("required_venue_filter_gate_not_passed")
             if evaluated_at is not None:
                 if not validate_reference(
                     evaluation["percent_price_reference_json"], evaluated_at
@@ -3798,12 +3811,24 @@ class SQLitePaperTradingStore:
                 continue
             evaluated_at = _parse_timestamp(str(evaluation["evaluated_at"]))
             filled_at = _parse_timestamp(str(fill["filled_at"]))
+            quote_observed_at = _parse_timestamp(
+                str(fill["quote_observed_at"])
+            ) if fill["quote_observed_at"] is not None else None
             if (
                 evaluated_at is None
                 or filled_at is None
                 or evaluated_at > filled_at
+                or (quote_observed_at is not None and evaluated_at < quote_observed_at)
             ):
                 issues.append(f"fill_venue_filter_evaluation_time_mismatch:{fill_id}")
+            if (
+                str(evaluation["paper_constraint_mode"]) == "venue_filter_fidelity_required"
+                and (
+                    str(evaluation["fidelity_state"]) != "complete"
+                    or str(evaluation["symbol_filter_result"]) != "pass"
+                )
+            ):
+                issues.append(f"fill_venue_filter_gate_bypassed:{fill_id}")
 
     @staticmethod
     def _audit_protective_plan_consistency(
@@ -4137,6 +4162,7 @@ class TradingExecutionModule(OrderExecutor):
                 evaluated_at=self.clock.now_utc(),
                 evidence=evidence,
                 fallback_reason_codes=fallback_reasons,
+                require_venue_filter_fidelity=self.config.require_venue_filter_fidelity,
             )
         )
         if (
