@@ -853,6 +853,7 @@ async def test_partial_market_sell_fees_and_ledger_resume_once_across_restart(
     final_details = await restarted.get_order_details(sell_order.client_order_id)
     assert final_details is not None
     assert len(final_details.fills) == 2
+    assert all(fill.fee_currency == instrument.quote_asset for fill in final_details.fills)
     assert [
         (fill.quantity, fill.price, fill.fee_amount)
         for fill in final_details.fills
@@ -4751,6 +4752,67 @@ async def test_long_trailing_stop_ratchets_up_and_closes_position_in_profit() ->
     assert closed.quantity == Decimal("0")
     assert closed.realised_pnl > Decimal("0")
     assert await module.get_exit_plan(instrument) is None
+    await module.close()
+
+
+@pytest.mark.asyncio
+async def test_paper_quote_fee_currency_tampering_is_rejected() -> None:
+    instrument = make_instrument()
+    clock = FakeClock()
+    module, _source = make_module(
+        instrument,
+        clock,
+        fee_rate=Decimal("0.001"),
+    )
+    buy = make_order(instrument, clock, "quote-only-fee-buy")
+    bought = await module.submit_order(buy)
+    assert bought.status is OrderStatus.FILLED
+    buy_details = await module.get_order_details(buy.client_order_id)
+    assert buy_details is not None and len(buy_details.fills) == 1
+    assert buy_details.fills[0].fee_amount == (
+        buy_details.fills[0].quantity
+        * buy_details.fills[0].price
+        * Decimal("0.001")
+    )
+    assert buy_details.fills[0].fee_currency == instrument.quote_asset
+
+    sell = make_order(
+        instrument,
+        clock,
+        "quote-only-fee-sell",
+        side=OrderSide.SELL,
+        quantity="1",
+        reduce_only=True,
+    )
+    sold = await module.submit_order(sell)
+    assert sold.status is OrderStatus.FILLED
+    sell_details = await module.get_order_details(sell.client_order_id)
+    assert sell_details is not None and len(sell_details.fills) == 1
+    assert sell_details.fills[0].fee_currency == instrument.quote_asset
+    assert module.reconciliation_report().consistent
+
+    buy_fill_id = buy_details.fills[0].fill_id
+    sell_fill_id = sell_details.fills[0].fill_id
+    module.store._connection.execute(
+        "UPDATE paper_fills SET fee_currency = ? WHERE fill_id = ?",
+        (instrument.base_asset, buy_fill_id),
+    )
+    module.store._connection.execute(
+        "UPDATE paper_fills SET fee_currency = ? WHERE fill_id = ?",
+        ("BNB", sell_fill_id),
+    )
+
+    report = module.reconciliation_report()
+
+    assert not report.consistent
+    assert f"fill_fee_currency_not_quote_asset:{buy_fill_id}" in report.issues
+    assert f"fill_fee_currency_not_quote_asset:{sell_fill_id}" in report.issues
+    assert module.store._connection.execute(
+        "SELECT fee_currency FROM paper_fills WHERE fill_id = ?",
+        (buy_fill_id,),
+    ).fetchone()["fee_currency"] == instrument.base_asset
+    with pytest.raises(PaperPortfolioError, match="paper_fill_fee_currency_not_quote_asset"):
+        module.get_dashboard_snapshot()
     await module.close()
 
 
