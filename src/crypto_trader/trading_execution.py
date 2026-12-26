@@ -1100,6 +1100,7 @@ class SQLitePaperTradingStore:
                 instrument_key TEXT NOT NULL,
                 exchange_id TEXT NOT NULL,
                 symbol TEXT NOT NULL,
+                venue_symbol TEXT NOT NULL,
                 base_asset TEXT NOT NULL,
                 quote_asset TEXT NOT NULL,
                 market_type TEXT NOT NULL,
@@ -1651,18 +1652,19 @@ class SQLitePaperTradingStore:
                     cursor = connection.execute(
                         """
                         INSERT INTO paper_filter_snapshots (
-                            snapshot_hash, instrument_key, exchange_id, symbol,
+                            snapshot_hash, instrument_key, exchange_id, symbol, venue_symbol,
                             base_asset, quote_asset, market_type, product_type,
                             source, observed_at, parser_schema_version, raw_filters_json,
                             filter_types_json, unknown_filter_types_json,
                             duplicate_filter_types_json, completeness_state,
                             completeness_reasons_json
-                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                         """,
                         (
                             raw_hash,
                             _instrument_key(order.instrument),
                             order.instrument.exchange_id,
+                            order.instrument.symbol,
                             str(getattr(snapshot, "venue_symbol")),
                             order.instrument.base_asset,
                             order.instrument.quote_asset,
@@ -3616,6 +3618,9 @@ class SQLitePaperTradingStore:
                         str(snapshot["symbol"]),
                     )
                 )
+                expected_venue_symbol = (
+                    f"{snapshot['base_asset']}{snapshot['quote_asset']}"
+                )
                 filter_types = tuple(json.loads(str(snapshot["filter_types_json"])))
                 unknown_types = tuple(
                     json.loads(str(snapshot["unknown_filter_types_json"]))
@@ -3632,6 +3637,7 @@ class SQLitePaperTradingStore:
                     and instrument_key
                     and bool(str(snapshot["source"]))
                     and bool(str(snapshot["parser_schema_version"]))
+                    and str(snapshot["venue_symbol"]) == expected_venue_symbol
                     and len(filter_types) == len(set(filter_types))
                     and all(isinstance(item, str) and item for item in filter_types)
                     and all(isinstance(item, str) and item for item in unknown_types)
