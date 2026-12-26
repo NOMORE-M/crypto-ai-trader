@@ -76,6 +76,14 @@ def make_episode(
         filled_quantity=ONE if eq is not None else None,
         rounded_quantity=ONE if eq is not None else None,
         fee_rounding_provenance_id="fee-rounding-evidence" if eq is not None else None,
+        entry_evidence_q_episode_id=episode_id if eq is not None else None,
+        entry_evidence_horizon_name=horizon if eq is not None else None,
+        entry_evidence_tau_id=tau_id if eq is not None else None,
+        entry_source_row_id=f"{episode_id}-source-row" if eq is not None else None,
+        entry_replay_id=f"{episode_id}-replay" if eq is not None else None,
+        entry_order_side="BUY" if eq is not None else None,
+        entry_fill_complete=True if eq is not None else None,
+        entry_fee_complete=True if eq is not None else None,
     )
 
 
@@ -121,6 +129,14 @@ def full_support_events(
                 filled_quantity=ONE,
                 rounded_quantity=ONE,
                 fee_rounding_provenance_id="fee-rounding-evidence",
+                entry_evidence_q_episode_id=f"full-support-{index:02d}",
+                entry_evidence_horizon_name="1h",
+                entry_evidence_tau_id="fixed_15m",
+                entry_source_row_id=f"source-{index:02d}",
+                entry_replay_id=f"replay-{index:02d}",
+                entry_order_side="BUY",
+                entry_fill_complete=True,
+                entry_fee_complete=True,
             )
         )
     return tuple(rows)
@@ -173,10 +189,11 @@ def test_stop_first_no_event_and_censored_outcomes_never_enter_target_strata(
             target_touch_upper_bound_at=None,
         )
     report = summarize_qt_onset_observability(
-        (episode,), complete_eligible_utc_days=()
+        (episode,), complete_eligible_utc_days=(BASE.date(),)
     )
 
-    assert report.strata == ()
+    assert len(report.strata) == 2
+    assert all(row.target_episode_count == 0 for row in report.strata)
     assert report.non_target_or_censored_episode_count_by_variant == {
         ("1h", "fixed_15m"): 1
     }
