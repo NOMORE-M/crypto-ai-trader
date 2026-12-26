@@ -3091,7 +3091,9 @@ async def test_binance_unsupported_dynamic_reference_window_is_unknown_not_appro
                     "timestamp": now_ms,
                 },
             )
-        raise AssertionError(f"Unsupported avgPrice window must not be approximated: {request.url.path}")
+        raise AssertionError(
+            f"Unsupported avgPrice window must not be approximated: {request.url.path}"
+        )
 
     adapter = make_adapter(httpx.MockTransport(handler), clock, pair)
     ticker = MarketTicker(
