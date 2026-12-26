@@ -110,9 +110,14 @@ class SurgeEvaluationConfig:
         if self.early_probability_threshold is not None and (
             not isinstance(self.early_probability_threshold, Decimal)
             or not self.early_probability_threshold.is_finite()
-            or not _ZERO <= self.early_probability_threshold <= _ONE
+            or self.early_probability_threshold < Decimal("0.01")
+            or self.early_probability_threshold > _ONE
+            or self.early_probability_threshold * Decimal("100")
+            != (self.early_probability_threshold * Decimal("100")).to_integral_value()
         ):
-            raise ValueError("early_probability_threshold must be None or a finite Decimal in [0, 1].")
+            raise ValueError(
+                "early_probability_threshold must be None or a frozen hundredth-step Decimal in [0.01, 1]."
+            )
         if not _ZERO <= self.fee_rate_per_side < Decimal("0.10"):
             raise ValueError("fee_rate_per_side must be in [0, 0.10).")
         if not _ZERO <= self.slippage_basis_points_per_side < Decimal("10000"):
@@ -2770,10 +2775,13 @@ def evaluate_surge_event_episodes(
     if threshold is not None and (
         not isinstance(threshold, Decimal)
         or not threshold.is_finite()
-        or threshold < _ZERO
+        or threshold < Decimal("0.01")
         or threshold > _ONE
+        or threshold * Decimal("100") != (threshold * Decimal("100")).to_integral_value()
     ):
-        raise ValueError("early_probability_threshold must be None or a finite Decimal in [0, 1].")
+        raise ValueError(
+            "early_probability_threshold must be None or a frozen hundredth-step Decimal in [0.01, 1]."
+        )
     windows_by_horizon = _normalise_surge_event_windows(
         cohort.horizons,
         tau_variants,
