@@ -19,7 +19,6 @@ from typing import Mapping
 from .q_t_labels import QTOutcomeState
 
 _ZERO = Decimal("0")
-_ONE = Decimal("1")
 _ACTIONABLE_EQ_LIMIT = Decimal(1) / Decimal(3)
 _FIVE_MINUTES = timedelta(minutes=5)
 _INTRABAR_WIDTH = _FIVE_MINUTES - timedelta(milliseconds=1)
@@ -196,7 +195,10 @@ def summarize_qt_onset_observability(
         raise QTOnsetValidationError("episodes_must_be_a_sequence")
     if not isinstance(complete_eligible_utc_days, Sequence):
         raise QTOnsetValidationError("complete_days_must_be_a_sequence")
-    if any(type(day) is not date for day in complete_eligible_utc_days):
+    if any(
+        not isinstance(day, date) or isinstance(day, datetime)
+        for day in complete_eligible_utc_days
+    ):
         raise QTOnsetValidationError("complete_day_invalid")
     complete_days = frozenset(complete_eligible_utc_days)
     if len(complete_days) != len(complete_eligible_utc_days):
