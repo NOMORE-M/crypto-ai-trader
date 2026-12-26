@@ -345,8 +345,16 @@ def test_all_missing_training_column_fails_instead_of_inventing_a_mean() -> None
     [
         ("schema_version", 9, "feature_schema_version_mismatch"),
         ("schema_version", True, "feature_schema_version_invalid"),
-        ("feature_names", tuple(reversed(QT_VECTOR_FEATURE_NAMES)), "feature_schema_order_mismatch"),
-        ("continuous_feature_names", tuple(reversed(QT_CONTINUOUS_FEATURE_NAMES)), "feature_schema_order_mismatch"),
+        (
+            "feature_names",
+            tuple(reversed(QT_VECTOR_FEATURE_NAMES)),
+            "feature_schema_order_mismatch",
+        ),
+        (
+            "continuous_feature_names",
+            tuple(reversed(QT_CONTINUOUS_FEATURE_NAMES)),
+            "feature_schema_order_mismatch",
+        ),
         ("raw_values", (Decimal("1"),), "continuous_feature_width_mismatch"),
         ("missingness_bits", (False,), "missingness_width_mismatch"),
     ],
