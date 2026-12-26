@@ -20,6 +20,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
+from typing import Protocol
 
 from .ai_prediction_decision import (
     IndependentRiskManager,
@@ -77,6 +78,17 @@ class DuplicateClientOrderIdError(TradingExecutionError):
 
 class PaperOrderNotFoundError(TradingExecutionError):
     """Raised when an order lookup uses an unknown client order ID."""
+
+
+class PaperVenueFilterEvidenceProvider(Protocol):
+    """Optional read-only provider for separate venue symbol-filter assessments."""
+
+    async def get_order_filter_evidence(
+        self,
+        order: OrderRequest,
+        ticker: MarketTicker,
+    ) -> object:
+        """Return a timestamped venue-filter evaluation without changing paper prices."""
 
 
 class PaperPortfolioError(TradingExecutionError):
@@ -448,6 +460,7 @@ class PaperExecutionConfig:
     maximum_portfolio_exposure_fraction: Decimal = Decimal("0.60")
     maximum_daily_loss_fraction: Decimal = Decimal("0.05")
     maximum_drawdown_fraction: Decimal = Decimal("0.15")
+    require_venue_filter_fidelity: bool = False
 
     def __post_init__(self) -> None:
         quote = self.quote_asset.strip().upper()
@@ -474,6 +487,8 @@ class PaperExecutionConfig:
             or self.slippage_basis_points >= _TEN_THOUSAND
         ):
             raise ValueError("slippage_basis_points must be in [0, 10000).")
+        if not isinstance(self.require_venue_filter_fidelity, bool):
+            raise ValueError("require_venue_filter_fidelity must be a boolean.")
         if (
             not isinstance(self.maximum_order_quantity, Decimal)
             or not self.maximum_order_quantity.is_finite()
@@ -550,6 +565,13 @@ class PaperExecutionConfig:
             maximum_open_positions = int(
                 source.get("PAPER_TRADING_MAX_OPEN_POSITIONS", "5")
             )
+            require_venue_filter_text = source.get(
+                "PAPER_TRADING_REQUIRE_VENUE_FILTER_FIDELITY",
+                "false",
+            ).strip().lower()
+            if require_venue_filter_text not in {"true", "false"}:
+                raise ValueError("PAPER_TRADING_REQUIRE_VENUE_FILTER_FIDELITY must be true or false.")
+            require_venue_filter_fidelity = require_venue_filter_text == "true"
             maximum_order_notional = Decimal(
                 source.get("PAPER_TRADING_MAX_ORDER_NOTIONAL", "1000")
             )
@@ -612,6 +634,7 @@ class PaperExecutionConfig:
             maximum_portfolio_exposure_fraction=maximum_portfolio_exposure_fraction,
             maximum_daily_loss_fraction=maximum_daily_loss_fraction,
             maximum_drawdown_fraction=maximum_drawdown_fraction,
+            require_venue_filter_fidelity=require_venue_filter_fidelity,
         )
 
 
@@ -639,6 +662,7 @@ class PaperFill:
     reference_price: Decimal | None = None
     fee_rate: Decimal | None = None
     slippage_basis_points: Decimal | None = None
+    venue_filter_evaluation_id: int | None = None
 
 
 @dataclass(frozen=True, slots=True)
