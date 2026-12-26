@@ -485,6 +485,8 @@ class QTEarlyForecastObservation:
         ):
             raise ValueError("Model forecast event time cannot follow inference completion.")
 
+        if type(self.feature_row_id) is not str or not self.feature_row_id:
+            raise ValueError("Q_t early forecast feature_row_id must be a non-empty string.")
         expected_row_id = _qt_feature_row_id(
             features.instrument,
             features.timeframe,
