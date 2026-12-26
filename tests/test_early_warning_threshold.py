@@ -215,6 +215,7 @@ def select(
         audit_rows,
         days,
         candidate_thresholds=thresholds,
+        complete_validation_days=AUDIT_DAYS,
         partition_manifest_id=PARTITION_MANIFEST_ID,
         scan_ledger_manifest_id=SCAN_LEDGER_MANIFEST_ID,
         calibration_attestation_id=CALIBRATION_ATTESTATION_ID,
