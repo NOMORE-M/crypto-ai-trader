@@ -1094,6 +1094,41 @@ class SQLitePaperTradingStore:
                 model_registry_status TEXT
             );
 
+            CREATE TABLE IF NOT EXISTS paper_filter_snapshots (
+                snapshot_hash TEXT PRIMARY KEY,
+                exchange_id TEXT NOT NULL,
+                symbol TEXT NOT NULL,
+                base_asset TEXT NOT NULL,
+                quote_asset TEXT NOT NULL,
+                market_type TEXT NOT NULL,
+                product_type TEXT NOT NULL,
+                source TEXT NOT NULL,
+                observed_at TEXT NOT NULL,
+                parser_schema_version TEXT NOT NULL,
+                raw_filters_json TEXT NOT NULL,
+                filter_types_json TEXT NOT NULL,
+                unknown_filter_types_json TEXT NOT NULL,
+                duplicate_filter_types_json TEXT NOT NULL,
+                completeness_state TEXT NOT NULL,
+                completeness_reasons_json TEXT NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS paper_order_filter_evaluations (
+                evaluation_id INTEGER PRIMARY KEY AUTOINCREMENT,
+                client_order_id TEXT NOT NULL REFERENCES paper_orders(client_order_id),
+                evaluated_at TEXT NOT NULL,
+                snapshot_hash TEXT REFERENCES paper_filter_snapshots(snapshot_hash),
+                paper_constraint_mode TEXT NOT NULL,
+                fidelity_state TEXT NOT NULL,
+                symbol_filter_result TEXT NOT NULL,
+                reason_codes_json TEXT NOT NULL,
+                percent_price_reference_json TEXT,
+                market_notional_reference_json TEXT
+            );
+
+            CREATE INDEX IF NOT EXISTS idx_paper_filter_evaluations_order
+                ON paper_order_filter_evaluations (client_order_id, evaluation_id);
+
             CREATE TABLE IF NOT EXISTS paper_fills (
                 fill_id INTEGER PRIMARY KEY AUTOINCREMENT,
                 client_order_id TEXT NOT NULL REFERENCES paper_orders(client_order_id),
@@ -1111,7 +1146,9 @@ class SQLitePaperTradingStore:
                 quote_last_price TEXT,
                 reference_price TEXT,
                 fee_rate TEXT,
-                slippage_basis_points TEXT
+                slippage_basis_points TEXT,
+                venue_filter_evaluation_id INTEGER
+                    REFERENCES paper_order_filter_evaluations(evaluation_id)
             );
 
             CREATE INDEX IF NOT EXISTS idx_paper_fills_order
@@ -1188,6 +1225,7 @@ class SQLitePaperTradingStore:
         self._ensure_maximum_entry_unit_cost_column()
         self._ensure_protective_exit_provenance_column()
         self._ensure_fill_quote_provenance_columns()
+        self._ensure_venue_filter_evidence_columns()
 
     def _ensure_fill_quote_provenance_columns(self) -> None:
         """Add nullable quote provenance fields; legacy fills remain unknown."""
@@ -1206,6 +1244,21 @@ class SQLitePaperTradingStore:
         ):
             if name not in columns:
                 self._connection.execute(f"ALTER TABLE paper_fills ADD COLUMN {name} TEXT")
+
+    def _ensure_venue_filter_evidence_columns(self) -> None:
+        """Add a nullable per-fill venue-filter evaluation reference for legacy rows."""
+        columns = {
+            str(row["name"])
+            for row in self._connection.execute("PRAGMA table_info(paper_fills)")
+        }
+        if "venue_filter_evaluation_id" not in columns:
+            self._connection.execute(
+                "ALTER TABLE paper_fills ADD COLUMN venue_filter_evaluation_id INTEGER"
+            )
+        self._connection.execute(
+            "CREATE INDEX IF NOT EXISTS idx_paper_fills_filter_evaluation "
+            "ON paper_fills (venue_filter_evaluation_id)"
+        )
 
     def _ensure_model_attribution_columns(self) -> None:
         """Add nullable model provenance columns without disturbing existing ledger rows."""
