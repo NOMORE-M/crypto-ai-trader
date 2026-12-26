@@ -145,9 +145,10 @@ the full-week clusters with replacement. Report a two-sided 95% percentile
 interval for episode recall and the 95th percentile of the cluster-bootstrap
 false-alert rate. For the one-sided 95% false-alert upper bound, take the
 greater of that bootstrap percentile and a small-sample Garwood-style
-Poisson upper rate. Inflate the latter's effective-day exposure by the
-observed weekly Fano factor when it exceeds one; use the
-Wilson–Hilferty chi-square quantile approximation. This positive upper-bound
+Poisson upper rate, using only the complete seven-day clusters for both
+bounds (partial weeks remain descriptive only). Inflate the latter's
+full-week effective-day exposure by the observed weekly Fano factor when it
+exceeds one; use the Wilson–Hilferty chi-square quantile approximation. This positive upper-bound
 floor prevents an all-zero observed false-alert count from being interpreted
 as certainty of a zero underlying rate. Events are clustered before
 resampling; individual symbols, rows or adjacent alerts are never treated as
