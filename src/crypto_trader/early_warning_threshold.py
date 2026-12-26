@@ -783,13 +783,26 @@ def select_early_warning_threshold(
             raise ValueError("All partitions must retain the exact same (H, tau_id).")
     thresholds = _validate_threshold_grid(candidate_thresholds)
     days = _validate_complete_days(complete_calibration_days)
+    calibration_day_set = set(days)
     protected_rows = (
         *validation_audit_rows,
         *temporal_test_rows,
         *unseen_instrument_test_rows,
     )
-    if any(row.feature_as_of.date() in set(days) for row in protected_rows):
+    if any(
+        row.feature_as_of.date() in calibration_day_set
+        for row in protected_rows
+    ):
         raise ValueError("A complete UTC day cannot be shared across data partitions.")
+    audit_day_set = {
+        row.feature_as_of.date() for row in validation_audit_rows
+    }
+    test_day_set = {
+        row.feature_as_of.date()
+        for row in (*temporal_test_rows, *unseen_instrument_test_rows)
+    }
+    if audit_day_set & test_day_set:
+        raise ValueError("A UTC day cannot cross validation and test partitions.")
     excluded = _cross_partition_episode_ids(
         calibration_fit_rows,
         validation_audit_rows,
