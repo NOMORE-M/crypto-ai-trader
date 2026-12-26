@@ -1058,7 +1058,10 @@ class BinanceSpotAdapter:
         if snapshot.completeness_state != "complete" and not reasons:
             reasons.append("symbol_filter_snapshot_incomplete")
         snapshot_age = (evaluated_at - snapshot.observed_at).total_seconds()
-        if snapshot.instrument != order.instrument or snapshot.venue_symbol != self._symbol(order.instrument):
+        if (
+            snapshot.instrument != order.instrument
+            or snapshot.venue_symbol != self._symbol(order.instrument)
+        ):
             reasons.append("symbol_filter_identity_mismatch")
         if snapshot_age < 0 or snapshot_age > self._max_market_data_age_seconds:
             reasons.append("symbol_filter_snapshot_stale_or_future")
