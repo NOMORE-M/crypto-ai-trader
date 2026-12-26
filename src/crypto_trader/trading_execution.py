@@ -660,7 +660,7 @@ class PaperFill:
     fee_amount: Decimal
     fee_currency: str
     realised_pnl: Decimal
-    filled_at: datetime
+    filled_at: datetime | None
     model_id: str | None = None
     model_version: str | None = None
     model_registry_status: str | None = None
@@ -712,6 +712,50 @@ class PaperOrderDetails:
     rejection_reasons: tuple[str, ...]
     fills: tuple[PaperFill, ...]
     is_protective_exit: bool = False
+    persisted_submitted_at: datetime | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class PaperFillExecutionDiagnostics:
+    """Immutable fill diagnostics; residual is modeled slippage/rounding, not impact."""
+
+    fill_id: int
+    quantity: Decimal
+    submission_to_quote_ms: int | None
+    quote_to_fill_ms: int | None
+    submission_to_fill_ms: int | None
+    midquote_price: Decimal | None
+    spread_crossing_cost: Decimal | None
+    execution_residual: Decimal | None
+    all_in_unit_debit: Decimal | None
+    all_in_unit_proceeds: Decimal | None
+
+
+@dataclass(frozen=True, slots=True)
+class PaperLatencySummary:
+    """Filled-quantity-weighted latency with explicit slice and quantity coverage."""
+
+    weighted_mean_ms: Decimal | None
+    covered_fill_count: int
+    unknown_fill_count: int
+    covered_quantity: Decimal
+    unknown_quantity: Decimal
+
+
+@dataclass(frozen=True, slots=True)
+class PaperOrderExecutionDiagnostics:
+    """Read-only execution timing diagnostics derived from one persisted order."""
+
+    client_order_id: str
+    instrument: Instrument
+    side: OrderSide
+    fill_count: int
+    total_filled_quantity: Decimal
+    first_fill: PaperFillExecutionDiagnostics | None
+    fill_slices: tuple[PaperFillExecutionDiagnostics, ...]
+    submission_to_quote: PaperLatencySummary
+    quote_to_fill: PaperLatencySummary
+    submission_to_fill: PaperLatencySummary
 
 
 @dataclass(frozen=True, slots=True)
@@ -820,6 +864,376 @@ def _parse_timestamp(value: str | None) -> datetime | None:
     if value is None:
         return None
     return datetime.fromisoformat(value).astimezone(UTC)
+
+
+def _diagnostic_timestamp(value: datetime | None, name: str) -> datetime | None:
+    if value is None:
+        return None
+    try:
+        return _aware_utc(value, name)
+    except (TypeError, ValueError, OverflowError) as exc:
+        raise PaperPortfolioError(f"paper_execution_timestamp_invalid:{name}") from exc
+
+
+def _diagnostic_latency_ms(
+    start: datetime | None,
+    end: datetime | None,
+    name: str,
+) -> int | None:
+    if start is None or end is None:
+        return None
+    delta = end - start
+    if delta < timedelta(0):
+        raise PaperPortfolioError(f"paper_execution_latency_negative:{name}")
+    total_microseconds = (
+        delta.days * 86_400_000_000
+        + delta.seconds * 1_000_000
+        + delta.microseconds
+    )
+    return total_microseconds // 1_000
+
+
+def _expected_diagnostic_fill_price(
+    order: OrderRequest,
+    reference_price: Decimal,
+    slippage_basis_points: Decimal,
+) -> Decimal:
+    slippage = slippage_basis_points / _TEN_THOUSAND
+    if order.side is OrderSide.BUY:
+        expected = reference_price * (_ONE + slippage)
+        if order.order_type is OrderType.LIMIT:
+            if order.limit_price is None or reference_price > order.limit_price:
+                raise PaperPortfolioError("paper_execution_limit_reference_invalid")
+            expected = min(expected, order.limit_price)
+        if order.instrument.price_increment is not None:
+            expected = _round_up_to_increment(
+                expected, order.instrument.price_increment
+            )
+        if order.order_type is OrderType.LIMIT and order.limit_price is not None:
+            if expected > order.limit_price:
+                raise PaperPortfolioError("paper_execution_limit_price_invalid")
+    else:
+        expected = reference_price * (_ONE - slippage)
+        if order.order_type is OrderType.LIMIT:
+            if order.limit_price is None or reference_price < order.limit_price:
+                raise PaperPortfolioError("paper_execution_limit_reference_invalid")
+            expected = max(expected, order.limit_price)
+        if order.instrument.price_increment is not None:
+            expected = _round_down_to_increment(
+                expected, order.instrument.price_increment
+            )
+        if order.order_type is OrderType.LIMIT and order.limit_price is not None:
+            if expected < order.limit_price:
+                raise PaperPortfolioError("paper_execution_limit_price_invalid")
+    if not expected.is_finite() or expected <= _ZERO:
+        raise PaperPortfolioError("paper_execution_expected_price_invalid")
+    return expected
+
+
+def _paper_fill_price_decomposition(
+    order: OrderRequest,
+    fill: PaperFill,
+) -> tuple[
+    Decimal | None,
+    Decimal | None,
+    Decimal | None,
+    Decimal | None,
+    Decimal | None,
+]:
+    provenance = (
+        fill.quote_observed_at,
+        fill.quote_bid_price,
+        fill.quote_ask_price,
+        fill.quote_last_price,
+        fill.reference_price,
+        fill.fee_rate,
+        fill.slippage_basis_points,
+    )
+    if all(value is None for value in provenance):
+        if order.maximum_entry_unit_cost is not None:
+            raise PaperPortfolioError(
+                f"paper_fill_capped_buy_provenance_missing:{fill.fill_id}"
+            )
+        return None, None, None, None, None
+
+    required = (
+        fill.quote_last_price,
+        fill.reference_price,
+        fill.fee_rate,
+        fill.slippage_basis_points,
+    )
+    if any(value is None for value in required):
+        raise PaperPortfolioError(
+            f"paper_fill_execution_provenance_incomplete:{fill.fill_id}"
+        )
+    if fill.fee_currency.strip().upper() != order.instrument.quote_asset:
+        raise PaperPortfolioError(
+            f"paper_fill_execution_fee_currency_invalid:{fill.fill_id}"
+        )
+
+    bid = fill.quote_bid_price
+    ask = fill.quote_ask_price
+    for name, value in (("bid", bid), ("ask", ask)):
+        if value is not None and (not value.is_finite() or value <= _ZERO):
+            raise PaperPortfolioError(
+                f"paper_fill_execution_quote_price_invalid:{fill.fill_id}:{name}"
+            )
+    if bid is not None and ask is not None and bid > ask:
+        raise PaperPortfolioError(
+            f"paper_fill_execution_quote_crossed:{fill.fill_id}"
+        )
+
+    reference = ask if order.side is OrderSide.BUY else bid
+    if (
+        reference is None
+        or not reference.is_finite()
+        or reference <= _ZERO
+        or fill.reference_price != reference
+    ):
+        raise PaperPortfolioError(
+            f"paper_fill_execution_reference_invalid:{fill.fill_id}"
+        )
+
+    fee_rate = fill.fee_rate
+    slippage = fill.slippage_basis_points
+    if (
+        fee_rate is None
+        or not fee_rate.is_finite()
+        or not _ZERO <= fee_rate < Decimal("0.10")
+        or slippage is None
+        or not slippage.is_finite()
+        or not _ZERO <= slippage < _TEN_THOUSAND
+    ):
+        raise PaperPortfolioError(
+            f"paper_fill_execution_cost_assumptions_invalid:{fill.fill_id}"
+        )
+    quote_last = fill.quote_last_price
+    if (
+        quote_last is None
+        or not quote_last.is_finite()
+        or quote_last <= _ZERO
+        or fill.quantity * fill.price * fee_rate != fill.fee_amount
+        or not fill.price.is_finite()
+        or fill.price <= _ZERO
+        or not fill.quantity.is_finite()
+        or fill.quantity <= _ZERO
+    ):
+        raise PaperPortfolioError(
+            f"paper_fill_execution_fee_or_amount_invalid:{fill.fill_id}"
+        )
+
+    expected_price = _expected_diagnostic_fill_price(order, reference, slippage)
+    if fill.price != expected_price:
+        raise PaperPortfolioError(
+            f"paper_fill_execution_price_provenance_invalid:{fill.fill_id}"
+        )
+    if order.maximum_entry_unit_cost is not None:
+        cap = order.maximum_entry_unit_cost
+        if (
+            order.side is not OrderSide.BUY
+            or order.reduce_only
+            or not cap.is_finite()
+            or cap <= _ZERO
+            or fill.price * (_ONE + fee_rate) > cap
+        ):
+            raise PaperPortfolioError(
+                f"paper_fill_execution_entry_cap_invalid:{fill.fill_id}"
+            )
+
+    midquote = None
+    spread_crossing = None
+    if bid is not None and ask is not None:
+        midquote = (bid + ask) / Decimal("2")
+        if order.side is OrderSide.BUY:
+            spread_crossing = ask - midquote
+        else:
+            spread_crossing = midquote - bid
+    execution_residual = (
+        fill.price - reference
+        if order.side is OrderSide.BUY
+        else reference - fill.price
+    )
+    all_in_debit = (
+        fill.price * (_ONE + fee_rate) if order.side is OrderSide.BUY else None
+    )
+    all_in_proceeds = (
+        fill.price * (_ONE - fee_rate) if order.side is OrderSide.SELL else None
+    )
+    return (
+        midquote,
+        spread_crossing,
+        execution_residual,
+        all_in_debit,
+        all_in_proceeds,
+    )
+
+
+def _build_fill_execution_diagnostics(
+    details: PaperOrderDetails,
+    fill: PaperFill,
+    submitted_at: datetime | None,
+) -> PaperFillExecutionDiagnostics:
+    order = details.request
+    if (
+        fill.client_order_id != order.client_order_id
+        or details.result.client_order_id != order.client_order_id
+    ):
+        raise PaperPortfolioError(
+            f"paper_fill_parent_order_identity_mismatch:{fill.fill_id}"
+        )
+    if fill.instrument != order.instrument:
+        raise PaperPortfolioError(f"paper_fill_instrument_mismatch:{fill.fill_id}")
+    if fill.side is not order.side:
+        raise PaperPortfolioError(f"paper_fill_side_mismatch:{fill.fill_id}")
+    if (
+        not fill.quantity.is_finite()
+        or fill.quantity <= _ZERO
+        or not fill.price.is_finite()
+        or fill.price <= _ZERO
+        or not fill.fee_amount.is_finite()
+        or fill.fee_amount < _ZERO
+    ):
+        raise PaperPortfolioError(f"paper_fill_amount_invalid:{fill.fill_id}")
+
+    filled_at = _diagnostic_timestamp(fill.filled_at, "filled_at")
+    quote_at = _diagnostic_timestamp(fill.quote_observed_at, "quote_observed_at")
+    if submitted_at is not None and quote_at is not None and quote_at < submitted_at:
+        raise PaperPortfolioError(
+            f"paper_fill_quote_before_submission:{fill.fill_id}"
+        )
+    if quote_at is not None and filled_at is not None and quote_at > filled_at:
+        raise PaperPortfolioError(f"paper_fill_quote_after_fill:{fill.fill_id}")
+    updated_at = _diagnostic_timestamp(details.result.updated_at, "order_updated_at")
+    if (
+        filled_at is not None
+        and updated_at is not None
+        and filled_at > updated_at
+    ):
+        raise PaperPortfolioError(f"paper_fill_after_order_update:{fill.fill_id}")
+
+    (
+        midquote,
+        spread_crossing,
+        execution_residual,
+        all_in_debit,
+        all_in_proceeds,
+    ) = _paper_fill_price_decomposition(order, fill)
+    return PaperFillExecutionDiagnostics(
+        fill_id=fill.fill_id,
+        quantity=fill.quantity,
+        submission_to_quote_ms=_diagnostic_latency_ms(
+            submitted_at, quote_at, "submission_to_quote"
+        ),
+        quote_to_fill_ms=_diagnostic_latency_ms(
+            quote_at, filled_at, "quote_to_fill"
+        ),
+        submission_to_fill_ms=_diagnostic_latency_ms(
+            submitted_at, filled_at, "submission_to_fill"
+        ),
+        midquote_price=midquote,
+        spread_crossing_cost=spread_crossing,
+        execution_residual=execution_residual,
+        all_in_unit_debit=all_in_debit,
+        all_in_unit_proceeds=all_in_proceeds,
+    )
+
+
+def _summarise_paper_latency(
+    fill_slices: tuple[PaperFillExecutionDiagnostics, ...],
+    field_name: str,
+) -> PaperLatencySummary:
+    known = [
+        item
+        for item in fill_slices
+        if getattr(item, field_name) is not None
+    ]
+    unknown = [
+        item
+        for item in fill_slices
+        if getattr(item, field_name) is None
+    ]
+    covered_quantity = sum((item.quantity for item in known), start=_ZERO)
+    unknown_quantity = sum((item.quantity for item in unknown), start=_ZERO)
+    weighted_total = sum(
+        (
+            Decimal(getattr(item, field_name)) * item.quantity
+            for item in known
+        ),
+        start=_ZERO,
+    )
+    return PaperLatencySummary(
+        weighted_mean_ms=(
+            weighted_total / covered_quantity if covered_quantity > _ZERO else None
+        ),
+        covered_fill_count=len(known),
+        unknown_fill_count=len(unknown),
+        covered_quantity=covered_quantity,
+        unknown_quantity=unknown_quantity,
+    )
+
+
+def build_paper_order_execution_diagnostics(
+    details: PaperOrderDetails,
+) -> PaperOrderExecutionDiagnostics:
+    """Derive per-fill latency and quote-cost diagnostics without touching storage."""
+    order = details.request
+    if details.result.client_order_id != order.client_order_id:
+        raise PaperPortfolioError("paper_order_result_identity_mismatch")
+    submitted_at = _diagnostic_timestamp(
+        details.persisted_submitted_at, "persisted_submitted_at"
+    )
+    if submitted_at is not None:
+        request_created_at = _diagnostic_timestamp(
+            order.created_at, "request_created_at"
+        )
+        if request_created_at != submitted_at:
+            raise PaperPortfolioError("paper_order_submission_timestamp_mismatch")
+
+    if len({fill.fill_id for fill in details.fills}) != len(details.fills):
+        raise PaperPortfolioError("paper_order_duplicate_fill_identity")
+    fill_slices = tuple(
+        _build_fill_execution_diagnostics(details, fill, submitted_at)
+        for fill in details.fills
+    )
+    total_quantity = sum((item.quantity for item in fill_slices), start=_ZERO)
+    if (
+        total_quantity != details.result.filled_quantity
+        or total_quantity > order.quantity
+    ):
+        raise PaperPortfolioError("paper_order_filled_quantity_mismatch")
+    first_fill = None
+    first_fill_candidates: list[
+        tuple[datetime, int, PaperFillExecutionDiagnostics]
+    ] = []
+    for fill, diagnostic in zip(details.fills, fill_slices, strict=True):
+        timestamp = _diagnostic_timestamp(fill.filled_at, "filled_at")
+        if timestamp is None:
+            first_fill_candidates = []
+            break
+        first_fill_candidates.append((timestamp, fill.fill_id, diagnostic))
+    if first_fill_candidates:
+        first_fill = min(
+            first_fill_candidates, key=lambda item: (item[0], item[1])
+        )[2]
+
+    return PaperOrderExecutionDiagnostics(
+        client_order_id=order.client_order_id,
+        instrument=order.instrument,
+        side=order.side,
+        fill_count=len(fill_slices),
+        total_filled_quantity=total_quantity,
+        first_fill=first_fill,
+        fill_slices=fill_slices,
+        submission_to_quote=_summarise_paper_latency(
+            fill_slices, "submission_to_quote_ms"
+        ),
+        quote_to_fill=_summarise_paper_latency(
+            fill_slices, "quote_to_fill_ms"
+        ),
+        submission_to_fill=_summarise_paper_latency(
+            fill_slices, "submission_to_fill_ms"
+        ),
+    )
 
 
 def _instrument_key(instrument: Instrument) -> str:
@@ -1495,6 +1909,10 @@ class SQLitePaperTradingStore:
                 result=self._row_to_result(row),
                 rejection_reasons=tuple(json.loads(str(row["rejection_reasons"]))),
                 is_protective_exit=bool(row["is_protective_exit"]),
+                persisted_submitted_at=(
+                    _parse_timestamp(row["created_at"])
+                    if row["created_at"] is not None else None
+                ),
                 fills=tuple(
                     PaperFill(
                         fill_id=int(fill["fill_id"]),
@@ -1513,7 +1931,7 @@ class SQLitePaperTradingStore:
                         fee_amount=Decimal(fill["fee_amount"]),
                         fee_currency=str(fill["fee_currency"]),
                         realised_pnl=Decimal(fill["realised_pnl"]),
-                        filled_at=_parse_timestamp(str(fill["filled_at"])) or datetime.now(UTC),
+                        filled_at=_parse_timestamp(fill["filled_at"]),
                         model_id=(
                             str(row["model_id"]) if row["model_id"] is not None else None
                         ),
@@ -2019,7 +2437,7 @@ class SQLitePaperTradingStore:
                 fee_amount=Decimal(row["fill_fee_amount"]),
                 fee_currency=str(row["fill_fee_currency"]),
                 realised_pnl=Decimal(row["fill_realised_pnl"]),
-                filled_at=_parse_timestamp(str(row["fill_filled_at"])) or datetime.now(UTC),
+                filled_at=_parse_timestamp(row["fill_filled_at"]),
                 model_id=str(row["model_id"]) if row["model_id"] is not None else None,
                 model_version=(
                     str(row["model_version"]) if row["model_version"] is not None else None
@@ -2118,6 +2536,9 @@ class SQLitePaperTradingStore:
         open_entry_fees = _ZERO
 
         for fill in fills:
+            if fill.filled_at is None:
+                raise PaperPortfolioError("paper_fill_filled_at_unknown")
+            fill_time = _aware_utc(fill.filled_at, "paper fill filled_at")
             if fill.fee_currency.strip().upper() != fill.instrument.quote_asset:
                 raise PaperPortfolioError("paper_fill_fee_currency_not_quote_asset")
             key = _instrument_key(fill.instrument)
@@ -2133,7 +2554,7 @@ class SQLitePaperTradingStore:
                     "quantity": signed_fill_quantity,
                     "average_entry": fill.price,
                     "entry_fees": fee_remaining,
-                    "opened_at": fill.filled_at,
+                    "opened_at": fill_time,
                     "side": "LONG" if signed_fill_quantity > _ZERO else "SHORT",
                     "model_id": fill.model_id,
                     "model_version": fill.model_version,
@@ -2143,7 +2564,7 @@ class SQLitePaperTradingStore:
                     "entry_notional_closed": _ZERO,
                     "exit_notional": _ZERO,
                     "fees_closed": _ZERO,
-                    "last_closed_at": fill.filled_at,
+                    "last_closed_at": fill_time,
                 }
                 continue
 
@@ -2192,7 +2613,7 @@ class SQLitePaperTradingStore:
                 + entry_fee_allocated
                 + exit_fee_allocated
             )
-            state["last_closed_at"] = fill.filled_at
+            state["last_closed_at"] = fill_time
 
             remaining_quantity = abs(quantity) - close_quantity
             remaining_entry_fees = entry_fees - entry_fee_allocated
@@ -2211,14 +2632,14 @@ class SQLitePaperTradingStore:
                         "quantity": opposite_quantity,
                         "average_entry": fill.price,
                         "entry_fees": fee_remaining,
-                        "opened_at": fill.filled_at,
+                        "opened_at": fill_time,
                         "side": "LONG" if opposite_quantity > _ZERO else "SHORT",
                         "realised": _ZERO,
                         "closed_quantity": _ZERO,
                         "entry_notional_closed": _ZERO,
                         "exit_notional": _ZERO,
                         "fees_closed": _ZERO,
-                        "last_closed_at": fill.filled_at,
+                        "last_closed_at": fill_time,
                     }
                 else:
                     state["quantity"] = _ZERO
@@ -5346,6 +5767,16 @@ class TradingExecutionModule(OrderExecutor):
         self._ensure_open()
         return self.store.get_order_details(client_order_id)
 
+    async def get_order_execution_diagnostics(
+        self,
+        client_order_id: str,
+    ) -> PaperOrderExecutionDiagnostics | None:
+        """Return immutable timing diagnostics for persisted paper fills, if present."""
+        self._ensure_open()
+        details = self.store.get_order_details(client_order_id)
+        if details is None:
+            return None
+        return build_paper_order_execution_diagnostics(details)
 
     async def _cancel_open_orders_for_instrument(
         self,

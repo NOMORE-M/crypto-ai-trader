@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import hashlib
 import sqlite3
-from datetime import UTC, datetime, timedelta
+from dataclasses import replace
+from datetime import UTC, datetime, timedelta, timezone
 from decimal import Decimal
 from types import SimpleNamespace
 
@@ -32,6 +33,7 @@ from crypto_trader.trading_execution import (
     SQLitePaperTradingStore,
     TradingExecutionError,
     TradingExecutionModule,
+    build_paper_order_execution_diagnostics,
 )
 
 
@@ -5975,3 +5977,351 @@ async def test_ticker_freshness_boundary_is_inclusive_and_just_over_is_stale() -
         module._validate_market_ticker(instrument, beyond_future_tolerance)
     await module.close()
 
+
+
+
+@pytest.mark.asyncio
+async def test_execution_diagnostics_decompose_partial_buy_latency_and_survive_restart(
+    tmp_path,
+) -> None:
+    instrument = make_instrument(price_increment=Decimal("0.1"))
+    clock = FakeClock()
+    database_path = str(tmp_path / "execution-diagnostics.sqlite3")
+    module, source = make_module(
+        instrument,
+        clock,
+        database_path=database_path,
+        fee_rate=Decimal("0.001"),
+        slippage_basis_points=Decimal("10"),
+        maximum_fill_quantity_per_tick=Decimal("0.5"),
+    )
+    source.set_quote(instrument, last="100", bid="99", ask=None)
+    pending = await module.submit_order(
+        make_order(instrument, clock, "diagnostic-partial-buy", quantity="1")
+    )
+    assert pending.status is OrderStatus.OPEN
+
+    clock.advance(timedelta(seconds=2))
+    source.set_quote(
+        instrument,
+        last="100",
+        bid="99",
+        ask="101",
+        observed_at=clock.now_utc() - timedelta(seconds=1),
+    )
+    first_result = (await module.process_open_orders())[0]
+    assert first_result.status is OrderStatus.PARTIALLY_FILLED
+
+    clock.advance(timedelta(seconds=2))
+    source.set_quote(
+        instrument,
+        last="110",
+        bid="109",
+        ask="111",
+        observed_at=clock.now_utc() - timedelta(seconds=1),
+    )
+    second_result = (await module.process_open_orders())[0]
+    assert second_result.status is OrderStatus.FILLED
+
+    diagnostics = await module.get_order_execution_diagnostics(
+        "diagnostic-partial-buy"
+    )
+    assert diagnostics is not None
+    assert diagnostics.fill_count == 2
+    assert diagnostics.total_filled_quantity == Decimal("1")
+    assert diagnostics.first_fill == diagnostics.fill_slices[0]
+    assert [
+        (
+            item.submission_to_quote_ms,
+            item.quote_to_fill_ms,
+            item.submission_to_fill_ms,
+        )
+        for item in diagnostics.fill_slices
+    ] == [(1000, 1000, 2000), (3000, 1000, 4000)]
+    assert diagnostics.submission_to_quote.weighted_mean_ms == Decimal("2000")
+    assert diagnostics.quote_to_fill.weighted_mean_ms == Decimal("1000")
+    assert diagnostics.submission_to_fill.weighted_mean_ms == Decimal("3000")
+    assert diagnostics.submission_to_fill.covered_fill_count == 2
+    assert diagnostics.submission_to_fill.unknown_fill_count == 0
+    assert diagnostics.submission_to_fill.covered_quantity == Decimal("1")
+    assert diagnostics.submission_to_fill.unknown_quantity == Decimal("0")
+
+    first_fill = diagnostics.fill_slices[0]
+    assert first_fill.midquote_price == Decimal("100")
+    assert first_fill.spread_crossing_cost == Decimal("1")
+    assert first_fill.execution_residual == Decimal("0.2")
+    assert first_fill.all_in_unit_debit == Decimal("101.3012")
+    assert first_fill.all_in_unit_proceeds is None
+
+    await module.close()
+    reopened, _ = make_module(
+        instrument,
+        clock,
+        database_path=database_path,
+        fee_rate=Decimal("0.009"),
+        slippage_basis_points=Decimal("90"),
+    )
+    restored = await reopened.get_order_execution_diagnostics(
+        "diagnostic-partial-buy"
+    )
+    assert restored == diagnostics
+    await reopened.close()
+
+
+@pytest.mark.asyncio
+async def test_execution_diagnostics_use_sell_bid_and_leave_missing_midquote_unknown() -> None:
+    instrument = make_instrument()
+    clock = FakeClock()
+    module, source = make_module(
+        instrument,
+        clock,
+        fee_rate=Decimal("0.001"),
+        slippage_basis_points=Decimal("0"),
+    )
+    source.set_quote(instrument, last="100", bid="99", ask="101")
+    opened = await module.submit_order(
+        make_order(instrument, clock, "diagnostic-sell-open")
+    )
+    assert opened.status is OrderStatus.FILLED
+
+    source.set_quote(instrument, last="101", bid="100", ask=None)
+    closed = await module.submit_order(
+        make_order(
+            instrument,
+            clock,
+            "diagnostic-sell-close",
+            side=OrderSide.SELL,
+            reduce_only=True,
+        )
+    )
+    assert closed.status is OrderStatus.FILLED
+    diagnostics = await module.get_order_execution_diagnostics(
+        "diagnostic-sell-close"
+    )
+    assert diagnostics is not None
+    assert diagnostics.side is OrderSide.SELL
+    sell_fill = diagnostics.first_fill
+    assert sell_fill is not None
+    assert sell_fill.midquote_price is None
+    assert sell_fill.spread_crossing_cost is None
+    assert sell_fill.execution_residual == Decimal("0")
+    assert sell_fill.all_in_unit_debit is None
+    assert sell_fill.all_in_unit_proceeds == Decimal("99.9")
+    await module.close()
+
+
+@pytest.mark.asyncio
+async def test_execution_diagnostics_keep_missing_timestamps_unknown_and_unfilled_orders_empty(
+) -> None:
+    instrument = make_instrument()
+    clock = FakeClock()
+    module, source = make_module(instrument, clock)
+    source.set_quote(instrument, last="100", bid="99", ask=None)
+    pending = await module.submit_order(
+        make_order(instrument, clock, "diagnostic-unfilled")
+    )
+    assert pending.status is OrderStatus.OPEN
+    pending_diagnostics = await module.get_order_execution_diagnostics(
+        "diagnostic-unfilled"
+    )
+    assert pending_diagnostics is not None
+    assert pending_diagnostics.fill_count == 0
+    assert pending_diagnostics.first_fill is None
+    assert pending_diagnostics.submission_to_fill.weighted_mean_ms is None
+    assert pending_diagnostics.submission_to_fill.unknown_fill_count == 0
+
+    source.set_quote(instrument, last="100", bid="99", ask="101")
+    filled = await module.submit_order(
+        make_order(instrument, clock, "diagnostic-missing-time")
+    )
+    assert filled.status is OrderStatus.FILLED
+    details = module.store.get_order_details("diagnostic-missing-time")
+    assert details is not None
+    assert details.persisted_submitted_at is not None
+    original = await module.get_order_execution_diagnostics(
+        "diagnostic-missing-time"
+    )
+    assert original is not None and original.first_fill is not None
+
+    without_parent_time = replace(details, persisted_submitted_at=None)
+    no_parent_diagnostics = build_paper_order_execution_diagnostics(without_parent_time)
+    assert no_parent_diagnostics.submission_to_quote.weighted_mean_ms is None
+    assert no_parent_diagnostics.submission_to_fill.weighted_mean_ms is None
+    assert no_parent_diagnostics.quote_to_fill.weighted_mean_ms == Decimal("0")
+    assert no_parent_diagnostics.submission_to_quote.unknown_quantity == Decimal("1")
+
+    missing_quote_time_fill = replace(
+        details.fills[0],
+        quote_observed_at=None,
+    )
+    missing_quote_time = build_paper_order_execution_diagnostics(
+        replace(details, fills=(missing_quote_time_fill,))
+    )
+    assert missing_quote_time.submission_to_quote.weighted_mean_ms is None
+    assert missing_quote_time.quote_to_fill.weighted_mean_ms is None
+    assert missing_quote_time.submission_to_fill.weighted_mean_ms == Decimal("0")
+    assert missing_quote_time.fill_slices[0].midquote_price == Decimal("100")
+
+    legacy_fill = replace(
+        details.fills[0],
+        quote_observed_at=None,
+        quote_bid_price=None,
+        quote_ask_price=None,
+        quote_last_price=None,
+        reference_price=None,
+        fee_rate=None,
+        slippage_basis_points=None,
+    )
+    legacy_details = replace(details, fills=(legacy_fill,))
+    legacy_diagnostics = build_paper_order_execution_diagnostics(legacy_details)
+    assert legacy_diagnostics.submission_to_quote.weighted_mean_ms is None
+    assert legacy_diagnostics.quote_to_fill.weighted_mean_ms is None
+    assert legacy_diagnostics.submission_to_fill.weighted_mean_ms == Decimal("0")
+    assert legacy_diagnostics.fill_slices[0].execution_residual is None
+
+    missing_fill_time = replace(details.fills[0], filled_at=None)
+    missing_fill_details = replace(details, fills=(missing_fill_time,))
+    missing_fill_diagnostics = build_paper_order_execution_diagnostics(
+        missing_fill_details
+    )
+    assert missing_fill_diagnostics.submission_to_quote.weighted_mean_ms == Decimal("0")
+    assert missing_fill_diagnostics.quote_to_fill.weighted_mean_ms is None
+    assert missing_fill_diagnostics.submission_to_fill.weighted_mean_ms is None
+    await module.close()
+
+
+@pytest.mark.asyncio
+async def test_execution_diagnostics_reject_inconsistent_time_and_order_provenance() -> None:
+    instrument = make_instrument()
+    clock = FakeClock()
+    module, source = make_module(instrument, clock)
+    source.set_quote(instrument, last="100", bid="99", ask="101")
+    result = await module.submit_order(
+        make_order(instrument, clock, "diagnostic-tamper")
+    )
+    assert result.status is OrderStatus.FILLED
+    details = module.store.get_order_details("diagnostic-tamper")
+    assert details is not None and details.persisted_submitted_at is not None
+    fill = details.fills[0]
+    assert fill.filled_at is not None and fill.quote_observed_at is not None
+
+    before_submission = replace(
+        fill,
+        quote_observed_at=details.persisted_submitted_at - timedelta(milliseconds=1),
+    )
+    with pytest.raises(PaperPortfolioError, match="quote_before_submission"):
+        build_paper_order_execution_diagnostics(
+            replace(details, fills=(before_submission,))
+        )
+
+    after_fill = replace(
+        fill,
+        quote_observed_at=fill.filled_at + timedelta(milliseconds=1),
+    )
+    with pytest.raises(PaperPortfolioError, match="quote_after_fill"):
+        build_paper_order_execution_diagnostics(replace(details, fills=(after_fill,)))
+
+    wrong_order = replace(fill, client_order_id="different-order")
+    with pytest.raises(PaperPortfolioError, match="parent_order_identity_mismatch"):
+        build_paper_order_execution_diagnostics(replace(details, fills=(wrong_order,)))
+
+    wrong_side = replace(fill, side=OrderSide.SELL)
+    with pytest.raises(PaperPortfolioError, match="side_mismatch"):
+        build_paper_order_execution_diagnostics(replace(details, fills=(wrong_side,)))
+
+    future_fill = replace(
+        fill,
+        filled_at=details.result.updated_at + timedelta(milliseconds=1),
+    )
+    with pytest.raises(PaperPortfolioError, match="after_order_update"):
+        build_paper_order_execution_diagnostics(replace(details, fills=(future_fill,)))
+
+    wrong_fee = replace(fill, fee_rate=Decimal("0.01"))
+    with pytest.raises(PaperPortfolioError, match="fee_or_amount_invalid"):
+        build_paper_order_execution_diagnostics(replace(details, fills=(wrong_fee,)))
+
+    capped_order = replace(
+        details.request,
+        maximum_entry_unit_cost=Decimal("100.5"),
+    )
+    with pytest.raises(PaperPortfolioError, match="entry_cap_invalid"):
+        build_paper_order_execution_diagnostics(
+            replace(details, request=capped_order)
+        )
+    legacy_fill = replace(
+        fill,
+        quote_observed_at=None,
+        quote_bid_price=None,
+        quote_ask_price=None,
+        quote_last_price=None,
+        reference_price=None,
+        fee_rate=None,
+        slippage_basis_points=None,
+    )
+    capped_legacy_order = replace(
+        details.request,
+        maximum_entry_unit_cost=Decimal("200"),
+    )
+    with pytest.raises(PaperPortfolioError, match="capped_buy_provenance_missing"):
+        build_paper_order_execution_diagnostics(
+            replace(
+                details,
+                request=capped_legacy_order,
+                fills=(legacy_fill,),
+            )
+        )
+    await module.close()
+
+
+@pytest.mark.asyncio
+async def test_execution_diagnostics_normalise_offset_timestamps_to_utc() -> None:
+    instrument = make_instrument()
+    clock = FakeClock()
+    module, source = make_module(instrument, clock)
+    source.set_quote(instrument, last="100", bid="99", ask="101")
+    result = await module.submit_order(
+        make_order(instrument, clock, "diagnostic-timezone")
+    )
+    assert result.status is OrderStatus.FILLED
+    details = module.store.get_order_details("diagnostic-timezone")
+    assert details is not None
+    original = await module.get_order_execution_diagnostics("diagnostic-timezone")
+    assert original is not None
+    assert details.persisted_submitted_at is not None
+    fill = details.fills[0]
+    assert fill.quote_observed_at is not None and fill.filled_at is not None
+    offset = timezone(timedelta(hours=5))
+    offset_details = replace(
+        details,
+        persisted_submitted_at=details.persisted_submitted_at.astimezone(offset),
+        fills=(
+            replace(
+                fill,
+                quote_observed_at=fill.quote_observed_at.astimezone(offset),
+                filled_at=fill.filled_at.astimezone(offset),
+            ),
+        ),
+    )
+    assert build_paper_order_execution_diagnostics(offset_details) == original
+    await module.close()
+
+
+
+@pytest.mark.asyncio
+async def test_execution_diagnostics_report_zero_spread_without_inventing_cost() -> None:
+    instrument = make_instrument()
+    clock = FakeClock()
+    module, source = make_module(instrument, clock)
+    source.set_quote(instrument, last="100", bid="100", ask="100")
+    result = await module.submit_order(
+        make_order(instrument, clock, "diagnostic-zero-spread")
+    )
+    assert result.status is OrderStatus.FILLED
+    diagnostics = await module.get_order_execution_diagnostics(
+        "diagnostic-zero-spread"
+    )
+    assert diagnostics is not None and diagnostics.first_fill is not None
+    assert diagnostics.first_fill.midquote_price == Decimal("100")
+    assert diagnostics.first_fill.spread_crossing_cost == Decimal("0")
+    assert diagnostics.first_fill.execution_residual == Decimal("0")
+    await module.close()
