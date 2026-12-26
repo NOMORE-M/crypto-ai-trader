@@ -1778,7 +1778,11 @@ def test_event_execution_late_price_is_rejected_by_the_frozen_entry_cap() -> Non
 
 
 def test_event_execution_accepts_entry_cost_exactly_at_frozen_cap() -> None:
-    series = make_q_event_series(target=True, increments=False)
+    series = make_q_event_series(target=True)
+    base_low = Decimal("99.54206557377049180327868849")
+    candles = list(series.candles)
+    candles[11] = replace(candles[11], low=base_low)
+    series = replace(series, candles=tuple(candles))
     cohort = build_surge_conditional_cohort(
         (series,), horizons=(("15m", timedelta(minutes=15)),)
     )
@@ -1787,19 +1791,12 @@ def test_event_execution_accepts_entry_cost_exactly_at_frozen_cap() -> None:
         if point.features.as_of == series.candles[12].close_time and point.tau_id == "ten"
     )
     key = _event_instrument_key(series)
-    cap = Decimal("99.6") * (
-        Decimal("1") + Decimal("0.05") / Decimal("3")
-    )
-    ask = (
-        cap / (Decimal("1.0005") * Decimal("1.001"))
-        + Decimal("0.0000000000000000000000001")
-    )
     quote = make_quote(
         series.instrument,
         point.forecast_available_at,
         point.forecast_available_at,
-        bid=str(ask - Decimal("0.1")),
-        ask=str(ask),
+        bid="100.85",
+        ask="100.95",
     )
     report = evaluate_surge_event_execution(
         (series,),
@@ -1811,6 +1808,10 @@ def test_event_execution_accepts_entry_cost_exactly_at_frozen_cap() -> None:
 
     event = report.events[0]
     assert event.replay is not None
+    cap = base_low * (
+        Decimal("1") + Decimal("0.05") / Decimal("3")
+    )
+    assert cap == Decimal("101.2011")
     assert event.entry_order_status == "filled"
     assert event.replay.entry_cap_per_unit == cap
     assert event.replay.entry_order.average_unit_value == cap
