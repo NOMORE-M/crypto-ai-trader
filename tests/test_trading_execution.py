@@ -6239,6 +6239,37 @@ async def test_execution_diagnostics_reject_inconsistent_time_and_order_provenan
     wrong_fee = replace(fill, fee_rate=Decimal("0.01"))
     with pytest.raises(PaperPortfolioError, match="fee_or_amount_invalid"):
         build_paper_order_execution_diagnostics(replace(details, fills=(wrong_fee,)))
+
+    capped_order = replace(
+        details.request,
+        maximum_entry_unit_cost=Decimal("100.5"),
+    )
+    with pytest.raises(PaperPortfolioError, match="entry_cap_invalid"):
+        build_paper_order_execution_diagnostics(
+            replace(details, request=capped_order)
+        )
+    legacy_fill = replace(
+        fill,
+        quote_observed_at=None,
+        quote_bid_price=None,
+        quote_ask_price=None,
+        quote_last_price=None,
+        reference_price=None,
+        fee_rate=None,
+        slippage_basis_points=None,
+    )
+    capped_legacy_order = replace(
+        details.request,
+        maximum_entry_unit_cost=Decimal("200"),
+    )
+    with pytest.raises(PaperPortfolioError, match="capped_buy_provenance_missing"):
+        build_paper_order_execution_diagnostics(
+            replace(
+                details,
+                request=capped_legacy_order,
+                fills=(legacy_fill,),
+            )
+        )
     await module.close()
 
 
