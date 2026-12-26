@@ -3398,6 +3398,88 @@ async def test_stale_protective_quote_at_trigger_is_deferred_and_counted(
 
 
 @pytest.mark.asyncio
+async def test_missing_bid_at_protective_trigger_persists_failure_streak_and_bounds_logs(
+    tmp_path,
+    caplog,
+) -> None:
+    instrument = make_instrument()
+    clock = FakeClock()
+    database_path = str(tmp_path / "missing-bid-protective-monitor.sqlite3")
+    module, source = make_module(
+        instrument,
+        clock,
+        database_path=database_path,
+    )
+    opened = await module.submit_order(
+        make_order(instrument, clock, "missing-trigger-bid-open")
+    )
+    assert opened.status is OrderStatus.FILLED
+    await module.set_exit_plan(instrument, stop_loss_price=Decimal("96"))
+    before = _paper_money_snapshot(module)
+    caplog.set_level("INFO", logger="crypto_trader.trading_execution")
+
+    source.set_quote(instrument, last="95", bid=None, ask="96")
+    assert await module.process_protective_exits() == tuple()
+    first_plan = await module.get_exit_plan(instrument)
+    assert first_plan is not None
+    assert first_plan.consecutive_quote_unavailable_count == 1
+    assert first_plan.deferred_trigger == "stop-loss"
+    assert first_plan.deferred_price_basis == "executable_quote_unavailable"
+    assert _paper_money_snapshot(module) == before
+    assert (await module.get_position(instrument)).mark_price == Decimal("100")
+    await module.close()
+
+    # The failure streak and latched protective trigger survive process restart.
+    module, source = make_module(
+        instrument,
+        clock,
+        database_path=database_path,
+    )
+    restored = await module.get_exit_plan(instrument)
+    assert restored is not None
+    assert restored.consecutive_quote_unavailable_count == 1
+    assert restored.deferred_trigger == "stop-loss"
+
+    for expected_count in (2, 3, 4):
+        clock.advance(timedelta(seconds=1))
+        source.set_quote(instrument, last="95", bid=None, ask="96")
+        assert await module.process_protective_exits() == tuple()
+        plan = await module.get_exit_plan(instrument)
+        assert plan is not None
+        assert plan.consecutive_quote_unavailable_count == expected_count
+        assert plan.deferred_trigger == "stop-loss"
+        assert _paper_money_snapshot(module) == before
+        assert (await module.get_position(instrument)).mark_price == Decimal("100")
+
+    assert module.store.protective_monitor_entries_halted(3)
+    rejected = await module.submit_order(
+        make_order(instrument, clock, "entry-blocked-by-missing-protective-bid")
+    )
+    assert rejected.status is OrderStatus.REJECTED
+    rejection = await module.get_order_details(
+        "entry-blocked-by-missing-protective-bid"
+    )
+    assert rejection is not None
+    assert "protective_monitor_quote_unavailable_halt" in rejection.rejection_reasons
+
+    assert sum("Protective quote outage started" in record.message for record in caplog.records) == 1
+    assert sum("new risk-increasing entries are halted" in record.message for record in caplog.records) == 1
+
+    # A new valid executable bid clears the streak and services the latched exit.
+    clock.advance(timedelta(seconds=1))
+    source.set_quote(instrument, last="95", bid="94", ask="96")
+    exits = await module.process_protective_exits()
+    assert len(exits) == 1
+    assert exits[0].status is OrderStatus.FILLED
+    assert (await module.get_position(instrument)).quantity == Decimal("0")
+    assert await module.get_exit_plan(instrument) is None
+    assert not module.store.protective_monitor_entries_halted(3)
+    assert sum("Protective quote recovered" in record.message for record in caplog.records) == 1
+    assert module.reconciliation_report().consistent
+    await module.close()
+
+
+@pytest.mark.asyncio
 async def test_three_quote_failures_halt_new_entries_until_recovery(caplog) -> None:
     instrument = make_instrument()
     clock = FakeClock()
@@ -3451,6 +3533,10 @@ async def test_three_quote_failures_halt_new_entries_until_recovery(caplog) -> N
     details = await module.get_order_details("entry-blocked-by-protective-monitor")
     assert details is not None
     assert "protective_monitor_quote_unavailable_halt" in details.rejection_reasons
+    assert sum(
+        "Protective quote outage started" in record.message
+        for record in caplog.records
+    ) == 1
     assert sum(
         "new risk-increasing entries are halted" in record.message
         for record in caplog.records
