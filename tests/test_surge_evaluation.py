@@ -1431,14 +1431,23 @@ def test_event_execution_joins_one_earliest_alert_and_hand_checks_cost_metrics()
     assert event.first_alert_available_at == point.forecast_available_at
     assert event.execution_signal_available_at == point.forecast_available_at
     assert event.selected_alert_kind == "early_warning"
+    assert event.target_time_upper_bound is not None
     assert event.target_time_upper_bound == series.candles[14].close_time
     assert event.warning_lead_seconds is not None
-    assert event.warning_lead_seconds == Decimal(
-        (event.target_time_upper_bound - point.forecast_available_at).total_seconds()
+    lead_delta = event.target_time_upper_bound - point.forecast_available_at
+    expected_lead = (
+        Decimal(lead_delta.days * 86400 + lead_delta.seconds)
+        + Decimal(lead_delta.microseconds) / Decimal("1000000")
     )
-    assert event.execution_replay_id == f"{event.event_evaluation_id}|{event.selected_source_row_id}"
+    assert event.warning_lead_seconds == expected_lead
+    assert event.execution_replay_id is not None
+    assert event.execution_replay_id == (
+        f"{event.event_evaluation_id}|{event.selected_source_row_id}"
+    )
     assert event.replay is not None
-    assert event.replay.entry_order_submitted_at == point.forecast_available_at
+    replay = event.replay
+    assert replay.entry_order_submitted_at == point.forecast_available_at
+    assert replay.exit_order is not None
     assert event.entry_order_status == "filled"
     assert event.exit_order_status == "filled"
     assert event.cost_complete is True
@@ -1449,10 +1458,11 @@ def test_event_execution_joins_one_earliest_alert_and_hand_checks_cost_metrics()
     assert event.exit_giveback is not None
     assert event.maximum_adverse_excursion is not None
     assert event.entry_cost_fraction_of_move is not None
-    assert event.net_return == event.replay.net_return
+    assert event.net_return is not None
+    assert event.net_return == replay.net_return
 
-    entry_value = event.replay.entry_order.average_unit_value
-    exit_value = event.replay.exit_order.average_unit_value
+    entry_value = replay.entry_order.average_unit_value
+    exit_value = replay.exit_order.average_unit_value
     assert entry_value is not None
     assert exit_value is not None
     assert event.entry_low_quality == (
@@ -1491,6 +1501,64 @@ def test_event_execution_joins_one_earliest_alert_and_hand_checks_cost_metrics()
     assert report.by_horizon_window_and_instrument_cohort["15m|ten|unseen"].q_episode_count == 0
 
 
+def test_event_execution_compares_one_naive_breakout_per_episode_without_replaying_it() -> None:
+    series = make_q_event_series(target=True)
+    candles = list(series.candles)
+    feature = candles[12]
+    candles[12] = replace(
+        feature,
+        high=Decimal("101.1"),
+        close=Decimal("101"),
+    )
+    adjusted_forecasts = tuple(
+        replace(
+            point,
+            features=replace(point.features, latest_close=Decimal("101")),
+        )
+        if point.features.as_of == feature.close_time else point
+        for point in series.forecasts
+    )
+    adjusted_early = tuple(
+        replace(
+            point,
+            observation=replace(
+                point.observation,
+                features=replace(point.features, latest_close=Decimal("101")),
+            ),
+        )
+        if point.features.as_of == feature.close_time else point
+        for point in series.early_forecasts
+    )
+    series = replace(
+        series,
+        candles=tuple(candles),
+        forecasts=adjusted_forecasts,
+        early_forecasts=adjusted_early,
+    )
+    cohort = build_surge_conditional_cohort(
+        (series,), horizons=(("15m", timedelta(minutes=15)),)
+    )
+    report = evaluate_surge_event_execution(
+        (series,),
+        cohort,
+        {},
+        {},
+        tau_variants={"15m": (("ten", timedelta(minutes=10)),)},
+    )
+
+    event = report.events[0]
+    metrics = report.by_horizon_window["15m|ten"]
+    assert event.naive_breakout_source_row_id is not None
+    assert event.naive_breakout_feature_as_of == feature.close_time
+    assert event.naive_breakout_is_early is True
+    assert metrics.naive_breakout_episode_count == 1
+    assert metrics.naive_breakout_detected_early_event_count == 1
+    assert metrics.naive_breakout_event_recall == Decimal("1")
+    assert metrics.replay_attempt_count == 1
+    assert event.execution_replay_id is not None
+    assert event.execution_replay_id.count("|") >= 5
+
+
 def test_event_execution_selects_earliest_availability_not_earliest_feature_row() -> None:
     initial = make_q_event_series(target=True)
     first_time = initial.candles[12].close_time
@@ -1525,7 +1593,7 @@ def test_event_execution_selects_earliest_availability_not_earliest_feature_row(
     )
     assert event.replay is not None
     assert event.replay.entry_order_submitted_at == later_point.forecast_available_at
-    assert event.replay_attempt_id if False else event.execution_replay_id is not None
+    assert event.execution_replay_id is not None
     assert report.by_horizon_window["15m|ten"].replay_attempt_count == 1
 
 
@@ -1722,7 +1790,10 @@ def test_event_execution_accepts_entry_cost_exactly_at_frozen_cap() -> None:
     cap = Decimal("99.6") * (
         Decimal("1") + Decimal("0.05") / Decimal("3")
     )
-    ask = cap / (Decimal("1.0005") * Decimal("1.001"))
+    ask = (
+        cap / (Decimal("1.0005") * Decimal("1.001"))
+        + Decimal("0.0000000000000000000000001")
+    )
     quote = make_quote(
         series.instrument,
         point.forecast_available_at,
