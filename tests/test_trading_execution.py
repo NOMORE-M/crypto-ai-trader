@@ -33,6 +33,7 @@ from crypto_trader.trading_execution import (
     SQLitePaperTradingStore,
     TradingExecutionError,
     TradingExecutionModule,
+    build_paper_order_execution_diagnostics,
 )
 
 
@@ -6141,15 +6142,7 @@ async def test_execution_diagnostics_keep_missing_timestamps_unknown_and_unfille
     )
     assert original is not None and original.first_fill is not None
 
-    missing_parent = await module.get_order_execution_diagnostics(
-        "diagnostic-missing-time"
-    )
-    assert missing_parent is not None
     without_parent_time = replace(details, persisted_submitted_at=None)
-    parent_unknown = module.get_order_execution_diagnostics  # keep public API async
-    del parent_unknown
-    from crypto_trader.trading_execution import build_paper_order_execution_diagnostics
-
     no_parent_diagnostics = build_paper_order_execution_diagnostics(without_parent_time)
     assert no_parent_diagnostics.submission_to_quote.weighted_mean_ms is None
     assert no_parent_diagnostics.submission_to_fill.weighted_mean_ms is None
@@ -6197,14 +6190,13 @@ async def test_execution_diagnostics_reject_inconsistent_time_and_order_provenan
     details = module.store.get_order_details("diagnostic-tamper")
     assert details is not None and details.persisted_submitted_at is not None
     fill = details.fills[0]
+    assert fill.filled_at is not None and fill.quote_observed_at is not None
 
     before_submission = replace(
         fill,
         quote_observed_at=details.persisted_submitted_at - timedelta(milliseconds=1),
     )
     with pytest.raises(PaperPortfolioError, match="quote_before_submission"):
-        from crypto_trader.trading_execution import build_paper_order_execution_diagnostics
-
         build_paper_order_execution_diagnostics(
             replace(details, fills=(before_submission,))
         )
@@ -6251,19 +6243,41 @@ async def test_execution_diagnostics_normalise_offset_timestamps_to_utc() -> Non
     assert details is not None
     original = await module.get_order_execution_diagnostics("diagnostic-timezone")
     assert original is not None
+    assert details.persisted_submitted_at is not None
+    fill = details.fills[0]
+    assert fill.quote_observed_at is not None and fill.filled_at is not None
     offset = timezone(timedelta(hours=5))
     offset_details = replace(
         details,
         persisted_submitted_at=details.persisted_submitted_at.astimezone(offset),
         fills=(
             replace(
-                details.fills[0],
-                quote_observed_at=details.fills[0].quote_observed_at.astimezone(offset),
-                filled_at=details.fills[0].filled_at.astimezone(offset),
+                fill,
+                quote_observed_at=fill.quote_observed_at.astimezone(offset),
+                filled_at=fill.filled_at.astimezone(offset),
             ),
         ),
     )
-    from crypto_trader.trading_execution import build_paper_order_execution_diagnostics
-
     assert build_paper_order_execution_diagnostics(offset_details) == original
+    await module.close()
+
+
+
+@pytest.mark.asyncio
+async def test_execution_diagnostics_report_zero_spread_without_inventing_cost() -> None:
+    instrument = make_instrument()
+    clock = FakeClock()
+    module, source = make_module(instrument, clock)
+    source.set_quote(instrument, last="100", bid="100", ask="100")
+    result = await module.submit_order(
+        make_order(instrument, clock, "diagnostic-zero-spread")
+    )
+    assert result.status is OrderStatus.FILLED
+    diagnostics = await module.get_order_execution_diagnostics(
+        "diagnostic-zero-spread"
+    )
+    assert diagnostics is not None and diagnostics.first_fill is not None
+    assert diagnostics.first_fill.midquote_price == Decimal("100")
+    assert diagnostics.first_fill.spread_crossing_cost == Decimal("0")
+    assert diagnostics.first_fill.execution_residual == Decimal("0")
     await module.close()
