@@ -433,6 +433,16 @@ def test_training_rows_cannot_mix_v1_and_v2_schemas() -> None:
         fit_qt_feature_scaler(QTTrainingRows(rows=rows))
 
 
+def test_transform_rejects_malformed_fitted_statistics() -> None:
+    values, bits = make_v1_values(Decimal("1"))
+    row = to_qt_scaling_row(make_v1_row(1, values, bits))
+    scaler = fit_qt_feature_scaler(QTTrainingRows(rows=(row,)))
+    malformed = replace(scaler, scales=("not-a-decimal", *scaler.scales[1:]))
+
+    with pytest.raises(QTScalingValidationError, match="fitted_scaler_state_invalid"):
+        malformed.transform(row)
+
+
 def test_fitted_scaler_and_output_rows_are_immutable() -> None:
     values_one, bits_one = make_v1_values(Decimal("1"))
     values_two, bits_two = make_v1_values(Decimal("3"))
