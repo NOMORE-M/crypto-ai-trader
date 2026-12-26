@@ -430,13 +430,15 @@ def _validate_episode_execution(episode: QTOnsetEpisode) -> None:
         episode.entry_evidence_tau_id,
         episode.entry_source_row_id,
         episode.entry_replay_id,
-        episode.fee_rounding_provenance_id,
     )
     if any(
         not isinstance(value, str) or not value.strip()
         for value in provenance_fields
     ):
         raise QTOnsetValidationError("complete_fill_provenance_missing")
+    fee_provenance = episode.fee_rounding_provenance_id
+    if not isinstance(fee_provenance, str) or not fee_provenance.strip():
+        raise QTOnsetValidationError("fee_rounding_provenance_missing")
     if (
         episode.entry_evidence_q_episode_id != episode.q_episode_id
         or episode.entry_evidence_horizon_name != episode.horizon_name
