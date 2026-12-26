@@ -24,6 +24,8 @@ _FIVE_MINUTES = timedelta(minutes=5)
 _ONE_MILLISECOND = timedelta(milliseconds=1)
 _CANDLE_CLOSE_OFFSET = _ONE_MILLISECOND
 _DEFAULT_TAU_CAP = timedelta(minutes=15)
+QT_FOUR_STATE_LABEL_CONTRACT_ID = "q_t_four_state_label_contract_v2"
+QT_FOUR_STATE_LABEL_CONTRACT_VERSION = 2
 _FIXED_TAU_CANDIDATES = (
     ("fixed_5m", timedelta(minutes=5)),
     ("fixed_15m", timedelta(minutes=15)),
@@ -88,6 +90,8 @@ class QTOutcomeLabel:
     stop_price: Decimal | None
     horizon_end_at: datetime
     target_touch_at: datetime | None
+    target_touch_lower_bound_at: datetime | None
+    target_touch_upper_bound_at: datetime | None
     stop_touch_at: datetime | None
     outcome_finalized_at: datetime | None
     observed_through: datetime | None
@@ -104,6 +108,18 @@ class QTOutcomeLabel:
                 raise QTLabelValidationError("excluded_record_metadata_invalid")
         else:
             raise QTLabelValidationError("unknown_label_status")
+        if (self.target_touch_lower_bound_at is None) != (self.target_touch_upper_bound_at is None):
+            raise QTLabelValidationError("target_touch_interval_bounds_incomplete")
+        if self.target_touch_lower_bound_at is None:
+            if self.target_touch_at is not None:
+                raise QTLabelValidationError("target_touch_alias_without_interval")
+        else:
+            lower = _aware_utc(self.target_touch_lower_bound_at, "target_touch_lower_bound_at")
+            upper = _aware_utc(self.target_touch_upper_bound_at, "target_touch_upper_bound_at")
+            if lower > upper or self.target_touch_at != upper:
+                raise QTLabelValidationError("target_touch_interval_invalid")
+            object.__setattr__(self, "target_touch_lower_bound_at", lower)
+            object.__setattr__(self, "target_touch_upper_bound_at", upper)
 
 
 @dataclass(frozen=True, slots=True)
@@ -226,7 +242,7 @@ def build_qt_outcome_labels(
         entry_price = path[0].open
         target_price = entry_price * (_ONE + _TARGET_FRACTION)
         stop_price = entry_price * (_ONE - _STOP_FRACTION)
-        target_touch_at, stop_touch_at, finalised_at = _outcome_details(
+        target_lower, target_upper, stop_touch_at, finalised_at = _outcome_details(
             path,
             target_price=target_price,
             stop_price=stop_price,
@@ -238,11 +254,36 @@ def build_qt_outcome_labels(
             state = _classify_outcome_state(
                 anchor=anchor,
                 tau=tau,
-                target_touch_at=target_touch_at,
+                target_touch_lower_bound_at=target_lower,
+                target_touch_upper_bound_at=target_upper,
                 stop_touch_at=stop_touch_at,
             )
             label_id = f"{feature_row.feature_row_id}|{horizon_name}|{tau_id}"
             event_evaluation_id = f"{q_episode_id}|{horizon_name}|{tau_id}"
+            if state is None:
+                reason = "target_touch_time_overlaps_tau_boundary"
+                records.append(
+                    _make_excluded_record(
+                        feature_row=feature_row,
+                        q_episode_id=q_episode_id,
+                        episode_start=episode_start,
+                        available_at=received_at,
+                        horizon_name=horizon_name,
+                        horizon=horizon,
+                        tau_id=tau_id,
+                        tau=tau,
+                        anchor=anchor,
+                        horizon_end=horizon_end,
+                        reason=reason,
+                        target_touch_lower_bound_at=target_lower,
+                        target_touch_upper_bound_at=target_upper,
+                        stop_touch_at=stop_touch_at,
+                        outcome_finalized_at=finalised_at,
+                        observed_through=observed_through,
+                    )
+                )
+                exclusions[reason] += 1
+                continue
             records.append(
                 QTOutcomeLabel(
                     label_id=label_id,
@@ -265,7 +306,9 @@ def build_qt_outcome_labels(
                     target_price=target_price,
                     stop_price=stop_price,
                     horizon_end_at=horizon_end,
-                    target_touch_at=target_touch_at,
+                    target_touch_at=target_upper,
+                    target_touch_lower_bound_at=target_lower,
+                    target_touch_upper_bound_at=target_upper,
                     stop_touch_at=stop_touch_at,
                     outcome_finalized_at=finalised_at,
                     observed_through=observed_through,
@@ -332,6 +375,11 @@ def _make_excluded_record(
     anchor: datetime,
     horizon_end: datetime,
     reason: str,
+    target_touch_lower_bound_at: datetime | None = None,
+    target_touch_upper_bound_at: datetime | None = None,
+    stop_touch_at: datetime | None = None,
+    outcome_finalized_at: datetime | None = None,
+    observed_through: datetime | None = None,
 ) -> QTOutcomeLabel:
     label_id = f"{feature_row.feature_row_id}|{horizon_name}|{tau_id}"
     event_evaluation_id = f"{q_episode_id}|{horizon_name}|{tau_id}"
@@ -356,10 +404,12 @@ def _make_excluded_record(
         target_price=None,
         stop_price=None,
         horizon_end_at=horizon_end,
-        target_touch_at=None,
-        stop_touch_at=None,
-        outcome_finalized_at=None,
-        observed_through=None,
+        target_touch_at=target_touch_upper_bound_at,
+        target_touch_lower_bound_at=target_touch_lower_bound_at,
+        target_touch_upper_bound_at=target_touch_upper_bound_at,
+        stop_touch_at=stop_touch_at,
+        outcome_finalized_at=outcome_finalized_at,
+        observed_through=observed_through,
         exclusion_reason=reason,
     )
 
@@ -470,48 +520,69 @@ def _outcome_details(
     target_price: Decimal,
     stop_price: Decimal,
     horizon_expiry: datetime,
-) -> tuple[datetime | None, datetime | None, datetime]:
-    """Return first target/stop touch upper bounds and the first finalisation."""
-    target_touch_at: datetime | None = None
+) -> tuple[datetime | None, datetime | None, datetime | None, datetime]:
+    """Return the first target-touch interval, stop upper bound and finalisation."""
+    target_lower: datetime | None = None
+    target_upper: datetime | None = None
     stop_touch_at: datetime | None = None
+    finalised_at: datetime | None = None
     for candle in candles:
+        open_time = _aware_utc(candle.open_time, "candle_open_time")
         close_time = _aware_utc(candle.close_time, "candle_close_time")
-        if target_touch_at is None and candle.high >= target_price:
-            target_touch_at = close_time
+        if target_lower is None and candle.high >= target_price:
+            target_lower = open_time
+            target_upper = open_time if candle.open >= target_price else close_time
+            if finalised_at is None:
+                finalised_at = close_time
         if stop_touch_at is None and (
             candle.open <= stop_price or candle.low <= stop_price
         ):
             stop_touch_at = close_time
-
-    barrier_times = tuple(
-        value for value in (target_touch_at, stop_touch_at) if value is not None
+            if finalised_at is None:
+                finalised_at = close_time
+    return (
+        target_lower,
+        target_upper,
+        stop_touch_at,
+        finalised_at or _aware_utc(horizon_expiry, "horizon_expiry"),
     )
-    finalised_at = min(barrier_times) if barrier_times else _aware_utc(
-        horizon_expiry, "horizon_expiry"
-    )
-    return target_touch_at, stop_touch_at, finalised_at
 
 
 def _classify_outcome_state(
     *,
     anchor: datetime,
     tau: timedelta,
-    target_touch_at: datetime | None,
+    target_touch_lower_bound_at: datetime | None,
+    target_touch_upper_bound_at: datetime | None,
     stop_touch_at: datetime | None,
-) -> QTOutcomeState:
-    """Apply stop-first tie handling and the inclusive canonical tau boundary."""
+) -> QTOutcomeState | None:
+    """Keep stop-first collisions; censor target intervals crossing the tau deadline."""
+    same_target_candle_stop = (
+        target_touch_lower_bound_at is not None
+        and stop_touch_at is not None
+        and target_touch_lower_bound_at
+        <= stop_touch_at
+        <= target_touch_lower_bound_at + _FIVE_MINUTES - _ONE_MILLISECOND
+    )
     if stop_touch_at is not None and (
-        target_touch_at is None or stop_touch_at <= target_touch_at
+        target_touch_lower_bound_at is None
+        or same_target_candle_stop
+        or (
+            target_touch_upper_bound_at is not None
+            and stop_touch_at <= target_touch_upper_bound_at
+        )
     ):
         return QTOutcomeState.STOP_FIRST
-    if target_touch_at is None:
+    if target_touch_lower_bound_at is None or target_touch_upper_bound_at is None:
         return QTOutcomeState.NO_EVENT
-    elapsed = _aware_utc(target_touch_at, "target_touch_at") - anchor
-    return (
-        QTOutcomeState.EARLY_TARGET
-        if elapsed <= tau
-        else QTOutcomeState.LATE_TARGET
-    )
+    deadline = _aware_utc(anchor, "entry_anchor_at") + tau
+    lower = _aware_utc(target_touch_lower_bound_at, "target_touch_lower_bound_at")
+    upper = _aware_utc(target_touch_upper_bound_at, "target_touch_upper_bound_at")
+    if upper <= deadline:
+        return QTOutcomeState.EARLY_TARGET
+    if lower > deadline:
+        return QTOutcomeState.LATE_TARGET
+    return None
 
 
 def _validate_q_episode_id(q_episode_id: str) -> str:

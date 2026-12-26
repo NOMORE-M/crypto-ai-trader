@@ -15,6 +15,8 @@ from crypto_trader.q_t_labels import (
     QTLabelBuildResult,
     QTLabelStatus,
     QTLabelValidationError,
+    QT_FOUR_STATE_LABEL_CONTRACT_ID,
+    QT_FOUR_STATE_LABEL_CONTRACT_VERSION,
     QTOutcomeLabel,
     QTOutcomeState,
     _classify_outcome_state,
@@ -151,6 +153,11 @@ def only_label(result: QTLabelBuildResult) -> QTOutcomeLabel:
     return result.labels[0]
 
 
+
+def test_interval_censored_four_state_label_contract_is_versioned() -> None:
+    assert QT_FOUR_STATE_LABEL_CONTRACT_ID == "q_t_four_state_label_contract_v2"
+    assert QT_FOUR_STATE_LABEL_CONTRACT_VERSION == 2
+
 def test_target_before_stop_within_primary_tau_is_early_target() -> None:
     row = make_feature_row()
     future = make_future(row, 3, target_indices=(0,))
@@ -164,19 +171,35 @@ def test_target_before_stop_within_primary_tau_is_early_target() -> None:
     assert label.target_price == TARGET
     assert label.stop_price == STOP
     assert label.target_touch_at == future[0].close_time
+    assert label.target_touch_lower_bound_at == future[0].open_time
+    assert label.target_touch_upper_bound_at == future[0].close_time
     assert label.stop_touch_at is None
     assert label.outcome_finalized_at == future[0].close_time
     assert label.observed_through == future[-1].close_time
 
 
-def test_target_after_primary_tau_but_before_stop_is_late_target() -> None:
+def test_target_interval_overlapping_tau_boundary_is_excluded_not_forced_late() -> None:
     row = make_feature_row()
     future = make_future(row, 3, target_indices=(1,))
     label = only_label(build_labels(row, future))
 
-    assert label.outcome_state is QTOutcomeState.LATE_TARGET
+    assert label.status is QTLabelStatus.EXCLUDED
+    assert label.outcome_state is None
+    assert label.exclusion_reason == "target_touch_time_overlaps_tau_boundary"
+    assert label.target_touch_lower_bound_at == future[1].open_time
+    assert label.target_touch_upper_bound_at == future[1].close_time
     assert label.target_touch_at == future[1].close_time
-    assert label.outcome_finalized_at == future[1].close_time
+
+
+def test_target_interval_wholly_after_tau_is_late_target() -> None:
+    row = make_feature_row()
+    future = make_future(row, 3, target_indices=(2,))
+    label = only_label(build_labels(row, future))
+
+    assert label.status is QTLabelStatus.LABELLED
+    assert label.outcome_state is QTOutcomeState.LATE_TARGET
+    assert label.target_touch_lower_bound_at == future[2].open_time
+    assert label.target_touch_upper_bound_at == future[2].close_time
 
 
 def test_stop_only_path_is_stop_first() -> None:
@@ -186,8 +209,21 @@ def test_stop_only_path_is_stop_first() -> None:
 
     assert label.outcome_state is QTOutcomeState.STOP_FIRST
     assert label.target_touch_at is None
+    assert label.target_touch_lower_bound_at is None
+    assert label.target_touch_upper_bound_at is None
     assert label.stop_touch_at == future[0].close_time
     assert label.outcome_finalized_at == future[0].close_time
+
+
+def test_same_candle_target_stop_collision_remains_stop_first() -> None:
+    row = make_feature_row()
+    future = make_future(row, 3, target_indices=(0,), stop_indices=(0,))
+    label = only_label(build_labels(row, future))
+
+    assert label.outcome_state is QTOutcomeState.STOP_FIRST
+    assert label.target_touch_lower_bound_at == future[0].open_time
+    assert label.target_touch_upper_bound_at == future[0].close_time
+    assert label.stop_touch_at == future[0].close_time
 
 
 def test_complete_path_with_neither_barrier_is_no_event() -> None:
@@ -208,15 +244,24 @@ def test_exact_tau_boundary_is_inclusive() -> None:
     assert _classify_outcome_state(
         anchor=anchor,
         tau=tau,
-        target_touch_at=anchor + tau,
+        target_touch_lower_bound_at=anchor + tau,
+        target_touch_upper_bound_at=anchor + tau,
         stop_touch_at=None,
     ) is QTOutcomeState.EARLY_TARGET
     assert _classify_outcome_state(
         anchor=anchor,
         tau=tau,
-        target_touch_at=anchor + tau + ONE_MILLISECOND,
+        target_touch_lower_bound_at=anchor + tau + ONE_MILLISECOND,
+        target_touch_upper_bound_at=anchor + tau + ONE_MILLISECOND,
         stop_touch_at=None,
     ) is QTOutcomeState.LATE_TARGET
+    assert _classify_outcome_state(
+        anchor=anchor,
+        tau=tau,
+        target_touch_lower_bound_at=anchor + tau - ONE_MILLISECOND,
+        target_touch_upper_bound_at=anchor + tau + ONE_MILLISECOND,
+        stop_touch_at=None,
+    ) is None
 
 
 def test_target_on_last_candle_before_horizon_end_is_included() -> None:
@@ -226,6 +271,7 @@ def test_target_on_last_candle_before_horizon_end_is_included() -> None:
 
     assert label.outcome_state is QTOutcomeState.LATE_TARGET
     assert label.target_touch_at == label.horizon_end_at - ONE_MILLISECOND
+    assert label.target_touch_lower_bound_at == future[2].open_time
 
 
 def test_target_on_candle_opening_at_horizon_endpoint_is_excluded_from_path() -> None:

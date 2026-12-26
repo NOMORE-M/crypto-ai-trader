@@ -18,6 +18,8 @@ from crypto_trader.surge_evaluation import (
     FourStateSurgeProbabilities,
     QT_EARLY_FORECAST_SCHEMA_ID,
     QT_EARLY_FORECAST_SCHEMA_VERSION,
+    QT_EVENT_EVALUATION_SCHEMA_ID,
+    QT_EVENT_EVALUATION_SCHEMA_VERSION,
     SurgeCohortRow,
     SurgeEvaluationConfig,
     SurgeExecutionQuoteEvent,
@@ -1146,6 +1148,7 @@ def make_q_early_forecast(
     inference_started_at: datetime | None = None,
     inference_completed_at: datetime | None = None,
     forecast_available_at: datetime | None = None,
+    four_state_probabilities: FourStateSurgeProbabilities | None = None,
 ) -> QTEarlyForecastObservation:
     features = observation.features
     forecast = observation.forecast
@@ -1187,7 +1190,7 @@ def make_q_early_forecast(
         horizon_duration=forecast.horizon.duration,
         tau_id=tau_id,
         tau=tau,
-        probabilities=FourStateSurgeProbabilities(
+        probabilities=four_state_probabilities or FourStateSurgeProbabilities(
             early_target=early_probability,
             late_target=late_probability,
             stop_first=Decimal("0"),
@@ -1199,9 +1202,11 @@ def make_q_early_forecast(
 def make_q_event_series(
     *,
     target: bool,
+    target_index: int = 14,
     symbol: str = "QEVENT/USDT",
     unseen: bool = False,
     probability_by_index: Mapping[int, Decimal] | None = None,
+    four_state_by_index: Mapping[int, FourStateSurgeProbabilities] | None = None,
     increments: bool = True,
     generated_at_by_index: Mapping[int, datetime] | None = None,
     feature_available_at_by_index: Mapping[int, datetime] | None = None,
@@ -1212,13 +1217,14 @@ def make_q_event_series(
 ) -> SurgeSymbolSeries:
     instrument = make_instrument(symbol, increments=increments)
     probabilities = probability_by_index or {}
+    probability_vectors = four_state_by_index or {}
     candles = [
         make_candle(instrument, index, "100", "100.4", "99.6", "100.2")
         for index in range(20)
     ]
-    candles[14] = make_candle(
+    candles[target_index] = make_candle(
         instrument,
-        14,
+        target_index,
         "100.5",
         "106" if target else "101.7",
         "100",
@@ -1264,6 +1270,7 @@ def make_q_event_series(
                         inference_started_at=inference_started.get(index),
                         inference_completed_at=inference_completed.get(index),
                         forecast_available_at=available.get(index),
+                        four_state_probabilities=probability_vectors.get(index),
                     )
                 )
     return SurgeSymbolSeries(
@@ -1317,6 +1324,11 @@ def make_complete_scan_event_series(
     )
 
 
+
+def test_interval_censored_event_evaluator_has_independent_schema_version() -> None:
+    assert QT_EVENT_EVALUATION_SCHEMA_ID == "q_t_event_evaluation_schema_v2"
+    assert QT_EVENT_EVALUATION_SCHEMA_VERSION == 2
+
 def test_q_episode_identity_is_horizon_independent_and_window_ids_are_separate() -> None:
     series = make_q_event_series(target=True)
     horizons = (
@@ -1337,6 +1349,7 @@ def test_q_episode_identity_is_horizon_independent_and_window_ids_are_separate()
     report = evaluate_surge_event_episodes(
         (series,),
         cohort,
+        early_probability_threshold=Decimal("0.40"),
         tau_variants={
             "15m": (("five", timedelta(minutes=5)), ("ten", timedelta(minutes=10))),
             "30m": (("five", timedelta(minutes=5)),),
@@ -1418,6 +1431,7 @@ def test_event_execution_keeps_each_horizon_and_tau_variant_separate() -> None:
         cohort,
         {},
         {},
+        early_probability_threshold=Decimal("0.40"),
         tau_variants={
             "15m": (("five", timedelta(minutes=5)), ("ten", timedelta(minutes=10))),
             "30m": (("five", timedelta(minutes=5)),),
@@ -1450,6 +1464,7 @@ def test_event_execution_never_falls_back_to_legacy_generated_at() -> None:
         cohort,
         {},
         {},
+        early_probability_threshold=Decimal("0.40"),
         tau_variants={"15m": (("ten", timedelta(minutes=10)),)},
     )
 
@@ -1480,6 +1495,7 @@ def test_event_execution_joins_one_earliest_alert_and_hand_checks_cost_metrics()
         cohort,
         entry_quotes,
         exit_quotes,
+        early_probability_threshold=Decimal("0.40"),
         tau_variants={"15m": (("ten", timedelta(minutes=10)),)},
     )
 
@@ -1495,10 +1511,15 @@ def test_event_execution_joins_one_earliest_alert_and_hand_checks_cost_metrics()
     assert event.first_alert_available_at == point.forecast_available_at
     assert event.execution_signal_available_at == point.forecast_available_at
     assert event.selected_alert_kind == "early_warning"
-    assert event.target_time_upper_bound is not None
+    assert event.target_time_lower_bound == series.candles[14].open_time
     assert event.target_time_upper_bound == series.candles[14].close_time
+    assert event.warning_timing_certainty == "EARLY"
+    assert event.entry_timing_certainty == "EARLY"
+    assert event.actionable_entry is True
+    assert event.actionable_entry_low_quality is not None
+    assert event.actionable_entry_low_quality < Decimal("1") / Decimal("3")
     assert event.warning_lead_seconds is not None
-    lead_delta = event.target_time_upper_bound - point.forecast_available_at
+    lead_delta = event.target_time_lower_bound - point.forecast_available_at
     expected_lead = (
         Decimal(lead_delta.days * 86400 + lead_delta.seconds)
         + Decimal(lead_delta.microseconds) / Decimal("1000000")
@@ -1554,6 +1575,12 @@ def test_event_execution_joins_one_earliest_alert_and_hand_checks_cost_metrics()
     assert metrics.eligible_early_event_count == 1
     assert metrics.detected_early_event_count == 1
     assert metrics.event_recall == Decimal("1")
+    assert metrics.actionable_entry_count == 1
+    assert metrics.actionable_entry_recall == Decimal("1")
+    assert metrics.actionable_entry_low_quality_values == (event.actionable_entry_low_quality,)
+    assert metrics.warning_timing_early_count == 1
+    assert metrics.warning_timing_ambiguous_count == 0
+    assert metrics.warning_timing_late_count == 0
     assert metrics.replay_attempt_count == 1
     assert metrics.cost_complete_fill_count == 1
     assert metrics.cost_complete_fill_coverage == Decimal("1")
@@ -1566,6 +1593,93 @@ def test_event_execution_joins_one_earliest_alert_and_hand_checks_cost_metrics()
     assert report.by_horizon_window_and_instrument_cohort["15m|ten|fitted"].q_episode_count == 1
     assert report.by_horizon_window_and_instrument_cohort["15m|ten|unseen"].q_episode_count == 0
 
+
+
+
+@pytest.mark.parametrize(
+    ("availability_position", "expected_certainty", "expected_warning"),
+    [
+        ("before_open", "EARLY", True),
+        ("at_open", "AMBIGUOUS", False),
+        ("inside", "AMBIGUOUS", False),
+        ("at_close", "LATE", False),
+        ("after_close", "LATE", False),
+    ],
+)
+def test_target_touch_interval_sets_strict_warning_timing_certainty(
+    availability_position: str,
+    expected_certainty: str,
+    expected_warning: bool,
+) -> None:
+    initial = make_q_event_series(target=True)
+    target_open = initial.candles[14].open_time
+    target_close = initial.candles[14].close_time
+    availability = {
+        "before_open": target_open - timedelta(milliseconds=1),
+        "at_open": target_open,
+        "inside": target_open + timedelta(minutes=2),
+        "at_close": target_close,
+        "after_close": target_close + timedelta(milliseconds=1),
+    }[availability_position]
+    series = make_q_event_series(
+        target=True,
+        forecast_indices=(12,),
+        forecast_available_at_by_index={12: availability},
+    )
+    cohort = build_surge_conditional_cohort(
+        (series,), horizons=(("15m", timedelta(minutes=15)),)
+    )
+    report = evaluate_surge_event_episodes(
+        (series,),
+        cohort,
+        early_probability_threshold=Decimal("0.40"),
+        tau_variants={"15m": (("ten", timedelta(minutes=10)),)},
+    )
+    event = report.episodes[0]
+    assert event.target_time_lower_bound == target_open
+    assert event.target_time_upper_bound == target_close
+    assert event.warning_timing_certainty == expected_certainty
+    assert (event.first_warning_available_at is not None) is expected_warning
+    assert event.warning_lead_seconds == (
+        Decimal("0.001") if availability_position == "before_open" else None
+    )
+
+
+def test_target_open_already_through_barrier_is_an_exact_touch_not_a_five_minute_interval() -> None:
+    series = make_q_event_series(target=True)
+    candles = list(series.candles)
+    candles[14] = replace(candles[14], open=Decimal("106"))
+    series = replace(series, candles=tuple(candles))
+    cohort = build_surge_conditional_cohort(
+        (series,), horizons=(("15m", timedelta(minutes=15)),)
+    )
+    report = evaluate_surge_event_episodes(
+        (series,),
+        cohort,
+        early_probability_threshold=Decimal("0.40"),
+        tau_variants={"15m": (("ten", timedelta(minutes=10)),)},
+    )
+    event = report.episodes[0]
+    assert event.target_time_lower_bound == series.candles[14].open_time
+    assert event.target_time_upper_bound == series.candles[14].open_time
+    assert event.target_touch_interval_width_seconds == Decimal("0")
+
+
+def test_same_candle_target_stop_collision_remains_stop_first() -> None:
+    series = make_q_event_series(target=True)
+    candles = list(series.candles)
+    candles[14] = replace(candles[14], low=Decimal("90"))
+    series = replace(series, candles=tuple(candles))
+    cohort = build_surge_conditional_cohort(
+        (series,), horizons=(("15m", timedelta(minutes=15)),)
+    )
+    target_row = next(
+        row for row in cohort.rows
+        if row.feature_as_of == series.candles[12].close_time
+    )
+    assert target_row.outcome_state == "stop_first"
+    assert target_row.target_touch_lower_bound_at is None
+    assert target_row.target_touch_upper_bound_at is None
 
 def test_event_execution_compares_one_naive_breakout_per_episode_without_replaying_it() -> None:
     series = make_q_event_series(target=True)
@@ -1609,6 +1723,7 @@ def test_event_execution_compares_one_naive_breakout_per_episode_without_replayi
         cohort,
         {},
         {},
+        early_probability_threshold=Decimal("0.40"),
         tau_variants={"15m": (("ten", timedelta(minutes=10)),)},
     )
 
@@ -1643,6 +1758,7 @@ def test_event_execution_selects_earliest_availability_not_earliest_feature_row(
         cohort,
         {},
         {},
+        early_probability_threshold=Decimal("0.40"),
         tau_variants={"15m": (("ten", timedelta(minutes=10)),)},
     )
 
@@ -1686,6 +1802,7 @@ def test_event_execution_keeps_late_alert_after_target_availability() -> None:
         cohort,
         entry_quotes,
         {},
+        early_probability_threshold=Decimal("0.40"),
         tau_variants={"15m": (("ten", timedelta(minutes=10)),)},
     )
 
@@ -1693,12 +1810,17 @@ def test_event_execution_keeps_late_alert_after_target_availability() -> None:
     assert event.is_early_event is True
     assert event.first_warning_available_at is None
     assert event.first_alert_available_at == target_time + timedelta(seconds=1)
-    assert event.selected_alert_kind == "alert_only"
+    assert event.selected_alert_kind == "late_timing"
+    assert event.warning_timing_certainty == "LATE"
+    assert event.entry_timing_certainty in {"LATE", "MISSING"}
+    assert event.actionable_entry is False
     assert event.selected_feature_as_of == series.candles[12].close_time
     assert event.warning_lead_seconds is None
     assert event.replay is not None
     assert event.replay.entry_order_submitted_at == event.first_alert_available_at
     assert report.by_horizon_window["15m|ten"].detected_early_event_count == 0
+    assert report.by_horizon_window["15m|ten"].warning_timing_late_count == 1
+    assert report.by_horizon_window["15m|ten"].actionable_entry_count == 0
     assert report.by_horizon_window["15m|ten"].replay_attempt_count == 1
 
 
@@ -1715,7 +1837,10 @@ def test_event_execution_keeps_false_alert_classes_and_unfilled_costs_unavailabl
     tau: timedelta,
     expected_class: str,
 ) -> None:
-    series = make_q_event_series(target=outcome == "late_target_only")
+    series = make_q_event_series(
+        target=outcome == "late_target_only",
+        target_index=16 if outcome == "late_target_only" else 14,
+    )
     if outcome == "stop_first":
         candles = list(series.candles)
         candles[14] = make_candle(
@@ -1730,6 +1855,7 @@ def test_event_execution_keeps_false_alert_classes_and_unfilled_costs_unavailabl
         cohort,
         {},
         {},
+        early_probability_threshold=Decimal("0.40"),
         tau_variants={"15m": (("case", tau),)},
     )
 
@@ -1739,6 +1865,7 @@ def test_event_execution_keeps_false_alert_classes_and_unfilled_costs_unavailabl
         f"15m|case|{expected_class}"
     ]
     assert event.is_early_event is False
+    assert event.is_censored is False
     assert event.false_alert_class == expected_class
     assert event.first_alert_available_at is not None
     assert event.execution_replay_id is not None
@@ -1792,6 +1919,7 @@ def test_event_execution_partial_or_missing_depth_never_reports_profit(
         cohort,
         entry_quotes,
         exit_quotes,
+        early_probability_threshold=Decimal("0.40"),
         tau_variants={"15m": (("ten", timedelta(minutes=10)),)},
     )
 
@@ -1844,6 +1972,7 @@ def test_event_execution_reuses_late_entry_refusal_from_the_existing_replay() ->
         cohort,
         {},
         {},
+        early_probability_threshold=Decimal("0.40"),
         tau_variants={"15m": (("ten", timedelta(minutes=10)),)},
     )
 
@@ -1876,6 +2005,7 @@ def test_event_execution_late_price_is_rejected_by_the_frozen_entry_cap() -> Non
         cohort,
         {key: (over_cap,)},
         {},
+        early_probability_threshold=Decimal("0.40"),
         tau_variants={"15m": (("ten", timedelta(minutes=10)),)},
     )
 
@@ -1913,6 +2043,7 @@ def test_event_execution_accepts_entry_cost_exactly_at_frozen_cap() -> None:
         cohort,
         {key: (quote,)},
         {},
+        early_probability_threshold=Decimal("0.40"),
         tau_variants={"15m": (("ten", timedelta(minutes=10)),)},
     )
 
@@ -1942,6 +2073,7 @@ def test_event_execution_reports_fitted_and_unseen_instruments_separately() -> N
         cohort,
         {},
         {},
+        early_probability_threshold=Decimal("0.40"),
         tau_variants={"15m": (("ten", timedelta(minutes=10)),)},
     )
 
@@ -1968,6 +2100,7 @@ def test_event_execution_uses_separate_complete_days_for_fitted_and_unseen_slice
         cohort,
         {},
         {},
+        early_probability_threshold=Decimal("0.40"),
         tau_variants={"15m": (("five", timedelta(minutes=5)),)},
     )
 
@@ -1997,6 +2130,7 @@ def test_event_execution_false_alert_rate_uses_complete_eligible_utc_days_only()
         cohort,
         {},
         {},
+        early_probability_threshold=Decimal("0.40"),
         tau_variants={"15m": (("five", timedelta(minutes=5)),)},
     )
 
@@ -2014,6 +2148,7 @@ def test_event_detection_counts_episode_once_and_keeps_earliest_valid_warning() 
     report = evaluate_surge_event_episodes(
         (series,),
         cohort,
+        early_probability_threshold=Decimal("0.40"),
         tau_variants={
             "15m": (("five", timedelta(minutes=5)), ("ten", timedelta(minutes=10)))
         },
@@ -2053,6 +2188,7 @@ def test_forecast_available_at_target_is_late_even_when_feature_cutoff_is_earlie
     report = evaluate_surge_event_episodes(
         (series,),
         cohort,
+        early_probability_threshold=Decimal("0.40"),
         tau_variants={"15m": (("ten", timedelta(minutes=10)),)},
     )
 
@@ -2101,6 +2237,7 @@ def test_delayed_inference_and_packaging_reduce_lead_time_to_actual_availability
     report = evaluate_surge_event_episodes(
         (series,),
         cohort,
+        early_probability_threshold=Decimal("0.40"),
         tau_variants={"15m": (("ten", timedelta(minutes=10)),)},
     )
 
@@ -2143,6 +2280,7 @@ def test_forecast_available_after_target_is_not_credited_as_an_early_warning() -
     report = evaluate_surge_event_episodes(
         (series,),
         cohort,
+        early_probability_threshold=Decimal("0.40"),
         tau_variants={"15m": (("ten", timedelta(minutes=10)),)},
     )
 
@@ -2162,6 +2300,7 @@ def test_legacy_model_forecast_without_availability_never_falls_back_to_generate
     report = evaluate_surge_event_episodes(
         (series,),
         cohort,
+        early_probability_threshold=Decimal("0.40"),
         tau_variants={"15m": (("ten", timedelta(minutes=10)),)},
     )
 
@@ -2264,6 +2403,7 @@ def test_tau_boundary_is_inclusive_and_just_outside_is_not_an_early_event() -> N
     report = evaluate_surge_event_episodes(
         (series,),
         cohort,
+        early_probability_threshold=Decimal("0.40"),
         tau_variants={
             "15m": (
                 ("inclusive", timedelta(minutes=5) - timedelta(milliseconds=1)),
@@ -2277,9 +2417,12 @@ def test_tau_boundary_is_inclusive_and_just_outside_is_not_an_early_event() -> N
     assert inclusive.eligible_early_event_count == 1
     assert outside.eligible_early_event_count == 0
     assert outside.late_target_only_false_alerts == 0
+    assert outside.tau_boundary_censored_episode_count == 1
     outside_result = next(row for row in report.episodes if row.tau_id == "outside")
     assert outside_result.is_early_event is False
-    assert outside_result.false_alert_class == "late_target_only"
+    assert outside_result.is_censored is True
+    assert outside_result.censor_reason == "target_touch_time_overlaps_tau_boundary"
+    assert outside_result.false_alert_class is None
 
 
 def test_episode_rearm_waits_for_latest_horizon_finalisation_and_twelve_reset_bars() -> None:
@@ -2429,6 +2572,7 @@ def test_stop_first_episode_is_classified_separately_from_no_event() -> None:
     report = evaluate_surge_event_episodes(
         (series,),
         cohort,
+        early_probability_threshold=Decimal("0.40"),
         tau_variants={"15m": (("five", timedelta(minutes=5)),)},
     )
 
@@ -2455,6 +2599,7 @@ def test_late_threshold_crossing_outside_tau_is_not_a_false_early_alert() -> Non
     report = evaluate_surge_event_episodes(
         (series,),
         cohort,
+        early_probability_threshold=Decimal("0.40"),
         tau_variants={"15m": (("five", timedelta(minutes=5)),)},
     )
 
@@ -2471,6 +2616,7 @@ def test_false_alerts_require_a_fully_scanned_eligible_utc_day() -> None:
     complete_report = evaluate_surge_event_episodes(
         (complete_series,),
         complete_cohort,
+        early_probability_threshold=Decimal("0.40"),
         tau_variants={"15m": (("five", timedelta(minutes=5)),)},
     )
     complete_metrics = complete_report.by_horizon_window["15m|five"]
@@ -2492,6 +2638,7 @@ def test_false_alerts_require_a_fully_scanned_eligible_utc_day() -> None:
     incomplete_report = evaluate_surge_event_episodes(
         (incomplete_series,),
         incomplete_cohort,
+        early_probability_threshold=Decimal("0.40"),
         tau_variants={"15m": (("five", timedelta(minutes=5)),)},
     )
     incomplete_metrics = incomplete_report.by_horizon_window["15m|five"]
@@ -2509,6 +2656,7 @@ def test_false_alerts_require_a_fully_scanned_eligible_utc_day() -> None:
     missing_forecast_report = evaluate_surge_event_episodes(
         (missing_forecast_series,),
         missing_forecast_cohort,
+        early_probability_threshold=Decimal("0.40"),
         tau_variants={"15m": (("five", timedelta(minutes=5)),)},
     )
     assert missing_forecast_report.by_horizon_window[
@@ -2523,6 +2671,7 @@ def test_empty_approved_cohort_has_no_evaluable_days_not_zero_false_alerts() -> 
     report = evaluate_surge_event_episodes(
         (),
         cohort,
+        early_probability_threshold=Decimal("0.40"),
         tau_variants={"15m": (("five", timedelta(minutes=5)),)},
     )
 
@@ -2551,3 +2700,229 @@ def test_default_early_windows_deduplicate_horizon_and_fixed_window_aliases() ->
         "fixed_5m": timedelta(minutes=5),
         "fixed_15m": timedelta(minutes=15),
     }
+
+
+def _replace_q_series_four_state_probabilities(
+    series: SurgeSymbolSeries,
+    probabilities: FourStateSurgeProbabilities,
+) -> SurgeSymbolSeries:
+    updated = tuple(
+        replace(point, probabilities=probabilities)
+        for point in series.early_forecasts
+        if point.features.as_of in {
+            series.candles[12].close_time,
+            series.candles[13].close_time,
+        }
+    )
+    other = tuple(
+        point for point in series.early_forecasts
+        if point.features.as_of not in {
+            series.candles[12].close_time,
+            series.candles[13].close_time,
+        }
+    )
+    return replace(series, early_forecasts=(*other, *updated))
+
+
+def test_q_episode_early_score_does_not_alert_or_charge_budget_on_late_probability_only() -> None:
+    series = make_complete_scan_event_series()
+    series = _replace_q_series_four_state_probabilities(
+        series,
+        FourStateSurgeProbabilities(
+            early_target=Decimal("0.20"),
+            late_target=Decimal("0.70"),
+            stop_first=Decimal("0.05"),
+            no_event=Decimal("0.05"),
+        ),
+    )
+    cohort = build_surge_conditional_cohort(
+        (series,), horizons=(("15m", timedelta(minutes=15)),)
+    )
+    report = evaluate_surge_event_episodes(
+        (series,),
+        cohort,
+        tau_variants={"15m": (("five", timedelta(minutes=5)),)},
+        early_probability_threshold=Decimal("0.50"),
+    )
+
+    event = report.episodes[0]
+    metrics = report.by_horizon_window["15m|five"]
+    assert event.first_alert_available_at is None
+    assert event.first_warning_available_at is None
+    assert event.false_alert_class is None
+    assert metrics.false_alert_episode_count == 0
+    assert metrics.legacy_full_horizon_0_70_alert_episode_count == 1
+    assert metrics.legacy_full_horizon_0_70_false_alert_episode_count == 1
+    assert metrics.legacy_full_horizon_0_70_detected_early_event_count == 0
+
+
+def test_q_episode_early_probability_crossing_is_primary_even_without_extra_late_mass() -> None:
+    series = make_complete_scan_event_series()
+    series = _replace_q_series_four_state_probabilities(
+        series,
+        FourStateSurgeProbabilities(
+            early_target=Decimal("0.75"),
+            late_target=Decimal("0.15"),
+            stop_first=Decimal("0.05"),
+            no_event=Decimal("0.05"),
+        ),
+    )
+    cohort = build_surge_conditional_cohort(
+        (series,), horizons=(("15m", timedelta(minutes=15)),)
+    )
+    report = evaluate_surge_event_episodes(
+        (series,),
+        cohort,
+        tau_variants={"15m": (("five", timedelta(minutes=5)),)},
+        early_probability_threshold=Decimal("0.50"),
+    )
+
+    event = report.episodes[0]
+    metrics = report.by_horizon_window["15m|five"]
+    assert event.first_alert_available_at is not None
+    assert event.false_alert_class == "no_event"
+    assert metrics.false_alert_episode_count == 1
+    assert metrics.no_event_false_alerts == 1
+    assert metrics.legacy_full_horizon_0_70_alert_episode_count == 1
+    assert metrics.legacy_full_horizon_0_70_false_alert_episode_count == 1
+
+
+def test_q_episode_primary_threshold_defaults_to_unselected_not_legacy_point_seventy() -> None:
+    series = make_complete_scan_event_series()
+    cohort = build_surge_conditional_cohort(
+        (series,), horizons=(("15m", timedelta(minutes=15)),)
+    )
+    report = evaluate_surge_event_episodes(
+        (series,),
+        cohort,
+        tau_variants={"15m": (("five", timedelta(minutes=5)),)},
+    )
+
+    event = report.episodes[0]
+    metrics = report.by_horizon_window["15m|five"]
+    assert event.first_alert_available_at is None
+    assert metrics.false_alert_episode_count == 0
+    assert metrics.legacy_full_horizon_0_70_alert_episode_count == 1
+    assert metrics.legacy_full_horizon_0_70_false_alert_episode_count == 1
+
+
+def test_q_episode_legacy_comparator_does_not_promote_late_target_only_to_early_event() -> None:
+    series = make_q_event_series(
+        target=False,
+        probability_by_index={
+            12: Decimal("0.90"),
+            13: Decimal("0.90"),
+        },
+        four_state_by_index={
+            index: FourStateSurgeProbabilities(
+                early_target=Decimal("0.20"),
+                late_target=Decimal("0.70"),
+                stop_first=Decimal("0.05"),
+                no_event=Decimal("0.05"),
+            )
+            for index in (12, 13)
+        },
+    )
+    cohort = build_surge_conditional_cohort(
+        (series,), horizons=(("15m", timedelta(minutes=15)),)
+    )
+    report = evaluate_surge_event_episodes(
+        (series,),
+        cohort,
+        tau_variants={"15m": (("five", timedelta(minutes=5)),)},
+        early_probability_threshold=Decimal("0.50"),
+    )
+
+    assert report.episodes[0].is_early_event is False
+    assert report.episodes[0].first_alert_available_at is None
+    assert report.episodes[0].legacy_full_horizon_first_alert_available_at is not None
+
+
+def test_q_episode_execution_fallback_cannot_reselect_late_probability_as_early_alert() -> None:
+    series = make_complete_scan_event_series()
+    series = _replace_q_series_four_state_probabilities(
+        series,
+        FourStateSurgeProbabilities(
+            early_target=Decimal("0.20"),
+            late_target=Decimal("0.70"),
+            stop_first=Decimal("0.05"),
+            no_event=Decimal("0.05"),
+        ),
+    )
+    cohort = build_surge_conditional_cohort(
+        (series,), horizons=(("15m", timedelta(minutes=15)),)
+    )
+    report = evaluate_surge_event_execution(
+        (series,),
+        cohort,
+        {},
+        {},
+        tau_variants={"15m": (("five", timedelta(minutes=5)),)},
+        early_probability_threshold=Decimal("0.50"),
+    )
+
+    event = report.events[0]
+    assert event.first_alert_available_at is None
+    assert event.first_warning_available_at is None
+    assert event.selected_source_row_id is None
+    assert event.execution_replay_id is None
+    assert event.replay is None
+
+
+def test_q_episode_legacy_comparator_is_fixed_at_seventy_not_row_level_config() -> None:
+    series = make_q_event_series(
+        target=False,
+        probability_by_index={
+            12: Decimal("0.85"),
+            13: Decimal("0.85"),
+        },
+        four_state_by_index={
+            index: FourStateSurgeProbabilities(
+                early_target=Decimal("0.20"),
+                late_target=Decimal("0.65"),
+                stop_first=Decimal("0.05"),
+                no_event=Decimal("0.10"),
+            )
+            for index in (12, 13)
+        },
+    )
+    cohort = build_surge_conditional_cohort(
+        (series,), horizons=(("15m", timedelta(minutes=15)),)
+    )
+    report = evaluate_surge_event_episodes(
+        (series,),
+        cohort,
+        tau_variants={"15m": (("five", timedelta(minutes=5)),)},
+        early_probability_threshold=Decimal("0.50"),
+        config=SurgeEvaluationConfig(
+            surge_probability_threshold=Decimal("0.95")
+        ),
+    )
+
+    event = report.episodes[0]
+    metrics = report.by_horizon_window["15m|five"]
+    assert event.first_alert_available_at is None
+    assert event.legacy_full_horizon_first_alert_available_at is not None
+    assert metrics.legacy_full_horizon_0_70_alert_episode_count == 1
+
+
+@pytest.mark.parametrize(
+    "cutoff", (Decimal("0"), Decimal("0.505"), Decimal("0.70"))
+)
+def test_early_probability_cutoff_must_come_from_frozen_hundredth_grid(
+    cutoff: Decimal,
+) -> None:
+    with pytest.raises(ValueError, match="frozen hundredth-step"):
+        SurgeEvaluationConfig(early_probability_threshold=cutoff)
+
+    series = make_complete_scan_event_series()
+    cohort = build_surge_conditional_cohort(
+        (series,), horizons=(("15m", timedelta(minutes=15)),)
+    )
+    with pytest.raises(ValueError, match="frozen hundredth-step"):
+        evaluate_surge_event_episodes(
+            (series,),
+            cohort,
+            tau_variants={"15m": (("five", timedelta(minutes=5)),)},
+            early_probability_threshold=cutoff,
+        )

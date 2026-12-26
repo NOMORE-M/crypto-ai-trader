@@ -169,9 +169,28 @@ A research candidate requires 12 contiguous, completed 5-minute candles immediat
 
 This 1% width and 12-bar lookback are fixed starting assumptions for the harness; neither was selected from held-out results. The feature candle is the first candle after the base and is used only as a point-in-time signal observation. It is not included in the base or outcome path.
 
-Entry is the next completed candle's open. A surge event occurs when a future candle high reaches **entry x 1.05** within the forecast horizon before any future candle touches **entry x 0.94**. A candle whose low touches the stop is treated as a stop first even when its high also reaches the target; OHLC cannot reveal intrabar order. A missing candle, incomplete horizon, non-aligned endpoint or invalid candle cadence makes that sample ineligible, not a negative event. **H** is the maximum high across the complete forward horizon. This event definition is consistent with surge-label v5; it is an upward +5% event, not an absolute-move label.
+Entry is the next completed candle's open. A surge event occurs when a future candle high reaches **entry x 1.05** within the forecast horizon before any future candle touches **entry x 0.94**. A candle whose low touches the stop is treated as stop-first even when its high also reaches the target; OHLC cannot reveal intrabar order. A missing candle, incomplete horizon, non-aligned endpoint or invalid candle cadence makes that sample ineligible, not a negative event. **H** is the maximum high across the complete forward horizon. The production full-horizon binary surge-label remains v5; this separately versioned research-only Q_t four-state label contract is v2.
 
-An event is early when the first target-touch candle's close time minus the first future candle's open time is no more than one third of the configured horizon. This remains a candle-resolution upper bound, not an intrabar or tick-exact timestamp.
+A completed 5m candle proves that a target was reached sometime within
+[target-candle open, target-candle close], not at its close. If the candle
+opens already at/above the target barrier, the touch is exact at open and
+both bounds equal open. For the Q_t early label, the target is definitely
+within tau only when the upper bound is <= outcome_start_at + tau; it is
+definitely late only when the lower bound is > that deadline. An interval
+straddling the tau deadline is excluded with
+target_touch_time_overlaps_tau_boundary; if no row is definitely early and
+a possible row is boundary-ambiguous, the physical Q episode is censored for
+that H/tau rather than being labelled a miss, no_event or false alert.
+Same-candle target/stop collision remains stop-first.
+
+Keep outcome class separate from warning timing certainty. A warning is
+definitely EARLY only when actual forecast_available_at is strictly before
+target_touch_lower_bound_at; availability in [lower, upper) is AMBIGUOUS,
+and availability at/after upper is LATE. Conservative lead is
+target_touch_lower_bound_at - forecast_available_at; upper-bound lead is
+descriptive only. Report EARLY / AMBIGUOUS / LATE / MISSING timing counts
+and target interval width so the share of ambiguous candle-resolution
+evidence remains visible.
 
 ### Point-in-time signal and late-entry rule
 
@@ -195,7 +214,9 @@ The exit is the existing paper LONG protective path: an initial **6% stop**, tra
 
 For each confirmed surge, with **L** the quiet-base low, **H** the maximum forward high, **E** the all-in entry unit cost and **X** the net exit unit proceeds:
 
-- **Entry-low quality (EQ):** `(E - L) / (H - L)`. Zero means entry at the low; one means entry at the high. Lower is better.
+- **Warning recall:** count one episode when a forecast is definitely available before the target lower bound and the target interval is definitely within that row's tau.
+- **Actionable-entry recall:** report separately from warning recall. Count one episode only when a definitely early warning is followed by a complete filled BUY whose actual fill is before the target lower bound, whose rounded fee-inclusive all-in unit value respects the persisted maximum-entry-unit-cost cap, and whose EQ is strictly below the frozen 1/3 limit. An unavailable/unfilled/late entry remains a warning but is not actionable.
+- **Entry-low quality (EQ):** `(E - L) / (H - L)`. Zero means entry at the low; one means entry at the high. Lower is better. Include the actionable-entry EQ distribution.
 - **Capture ratio (CR):** `(X - E) / (H - E)`, after fees. Higher is better.
 - **Exit giveback (GB):** `(H - X) / (H - L)`. Lower is better.
 - **Maximum adverse excursion (MAE):** `max(0, (E - minimum forward low) / E)`, a positive fraction measuring the deepest move below the cost-adjusted entry.
@@ -247,7 +268,7 @@ A later Q episode is admitted only after every row in the prior Q episode has a 
 
 For each H/τ, an episode is an early event when at least one of its completed Q rows reaches +5% before the -6% stop and the target-candle close-time upper bound is within τ of that row's next-future-candle-open anchor. The earliest qualifying target upper bound is canonical. An event is counted once per `event_evaluation_id`; all row-specific outcomes and source row IDs remain available. Event recall is distinct detected early event IDs divided by distinct eligible early event IDs. A late-only, stop-first or no-event episode is one false early-alert episode when any row crosses the configured alert threshold no later than τ after that row's next-future-candle-open anchor; threshold crossings generated after the early-warning window are late alerts and are not charged to the early false-alert budget.
 
-A warning is available at `forecast.generated_at`, not `feature_as_of`. It is valid only when generation is strictly before the canonical target time and that target is within τ from the warning row's next-future-candle-open anchor. At most the earliest valid threshold-crossing warning is credited per event ID; lead time is target upper bound minus generation time and must be positive. The event evaluator's default 0.70 alert threshold is the legacy full-horizon benchmark threshold, not a fitted early-surge probability or a selected early-model cutoff.
+A warning is available at `QTEarlyForecastObservation.forecast_available_at`, not `ModelForecast.generated_at` or `feature_as_of`; the explicit availability DTO is required and must never be reconstructed from either timestamp. It is valid only when actual downstream availability is strictly before the canonical target time and that target is within τ from the warning row's next-future-candle-open anchor. At most the earliest valid threshold-crossing warning is credited per event ID; lead time is target upper bound minus actual forecast availability and must be positive. The Q-episode event evaluator's primary alert/false-alert budget and execution-row resolver use only `point.probabilities.early_probability`. No primary early cutoff is supplied by default; callers must explicitly provide a frozen `early_probability_threshold`. The separately reported legacy comparator thresholds `point.probabilities.any_surge_probability` at the frozen 0.70 full-horizon setting; this is independent of the configurable row-level `surge_probability_threshold`. The row-level `evaluate_surge_universe()` full-horizon `surge_probability`/ `model_signal` semantics remain unchanged. Early-target probability semantics, calibration-fit-only cutoff selection and frozen validation-audit procedure are versioned in [early_warning_threshold.md](early_warning_threshold.md).
 
 False-alert-per-day denominators use only UTC days with the full expected 288 completed 5m feature scans for every declared eligible instrument. Q_t=0 feature scans count; absence of a model forecast at a completed scan is not itself a scan gap. A missing candle/scan slot makes that cohort-day incomplete and excludes it. An empty approved instrument cohort has zero evaluable days and an unavailable false-alert count/rate, not a zero false-alert result. The frozen validation budget is B=0.1 false early-alert episodes per complete eligible-cohort UTC day; also report per eligible instrument-day and per instrument. No qualifying days means the budget is not evaluable. Incomplete episode outcomes are censored, never assigned to no_event or counted as false alerts.
 
