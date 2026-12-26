@@ -2653,6 +2653,39 @@ async def test_binance_read_rate_limit_uses_retry_after_backoff(monkeypatch) -> 
     await adapter.close()
 
 
+def test_binance_order_result_retains_venue_update_time_under_local_clock_skew() -> None:
+    clock = FakeClock()
+    pair = instrument()
+    adapter = make_adapter(
+        httpx.MockTransport(
+            lambda request: pytest.fail(
+                f"Unexpected HTTP request while parsing an order result: {request.url}"
+            )
+        ),
+        clock,
+        pair,
+    )
+    local_received_at = clock.now_utc()
+    venue_update_ms = int(local_received_at.timestamp() * 1000) + 30_000
+    venue_update_at = datetime.fromtimestamp(venue_update_ms / 1000, tz=UTC)
+
+    result = adapter._result_from_payload(
+        {
+            "orderId": 4242,
+            "clientOrderId": "venue-time-provenance",
+            "status": "FILLED",
+            "executedQty": "1",
+            "cummulativeQuoteQty": "100",
+            "updateTime": venue_update_ms,
+        }
+    )
+
+    assert result.updated_at == venue_update_at
+    assert result.updated_at != local_received_at
+    assert clock.now_utc() == local_received_at
+    await adapter.close()
+
+
 @pytest.mark.parametrize("read_failure", ("timeout", "server_error"))
 @pytest.mark.asyncio
 async def test_binance_transient_read_errors_retry_with_bounded_backoff(
