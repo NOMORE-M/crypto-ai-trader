@@ -4549,6 +4549,18 @@ class TradingExecutionModule(OrderExecutor):
                     )
                     results.append(self._require_result(order.client_order_id))
                     continue
+                venue_filter_evaluation_id, venue_filter_rejection = (
+                    await self._record_venue_filter_evaluation(order, ticker)
+                )
+                if venue_filter_rejection is not None:
+                    self.store.set_order_state(
+                        order.client_order_id,
+                        OrderStatus.CANCELLED,
+                        now,
+                        (venue_filter_rejection,),
+                    )
+                    results.append(self._require_result(order.client_order_id))
+                    continue
                 cap_rejection = self._maximum_entry_unit_cost_rejection_reason(
                     order,
                     ticker,
@@ -4565,12 +4577,24 @@ class TradingExecutionModule(OrderExecutor):
                 if order.side is OrderSide.BUY and ticker.ask_price is None:
                     # Keep an uncapped legacy BUY resting until a real ask exists.
                     # Do not mark positions from last_price on this no-fill path.
-                    results.append(await self._match_order(order, ticker))
+                    results.append(
+                        await self._match_order(
+                            order,
+                            ticker,
+                            venue_filter_evaluation_id=venue_filter_evaluation_id,
+                        )
+                    )
                     continue
                 if order.side is OrderSide.SELL and ticker.bid_price is None:
                     # Keep a reduce-only SELL resting until a real bid exists.
                     # Do not mark positions from last_price on this no-fill path.
-                    results.append(await self._match_order(order, ticker))
+                    results.append(
+                        await self._match_order(
+                            order,
+                            ticker,
+                            venue_filter_evaluation_id=venue_filter_evaluation_id,
+                        )
+                    )
                     continue
                 execution_price = self._execution_price(order, ticker)
                 if (
@@ -4619,7 +4643,13 @@ class TradingExecutionModule(OrderExecutor):
                     )
                     results.append(self._require_result(order.client_order_id))
                     continue
-                results.append(await self._match_order(order, ticker))
+                results.append(
+                    await self._match_order(
+                        order,
+                        ticker,
+                        venue_filter_evaluation_id=venue_filter_evaluation_id,
+                    )
+                )
         return tuple(results)
 
     async def submit_accumulation_plan(
