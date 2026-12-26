@@ -1402,6 +1402,44 @@ def _event_execution_quote_maps(
     return {key: (entry,)}, {key: (exit_quote,)}
 
 
+def test_event_execution_keeps_each_horizon_and_tau_variant_separate() -> None:
+    series = make_q_event_series(target=True)
+    cohort = build_surge_conditional_cohort(
+        (
+            series,
+        ),
+        horizons=(
+            ("15m", timedelta(minutes=15)),
+            ("30m", timedelta(minutes=30)),
+        ),
+    )
+    report = evaluate_surge_event_execution(
+        (series,),
+        cohort,
+        {},
+        {},
+        tau_variants={
+            "15m": (("five", timedelta(minutes=5)), ("ten", timedelta(minutes=10))),
+            "30m": (("five", timedelta(minutes=5)),),
+        },
+    )
+
+    by_variant = {
+        (event.horizon, event.tau_id): event for event in report.events
+    }
+    assert set(by_variant) == {
+        ("15m", "five"),
+        ("15m", "ten"),
+        ("30m", "five"),
+    }
+    assert len({event.q_episode_id for event in report.events}) == 1
+    assert len({event.event_evaluation_id for event in report.events}) == 3
+    assert len({event.execution_replay_id for event in report.events}) == 3
+    for key in ("15m|five", "15m|ten", "30m|five"):
+        assert report.by_horizon_window[key].q_episode_count == 1
+        assert report.by_horizon_window[key].replay_attempt_count == 1
+
+
 def test_event_execution_joins_one_earliest_alert_and_hand_checks_cost_metrics() -> None:
     series = make_q_event_series(target=True)
     cohort = build_surge_conditional_cohort(
