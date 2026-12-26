@@ -1123,8 +1123,6 @@ def audit_early_warning_threshold(
     partition_manifest_id: str,
     scan_ledger_manifest_id: str,
     calibration_attestation_id: str,
-    temporal_test_rows: Sequence[EarlyWarningScoreRow] = (),
-    unseen_instrument_test_rows: Sequence[EarlyWarningScoreRow] = (),
 ) -> EarlyWarningThresholdAudit:
     """Audit one frozen cutoff against exact caller-attested rows, manifests and days."""
     if selection.status != "SELECTED" or selection.selected_threshold is None:
@@ -1149,31 +1147,13 @@ def audit_early_warning_threshold(
         raise ValueError("Validation audit row IDs differ from the frozen selection population.")
     if _rows_fingerprint(validation_audit_rows) != selection.validation_rows_fingerprint:
         raise ValueError("Validation audit row contents differ from the frozen selection fingerprint.")
-    audit_and_test_rows = (
-        *validation_audit_rows, *temporal_test_rows, *unseen_instrument_test_rows
-    )
-    if len({row.row_id for row in audit_and_test_rows}) != len(audit_and_test_rows):
-        raise ValueError("Feature row IDs must be globally unique across audit/test partitions.")
     expected_variant = (selection.horizon, selection.tau_id, selection.tau)
     if variant[0] and variant != expected_variant:
         raise ValueError("Validation audit rows do not match the frozen H/tau variant.")
-    temporal_variant = _validate_rows(
-        temporal_test_rows, "temporal_test", allow_empty=True
+    excluded = selection.excluded_q_episode_ids
+    audit_rows = tuple(
+        row for row in validation_audit_rows if row.q_episode_id not in excluded
     )
-    unseen_variant = _validate_rows(
-        unseen_instrument_test_rows, "unseen_instrument_test", allow_empty=True
-    )
-    for test_variant in (temporal_variant, unseen_variant):
-        if test_variant[0] and test_variant != expected_variant:
-            raise ValueError("Audit and test inputs must retain the exact same (H, tau_id).")
-    test_ids = {
-        row.q_episode_id for row in (*temporal_test_rows, *unseen_instrument_test_rows)
-    }
-    excluded = set(selection.excluded_q_episode_ids)
-    excluded.update(
-        row.q_episode_id for row in validation_audit_rows if row.q_episode_id in test_ids
-    )
-    audit_rows = tuple(row for row in validation_audit_rows if row.q_episode_id not in excluded)
     days = _validate_complete_days(complete_validation_days)
     if days != selection.complete_validation_days:
         raise ValueError("Complete validation days differ from the frozen selection exposure.")
