@@ -2197,6 +2197,7 @@ async def test_binance_order_fee_attribution_groups_assets_and_clears_single_ass
         ("BNB", Decimal("0.002")),
         ("USDT", Decimal("0.007")),
     ]
+    assert attribution.quote_equivalent_amount is None
 
     # The legacy OrderResult only supports one fee asset. Do not leave a partial
     # single-asset summary when the complete trade history shows multiple assets.
@@ -2218,6 +2219,141 @@ async def test_binance_order_fee_attribution_groups_assets_and_clears_single_ass
         "/api/v3/myTrades",
         "/api/v3/myTrades",
     ]
+    await adapter.close()
+
+
+@pytest.mark.parametrize(
+    ("commission_asset", "expected_quote_equivalent"),
+    (
+        ("USDT", Decimal("0.007")),
+        ("BTC", None),
+        ("BNB", None),
+    ),
+)
+@pytest.mark.asyncio
+async def test_binance_quote_equivalent_fee_requires_quote_asset_commission(
+    commission_asset: str,
+    expected_quote_equivalent: Decimal | None,
+) -> None:
+    clock = FakeClock()
+    pair = instrument()
+    trade = {
+        "id": 51,
+        "commission": "0.007",
+        "commissionAsset": commission_asset,
+    }
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/api/v3/time":
+            return httpx.Response(
+                200,
+                json={"serverTime": int(clock.now_utc().timestamp() * 1000)},
+            )
+        if request.url.path == "/api/v3/myTrades":
+            return httpx.Response(200, json=[trade])
+        raise AssertionError(f"Unexpected mocked route: {request.url}")
+
+    adapter = make_adapter(httpx.MockTransport(handler), clock, pair)
+    attribution = await adapter.get_order_fee_attribution(pair, "123")
+
+    assert attribution.quote_equivalent_amount == expected_quote_equivalent
+    original = OrderResult(
+        client_order_id="fee-asset-order",
+        status=OrderStatus.FILLED,
+        updated_at=clock.now_utc(),
+        exchange_order_id="123",
+        filled_quantity=Decimal("0.1"),
+        average_fill_price=Decimal("100"),
+        fee_amount=Decimal("0.007"),
+        fee_currency="USDT",
+    )
+    enriched = await adapter._enrich_order_commission(pair, original)
+    assert enriched.fee_amount == Decimal("0.007")
+    assert enriched.fee_currency == commission_asset
+    await adapter.close()
+
+
+@pytest.mark.asyncio
+async def test_binance_missing_trade_commission_amount_is_unknown_not_zero() -> None:
+    clock = FakeClock()
+    pair = instrument()
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/api/v3/time":
+            return httpx.Response(
+                200,
+                json={"serverTime": int(clock.now_utc().timestamp() * 1000)},
+            )
+        if request.url.path == "/api/v3/myTrades":
+            return httpx.Response(200, json=[{"id": 52, "commissionAsset": "USDT"}])
+        raise AssertionError(f"Unexpected mocked route: {request.url}")
+
+    adapter = make_adapter(httpx.MockTransport(handler), clock, pair)
+    with pytest.raises(ExchangeAdapterError) as error:
+        await adapter.get_order_fee_attribution(pair, "123")
+
+    assert error.value.code is ExchangeErrorCode.UNKNOWN
+    assert "missing its commission amount" in str(error.value)
+    await adapter.close()
+
+
+@pytest.mark.parametrize(
+    "fills",
+    (
+        (
+            {"tradeId": 1, "commission": "0.01", "commissionAsset": "USDT"},
+            {"tradeId": 2, "commissionAsset": "USDT"},
+        ),
+        (
+            {"tradeId": 1, "commission": "0.01", "commissionAsset": "USDT"},
+            {"tradeId": 2, "commission": "0.02"},
+        ),
+    ),
+)
+@pytest.mark.asyncio
+async def test_binance_order_payload_does_not_publish_partial_or_unlabelled_fee(
+    fills: tuple[dict[str, str], ...],
+) -> None:
+    clock = FakeClock()
+    pair = instrument()
+    adapter = make_adapter(httpx.MockTransport(lambda _request: httpx.Response(500)), clock, pair)
+    result = adapter._result_from_payload(
+        {
+            "status": "FILLED",
+            "orderId": 124,
+            "clientOrderId": "partial-commission-payload",
+            "executedQty": "0.2",
+            "cummulativeQuoteQty": "20",
+            "fills": list(fills),
+        }
+    )
+
+    assert result.fee_amount is None
+    assert result.fee_currency is None
+    await adapter.close()
+
+
+@pytest.mark.asyncio
+async def test_binance_empty_trade_result_has_unknown_quote_equivalent_not_zero() -> None:
+    clock = FakeClock()
+    pair = instrument()
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/api/v3/time":
+            return httpx.Response(
+                200,
+                json={"serverTime": int(clock.now_utc().timestamp() * 1000)},
+            )
+        if request.url.path == "/api/v3/myTrades":
+            return httpx.Response(200, json=[])
+        raise AssertionError(f"Unexpected mocked route: {request.url}")
+
+    adapter = make_adapter(httpx.MockTransport(handler), clock, pair)
+    attribution = await adapter.get_order_fee_attribution(pair, "123")
+
+    assert attribution.trade_count == 0
+    assert attribution.commissions == ()
+    assert attribution.quote_equivalent_amount is None
     await adapter.close()
 
 
