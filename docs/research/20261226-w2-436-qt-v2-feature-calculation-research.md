@@ -49,9 +49,9 @@ All formulas use only the exact v1 21-candle suffix and completed feature candle
 
 ### Rank 1 — one-bar taker-buy quote imbalance (preferred new signal)
 
-[
-F_t=\frac{2\,TBQV_t}{QV_t}-1
-\]
+```text
+F_t = 2 * TBQV_t / QV_t - 1
+```
 
 Here `QV_t` is feature-candle quote-asset volume and `TBQV_t` is taker-buy quote-asset volume. Domain: `[-1, 1]`; `-1` means all measured quote turnover was taker-sell, `0` equal taker-buy/sell quote turnover, and `+1` all taker-buy. This is the same one-bar calculation already used by `MarketFeatureEngine` for `spot_flow.quote_imbalance_1_bars`, but that broader feature is not part of Q_t v1.
 
@@ -64,9 +64,9 @@ Here `QV_t` is feature-candle quote-asset volume and `TBQV_t` is taker-buy quote
 
 ### Rank 2 — feature-candle close location
 
-[
-CL_t=\frac{C_t-Low_t}{High_t-Low_t}
-\]
+```text
+CL_t = (C_t - Low_t) / (High_t - Low_t)
+```
 
 Domain: `[0, 1]`, measuring where the close sits within the feature candle's full high-low range.
 
@@ -81,9 +81,10 @@ Domain: `[0, 1]`, measuring where the close sits within the feature candle's ful
 
 For the twelve base candles `i = 1,...,12`, compute eleven true ranges using the preceding base candle close:
 
-[
-TR_i=\max(H_i-L_i,\lvert H_i-C_{i-1}\rvert,\lvert L_i-C_{i-1}\rvert)
-\]
+```text
+TR_i = max(H_i - L_i, abs(H_i - C_{i-1}), abs(L_i - C_{i-1}))
+R_base = ((base_high - L) / L) / median(TR_i / C_{i-1}, i=2,...,12)
+```
 [
 R_{base}=\frac{(base\_high-L)/L}
 {\operatorname{median}_{i=2,...,12}(TR_i/C_{i-1})}
@@ -100,11 +101,10 @@ Both numerator and denominator are dimensionless. The numerator is the already-f
 
 ### Rank 4 — quote-turnover surprise (compare against base-volume surprise)
 
-[
-QVratio_t=\frac{QV_t}{\operatorname{mean}(QV_{t-20},...,QV_{t-1})},
-\qquad
-QVT_t=\ln(1+QVratio_t)
-\]
+```text
+QVratio_t = QV_t / mean(QV[t-20:t-1])
+QVT_t = ln(1 + QVratio_t)
+```
 
 Use the same prior-20 baseline window and log1p construction as v1 `log_volume_ratio_20`, changing only the volume measure from base units to quote-asset turnover. Compare it against the frozen v1 base-volume ratio on exactly the same rows; do not assume both should enter the combined vector.
 
@@ -118,11 +118,10 @@ Use the same prior-20 baseline window and log1p construction as v1 `log_volume_r
 
 ### Rank 5 — Q_t low-gap scalar (evaluator-only by default)
 
-[
-base\_gap_t=\frac{C_t}{L}-1,
-\qquad
-base\_gap\_scaled_t=\frac{base\_gap_t}{0.05/3}
-\]
+```text
+base_gap_t = C_t / L - 1
+base_gap_scaled_t = base_gap_t / (0.05 / 3)
+```
 
 `L` is the minimum low of the preceding twelve base candles. The frozen Q_t gate constrains only the upper end: `C_t <= L * (1 + 0.05/3)`. Do not clip or rescale this value into `[0, 1]`; a feature close below `L` gives a negative, valid value.
 
