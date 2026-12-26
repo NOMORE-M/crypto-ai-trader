@@ -32,6 +32,7 @@ _DEFAULT_SLIPPAGE_BPS_SIDE = Decimal("5")
 _DEFAULT_QUOTE_BUDGET = Decimal("100")
 _DEFAULT_ECE_BINS = 10
 _DEFAULT_EARLY_EVENT_FALSE_ALERT_BUDGET = Decimal("0.1")
+_LEGACY_FULL_HORIZON_EVENT_THRESHOLD = Decimal("0.70")
 QT_EARLY_FORECAST_SCHEMA_ID = "q_t_early_forecast_schema_v1"
 QT_EARLY_FORECAST_SCHEMA_VERSION = 1
 
@@ -2820,7 +2821,7 @@ def evaluate_surge_event_episodes(
                 tau_id=tau_id,
                 tau=tau,
                 threshold=threshold,
-                legacy_threshold=selected_config.surge_probability_threshold,
+                legacy_threshold=_LEGACY_FULL_HORIZON_EVENT_THRESHOLD,
                 complete_days=complete_days,
                 instrument_keys=instrument_keys,
                 censored_episodes=censored_episodes,
