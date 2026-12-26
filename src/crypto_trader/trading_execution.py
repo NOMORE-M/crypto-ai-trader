@@ -3774,8 +3774,13 @@ class SQLitePaperTradingStore:
             elif (
                 str(evaluation["paper_constraint_mode"]) == "venue_filter_fidelity_required"
                 and (fidelity_state != "complete" or symbol_result != "pass")
+                and order is not None
+                and str(order["status"]) not in {
+                    OrderStatus.REJECTED.value,
+                    OrderStatus.CANCELLED.value,
+                }
             ):
-                reasons.append("required_venue_filter_gate_not_passed")
+                reasons.append("required_venue_filter_gate_not_applied")
             if evaluated_at is not None:
                 if not validate_reference(
                     evaluation["percent_price_reference_json"], evaluated_at
