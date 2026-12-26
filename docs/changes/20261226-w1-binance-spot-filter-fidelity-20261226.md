@@ -1,0 +1,9 @@
+- **What:** add timestamped, hashed Binance Spot filter evidence and a separate paper-evidence gate.
+- **Why:** generic paper `Instrument` constraints do not reproduce venue-only filters or dynamic reference semantics.
+- **Files:** Binance Spot adapter, paper execution, and their two W1 test files.
+- **Snapshot:** canonical raw `exchangeInfo` filter JSON/hash, identity, receive time, parser version and unknown inventory.
+- **Reference:** separately persist symbol reference / 5m VWAP / last-trade basis; never substitute it for paper fill execution price.
+- **Paper:** append evaluations per order refresh and link fills to evaluations; default generic mode, explicit strict option only.
+- **Audit:** reconcile snapshot/inventory/hash, evaluation/reference timing, identity and fill links; preserve legacy NULL IDs.
+- **Tests:** synthetic adapter boundary, applicability, unknown and reference cases; paper strict/default/restart/tamper/legacy cases.
+- **Validation:** owner VMware exact-head `scripts/vm_test.sh --no-merge` pending; no local test/tool result claimed.
