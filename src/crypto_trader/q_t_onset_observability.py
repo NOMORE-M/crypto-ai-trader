@@ -89,6 +89,14 @@ class QTOnsetEpisode:
     filled_quantity: Decimal | None = None
     rounded_quantity: Decimal | None = None
     fee_rounding_provenance_id: str | None = None
+    entry_evidence_q_episode_id: str | None = None
+    entry_evidence_horizon_name: str | None = None
+    entry_evidence_tau_id: str | None = None
+    entry_source_row_id: str | None = None
+    entry_replay_id: str | None = None
+    entry_order_side: str | None = None
+    entry_fill_complete: bool | None = None
+    entry_fee_complete: bool | None = None
 
     def __post_init__(self) -> None:
         _validate_episode_identity_and_deadline(self)
@@ -376,6 +384,14 @@ def _validate_episode_execution(episode: QTOnsetEpisode) -> None:
         episode.filled_quantity,
         episode.rounded_quantity,
         episode.fee_rounding_provenance_id,
+        episode.entry_evidence_q_episode_id,
+        episode.entry_evidence_horizon_name,
+        episode.entry_evidence_tau_id,
+        episode.entry_source_row_id,
+        episode.entry_replay_id,
+        episode.entry_order_side,
+        episode.entry_fill_complete,
+        episode.entry_fee_complete,
     )
     if warning is None:
         if episode.execution_status is not None or any(
@@ -393,6 +409,8 @@ def _validate_episode_execution(episode: QTOnsetEpisode) -> None:
         return
     if any(value is None for value in evidence):
         raise QTOnsetValidationError("complete_fill_evidence_incomplete")
+    if episode.entry_fill_available_at is None:
+        raise QTOnsetValidationError("complete_fill_timestamp_missing")
     fill_at = _aware_utc(
         episode.entry_fill_available_at, "entry_fill_available_at"
     )
@@ -406,9 +424,29 @@ def _validate_episode_execution(episode: QTOnsetEpisode) -> None:
     _validate_positive(episode.rounded_quantity, "rounded_quantity")
     if episode.filled_quantity != episode.rounded_quantity:
         raise QTOnsetValidationError("filled_quantity_not_equal_to_rounded_quantity")
-    provenance = episode.fee_rounding_provenance_id
-    if not isinstance(provenance, str) or not provenance.strip():
-        raise QTOnsetValidationError("fee_rounding_provenance_missing")
+    provenance_fields = (
+        episode.entry_evidence_q_episode_id,
+        episode.entry_evidence_horizon_name,
+        episode.entry_evidence_tau_id,
+        episode.entry_source_row_id,
+        episode.entry_replay_id,
+        episode.fee_rounding_provenance_id,
+    )
+    if any(
+        not isinstance(value, str) or not value.strip()
+        for value in provenance_fields
+    ):
+        raise QTOnsetValidationError("complete_fill_provenance_missing")
+    if (
+        episode.entry_evidence_q_episode_id != episode.q_episode_id
+        or episode.entry_evidence_horizon_name != episode.horizon_name
+        or episode.entry_evidence_tau_id != episode.tau_id
+    ):
+        raise QTOnsetValidationError("entry_evidence_identity_mismatch")
+    if episode.entry_order_side != "BUY":
+        raise QTOnsetValidationError("entry_evidence_not_a_buy")
+    if episode.entry_fill_complete is not True or episode.entry_fee_complete is not True:
+        raise QTOnsetValidationError("entry_fill_or_fee_incomplete")
 
 
 def _accumulate_early_event(
