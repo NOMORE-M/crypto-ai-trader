@@ -876,6 +876,24 @@ class SurgeEventExecutionReport:
 
 
 @dataclass(frozen=True, slots=True)
+class _EventExecutionSlices:
+    early_events: tuple[SurgeEventExecutionResult, ...]
+    detected: tuple[SurgeEventExecutionResult, ...]
+    actionable: tuple[SurgeEventExecutionResult, ...]
+    actionable_eq: tuple[Decimal, ...]
+    false_alerts: tuple[SurgeEventExecutionResult, ...]
+    alerted: tuple[SurgeEventExecutionResult, ...]
+    replayed: tuple[SurgeEventExecutionResult, ...]
+    cost_complete: tuple[SurgeEventExecutionResult, ...]
+    naive_alerts: tuple[SurgeEventExecutionResult, ...]
+    naive_detected: tuple[SurgeEventExecutionResult, ...]
+    naive_false_alerts: tuple[SurgeEventExecutionResult, ...]
+    timing_counts: Mapping[str, int]
+    interval_widths: tuple[Decimal, ...]
+    censored_count: int
+
+
+@dataclass(frozen=True, slots=True)
 class SurgeCohortSplit:
     """One frozen row-id-to-partition map shared by all target comparisons."""
 
@@ -2511,18 +2529,11 @@ def _index_surge_event_forecasts(
                     exclusions["forecast_tau_availability_missing"] += 1
     return MappingProxyType(forecasts), MappingProxyType(dict(exclusions))
 
-def _score_surge_event_episode(
-    episode: SurgeQEpisode,
+def _surge_target_interval_context(
     episode_rows: Sequence[SurgeCohortRow],
-    forecasts: Mapping[tuple[str, datetime, str, str], QTEarlyForecastObservation],
-    *,
-    horizon_name: str,
-    tau_id: str,
     tau: timedelta,
-    threshold: Decimal | None,
-    legacy_threshold: Decimal,
-) -> SurgeEventEpisodeResult:
-    """Score one Q episode using target-touch intervals and strict pre-open warnings."""
+) -> tuple[bool, bool, datetime | None, datetime | None, bool]:
+    """Resolve definite/censored early-event class and its target interval."""
     target_rows = [
         row for row in episode_rows
         if row.outcome_state != "stop_first"
@@ -2552,8 +2563,34 @@ def _score_surge_event_episode(
             )
         )
     )
-    target_lower = target_row.target_touch_lower_bound_at if target_row is not None else None
-    target_upper = target_row.target_touch_upper_bound_at if target_row is not None else None
+    return (
+        is_early_event,
+        is_censored,
+        target_row.target_touch_lower_bound_at if target_row is not None else None,
+        target_row.target_touch_upper_bound_at if target_row is not None else None,
+        bool(target_rows),
+    )
+
+
+def _score_surge_event_episode(
+    episode: SurgeQEpisode,
+    episode_rows: Sequence[SurgeCohortRow],
+    forecasts: Mapping[tuple[str, datetime, str, str], QTEarlyForecastObservation],
+    *,
+    horizon_name: str,
+    tau_id: str,
+    tau: timedelta,
+    threshold: Decimal | None,
+    legacy_threshold: Decimal,
+) -> SurgeEventEpisodeResult:
+    """Score one Q episode using target-touch intervals and strict pre-open warnings."""
+    (
+        is_early_event,
+        is_censored,
+        target_lower,
+        target_upper,
+        has_target_rows,
+    ) = _surge_target_interval_context(episode_rows, tau)
     first_alert: tuple[datetime, datetime] | None = None
     valid_warnings: list[tuple[datetime, datetime, Decimal]] = []
     legacy_first_alert: tuple[datetime, datetime] | None = None
@@ -2582,7 +2619,6 @@ def _score_surge_event_episode(
                 lead = _duration_seconds(target_lower - available_at)
                 if lead > _ZERO:
                     valid_warnings.append((available_at, row.feature_as_of, lead))
-
         if point.probabilities.any_surge_probability >= legacy_threshold and within_tau:
             if legacy_first_alert is None or candidate_alert < legacy_first_alert:
                 legacy_first_alert = candidate_alert
@@ -2608,8 +2644,7 @@ def _score_surge_event_episode(
             (row for row in episode_rows if row.feature_as_of == first_alert[1]),
             None,
         )
-        if first_alert is not None
-        else None
+        if first_alert is not None else None
     )
     tau_boundary_ambiguous = bool(
         first_alert_row is not None
@@ -2631,7 +2666,7 @@ def _score_surge_event_episode(
     false_alert_class: Literal["late_target_only", "stop_first", "no_event"] | None = None
     if not is_early_event and not is_censored and first_alert is not None:
         states = {row.outcome_state for row in episode_rows}
-        if target_rows or "early_target" in states or "late_target" in states:
+        if has_target_rows or "early_target" in states or "late_target" in states:
             false_alert_class = "late_target_only"
         elif "stop_first" in states:
             false_alert_class = "stop_first"
@@ -2649,9 +2684,7 @@ def _score_surge_event_episode(
         source_row_ids=tuple(row.row_id for row in episode_rows),
         is_early_event=is_early_event,
         is_censored=is_censored,
-        censor_reason=(
-            "target_touch_time_overlaps_tau_boundary" if is_censored else None
-        ),
+        censor_reason="target_touch_time_overlaps_tau_boundary" if is_censored else None,
         target_time=target_upper,
         target_time_lower_bound=target_lower,
         target_time_upper_bound=target_upper,
@@ -2667,9 +2700,7 @@ def _score_surge_event_episode(
         first_warning_feature_as_of=(
             first_warning[1] if first_warning is not None else None
         ),
-        warning_lead_seconds=(
-            first_warning[2] if first_warning is not None else None
-        ),
+        warning_lead_seconds=first_warning[2] if first_warning is not None else None,
         first_alert_available_at=first_alert[0] if first_alert is not None else None,
         false_alert_class=false_alert_class,
         legacy_full_horizon_first_alert_available_at=(
@@ -3120,6 +3151,87 @@ def _surge_event_execution_price_metrics(
     )
 
 
+def _assess_event_execution_fill(
+    event: SurgeEventEpisodeResult,
+    replay: SurgeExecutionReplay | None,
+) -> tuple[
+    SurgeOrderExecution | None,
+    SurgeOrderExecution | None,
+    bool,
+    Literal["EARLY", "AMBIGUOUS", "LATE", "MISSING"],
+    bool,
+    Decimal | None,
+    Decimal | None,
+]:
+    """Resolve complete-fill, target timing, persisted cap and fee-inclusive values."""
+    entry = replay.entry_order if replay is not None else None
+    exit_order = replay.exit_order if replay is not None else None
+    entry_complete = bool(
+        entry is not None and entry.status == "filled"
+        and entry.filled_quantity == entry.rounded_quantity and entry.fills
+    )
+    exit_complete = bool(exit_order is not None and exit_order.status == "filled")
+    cost_complete = bool(
+        replay is not None and replay.net_return is not None
+        and entry_complete and exit_complete
+    )
+    latest_fill_at = (
+        max(_aware_utc(fill.fill_at) for fill in entry.fills)
+        if entry is not None and entry.fills else None
+    )
+    lower = event.target_time_lower_bound
+    upper = event.target_time_upper_bound
+    if latest_fill_at is None or lower is None or upper is None:
+        timing: Literal["EARLY", "AMBIGUOUS", "LATE", "MISSING"] = "MISSING"
+    elif latest_fill_at < lower:
+        timing = "EARLY"
+    elif latest_fill_at < upper:
+        timing = "AMBIGUOUS"
+    else:
+        timing = "LATE"
+    cap_respected = bool(
+        replay is not None and entry is not None and entry.average_unit_value is not None
+        and entry.average_unit_value <= replay.entry_cap_per_unit
+    )
+    entry_value = (
+        entry.average_unit_value
+        if (
+            entry_complete and timing == "EARLY"
+            and event.first_warning_available_at is not None
+            and event.warning_timing_certainty == "EARLY" and cap_respected
+        )
+        else None
+    )
+    exit_value = (
+        exit_order.average_unit_value
+        if exit_complete and exit_order is not None else None
+    )
+    return (
+        entry, exit_order, cost_complete, timing, cap_respected, entry_value, exit_value
+    )
+
+
+def _naive_breakout_timing(
+    event: SurgeEventEpisodeResult,
+    naive_row: SurgeCohortRow | None,
+) -> tuple[Literal["EARLY", "AMBIGUOUS", "LATE", "MISSING"], bool]:
+    """Classify one naive breakout against the same target interval and tau."""
+    lower = event.target_time_lower_bound
+    upper = event.target_time_upper_bound
+    if naive_row is None or lower is None or upper is None:
+        return "MISSING", False
+    if naive_row.feature_as_of < lower:
+        certainty: Literal["EARLY", "AMBIGUOUS", "LATE", "MISSING"] = "EARLY"
+    elif naive_row.feature_as_of < upper:
+        certainty = "AMBIGUOUS"
+    else:
+        certainty = "LATE"
+    definitely_early = bool(
+        certainty == "EARLY" and upper <= naive_row.outcome_start_at + event.tau
+    )
+    return certainty, definitely_early
+
+
 def _build_surge_event_execution_result(
     event: SurgeEventEpisodeResult,
     episode_rows: Sequence[SurgeCohortRow],
@@ -3170,61 +3282,18 @@ def _build_surge_event_execution_result(
                 series, point, entry_quantity, entry_quotes, exit_quotes, config=config
             )
 
-    entry = replay.entry_order if replay is not None else None
-    exit_order = replay.exit_order if replay is not None else None
-    entry_complete = bool(
-        entry is not None and entry.status == "filled"
-        and entry.filled_quantity == entry.rounded_quantity
-        and entry.fills
-    )
-    exit_complete = bool(exit_order is not None and exit_order.status == "filled")
-    cost_complete = bool(
-        replay is not None and replay.net_return is not None
-        and entry_complete and exit_complete
-    )
-    latest_entry_fill_at = (
-        max(_aware_utc(fill.fill_at) for fill in entry.fills)
-        if entry is not None and entry.fills else None
-    )
-    if latest_entry_fill_at is None or target_lower_bound is None or target_upper_bound is None:
-        entry_timing: Literal["EARLY", "AMBIGUOUS", "LATE", "MISSING"] = "MISSING"
-    elif latest_entry_fill_at < target_lower_bound:
-        entry_timing = "EARLY"
-    elif latest_entry_fill_at < target_upper_bound:
-        entry_timing = "AMBIGUOUS"
-    else:
-        entry_timing = "LATE"
-    entry_cap_respected = bool(
-        replay is not None and entry is not None and entry.average_unit_value is not None
-        and entry.average_unit_value <= replay.entry_cap_per_unit
-    )
-    entry_value = (
-        entry.average_unit_value
-        if entry_complete and entry_timing == "EARLY"
-        and event.first_warning_available_at is not None
-        and event.warning_timing_certainty == "EARLY" and entry_cap_respected
-        else None
-    )
-    exit_value = (
-        exit_order.average_unit_value
-        if exit_complete and exit_order is not None else None
-    )
+    (
+        entry,
+        exit_order,
+        cost_complete,
+        entry_timing,
+        entry_cap_respected,
+        entry_value,
+        exit_value,
+    ) = _assess_event_execution_fill(event, replay)
     low = source_row.base_low
 
-    if naive_row is None or target_lower_bound is None or target_upper_bound is None:
-        naive_timing: Literal["EARLY", "AMBIGUOUS", "LATE", "MISSING"] = "MISSING"
-    elif naive_row.feature_as_of < target_lower_bound:
-        naive_timing = "EARLY"
-    elif naive_row.feature_as_of < target_upper_bound:
-        naive_timing = "AMBIGUOUS"
-    else:
-        naive_timing = "LATE"
-    naive_is_early = bool(
-        naive_row is not None
-        and naive_timing == "EARLY"
-        and target_upper_bound is not None
-        and target_upper_bound <= naive_row.outcome_start_at + event.tau
-    )
+    naive_timing, naive_is_early = _naive_breakout_timing(event, naive_row)
     (
         entry_low_quality,
         capture_ratio,
@@ -3321,6 +3390,77 @@ def _surge_event_order_status_counts(
     return MappingProxyType(dict(counts))
 
 
+def _surge_event_execution_slices(
+    events: Sequence[SurgeEventExecutionResult],
+    complete_day_set: set[str],
+) -> _EventExecutionSlices:
+    """Partition one H/tau result set into warning, entry and false-alert groups."""
+    early_events = tuple(event for event in events if event.is_early_event)
+    detected = tuple(
+        event for event in early_events
+        if event.first_warning_available_at is not None
+        and event.warning_lead_seconds is not None
+    )
+    actionable = tuple(event for event in early_events if event.actionable_entry)
+    actionable_eq = tuple(
+        event.actionable_entry_low_quality for event in actionable
+        if event.actionable_entry_low_quality is not None
+    )
+    false_alerts = tuple(
+        event for event in events
+        if (
+            not event.is_early_event and not event.is_censored
+            and event.false_alert_class is not None
+            and event.first_alert_available_at is not None
+            and event.first_alert_available_at.date().isoformat() in complete_day_set
+        )
+    )
+    alerted = tuple(event for event in events if event.first_alert_available_at is not None)
+    replayed = tuple(event for event in events if event.execution_replay_id is not None)
+    cost_complete = tuple(
+        event for event in replayed if event.cost_complete and event.net_return is not None
+    )
+    naive_alerts = tuple(
+        event for event in events if event.naive_breakout_feature_as_of is not None
+    )
+    naive_detected = tuple(
+        event for event in early_events if event.naive_breakout_is_early
+    )
+    naive_false_alerts = tuple(
+        event for event in events
+        if (
+            not event.is_early_event and not event.is_censored
+            and event.naive_breakout_feature_as_of is not None
+            and event.naive_breakout_feature_as_of.date().isoformat() in complete_day_set
+        )
+    )
+    timing_counts = MappingProxyType({
+        certainty: sum(event.warning_timing_certainty == certainty for event in events)
+        for certainty in ("EARLY", "AMBIGUOUS", "LATE", "MISSING")
+    })
+    interval_widths = tuple(
+        _duration_seconds(event.target_time_upper_bound - event.target_time_lower_bound)
+        for event in events
+        if event.target_time_lower_bound is not None and event.target_time_upper_bound is not None
+    )
+    return _EventExecutionSlices(
+        early_events=early_events,
+        detected=detected,
+        actionable=actionable,
+        actionable_eq=actionable_eq,
+        false_alerts=false_alerts,
+        alerted=alerted,
+        replayed=replayed,
+        cost_complete=cost_complete,
+        naive_alerts=naive_alerts,
+        naive_detected=naive_detected,
+        naive_false_alerts=naive_false_alerts,
+        timing_counts=timing_counts,
+        interval_widths=interval_widths,
+        censored_count=sum(event.is_censored for event in events),
+    )
+
+
 def _summarise_surge_event_executions(
     events: Sequence[SurgeEventExecutionResult],
     *,
@@ -3330,56 +3470,21 @@ def _summarise_surge_event_executions(
     complete_days: tuple[str, ...],
 ) -> SurgeEventExecutionMetrics:
     """Summarise warning, timing certainty, actionable fills and execution costs."""
-    complete_day_set = set(complete_days)
-    early_events = [event for event in events if event.is_early_event]
-    detected = [
-        event for event in early_events
-        if event.first_warning_available_at is not None
-        and event.warning_lead_seconds is not None
-    ]
-    actionable = [event for event in early_events if event.actionable_entry]
-    actionable_eq = tuple(
-        event.actionable_entry_low_quality for event in actionable
-        if event.actionable_entry_low_quality is not None
-    )
-    false_alerts = [
-        event for event in events
-        if (
-            not event.is_early_event and not event.is_censored
-            and event.false_alert_class is not None
-            and event.first_alert_available_at is not None
-            and event.first_alert_available_at.date().isoformat() in complete_day_set
-        )
-    ]
-    alerted = [event for event in events if event.first_alert_available_at is not None]
-    replayed = [event for event in events if event.execution_replay_id is not None]
-    cost_complete = [
-        event for event in replayed if event.cost_complete and event.net_return is not None
-    ]
-    naive_alerts = [
-        event for event in events if event.naive_breakout_feature_as_of is not None
-    ]
-    naive_detected = [
-        event for event in early_events if event.naive_breakout_is_early
-    ]
-    naive_false_alerts = [
-        event for event in events
-        if (
-            not event.is_early_event and not event.is_censored
-            and event.naive_breakout_feature_as_of is not None
-            and event.naive_breakout_feature_as_of.date().isoformat() in complete_day_set
-        )
-    ]
-    timing_counts = {
-        certainty: sum(event.warning_timing_certainty == certainty for event in events)
-        for certainty in ("EARLY", "AMBIGUOUS", "LATE", "MISSING")
-    }
-    interval_widths = tuple(
-        _duration_seconds(event.target_time_upper_bound - event.target_time_lower_bound)
-        for event in events
-        if event.target_time_lower_bound is not None and event.target_time_upper_bound is not None
-    )
-    censored_count = sum(event.is_censored for event in events)
+    slices = _surge_event_execution_slices(events, set(complete_days))
+    early_events = slices.early_events
+    detected = slices.detected
+    actionable = slices.actionable
+    actionable_eq = slices.actionable_eq
+    false_alerts = slices.false_alerts
+    alerted = slices.alerted
+    replayed = slices.replayed
+    cost_complete = slices.cost_complete
+    naive_alerts = slices.naive_alerts
+    naive_detected = slices.naive_detected
+    naive_false_alerts = slices.naive_false_alerts
+    timing_counts = slices.timing_counts
+    interval_widths = slices.interval_widths
+    censored_count = slices.censored_count
 
     lead_values = tuple(
         event.warning_lead_seconds for event in detected

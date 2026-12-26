@@ -387,6 +387,18 @@ class _WeekCluster:
     false_alerts: int
 
 
+@dataclass(frozen=True, slots=True)
+class _ThresholdSupport:
+    complete_weeks: tuple[_WeekCluster, ...]
+    event_weeks: int
+    false_by_class: Mapping[str, int]
+    reasons: tuple[str, ...]
+    point_false_rate: Decimal | None
+    recall: Decimal | None
+    recall_ci: tuple[Decimal, Decimal] | None
+    upper_bound: Decimal | None
+
+
 def _aware_utc(value: datetime, name: str) -> datetime:
     if (
         not isinstance(value, datetime)
@@ -539,6 +551,176 @@ def _false_alert_class(rows: Sequence[EarlyWarningScoreRow]) -> str:
     return "no_event"
 
 
+def _episode_target_interval(
+    episode_rows: Sequence[EarlyWarningScoreRow],
+    tau: timedelta,
+) -> tuple[bool, bool, datetime | None, datetime | None]:
+    """Resolve definite early-event versus tau-censored episode timing."""
+    definite_targets = [
+        row for row in episode_rows
+        if row.outcome_state != "stop_first"
+        and row.target_touch_lower_bound_at is not None
+        and row.target_touch_upper_bound_at is not None
+        and row.target_touch_upper_bound_at <= row.outcome_start_at + tau
+    ]
+    boundary_targets = [
+        row for row in episode_rows
+        if row.outcome_exclusion_reason == "target_touch_time_overlaps_tau_boundary"
+        or (
+            row.outcome_state != "stop_first"
+            and row.target_touch_lower_bound_at is not None
+            and row.target_touch_upper_bound_at is not None
+            and row.target_touch_lower_bound_at <= row.outcome_start_at + tau
+            < row.target_touch_upper_bound_at
+        )
+    ]
+    target_rows = [
+        row for row in episode_rows
+        if row.outcome_state != "stop_first"
+        and row.target_touch_lower_bound_at is not None
+        and row.target_touch_upper_bound_at is not None
+    ]
+    is_early_event = bool(definite_targets)
+    is_censored = not is_early_event and bool(boundary_targets)
+    selected = (
+        min(definite_targets, key=lambda row: (row.target_touch_lower_bound_at, row.row_id))
+        if definite_targets
+        else (
+            min(boundary_targets, key=lambda row: (row.target_touch_lower_bound_at, row.row_id))
+            if boundary_targets
+            else (
+                min(target_rows, key=lambda row: (row.target_touch_lower_bound_at, row.row_id))
+                if target_rows else None
+            )
+        )
+    )
+    return (
+        is_early_event,
+        is_censored,
+        selected.target_touch_lower_bound_at if selected is not None else None,
+        selected.target_touch_upper_bound_at if selected is not None else None,
+    )
+
+
+def _score_one_episode(
+    q_episode_id: str,
+    start_day: date,
+    episode_rows: Sequence[EarlyWarningScoreRow],
+    threshold: Decimal,
+) -> _EpisodeScore:
+    """Score a single physical Q episode once for warning and entry outcomes."""
+    tau = episode_rows[0].tau
+    is_early_event, is_censored, target_lower, target_upper = _episode_target_interval(
+        episode_rows, tau
+    )
+    first_alert = _first_score_crossing(
+        episode_rows, threshold, target_lower, target_upper, early_event=False
+    )
+    first_warning = (
+        _first_score_crossing(
+            episode_rows, threshold, target_lower, target_upper, early_event=True
+        )
+        if is_early_event else None
+    )
+    tau_boundary_ambiguous = bool(
+        first_alert is not None
+        and target_lower is not None
+        and target_upper is not None
+        and target_lower <= first_alert.outcome_start_at + tau < target_upper
+    )
+    if first_alert is None or target_lower is None or target_upper is None:
+        timing_certainty: Literal["EARLY", "AMBIGUOUS", "LATE", "MISSING"] = "MISSING"
+    elif first_alert.forecast_available_at is None:
+        timing_certainty = "MISSING"
+    elif first_alert.forecast_available_at < target_lower and tau_boundary_ambiguous:
+        timing_certainty = "AMBIGUOUS"
+    elif first_alert.forecast_available_at < target_lower:
+        timing_certainty = "EARLY"
+    elif first_alert.forecast_available_at < target_upper:
+        timing_certainty = "AMBIGUOUS"
+    else:
+        timing_certainty = "LATE"
+
+    detected = is_early_event and first_warning is not None
+    evidence = first_warning.entry_quality_evidence if first_warning is not None else None
+    entry_evidence_complete = bool(
+        detected
+        and target_lower is not None
+        and evidence is not None
+        and evidence.entry_fill_available_at < target_lower
+        and evidence.entry_unit_value <= evidence.maximum_entry_unit_cost
+    )
+    entry_eq = evidence.entry_low_quality if entry_evidence_complete and evidence is not None else None
+    actionable = bool(entry_eq is not None and entry_eq < ACTIONABLE_ENTRY_EQ_LIMIT)
+    cost_complete = bool(first_warning is not None and first_warning.cost_complete)
+    net_return = (
+        first_warning.after_cost_net_return
+        if first_warning is not None and cost_complete
+        else None
+    )
+    naive = _first_naive_breakout(
+        episode_rows, target_lower, target_upper, early_event=is_early_event
+    )
+    legacy_first_alert = _first_score_crossing(
+        episode_rows,
+        LEGACY_FULL_HORIZON_THRESHOLD,
+        target_lower,
+        target_upper,
+        early_event=False,
+        use_full_horizon_score=True,
+    )
+    legacy_first_warning = (
+        _first_score_crossing(
+            episode_rows,
+            LEGACY_FULL_HORIZON_THRESHOLD,
+            target_lower,
+            target_upper,
+            early_event=True,
+            use_full_horizon_score=True,
+        )
+        if is_early_event else None
+    )
+    width = (
+        _duration_seconds(target_upper - target_lower)
+        if target_lower is not None and target_upper is not None
+        else None
+    )
+    lead = (
+        _duration_seconds(target_lower - first_warning.forecast_available_at)
+        if target_lower is not None and first_warning is not None
+        and first_warning.forecast_available_at is not None
+        else None
+    )
+    has_false_alert = not is_early_event and not is_censored and first_alert is not None
+    return _EpisodeScore(
+        q_episode_id=q_episode_id,
+        start_day=start_day,
+        is_early_event=is_early_event,
+        is_censored=is_censored,
+        detected=detected,
+        actionable_entry=actionable,
+        actionable_entry_low_quality=entry_eq if actionable else None,
+        warning_timing_certainty=timing_certainty,
+        target_touch_interval_width_seconds=width,
+        false_alert=has_false_alert,
+        false_alert_class=_false_alert_class(episode_rows) if has_false_alert else None,
+        target_time=target_lower,
+        first_warning_available_at=(
+            first_warning.forecast_available_at if first_warning is not None else None
+        ),
+        warning_lead_seconds=lead,
+        entry_low_quality=entry_eq,
+        after_cost_net_return=net_return,
+        cost_complete=cost_complete,
+        naive_detected=is_early_event and naive is not None,
+        naive_false_alert=not is_early_event and not is_censored and naive is not None,
+        legacy_detected=is_early_event and legacy_first_warning is not None,
+        legacy_false_alert=(
+            not is_early_event and not is_censored and legacy_first_alert is not None
+        ),
+    )
+
+
 def _score_episodes(
     rows: Sequence[EarlyWarningScoreRow],
     threshold: Decimal,
@@ -552,164 +734,10 @@ def _score_episodes(
         episode_rows = tuple(
             row for row in all_episode_rows if row.feature_as_of.date() in complete_days
         )
-        if not episode_rows:
-            continue
-        tau = episode_rows[0].tau
-        definite_targets = [
-            row for row in episode_rows
-            if row.outcome_state != "stop_first"
-            and row.target_touch_lower_bound_at is not None
-            and row.target_touch_upper_bound_at is not None
-            and row.target_touch_upper_bound_at <= row.outcome_start_at + tau
-        ]
-        boundary_targets = [
-            row for row in episode_rows
-            if row.outcome_exclusion_reason == "target_touch_time_overlaps_tau_boundary"
-            or (
-                row.outcome_state != "stop_first"
-                and row.target_touch_lower_bound_at is not None
-                and row.target_touch_upper_bound_at is not None
-                and row.target_touch_lower_bound_at <= row.outcome_start_at + tau
-                < row.target_touch_upper_bound_at
+        if episode_rows:
+            scores.append(
+                _score_one_episode(q_episode_id, start_day, episode_rows, threshold)
             )
-        ]
-        target_rows = [
-            row for row in episode_rows
-            if row.outcome_state != "stop_first"
-            and row.target_touch_lower_bound_at is not None
-            and row.target_touch_upper_bound_at is not None
-        ]
-        is_early_event = bool(definite_targets)
-        is_censored = not is_early_event and bool(boundary_targets)
-        target_row = (
-            min(definite_targets, key=lambda row: (row.target_touch_lower_bound_at, row.row_id))
-            if definite_targets
-            else (
-                min(boundary_targets, key=lambda row: (row.target_touch_lower_bound_at, row.row_id))
-                if boundary_targets
-                else (
-                    min(target_rows, key=lambda row: (row.target_touch_lower_bound_at, row.row_id))
-                    if target_rows else None
-                )
-            )
-        )
-        target_lower = target_row.target_touch_lower_bound_at if target_row is not None else None
-        target_upper = target_row.target_touch_upper_bound_at if target_row is not None else None
-        first_alert = _first_score_crossing(
-            episode_rows, threshold, target_lower, target_upper, early_event=False
-        )
-        first_warning = (
-            _first_score_crossing(
-                episode_rows, threshold, target_lower, target_upper, early_event=True
-            )
-            if is_early_event else None
-        )
-        tau_boundary_ambiguous = bool(
-            first_alert is not None
-            and target_lower is not None
-            and target_upper is not None
-            and target_lower <= first_alert.outcome_start_at + tau < target_upper
-        )
-        if first_alert is None or target_lower is None or target_upper is None:
-            timing_certainty: Literal["EARLY", "AMBIGUOUS", "LATE", "MISSING"] = "MISSING"
-        elif first_alert.forecast_available_at is None:
-            timing_certainty = "MISSING"
-        elif first_alert.forecast_available_at < target_lower and tau_boundary_ambiguous:
-            timing_certainty = "AMBIGUOUS"
-        elif first_alert.forecast_available_at < target_lower:
-            timing_certainty = "EARLY"
-        elif first_alert.forecast_available_at < target_upper:
-            timing_certainty = "AMBIGUOUS"
-        else:
-            timing_certainty = "LATE"
-        detected = is_early_event and first_warning is not None
-        evidence = first_warning.entry_quality_evidence if first_warning is not None else None
-        entry_evidence_complete = bool(
-            detected
-            and target_lower is not None
-            and evidence is not None
-            and evidence.entry_fill_available_at < target_lower
-            and evidence.entry_unit_value <= evidence.maximum_entry_unit_cost
-        )
-        entry_eq = evidence.entry_low_quality if entry_evidence_complete and evidence is not None else None
-        actionable = bool(
-            entry_eq is not None and entry_eq < ACTIONABLE_ENTRY_EQ_LIMIT
-        )
-        action_eq = entry_eq if actionable else None
-        cost_complete = bool(first_warning is not None and first_warning.cost_complete)
-        net_return = (
-            first_warning.after_cost_net_return
-            if first_warning is not None and cost_complete
-            else None
-        )
-        naive = _first_naive_breakout(
-            episode_rows, target_lower, target_upper, early_event=is_early_event
-        )
-        naive_detected = is_early_event and naive is not None
-        naive_false_alert = not is_early_event and not is_censored and naive is not None
-        legacy_first_alert = _first_score_crossing(
-            episode_rows,
-            LEGACY_FULL_HORIZON_THRESHOLD,
-            target_lower,
-            target_upper,
-            early_event=False,
-            use_full_horizon_score=True,
-        )
-        legacy_first_warning = (
-            _first_score_crossing(
-                episode_rows,
-                LEGACY_FULL_HORIZON_THRESHOLD,
-                target_lower,
-                target_upper,
-                early_event=True,
-                use_full_horizon_score=True,
-            )
-            if is_early_event else None
-        )
-        width = (
-            _duration_seconds(target_upper - target_lower)
-            if target_lower is not None and target_upper is not None
-            else None
-        )
-        lead = (
-            _duration_seconds(target_lower - first_warning.forecast_available_at)
-            if target_lower is not None and first_warning is not None
-            and first_warning.forecast_available_at is not None
-            else None
-        )
-        scores.append(
-            _EpisodeScore(
-                q_episode_id=q_episode_id,
-                start_day=start_day,
-                is_early_event=is_early_event,
-                is_censored=is_censored,
-                detected=detected,
-                actionable_entry=actionable,
-                actionable_entry_low_quality=action_eq,
-                warning_timing_certainty=timing_certainty,
-                target_touch_interval_width_seconds=width,
-                false_alert=(not is_early_event and not is_censored and first_alert is not None),
-                false_alert_class=(
-                    _false_alert_class(episode_rows)
-                    if not is_early_event and not is_censored and first_alert is not None
-                    else None
-                ),
-                target_time=target_lower,
-                first_warning_available_at=(
-                    first_warning.forecast_available_at if first_warning is not None else None
-                ),
-                warning_lead_seconds=lead,
-                entry_low_quality=entry_eq,
-                after_cost_net_return=net_return,
-                cost_complete=cost_complete,
-                naive_detected=naive_detected,
-                naive_false_alert=naive_false_alert,
-                legacy_detected=is_early_event and legacy_first_warning is not None,
-                legacy_false_alert=(
-                    not is_early_event and not is_censored and legacy_first_alert is not None
-                ),
-            )
-        )
     return tuple(scores)
 
 
@@ -817,26 +845,14 @@ def _poisson_upper_rate(
     return Decimal(str(upper_count / effective_days))
 
 
-def _threshold_metrics(
-    rows: Sequence[EarlyWarningScoreRow],
-    threshold: Decimal,
+def _threshold_support_statistics(
     complete_days: tuple[date, ...],
-) -> ThresholdMetrics:
-    day_set = frozenset(complete_days)
-    episodes = _score_episodes(rows, threshold, day_set)
-    early_events = [event for event in episodes if event.is_early_event]
-    detected_events = [event for event in early_events if event.detected]
-    actionable_events = [event for event in early_events if event.actionable_entry]
-    false_alerts = [event for event in episodes if event.false_alert]
-    timing_counts = {
-        certainty: sum(event.warning_timing_certainty == certainty for event in episodes)
-        for certainty in ("EARLY", "AMBIGUOUS", "LATE", "MISSING")
-    }
-    interval_widths = tuple(
-        event.target_touch_interval_width_seconds for event in episodes
-        if event.target_touch_interval_width_seconds is not None
-    )
-    censored_episode_count = sum(event.is_censored for event in episodes)
+    episodes: Sequence[_EpisodeScore],
+    early_events: Sequence[_EpisodeScore],
+    detected_events: Sequence[_EpisodeScore],
+    false_alerts: Sequence[_EpisodeScore],
+) -> _ThresholdSupport:
+    """Compute complete-week support, event recall and false-alert uncertainty."""
     complete_weeks = _full_week_clusters(complete_days, episodes)
     event_weeks = sum(
         1 for cluster in complete_weeks if cluster.eligible_early_events > 0
@@ -864,18 +880,15 @@ def _threshold_metrics(
         reasons.append("insufficient_distinct_early_event_episodes")
     if event_weeks < MIN_EARLY_EVENT_WEEKS:
         reasons.append("insufficient_early_event_week_clusters")
-
     eligible_count = len(early_events)
     detected_count = len(detected_events)
     point_false_rate = (
         Decimal(len(false_alerts)) / Decimal(len(complete_days))
-        if complete_days
-        else None
+        if complete_days else None
     )
     recall = (
         Decimal(detected_count) / Decimal(eligible_count)
-        if eligible_count
-        else None
+        if eligible_count else None
     )
     recall_ci: tuple[Decimal, Decimal] | None = None
     upper_bound: Decimal | None = None
@@ -889,6 +902,43 @@ def _threshold_metrics(
             clustered_false_alerts, clustered_complete_days, complete_weeks
         )
         upper_bound = max(bootstrap_false_upper, garwood_upper)
+    return _ThresholdSupport(
+        complete_weeks=complete_weeks,
+        event_weeks=event_weeks,
+        false_by_class=MappingProxyType(false_by_class),
+        reasons=tuple(reasons),
+        point_false_rate=point_false_rate,
+        recall=recall,
+        recall_ci=recall_ci,
+        upper_bound=upper_bound,
+    )
+
+
+def _threshold_metrics(
+    rows: Sequence[EarlyWarningScoreRow],
+    threshold: Decimal,
+    complete_days: tuple[date, ...],
+) -> ThresholdMetrics:
+    day_set = frozenset(complete_days)
+    episodes = _score_episodes(rows, threshold, day_set)
+    early_events = [event for event in episodes if event.is_early_event]
+    detected_events = [event for event in early_events if event.detected]
+    actionable_events = [event for event in early_events if event.actionable_entry]
+    false_alerts = [event for event in episodes if event.false_alert]
+    timing_counts = {
+        certainty: sum(event.warning_timing_certainty == certainty for event in episodes)
+        for certainty in ("EARLY", "AMBIGUOUS", "LATE", "MISSING")
+    }
+    interval_widths = tuple(
+        event.target_touch_interval_width_seconds for event in episodes
+        if event.target_touch_interval_width_seconds is not None
+    )
+    censored_episode_count = sum(event.is_censored for event in episodes)
+    support = _threshold_support_statistics(
+        complete_days, episodes, early_events, detected_events, false_alerts
+    )
+    eligible_count = len(early_events)
+    detected_count = len(detected_events)
 
     detected_eq = [event.entry_low_quality for event in detected_events]
     complete_eq = (
@@ -921,11 +971,11 @@ def _threshold_metrics(
         else []
     )
     status: Literal["EVALUABLE", "NOT_EVALUABLE"] = (
-        "NOT_EVALUABLE" if reasons else "EVALUABLE"
+        "NOT_EVALUABLE" if support.reasons else "EVALUABLE"
     )
     meets_budget = (
-        upper_bound <= FALSE_ALERT_BUDGET
-        if upper_bound is not None
+        support.upper_bound <= FALSE_ALERT_BUDGET
+        if support.upper_bound is not None
         else None
     )
     return ThresholdMetrics(
@@ -934,23 +984,23 @@ def _threshold_metrics(
         exposure_provenance="CALLER_ATTESTED",
         calibration_provenance="CALLER_ATTESTED",
         status=status,
-        not_evaluable_reasons=tuple(reasons),
+        not_evaluable_reasons=support.reasons,
         eligible_early_event_count=eligible_count,
         detected_event_count=detected_count,
         missed_event_count=eligible_count - detected_count,
-        event_recall=recall,
-        event_recall_ci_95=recall_ci,
+        event_recall=support.recall,
+        event_recall_ci_95=support.recall_ci,
         false_alert_episode_count=len(false_alerts),
-        false_alert_episodes_per_complete_utc_day=point_false_rate,
-        false_alert_rate_upper_95=upper_bound,
+        false_alert_episodes_per_complete_utc_day=support.point_false_rate,
+        false_alert_rate_upper_95=support.upper_bound,
         false_alert_budget=FALSE_ALERT_BUDGET,
         meets_false_alert_budget=meets_budget,
         complete_eligible_utc_day_count=len(complete_days),
-        complete_calendar_week_cluster_count=len(complete_weeks),
-        early_event_week_cluster_count=event_weeks,
-        late_target_only_false_alerts=false_by_class["late_target_only"],
-        stop_first_false_alerts=false_by_class["stop_first"],
-        no_event_false_alerts=false_by_class["no_event"],
+        complete_calendar_week_cluster_count=len(support.complete_weeks),
+        early_event_week_cluster_count=support.event_weeks,
+        late_target_only_false_alerts=support.false_by_class["late_target_only"],
+        stop_first_false_alerts=support.false_by_class["stop_first"],
+        no_event_false_alerts=support.false_by_class["no_event"],
         median_entry_low_quality=(
             Decimal(str(median(complete_eq))) if complete_eq else None
         ),
