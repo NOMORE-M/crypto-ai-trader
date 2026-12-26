@@ -1576,6 +1576,159 @@ class SQLitePaperTradingStore:
             separators=(",", ":"),
         )
 
+    def _prepare_venue_filter_evidence(
+        self,
+        order: OrderRequest,
+        evaluated: datetime,
+        evidence: object | None,
+        fallback_reason_codes: Sequence[str],
+    ) -> tuple[
+        tuple[object, ...] | None,
+        str,
+        str,
+        tuple[str, ...],
+        str | None,
+        str | None,
+    ]:
+        snapshot = getattr(evidence, "snapshot", None) if evidence is not None else None
+        fidelity_state = str(getattr(evidence, "fidelity_state", "unknown")) if evidence else "unknown"
+        symbol_result = str(getattr(evidence, "symbol_filter_result", "unknown")) if evidence else "unknown"
+        reasons = tuple(
+            str(item) for item in (
+                getattr(evidence, "reason_codes", ())
+                if evidence is not None else fallback_reason_codes
+            )
+        )
+        snapshot_values: tuple[object, ...] | None = None
+        percent_json: str | None = None
+        market_json: str | None = None
+        try:
+            if fidelity_state not in {"complete", "unknown"}:
+                raise ValueError("Venue filter fidelity state is invalid.")
+            if symbol_result not in {"pass", "fail", "unknown"}:
+                raise ValueError("Venue filter result is invalid.")
+            if fidelity_state == "complete" and snapshot is None:
+                raise ValueError("Complete venue fidelity requires a filter snapshot.")
+            if fidelity_state == "unknown":
+                symbol_result = "unknown"
+            if snapshot is not None:
+                snapshot_values = self._venue_filter_snapshot_values(
+                    order,
+                    evaluated,
+                    snapshot,
+                    reasons,
+                )
+                completeness_state = str(getattr(snapshot, "completeness_state", "unknown"))
+                if completeness_state != "complete":
+                    fidelity_state = "unknown"
+                    symbol_result = "unknown"
+                    reasons = tuple(
+                        dict.fromkeys(
+                            (*reasons, *tuple(
+                                str(item) for item in getattr(snapshot, "completeness_reasons", ())
+                            ))
+                        )
+                    )
+            percent_json = self._venue_filter_reference_json(
+                getattr(evidence, "percent_price_reference", None)
+                if evidence is not None else None
+            )
+            market_json = self._venue_filter_reference_json(
+                getattr(evidence, "market_notional_reference", None)
+                if evidence is not None else None
+            )
+        except (AttributeError, InvalidOperation, TypeError, ValueError) as exc:
+            snapshot_values = None
+            fidelity_state = "unknown"
+            symbol_result = "unknown"
+            reasons = tuple(
+                dict.fromkeys(
+                    (*reasons, f"venue_filter_evidence_invalid:{type(exc).__name__}")
+                )
+            )
+            percent_json = None
+            market_json = None
+        if fidelity_state == "unknown":
+            symbol_result = "unknown"
+        return (
+            snapshot_values,
+            fidelity_state,
+            symbol_result,
+            reasons,
+            percent_json,
+            market_json,
+        )
+
+    @staticmethod
+    def _venue_filter_snapshot_values(
+        order: OrderRequest,
+        evaluated: datetime,
+        snapshot: object,
+        reason_codes: tuple[str, ...],
+    ) -> tuple[object, ...]:
+        snapshot_instrument = getattr(snapshot, "instrument", None)
+        raw_filters_json = getattr(snapshot, "raw_filters_json", None)
+        raw_hash = getattr(snapshot, "raw_filter_sha256", None)
+        observed_at = getattr(snapshot, "observed_at", None)
+        source = getattr(snapshot, "source", None)
+        parser_version = getattr(snapshot, "parser_schema_version", None)
+        venue_symbol = getattr(snapshot, "venue_symbol", None)
+        if (
+            snapshot_instrument != order.instrument
+            or not isinstance(raw_filters_json, str)
+            or not isinstance(raw_hash, str)
+            or not isinstance(observed_at, datetime)
+            or not isinstance(source, str)
+            or not source
+            or not isinstance(parser_version, str)
+            or not parser_version
+            or venue_symbol != f"{order.instrument.base_asset}{order.instrument.quote_asset}"
+        ):
+            raise ValueError("Venue filter snapshot identity or payload is malformed.")
+        observed = _aware_utc(observed_at, "venue filter snapshot time")
+        actual_hash = hashlib.sha256(raw_filters_json.encode("utf-8")).hexdigest()
+        if actual_hash != raw_hash:
+            raise ValueError("Venue filter snapshot hash does not match its payload.")
+        if observed > evaluated:
+            raise ValueError("Venue filter snapshot is after its evaluation time.")
+        completeness_state = str(getattr(snapshot, "completeness_state", "unknown"))
+        if completeness_state not in {"complete", "unknown"}:
+            raise ValueError("Venue filter snapshot completeness state is invalid.")
+        snapshot_types = tuple(str(item) for item in getattr(snapshot, "filter_types", ()))
+        unknown_types = tuple(
+            str(item) for item in getattr(snapshot, "unknown_filter_types", ())
+        )
+        duplicate_types = tuple(
+            str(item) for item in getattr(snapshot, "duplicate_filter_types", ())
+        )
+        completeness_reasons = tuple(
+            str(item) for item in getattr(snapshot, "completeness_reasons", ())
+        )
+        if completeness_state == "complete" and (
+            unknown_types or duplicate_types or completeness_reasons or reason_codes
+        ):
+            raise ValueError("Complete venue filter snapshot contains unknown metadata.")
+        return (
+            raw_hash,
+            _instrument_key(order.instrument),
+            order.instrument.exchange_id,
+            order.instrument.symbol,
+            str(venue_symbol),
+            order.instrument.base_asset,
+            order.instrument.quote_asset,
+            order.instrument.market_type,
+            order.instrument.product_type,
+            source,
+            _timestamp(observed),
+            parser_version,
+            raw_filters_json,
+            json.dumps(snapshot_types),
+            json.dumps(unknown_types),
+            json.dumps(duplicate_types),
+            completeness_state,
+            json.dumps(completeness_reasons),
+        )
+
     def record_venue_filter_evaluation(
         self,
         order: OrderRequest,
@@ -1587,127 +1740,19 @@ class SQLitePaperTradingStore:
     ) -> tuple[int, str, str, tuple[str, ...]]:
         """Atomically persist an immutable filter snapshot and append-only evaluation."""
         evaluated = _aware_utc(evaluated_at, "venue filter evaluation time")
-        snapshot = getattr(evidence, "snapshot", None) if evidence is not None else None
-        fidelity_state = (
-            str(getattr(evidence, "fidelity_state", "unknown"))
-            if evidence is not None else "unknown"
+        (
+            snapshot_values,
+            fidelity_state,
+            symbol_result,
+            reason_codes,
+            percent_json,
+            market_json,
+        ) = self._prepare_venue_filter_evidence(
+            order,
+            evaluated,
+            evidence,
+            fallback_reason_codes,
         )
-        symbol_filter_result = (
-            str(getattr(evidence, "symbol_filter_result", "unknown"))
-            if evidence is not None else "unknown"
-        )
-        reason_codes = tuple(
-            str(item) for item in (
-                getattr(evidence, "reason_codes", ())
-                if evidence is not None else fallback_reason_codes
-            )
-        )
-        snapshot_values: tuple[object, ...] | None = None
-        percent_reference_json: str | None = None
-        market_reference_json: str | None = None
-        try:
-            if fidelity_state not in {"complete", "unknown"}:
-                raise ValueError("Venue filter fidelity state is invalid.")
-            if symbol_filter_result not in {"pass", "fail", "unknown"}:
-                raise ValueError("Venue filter result is invalid.")
-            if fidelity_state == "complete" and snapshot is None:
-                raise ValueError("Complete venue fidelity requires a filter snapshot.")
-            if fidelity_state == "unknown":
-                symbol_filter_result = "unknown"
-            if snapshot is not None:
-                snapshot_instrument = getattr(snapshot, "instrument", None)
-                raw_filters_json = getattr(snapshot, "raw_filters_json", None)
-                raw_hash = getattr(snapshot, "raw_filter_sha256", None)
-                observed_at = getattr(snapshot, "observed_at", None)
-                source = getattr(snapshot, "source", None)
-                parser_version = getattr(snapshot, "parser_schema_version", None)
-                venue_symbol = getattr(snapshot, "venue_symbol", None)
-                if (
-                    snapshot_instrument != order.instrument
-                    or not isinstance(raw_filters_json, str)
-                    or not isinstance(raw_hash, str)
-                    or not isinstance(observed_at, datetime)
-                    or not isinstance(source, str)
-                    or not source
-                    or not isinstance(parser_version, str)
-                    or not parser_version
-                    or venue_symbol
-                    != f"{order.instrument.base_asset}{order.instrument.quote_asset}"
-                ):
-                    raise ValueError("Venue filter snapshot identity or payload is malformed.")
-                observed = _aware_utc(observed_at, "venue filter snapshot time")
-                actual_hash = hashlib.sha256(raw_filters_json.encode("utf-8")).hexdigest()
-                if actual_hash != raw_hash:
-                    raise ValueError("Venue filter snapshot hash does not match its payload.")
-                if observed > evaluated:
-                    raise ValueError("Venue filter snapshot is after its evaluation time.")
-                completeness_state = str(getattr(snapshot, "completeness_state", "unknown"))
-                if completeness_state not in {"complete", "unknown"}:
-                    raise ValueError("Venue filter snapshot completeness state is invalid.")
-                snapshot_types = tuple(
-                    str(item) for item in getattr(snapshot, "filter_types", ())
-                )
-                unknown_types = tuple(
-                    str(item) for item in getattr(snapshot, "unknown_filter_types", ())
-                )
-                duplicate_types = tuple(
-                    str(item) for item in getattr(snapshot, "duplicate_filter_types", ())
-                )
-                completeness_reasons = tuple(
-                    str(item) for item in getattr(snapshot, "completeness_reasons", ())
-                )
-                if completeness_state == "complete" and (
-                    unknown_types or duplicate_types or completeness_reasons
-                ):
-                    raise ValueError("Complete venue filter snapshot contains unknown metadata.")
-                if completeness_state != "complete":
-                    fidelity_state = "unknown"
-                    symbol_filter_result = "unknown"
-                    reason_codes = tuple(
-                        dict.fromkeys((*reason_codes, *completeness_reasons))
-                    )
-                snapshot_values = (
-                    raw_hash,
-                    _instrument_key(order.instrument),
-                    order.instrument.exchange_id,
-                    order.instrument.symbol,
-                    str(venue_symbol),
-                    order.instrument.base_asset,
-                    order.instrument.quote_asset,
-                    order.instrument.market_type,
-                    order.instrument.product_type,
-                    source,
-                    _timestamp(observed),
-                    parser_version,
-                    raw_filters_json,
-                    json.dumps(snapshot_types),
-                    json.dumps(unknown_types),
-                    json.dumps(duplicate_types),
-                    completeness_state,
-                    json.dumps(completeness_reasons),
-                )
-            percent_reference_json = self._venue_filter_reference_json(
-                getattr(evidence, "percent_price_reference", None)
-                if evidence is not None else None
-            )
-            market_reference_json = self._venue_filter_reference_json(
-                getattr(evidence, "market_notional_reference", None)
-                if evidence is not None else None
-            )
-        except (AttributeError, InvalidOperation, TypeError, ValueError) as exc:
-            snapshot_values = None
-            fidelity_state = "unknown"
-            symbol_filter_result = "unknown"
-            reason_codes = tuple(
-                dict.fromkeys(
-                    (*reason_codes, f"venue_filter_evidence_invalid:{type(exc).__name__}")
-                )
-            )
-            percent_reference_json = None
-            market_reference_json = None
-
-        if fidelity_state == "unknown":
-            symbol_filter_result = "unknown"
         with self._transaction() as connection:
             order_row = connection.execute(
                 "SELECT client_order_id FROM paper_orders WHERE client_order_id = ?",
@@ -1750,14 +1795,14 @@ class SQLitePaperTradingStore:
                         else "generic_minimum_only"
                     ),
                     fidelity_state,
-                    symbol_filter_result,
+                    symbol_result,
                     json.dumps(reason_codes),
-                    percent_reference_json,
-                    market_reference_json,
+                    percent_json,
+                    market_json,
                 ),
             )
             evaluation_id = int(evaluation_cursor.lastrowid)
-        return evaluation_id, fidelity_state, symbol_filter_result, reason_codes
+        return evaluation_id, fidelity_state, symbol_result, reason_codes
 
     def list_orders(self, limit: int = 100) -> tuple[PaperOrderDetails, ...]:
         if limit < 1 or limit > 10000:
