@@ -111,6 +111,37 @@ class EarlyWarningScoreRow:
             raise ValueError(
                 "forecast_available_at and four-state probabilities must be supplied together."
             )
+        if self.probabilities is not None and not isinstance(
+            self.probabilities, FourStateSurgeProbabilities
+        ):
+            raise ValueError("Forecast probabilities must use the four-state contract.")
+        if self.outcome_state == "early_target":
+            if (
+                self.target_touch_at is None
+                or not (
+                    timedelta(0)
+                    <= self.target_touch_at - outcome_start_at
+                    <= self.tau
+                )
+            ):
+                raise ValueError(
+                    "early_target outcome must have a tau-qualified target-touch time."
+                )
+        if (
+            self.target_touch_at is not None
+            and timedelta(0) <= self.target_touch_at - outcome_start_at <= self.tau
+            and self.outcome_state != "early_target"
+        ):
+            raise ValueError(
+                "A tau-qualified target touch must retain the early_target outcome state."
+            )
+        if self.outcome_state == "late_target" and (
+            self.target_touch_at is None
+            or self.target_touch_at - outcome_start_at <= self.tau
+        ):
+            raise ValueError(
+                "late_target outcome must retain a target touch outside tau."
+            )
         if self.forecast_available_at is not None:
             forecast_available_at = _aware_utc(
                 self.forecast_available_at, "forecast_available_at"
@@ -366,7 +397,7 @@ def _first_naive_breakout(
 
 
 def _false_alert_class(rows: Sequence[EarlyWarningScoreRow]) -> str:
-    if any(row.target_touch_at is not None for row in rows):
+    if any(row.outcome_state == "late_target" for row in rows):
         return "late_target_only"
     if any(row.outcome_state == "stop_first" for row in rows):
         return "stop_first"
@@ -387,7 +418,8 @@ def _score_episodes(
         early_targets = [
             row.target_touch_at
             for row in episode_rows
-            if row.target_touch_at is not None
+            if row.outcome_state == "early_target"
+            and row.target_touch_at is not None
             and timedelta(0) <= row.target_touch_at - row.outcome_start_at <= tau
         ]
         is_early_event = bool(early_targets)
