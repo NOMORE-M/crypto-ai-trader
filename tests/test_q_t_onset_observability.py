@@ -218,6 +218,28 @@ def test_censored_tau_boundary_with_target_bounds_is_not_a_target_subtype() -> N
     ] == 1
 
 
+def test_late_target_candle_is_in_onset_count_but_not_early_warning_denominator() -> None:
+    late = make_episode(
+        "late-target",
+        state=QTOutcomeState.LATE_TARGET,
+        warning=None,
+        execution=None,
+    )
+    late = replace(
+        late,
+        target_window_deadline_at=TARGET_OPEN - timedelta(milliseconds=1),
+    )
+    report = summarize_qt_onset_observability(
+        (late,), complete_eligible_utc_days=(BASE.date(),)
+    )
+    metrics = get_stratum(report)
+
+    assert metrics.target_episode_count == 1
+    assert metrics.late_target_event_count == 1
+    assert metrics.definite_early_event_count == 0
+    assert metrics.definitely_early_warning_recall is None
+
+
 def test_first_feature_at_or_after_target_is_structurally_unobservable() -> None:
     episode = make_episode(
         "no-lead",
