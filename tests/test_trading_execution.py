@@ -85,7 +85,7 @@ class FakeVenueFilterEvidenceProvider:
             unknown_filter_types=(),
             duplicate_filter_types=(),
             completeness_state=self.fidelity_state,
-            completeness_reasons=self.reason_codes,
+            completeness_reasons=(),
         )
         return SimpleNamespace(
             snapshot=snapshot,
