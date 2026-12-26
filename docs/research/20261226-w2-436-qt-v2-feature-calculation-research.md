@@ -85,9 +85,7 @@ For the twelve base candles `i = 1,...,12`, compute eleven true ranges using the
 TR_i = max(H_i - L_i, abs(H_i - C_{i-1}), abs(L_i - C_{i-1}))
 R_base = ((base_high - L) / L) / median(TR_i / C_{i-1}, i=2,...,12)
 ```
-```text
-R_base = ((base_high - L) / L) / median(TR_i / C_{i-1}, i=2,...,12)
-```
+
 
 Both numerator and denominator are dimensionless. The numerator is the already-frozen Q_t base width; the denominator is typical one-bar true range as a fraction of the prior close inside that same base. No extra pre-base candle is needed.
 
