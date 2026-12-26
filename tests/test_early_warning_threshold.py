@@ -610,7 +610,7 @@ def test_utc_day_cannot_be_shared_between_validation_and_test_partitions() -> No
     test_rows = make_partition_rows(
         "temporal_test", "test", AUDIT_DAYS, early_count=1, false_count=0
     )
-    with pytest.raises(ValueError, match="validation and test"):
+    with pytest.raises(ValueError, match="multiple partitions"):
         select(
             fit_rows,
             audit_rows,
@@ -943,4 +943,56 @@ def test_selection_requires_a_validation_audit_population() -> None:
             scan_ledger_manifest_id=SCAN_LEDGER_MANIFEST_ID,
             calibration_attestation_id=CALIBRATION_ATTESTATION_ID,
             candidate_thresholds=(Decimal("0.50"),),
+        )
+
+
+def test_complete_temporal_and_unseen_day_manifests_must_be_disjoint() -> None:
+    days = complete_days()
+    fit_rows = make_partition_rows(
+        "calibration_fit", "fit", days, false_count=0
+    )
+    audit_rows = make_partition_rows("validation_audit", "audit", AUDIT_DAYS)
+    with pytest.raises(ValueError, match="complete UTC cohort days"):
+        select_early_warning_threshold(
+            fit_rows,
+            audit_rows,
+            days,
+            complete_validation_days=AUDIT_DAYS,
+            complete_temporal_test_days=(date(2026, 3, 16),),
+            partition_manifest_id=PARTITION_MANIFEST_ID,
+            scan_ledger_manifest_id=SCAN_LEDGER_MANIFEST_ID,
+            calibration_attestation_id=CALIBRATION_ATTESTATION_ID,
+            candidate_thresholds=(Decimal("0.50"),),
+        )
+
+
+def test_incomplete_row_days_cannot_be_shared_across_partitions() -> None:
+    days = complete_days()
+    fit_rows = make_partition_rows("calibration_fit", "fit", days)
+    audit_rows = make_partition_rows("validation_audit", "audit", AUDIT_DAYS)
+    duplicate_day_row = _row(
+        row_id="test-shared-incomplete-day",
+        q_episode_id="test-shared-incomplete-day",
+        partition="temporal_test",
+        feature_as_of=datetime(2026, 4, 1, 10, 0, tzinfo=UTC),
+        outcome_state=NO_EVENT,
+        target_touch_at=None,
+        early_score="0.50",
+    )
+    incomplete_calibration_row = _row(
+        row_id="fit-shared-incomplete-day",
+        q_episode_id="fit-shared-incomplete-day",
+        partition="calibration_fit",
+        feature_as_of=datetime(2026, 4, 1, 11, 0, tzinfo=UTC),
+        outcome_state=NO_EVENT,
+        target_touch_at=None,
+        early_score="0.50",
+    )
+    with pytest.raises(ValueError, match="multiple partitions"):
+        select(
+            (*fit_rows, incomplete_calibration_row),
+            audit_rows,
+            days,
+            (Decimal("0.50"),),
+            temporal_test_rows=(duplicate_day_row,),
         )
