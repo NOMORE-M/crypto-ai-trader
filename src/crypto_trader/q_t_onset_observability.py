@@ -248,7 +248,10 @@ class QTOnsetStratumMetrics:
     no_definite_lead_window_count: int
     opportunity_unknown_count: int
     first_forecast_opportunity_known_count: int
+    first_forecast_opportunity_missing_count: int
     forecast_first_available_at_or_after_target_count: int
+    sampling_no_lead_fraction_among_known: Decimal | None
+    forecast_late_availability_fraction_among_known: Decimal | None
     definitely_early_warning_count: int
     definitely_early_warning_recall: Decimal | None
     warning_lead_seconds: tuple[Decimal, ...]
@@ -416,6 +419,7 @@ def _summarize_stratum(
     no_lead = 0
     positive_lead = 0
     forecast_known = 0
+    forecast_missing = 0
     forecast_no_window = 0
     warning_count = 0
     actionable_count = 0
@@ -440,7 +444,9 @@ def _summarize_stratum(
         positive_lead += 1
 
         forecast_at = item.first_forecast_available_at
-        if forecast_at is not None:
+        if forecast_at is None:
+            forecast_missing += 1
+        else:
             forecast_known += 1
             if forecast_at >= lower:
                 forecast_no_window += 1
@@ -498,7 +504,19 @@ def _summarize_stratum(
     ordered_eq = tuple(sorted(eq_values))
     recall = _ratio(warning_count, len(early)) if support else None
     actionable_recall = _ratio(actionable_count, len(early)) if support else None
-    cost_coverage = _ratio(complete_fill_count, warning_count) if support and warning_count else None
+    cost_coverage = (
+        _ratio(complete_fill_count, warning_count)
+        if support and warning_count
+        else None
+    )
+    sampling_ceiling = (
+        _ratio(no_lead, feature_known) if support and feature_known else None
+    )
+    forecast_delay_fraction = (
+        _ratio(forecast_no_window, forecast_known)
+        if support and forecast_known
+        else None
+    )
     return QTOnsetStratumMetrics(
         horizon_name=horizon_name,
         tau_id=tau_id,
@@ -516,7 +534,10 @@ def _summarize_stratum(
         no_definite_lead_window_count=no_lead,
         opportunity_unknown_count=decomposition[QTOnsetDisposition.OPPORTUNITY_UNKNOWN],
         first_forecast_opportunity_known_count=forecast_known,
+        first_forecast_opportunity_missing_count=forecast_missing,
         forecast_first_available_at_or_after_target_count=forecast_no_window,
+        sampling_no_lead_fraction_among_known=sampling_ceiling,
+        forecast_late_availability_fraction_among_known=forecast_delay_fraction,
         definitely_early_warning_count=warning_count,
         definitely_early_warning_recall=recall,
         warning_lead_seconds=ordered_leads,
