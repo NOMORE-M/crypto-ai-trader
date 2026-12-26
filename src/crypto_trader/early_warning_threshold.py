@@ -56,6 +56,7 @@ class EarlyWarningScoreRow:
     tau: timedelta
     partition: Partition
     feature_as_of: datetime
+    feature_available_at: datetime
     outcome_start_at: datetime
     outcome_state: OutcomeState
     target_touch_at: datetime | None
@@ -87,12 +88,20 @@ class EarlyWarningScoreRow:
             "no_event",
         ):
             raise ValueError("Unsupported four-state outcome.")
-        object.__setattr__(
-            self, "feature_as_of", _aware_utc(self.feature_as_of, "feature_as_of")
+        feature_as_of = _aware_utc(self.feature_as_of, "feature_as_of")
+        feature_available_at = _aware_utc(
+            self.feature_available_at, "feature_available_at"
         )
-        object.__setattr__(
-            self, "outcome_start_at", _aware_utc(self.outcome_start_at, "outcome_start_at")
-        )
+        outcome_start_at = _aware_utc(self.outcome_start_at, "outcome_start_at")
+        object.__setattr__(self, "feature_as_of", feature_as_of)
+        object.__setattr__(self, "feature_available_at", feature_available_at)
+        object.__setattr__(self, "outcome_start_at", outcome_start_at)
+        if feature_available_at < feature_as_of:
+            raise ValueError("Feature availability cannot precede its event-time cutoff.")
+        if outcome_start_at != feature_as_of + timedelta(milliseconds=1):
+            raise ValueError(
+                "Outcome window must anchor at feature_as_of + 1 ms."
+            )
         if self.target_touch_at is not None:
             target_time = _aware_utc(self.target_touch_at, "target_touch_at")
             if target_time < self.outcome_start_at:
@@ -103,11 +112,16 @@ class EarlyWarningScoreRow:
                 "forecast_available_at and four-state probabilities must be supplied together."
             )
         if self.forecast_available_at is not None:
-            object.__setattr__(
-                self,
-                "forecast_available_at",
-                _aware_utc(self.forecast_available_at, "forecast_available_at"),
+            forecast_available_at = _aware_utc(
+                self.forecast_available_at, "forecast_available_at"
             )
+            object.__setattr__(
+                self, "forecast_available_at", forecast_available_at
+            )
+            if forecast_available_at < feature_available_at:
+                raise ValueError(
+                    "Forecast availability cannot precede feature availability."
+                )
         if self.naive_breakout_at is not None:
             object.__setattr__(
                 self, "naive_breakout_at", _aware_utc(self.naive_breakout_at, "naive_breakout_at")
