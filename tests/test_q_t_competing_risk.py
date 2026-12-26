@@ -284,15 +284,14 @@ def test_hazard_bounds_reject_invalid_probability_and_joint_mass() -> None:
 
 
 def test_interval_timestamps_and_horizon_grid_are_validated() -> None:
-    wrong_end = QTHazardInterval(
-        interval_index=1,
-        interval_start_at=ORIGIN,
-        interval_end_at=ORIGIN + FIVE_MINUTES,
-        target_hazard=Decimal("0.1"),
-        stop_hazard=Decimal("0"),
-    )
     with pytest.raises(QTCompetingRiskError, match="complete_5m_candle"):
-        evaluate((wrong_end, interval(2), interval(3)))
+        QTHazardInterval(
+            interval_index=1,
+            interval_start_at=ORIGIN,
+            interval_end_at=ORIGIN + FIVE_MINUTES,
+            target_hazard=Decimal("0.1"),
+            stop_hazard=Decimal("0"),
+        )
     with pytest.raises(QTCompetingRiskError, match="not_contiguous"):
         evaluate((interval(1), interval(3), interval(4)))
     with pytest.raises(QTCompetingRiskError, match="tau_must_be_positive"):
