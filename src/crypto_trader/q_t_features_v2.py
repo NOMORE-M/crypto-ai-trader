@@ -99,6 +99,16 @@ class QTFeatureV2CandidateBundle:
         )
 
     @property
+    def schema_id(self) -> str:
+        """Return the stable identity for this candidate-only feature schema."""
+        return QT_FEATURE_V2_CANDIDATE_SCHEMA_ID
+
+    @property
+    def schema_version(self) -> int:
+        """Return the candidate schema's major Q_t feature version."""
+        return QT_FEATURE_V2_CANDIDATE_SCHEMA_VERSION
+
+    @property
     def feature_names(self) -> tuple[str, ...]:
         """Return the versioned six-column candidate schema."""
         return QT_V2_VECTOR_FEATURE_NAMES
