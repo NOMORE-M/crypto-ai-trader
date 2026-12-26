@@ -2511,7 +2511,7 @@ class SQLitePaperTradingStore:
         reference_price = ticker.ask_price if order.side is OrderSide.BUY else ticker.bid_price
         if ticker.instrument != order.instrument:
             raise PaperPortfolioError("Fill quote instrument does not match the order.")
-        if observed_at < order.created_at or observed_at > now:
+        if observed_at > now:
             raise PaperPortfolioError("Fill quote timestamp is outside order submission/fill time.")
         for name, value in (("last", ticker.last_price), ("reference", reference_price)):
             if value is None or not value.is_finite() or value <= _ZERO:
@@ -2549,14 +2549,28 @@ class SQLitePaperTradingStore:
                 key,
             )
             persisted_order = accounting.order_row
+            persisted_submitted_at = _parse_timestamp(str(persisted_order["created_at"]))
+            persisted_limit = (
+                Decimal(persisted_order["limit_price"])
+                if persisted_order["limit_price"] is not None else None
+            )
             if (
-                str(persisted_order["side"]) != order.side.value
+                _instrument_from_row(persisted_order) != order.instrument
+                or str(persisted_order["side"]) != order.side.value
                 or str(persisted_order["order_type"]) != order.order_type.value
-                or str(persisted_order["instrument_key"]) != key
                 or Decimal(persisted_order["quantity"]) != order.quantity
+                or persisted_limit != order.limit_price
                 or bool(persisted_order["reduce_only"]) != order.reduce_only
             ):
                 raise PaperPortfolioError("Fill request does not match the persisted paper order.")
+            if (
+                persisted_submitted_at is None
+                or observed_at < persisted_submitted_at
+                or observed_at > now
+            ):
+                raise PaperPortfolioError(
+                    "Fill quote timestamp is outside order submission/fill time."
+                )
             persisted_cap_value = persisted_order["maximum_entry_unit_cost"]
             if persisted_cap_value is not None:
                 persisted_cap = Decimal(str(persisted_cap_value))
