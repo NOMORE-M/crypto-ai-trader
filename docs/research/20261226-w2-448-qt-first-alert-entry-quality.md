@@ -98,8 +98,9 @@ creating an artificial timestamp.
 
 Synthetic fixtures cover one replay for adjacent alert rows, availability
 ordering and delayed/after-target signals, false-alert classes, partial and
-missing quote depth, the entry cap, fitted/unseen slices, the complete-day
-denominator, and hand-computed execution metrics. These are contract
+missing quote depth, the frozen late-entry refusal and exact entry-cap
+boundary, fitted/unseen slices, cohort-specific complete-day denominators,
+and hand-computed execution metrics. These are contract
 correctness tests only. No live market data, historical capture, training,
 calibration fitting, threshold selection, held-out/OOS or economic evaluation,
 promotion, testnet, live execution, owner runtime or owner data is used.
