@@ -104,9 +104,11 @@ increments of 0.01, excluding 0.70. Crossings are inclusive
 labelled legacy full-horizon comparator using any_surge_probability; it is
 not an early-probability candidate and is not a default early cutoff.
 
-For each H/tau independently, a cutoff is feasible only when its one-sided
-95% upper uncertainty bound for false early-alert episodes per complete
-eligible-cohort UTC day is no greater than the frozen budget
+For each H/tau independently, a cutoff passes the frozen screening rule only
+when its one-sided 95% **provisional uncertainty diagnostic** for false
+early-alert episodes per complete eligible-cohort UTC day is no greater than
+the frozen budget. This is not an independently verified or universally
+valid 95% confidence guarantee; all inputs remain CALLER_ATTESTED.
 
 \[
 B = 0.1\ \text{false early-alert episodes per complete cohort UTC day}.
@@ -177,30 +179,41 @@ contiguous Monday-to-Sunday blocks of seven such day clusters, preserving
 within-day cross-symbol dependence and within-week dependence. Use 2,000
 deterministic resamples of the full-week blocks with replacement. Report a
 two-sided 95% percentile interval for episode recall and the 95th percentile
-of the block-bootstrap false-alert rate. For the one-sided 95% false-alert
-upper bound, take the greater of that bootstrap percentile and a small-sample
-Garwood Poisson upper rate, using only complete seven-day blocks for both
-bounds (partial weeks remain descriptive only). Inflate the latter's
-full-week effective-day exposure by the observed weekly Fano factor when it
-exceeds one; use the Wilson–Hilferty chi-square quantile approximation for
-counts >=2. For 0 observed false alerts use the exact one-sided 95% upper
+of the block-bootstrap false-alert rate. For the one-sided 95% false-alert upper-rate diagnostic, take the greater
+of that bootstrap percentile and a small-sample Garwood Poisson upper rate,
+using only complete seven-day blocks for both bounds (partial weeks remain
+descriptive only). The weekly Fano factor is sample variance divided by mean
+weekly false-alert count; when it exceeds one, **reduce** the Poisson
+calculation's full-week effective-day exposure by dividing complete days by
+that factor (equivalently, inflate the upper rate). Use the
+Wilson–Hilferty chi-square quantile approximation for counts >=2. For 0 observed false alerts use the exact one-sided 95% upper
 count 2.995732273553991; for 1 observed alert use 4.743864518390577.
+The Garwood upper count is exact only under a homogeneous independent
+Poisson count model. Estimating a weekly design effect from finite clusters
+does not make the adjusted rate an exact 95% bound under arbitrary
+overdispersion or dependence. The week-block bootstrap and Fano-adjusted
+Poisson calculation are therefore **PROVISIONAL conservative diagnostics**,
+not universal confidence guarantees. Threshold metrics expose
+`uncertainty_status=PROVISIONAL` when the frozen support floors pass and
+`uncertainty_status=NOT_EVALUABLE` when they fail; a budget flag or selected
+cutoff is only a research screening result under this provisional method.
 Under the optimistic homogeneous-independent Poisson assumption, zero
 alerts require 30 complete days to push the bound below B=0.1/day, while one
 alert requires 47.5 days (48 whole days). Dependence, week blocks and
 overdispersion can require more; these bare exposure calculations never
-override the 70-day, 10-week and early-event support floors. This positive upper-bound
-floor prevents an all-zero observed false-alert count from being interpreted
-as certainty of a zero underlying rate. Events are clustered before
-resampling; individual symbols, rows or adjacent alerts are never treated as
-independent samples.
+override the 70-day, 10-week and early-event support floors. This positive
+upper-rate floor prevents an all-zero observed false-alert count from being
+interpreted as certainty of a zero underlying rate. Events are clustered
+before resampling; individual symbols, rows or adjacent alerts are never
+treated as independent samples.
 
 The day-clustered moving-week block method captures within-day cross-symbol
-dependence and dependence across each consecutive seven-day block. It does
-not prove independence between distant blocks. Any material dependence
-beyond the seven-day block, unstable week coverage, or insufficient
-clusters makes the confidence statement provisional or NOT_EVALUABLE; do not shorten the block or relax the support floors after
-looking at outcomes. Report both the point false-alert rate and its upper
+dependence and dependence across each consecutive seven-day block, but it
+does not prove independence between distant blocks. Any material dependence
+beyond seven-day blocks or unstable week coverage keeps the uncertainty
+diagnostic PROVISIONAL; insufficient support or an inadequate cluster count
+sets `uncertainty_status=NOT_EVALUABLE`. Do not shorten the block or relax the
+support floors after looking at outcomes. Report both the point false-alert rate and its upper
 bound, recall and its interval, event counts, complete days/weeks, and
 false-alert classes (late_target_only, stop_first, no_event).
 
