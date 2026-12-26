@@ -2503,7 +2503,9 @@ class SQLitePaperTradingStore:
             or price <= _ZERO
             or fee < _ZERO
         ):
-            raise ValueError("Fill quantity/price must be finite and positive and fee non-negative.")
+            raise ValueError(
+                "Fill quantity/price must be finite and positive and fee non-negative."
+            )
         now = _aware_utc(filled_at, "filled_at")
         observed_at = _aware_utc(ticker.observed_at, "quote observed_at")
         reference_price = ticker.ask_price if order.side is OrderSide.BUY else ticker.bid_price
