@@ -876,7 +876,8 @@ def audit_early_warning_threshold(
     variant = _validate_rows(
         validation_audit_rows, "validation_audit", allow_empty=True
     )
-    if variant[0] and variant[:2] != (selection.horizon, selection.tau_id):
+    expected_variant = (selection.horizon, selection.tau_id, selection.tau)
+    if variant[0] and variant != expected_variant:
         raise ValueError("Validation audit rows do not match the frozen H/tau variant.")
     temporal_variant = _validate_rows(
         temporal_test_rows, "temporal_test", allow_empty=True
@@ -896,10 +897,12 @@ def audit_early_warning_threshold(
     )
     audit_rows = tuple(row for row in validation_audit_rows if row.q_episode_id not in excluded)
     days = _validate_complete_days(complete_validation_days)
-    if set(days) & set(selection.complete_calibration_days):
+    calibration_days = set(selection.complete_calibration_days)
+    validation_days = set(days)
+    if validation_days & calibration_days:
         raise ValueError("Calibration-fit and validation-audit UTC days must be disjoint.")
     if any(
-        row.feature_as_of.date() in set(days)
+        row.feature_as_of.date() in validation_days
         for row in (*temporal_test_rows, *unseen_instrument_test_rows)
     ):
         raise ValueError("A complete UTC day cannot be shared by validation and test.")
