@@ -100,7 +100,8 @@ The guarded owner helper `scripts/vm_test.sh` checks exact remote branch heads i
 
 - **W2 #445 DONE:** [PR #451](https://github.com/NOMORE-M/crypto-ai-trader/pull/451) merged after exact-head owner VMware validation.
 - **W2 #446 DONE:** [PR #453](https://github.com/NOMORE-M/crypto-ai-trader/pull/453) merged; separate Q_t v1/v2 Decimal train-only scaling.
-- **W2 #447 ACTIVE:** add explicit research forecast availability to Q-episode scoring/replay; production forecast schema v2 remains unchanged.
-- **NEXT #448:** join first Q-episode alerts to entry quality and after-cost execution.
-- **Safety:** synthetic-only timestamp correctness. No model training, calibration, owner data, replay on owner data, OOS/economic evaluation, promotion, testnet or live activity. #94 remains OPEN / NOT ACCEPTED; Stage A HOLD / NOT STARTED; Stage B BLOCKED / NOT RE-SCOPED; TOWNS runner hard-locked.
+- **W2 #447 DONE:** [PR #458](https://github.com/NOMORE-M/crypto-ai-trader/pull/458) merged; research forecast scoring and replay now use explicit actual availability.
+- **W2 #448 ACTIVE:** join one first availability-timed alert per Q episode/H/tau to the existing paper replay; report entry quality and cost-complete execution.
+- **NEXT #449 and #450:** remain queued until #448 is validated and merged.
+- **Safety:** synthetic-only correctness. No model training, calibration, owner data/runtime/store, capture, archive/backfill, owner-data replay, OOS/economic evaluation, threshold selection, promotion, testnet or live activity. #94 remains OPEN / NOT ACCEPTED; Stage A HOLD / NOT STARTED; Stage B BLOCKED / NOT RE-SCOPED; TOWNS runner hard-locked.
 <!-- /W2-STATUS -->
