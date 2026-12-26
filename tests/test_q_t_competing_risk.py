@@ -301,3 +301,24 @@ def test_interval_timestamps_and_horizon_grid_are_validated() -> None:
             (interval(1), interval(2), interval(3)),
             available=ORIGIN + timedelta(seconds=1),
         )
+
+
+
+def test_decimal_probability_mass_tolerates_long_horizon_rounding() -> None:
+    target_hazard = "0.1234567890123456789012345678"
+    stop_hazard = "0.2345678912345678912345678912"
+    intervals = tuple(
+        interval(index, target=target_hazard, stop=stop_hazard)
+        for index in range(1, 289)
+    )
+    result = evaluate(
+        intervals,
+        horizon=timedelta(hours=24),
+        tau=FIVE_MINUTES,
+    )
+    mass = (
+        result.horizon.target_cif
+        + result.horizon.stop_cif
+        + result.horizon.survival
+    )
+    assert abs(mass - Decimal("1")) <= Decimal("1e-24")
