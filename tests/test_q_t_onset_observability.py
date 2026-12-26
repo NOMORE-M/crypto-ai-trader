@@ -6,8 +6,8 @@ from decimal import Decimal
 
 import pytest
 
-from crypto_trader.market_intelligence import Candle
 from crypto_trader.foundation import Instrument
+from crypto_trader.market_intelligence import Candle
 from crypto_trader.q_t_features import build_qt_feature_row
 from crypto_trader.q_t_labels import QTOutcomeState
 from crypto_trader.q_t_onset_observability import (
@@ -253,6 +253,7 @@ def test_positive_feature_window_without_a_definitely_early_forecast_is_separate
 
     assert metrics.positive_observable_lead_window_count == 1
     assert metrics.forecast_first_available_at_or_after_target_count == 1
+    assert metrics.first_forecast_opportunity_missing_count == 0
     assert metrics.definitely_early_warning_count == 0
     assert metrics.decomposition[
         QTOnsetDisposition.DEFINITE_LEAD_NO_EARLY_FORECAST
@@ -432,8 +433,19 @@ def test_strata_and_exact_h_tau_variants_are_never_pooled() -> None:
         complete_eligible_utc_days=(BASE.date(),),
     )
 
-    assert len(report.strata) == 8
-    assert all(row.target_episode_count == 1 for row in report.strata)
+    assert len(report.strata) == 6
+    expected_counts = {
+        ("1h", "fixed_15m", QTTargetOnsetType.OPEN_THROUGH_TARGET): 1,
+        ("1h", "fixed_15m", QTTargetOnsetType.INTRABAR_TARGET_TOUCH): 1,
+        ("4h", "fixed_15m", QTTargetOnsetType.OPEN_THROUGH_TARGET): 1,
+        ("4h", "fixed_15m", QTTargetOnsetType.INTRABAR_TARGET_TOUCH): 0,
+        ("1h", "fixed_30m", QTTargetOnsetType.OPEN_THROUGH_TARGET): 1,
+        ("1h", "fixed_30m", QTTargetOnsetType.INTRABAR_TARGET_TOUCH): 0,
+    }
+    assert {
+        (row.horizon_name, row.tau_id, row.onset_type): row.target_episode_count
+        for row in report.strata
+    } == expected_counts
     assert {
         (row.horizon_name, row.tau_id, row.onset_type)
         for row in report.strata
@@ -463,6 +475,9 @@ def test_support_floor_is_applied_separately_to_each_onset_type() -> None:
     assert open_metrics.definitely_early_warning_recall == ONE
     assert open_metrics.actionable_entry_recall == Decimal("0.70")
     assert open_metrics.cost_complete_coverage_among_warnings == ONE
+    assert open_metrics.sampling_no_lead_fraction_among_known == Decimal("0")
+    assert open_metrics.forecast_late_availability_fraction_among_known == Decimal("0")
+    assert open_metrics.first_forecast_opportunity_missing_count == 0
     assert open_metrics.complete_fill_eq_p50 == Decimal("0.29")
     assert open_metrics.complete_fill_eq_p75 == Decimal("0.34")
     assert open_metrics.complete_fill_eq_p90 == Decimal("0.37")
