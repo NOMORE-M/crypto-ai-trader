@@ -6111,7 +6111,8 @@ async def test_execution_diagnostics_use_sell_bid_and_leave_missing_midquote_unk
 
 
 @pytest.mark.asyncio
-async def test_execution_diagnostics_keep_missing_timestamps_unknown_and_unfilled_orders_empty() -> None:
+async def test_execution_diagnostics_keep_missing_timestamps_unknown_and_unfilled_orders_empty(
+) -> None:
     instrument = make_instrument()
     clock = FakeClock()
     module, source = make_module(instrument, clock)
@@ -6148,6 +6149,18 @@ async def test_execution_diagnostics_keep_missing_timestamps_unknown_and_unfille
     assert no_parent_diagnostics.submission_to_fill.weighted_mean_ms is None
     assert no_parent_diagnostics.quote_to_fill.weighted_mean_ms == Decimal("0")
     assert no_parent_diagnostics.submission_to_quote.unknown_quantity == Decimal("1")
+
+    missing_quote_time_fill = replace(
+        details.fills[0],
+        quote_observed_at=None,
+    )
+    missing_quote_time = build_paper_order_execution_diagnostics(
+        replace(details, fills=(missing_quote_time_fill,))
+    )
+    assert missing_quote_time.submission_to_quote.weighted_mean_ms is None
+    assert missing_quote_time.quote_to_fill.weighted_mean_ms is None
+    assert missing_quote_time.submission_to_fill.weighted_mean_ms == Decimal("0")
+    assert missing_quote_time.fill_slices[0].midquote_price == Decimal("100")
 
     legacy_fill = replace(
         details.fills[0],
