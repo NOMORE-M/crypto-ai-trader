@@ -6,4 +6,4 @@
 - **Paper:** append evaluations per order refresh and link fills to evaluations; default generic mode, explicit strict option only.
 - **Audit:** reconcile snapshot/inventory/hash, evaluation/reference timing, identity and fill links; preserve legacy NULL IDs.
 - **Tests:** synthetic adapter boundary, applicability, unknown and reference cases; paper strict/default/restart/tamper/legacy cases.
-- **Validation:** owner VMware exact-head `scripts/vm_test.sh --no-merge` pending; no local test/tool result claimed.
+- **Validation:** owner VM no-merge PASS for main `ad8fa8ddecc9c2ef541ba46d6a39b8732b194ead` and W1 head `b6fcfa2d80785cfc07f25be7e14177b5dc06aa48`; `ALL_BRANCHES=PASS`; squash merge `11443a801172a1832f7300fdb69cfb0a5248e607`. No individual pytest/Ruff/mypy totals supplied; none inferred.
