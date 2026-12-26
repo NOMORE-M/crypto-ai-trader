@@ -1020,3 +1020,24 @@ def test_validation_complete_days_must_follow_calibration_fit_days() -> None:
             calibration_attestation_id=CALIBRATION_ATTESTATION_ID,
             candidate_thresholds=(Decimal("0.50"),),
         )
+
+
+def test_naive_breakout_counts_false_episodes_once_within_tau() -> None:
+    days = complete_days()
+    fit_rows = make_partition_rows(
+        "calibration_fit", "fit", days, false_count=10
+    )
+    updated = tuple(
+        replace(
+            row,
+            naive_breakout_at=row.feature_available_at + timedelta(minutes=2),
+        )
+        if "-false-" in row.q_episode_id
+        else row
+        for row in fit_rows
+    )
+    audit_rows = make_partition_rows("validation_audit", "audit", AUDIT_DAYS)
+    result = select(updated, audit_rows, days, (Decimal("0.50"),))
+    metrics = result.candidate_metrics[0]
+    assert metrics.naive_breakout_detected_early_event_count == 0
+    assert metrics.naive_breakout_false_alert_episode_count == 10
