@@ -972,8 +972,6 @@ class BinanceSpotAdapter:
     async def _get_five_minute_vwap_evidence(
         self,
         instrument: Instrument,
-        *,
-        received_at: datetime,
     ) -> BinanceSpotReferencePriceEvidence:
         payload = await self._public_signed_host_get(
             "/api/v3/avgPrice",
@@ -1037,7 +1035,7 @@ class BinanceSpotAdapter:
         )
         if not windows:
             return None
-        received_at = self._validate_filter_reference_ticker(instrument, ticker)
+        self._validate_filter_reference_ticker(instrument, ticker)
         symbol_reference = await self._get_symbol_reference_evidence(instrument)
         if symbol_reference is not None:
             return symbol_reference
@@ -1048,11 +1046,12 @@ class BinanceSpotAdapter:
             )
         minutes = windows[0]
         if minutes == 0:
+            observed_at = self._validate_filter_reference_ticker(instrument, ticker)
             return BinanceSpotReferencePriceEvidence(
                 price=ticker.last_price,
                 basis="last_trade",
                 source="binance_public_ticker:last_price",
-                observed_at=self._clock.now_utc(),
+                observed_at=observed_at,
                 source_as_of=ticker.observed_at,
                 avg_price_minutes=0,
             )
@@ -1061,10 +1060,7 @@ class BinanceSpotAdapter:
                 ExchangeErrorCode.INVALID_ORDER,
                 "Binance average-price window is unsupported by the public avgPrice endpoint.",
             )
-        return await self._get_five_minute_vwap_evidence(
-            instrument,
-            received_at=received_at,
-        )
+        return await self._get_five_minute_vwap_evidence(instrument)
 
     async def _get_percent_price_reference(
         self,
