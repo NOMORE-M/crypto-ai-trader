@@ -261,7 +261,7 @@ def evaluate_qt_competing_risk_hazards(
         raise QTCompetingRiskError("hazard_tau_must_be_positive_and_below_horizon")
     if available > anchor:
         raise QTCompetingRiskError("forecast_available_after_first_future_interval")
-    first_index, expected_horizon_count = _validate_path(
+    _, expected_horizon_count = _validate_path(
         intervals,
         episode_origin_at=origin,
         forecast_anchor_at=anchor,
