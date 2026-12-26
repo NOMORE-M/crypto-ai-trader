@@ -339,6 +339,7 @@ def summarize_qt_onset_observability(
             raise QTOnsetValidationError("duplicate_physical_episode_horizon_tau")
         unique[key] = episode
         variant = (episode.horizon_name, episode.tau_id)
+        variants.setdefault(variant, [])
         start_day = episode.episode_start_feature_as_of.date()
         if start_day not in complete_days:
             incomplete_day_count += 1
