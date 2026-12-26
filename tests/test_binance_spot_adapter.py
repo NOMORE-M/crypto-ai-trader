@@ -2354,6 +2354,19 @@ async def test_binance_empty_trade_result_has_unknown_quote_equivalent_not_zero(
     assert attribution.trade_count == 0
     assert attribution.commissions == ()
     assert attribution.quote_equivalent_amount is None
+    original = OrderResult(
+        client_order_id="empty-trade-order",
+        status=OrderStatus.FILLED,
+        updated_at=clock.now_utc(),
+        exchange_order_id="123",
+        filled_quantity=Decimal("0.1"),
+        average_fill_price=Decimal("100"),
+        fee_amount=Decimal("0.01"),
+        fee_currency="USDT",
+    )
+    enriched = await adapter._enrich_order_commission(pair, original)
+    assert enriched.fee_amount is None
+    assert enriched.fee_currency is None
     await adapter.close()
 
 
