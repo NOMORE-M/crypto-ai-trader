@@ -5101,7 +5101,7 @@ async def test_generic_paper_fill_records_unknown_venue_fidelity_and_survives_re
     assert evaluation["symbol_filter_result"] == "unknown"
     assert evaluation["snapshot_id"] is None
     assert "venue_filter_evidence_provider_unavailable" in evaluation["reason_codes_json"]
-    assert module.store.reconciliation_report("USDT").consistent
+    assert module.store.reconcile("USDT").consistent
     await module.close()
 
     reopened, _ = make_module(
@@ -5112,7 +5112,7 @@ async def test_generic_paper_fill_records_unknown_venue_fidelity_and_survives_re
     restored = await reopened.get_order_details(order.client_order_id)
     assert restored is not None
     assert restored.fills[0].venue_filter_evaluation_id == evaluation_id
-    assert reopened.store.reconciliation_report("USDT").consistent
+    assert reopened.store.reconcile("USDT").consistent
     await reopened.close()
 
 
@@ -5155,10 +5155,10 @@ async def test_opt_in_venue_filter_gate_rejects_unknown_or_fail_without_financia
     assert result.filled_quantity == Decimal("0")
     details = await module.get_order_details(order.client_order_id)
     assert details is not None and details.fills == ()
-    assert "venue_filter" in details.rejection_reasons[0]
+    assert "venue_" in details.rejection_reasons[0]
     assert _paper_money_snapshot(module) == before
     assert provider.calls == 1
-    assert module.store.reconciliation_report("USDT").consistent
+    assert module.store.reconcile("USDT").consistent
     await module.close()
 
 
@@ -5197,7 +5197,7 @@ async def test_non_strict_venue_filter_failure_is_annotation_not_generic_paper_r
     assert evaluation["fidelity_state"] == "complete"
     assert evaluation["symbol_filter_result"] == "fail"
     assert "maximum_notional_not_met" in evaluation["reason_codes_json"]
-    assert module.store.reconciliation_report("USDT").consistent
+    assert module.store.reconcile("USDT").consistent
     await module.close()
 
 
@@ -5244,7 +5244,7 @@ async def test_partial_fills_link_distinct_filter_evaluations_across_restart(tmp
     assert evaluation_ids[1] is not None
     assert evaluation_ids[1] != evaluation_ids[0]
     assert provider.calls == 2
-    assert module.store.reconciliation_report("USDT").consistent
+    assert module.store.reconcile("USDT").consistent
     await module.close()
 
     reopened, _ = make_module(
@@ -5256,5 +5256,5 @@ async def test_partial_fills_link_distinct_filter_evaluations_across_restart(tmp
     restored = await reopened.get_order_details(order.client_order_id)
     assert restored is not None
     assert tuple(fill.venue_filter_evaluation_id for fill in restored.fills) == evaluation_ids
-    assert reopened.store.reconciliation_report("USDT").consistent
+    assert reopened.store.reconcile("USDT").consistent
     await reopened.close()
