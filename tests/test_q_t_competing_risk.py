@@ -292,7 +292,7 @@ def test_interval_timestamps_and_horizon_grid_are_validated() -> None:
             target_hazard=Decimal("0.1"),
             stop_hazard=Decimal("0"),
         )
-    with pytest.raises(QTCompetingRiskError, match="not_contiguous"):
+    with pytest.raises(QTCompetingRiskError, match="index_gap_or_reset"):
         evaluate((interval(1), interval(3), interval(4)))
     with pytest.raises(QTCompetingRiskError, match="tau_must_be_positive"):
         evaluate((interval(1), interval(2), interval(3)), tau=timedelta(0))
