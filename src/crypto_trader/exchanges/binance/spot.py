@@ -865,16 +865,13 @@ class BinanceSpotAdapter:
             rules=rules,
         )
 
-    async def _get_percent_price_reference_evidence(
-        self,
-        instrument: Instrument,
+    @staticmethod
+    def _filter_reference_windows(
         rules: SymbolRules,
-        ticker: MarketTicker,
         *,
-        for_market_notional: bool = False,
-        for_limit_price: bool = True,
-    ) -> BinanceSpotReferencePriceEvidence | None:
-        """Return a time-stamped venue reference, never a simulated fill price."""
+        for_market_notional: bool,
+        for_limit_price: bool,
+    ) -> tuple[int, ...]:
         windows = {
             value
             for value in (
@@ -897,8 +894,13 @@ class BinanceSpotAdapter:
             )
             if value is not None
         }
-        if not windows:
-            return None
+        return tuple(sorted(windows))
+
+    def _validate_filter_reference_ticker(
+        self,
+        instrument: Instrument,
+        ticker: MarketTicker,
+    ) -> datetime:
         if ticker.instrument != instrument:
             raise ExchangeAdapterError(
                 ExchangeErrorCode.UNAVAILABLE,
@@ -911,82 +913,68 @@ class BinanceSpotAdapter:
                 ExchangeErrorCode.UNAVAILABLE,
                 "Binance filter fallback ticker is stale or future-dated.",
             )
+        return now
 
-        reference_payload: Any | None
+    async def _get_symbol_reference_evidence(
+        self,
+        instrument: Instrument,
+    ) -> BinanceSpotReferencePriceEvidence | None:
         try:
-            reference_payload = await self._public_signed_host_get(
+            payload = await self._public_signed_host_get(
                 "/api/v3/referencePrice",
                 {"symbol": self._symbol(instrument)},
             )
         except ExchangeAdapterError as exc:
-            if exc.venue_code != "-2043":
-                raise
-            reference_payload = None
-
+            if exc.venue_code == "-2043":
+                return None
+            raise
         received_at = self._clock.now_utc()
-        if reference_payload is not None:
-            if not isinstance(reference_payload, dict):
-                raise ExchangeAdapterError(
-                    ExchangeErrorCode.UNAVAILABLE,
-                    "Binance reference-price response was malformed.",
-                )
-            response_symbol = reference_payload.get("symbol")
-            if response_symbol != self._symbol(instrument):
-                raise ExchangeAdapterError(
-                    ExchangeErrorCode.UNAVAILABLE,
-                    "Binance reference-price symbol did not match the requested instrument.",
-                )
-            raw_reference = reference_payload.get("referencePrice")
-            if raw_reference is not None:
-                reference = self._positive_or_none(raw_reference)
-                timestamp = reference_payload.get("timestamp")
-                if (
-                    reference is None
-                    or isinstance(timestamp, bool)
-                    or not isinstance(timestamp, int)
-                    or timestamp <= 0
-                ):
-                    raise ExchangeAdapterError(
-                        ExchangeErrorCode.UNAVAILABLE,
-                        "Binance reference-price response was incomplete.",
-                    )
-                source_as_of = datetime.fromtimestamp(timestamp / 1000, tz=UTC)
-                age = (received_at - source_as_of).total_seconds()
-                if age < 0 or age > self._max_market_data_age_seconds:
-                    raise ExchangeAdapterError(
-                        ExchangeErrorCode.UNAVAILABLE,
-                        "Binance reference price is stale or future-dated.",
-                    )
-                return BinanceSpotReferencePriceEvidence(
-                    price=reference,
-                    basis="symbol_reference",
-                    source="binance_spot_rest:/api/v3/referencePrice",
-                    observed_at=received_at,
-                    source_as_of=source_as_of,
-                )
+        if not isinstance(payload, dict):
+            raise ExchangeAdapterError(
+                ExchangeErrorCode.UNAVAILABLE,
+                "Binance reference-price response was malformed.",
+            )
+        if payload.get("symbol") != self._symbol(instrument):
+            raise ExchangeAdapterError(
+                ExchangeErrorCode.UNAVAILABLE,
+                "Binance reference-price symbol did not match the requested instrument.",
+            )
+        raw_reference = payload.get("referencePrice")
+        if raw_reference is None:
+            return None
+        reference = self._positive_or_none(raw_reference)
+        timestamp = payload.get("timestamp")
+        if (
+            reference is None
+            or isinstance(timestamp, bool)
+            or not isinstance(timestamp, int)
+            or timestamp <= 0
+        ):
+            raise ExchangeAdapterError(
+                ExchangeErrorCode.UNAVAILABLE,
+                "Binance reference-price response was incomplete.",
+            )
+        source_as_of = datetime.fromtimestamp(timestamp / 1000, tz=UTC)
+        age = (received_at - source_as_of).total_seconds()
+        if age < 0 or age > self._max_market_data_age_seconds:
+            raise ExchangeAdapterError(
+                ExchangeErrorCode.UNAVAILABLE,
+                "Binance reference price is stale or future-dated.",
+            )
+        return BinanceSpotReferencePriceEvidence(
+            price=reference,
+            basis="symbol_reference",
+            source="binance_spot_rest:/api/v3/referencePrice",
+            observed_at=received_at,
+            source_as_of=source_as_of,
+        )
 
-        # No reference is currently set (or Binance returned -2043). Only the
-        # zero-minute last-trade and exact five-minute VWAP windows are supported.
-        if len(windows) != 1:
-            raise ExchangeAdapterError(
-                ExchangeErrorCode.INVALID_ORDER,
-                "Binance filters require incompatible fallback reference windows.",
-            )
-        minutes = next(iter(windows))
-        if minutes == 0:
-            return BinanceSpotReferencePriceEvidence(
-                price=ticker.last_price,
-                basis="last_trade",
-                source="binance_public_ticker:last_price",
-                observed_at=received_at,
-                source_as_of=ticker.observed_at,
-                avg_price_minutes=0,
-            )
-        if minutes != 5:
-            raise ExchangeAdapterError(
-                ExchangeErrorCode.INVALID_ORDER,
-                "Binance average-price window is unsupported by the public avgPrice endpoint.",
-            )
+    async def _get_five_minute_vwap_evidence(
+        self,
+        instrument: Instrument,
+        *,
+        received_at: datetime,
+    ) -> BinanceSpotReferencePriceEvidence:
         payload = await self._public_signed_host_get(
             "/api/v3/avgPrice",
             {"symbol": self._symbol(instrument)},
@@ -998,7 +986,7 @@ class BinanceSpotAdapter:
                 payload.get("symbol") is not None
                 and payload.get("symbol") != self._symbol(instrument)
             )
-            or payload.get("mins") != minutes
+            or payload.get("mins") != 5
         ):
             raise ExchangeAdapterError(
                 ExchangeErrorCode.UNAVAILABLE,
@@ -1029,7 +1017,53 @@ class BinanceSpotAdapter:
             source="binance_spot_rest:/api/v3/avgPrice",
             observed_at=received_at,
             source_as_of=source_as_of,
-            avg_price_minutes=minutes,
+            avg_price_minutes=5,
+        )
+
+    async def _get_percent_price_reference_evidence(
+        self,
+        instrument: Instrument,
+        rules: SymbolRules,
+        ticker: MarketTicker,
+        *,
+        for_market_notional: bool = False,
+        for_limit_price: bool = True,
+    ) -> BinanceSpotReferencePriceEvidence | None:
+        """Return a time-stamped venue reference, never a simulated fill price."""
+        windows = self._filter_reference_windows(
+            rules,
+            for_market_notional=for_market_notional,
+            for_limit_price=for_limit_price,
+        )
+        if not windows:
+            return None
+        received_at = self._validate_filter_reference_ticker(instrument, ticker)
+        symbol_reference = await self._get_symbol_reference_evidence(instrument)
+        if symbol_reference is not None:
+            return symbol_reference
+        if len(windows) != 1:
+            raise ExchangeAdapterError(
+                ExchangeErrorCode.INVALID_ORDER,
+                "Binance filters require incompatible fallback reference windows.",
+            )
+        minutes = windows[0]
+        if minutes == 0:
+            return BinanceSpotReferencePriceEvidence(
+                price=ticker.last_price,
+                basis="last_trade",
+                source="binance_public_ticker:last_price",
+                observed_at=self._clock.now_utc(),
+                source_as_of=ticker.observed_at,
+                avg_price_minutes=0,
+            )
+        if minutes != 5:
+            raise ExchangeAdapterError(
+                ExchangeErrorCode.INVALID_ORDER,
+                "Binance average-price window is unsupported by the public avgPrice endpoint.",
+            )
+        return await self._get_five_minute_vwap_evidence(
+            instrument,
+            received_at=received_at,
         )
 
     async def _get_percent_price_reference(
