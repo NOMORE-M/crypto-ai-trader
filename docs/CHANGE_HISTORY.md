@@ -2582,3 +2582,12 @@ VM result: fresh exact-head Ruff, strict mypy and pytest validation pending.
 - Summary: Added an isolated synthetic-only Q_t four-state label constructor and typed outcome/exclusion records for the eight accepted 5m-base horizons and deduplicated primary/challenger tau variants. Uses Decimal +5%/-6% barriers, stop-first same-candle handling, full-horizon integrity/completeness checks, explicit censor reasons, horizon-neutral Q-episode IDs and distinct horizon/tau evaluation IDs.
 - Scope: Research-only module, synthetic tests, design note, <=10-line change fragment, W2 coordination and README status. No production label, model, training, calibration, inference, cohort or execution changes.
 - Exact owner VMware validation: pending; no local pytest, Ruff or mypy result is claimed.
+
+
+## PR #437 — docs(review): approve W1 Binance MARKET notional applicability fix (26 December 2026)
+
+- Merged (UTC): pending.
+- Merge commit: pending.
+- Pull request: [#437](https://github.com/NOMORE-M/crypto-ai-trader/pull/437).
+- Summary: Added W2's independent source-level post-merge review of W1 PR #428. Verified order-type and independent MARKET min/max applicability gates, no-reference false/false MARKET path, enabled-bound fail-closed behavior, LIMIT submitted-price min/max logic, exact regression fixtures, and lane boundaries. Formal verdict: APPROVED.
+- Evidence: Records the existing exact-head owner VMware PASS and CI evidence from PR #428; no new tests, lint or type checks were run by this review.
