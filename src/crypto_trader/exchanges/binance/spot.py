@@ -697,6 +697,23 @@ class BinanceSpotAdapter:
             "EXCHANGE_MAX_NUM_ORDERS": ("maxNumOrders",),
             "MAX_POSITION": ("maxPosition",),
         }
+        boolean_fields = {
+            "MIN_NOTIONAL": ("applyToMarket",),
+            "NOTIONAL": ("applyMinToMarket", "applyMaxToMarket"),
+        }
+        decimal_fields = {
+            "PRICE_FILTER": ("minPrice", "maxPrice", "tickSize"),
+            "LOT_SIZE": ("minQty", "maxQty", "stepSize"),
+            "MARKET_LOT_SIZE": ("minQty", "maxQty", "stepSize"),
+            "MIN_NOTIONAL": ("minNotional",),
+            "NOTIONAL": ("minNotional", "maxNotional"),
+            "PERCENT_PRICE": ("multiplierUp", "multiplierDown"),
+            "PERCENT_PRICE_BY_SIDE": (
+                "bidMultiplierUp", "bidMultiplierDown", "askMultiplierUp",
+                "askMultiplierDown",
+            ),
+            "MAX_POSITION": ("maxPosition",),
+        }
         known_non_applicable = {
             "ICEBERG_PARTS",
             "MAX_NUM_ALGO_ORDERS",
@@ -729,6 +746,18 @@ class BinanceSpotAdapter:
                     reasons.append(
                         f"filter_fields_missing:{filter_type}:{','.join(missing)}"
                     )
+                for field in boolean_fields.get(filter_type, ()):
+                    if field in item and type(item[field]) is not bool:
+                        reasons.append(f"filter_field_invalid:{filter_type}:{field}")
+                for field in decimal_fields.get(filter_type, ()):
+                    if field in item:
+                        try:
+                            parsed = Decimal(str(item[field]))
+                        except (InvalidOperation, TypeError, ValueError):
+                            reasons.append(f"filter_field_invalid:{filter_type}:{field}")
+                        else:
+                            if not parsed.is_finite() or parsed < _ZERO:
+                                reasons.append(f"filter_field_invalid:{filter_type}:{field}")
             elif filter_type not in known_non_applicable:
                 unknown.add(filter_type)
         for required_type in sorted(required_types - seen):
@@ -794,7 +823,7 @@ class BinanceSpotAdapter:
             try:
                 public_filters = self._build_symbol_filter_map(raw_filters, None)
                 rules = self._symbol_rules_from_filter_map(instrument, public_filters)
-            except (ExchangeAdapterError, ValueError, TypeError):
+            except (ExchangeAdapterError, InvalidOperation, ValueError, TypeError):
                 reasons.append("recognised_filter_parse_failed")
         return BinanceSpotFilterSnapshot(
             instrument=instrument,
@@ -1030,6 +1059,16 @@ class BinanceSpotAdapter:
                 reason_codes=tuple(dict.fromkeys(reasons)),
             )
 
+        if snapshot.rules is None:
+            return BinanceSpotOrderFilterEvidence(
+                snapshot=snapshot,
+                evaluated_at=evaluated_at,
+                percent_price_reference=None,
+                market_notional_reference=None,
+                fidelity_state="unknown",
+                symbol_filter_result="unknown",
+                reason_codes=("symbol_filter_rules_unavailable",),
+            )
         rules = snapshot.rules
         account_dependent_filters = tuple(
             name
