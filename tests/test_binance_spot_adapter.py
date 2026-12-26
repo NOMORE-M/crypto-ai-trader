@@ -9,7 +9,7 @@ import hashlib
 import hmac
 import json
 from dataclasses import replace
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from urllib.parse import urlencode
 
@@ -1997,9 +1997,11 @@ async def test_binance_persistent_kill_switch_blocks_orders_after_restart(tmp_pa
     await restarted.close()
 
 
+@pytest.mark.parametrize("post_failure", ("timeout", "server_error"))
 @pytest.mark.asyncio
 async def test_ambiguous_order_timeout_is_resolved_by_query_after_restart(
     tmp_path,
+    post_failure: str,
 ) -> None:
     clock = FakeClock()
     pair = instrument()
@@ -2087,7 +2089,12 @@ async def test_ambiguous_order_timeout_is_resolved_by_query_after_restart(
             )
         if path == "/api/v3/order" and request.method == "POST":
             post_calls += 1
-            raise httpx.ReadTimeout("simulated timeout", request=request)
+            if post_failure == "timeout":
+                raise httpx.ReadTimeout("simulated timeout", request=request)
+            return httpx.Response(
+                503,
+                json={"code": -1003, "msg": "simulated ambiguous server response"},
+            )
         if path == "/api/v3/order" and request.method == "GET":
             query_calls += 1
             if request.url.params.get("origClientOrderId") == "unit-test-order-2":
@@ -2642,6 +2649,100 @@ async def test_binance_read_rate_limit_uses_retry_after_backoff(monkeypatch) -> 
     assert delays == [0.25]
     assert len(limits) == 1
     assert limits[0].limit_type == "REQUEST_WEIGHT"
+    assert limits[0].capacity == 6000
+    await adapter.close()
+
+
+@pytest.mark.asyncio
+async def test_binance_order_result_retains_venue_update_time_under_local_clock_skew() -> None:
+    clock = FakeClock()
+    pair = instrument()
+    adapter = make_adapter(
+        httpx.MockTransport(
+            lambda request: pytest.fail(
+                f"Unexpected HTTP request while parsing an order result: {request.url}"
+            )
+        ),
+        clock,
+        pair,
+    )
+    local_received_at = clock.now_utc()
+    venue_update_ms = int(local_received_at.timestamp() * 1000) + 30_000
+    venue_update_at = datetime.fromtimestamp(venue_update_ms / 1000, tz=UTC)
+
+    result = adapter._result_from_payload(
+        {
+            "orderId": 4242,
+            "clientOrderId": "venue-time-provenance",
+            "status": "FILLED",
+            "executedQty": "1",
+            "cummulativeQuoteQty": "100",
+            "updateTime": venue_update_ms,
+        }
+    )
+
+    assert result.updated_at == venue_update_at
+    assert result.updated_at != local_received_at
+    assert clock.now_utc() == local_received_at
+    await adapter.close()
+
+
+@pytest.mark.parametrize("read_failure", ("timeout", "server_error"))
+@pytest.mark.asyncio
+async def test_binance_transient_read_errors_retry_with_bounded_backoff(
+    monkeypatch,
+    read_failure: str,
+) -> None:
+    clock = FakeClock()
+    pair = instrument()
+    calls = 0
+    delays: list[float] = []
+
+    async def capture_sleep(delay: float) -> None:
+        delays.append(delay)
+
+    monkeypatch.setattr(
+        "crypto_trader.exchanges.binance.spot.asyncio.sleep",
+        capture_sleep,
+    )
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal calls
+        assert request.method == "GET"
+        assert request.url.path == "/api/v3/exchangeInfo"
+        calls += 1
+        if calls == 1:
+            if read_failure == "timeout":
+                raise httpx.ReadTimeout("simulated read timeout", request=request)
+            return httpx.Response(
+                503,
+                json={"code": -1003, "msg": "temporarily unavailable"},
+            )
+        return httpx.Response(
+            200,
+            json={
+                "rateLimits": [
+                    {
+                        "rateLimitType": "REQUEST_WEIGHT",
+                        "interval": "MINUTE",
+                        "intervalNum": 1,
+                        "limit": 6000,
+                    }
+                ]
+            },
+        )
+
+    adapter = make_adapter(
+        httpx.MockTransport(handler),
+        clock,
+        pair,
+        max_read_retries=2,
+    )
+    limits = await adapter.get_rate_limits()
+
+    assert calls == 2
+    assert delays == [0.5]
+    assert len(limits) == 1
     assert limits[0].capacity == 6000
     await adapter.close()
 
@@ -3689,3 +3790,124 @@ async def test_conflicting_min_notional_and_notional_filter_definitions_are_unkn
     assert snapshot.completeness_state == "unknown"
     assert "conflicting_notional_filter_definitions" in snapshot.completeness_reasons
     await adapter.close()
+
+
+@pytest.mark.asyncio
+async def test_binance_order_preflight_rejects_quote_stale_after_read_retry_delay(
+    tmp_path,
+    monkeypatch,
+) -> None:
+    clock = FakeClock()
+    pair = instrument()
+    post_calls = 0
+    read_calls: list[tuple[str, str]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal post_calls
+        read_calls.append((request.method, request.url.path))
+        if request.url.path == "/api/v3/time":
+            return httpx.Response(
+                200,
+                json={"serverTime": int(clock.now_utc().timestamp() * 1000)},
+            )
+        if request.url.path == "/api/v3/order" and request.method == "POST":
+            post_calls += 1
+            return httpx.Response(
+                200,
+                json={
+                    "orderId": 99,
+                    "clientOrderId": "preflight-stale-after-retry",
+                    "status": "NEW",
+                    "executedQty": "0",
+                    "cummulativeQuoteQty": "0",
+                    "updateTime": int(clock.now_utc().timestamp() * 1000),
+                },
+            )
+        raise AssertionError(f"Unexpected mocked route: {request.method} {request.url}")
+
+    adapter = make_adapter(
+        httpx.MockTransport(handler),
+        clock,
+        pair,
+        allow_trading=True,
+        journal_path=str(tmp_path / "preflight-stale-after-retry.sqlite3"),
+    )
+    adapter._reconciled = True
+    ticker = MarketTicker(
+        instrument=pair,
+        observed_at=clock.now_utc(),
+        last_price=Decimal("100"),
+        bid_price=Decimal("99"),
+        ask_price=Decimal("100"),
+    )
+
+    async def account_eligible(_order) -> None:
+        return None
+
+    async def ticker_for(_instrument) -> MarketTicker:
+        return ticker
+
+    async def no_open_orders(*_args, **_kwargs):
+        return ()
+
+    async def no_algo_orders():
+        return ()
+
+    async def balances():
+        return (
+            ExchangeBalance("BTC", Decimal("0")),
+            ExchangeBalance("USDT", Decimal("1000")),
+        )
+
+    async def account_filters(_instrument):
+        return (), None, ()
+
+    async def symbol_rules(_instrument, *, account_symbol_filters=()):
+        return SymbolRules(
+            instrument=pair,
+            price_tick=None,
+            quantity_step=None,
+            minimum_quantity=None,
+            maximum_quantity=None,
+            minimum_notional=None,
+        )
+
+    async def fee_schedule(_instrument):
+        # Simulate the elapsed time after a bounded transient read retry.
+        clock.current += timedelta(seconds=6)
+        return FeeSchedule(
+            instrument=pair,
+            maker_fraction=Decimal("0.001"),
+            taker_fraction=Decimal("0.001"),
+            observed_at=clock.now_utc(),
+            source="synthetic",
+        )
+
+    monkeypatch.setattr(adapter, "_validate_account_order_eligibility", account_eligible)
+    monkeypatch.setattr(adapter, "get_ticker", ticker_for)
+    monkeypatch.setattr(adapter, "list_open_orders", no_open_orders)
+    monkeypatch.setattr(adapter, "_get_open_spot_algo_orders", no_algo_orders)
+    monkeypatch.setattr(adapter, "get_balances", balances)
+    monkeypatch.setattr(adapter, "_get_account_filters", account_filters)
+    monkeypatch.setattr(adapter, "get_symbol_rules", symbol_rules)
+    monkeypatch.setattr(adapter, "get_fee_schedule", fee_schedule)
+
+    market_buy = OrderRequest(
+        instrument=pair,
+        side=OrderSide.BUY,
+        order_type=OrderType.MARKET,
+        quantity=Decimal("0.1"),
+        client_order_id="preflight-stale-after-retry",
+        created_at=clock.now_utc(),
+    )
+
+    try:
+        with pytest.raises(ExchangeAdapterError) as stale:
+            await adapter.submit_order(market_buy)
+        assert stale.value.code is ExchangeErrorCode.UNAVAILABLE
+        assert post_calls == 0
+        assert not any(method == "POST" for method, _path in read_calls)
+        assert adapter._journal_get(market_buy.client_order_id) is None
+    finally:
+        await adapter.close()
+
