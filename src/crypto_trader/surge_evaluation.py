@@ -2836,6 +2836,65 @@ def _event_window_for_row(
     )
 
 
+def _surge_event_execution_price_metrics(
+    event: SurgeEventEpisodeResult,
+    source_row: SurgeCohortRow,
+    selected_window: _SurgeWindow | None,
+    event_high: Decimal | None,
+    raw_entry: Decimal | None,
+    entry_value: Decimal | None,
+    exit_value: Decimal | None,
+    cost_complete: bool,
+) -> tuple[Decimal | None, Decimal | None, Decimal | None, Decimal | None, Decimal | None]:
+    """Apply the established row-level EQ, CR, GB, MAE and entry-cost formulas."""
+    low = source_row.base_low
+    entry_low_quality = (
+        (entry_value - low) / (event_high - low)
+        if (
+            event.is_early_event and entry_value is not None
+            and event_high is not None and event_high > low
+        ) else None
+    )
+    capture_ratio = (
+        (exit_value - entry_value) / (event_high - entry_value)
+        if (
+            event.is_early_event and cost_complete
+            and entry_value is not None and exit_value is not None
+            and event_high is not None and event_high > entry_value
+        ) else None
+    )
+    exit_giveback = (
+        (event_high - exit_value) / (event_high - low)
+        if (
+            event.is_early_event and cost_complete
+            and exit_value is not None and event_high is not None
+            and event_high > low
+        ) else None
+    )
+    future_lows = (
+        tuple(candle.low for candle in selected_window.future)
+        if selected_window is not None else ()
+    )
+    adverse_excursion = (
+        max(_ZERO, (entry_value - min(future_lows)) / entry_value)
+        if entry_value is not None and future_lows else None
+    )
+    entry_cost_fraction = (
+        (entry_value - raw_entry) / (event_high - low)
+        if (
+            entry_value is not None and raw_entry is not None
+            and event_high is not None and event_high > low
+        ) else None
+    )
+    return (
+        entry_low_quality,
+        capture_ratio,
+        exit_giveback,
+        adverse_excursion,
+        entry_cost_fraction,
+    )
+
+
 def _build_surge_event_execution_result(
     event: SurgeEventEpisodeResult,
     episode_rows: Sequence[SurgeCohortRow],
@@ -2907,43 +2966,21 @@ def _build_surge_event_execution_result(
         and naive_row.feature_as_of < target_upper_bound
         and timedelta(0) <= target_upper_bound - naive_row.outcome_start_at <= event.tau
     )
-    entry_low_quality = (
-        (entry_value - low) / (event_high - low)
-        if (
-            event.is_early_event and entry_value is not None
-            and event_high is not None and event_high > low
-        ) else None
-    )
-    capture_ratio = (
-        (exit_value - entry_value) / (event_high - entry_value)
-        if (
-            event.is_early_event and cost_complete
-            and entry_value is not None and exit_value is not None
-            and event_high is not None and event_high > entry_value
-        ) else None
-    )
-    exit_giveback = (
-        (event_high - exit_value) / (event_high - low)
-        if (
-            event.is_early_event and cost_complete
-            and exit_value is not None and event_high is not None
-            and event_high > low
-        ) else None
-    )
-    future_lows = (
-        [candle.low for candle in selected_window.future]
-        if selected_window is not None else []
-    )
-    adverse_excursion = (
-        max(_ZERO, (entry_value - min(future_lows)) / entry_value)
-        if entry_value is not None and future_lows else None
-    )
-    entry_cost_fraction = (
-        (entry_value - raw_entry) / (event_high - low)
-        if (
-            entry_value is not None and raw_entry is not None
-            and event_high is not None and event_high > low
-        ) else None
+    (
+        entry_low_quality,
+        capture_ratio,
+        exit_giveback,
+        adverse_excursion,
+        entry_cost_fraction,
+    ) = _surge_event_execution_price_metrics(
+        event,
+        source_row,
+        selected_window,
+        event_high,
+        raw_entry,
+        entry_value,
+        exit_value,
+        cost_complete,
     )
     return SurgeEventExecutionResult(
         event_evaluation_id=event.event_evaluation_id,
