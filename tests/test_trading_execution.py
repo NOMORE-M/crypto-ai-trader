@@ -30,6 +30,7 @@ from crypto_trader.trading_execution import (
     PaperPortfolioError,
     PaperVenueFilterEvidenceProvider,
     SQLitePaperTradingStore,
+    TradingExecutionError,
     TradingExecutionModule,
 )
 
@@ -5758,3 +5759,198 @@ async def test_legacy_fill_without_venue_filter_evaluation_remains_reconcilable(
     assert restored.fills[0].venue_filter_evaluation_id is None
     assert reopened.store.reconcile("USDT").consistent
     await reopened.close()
+
+
+@pytest.mark.asyncio
+async def test_open_buy_without_ask_resumes_once_after_restart(tmp_path) -> None:
+    instrument = make_instrument()
+    clock = FakeClock()
+    database_path = str(tmp_path / "open-buy-restart.sqlite3")
+    module, source = make_module(
+        instrument,
+        clock,
+        database_path=database_path,
+        fee_rate=Decimal("0.001"),
+    )
+    order = make_order(instrument, clock, "open-buy-restart")
+    source.set_quote(instrument, last="100", bid="99", ask=None)
+
+    waiting = await module.submit_order(order)
+
+    assert waiting.status is OrderStatus.OPEN
+    assert waiting.filled_quantity == Decimal("0")
+    pending = await module.get_order_details(order.client_order_id)
+    assert pending is not None
+    assert pending.fills == ()
+    await module.close()
+
+    clock.advance(timedelta(seconds=1))
+    restarted, restarted_source = make_module(
+        instrument,
+        clock,
+        database_path=database_path,
+        fee_rate=Decimal("0.001"),
+    )
+    restored = await restarted.get_order_details(order.client_order_id)
+    assert restored is not None
+    assert restored.result.status is OrderStatus.OPEN
+    assert restored.fills == ()
+
+    # Replaying the same client order identity returns the persisted OPEN state;
+    # it does not place an additional order or fill before the matcher cycle.
+    retry = await restarted.submit_order(order)
+    assert retry == restored.result
+    assert (await restarted.get_order_details(order.client_order_id)).fills == ()
+
+    restarted_source.set_quote(
+        instrument,
+        last="101",
+        bid="100",
+        ask="102",
+        observed_at=clock.now_utc(),
+    )
+    resumed = (await restarted.process_open_orders())[0]
+
+    assert resumed.status is OrderStatus.FILLED
+    assert resumed.filled_quantity == Decimal("1")
+    details = await restarted.get_order_details(order.client_order_id)
+    assert details is not None
+    assert len(details.fills) == 1
+    assert details.fills[0].quote_observed_at == clock.now_utc()
+    assert details.fills[0].reference_price == Decimal("102")
+    assert details.fills[0].fee_amount == Decimal("0.102")
+    assert (await restarted.get_position(instrument)).quantity == Decimal("1")
+    assert restarted.store._connection.execute(
+        "SELECT COUNT(*) FROM paper_orders WHERE client_order_id = ?",
+        (order.client_order_id,),
+    ).fetchone()[0] == 1
+    assert restarted.reconciliation_report().consistent
+    await restarted.close()
+
+
+@pytest.mark.asyncio
+async def test_completed_paper_fill_replay_is_rejected_and_reconcile_is_read_only() -> None:
+    instrument = make_instrument()
+    clock = FakeClock()
+    module, _source = make_module(
+        instrument,
+        clock,
+        fee_rate=Decimal("0.001"),
+    )
+    order = make_order(instrument, clock, "completed-fill-replay")
+    assert module.store.create_order(order, clock.now_utc())
+    ticker = MarketTicker(
+        instrument=instrument,
+        observed_at=clock.now_utc(),
+        last_price=Decimal("100"),
+        bid_price=Decimal("99"),
+        ask_price=Decimal("101"),
+    )
+
+    first = module.store.apply_fill(
+        order,
+        quantity=Decimal("1"),
+        price=Decimal("101"),
+        fee=Decimal("0.101"),
+        mark_price=Decimal("100"),
+        filled_at=clock.now_utc(),
+        ticker=ticker,
+        fee_rate=Decimal("0.001"),
+        slippage_basis_points=Decimal("0"),
+    )
+    assert first.result.status is OrderStatus.FILLED
+    before_replay = _paper_money_snapshot(module)
+    order_changes_before_replay = module.store._connection.total_changes
+
+    with pytest.raises(TradingExecutionError, match="Only an open paper order can receive a fill"):
+        module.store.apply_fill(
+            order,
+            quantity=Decimal("1"),
+            price=Decimal("101"),
+            fee=Decimal("0.101"),
+            mark_price=Decimal("100"),
+            filled_at=clock.now_utc(),
+            ticker=ticker,
+            fee_rate=Decimal("0.001"),
+            slippage_basis_points=Decimal("0"),
+        )
+
+    assert _paper_money_snapshot(module) == before_replay
+    assert module.store._connection.total_changes == order_changes_before_replay
+    retry = await module.submit_order(order)
+    assert retry == first.result
+    details = await module.get_order_details(order.client_order_id)
+    assert details is not None
+    assert len(details.fills) == 1
+
+    changes_before_audit = module.store._connection.total_changes
+    first_report = module.reconciliation_report()
+    second_report = module.reconciliation_report()
+    assert first_report.consistent
+    assert first_report == second_report
+    assert module.store._connection.total_changes == changes_before_audit
+    assert _paper_money_snapshot(module) == before_replay
+    await module.close()
+
+
+@pytest.mark.asyncio
+async def test_fill_accepts_inclusive_submission_and_fill_timestamp_boundaries() -> None:
+    instrument = make_instrument()
+    clock = FakeClock()
+    module, _source = make_module(instrument, clock)
+    submitted_at = clock.now_utc()
+    order = make_order(instrument, clock, "inclusive-fill-time-boundary")
+    assert module.store.create_order(order, submitted_at)
+    ticker = MarketTicker(
+        instrument=instrument,
+        observed_at=submitted_at,
+        last_price=Decimal("100"),
+        bid_price=Decimal("99"),
+        ask_price=Decimal("101"),
+    )
+
+    details = module.store.apply_fill(
+        order,
+        quantity=Decimal("1"),
+        price=Decimal("101"),
+        fee=Decimal("0"),
+        mark_price=Decimal("100"),
+        filled_at=submitted_at,
+        ticker=ticker,
+        fee_rate=Decimal("0"),
+        slippage_basis_points=Decimal("0"),
+    )
+
+    assert details.result.status is OrderStatus.FILLED
+    assert len(details.fills) == 1
+    assert details.fills[0].quote_observed_at == submitted_at
+    assert details.fills[0].filled_at == submitted_at
+    assert module.reconciliation_report().consistent
+    await module.close()
+
+
+@pytest.mark.asyncio
+async def test_ticker_freshness_boundary_is_inclusive_and_just_over_is_stale() -> None:
+    instrument = make_instrument()
+    clock = FakeClock()
+    module, _source = make_module(instrument, clock)
+    boundary_quote = MarketTicker(
+        instrument=instrument,
+        observed_at=clock.now_utc() - timedelta(seconds=10),
+        last_price=Decimal("100"),
+        bid_price=Decimal("99"),
+        ask_price=Decimal("101"),
+    )
+    module._validate_market_ticker(instrument, boundary_quote)
+
+    just_stale_quote = MarketTicker(
+        instrument=instrument,
+        observed_at=clock.now_utc() - timedelta(seconds=10, microseconds=1),
+        last_price=Decimal("100"),
+        bid_price=Decimal("99"),
+        ask_price=Decimal("101"),
+    )
+    with pytest.raises(PaperPortfolioError, match="Market ticker is stale"):
+        module._validate_market_ticker(instrument, just_stale_quote)
+    await module.close()
+
