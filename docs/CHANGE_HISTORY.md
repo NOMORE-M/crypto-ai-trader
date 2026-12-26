@@ -2567,8 +2567,27 @@ VM result: fresh exact-head Ruff, strict mypy and pytest validation pending.
 - **Result boundary:** deterministic synthetic point-in-time cohort and quote/fill replay correctness only. No owner data, real-data replay, training, backfill, held-out economic/OOS evaluation or market-performance claim.
 - **Safety:** production labels/features/decisions/routing/promotion were not changed; issue #94 remains OPEN / NOT ACCEPTED and paper/live-disabled safeguards remain in force.
 
-## PR #427 — docs(audit): W1 paper simulator Binance Spot filter fidelity
-- Merged (UTC): pending
-- Merge commit: pending
-- Pull request: [#427](https://github.com/NOMORE-M/crypto-ai-trader/pull/427)
-- Summary: Recorded W1's read-only paper-simulator versus Binance Spot filter-fidelity audit, including the LIMIT/MARKET behaviour matrix, missing venue-filter fidelity boundaries, and W1-to-W2 handoff H-W1-to-W2-015.
+## PR #428 — fix(exchanges): honor MARKET notional applicability flags
+- Merged (UTC): 2026-12-25 16:55:37 UTC
+- Merge commit: [c3ab836a0e08a52f53d2c88a1ce358c13079cddf](https://github.com/NOMORE-M/crypto-ai-trader/commit/c3ab836a0e08a52f53d2c88a1ce358c13079cddf)
+- Pull request: [#428](https://github.com/NOMORE-M/crypto-ai-trader/pull/428)
+- Summary: Corrected SymbolRules missing-reference validation for MARKET orders when NOTIONAL min/max applicability flags are false, preserving LIMIT and enabled-MARKET fail-closed checks with targeted synthetic regressions; also cleared three pre-existing W1 script Ruff findings without behavior changes.
+
+
+## PR #435 — feat(research): add synthetic-only Q_t four-state outcome labels (26 December 2026)
+
+- Merged (UTC): pending.
+- Merge commit: pending.
+- Pull request: [#435](https://github.com/NOMORE-M/crypto-ai-trader/pull/435).
+- Summary: Added an isolated synthetic-only Q_t four-state label constructor and typed outcome/exclusion records for the eight accepted 5m-base horizons and deduplicated primary/challenger tau variants. Uses Decimal +5%/-6% barriers, stop-first same-candle handling, full-horizon integrity/completeness checks, explicit censor reasons, horizon-neutral Q-episode IDs and distinct horizon/tau evaluation IDs.
+- Scope: Research-only module, synthetic tests, design note, <=10-line change fragment, W2 coordination and README status. No production label, model, training, calibration, inference, cohort or execution changes.
+- Exact owner VMware validation: pending; no local pytest, Ruff or mypy result is claimed.
+
+
+## PR #437 — docs(review): approve W1 Binance MARKET notional applicability fix (26 December 2026)
+
+- Merged (UTC): pending.
+- Merge commit: pending.
+- Pull request: [#437](https://github.com/NOMORE-M/crypto-ai-trader/pull/437).
+- Summary: Added W2's independent source-level post-merge review of W1 PR #428. Verified order-type and independent MARKET min/max applicability gates, no-reference false/false MARKET path, enabled-bound fail-closed behavior, LIMIT submitted-price min/max logic, exact regression fixtures, and lane boundaries. Formal verdict: APPROVED.
+- Evidence: Records the existing exact-head owner VMware PASS and CI evidence from PR #428; no new tests, lint or type checks were run by this review.

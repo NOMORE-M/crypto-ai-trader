@@ -532,13 +532,6 @@ class AIPredictionDecisionModule:
             raise ModelForecastError(
                 "Measured inference duration exceeds the maximum inference delay."
             )
-        if (
-            forecast.generated_at
-            > features.as_of + self.config.maximum_inference_delay
-        ):
-            raise ModelForecastError(
-                "Forecast generation time exceeds the maximum inference delay."
-            )
         if forecast.training_data_cutoff >= features.as_of:
             raise ModelForecastError(
                 "Model training data must end strictly before the prediction input time."

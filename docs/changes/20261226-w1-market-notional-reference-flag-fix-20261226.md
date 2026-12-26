@@ -1,0 +1,5 @@
+- **Issue #425:** corrected missing-reference validation so MARKET `NOTIONAL` bounds whose independent apply flags are false do not force a reference-price lookup; LIMIT and applicable MARKET bounds remain fail-closed.
+- **Regression:** updated the false/false `NOTIONAL` exchangeInfo fixture to validate MARKET with `reference_price=None`; added minimum-enabled / maximum-enabled missing-reference tests and a LIMIT min-notional control using its own limit price.
+- **Quality-gate cleanup:** removed three existing Ruff findings in W1-owned `scripts/evidence_run.py` (UP034, B905 with semantics-preserving `strict=False`, and F541); no runtime behavior changed. The findings were present on both pre-#423 and current main.
+- **Validation:** no local pytest, Ruff or mypy run claimed. Owner VMware exact-base/head `scripts/vm_test.sh --no-merge` is required before merge.
+- **Safety:** exchange filter validation and synthetic tests only; no authenticated order, live/testnet, owner data, credentials, capture, training, replay, OOS/economic evaluation or promotion.
