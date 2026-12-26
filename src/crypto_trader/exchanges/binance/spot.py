@@ -553,6 +553,13 @@ class BinanceSpotAdapter:
             raw_filters,
             account_symbol_filters,
         )
+        return self._symbol_rules_from_filter_map(instrument, filters)
+
+    def _symbol_rules_from_filter_map(
+        self,
+        instrument: Instrument,
+        filters: Mapping[str, Mapping[str, Any]],
+    ) -> SymbolRules:
         price = filters.get("PRICE_FILTER", {})
         lot = filters.get("LOT_SIZE", {})
         market_lot = filters.get("MARKET_LOT_SIZE", {})
@@ -662,6 +669,144 @@ class BinanceSpotAdapter:
                 self._required_positive_filter_value(max_position, "maxPosition")
                 if max_position is not None else None
             ),
+        )
+
+    @staticmethod
+    def _filter_payload_completeness(
+        raw_filters: object,
+    ) -> tuple[tuple[str, ...], tuple[str, ...], tuple[str, ...], tuple[str, ...]]:
+        """Inventory recognised, duplicate and unknown filter metadata without guessing."""
+        if not isinstance(raw_filters, list):
+            return (), (), (), ("filters_field_missing_or_malformed",)
+        required_fields: dict[str, tuple[str, ...]] = {
+            "PRICE_FILTER": ("minPrice", "maxPrice", "tickSize"),
+            "LOT_SIZE": ("minQty", "maxQty", "stepSize"),
+            "MARKET_LOT_SIZE": ("minQty", "maxQty", "stepSize"),
+            "MIN_NOTIONAL": ("minNotional", "applyToMarket", "avgPriceMins"),
+            "NOTIONAL": (
+                "minNotional", "maxNotional", "applyMinToMarket",
+                "applyMaxToMarket", "avgPriceMins",
+            ),
+            "PERCENT_PRICE": ("multiplierUp", "multiplierDown", "avgPriceMins"),
+            "PERCENT_PRICE_BY_SIDE": (
+                "bidMultiplierUp", "bidMultiplierDown", "askMultiplierUp",
+                "askMultiplierDown", "avgPriceMins",
+            ),
+            "MAX_NUM_ORDERS": ("maxNumOrders",),
+            "EXCHANGE_MAX_NUM_ORDERS": ("maxNumOrders",),
+            "MAX_POSITION": ("maxPosition",),
+        }
+        known_non_applicable = {
+            "ICEBERG_PARTS",
+            "MAX_NUM_ALGO_ORDERS",
+            "MAX_NUM_ICEBERG_ORDERS",
+            "TRAILING_DELTA",
+        }
+        filter_types: list[str] = []
+        unknown: set[str] = set()
+        seen: set[str] = set()
+        duplicates: set[str] = set()
+        reasons: list[str] = []
+        for index, item in enumerate(raw_filters):
+            if not isinstance(item, dict):
+                reasons.append(f"filter_row_malformed:{index}")
+                continue
+            filter_type = item.get("filterType")
+            if not isinstance(filter_type, str) or not filter_type.strip():
+                reasons.append(f"filter_type_missing:{index}")
+                continue
+            filter_type = filter_type.strip()
+            filter_types.append(filter_type)
+            if filter_type in seen:
+                duplicates.add(filter_type)
+            seen.add(filter_type)
+            if filter_type in required_fields:
+                missing = tuple(
+                    name for name in required_fields[filter_type] if name not in item
+                )
+                if missing:
+                    reasons.append(
+                        f"filter_fields_missing:{filter_type}:{','.join(missing)}"
+                    )
+            elif filter_type not in known_non_applicable:
+                unknown.add(filter_type)
+        if duplicates:
+            reasons.append("duplicate_filter_types")
+        if unknown:
+            reasons.append("unrecognised_filter_types")
+        return (
+            tuple(sorted(seen)),
+            tuple(sorted(unknown)),
+            tuple(sorted(duplicates)),
+            tuple(reasons),
+        )
+
+    async def get_symbol_filter_snapshot(
+        self,
+        instrument: Instrument,
+    ) -> BinanceSpotFilterSnapshot:
+        """Capture the public exchangeInfo filter set without account-filter merging."""
+        self._validate_instrument(instrument)
+        payload = await self._public_signed_host_get(
+            "/api/v3/exchangeInfo",
+            {"symbol": self._symbol(instrument)},
+        )
+        observed_at = self._clock.now_utc()
+        symbols = payload.get("symbols", []) if isinstance(payload, dict) else []
+        if len(symbols) != 1 or not isinstance(symbols[0], dict):
+            raise ExchangeAdapterError(
+                ExchangeErrorCode.INVALID_SYMBOL,
+                "Binance symbol metadata was not found.",
+            )
+        symbol = symbols[0]
+        raw_filters = symbol.get("filters") if "filters" in symbol else None
+        try:
+            canonical_filters = json.dumps(
+                raw_filters,
+                sort_keys=True,
+                separators=(",", ":"),
+                ensure_ascii=True,
+            )
+        except (TypeError, ValueError) as exc:
+            raise ExchangeAdapterError(
+                ExchangeErrorCode.INVALID_SYMBOL,
+                "Binance symbol filter payload could not be canonicalised.",
+            ) from exc
+        payload_hash = hashlib.sha256(canonical_filters.encode("utf-8")).hexdigest()
+        filter_types, unknown_types, duplicate_types, completeness_reasons = (
+            self._filter_payload_completeness(raw_filters)
+        )
+        reasons = list(completeness_reasons)
+        venue_symbol = symbol.get("symbol")
+        expected_symbol = self._symbol(instrument)
+        if not isinstance(venue_symbol, str) or venue_symbol != expected_symbol:
+            reasons.append("symbol_identity_mismatch")
+            venue_symbol = str(venue_symbol) if venue_symbol is not None else ""
+        if symbol.get("status") != "TRADING":
+            reasons.append("symbol_not_trading")
+        if symbol.get("isSpotTradingAllowed") is False:
+            reasons.append("spot_trading_not_allowed")
+        rules: SymbolRules | None = None
+        if isinstance(raw_filters, list):
+            try:
+                public_filters = self._build_symbol_filter_map(raw_filters, None)
+                rules = self._symbol_rules_from_filter_map(instrument, public_filters)
+            except (ExchangeAdapterError, ValueError, TypeError):
+                reasons.append("recognised_filter_parse_failed")
+        return BinanceSpotFilterSnapshot(
+            instrument=instrument,
+            venue_symbol=venue_symbol,
+            source="binance_spot_rest:/api/v3/exchangeInfo",
+            observed_at=observed_at,
+            parser_schema_version="binance-spot-symbol-filters-v1",
+            raw_filters_json=canonical_filters,
+            raw_filter_sha256=payload_hash,
+            filter_types=filter_types,
+            unknown_filter_types=unknown_types,
+            duplicate_filter_types=duplicate_types,
+            completeness_state="complete" if not reasons else "unknown",
+            completeness_reasons=tuple(dict.fromkeys(reasons)),
+            rules=rules,
         )
 
     async def _get_percent_price_reference(
