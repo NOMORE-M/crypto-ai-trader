@@ -4338,6 +4338,8 @@ class TradingExecutionModule(OrderExecutor):
         self,
         order: OrderRequest,
         ticker: MarketTicker,
+        *,
+        venue_filter_evaluation_id: int | None = None,
     ) -> OrderResult:
         details = self.store.get_order_details(order.client_order_id)
         if details is None:
@@ -4431,6 +4433,7 @@ class TradingExecutionModule(OrderExecutor):
                 ticker,
                 self.config.fee_rate,
                 self.config.slippage_basis_points,
+                venue_filter_evaluation_id=venue_filter_evaluation_id,
             )
         except TradingExecutionError as exc:
             self.store.set_order_state(
