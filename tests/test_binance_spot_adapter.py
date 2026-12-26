@@ -1577,8 +1577,8 @@ async def test_binance_market_buy_without_ask_fails_closed_and_limit_buy_uses_li
     ticker = MarketTicker(
         instrument=pair,
         observed_at=clock.now_utc(),
-        last_price=Decimal("100"),
-        bid_price=Decimal("99"),
+        last_price=Decimal("80"),
+        bid_price=Decimal("79"),
         ask_price=None,
     )
 
@@ -1665,6 +1665,14 @@ async def test_binance_market_buy_without_ask_fails_closed_and_limit_buy_uses_li
         monkeypatch.setattr(adapter, "get_fee_schedule", fee_schedule)
 
         limit_buy = order(clock, pair)
+        validate_available_balance = adapter._validate_available_balance
+
+        def assert_submitted_limit_price(candidate, available, reference_price, schedule):
+            assert candidate == limit_buy
+            assert reference_price == Decimal("100")
+            validate_available_balance(candidate, available, reference_price, schedule)
+
+        monkeypatch.setattr(adapter, "_validate_available_balance", assert_submitted_limit_price)
         await adapter._validate_order_submission_preflight(limit_buy)
         assert events == [
             "ticker",
