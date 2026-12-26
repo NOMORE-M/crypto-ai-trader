@@ -85,10 +85,9 @@ For the twelve base candles `i = 1,...,12`, compute eleven true ranges using the
 TR_i = max(H_i - L_i, abs(H_i - C_{i-1}), abs(L_i - C_{i-1}))
 R_base = ((base_high - L) / L) / median(TR_i / C_{i-1}, i=2,...,12)
 ```
-[
-R_{base}=\frac{(base\_high-L)/L}
-{\operatorname{median}_{i=2,...,12}(TR_i/C_{i-1})}
-\]
+```text
+R_base = ((base_high - L) / L) / median(TR_i / C_{i-1}, i=2,...,12)
+```
 
 Both numerator and denominator are dimensionless. The numerator is the already-frozen Q_t base width; the denominator is typical one-bar true range as a fraction of the prior close inside that same base. No extra pre-base candle is needed.
 
@@ -183,7 +182,7 @@ For a future, separately versioned Q_t early-forecast DTO, use explicit distinct
 - `feature_available_at`: actual time the completed feature candle/row was received and available to the application (the Q_t row's existing `available_at`).
 - `inference_started_at` and `inference_completed_at`: injected-clock runtime times around the synchronous model call; completion is not necessarily public warning availability.
 - `forecast_available_at`: actual UTC time the forecast has completed inference, validation and packaging and is first available to the downstream consumer. Capture it at publication/hand-off time; require it not to precede feature availability or inference completion.
-- `first_future_candle_open_at`: the label/execution anchor (feature\_as\_of+1ms). This event-time boundary is not a receipt or processing timestamp.
+- `first_future_candle_open_at`: the label/execution anchor `feature_as_of + 1 ms`. This event-time boundary is not a receipt or processing timestamp.
 - `order_submitted_at`: actual execution-layer submission timestamp, distinct from all forecast timestamps and no earlier than both forecast availability and the first future candle open.
 
 Credit a real-time warning only when `forecast_available_at < canonical_target_time`; compute earliest lead as canonical target upper-bound time minus `forecast_available_at`. Do not use `feature_as_of` or the production v2 `generated_at` field as proof that a warning was available then. Keep the production `ModelForecast` v2 reader/writer and its historical/event-time semantics unchanged.
