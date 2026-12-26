@@ -52,6 +52,9 @@ def make_episode(
         if onset is QTTargetOnsetType.OPEN_THROUGH_TARGET
         else TARGET_CLOSE
     )
+    if state is QTOutcomeState.NO_EVENT:
+        lower = None
+        upper = None
     if execution is QTOnsetExecutionStatus.COMPLETE_FILLED:
         if eq is None:
             eq = Decimal("0.20")
