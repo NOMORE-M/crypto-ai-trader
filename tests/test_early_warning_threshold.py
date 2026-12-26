@@ -827,3 +827,25 @@ def test_naive_breakout_uses_the_same_strict_pre_target_tau_window() -> None:
     metrics = result.candidate_metrics[0]
     assert metrics.naive_breakout_detected_early_event_count == 20
     assert metrics.naive_breakout_false_alert_episode_count == 0
+
+
+def test_cutoff_grid_rejects_values_outside_frozen_hundredth_steps() -> None:
+    days = complete_days()
+    fit_rows = make_partition_rows("calibration_fit", "fit", days)
+    audit_rows = make_partition_rows("validation_audit", "audit", AUDIT_DAYS)
+    with pytest.raises(ValueError, match="frozen"):
+        select(fit_rows, audit_rows, days, (Decimal("0.505"),))
+
+
+def test_no_event_cannot_carry_a_late_target_touch() -> None:
+    start = datetime(2026, 1, 5, 10, 0, tzinfo=UTC)
+    with pytest.raises(ValueError, match="no_event outcome"):
+        _row(
+            row_id="no-event-target",
+            q_episode_id="no-event-target",
+            partition="calibration_fit",
+            feature_as_of=start,
+            outcome_state=NO_EVENT,
+            target_touch_at=start + timedelta(minutes=20),
+            early_score="0.50",
+        )
