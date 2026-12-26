@@ -1008,10 +1008,12 @@ def _paper_fill_price_decomposition(
         raise PaperPortfolioError(
             f"paper_fill_execution_cost_assumptions_invalid:{fill.fill_id}"
         )
+    quote_last = fill.quote_last_price
     if (
-        fill.quantity * fill.price * fee_rate != fill.fee_amount
-        or not fill.quote_last_price.is_finite()
-        or fill.quote_last_price <= _ZERO
+        quote_last is None
+        or not quote_last.is_finite()
+        or quote_last <= _ZERO
+        or fill.quantity * fill.price * fee_rate != fill.fee_amount
         or not fill.price.is_finite()
         or fill.price <= _ZERO
         or not fill.quantity.is_finite()
@@ -1039,12 +1041,14 @@ def _paper_fill_price_decomposition(
                 f"paper_fill_execution_entry_cap_invalid:{fill.fill_id}"
             )
 
-    midquote = (bid + ask) / Decimal("2") if bid is not None and ask is not None else None
+    midquote = None
     spread_crossing = None
-    if midquote is not None:
-        spread_crossing = (
-            ask - midquote if order.side is OrderSide.BUY else midquote - bid
-        )
+    if bid is not None and ask is not None:
+        midquote = (bid + ask) / Decimal("2")
+        if order.side is OrderSide.BUY:
+            spread_crossing = ask - midquote
+        else:
+            spread_crossing = midquote - bid
     execution_residual = (
         fill.price - reference
         if order.side is OrderSide.BUY
@@ -1092,7 +1096,7 @@ def _build_fill_execution_diagnostics(
     ):
         raise PaperPortfolioError(f"paper_fill_amount_invalid:{fill.fill_id}")
 
-    filled_at = _diagnostic_timestamp(fill_time, "filled_at")
+    filled_at = _diagnostic_timestamp(fill.filled_at, "filled_at")
     quote_at = _diagnostic_timestamp(fill.quote_observed_at, "quote_observed_at")
     if submitted_at is not None and quote_at is not None and quote_at < submitted_at:
         raise PaperPortfolioError(
@@ -1199,12 +1203,19 @@ def build_paper_order_execution_diagnostics(
     ):
         raise PaperPortfolioError("paper_order_filled_quantity_mismatch")
     first_fill = None
-    if fill_slices and all(fill_time is not None for fill in details.fills):
-        first_id = min(
-            details.fills,
-            key=lambda fill: (_diagnostic_timestamp(fill_time, "filled_at"), fill.fill_id),
-        ).fill_id
-        first_fill = next(item for item in fill_slices if item.fill_id == first_id)
+    first_fill_candidates: list[
+        tuple[datetime, int, PaperFillExecutionDiagnostics]
+    ] = []
+    for fill, diagnostic in zip(details.fills, fill_slices, strict=True):
+        timestamp = _diagnostic_timestamp(fill.filled_at, "filled_at")
+        if timestamp is None:
+            first_fill_candidates = []
+            break
+        first_fill_candidates.append((timestamp, fill.fill_id, diagnostic))
+    if first_fill_candidates:
+        first_fill = min(
+            first_fill_candidates, key=lambda item: (item[0], item[1])
+        )[2]
 
     return PaperOrderExecutionDiagnostics(
         client_order_id=order.client_order_id,
@@ -2526,9 +2537,9 @@ class SQLitePaperTradingStore:
         open_entry_fees = _ZERO
 
         for fill in fills:
-            if fill_time is None:
+            if fill.filled_at is None:
                 raise PaperPortfolioError("paper_fill_filled_at_unknown")
-            fill_time = _aware_utc(fill_time, "paper fill filled_at")
+            fill_time = _aware_utc(fill.filled_at, "paper fill filled_at")
             if fill.fee_currency.strip().upper() != fill.instrument.quote_asset:
                 raise PaperPortfolioError("paper_fill_fee_currency_not_quote_asset")
             key = _instrument_key(fill.instrument)
