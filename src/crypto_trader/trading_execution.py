@@ -721,6 +721,8 @@ class PaperFillExecutionDiagnostics:
 
     fill_id: int
     quantity: Decimal
+    quote_observed_at: datetime | None
+    quote_selected_before_submission: bool
     submission_to_quote_ms: int | None
     quote_to_fill_ms: int | None
     submission_to_fill_ms: int | None
@@ -1095,9 +1097,23 @@ def _build_fill_execution_diagnostics(
     ):
         raise PaperPortfolioError(f"paper_fill_amount_invalid:{fill.fill_id}")
 
+    if details.is_protective_exit and not (
+        order.side is OrderSide.SELL
+        and order.order_type is OrderType.MARKET
+        and order.reduce_only
+    ):
+        raise PaperPortfolioError(
+            f"paper_order_protective_exit_provenance_invalid:{order.client_order_id}"
+        )
+
     filled_at = _diagnostic_timestamp(fill.filled_at, "filled_at")
     quote_at = _diagnostic_timestamp(fill.quote_observed_at, "quote_observed_at")
-    if submitted_at is not None and quote_at is not None and quote_at < submitted_at:
+    quote_selected_before_submission = (
+        submitted_at is not None
+        and quote_at is not None
+        and quote_at < submitted_at
+    )
+    if quote_selected_before_submission and not details.is_protective_exit:
         raise PaperPortfolioError(
             f"paper_fill_quote_before_submission:{fill.fill_id}"
         )
@@ -1121,8 +1137,14 @@ def _build_fill_execution_diagnostics(
     return PaperFillExecutionDiagnostics(
         fill_id=fill.fill_id,
         quantity=fill.quantity,
-        submission_to_quote_ms=_diagnostic_latency_ms(
-            submitted_at, quote_at, "submission_to_quote"
+        quote_observed_at=quote_at,
+        quote_selected_before_submission=quote_selected_before_submission,
+        submission_to_quote_ms=(
+            None
+            if quote_selected_before_submission
+            else _diagnostic_latency_ms(
+                submitted_at, quote_at, "submission_to_quote"
+            )
         ),
         quote_to_fill_ms=_diagnostic_latency_ms(
             quote_at, filled_at, "quote_to_fill"
