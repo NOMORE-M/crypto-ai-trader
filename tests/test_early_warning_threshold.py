@@ -928,3 +928,19 @@ def test_episode_starting_on_incomplete_day_is_excluded_even_if_later_rows_are_c
     )
     assert result.candidate_metrics[0].eligible_early_event_count == 20
     assert result.candidate_metrics[0].false_alert_episode_count == 0
+
+
+def test_selection_requires_a_validation_audit_population() -> None:
+    days = complete_days()
+    fit_rows = make_partition_rows("calibration_fit", "fit", days)
+    with pytest.raises(ValueError, match="validation_audit rows are required"):
+        select_early_warning_threshold(
+            fit_rows,
+            (),
+            days,
+            complete_validation_days=AUDIT_DAYS,
+            partition_manifest_id=PARTITION_MANIFEST_ID,
+            scan_ledger_manifest_id=SCAN_LEDGER_MANIFEST_ID,
+            calibration_attestation_id=CALIBRATION_ATTESTATION_ID,
+            candidate_thresholds=(Decimal("0.50"),),
+        )
