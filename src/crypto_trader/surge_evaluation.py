@@ -381,7 +381,10 @@ class QTEarlyForecastObservation:
     schema_version: int = QT_EARLY_FORECAST_SCHEMA_VERSION
 
     def __post_init__(self) -> None:
-        if type(self.schema_version) is not int or self.schema_version != QT_EARLY_FORECAST_SCHEMA_VERSION:
+        if (
+            type(self.schema_version) is not int
+            or self.schema_version != QT_EARLY_FORECAST_SCHEMA_VERSION
+        ):
             raise ValueError("Unsupported Q_t early-forecast schema version.")
         if self.schema_id != QT_EARLY_FORECAST_SCHEMA_ID:
             raise ValueError("Unsupported Q_t early-forecast schema identity.")
@@ -398,7 +401,9 @@ class QTEarlyForecastObservation:
             self.horizon_name != forecast.horizon.name
             or self.horizon_duration != forecast.horizon.duration
         ):
-            raise ValueError("Q_t early-forecast horizon identity does not match its source forecast.")
+            raise ValueError(
+                "Q_t early-forecast horizon identity does not match its source forecast."
+            )
         if (self.horizon_name, self.horizon_duration) not in DEFAULT_SURGE_HORIZONS:
             raise ValueError("Q_t early-forecast horizon is outside the frozen horizon set.")
         if (
@@ -461,7 +466,9 @@ class QTEarlyForecastObservation:
             if timestamp_value is not None and timestamp_value < feature_available_at:
                 raise ValueError(f"{timestamp_name} cannot precede feature-row availability.")
             if timestamp_value is not None and forecast_available_at < timestamp_value:
-                raise ValueError("Forecast availability cannot precede inference lifecycle timestamps.")
+                raise ValueError(
+                    "Forecast availability cannot precede inference lifecycle timestamps."
+                )
         if (
             inference_started_at is not None
             and inference_completed_at is not None
@@ -481,7 +488,9 @@ class QTEarlyForecastObservation:
             feature_as_of,
         )
         if self.feature_row_id != expected_row_id:
-            raise ValueError("Q_t early forecast feature_row_id does not match its exact feature row.")
+            raise ValueError(
+                "Q_t early forecast feature_row_id does not match its exact feature row."
+            )
 
     @property
     def features(self) -> PredictionFeatures:
