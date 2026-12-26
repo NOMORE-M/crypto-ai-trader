@@ -285,6 +285,7 @@ class ThresholdMetrics:
     exposure_provenance: Literal["CALLER_ATTESTED"]
     calibration_provenance: Literal["CALLER_ATTESTED"]
     status: Literal["EVALUABLE", "NOT_EVALUABLE"]
+    uncertainty_status: Literal["PROVISIONAL", "NOT_EVALUABLE"]
     not_evaluable_reasons: tuple[str, ...]
     eligible_early_event_count: int
     detected_event_count: int
@@ -818,10 +819,11 @@ def _poisson_upper_rate(
     complete_day_count: int,
     clusters: Sequence[_WeekCluster],
 ) -> Decimal:
-    """One-sided 95% Garwood-style bound, with weekly overdispersion inflation.
+    """Provisional one-sided Poisson-style diagnostic with reduced effective exposure.
 
     The Wilson-Hilferty approximation avoids an optional statistics dependency.
-    All symbols and episodes are first aggregated into calendar-week clusters.
+    Weekly Fano overdispersion reduces effective days; the result is not an exact
+    confidence bound under arbitrary dependence or overdispersion.
     """
     weekly_counts = [cluster.false_alerts for cluster in clusters]
     mean_weekly = sum(weekly_counts) / len(weekly_counts)
@@ -977,6 +979,9 @@ def _threshold_metrics(
     status: Literal["EVALUABLE", "NOT_EVALUABLE"] = (
         "NOT_EVALUABLE" if support.reasons else "EVALUABLE"
     )
+    uncertainty_status: Literal["PROVISIONAL", "NOT_EVALUABLE"] = (
+        "NOT_EVALUABLE" if support.reasons else "PROVISIONAL"
+    )
     meets_budget = (
         support.upper_bound <= FALSE_ALERT_BUDGET
         if support.upper_bound is not None
@@ -988,6 +993,7 @@ def _threshold_metrics(
         exposure_provenance="CALLER_ATTESTED",
         calibration_provenance="CALLER_ATTESTED",
         status=status,
+        uncertainty_status=uncertainty_status,
         not_evaluable_reasons=support.reasons,
         eligible_early_event_count=eligible_count,
         detected_event_count=detected_count,
