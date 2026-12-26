@@ -118,13 +118,32 @@ class BinanceAssetCommission:
 
 @dataclass(frozen=True, slots=True)
 class BinanceOrderFeeAttribution:
-    """Actual order commissions grouped by asset, never added across currencies."""
+    """Actual order commissions grouped by asset, never added across currencies.
+
+    The quote-equivalent amount is available only when every positive fee is
+    already denominated in the instrument's quote asset. No conversion is
+    inferred for base-asset or third-asset commissions.
+    """
 
     instrument: Instrument
     exchange_order_id: str
     commissions: tuple[BinanceAssetCommission, ...]
     trade_count: int
     observed_at: datetime
+
+    @property
+    def quote_equivalent_amount(self) -> Decimal | None:
+        """Return a proven quote-asset total, or None when evidence is incomplete.
+
+        A non-quote commission requires a separate, same-time conversion basis;
+        aggregated order attribution does not carry that evidence. An empty
+        trade result is unknown, while an observed all-zero fee history is zero.
+        """
+        if self.trade_count == 0 or any(
+            item.asset != self.instrument.quote_asset for item in self.commissions
+        ):
+            return None
+        return sum((item.amount for item in self.commissions), start=_ZERO)
 
     def __post_init__(self) -> None:
         if (
@@ -1536,8 +1555,13 @@ class BinanceSpotAdapter:
         unique_trades = self._unique_trade_rows(collected_trades)
         totals: dict[str, Decimal] = {}
         for trade in unique_trades:
+            if "commission" not in trade or trade["commission"] is None:
+                raise ExchangeAdapterError(
+                    ExchangeErrorCode.UNKNOWN,
+                    "Binance trade is missing its commission amount.",
+                )
             try:
-                amount = Decimal(str(trade.get("commission", "0")))
+                amount = Decimal(str(trade["commission"]))
             except (InvalidOperation, ValueError, TypeError) as exc:
                 raise ExchangeAdapterError(
                     ExchangeErrorCode.UNKNOWN,
@@ -2274,10 +2298,20 @@ class BinanceSpotAdapter:
             result.exchange_order_id,
         )
         if not attribution.commissions:
-            return result
+            if attribution.trade_count == 0:
+                # Missing trade rows do not prove zero cost; clear any partial
+                # order-response summary rather than retaining stale fee data.
+                return replace(result, fee_amount=None, fee_currency=None)
+            # Trade rows were observed and every validated commission was zero.
+            return replace(
+                result,
+                fee_amount=_ZERO,
+                fee_currency=instrument.quote_asset,
+            )
         if len(attribution.commissions) != 1:
             # OrderResult has one fee amount/currency pair. Never collapse or
-            # misrepresent fees paid in more than one asset.
+            # misrepresent fees paid in more than one asset: None means the
+            # complete fee is not representable here, never a zero fee.
             return replace(result, fee_amount=None, fee_currency=None)
         commission = attribution.commissions[0]
         return replace(
@@ -2700,6 +2734,33 @@ class BinanceSpotAdapter:
             unique_rows.append(row)
         return tuple(unique_rows)
 
+    @staticmethod
+    def _single_asset_commission_summary(
+        fills: Sequence[Mapping[str, Any]],
+    ) -> tuple[Decimal | None, str | None]:
+        """Return a complete single-asset summary; incomplete/mixed data is unknown."""
+        totals: dict[str, Decimal] = {}
+        for item in fills:
+            if "commission" not in item or item["commission"] is None:
+                return None, None
+            try:
+                amount = Decimal(str(item["commission"]))
+            except (InvalidOperation, ValueError, TypeError):
+                return None, None
+            if not amount.is_finite() or amount < _ZERO:
+                return None, None
+            if amount == _ZERO:
+                continue
+            raw_asset = item.get("commissionAsset")
+            if not isinstance(raw_asset, str) or not raw_asset.strip():
+                return None, None
+            asset = raw_asset.strip().upper()
+            totals[asset] = totals.get(asset, _ZERO) + amount
+        if len(totals) != 1:
+            return None, None
+        asset, amount = next(iter(totals.items()))
+        return amount, asset
+
     def _result_from_payload(self, payload: dict[str, Any]) -> OrderResult:
         status_text = str(payload.get("status", "UNKNOWN"))
         status = _STATUS.get(status_text, OrderStatus.UNKNOWN)
@@ -2707,17 +2768,7 @@ class BinanceSpotAdapter:
         quote_filled = Decimal(str(payload.get("cummulativeQuoteQty", "0")))
         average = quote_filled / filled if filled > _ZERO else None
         fills = self._unique_trade_rows(payload.get("fills", []))
-        commissions = [item for item in fills if Decimal(str(item.get("commission", "0"))) > _ZERO]
-        currencies = {str(item.get("commissionAsset")) for item in commissions}
-        fee = (
-            sum(
-                (Decimal(str(item["commission"])) for item in commissions),
-                start=_ZERO,
-            )
-            if commissions and len(currencies) == 1
-            else None
-        )
-        fee_currency = next(iter(currencies)) if fee is not None else None
+        fee, fee_currency = self._single_asset_commission_summary(fills)
         updated_ms = int(
             payload.get(
                 "updateTime",
