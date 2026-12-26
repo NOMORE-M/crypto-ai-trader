@@ -5800,7 +5800,9 @@ async def test_open_buy_without_ask_resumes_once_after_restart(tmp_path) -> None
     # it does not place an additional order or fill before the matcher cycle.
     retry = await restarted.submit_order(order)
     assert retry == restored.result
-    assert (await restarted.get_order_details(order.client_order_id)).fills == ()
+    retry_details = await restarted.get_order_details(order.client_order_id)
+    assert retry_details is not None
+    assert retry_details.fills == ()
 
     restarted_source.set_quote(
         instrument,
