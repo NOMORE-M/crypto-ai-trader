@@ -658,8 +658,12 @@ def _threshold_metrics(
     upper_bound: Decimal | None = None
     if not reasons:
         recall_ci, bootstrap_false_upper = _bootstrap_intervals(complete_weeks)
+        clustered_false_alerts = sum(
+            cluster.false_alerts for cluster in complete_weeks
+        )
+        clustered_complete_days = 7 * len(complete_weeks)
         garwood_upper = _poisson_upper_rate(
-            len(false_alerts), len(complete_days), complete_weeks
+            clustered_false_alerts, clustered_complete_days, complete_weeks
         )
         upper_bound = max(bootstrap_false_upper, garwood_upper)
 
@@ -960,9 +964,11 @@ def audit_early_warning_threshold(
     validation_days = set(days)
     if validation_days & calibration_days:
         raise ValueError("Calibration-fit and validation-audit UTC days must be disjoint.")
+    test_rows = (*temporal_test_rows, *unseen_instrument_test_rows)
     if any(
         row.feature_as_of.date() in validation_days
-        for row in (*temporal_test_rows, *unseen_instrument_test_rows)
+        or row.feature_as_of.date() in calibration_days
+        for row in test_rows
     ):
         raise ValueError("A complete UTC day cannot be shared by validation and test.")
     metrics = _threshold_metrics(audit_rows, selection.selected_threshold, days)
