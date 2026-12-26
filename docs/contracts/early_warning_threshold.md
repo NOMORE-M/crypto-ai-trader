@@ -204,7 +204,34 @@ episode/day population:
 Neither comparator may set or relax the selected early-probability cutoff.
 Keep per-H/tau reports separate.
 
-## 6. Implementation and evidence boundary
+## 6. Caller-attestation boundary
+
+The pure helper validates the shape and internal consistency of supplied
+partition IDs, calibration IDs, scan-ledger IDs, row IDs, score values,
+timestamps and complete-day manifests. The returned provenance labels are
+explicitly `CALLER_ATTESTED`: an identifier is not a signature, the helper
+does not open or authenticate an upstream split manifest or calibration
+artifact, and a supplied complete-day list does not independently prove that
+all 288 five-minute scans for every eligible instrument exist. The caller
+must retain and attest those source manifests outside this helper. The
+selection freezes the exact validation row IDs, validation-day set and a
+content fingerprint; the audit rejects changed or substituted validation
+rows. This detects post-selection input drift, but it does not upgrade
+caller attestations into independent provenance verification.
+
+EQ tie-breaking accepts only typed entry evidence that identifies the exact
+Q episode, H, tau and source row, and attests a fully filled, quantity-matched
+entry with complete entry fees. Missing or incomplete EQ evidence disables
+the EQ tie-break for all still-tied candidates. This is structural validation
+of supplied evidence, not verification against a paper ledger or exchange.
+
+The naive breakout comparator uses its supplied feature-close breakout
+availability timestamp only when it is within that row's tau deadline and,
+for an early event, strictly before the same canonical target time. It is
+counted once per physical Q episode as an early detection or false alert.
+A breakout at/after target is a miss for that event, not an early detection.
+
+## 7. Implementation and evidence boundary
 
 src/crypto_trader/early_warning_threshold.py is a pure research helper over
 already-calibrated four-state probability observations and supplied complete
@@ -222,8 +249,9 @@ Synthetic tests cover early-vs-any-surge scoring in both Q-episode evaluator
 paths, threshold feasibility and no-feasible outcomes, exact zero/one-alert
 Poisson exposure checks, deterministic tie order, insufficient
 days/events, adjacent-row episode deduplication, cross-partition purging,
-H/tau separation, actual availability before target, and validation/test
-isolation. No market result is produced by this contract. #347 currently
+H/tau separation, actual availability before target, validation/test
+isolation, attestation/input-drift checks, typed EQ evidence and naive
+breakout timing. No market result is produced by this contract. #347 currently
 admits zero exact historical ordinary-crypto Q_t rows. #94 remains OPEN /
 NOT ACCEPTED; Stage A HOLD / NOT STARTED; Stage B BLOCKED / NOT RE-SCOPED;
 TOWNS runner hard-locked.
