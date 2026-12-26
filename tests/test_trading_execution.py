@@ -3462,8 +3462,14 @@ async def test_missing_bid_at_protective_trigger_persists_failure_streak_and_bou
     assert rejection is not None
     assert "protective_monitor_quote_unavailable_halt" in rejection.rejection_reasons
 
-    assert sum("Protective quote outage started" in record.message for record in caplog.records) == 1
-    assert sum("new risk-increasing entries are halted" in record.message for record in caplog.records) == 1
+    assert sum(
+        "Protective quote outage started" in record.message
+        for record in caplog.records
+    ) == 1
+    assert sum(
+        "new risk-increasing entries are halted" in record.message
+        for record in caplog.records
+    ) == 1
 
     # A new valid executable bid clears the streak and services the latched exit.
     clock.advance(timedelta(seconds=1))
