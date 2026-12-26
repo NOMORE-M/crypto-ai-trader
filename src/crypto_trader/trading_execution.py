@@ -4701,15 +4701,14 @@ class TradingExecutionModule(OrderExecutor):
                         now,
                         ("protective_monitor_quote_unavailable_halt",),
                     )
-        if failures is None:
-            return
-        _LOGGER.warning(
-            "Protective quote unavailable for %s; consecutive failures=%d (%s)",
-            instrument.symbol,
-            failures,
-            type(error).__name__,
-        )
-        if failures == _PROTECTIVE_MONITOR_QUOTE_FAILURE_HALT_THRESHOLD:
+        if failures == 1:
+            _LOGGER.warning(
+                "Protective quote outage started for %s; consecutive failures=%d (%s)",
+                instrument.symbol,
+                failures,
+                type(error).__name__,
+            )
+        elif failures == _PROTECTIVE_MONITOR_QUOTE_FAILURE_HALT_THRESHOLD:
             _LOGGER.error(
                 "Protective monitor reached %d consecutive quote failures for %s; "
                 "new risk-increasing entries are halted",
@@ -4718,11 +4717,21 @@ class TradingExecutionModule(OrderExecutor):
             )
 
     async def _reset_protective_quote_unavailable(self, instrument: Instrument) -> None:
-        """Clear a plan's failure streak after a fresh, valid protective quote."""
+        """Clear a plan's failure streak after a fresh, executable protective quote."""
         async with self._order_lock:
+            plan = self.store.get_exit_plan(instrument)
+            previous_failures = (
+                plan.consecutive_quote_unavailable_count if plan is not None else 0
+            )
             self.store.reset_protective_quote_unavailable(
                 instrument,
                 self.clock.now_utc(),
+            )
+        if previous_failures > 0:
+            _LOGGER.info(
+                "Protective quote recovered for %s after %d consecutive failures",
+                instrument.symbol,
+                previous_failures,
             )
 
     def _maximum_entry_unit_cost_rejection_reason(
@@ -5551,7 +5560,6 @@ class TradingExecutionModule(OrderExecutor):
                 checked_at=now,
             )
             return None
-        await self._reset_protective_quote_unavailable(plan.instrument)
         digest = hashlib.sha256(
             _instrument_key(plan.instrument).encode("utf-8")
         ).hexdigest()[:16]
@@ -5580,6 +5588,12 @@ class TradingExecutionModule(OrderExecutor):
         )
         minimum_notional = plan.instrument.min_notional
         if execution_price is None:
+            await self._record_protective_quote_unavailable(
+                plan.instrument,
+                PaperPortfolioError(
+                    "Protective SELL requires a positive executable best bid."
+                ),
+            )
             self.store.defer_exit_plan(
                 plan.instrument,
                 reason="protective_exit_executable_price_unavailable",
@@ -5591,6 +5605,7 @@ class TradingExecutionModule(OrderExecutor):
                 checked_at=now,
             )
             return None
+        await self._reset_protective_quote_unavailable(plan.instrument)
         self.store.update_mark(
             plan.instrument, ticker.last_price, ticker.observed_at
         )
