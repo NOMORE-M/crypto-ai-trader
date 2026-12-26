@@ -3791,10 +3791,12 @@ class TradingExecutionModule(OrderExecutor):
         risk_limits: RiskLimits | None = None,
         config: PaperExecutionConfig | None = None,
         clock: Clock | None = None,
+        venue_filter_evidence_provider: PaperVenueFilterEvidenceProvider | None = None,
     ) -> None:
         self.config = config or PaperExecutionConfig.from_env()
         self.market_data_source = market_data_source
         self.clock = clock or SystemClock()
+        self.venue_filter_evidence_provider = venue_filter_evidence_provider
         self.store = SQLitePaperTradingStore(
             self.config.database_path,
             self.config.quote_asset,
@@ -3837,6 +3839,52 @@ class TradingExecutionModule(OrderExecutor):
             self.store.update_mark(position.instrument, ticker.last_price, ticker.observed_at)
         snapshot = self.store.build_risk_snapshot(instrument, now)
         return snapshot
+
+    async def _record_venue_filter_evaluation(
+        self,
+        order: OrderRequest,
+        ticker: MarketTicker,
+    ) -> tuple[int, str | None]:
+        """Record separate venue evidence; generic paper fills remain the default."""
+        evidence: object | None = None
+        fallback_reasons: tuple[str, ...] = ()
+        provider = self.venue_filter_evidence_provider
+        if provider is None:
+            fallback_reasons = ("venue_filter_evidence_provider_unavailable",)
+        else:
+            try:
+                evidence = await provider.get_order_filter_evidence(order, ticker)
+            except Exception as exc:
+                # Evidence failure never changes generic paper economics unless the
+                # operator explicitly selects the venue-fidelity gate below.
+                fallback_reasons = (
+                    f"venue_filter_evidence_error:{type(exc).__name__}",
+                )
+                _LOGGER.warning(
+                    "Venue filter evidence unavailable for paper order %s: %s",
+                    order.client_order_id,
+                    type(exc).__name__,
+                )
+        evaluation_id, fidelity_state, symbol_result, reason_codes = (
+            self.store.record_venue_filter_evaluation(
+                order,
+                evaluated_at=self.clock.now_utc(),
+                evidence=evidence,
+                fallback_reason_codes=fallback_reasons,
+            )
+        )
+        if (
+            self.config.require_venue_filter_fidelity
+            and (fidelity_state != "complete" or symbol_result != "pass")
+        ):
+            if fidelity_state != "complete":
+                reason = "venue_filter_fidelity_unknown"
+            else:
+                reason = "venue_symbol_filter_rejected"
+            if reason_codes:
+                reason = f"{reason}:{','.join(reason_codes)}"
+            return evaluation_id, reason
+        return evaluation_id, None
 
     async def submit_order(
         self,
@@ -3982,6 +4030,18 @@ class TradingExecutionModule(OrderExecutor):
                 )
                 return self._require_result(order.client_order_id)
 
+            venue_filter_evaluation_id, venue_filter_rejection = (
+                await self._record_venue_filter_evaluation(order, ticker)
+            )
+            if venue_filter_rejection is not None:
+                self.store.set_order_state(
+                    order.client_order_id,
+                    OrderStatus.REJECTED,
+                    now,
+                    (venue_filter_rejection,),
+                )
+                return self._require_result(order.client_order_id)
+
             defer_market_buy_without_ask = (
                 order.side is OrderSide.BUY
                 and order.order_type is OrderType.MARKET
@@ -4019,12 +4079,20 @@ class TradingExecutionModule(OrderExecutor):
             # A MARKET BUY without an ask stays resting. LIMIT BUYs have
             # already been validated against their submitted order price.
             if order.side is OrderSide.BUY and ticker.ask_price is None:
-                return await self._match_order(order, ticker)
+                return await self._match_order(
+                    order,
+                    ticker,
+                    venue_filter_evaluation_id=venue_filter_evaluation_id,
+                )
 
             # Do not persist a last-trade mark or run a risk snapshot for a SELL
             # that has no executable bid. Leave it resting for the next quote.
             if order.side is OrderSide.SELL and ticker.bid_price is None:
-                return await self._match_order(order, ticker)
+                return await self._match_order(
+                    order,
+                    ticker,
+                    venue_filter_evaluation_id=venue_filter_evaluation_id,
+                )
 
             # A valid quote can update the mark only after execution preflight succeeds.
             self.store.update_mark(
@@ -4043,7 +4111,11 @@ class TradingExecutionModule(OrderExecutor):
                 )
                 return self._require_result(order.client_order_id)
 
-            return await self._match_order(order, ticker)
+            return await self._match_order(
+                order,
+                ticker,
+                venue_filter_evaluation_id=venue_filter_evaluation_id,
+            )
 
     def _validate_order_contract(self, order: OrderRequest) -> str | None:
         instrument = order.instrument
