@@ -14,6 +14,7 @@ from crypto_trader.q_t_features_v2 import (
     QT_V2_CONTINUOUS_FEATURE_NAMES,
     QT_V2_MISSINGNESS_FEATURE_NAMES,
     QT_V2_VECTOR_FEATURE_NAMES,
+    QTFeatureV2CandidateBundle,
     QTMicrostructureObservation,
     build_qt_v2_candidate_bundle,
 )
@@ -77,7 +78,7 @@ def build(
     *,
     observation: QTMicrostructureObservation | None = None,
     available_at: datetime | None = None,
-):
+) -> QTFeatureV2CandidateBundle:
     feature_as_of = candles[20].close_time
     return build_qt_v2_candidate_bundle(
         candles,
@@ -267,22 +268,27 @@ def test_zero_median_within_base_true_range_is_missing_not_zero() -> None:
 
 
 @pytest.mark.parametrize(
-    ("observation_kwargs", "reason"),
+    ("case", "reason"),
     [
-        ({"instrument": make_instrument("OTHER/USDT")}, "microstructure_instrument_identity_mismatch"),
-        ({"timeframe": "1m"}, "microstructure_timeframe_mismatch"),
-        (
-            {"candle_open_time": BASE + FIVE_MINUTES * 19},
-            "microstructure_candle_open_time_mismatch",
-        ),
+        ("instrument", "microstructure_instrument_identity_mismatch"),
+        ("timeframe", "microstructure_timeframe_mismatch"),
+        ("candle_open_time", "microstructure_candle_open_time_mismatch"),
     ],
 )
 def test_wrong_microstructure_identity_timeframe_or_candle_is_excluded(
-    observation_kwargs: dict[str, object],
+    case: str,
     reason: str,
 ) -> None:
     candles = make_candles()
-    observation = make_observation(candles, **observation_kwargs)
+    if case == "instrument":
+        observation = make_observation(candles, instrument=make_instrument("OTHER/USDT"))
+    elif case == "timeframe":
+        observation = make_observation(candles, timeframe="1m")
+    else:
+        observation = make_observation(
+            candles,
+            candle_open_time=BASE + FIVE_MINUTES * 19,
+        )
 
     bundle = build(candles, observation=observation)
 
