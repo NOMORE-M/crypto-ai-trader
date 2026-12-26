@@ -726,6 +726,7 @@ class SurgeEventExecutionResult:
     source_row_ids: tuple[str, ...]
     selected_source_row_id: str | None
     selected_feature_row_id: str | None
+    selected_feature_as_of: datetime | None
     first_warning_available_at: datetime | None
     first_warning_feature_as_of: datetime | None
     first_alert_available_at: datetime | None
@@ -2956,6 +2957,9 @@ def _build_surge_event_execution_result(
         source_row_ids=event.source_row_ids,
         selected_source_row_id=selected_row.row_id if selected_row is not None else None,
         selected_feature_row_id=point.feature_row_id if point is not None else None,
+        selected_feature_as_of=(
+            selected_row.feature_as_of if selected_row is not None else None
+        ),
         first_warning_available_at=event.first_warning_available_at,
         first_warning_feature_as_of=event.first_warning_feature_as_of,
         first_alert_available_at=first_alert_at,
