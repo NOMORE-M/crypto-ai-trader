@@ -1382,7 +1382,7 @@ def _event_execution_quote_maps(
 ]:
     key = _event_instrument_key(series)
     entry_at = point.forecast_available_at
-    exit_at = series.candles[15].close_time
+    exit_at = series.candles[15].open_time
     entry = make_quote(
         series.instrument,
         entry_at,
