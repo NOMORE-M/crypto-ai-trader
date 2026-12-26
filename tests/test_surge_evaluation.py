@@ -1374,7 +1374,7 @@ def _event_execution_quote_maps(
     *,
     entry_ask: str = "100.1",
     entry_ask_quantity: str = "1",
-    exit_bid: str = "103.9",
+    exit_bid: str = "100",
     exit_bid_quantity: str = "1",
 ) -> tuple[
     dict[str, tuple[SurgeExecutionQuoteEvent, ...]],
