@@ -139,6 +139,8 @@ def test_candidate_bundle_uses_hand_computed_formulas_and_separate_schema() -> N
         Decimal("0"),
     )
     assert bundle.feature_names == QT_V2_VECTOR_FEATURE_NAMES
+    assert bundle.schema_id == QT_FEATURE_V2_CANDIDATE_SCHEMA_ID
+    assert bundle.schema_version == QT_FEATURE_V2_CANDIDATE_SCHEMA_VERSION
     assert bundle.feature_names[:3] == QT_V2_CONTINUOUS_FEATURE_NAMES
     assert bundle.feature_names[3:] == QT_V2_MISSINGNESS_FEATURE_NAMES
     assert QT_FEATURE_V2_CANDIDATE_SCHEMA_VERSION == 2
@@ -231,6 +233,18 @@ def test_trade_count_is_preserved_as_metadata_not_added_to_candidate_vector() ->
     assert len(bundle.raw_values) == 3
     assert "trade_count" not in bundle.feature_names
 
+
+
+def test_invalid_trade_count_is_retained_as_missing_metadata_only() -> None:
+    candles = make_candles()
+    observation = make_observation(candles, trade_count=-1)
+
+    bundle = build(candles, observation=observation)
+
+    assert bundle.raw_values[0] == Decimal("0.5")
+    assert bundle.microstructure.trade_count == -1
+    assert bundle.microstructure.trade_count_missing_reason == "trade_count_invalid"
+    assert len(bundle.raw_values) == 3
 
 def test_flat_feature_candle_has_missing_close_location() -> None:
     candles = list(make_candles())
