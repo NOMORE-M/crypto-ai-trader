@@ -784,7 +784,11 @@ def _threshold_metrics(
     )
     cost_complete_count = sum(event.cost_complete for event in detected_events)
     complete_returns = (
-        [event.after_cost_net_return for event in detected_events]
+        [
+            event.after_cost_net_return
+            for event in detected_events
+            if event.after_cost_net_return is not None
+        ]
         if detected_events and cost_complete_count == len(detected_events)
         else []
     )
@@ -1103,15 +1107,18 @@ def _early_probability_brier(
         tau_deadline = row.outcome_start_at + row.tau
         if row.forecast_available_at > tau_deadline:
             continue
-        label = (
-            _ONE
-            if row.outcome_state == "early_target"
-            and row.target_touch_at is not None
-            and timedelta(0) <= row.target_touch_at - row.outcome_start_at <= row.tau
-            else _ZERO
+        target_touch_at = row.target_touch_at
+        is_early_target = (
+            row.outcome_state == "early_target"
+            and target_touch_at is not None
+            and timedelta(0) <= target_touch_at - row.outcome_start_at <= row.tau
         )
-        if label == _ONE and row.forecast_available_at >= row.target_touch_at:
-            continue
+        if is_early_target and target_touch_at is not None:
+            if row.forecast_available_at >= target_touch_at:
+                continue
+            label = _ONE
+        else:
+            label = _ZERO
         error = row.probabilities.early_probability - label
         by_episode[row.q_episode_id].append(error * error)
         row_count += 1
