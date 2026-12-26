@@ -1436,9 +1436,12 @@ def test_delayed_inference_and_packaging_reduce_lead_time_to_actual_availability
     assert target_time is not None
     assert result.first_warning_available_at == forecast_available
     assert result.first_warning_feature_as_of == feature_time
-    assert result.warning_lead_seconds == Decimal(
-        (target_time - forecast_available).total_seconds()
+    lead_delta = target_time - forecast_available
+    expected_lead = (
+        Decimal(lead_delta.days * 86400 + lead_delta.seconds)
+        + Decimal(lead_delta.microseconds) / Decimal("1000000")
     )
+    assert result.warning_lead_seconds == expected_lead
     dto = next(
         point
         for point in series.early_forecasts
@@ -1524,10 +1527,18 @@ def test_early_forecast_dto_normalizes_utc_and_keeps_future_open_separate() -> N
 @pytest.mark.parametrize(
     ("field", "replacement", "reason"),
     [
-        ("feature_available_at", BASE - timedelta(milliseconds=1), "cannot precede its event-time cutoff"),
+        (
+            "feature_available_at",
+            BASE - timedelta(milliseconds=1),
+            "cannot precede its event-time cutoff",
+        ),
         ("forecast_available_at", None, "must be an explicit timestamp"),
         ("forecast_available_at", BASE, "cannot precede feature-row availability"),
-        ("inference_started_at", BASE - timedelta(milliseconds=1), "cannot precede feature-row availability"),
+        (
+            "inference_started_at",
+            BASE - timedelta(milliseconds=1),
+            "cannot precede feature-row availability",
+        ),
         ("schema_version", True, "schema version"),
         ("tau_id", "", "H/tau identity"),
     ],
