@@ -22,7 +22,7 @@ Starting from event-free survival `S_0 = 1`:
 
 `S_k = S_(k-1) * h0_k`
 
-The implementation checks the exact Decimal identity `CIF_T(k) + CIF_S(k) + S_k = 1` after every prefix. A target/stop same-candle collision must be encoded as stop-first upstream: that interval contributes stop hazard only. The helper does not inspect candles or infer intrabar order.
+The implementation checks `CIF_T(k) + CIF_S(k) + S_k = 1` after every prefix within a tight `1e-24` Decimal rounding tolerance. The tolerance prevents a valid long sequence of finite-precision Decimal multiplications from failing on sub-ulp accumulation error. A target/stop same-candle collision must be encoded as stop-first upstream: that interval contributes stop hazard only. The helper does not inspect candles or infer intrabar order.
 
 Cause-specific hazards are the more faithful primary form here because stop is an absorbing event for the LONG entry opportunity: after the -6% stop occurs first, that path is no longer at risk of a later actionable +5% target. A subdistribution hazard is a legitimate alternative for direct target-incidence modeling, but it retains competing-event cases in a weighted risk set after the competitor occurs. That is not the operational at-risk state for this paper entry objective, so it is not the primary calculation here.
 
@@ -69,7 +69,8 @@ Added `src/crypto_trader/q_t_competing_risk.py` and `tests/test_q_t_competing_ri
 - incomplete full-H coverage remaining censored;
 - a later Q row retaining its absolute episode interval index;
 - future-interval append invariance of the earlier tau score;
-- invalid hazards, gaps, resets, timestamp boundaries and availability timing.
+- invalid hazards, gaps, resets, timestamp boundaries and availability timing;
+- a full 288-interval / 24-hour Decimal precision accumulation regression.
 
 No hazard head is fitted, no hazard probability is estimated from the repository's admitted data, and no production or forecast schema integration is made. The sidecar proves only arithmetic and contract invariants.
 
