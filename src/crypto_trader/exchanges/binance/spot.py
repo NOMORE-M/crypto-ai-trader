@@ -1118,16 +1118,6 @@ class BinanceSpotAdapter:
                 reason_codes=tuple(dict.fromkeys(reasons)),
             )
 
-        if snapshot.rules is None:
-            return BinanceSpotOrderFilterEvidence(
-                snapshot=snapshot,
-                evaluated_at=evaluated_at,
-                percent_price_reference=None,
-                market_notional_reference=None,
-                fidelity_state="unknown",
-                symbol_filter_result="unknown",
-                reason_codes=("symbol_filter_rules_unavailable",),
-            )
         rules = snapshot.rules
         account_dependent_filters = tuple(
             name
@@ -1201,6 +1191,25 @@ class BinanceSpotAdapter:
                 reason_codes=(f"dynamic_reference_invalid:{type(exc).__name__}",),
             )
 
+        evaluated_at = self._clock.now_utc()
+        final_snapshot_age = (evaluated_at - snapshot.observed_at).total_seconds()
+        final_ticker_age = (evaluated_at - ticker.observed_at).total_seconds()
+        late_reasons = []
+        if final_snapshot_age < 0 or final_snapshot_age > self._max_market_data_age_seconds:
+            late_reasons.append("symbol_filter_snapshot_stale_after_reference_fetch")
+        if final_ticker_age < 0 or final_ticker_age > self._max_market_data_age_seconds:
+            late_reasons.append("filter_ticker_stale_after_reference_fetch")
+        if late_reasons:
+            return BinanceSpotOrderFilterEvidence(
+                snapshot=snapshot,
+                evaluated_at=evaluated_at,
+                percent_price_reference=percent_reference,
+                market_notional_reference=market_reference,
+                fidelity_state="unknown",
+                symbol_filter_result="unknown",
+                reason_codes=tuple(late_reasons),
+            )
+
         violations = rules.validate_order(
             order,
             reference_price=(
@@ -1214,7 +1223,7 @@ class BinanceSpotAdapter:
         )
         return BinanceSpotOrderFilterEvidence(
             snapshot=snapshot,
-            evaluated_at=self._clock.now_utc(),
+            evaluated_at=evaluated_at,
             percent_price_reference=percent_reference,
             market_notional_reference=market_reference,
             fidelity_state="complete",
