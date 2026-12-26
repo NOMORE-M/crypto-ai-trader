@@ -852,6 +852,8 @@ def _validate_threshold_grid(
             or threshold > _ONE
         ):
             raise ValueError("Early-probability cutoffs must be finite Decimals in (0, 1].")
+        if threshold == LEGACY_FULL_HORIZON_THRESHOLD:
+            raise ValueError("0.70 is reserved for the labelled legacy full-horizon comparator.")
         if threshold not in DEFAULT_EARLY_THRESHOLD_GRID:
             raise ValueError("Cutoffs must come from the frozen 0.01–1.00 grid excluding 0.70.")
         if threshold in normalized:
