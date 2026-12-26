@@ -32,6 +32,7 @@ _DEFAULT_SLIPPAGE_BPS_SIDE = Decimal("5")
 _DEFAULT_QUOTE_BUDGET = Decimal("100")
 _DEFAULT_ECE_BINS = 10
 _DEFAULT_EARLY_EVENT_FALSE_ALERT_BUDGET = Decimal("0.1")
+_LEGACY_FULL_HORIZON_EVENT_THRESHOLD = Decimal("0.70")
 QT_EARLY_FORECAST_SCHEMA_ID = "q_t_early_forecast_schema_v1"
 QT_EARLY_FORECAST_SCHEMA_VERSION = 1
 
@@ -59,7 +60,10 @@ class SurgeEvaluationConfig:
     trailing_activation_fraction: Decimal = _DEFAULT_TRAIL_ACTIVATION
     trailing_distance_fraction: Decimal = _DEFAULT_TRAIL_DISTANCE
     late_entry_fraction_of_target: Decimal = _DEFAULT_LATE_ENTRY_FRACTION
+    # Legacy row-level/full-horizon threshold. Never reuse this as an early cutoff.
     surge_probability_threshold: Decimal = Decimal("0.70")
+    # No primary early-warning alert is emitted until a research cutoff is supplied.
+    early_probability_threshold: Decimal | None = None
     fee_rate_per_side: Decimal = _DEFAULT_SPREAD_FEE_SIDE
     slippage_basis_points_per_side: Decimal = _DEFAULT_SLIPPAGE_BPS_SIDE
     quote_budget: Decimal = _DEFAULT_QUOTE_BUDGET
@@ -103,6 +107,19 @@ class SurgeEvaluationConfig:
             raise ValueError("late_entry_fraction_of_target must be in (0, 1].")
         if not _ZERO <= self.surge_probability_threshold <= _ONE:
             raise ValueError("surge_probability_threshold must be in [0, 1].")
+        if self.early_probability_threshold is not None and (
+            not isinstance(self.early_probability_threshold, Decimal)
+            or not self.early_probability_threshold.is_finite()
+            or self.early_probability_threshold < Decimal("0.01")
+            or self.early_probability_threshold > _ONE
+            or self.early_probability_threshold == _LEGACY_FULL_HORIZON_EVENT_THRESHOLD
+            or self.early_probability_threshold * Decimal("100")
+            != (self.early_probability_threshold * Decimal("100")).to_integral_value()
+        ):
+            raise ValueError(
+                "early_probability_threshold must be None or a frozen hundredth-step "
+                "Decimal in [0.01, 1], excluding legacy 0.70."
+            )
         if not _ZERO <= self.fee_rate_per_side < Decimal("0.10"):
             raise ValueError("fee_rate_per_side must be in [0, 0.10).")
         if not _ZERO <= self.slippage_basis_points_per_side < Decimal("10000"):
@@ -673,6 +690,9 @@ class SurgeEventEpisodeResult:
     warning_lead_seconds: Decimal | None
     first_alert_available_at: datetime | None
     false_alert_class: Literal["late_target_only", "stop_first", "no_event"] | None
+    legacy_full_horizon_first_alert_available_at: datetime | None
+    legacy_full_horizon_detected_early_event: bool
+    legacy_full_horizon_false_alert: bool
 
 
 @dataclass(frozen=True, slots=True)
@@ -699,6 +719,9 @@ class SurgeEventVariantMetrics:
     censored_episode_count: int
     false_alert_budget: Decimal
     meets_false_alert_budget: bool | None
+    legacy_full_horizon_0_70_alert_episode_count: int
+    legacy_full_horizon_0_70_detected_early_event_count: int
+    legacy_full_horizon_0_70_false_alert_episode_count: int | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -2340,6 +2363,9 @@ def _empty_surge_event_report(
                 censored_episode_count=0,
                 false_alert_budget=_DEFAULT_EARLY_EVENT_FALSE_ALERT_BUDGET,
                 meets_false_alert_budget=None,
+                legacy_full_horizon_0_70_alert_episode_count=0,
+                legacy_full_horizon_0_70_detected_early_event_count=0,
+                legacy_full_horizon_0_70_false_alert_episode_count=None,
             )
     return SurgeEventEvaluationReport(
         episodes=(),
@@ -2436,13 +2462,15 @@ def _score_surge_event_episode(
     horizon_name: str,
     tau_id: str,
     tau: timedelta,
-    threshold: Decimal,
+    threshold: Decimal | None,
+    legacy_threshold: Decimal,
 ) -> SurgeEventEpisodeResult:
-    """Score one fully resolved Q episode once for one horizon/window variant."""
+    """Score one Q episode with early_target primary and full-horizon comparator."""
     positive_rows = [
         row
         for row in episode_rows
-        if row.target_touch_at is not None
+        if row.outcome_state == "early_target"
+        and row.target_touch_at is not None
         and timedelta(0) <= row.target_touch_at - row.outcome_start_at <= tau
     ]
     is_early_event = bool(positive_rows)
@@ -2457,31 +2485,59 @@ def _score_surge_event_episode(
     )
     first_alert: tuple[datetime, datetime] | None = None
     valid_warnings: list[tuple[datetime, datetime, Decimal]] = []
+    legacy_first_alert: tuple[datetime, datetime] | None = None
+    legacy_valid_warnings: list[tuple[datetime, datetime]] = []
     for row in episode_rows:
         point = forecasts.get(
             (row.instrument_key, row.feature_as_of, horizon_name, tau_id)
         )
-        # Keep the current full-surge score; #450 owns any early-target-only change.
-        if point is None or point.surge_probability < threshold:
+        if point is None:
             continue
         available_at = _aware_utc(point.forecast_available_at)
         candidate_alert = (available_at, row.feature_as_of)
-        if available_at <= row.outcome_start_at + tau and (
-            first_alert is None or candidate_alert < first_alert
-        ):
-            first_alert = candidate_alert
+        within_tau = available_at <= row.outcome_start_at + tau
+
+        # Primary early-warning alert and false-alert budget use P(early_target) only.
         if (
-            is_early_event
-            and target_time is not None
-            and available_at < target_time
-            and timedelta(0) <= target_time - row.outcome_start_at <= tau
+            threshold is not None
+            and point.probabilities.early_probability >= threshold
+            and within_tau
         ):
-            lead = _duration_seconds(target_time - available_at)
-            if lead > _ZERO:
-                valid_warnings.append((available_at, row.feature_as_of, lead))
+            if first_alert is None or candidate_alert < first_alert:
+                first_alert = candidate_alert
+            if (
+                is_early_event
+                and target_time is not None
+                and available_at < target_time
+                and timedelta(0) <= target_time - row.outcome_start_at <= tau
+            ):
+                lead = _duration_seconds(target_time - available_at)
+                if lead > _ZERO:
+                    valid_warnings.append((available_at, row.feature_as_of, lead))
+
+        # Explicit descriptive comparator only: P(early)+P(late) at legacy 0.70.
+        if (
+            point.probabilities.any_surge_probability >= legacy_threshold
+            and within_tau
+        ):
+            if legacy_first_alert is None or candidate_alert < legacy_first_alert:
+                legacy_first_alert = candidate_alert
+            if (
+                is_early_event
+                and target_time is not None
+                and available_at < target_time
+                and timedelta(0) <= target_time - row.outcome_start_at <= tau
+            ):
+                legacy_valid_warnings.append((available_at, row.feature_as_of))
+
     first_warning = (
         min(valid_warnings, key=lambda value: (value[0], value[1]))
         if valid_warnings
+        else None
+    )
+    legacy_first_warning = (
+        min(legacy_valid_warnings, key=lambda value: (value[0], value[1]))
+        if legacy_valid_warnings
         else None
     )
 
@@ -2517,8 +2573,16 @@ def _score_surge_event_episode(
         ),
         first_alert_available_at=first_alert[0] if first_alert is not None else None,
         false_alert_class=false_alert_class,
+        legacy_full_horizon_first_alert_available_at=(
+            legacy_first_alert[0] if legacy_first_alert is not None else None
+        ),
+        legacy_full_horizon_detected_early_event=(
+            is_early_event and legacy_first_warning is not None
+        ),
+        legacy_full_horizon_false_alert=(
+            not is_early_event and legacy_first_alert is not None
+        ),
     )
-
 
 def _build_surge_event_variant_metrics(
     *,
@@ -2529,6 +2593,9 @@ def _build_surge_event_variant_metrics(
     detected_events: int,
     false_by_instrument: Mapping[str, int],
     false_by_class: Mapping[str, int],
+    legacy_alert_episode_count: int,
+    legacy_detected_early_event_count: int,
+    legacy_false_alert_episode_count: int,
     complete_days: tuple[str, ...],
     instrument_keys: Sequence[str],
     censored_episodes: int,
@@ -2584,6 +2651,11 @@ def _build_surge_event_variant_metrics(
             if per_day is not None
             else None
         ),
+        legacy_full_horizon_0_70_alert_episode_count=legacy_alert_episode_count,
+        legacy_full_horizon_0_70_detected_early_event_count=legacy_detected_early_event_count,
+        legacy_full_horizon_0_70_false_alert_episode_count=(
+            legacy_false_alert_episode_count if complete_days else None
+        ),
     )
 
 
@@ -2595,7 +2667,8 @@ def _evaluate_surge_event_variant(
     horizon_name: str,
     tau_id: str,
     tau: timedelta,
-    threshold: Decimal,
+    threshold: Decimal | None,
+    legacy_threshold: Decimal,
     complete_days: tuple[str, ...],
     instrument_keys: Sequence[str],
     censored_episodes: int,
@@ -2610,6 +2683,9 @@ def _evaluate_surge_event_variant(
         "stop_first": 0,
         "no_event": 0,
     }
+    legacy_alert_episode_count = 0
+    legacy_detected_early_event_count = 0
+    legacy_false_alert_episode_count = 0
     complete_day_set = set(complete_days)
     for episode in episodes:
         episode_rows = rows_by_episode_horizon[(episode.q_episode_id, horizon_name)]
@@ -2621,8 +2697,20 @@ def _evaluate_surge_event_variant(
             tau_id=tau_id,
             tau=tau,
             threshold=threshold,
+            legacy_threshold=legacy_threshold,
         )
         event_results.append(result)
+        if result.legacy_full_horizon_first_alert_available_at is not None:
+            legacy_alert_episode_count += 1
+        if result.legacy_full_horizon_detected_early_event:
+            legacy_detected_early_event_count += 1
+        if (
+            result.legacy_full_horizon_false_alert
+            and result.legacy_full_horizon_first_alert_available_at is not None
+            and result.legacy_full_horizon_first_alert_available_at.date().isoformat()
+            in complete_day_set
+        ):
+            legacy_false_alert_episode_count += 1
         if result.is_early_event:
             eligible_early_events += 1
             if result.first_warning_available_at is not None:
@@ -2651,6 +2739,9 @@ def _evaluate_surge_event_variant(
         detected_events=detected_events,
         false_by_instrument=false_by_instrument,
         false_by_class=false_by_class,
+        legacy_alert_episode_count=legacy_alert_episode_count,
+        legacy_detected_early_event_count=legacy_detected_early_event_count,
+        legacy_false_alert_episode_count=legacy_false_alert_episode_count,
         complete_days=complete_days,
         instrument_keys=instrument_keys,
         censored_episodes=censored_episodes,
@@ -2663,23 +2754,32 @@ def evaluate_surge_event_episodes(
     cohort: SurgeCohortBuildResult,
     *,
     tau_variants: Mapping[str, Sequence[tuple[str, timedelta]]] | None = None,
-    probability_threshold: Decimal | None = None,
+    early_probability_threshold: Decimal | None = None,
     config: SurgeEvaluationConfig | None = None,
 ) -> SurgeEventEvaluationReport:
-    """Score each completed Q episode once per H/τ, separate from row-level metrics."""
+    """Score Q episodes; early alerts require a separately supplied early-probability cutoff.
+
+    The legacy full-horizon 0.70 score is reported separately and never
+    supplies the primary early cutoff.
+    """
     selected_config = config or SurgeEvaluationConfig()
     threshold = (
-        selected_config.surge_probability_threshold
-        if probability_threshold is None
-        else probability_threshold
+        early_probability_threshold
+        if early_probability_threshold is not None
+        else selected_config.early_probability_threshold
     )
-    if (
+    if threshold is not None and (
         not isinstance(threshold, Decimal)
         or not threshold.is_finite()
-        or threshold < _ZERO
+        or threshold < Decimal("0.01")
         or threshold > _ONE
+        or threshold == _LEGACY_FULL_HORIZON_EVENT_THRESHOLD
+        or threshold * Decimal("100") != (threshold * Decimal("100")).to_integral_value()
     ):
-        raise ValueError("probability_threshold must be a finite Decimal in [0, 1].")
+        raise ValueError(
+            "early_probability_threshold must be None or a frozen hundredth-step "
+            "Decimal in [0.01, 1], excluding legacy 0.70."
+        )
     windows_by_horizon = _normalise_surge_event_windows(
         cohort.horizons,
         tau_variants,
@@ -2727,6 +2827,7 @@ def evaluate_surge_event_episodes(
                 tau_id=tau_id,
                 tau=tau,
                 threshold=threshold,
+                legacy_threshold=_LEGACY_FULL_HORIZON_EVENT_THRESHOLD,
                 complete_days=complete_days,
                 instrument_keys=instrument_keys,
                 censored_episodes=censored_episodes,
@@ -2747,7 +2848,7 @@ def _select_surge_event_alert(
     episode_rows: Sequence[SurgeCohortRow],
     forecasts: Mapping[tuple[str, datetime, str, str], QTEarlyForecastObservation],
     *,
-    threshold: Decimal,
+    threshold: Decimal | None,
 ) -> tuple[SurgeCohortRow, QTEarlyForecastObservation] | None:
     """Resolve the exact earliest warning row already selected by the Q-episode scorer."""
     selected_time = event.first_warning_available_at or event.first_alert_available_at
@@ -2768,7 +2869,11 @@ def _select_surge_event_alert(
         point = forecasts.get(
             (row.instrument_key, row.feature_as_of, event.horizon, event.tau_id)
         )
-        if point is None or point.surge_probability < threshold:
+        if (
+            point is None
+            or threshold is None
+            or point.probabilities.early_probability < threshold
+        ):
             continue
         available_at = _aware_utc(point.forecast_available_at)
         if (
@@ -3194,7 +3299,7 @@ def evaluate_surge_event_execution(
     *,
     entry_quantity: Decimal = Decimal("1"),
     tau_variants: Mapping[str, Sequence[tuple[str, timedelta]]] | None = None,
-    probability_threshold: Decimal | None = None,
+    early_probability_threshold: Decimal | None = None,
     config: SurgeEvaluationConfig | None = None,
 ) -> SurgeEventExecutionReport:
     """Join each Q episode's first alert to at most one point-in-time execution replay."""
@@ -3217,8 +3322,11 @@ def evaluate_surge_event_execution(
             raise ValueError("Each instrument quote entry must be a sequence of quote events.")
 
     event_report = evaluate_surge_event_episodes(
-        series, cohort, tau_variants=tau_variants,
-        probability_threshold=probability_threshold, config=selected_config,
+        series,
+        cohort,
+        tau_variants=tau_variants,
+        early_probability_threshold=early_probability_threshold,
+        config=selected_config,
     )
     windows_by_horizon = _normalise_surge_event_windows(cohort.horizons, tau_variants)
     forecasts, _forecast_exclusions = _index_surge_event_forecasts(series, windows_by_horizon)
@@ -3227,8 +3335,9 @@ def evaluate_surge_event_execution(
     execution_events: list[SurgeEventExecutionResult] = []
     execution_exclusions: dict[str, int] = defaultdict(int)
     threshold = (
-        selected_config.surge_probability_threshold
-        if probability_threshold is None else probability_threshold
+        early_probability_threshold
+        if early_probability_threshold is not None
+        else selected_config.early_probability_threshold
     )
     horizon_durations = dict(cohort.horizons)
     for event in event_report.episodes:
