@@ -2749,3 +2749,40 @@ def test_q_episode_execution_fallback_cannot_reselect_late_probability_as_early_
     assert event.selected_source_row_id is None
     assert event.execution_replay_id is None
     assert event.replay is None
+
+
+def test_q_episode_legacy_comparator_is_fixed_at_seventy_not_row_level_config() -> None:
+    series = make_q_event_series(
+        target=False,
+        probability_by_index={
+            12: Decimal("0.85"),
+            13: Decimal("0.85"),
+        },
+        four_state_by_index={
+            index: FourStateSurgeProbabilities(
+                early_target=Decimal("0.20"),
+                late_target=Decimal("0.65"),
+                stop_first=Decimal("0.05"),
+                no_event=Decimal("0.10"),
+            )
+            for index in (12, 13)
+        },
+    )
+    cohort = build_surge_conditional_cohort(
+        (series,), horizons=(("15m", timedelta(minutes=15)),)
+    )
+    report = evaluate_surge_event_episodes(
+        (series,),
+        cohort,
+        tau_variants={"15m": (("five", timedelta(minutes=5)),)},
+        early_probability_threshold=Decimal("0.50"),
+        config=SurgeEvaluationConfig(
+            surge_probability_threshold=Decimal("0.95")
+        ),
+    )
+
+    event = report.episodes[0]
+    metrics = report.by_horizon_window["15m|five"]
+    assert event.first_alert_available_at is None
+    assert event.legacy_full_horizon_first_alert_available_at is not None
+    assert metrics.legacy_full_horizon_0_70_alert_episode_count == 1
