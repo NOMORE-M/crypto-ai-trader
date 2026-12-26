@@ -1,6 +1,6 @@
 # H-W1-to-W2-019 — Paper entry latency diagnostics
 
-**Status:** W1 [PR #485](https://github.com/NOMORE-M/crypto-ai-trader/pull/485) merged as `cedb7c863378e0a3313dc37644253fa3d40bc60b`. Its post-merge pre-submission-quote finding from W2 [PR #488](https://github.com/NOMORE-M/crypto-ai-trader/pull/488) is addressed by W1 branch `w1/protective-exit-latency-diagnostics-20261227`; exact owner VMware validation is pending.
+**Status:** W1 [PR #485](https://github.com/NOMORE-M/crypto-ai-trader/pull/485) merged as `cedb7c863378e0a3313dc37644253fa3d40bc60b`. Its post-merge pre-submission-quote finding from W2 [PR #488](https://github.com/NOMORE-M/crypto-ai-trader/pull/488) is addressed by W1 [PR #491](https://github.com/NOMORE-M/crypto-ai-trader/pull/491) on branch `w1/protective-exit-latency-diagnostics-20261227`; exact owner VMware validation is pending.
 
 ## Source and metric contract
 
