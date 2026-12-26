@@ -12,6 +12,7 @@ from decimal import Decimal
 
 _ZERO = Decimal("0")
 _ONE = Decimal("1")
+_MASS_TOLERANCE = Decimal("1e-24")
 _FIVE_MINUTES = timedelta(minutes=5)
 _ONE_MILLISECOND = timedelta(milliseconds=1)
 _CANDLE_CLOSE_OFFSET = _ONE_MILLISECOND
@@ -98,7 +99,7 @@ class QTCumulativeIncidence:
             raise QTCompetingRiskError("cumulative_incidence_values_must_be_finite_decimals")
         if any(value < _ZERO or value > _ONE for value in values):
             raise QTCompetingRiskError("cumulative_incidence_value_out_of_range")
-        if sum(values, _ZERO) != _ONE:
+        if abs(sum(values, _ZERO) - _ONE) > _MASS_TOLERANCE:
             raise QTCompetingRiskError("cumulative_incidence_mass_not_conserved")
         if (
             isinstance(self.interval_count, bool)
@@ -135,7 +136,7 @@ class QTCompetingRiskFourState:
             raise QTCompetingRiskError("four_state_values_must_be_finite_decimals")
         if any(value < _ZERO or value > _ONE for value in values):
             raise QTCompetingRiskError("four_state_value_out_of_range")
-        if sum(values, _ZERO) != _ONE:
+        if abs(sum(values, _ZERO) - _ONE) > _MASS_TOLERANCE:
             raise QTCompetingRiskError("four_state_mass_not_conserved")
 
 
