@@ -4174,6 +4174,39 @@ async def test_read_only_ledger_reconciliation_passes_after_long_round_trip() ->
 
 
 @pytest.mark.asyncio
+async def test_cached_quote_snapshot_can_support_multiple_partial_fill_refreshes() -> None:
+    instrument = make_instrument()
+    clock = FakeClock()
+    module, source = make_module(
+        instrument,
+        clock,
+        maximum_fill_quantity_per_tick=Decimal("0.5"),
+    )
+    cached_snapshot = source.tickers[instrument.symbol]
+
+    first = await module.submit_order(
+        make_order(instrument, clock, "same-snapshot-two-fill-slices", quantity="1")
+    )
+    assert first.status is OrderStatus.PARTIALLY_FILLED
+    assert first.filled_quantity == Decimal("0.5")
+    assert source.ticker_request_count == 1
+
+    # The fake provider deliberately returns the exact same immutable ticker,
+    # including its receive timestamp, on the next refresh.
+    assert source.tickers[instrument.symbol] is cached_snapshot
+    second = (await module.process_open_orders(instruments={instrument}))[0]
+    assert source.ticker_request_count == 2
+    assert source.tickers[instrument.symbol] is cached_snapshot
+    assert second.status is OrderStatus.FILLED
+    assert second.filled_quantity == Decimal("1")
+
+    report = await module.reconcile()
+    assert report.consistent
+    assert report.issues == ()
+    await module.close()
+
+
+@pytest.mark.asyncio
 async def test_protective_partial_fill_can_resume_without_clock_advance() -> None:
     instrument = make_instrument()
     clock = FakeClock()
