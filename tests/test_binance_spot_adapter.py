@@ -3117,3 +3117,241 @@ async def test_binance_unsupported_dynamic_reference_window_is_unknown_not_appro
         for reason in evidence.reason_codes
     )
     await adapter.close()
+
+
+@pytest.mark.asyncio
+async def test_binance_min_notional_uses_avg_price_fallback_when_reference_is_null() -> None:
+    clock = FakeClock()
+    pair = instrument()
+    filters = [
+        {
+            "filterType": "PRICE_FILTER",
+            "minPrice": "0",
+            "maxPrice": "0",
+            "tickSize": "0.01",
+        },
+        {
+            "filterType": "LOT_SIZE",
+            "minQty": "0.001",
+            "maxQty": "100",
+            "stepSize": "0.001",
+        },
+        {
+            "filterType": "MARKET_LOT_SIZE",
+            "minQty": "0.01",
+            "maxQty": "10",
+            "stepSize": "0.01",
+        },
+        {
+            "filterType": "MIN_NOTIONAL",
+            "minNotional": "10",
+            "applyToMarket": True,
+            "avgPriceMins": 5,
+        },
+    ]
+    now_ms = int(clock.now_utc().timestamp() * 1000)
+    average_requests = 0
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal average_requests
+        if request.url.path == "/api/v3/exchangeInfo":
+            return httpx.Response(
+                200,
+                json={
+                    "symbols": [{
+                        "symbol": "BTCUSDT",
+                        "status": "TRADING",
+                        "isSpotTradingAllowed": True,
+                        "filters": filters,
+                    }],
+                },
+            )
+        if request.url.path == "/api/v3/referencePrice":
+            return httpx.Response(
+                200,
+                json={
+                    "symbol": "BTCUSDT",
+                    "referencePrice": None,
+                    "timestamp": now_ms,
+                },
+            )
+        if request.url.path == "/api/v3/avgPrice":
+            average_requests += 1
+            return httpx.Response(
+                200,
+                json={
+                    "mins": 5,
+                    "price": "100",
+                    "closeTime": now_ms - 1000,
+                },
+            )
+        raise AssertionError(f"Unexpected mocked route: {request.method} {request.url}")
+
+    adapter = make_adapter(httpx.MockTransport(handler), clock, pair)
+    ticker = MarketTicker(
+        instrument=pair,
+        observed_at=clock.now_utc(),
+        last_price=Decimal("99"),
+        bid_price=Decimal("98"),
+        ask_price=Decimal("101"),
+    )
+
+    def market_order(client_id: str, quantity: str) -> OrderRequest:
+        return OrderRequest(
+            instrument=pair,
+            side=OrderSide.BUY,
+            order_type=OrderType.MARKET,
+            quantity=Decimal(quantity),
+            client_order_id=client_id,
+            created_at=clock.now_utc(),
+        )
+
+    exact_minimum = await adapter.get_order_filter_evidence(
+        market_order("min-notional-vwap-exact", "0.1"),
+        ticker,
+    )
+    below_minimum = await adapter.get_order_filter_evidence(
+        market_order("min-notional-vwap-below", "0.09"),
+        ticker,
+    )
+    assert exact_minimum.fidelity_state == "complete"
+    assert exact_minimum.symbol_filter_result == "pass"
+    assert exact_minimum.market_notional_reference is not None
+    assert exact_minimum.market_notional_reference.basis == "vwap"
+    assert exact_minimum.market_notional_reference.avg_price_minutes == 5
+    assert exact_minimum.market_notional_reference.price == Decimal("100")
+    assert below_minimum.symbol_filter_result == "fail"
+    assert "minimum_notional_not_met" in below_minimum.reason_codes
+    assert average_requests == 2
+    await adapter.close()
+
+
+@pytest.mark.asyncio
+async def test_binance_limit_percent_price_band_uses_side_specific_reference() -> None:
+    clock = FakeClock()
+    pair = instrument()
+    filters = [
+        {
+            "filterType": "PRICE_FILTER",
+            "minPrice": "0",
+            "maxPrice": "0",
+            "tickSize": "0.01",
+        },
+        {
+            "filterType": "LOT_SIZE",
+            "minQty": "0.001",
+            "maxQty": "100",
+            "stepSize": "0.001",
+        },
+        {
+            "filterType": "PERCENT_PRICE_BY_SIDE",
+            "bidMultiplierUp": "1.2",
+            "bidMultiplierDown": "0.8",
+            "askMultiplierUp": "1.1",
+            "askMultiplierDown": "0.9",
+            "avgPriceMins": 5,
+        },
+    ]
+    now_ms = int(clock.now_utc().timestamp() * 1000)
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/api/v3/exchangeInfo":
+            return httpx.Response(
+                200,
+                json={
+                    "symbols": [{
+                        "symbol": "BTCUSDT",
+                        "status": "TRADING",
+                        "isSpotTradingAllowed": True,
+                        "filters": filters,
+                    }],
+                },
+            )
+        if request.url.path == "/api/v3/referencePrice":
+            return httpx.Response(
+                200,
+                json={
+                    "symbol": "BTCUSDT",
+                    "referencePrice": "100",
+                    "timestamp": now_ms,
+                },
+            )
+        raise AssertionError(f"Unexpected mocked route: {request.method} {request.url}")
+
+    adapter = make_adapter(httpx.MockTransport(handler), clock, pair)
+    ticker = MarketTicker(
+        instrument=pair,
+        observed_at=clock.now_utc(),
+        last_price=Decimal("100"),
+        bid_price=Decimal("99"),
+        ask_price=Decimal("101"),
+    )
+
+    def limit_order(client_id: str, side: OrderSide, price: str) -> OrderRequest:
+        return OrderRequest(
+            instrument=pair,
+            side=side,
+            order_type=OrderType.LIMIT,
+            quantity=Decimal("0.1"),
+            client_order_id=client_id,
+            created_at=clock.now_utc(),
+            limit_price=Decimal(price),
+        )
+
+    buy_at_upper = await adapter.get_order_filter_evidence(
+        limit_order("percent-by-side-buy-upper", OrderSide.BUY, "120"),
+        ticker,
+    )
+    buy_above_upper = await adapter.get_order_filter_evidence(
+        limit_order("percent-by-side-buy-above", OrderSide.BUY, "120.01"),
+        ticker,
+    )
+    sell_at_upper = await adapter.get_order_filter_evidence(
+        limit_order("percent-by-side-sell-upper", OrderSide.SELL, "110"),
+        ticker,
+    )
+    sell_above_upper = await adapter.get_order_filter_evidence(
+        limit_order("percent-by-side-sell-above", OrderSide.SELL, "110.01"),
+        ticker,
+    )
+    assert buy_at_upper.symbol_filter_result == "pass"
+    assert buy_above_upper.symbol_filter_result == "fail"
+    assert "percent_price_by_side_above_upper_bound" in buy_above_upper.reason_codes
+    assert sell_at_upper.symbol_filter_result == "pass"
+    assert sell_above_upper.symbol_filter_result == "fail"
+    assert "percent_price_by_side_above_upper_bound" in sell_above_upper.reason_codes
+    await adapter.close()
+
+
+@pytest.mark.asyncio
+async def test_conflicting_min_notional_and_notional_filter_definitions_are_unknown() -> None:
+    clock = FakeClock()
+    pair = instrument()
+    filters = _complete_public_symbol_filters()
+    filters.append({
+        "filterType": "MIN_NOTIONAL",
+        "minNotional": "10",
+        "applyToMarket": True,
+        "avgPriceMins": 5,
+    })
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/api/v3/exchangeInfo":
+            return httpx.Response(
+                200,
+                json={
+                    "symbols": [{
+                        "symbol": "BTCUSDT",
+                        "status": "TRADING",
+                        "isSpotTradingAllowed": True,
+                        "filters": filters,
+                    }],
+                },
+            )
+        raise AssertionError(f"Unexpected mocked route: {request.method} {request.url}")
+
+    adapter = make_adapter(httpx.MockTransport(handler), clock, pair)
+    snapshot = await adapter.get_symbol_filter_snapshot(pair)
+    assert snapshot.completeness_state == "unknown"
+    assert "conflicting_notional_filter_definitions" in snapshot.completeness_reasons
+    await adapter.close()
