@@ -1064,38 +1064,10 @@ class SQLitePaperTradingStore:
             """
         )
 
-    def _create_schema(self) -> None:
-        self._create_account_and_order_schema()
+    def _create_filter_evidence_schema(self) -> None:
+        """Create append-only public filter snapshots and order evaluations."""
         self._connection.executescript(
             """
-
-            CREATE TABLE IF NOT EXISTS paper_positions (
-                instrument_key TEXT PRIMARY KEY,
-                exchange_id TEXT NOT NULL,
-                market_type TEXT NOT NULL,
-                product_type TEXT NOT NULL,
-                symbol TEXT NOT NULL,
-                base_asset TEXT NOT NULL,
-                quote_asset TEXT NOT NULL,
-                supports_long INTEGER NOT NULL,
-                supports_short INTEGER NOT NULL,
-                is_active INTEGER NOT NULL,
-                min_quantity TEXT,
-                min_notional TEXT,
-                price_increment TEXT,
-                quantity_increment TEXT,
-                quantity TEXT NOT NULL,
-                average_entry_price TEXT NOT NULL,
-                reserved_margin TEXT NOT NULL,
-                mark_price TEXT NOT NULL,
-                mark_observed_at TEXT,
-                realised_pnl TEXT NOT NULL,
-                updated_at TEXT NOT NULL,
-                model_id TEXT,
-                model_version TEXT,
-                model_registry_status TEXT
-            );
-
             CREATE TABLE IF NOT EXISTS paper_filter_snapshots (
                 snapshot_id INTEGER PRIMARY KEY AUTOINCREMENT,
                 snapshot_hash TEXT NOT NULL,
@@ -1133,6 +1105,41 @@ class SQLitePaperTradingStore:
 
             CREATE INDEX IF NOT EXISTS idx_paper_filter_evaluations_order
                 ON paper_order_filter_evaluations (client_order_id, evaluation_id);
+            """
+        )
+
+    def _create_schema(self) -> None:
+        self._create_account_and_order_schema()
+        self._create_filter_evidence_schema()
+        self._connection.executescript(
+            """
+
+            CREATE TABLE IF NOT EXISTS paper_positions (
+                instrument_key TEXT PRIMARY KEY,
+                exchange_id TEXT NOT NULL,
+                market_type TEXT NOT NULL,
+                product_type TEXT NOT NULL,
+                symbol TEXT NOT NULL,
+                base_asset TEXT NOT NULL,
+                quote_asset TEXT NOT NULL,
+                supports_long INTEGER NOT NULL,
+                supports_short INTEGER NOT NULL,
+                is_active INTEGER NOT NULL,
+                min_quantity TEXT,
+                min_notional TEXT,
+                price_increment TEXT,
+                quantity_increment TEXT,
+                quantity TEXT NOT NULL,
+                average_entry_price TEXT NOT NULL,
+                reserved_margin TEXT NOT NULL,
+                mark_price TEXT NOT NULL,
+                mark_observed_at TEXT,
+                realised_pnl TEXT NOT NULL,
+                updated_at TEXT NOT NULL,
+                model_id TEXT,
+                model_version TEXT,
+                model_registry_status TEXT
+            );
 
             CREATE TABLE IF NOT EXISTS paper_fills (
                 fill_id INTEGER PRIMARY KEY AUTOINCREMENT,
