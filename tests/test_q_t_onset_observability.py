@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import fields, replace
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta, timezone
 from decimal import Decimal
 
 import pytest
@@ -126,7 +126,10 @@ def full_support_events(
     return tuple(rows)
 
 
-def get_stratum(report, onset: QTTargetOnsetType = QTTargetOnsetType.OPEN_THROUGH_TARGET):
+def get_stratum(
+    report,
+    onset: QTTargetOnsetType = QTTargetOnsetType.OPEN_THROUGH_TARGET,
+):
     return next(
         row
         for row in report.strata
@@ -163,6 +166,12 @@ def test_stop_first_no_event_and_censored_outcomes_never_enter_target_strata(
     state: QTOutcomeState | None,
 ) -> None:
     episode = make_episode("other", state=state, warning=None, execution=None)
+    if state is QTOutcomeState.NO_EVENT:
+        episode = replace(
+            episode,
+            target_touch_lower_bound_at=None,
+            target_touch_upper_bound_at=None,
+        )
     report = summarize_qt_onset_observability(
         (episode,), complete_eligible_utc_days=()
     )
@@ -487,12 +496,7 @@ def test_duplicate_physical_episode_horizon_tau_is_rejected() -> None:
 
 
 def test_timezone_offsets_are_normalized_without_changing_lead_semantics() -> None:
-    offset = timedelta(hours=10)
-    local_start = BASE.astimezone(UTC) + offset
-    # Use an equivalent UTC instant expressed with a fixed-offset timezone.
-    from datetime import timezone
-
-    local_zone = timezone(offset)
+    local_zone = timezone(timedelta(hours=10))
     episode = make_episode(
         "offset",
         start=BASE.astimezone(local_zone),
@@ -502,7 +506,6 @@ def test_timezone_offsets_are_normalized_without_changing_lead_semantics() -> No
     )
     assert episode.episode_start_feature_as_of == BASE
     assert episode.first_feature_available_at == BASE + timedelta(minutes=5)
-    assert local_start.astimezone(UTC) == BASE
 
 
 def test_invalid_timestamp_order_and_partial_execution_evidence_fail_closed() -> None:
@@ -577,7 +580,7 @@ def make_feature_candles(count: int) -> tuple[Candle, ...]:
     return tuple(candles)
 
 
-def test_target_future_candle_values_cannot_change_pre_cutoff_features_or_diagnostics():
+def test_target_future_candle_values_cannot_change_pre_cutoff_features_or_diagnostics() -> None:
     base_candles = make_feature_candles(21)
     cutoff = base_candles[-1].close_time
     feature = build_qt_feature_row(
@@ -606,7 +609,7 @@ def test_target_future_candle_values_cannot_change_pre_cutoff_features_or_diagno
     assert "candles" not in summarize_qt_onset_observability.__annotations__
 
 
-def test_insufficient_support_keeps_rates_and_distribution_not_evaluable():
+def test_insufficient_support_keeps_rates_and_distribution_not_evaluable() -> None:
     rows = tuple(
         make_episode(
             f"small-{index}",
