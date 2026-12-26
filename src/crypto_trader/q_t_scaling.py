@@ -283,6 +283,8 @@ def transform_qt_feature_row(
 def _validate_scaling_row(row: QTScalingRow) -> QTScalingRow:
     if type(row) is not QTScalingRow:
         raise QTScalingValidationError("invalid_scaling_row_type")
+    if type(row.schema_version) is not int:
+        raise QTScalingValidationError("feature_schema_version_invalid")
 
     if row.schema_id == QT_FEATURE_V1_SCHEMA_ID:
         expected = (
