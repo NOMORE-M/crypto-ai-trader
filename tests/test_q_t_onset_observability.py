@@ -297,6 +297,26 @@ def test_positive_feature_window_without_a_definitely_early_forecast_is_separate
     ] == 1
 
 
+def test_missing_forecast_availability_is_not_reconstructed_from_feature_time() -> None:
+    episode = make_episode(
+        "missing-forecast",
+        first_forecast=None,
+        warning=None,
+        execution=None,
+    )
+    report = summarize_qt_onset_observability(
+        (episode,), complete_eligible_utc_days=(BASE.date(),)
+    )
+    metrics = get_stratum(report)
+
+    assert metrics.positive_observable_lead_window_count == 1
+    assert metrics.first_forecast_opportunity_missing_count == 1
+    assert metrics.definitely_early_warning_count == 0
+    assert metrics.decomposition[
+        QTOnsetDisposition.DEFINITE_LEAD_NO_EARLY_FORECAST
+    ] == 1
+
+
 def test_intrabar_forecast_inside_target_interval_cannot_be_credited_early() -> None:
     intrabar = make_episode(
         "intrabar-ambiguous",
@@ -630,6 +650,23 @@ def make_feature_candles(count: int) -> tuple[Candle, ...]:
             )
         )
     return tuple(candles)
+
+
+def test_complete_fill_evidence_must_match_episode_h_tau_and_buy_side() -> None:
+    episode = make_episode(
+        "identity-match",
+        execution=QTOnsetExecutionStatus.COMPLETE_FILLED,
+    )
+    with pytest.raises(
+        QTOnsetValidationError,
+        match="entry_evidence_identity_mismatch",
+    ):
+        replace(episode, entry_evidence_q_episode_id="other-episode")
+    with pytest.raises(
+        QTOnsetValidationError,
+        match="entry_evidence_not_a_buy",
+    ):
+        replace(episode, entry_order_side="SELL")
 
 
 def test_target_future_candle_values_cannot_change_pre_cutoff_features_or_diagnostics() -> None:
