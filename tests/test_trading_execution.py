@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import hashlib
 import sqlite3
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
+from types import SimpleNamespace
 
 import pytest
 
@@ -26,6 +28,7 @@ from crypto_trader.trading_execution import (
     PaperFill,
     PaperOrderNotFoundError,
     PaperPortfolioError,
+    PaperVenueFilterEvidenceProvider,
     SQLitePaperTradingStore,
     TradingExecutionModule,
 )
@@ -40,6 +43,59 @@ class FakeClock:
 
     def advance(self, delta: timedelta) -> None:
         self.current += delta
+
+
+class FakeVenueFilterEvidenceProvider:
+    """Synthetic provider returning immutable, time-stamped symbol-filter evidence."""
+
+    def __init__(
+        self,
+        clock: FakeClock,
+        instrument: Instrument,
+        *,
+        fidelity_state: str = "complete",
+        symbol_filter_result: str = "pass",
+        reason_codes: tuple[str, ...] = (),
+    ) -> None:
+        self.clock = clock
+        self.instrument = instrument
+        self.fidelity_state = fidelity_state
+        self.symbol_filter_result = symbol_filter_result
+        self.reason_codes = reason_codes
+        self.calls = 0
+
+    async def get_order_filter_evidence(
+        self,
+        order: OrderRequest,
+        ticker: MarketTicker,
+    ) -> object:
+        self.calls += 1
+        now = self.clock.now_utc()
+        raw_filters = '[{"filterType":"PRICE_FILTER"},{"filterType":"LOT_SIZE"}]'
+        raw_hash = hashlib.sha256(raw_filters.encode("utf-8")).hexdigest()
+        snapshot = SimpleNamespace(
+            instrument=self.instrument,
+            venue_symbol=f"{self.instrument.base_asset}{self.instrument.quote_asset}",
+            source="fixture:exchangeInfo",
+            observed_at=now,
+            parser_schema_version="fixture-v1",
+            raw_filters_json=raw_filters,
+            raw_filter_sha256=raw_hash,
+            filter_types=("LOT_SIZE", "PRICE_FILTER"),
+            unknown_filter_types=(),
+            duplicate_filter_types=(),
+            completeness_state=self.fidelity_state,
+            completeness_reasons=(),
+        )
+        return SimpleNamespace(
+            snapshot=snapshot,
+            evaluated_at=now,
+            percent_price_reference=None,
+            market_notional_reference=None,
+            fidelity_state=self.fidelity_state,
+            symbol_filter_result=self.symbol_filter_result,
+            reason_codes=self.reason_codes,
+        )
 
 
 class FakeMarketDataSource:
@@ -133,6 +189,8 @@ def make_module(
     order_expiry_seconds: int = 3600,
     starting_cash: Decimal = Decimal("10000"),
     risk_limits: RiskLimits | None = None,
+    venue_filter_evidence_provider: PaperVenueFilterEvidenceProvider | None = None,
+    require_venue_filter_fidelity: bool = False,
 ) -> tuple[TradingExecutionModule, FakeMarketDataSource]:
     source = FakeMarketDataSource(clock)
     source.set_quote(instrument)
@@ -146,12 +204,14 @@ def make_module(
         maximum_order_quantity=maximum_order_quantity,
         maximum_ticker_age_seconds=10,
         order_expiry_seconds=order_expiry_seconds,
+        require_venue_filter_fidelity=require_venue_filter_fidelity,
     )
     module = TradingExecutionModule(
         market_data_source=source,
         risk_limits=risk_limits or make_limits(),
         config=config,
         clock=clock,
+        venue_filter_evidence_provider=venue_filter_evidence_provider,
     )
     return module, source
 
@@ -5011,3 +5071,434 @@ async def test_process_open_orders_revalidates_persisted_order_before_quote_acce
     await module.close()
 
 
+
+
+@pytest.mark.asyncio
+async def test_generic_fill_records_unknown_venue_fidelity_across_restart(tmp_path) -> None:
+    instrument = make_instrument()
+    clock = FakeClock()
+    database_path = str(tmp_path / "generic-paper-filter-unknown.sqlite3")
+    module, _source = make_module(
+        instrument,
+        clock,
+        database_path=database_path,
+    )
+    order = make_order(instrument, clock, "generic-paper-filter-unknown")
+    result = await module.submit_order(order)
+
+    assert result.status is OrderStatus.FILLED
+    details = await module.get_order_details(order.client_order_id)
+    assert details is not None and len(details.fills) == 1
+    evaluation_id = details.fills[0].venue_filter_evaluation_id
+    assert evaluation_id is not None
+    evaluation = module.store._connection.execute(
+        "SELECT * FROM paper_order_filter_evaluations WHERE evaluation_id = ?",
+        (evaluation_id,),
+    ).fetchone()
+    assert evaluation is not None
+    assert evaluation["paper_constraint_mode"] == "generic_minimum_only"
+    assert evaluation["fidelity_state"] == "unknown"
+    assert evaluation["symbol_filter_result"] == "unknown"
+    assert evaluation["snapshot_id"] is None
+    assert "venue_filter_evidence_provider_unavailable" in evaluation["reason_codes_json"]
+    assert module.store.reconcile("USDT").consistent
+    await module.close()
+
+    reopened, _ = make_module(
+        instrument,
+        clock,
+        database_path=database_path,
+    )
+    restored = await reopened.get_order_details(order.client_order_id)
+    assert restored is not None
+    assert restored.fills[0].venue_filter_evaluation_id == evaluation_id
+    assert reopened.store.reconcile("USDT").consistent
+    await reopened.close()
+
+
+@pytest.mark.parametrize(
+    ("fidelity_state", "symbol_filter_result"),
+    (("unknown", "unknown"), ("complete", "fail")),
+)
+@pytest.mark.asyncio
+async def test_opt_in_venue_filter_gate_rejects_unknown_or_fail_without_financial_mutation(
+    fidelity_state: str,
+    symbol_filter_result: str,
+) -> None:
+    instrument = make_instrument()
+    clock = FakeClock()
+    provider = FakeVenueFilterEvidenceProvider(
+        clock,
+        instrument,
+        fidelity_state=fidelity_state,
+        symbol_filter_result=symbol_filter_result,
+        reason_codes=("fixture_filter_unavailable",)
+        if fidelity_state == "unknown"
+        else ("maximum_notional_not_met",),
+    )
+    module, _source = make_module(
+        instrument,
+        clock,
+        venue_filter_evidence_provider=provider,
+        require_venue_filter_fidelity=True,
+    )
+    before = _paper_money_snapshot(module)
+    order = make_order(
+        instrument,
+        clock,
+        f"strict-filter-{fidelity_state}-{symbol_filter_result}",
+    )
+
+    result = await module.submit_order(order)
+
+    assert result.status is OrderStatus.REJECTED
+    assert result.filled_quantity == Decimal("0")
+    details = await module.get_order_details(order.client_order_id)
+    assert details is not None and details.fills == ()
+    assert "venue_" in details.rejection_reasons[0]
+    assert _paper_money_snapshot(module) == before
+    assert provider.calls == 1
+    assert module.store.reconcile("USDT").consistent
+    await module.close()
+
+
+@pytest.mark.asyncio
+async def test_non_strict_venue_filter_failure_is_annotation_not_generic_paper_rejection() -> None:
+    instrument = make_instrument()
+    clock = FakeClock()
+    provider = FakeVenueFilterEvidenceProvider(
+        clock,
+        instrument,
+        fidelity_state="complete",
+        symbol_filter_result="fail",
+        reason_codes=("maximum_notional_not_met",),
+    )
+    module, _source = make_module(
+        instrument,
+        clock,
+        venue_filter_evidence_provider=provider,
+        require_venue_filter_fidelity=False,
+    )
+    order = make_order(instrument, clock, "generic-fill-with-venue-filter-fail")
+
+    result = await module.submit_order(order)
+
+    assert result.status is OrderStatus.FILLED
+    details = await module.get_order_details(order.client_order_id)
+    assert details is not None and len(details.fills) == 1
+    evaluation_id = details.fills[0].venue_filter_evaluation_id
+    assert evaluation_id is not None
+    evaluation = module.store._connection.execute(
+        "SELECT fidelity_state, symbol_filter_result, reason_codes_json "
+        "FROM paper_order_filter_evaluations WHERE evaluation_id = ?",
+        (evaluation_id,),
+    ).fetchone()
+    assert evaluation is not None
+    assert evaluation["fidelity_state"] == "complete"
+    assert evaluation["symbol_filter_result"] == "fail"
+    assert "maximum_notional_not_met" in evaluation["reason_codes_json"]
+    assert module.store.reconcile("USDT").consistent
+    await module.close()
+
+
+@pytest.mark.asyncio
+async def test_partial_fills_link_distinct_filter_evaluations_across_restart(tmp_path) -> None:
+    instrument = make_instrument()
+    clock = FakeClock()
+    database_path = str(tmp_path / "partial-filter-evaluations.sqlite3")
+    provider = FakeVenueFilterEvidenceProvider(
+        clock,
+        instrument,
+        fidelity_state="complete",
+        symbol_filter_result="pass",
+    )
+    module, source = make_module(
+        instrument,
+        clock,
+        database_path=database_path,
+        maximum_fill_quantity_per_tick=Decimal("0.5"),
+        venue_filter_evidence_provider=provider,
+    )
+    order = make_order(
+        instrument,
+        clock,
+        "partial-filter-evaluation-restart",
+        quantity="1",
+    )
+
+    first = await module.submit_order(order)
+    assert first.status is OrderStatus.PARTIALLY_FILLED
+    first_details = await module.get_order_details(order.client_order_id)
+    assert first_details is not None and len(first_details.fills) == 1
+    first_evaluation_id = first_details.fills[0].venue_filter_evaluation_id
+    assert first_evaluation_id is not None
+
+    clock.advance(timedelta(seconds=1))
+    source.set_quote(instrument, last="102", bid="101", ask="103")
+    second = (await module.process_open_orders())[0]
+    assert second.status is OrderStatus.FILLED
+    details = await module.get_order_details(order.client_order_id)
+    assert details is not None and len(details.fills) == 2
+    evaluation_ids = tuple(fill.venue_filter_evaluation_id for fill in details.fills)
+    assert evaluation_ids[0] == first_evaluation_id
+    assert evaluation_ids[1] is not None
+    assert evaluation_ids[1] != evaluation_ids[0]
+    assert provider.calls == 2
+    assert module.store.reconcile("USDT").consistent
+    await module.close()
+
+    reopened, _ = make_module(
+        instrument,
+        clock,
+        database_path=database_path,
+        venue_filter_evidence_provider=provider,
+    )
+    restored = await reopened.get_order_details(order.client_order_id)
+    assert restored is not None
+    assert tuple(fill.venue_filter_evaluation_id for fill in restored.fills) == evaluation_ids
+    assert reopened.store.reconcile("USDT").consistent
+    await reopened.close()
+
+
+@pytest.mark.asyncio
+async def test_fill_rejects_venue_filter_evaluation_older_than_its_quote() -> None:
+    instrument = make_instrument()
+    clock = FakeClock()
+    provider = FakeVenueFilterEvidenceProvider(clock, instrument)
+    module, _source = make_module(
+        instrument,
+        clock,
+        venue_filter_evidence_provider=provider,
+    )
+    order = make_order(instrument, clock, "filter-evaluation-before-quote")
+    assert module.store.create_order(order, clock.now_utc())
+    original_quote = MarketTicker(
+        instrument,
+        clock.now_utc(),
+        Decimal("100"),
+        Decimal("99"),
+        Decimal("101"),
+    )
+    evidence = await provider.get_order_filter_evidence(order, original_quote)
+    evaluation_id, _, _, _ = module.store.record_venue_filter_evaluation(
+        order,
+        evaluated_at=clock.now_utc(),
+        evidence=evidence,
+    )
+    clock.advance(timedelta(seconds=1))
+    later_quote = MarketTicker(
+        instrument,
+        clock.now_utc(),
+        Decimal("101"),
+        Decimal("100"),
+        Decimal("102"),
+    )
+    before = _paper_money_snapshot(module)
+
+    with pytest.raises(
+        PaperPortfolioError,
+        match="Fill venue-filter evaluation is missing, mismatched or future-dated",
+    ):
+        module.store.apply_fill(
+            order,
+            quantity=Decimal("1"),
+            price=Decimal("102"),
+            fee=Decimal("0"),
+            mark_price=Decimal("101"),
+            filled_at=clock.now_utc(),
+            ticker=later_quote,
+            fee_rate=Decimal("0"),
+            slippage_basis_points=Decimal("0"),
+            venue_filter_evaluation_id=evaluation_id,
+        )
+
+    assert _paper_money_snapshot(module) == before
+    details = await module.get_order_details(order.client_order_id)
+    assert details is not None and details.fills == ()
+    assert module.store.reconcile("USDT").consistent
+    await module.close()
+
+
+@pytest.mark.asyncio
+async def test_reconciliation_rejects_tampered_persisted_venue_filter_snapshot() -> None:
+    instrument = make_instrument()
+    clock = FakeClock()
+    provider = FakeVenueFilterEvidenceProvider(clock, instrument)
+    module, _source = make_module(
+        instrument,
+        clock,
+        venue_filter_evidence_provider=provider,
+    )
+    order = make_order(instrument, clock, "tampered-filter-snapshot")
+    result = await module.submit_order(order)
+    assert result.status is OrderStatus.FILLED
+    details = await module.get_order_details(order.client_order_id)
+    assert details is not None and len(details.fills) == 1
+    evaluation_id = details.fills[0].venue_filter_evaluation_id
+    assert evaluation_id is not None
+    snapshot = module.store._connection.execute(
+        "SELECT snapshot_id FROM paper_order_filter_evaluations WHERE evaluation_id = ?",
+        (evaluation_id,),
+    ).fetchone()
+    assert snapshot is not None and snapshot["snapshot_id"] is not None
+    snapshot_id = int(snapshot["snapshot_id"])
+
+    module.store._connection.execute(
+        "UPDATE paper_filter_snapshots SET raw_filters_json = ? WHERE snapshot_id = ?",
+        ('[{"filterType":"PRICE_FILTER","tickSize":"999"}]', snapshot_id),
+    )
+
+    report = module.store.reconcile("USDT")
+
+    assert not report.consistent
+    assert f"venue_filter_snapshot_invalid:{snapshot_id}" in report.issues
+    await module.close()
+
+
+@pytest.mark.asyncio
+async def test_reconciliation_rejects_fill_linked_to_another_orders_filter_evaluation() -> None:
+    instrument = make_instrument()
+    clock = FakeClock()
+    provider = FakeVenueFilterEvidenceProvider(clock, instrument)
+    module, _source = make_module(
+        instrument,
+        clock,
+        venue_filter_evidence_provider=provider,
+    )
+    first_order = make_order(instrument, clock, "filter-eval-order-one")
+    first_result = await module.submit_order(first_order)
+    assert first_result.status is OrderStatus.FILLED
+    first_details = await module.get_order_details(first_order.client_order_id)
+    assert first_details is not None and len(first_details.fills) == 1
+    fill_id = first_details.fills[0].fill_id
+
+    second_order = make_order(instrument, clock, "filter-eval-order-two")
+    assert module.store.create_order(second_order, clock.now_utc())
+    ticker = MarketTicker(
+        instrument,
+        clock.now_utc(),
+        Decimal("100"),
+        Decimal("99"),
+        Decimal("101"),
+    )
+    evidence = await provider.get_order_filter_evidence(second_order, ticker)
+    second_evaluation_id, _, _, _ = module.store.record_venue_filter_evaluation(
+        second_order,
+        evaluated_at=clock.now_utc(),
+        evidence=evidence,
+    )
+    module.store._connection.execute(
+        "UPDATE paper_fills SET venue_filter_evaluation_id = ? WHERE fill_id = ?",
+        (second_evaluation_id, fill_id),
+    )
+
+    report = module.store.reconcile("USDT")
+
+    assert not report.consistent
+    assert f"fill_venue_filter_evaluation_order_mismatch:{fill_id}" in report.issues
+    await module.close()
+
+
+def test_venue_filter_fidelity_environment_setting_is_explicit_and_validated() -> None:
+    enabled = PaperExecutionConfig.from_env({
+        "PAPER_TRADING_REQUIRE_VENUE_FILTER_FIDELITY": "true",
+    })
+    assert enabled.require_venue_filter_fidelity is True
+    disabled = PaperExecutionConfig.from_env({
+        "PAPER_TRADING_REQUIRE_VENUE_FILTER_FIDELITY": "false",
+    })
+    assert disabled.require_venue_filter_fidelity is False
+    with pytest.raises(ValueError, match="PAPER_TRADING_REQUIRE_VENUE_FILTER_FIDELITY"):
+        PaperExecutionConfig.from_env({
+            "PAPER_TRADING_REQUIRE_VENUE_FILTER_FIDELITY": "sometimes",
+        })
+
+
+@pytest.mark.asyncio
+async def test_strict_venue_filter_failure_on_refresh_cancels_only_unfilled_remainder() -> None:
+    instrument = make_instrument()
+    clock = FakeClock()
+    provider = FakeVenueFilterEvidenceProvider(
+        clock,
+        instrument,
+        fidelity_state="complete",
+        symbol_filter_result="pass",
+    )
+    module, _source = make_module(
+        instrument,
+        clock,
+        maximum_fill_quantity_per_tick=Decimal("0.5"),
+        venue_filter_evidence_provider=provider,
+        require_venue_filter_fidelity=True,
+    )
+    order = make_order(
+        instrument,
+        clock,
+        "strict-filter-refresh-failure",
+        quantity="1",
+    )
+
+    first = await module.submit_order(order)
+    assert first.status is OrderStatus.PARTIALLY_FILLED
+    assert first.filled_quantity == Decimal("0.5")
+    after_first_fill = _paper_money_snapshot(module)
+    first_details = await module.get_order_details(order.client_order_id)
+    assert first_details is not None
+    assert len(first_details.fills) == 1
+    first_evaluation_id = first_details.fills[0].venue_filter_evaluation_id
+    assert first_evaluation_id is not None
+
+    provider.symbol_filter_result = "fail"
+    provider.reason_codes = ("maximum_notional_not_met",)
+    clock.advance(timedelta(seconds=1))
+    refreshed = (await module.process_open_orders())[0]
+
+    assert refreshed.status is OrderStatus.CANCELLED
+    assert refreshed.filled_quantity == Decimal("0.5")
+    assert _paper_money_snapshot(module) == after_first_fill
+    final_details = await module.get_order_details(order.client_order_id)
+    assert final_details is not None
+    assert len(final_details.fills) == 1
+    assert final_details.fills[0].venue_filter_evaluation_id == first_evaluation_id
+    assert provider.calls == 2
+    assert module.store.reconcile("USDT").consistent
+    await module.close()
+
+
+@pytest.mark.asyncio
+async def test_legacy_fill_without_venue_filter_evaluation_remains_reconcilable(tmp_path) -> None:
+    instrument = make_instrument()
+    clock = FakeClock()
+    database_path = str(tmp_path / "legacy-no-filter-evaluation.sqlite3")
+    module, _source = make_module(
+        instrument,
+        clock,
+        database_path=database_path,
+    )
+    order = make_order(instrument, clock, "legacy-no-filter-evaluation")
+    result = await module.submit_order(order)
+    assert result.status is OrderStatus.FILLED
+    details = await module.get_order_details(order.client_order_id)
+    assert details is not None and len(details.fills) == 1
+    assert details.fills[0].venue_filter_evaluation_id is not None
+
+    module.store._connection.execute(
+        "UPDATE paper_fills SET venue_filter_evaluation_id = NULL WHERE client_order_id = ?",
+        (order.client_order_id,),
+    )
+    legacy_details = await module.get_order_details(order.client_order_id)
+    assert legacy_details is not None
+    assert legacy_details.fills[0].venue_filter_evaluation_id is None
+    assert module.store.reconcile("USDT").consistent
+    await module.close()
+
+    reopened, _ = make_module(
+        instrument,
+        clock,
+        database_path=database_path,
+    )
+    restored = await reopened.get_order_details(order.client_order_id)
+    assert restored is not None
+    assert restored.fills[0].venue_filter_evaluation_id is None
+    assert reopened.store.reconcile("USDT").consistent
+    await reopened.close()

@@ -20,6 +20,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
+from typing import Protocol
 
 from .ai_prediction_decision import (
     IndependentRiskManager,
@@ -77,6 +78,17 @@ class DuplicateClientOrderIdError(TradingExecutionError):
 
 class PaperOrderNotFoundError(TradingExecutionError):
     """Raised when an order lookup uses an unknown client order ID."""
+
+
+class PaperVenueFilterEvidenceProvider(Protocol):
+    """Optional read-only provider for separate venue symbol-filter assessments."""
+
+    async def get_order_filter_evidence(
+        self,
+        order: OrderRequest,
+        ticker: MarketTicker,
+    ) -> object:
+        """Return a timestamped venue-filter evaluation without changing paper prices."""
 
 
 class PaperPortfolioError(TradingExecutionError):
@@ -448,6 +460,7 @@ class PaperExecutionConfig:
     maximum_portfolio_exposure_fraction: Decimal = Decimal("0.60")
     maximum_daily_loss_fraction: Decimal = Decimal("0.05")
     maximum_drawdown_fraction: Decimal = Decimal("0.15")
+    require_venue_filter_fidelity: bool = False
 
     def __post_init__(self) -> None:
         quote = self.quote_asset.strip().upper()
@@ -474,6 +487,8 @@ class PaperExecutionConfig:
             or self.slippage_basis_points >= _TEN_THOUSAND
         ):
             raise ValueError("slippage_basis_points must be in [0, 10000).")
+        if not isinstance(self.require_venue_filter_fidelity, bool):
+            raise ValueError("require_venue_filter_fidelity must be a boolean.")
         if (
             not isinstance(self.maximum_order_quantity, Decimal)
             or not self.maximum_order_quantity.is_finite()
@@ -550,6 +565,15 @@ class PaperExecutionConfig:
             maximum_open_positions = int(
                 source.get("PAPER_TRADING_MAX_OPEN_POSITIONS", "5")
             )
+            require_venue_filter_text = source.get(
+                "PAPER_TRADING_REQUIRE_VENUE_FILTER_FIDELITY",
+                "false",
+            ).strip().lower()
+            if require_venue_filter_text not in {"true", "false"}:
+                raise ValueError(
+                    "PAPER_TRADING_REQUIRE_VENUE_FILTER_FIDELITY must be true or false."
+                )
+            require_venue_filter_fidelity = require_venue_filter_text == "true"
             maximum_order_notional = Decimal(
                 source.get("PAPER_TRADING_MAX_ORDER_NOTIONAL", "1000")
             )
@@ -612,6 +636,7 @@ class PaperExecutionConfig:
             maximum_portfolio_exposure_fraction=maximum_portfolio_exposure_fraction,
             maximum_daily_loss_fraction=maximum_daily_loss_fraction,
             maximum_drawdown_fraction=maximum_drawdown_fraction,
+            require_venue_filter_fidelity=require_venue_filter_fidelity,
         )
 
 
@@ -639,6 +664,7 @@ class PaperFill:
     reference_price: Decimal | None = None
     fee_rate: Decimal | None = None
     slippage_basis_points: Decimal | None = None
+    venue_filter_evaluation_id: int | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -1038,8 +1064,53 @@ class SQLitePaperTradingStore:
             """
         )
 
+    def _create_filter_evidence_schema(self) -> None:
+        """Create append-only public filter snapshots and order evaluations."""
+        self._connection.executescript(
+            """
+            CREATE TABLE IF NOT EXISTS paper_filter_snapshots (
+                snapshot_id INTEGER PRIMARY KEY AUTOINCREMENT,
+                snapshot_hash TEXT NOT NULL,
+                instrument_key TEXT NOT NULL,
+                exchange_id TEXT NOT NULL,
+                symbol TEXT NOT NULL,
+                venue_symbol TEXT NOT NULL,
+                base_asset TEXT NOT NULL,
+                quote_asset TEXT NOT NULL,
+                market_type TEXT NOT NULL,
+                product_type TEXT NOT NULL,
+                source TEXT NOT NULL,
+                observed_at TEXT NOT NULL,
+                parser_schema_version TEXT NOT NULL,
+                raw_filters_json TEXT NOT NULL,
+                filter_types_json TEXT NOT NULL,
+                unknown_filter_types_json TEXT NOT NULL,
+                duplicate_filter_types_json TEXT NOT NULL,
+                completeness_state TEXT NOT NULL,
+                completeness_reasons_json TEXT NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS paper_order_filter_evaluations (
+                evaluation_id INTEGER PRIMARY KEY AUTOINCREMENT,
+                client_order_id TEXT NOT NULL REFERENCES paper_orders(client_order_id),
+                evaluated_at TEXT NOT NULL,
+                snapshot_id INTEGER REFERENCES paper_filter_snapshots(snapshot_id),
+                paper_constraint_mode TEXT NOT NULL,
+                fidelity_state TEXT NOT NULL,
+                symbol_filter_result TEXT NOT NULL,
+                reason_codes_json TEXT NOT NULL,
+                percent_price_reference_json TEXT,
+                market_notional_reference_json TEXT
+            );
+
+            CREATE INDEX IF NOT EXISTS idx_paper_filter_evaluations_order
+                ON paper_order_filter_evaluations (client_order_id, evaluation_id);
+            """
+        )
+
     def _create_schema(self) -> None:
         self._create_account_and_order_schema()
+        self._create_filter_evidence_schema()
         self._connection.executescript(
             """
 
@@ -1087,7 +1158,9 @@ class SQLitePaperTradingStore:
                 quote_last_price TEXT,
                 reference_price TEXT,
                 fee_rate TEXT,
-                slippage_basis_points TEXT
+                slippage_basis_points TEXT,
+                venue_filter_evaluation_id INTEGER
+                    REFERENCES paper_order_filter_evaluations(evaluation_id)
             );
 
             CREATE INDEX IF NOT EXISTS idx_paper_fills_order
@@ -1164,6 +1237,7 @@ class SQLitePaperTradingStore:
         self._ensure_maximum_entry_unit_cost_column()
         self._ensure_protective_exit_provenance_column()
         self._ensure_fill_quote_provenance_columns()
+        self._ensure_venue_filter_evidence_columns()
 
     def _ensure_fill_quote_provenance_columns(self) -> None:
         """Add nullable quote provenance fields; legacy fills remain unknown."""
@@ -1182,6 +1256,21 @@ class SQLitePaperTradingStore:
         ):
             if name not in columns:
                 self._connection.execute(f"ALTER TABLE paper_fills ADD COLUMN {name} TEXT")
+
+    def _ensure_venue_filter_evidence_columns(self) -> None:
+        """Add a nullable per-fill venue-filter evaluation reference for legacy rows."""
+        columns = {
+            str(row["name"])
+            for row in self._connection.execute("PRAGMA table_info(paper_fills)")
+        }
+        if "venue_filter_evaluation_id" not in columns:
+            self._connection.execute(
+                "ALTER TABLE paper_fills ADD COLUMN venue_filter_evaluation_id INTEGER"
+            )
+        self._connection.execute(
+            "CREATE INDEX IF NOT EXISTS idx_paper_fills_filter_evaluation "
+            "ON paper_fills (venue_filter_evaluation_id)"
+        )
 
     def _ensure_model_attribution_columns(self) -> None:
         """Add nullable model provenance columns without disturbing existing ledger rows."""
@@ -1450,10 +1539,298 @@ class SQLitePaperTradingStore:
                             Decimal(fill["slippage_basis_points"])
                             if fill["slippage_basis_points"] is not None else None
                         ),
+                        venue_filter_evaluation_id=(
+                            int(fill["venue_filter_evaluation_id"])
+                            if fill["venue_filter_evaluation_id"] is not None else None
+                        ),
                     )
                     for fill in fills
                 ),
             )
+
+    @staticmethod
+    def _venue_filter_reference_json(reference: object | None) -> str | None:
+        if reference is None:
+            return None
+        price = getattr(reference, "price", None)
+        basis = getattr(reference, "basis", None)
+        source = getattr(reference, "source", None)
+        observed_at = getattr(reference, "observed_at", None)
+        source_as_of = getattr(reference, "source_as_of", None)
+        avg_price_minutes = getattr(reference, "avg_price_minutes", None)
+        if (
+            not isinstance(price, Decimal)
+            or not price.is_finite()
+            or price <= _ZERO
+            or basis not in {"symbol_reference", "last_trade", "vwap"}
+            or not isinstance(source, str)
+            or not source
+            or not isinstance(observed_at, datetime)
+            or not isinstance(source_as_of, datetime)
+            or source_as_of > observed_at
+            or (
+                basis == "symbol_reference"
+                and avg_price_minutes is not None
+            )
+            or (
+                basis == "last_trade"
+                and avg_price_minutes != 0
+            )
+            or (
+                basis == "vwap"
+                and avg_price_minutes != 5
+            )
+        ):
+            raise ValueError("Venue filter reference evidence is malformed.")
+        return json.dumps(
+            {
+                "price": str(price),
+                "basis": basis,
+                "source": source,
+                "observed_at": _timestamp(observed_at),
+                "source_as_of": (
+                    _timestamp(source_as_of)
+                    if isinstance(source_as_of, datetime) else None
+                ),
+                "avg_price_minutes": avg_price_minutes,
+            },
+            sort_keys=True,
+            separators=(",", ":"),
+        )
+
+    def _prepare_venue_filter_evidence(
+        self,
+        order: OrderRequest,
+        evaluated: datetime,
+        evidence: object | None,
+        fallback_reason_codes: Sequence[str],
+    ) -> tuple[
+        tuple[object, ...] | None,
+        str,
+        str,
+        tuple[str, ...],
+        str | None,
+        str | None,
+    ]:
+        snapshot = getattr(evidence, "snapshot", None) if evidence is not None else None
+        fidelity_state = (
+            str(getattr(evidence, "fidelity_state", "unknown"))
+            if evidence is not None else "unknown"
+        )
+        symbol_result = (
+            str(getattr(evidence, "symbol_filter_result", "unknown"))
+            if evidence is not None else "unknown"
+        )
+        reasons = tuple(
+            str(item) for item in (
+                getattr(evidence, "reason_codes", ())
+                if evidence is not None else fallback_reason_codes
+            )
+        )
+        snapshot_values: tuple[object, ...] | None = None
+        percent_json: str | None = None
+        market_json: str | None = None
+        try:
+            if fidelity_state not in {"complete", "unknown"}:
+                raise ValueError("Venue filter fidelity state is invalid.")
+            if symbol_result not in {"pass", "fail", "unknown"}:
+                raise ValueError("Venue filter result is invalid.")
+            if fidelity_state == "complete" and symbol_result == "unknown":
+                raise ValueError("Complete venue fidelity cannot have an unknown result.")
+            if fidelity_state == "complete" and snapshot is None:
+                raise ValueError("Complete venue fidelity requires a filter snapshot.")
+            if fidelity_state == "unknown":
+                symbol_result = "unknown"
+            if snapshot is not None:
+                snapshot_values = self._venue_filter_snapshot_values(
+                    order,
+                    evaluated,
+                    snapshot,
+                )
+                completeness_state = str(getattr(snapshot, "completeness_state", "unknown"))
+                if completeness_state != "complete":
+                    fidelity_state = "unknown"
+                    symbol_result = "unknown"
+                    reasons = tuple(
+                        dict.fromkeys(
+                            (*reasons, *tuple(
+                                str(item) for item in getattr(snapshot, "completeness_reasons", ())
+                            ))
+                        )
+                    )
+            percent_json = self._venue_filter_reference_json(
+                getattr(evidence, "percent_price_reference", None)
+                if evidence is not None else None
+            )
+            market_json = self._venue_filter_reference_json(
+                getattr(evidence, "market_notional_reference", None)
+                if evidence is not None else None
+            )
+        except (AttributeError, InvalidOperation, TypeError, ValueError) as exc:
+            snapshot_values = None
+            fidelity_state = "unknown"
+            symbol_result = "unknown"
+            reasons = tuple(
+                dict.fromkeys(
+                    (*reasons, f"venue_filter_evidence_invalid:{type(exc).__name__}")
+                )
+            )
+            percent_json = None
+            market_json = None
+        if fidelity_state == "unknown":
+            symbol_result = "unknown"
+        return (
+            snapshot_values,
+            fidelity_state,
+            symbol_result,
+            reasons,
+            percent_json,
+            market_json,
+        )
+
+    @staticmethod
+    def _venue_filter_snapshot_values(
+        order: OrderRequest,
+        evaluated: datetime,
+        snapshot: object,
+    ) -> tuple[object, ...]:
+        snapshot_instrument = getattr(snapshot, "instrument", None)
+        raw_filters_json = getattr(snapshot, "raw_filters_json", None)
+        raw_hash = getattr(snapshot, "raw_filter_sha256", None)
+        observed_at = getattr(snapshot, "observed_at", None)
+        source = getattr(snapshot, "source", None)
+        parser_version = getattr(snapshot, "parser_schema_version", None)
+        venue_symbol = getattr(snapshot, "venue_symbol", None)
+        if (
+            snapshot_instrument != order.instrument
+            or not isinstance(raw_filters_json, str)
+            or not isinstance(raw_hash, str)
+            or not isinstance(observed_at, datetime)
+            or not isinstance(source, str)
+            or not source
+            or not isinstance(parser_version, str)
+            or not parser_version
+            or venue_symbol != f"{order.instrument.base_asset}{order.instrument.quote_asset}"
+        ):
+            raise ValueError("Venue filter snapshot identity or payload is malformed.")
+        observed = _aware_utc(observed_at, "venue filter snapshot time")
+        actual_hash = hashlib.sha256(raw_filters_json.encode("utf-8")).hexdigest()
+        if actual_hash != raw_hash:
+            raise ValueError("Venue filter snapshot hash does not match its payload.")
+        if observed > evaluated:
+            raise ValueError("Venue filter snapshot is after its evaluation time.")
+        completeness_state = str(getattr(snapshot, "completeness_state", "unknown"))
+        if completeness_state not in {"complete", "unknown"}:
+            raise ValueError("Venue filter snapshot completeness state is invalid.")
+        snapshot_types = tuple(str(item) for item in getattr(snapshot, "filter_types", ()))
+        unknown_types = tuple(
+            str(item) for item in getattr(snapshot, "unknown_filter_types", ())
+        )
+        duplicate_types = tuple(
+            str(item) for item in getattr(snapshot, "duplicate_filter_types", ())
+        )
+        completeness_reasons = tuple(
+            str(item) for item in getattr(snapshot, "completeness_reasons", ())
+        )
+        if completeness_state == "complete" and (
+            unknown_types or duplicate_types or completeness_reasons
+        ):
+            raise ValueError("Complete venue filter snapshot contains unknown metadata.")
+        return (
+            raw_hash,
+            _instrument_key(order.instrument),
+            order.instrument.exchange_id,
+            order.instrument.symbol,
+            str(venue_symbol),
+            order.instrument.base_asset,
+            order.instrument.quote_asset,
+            order.instrument.market_type,
+            order.instrument.product_type,
+            source,
+            _timestamp(observed),
+            parser_version,
+            raw_filters_json,
+            json.dumps(snapshot_types),
+            json.dumps(unknown_types),
+            json.dumps(duplicate_types),
+            completeness_state,
+            json.dumps(completeness_reasons),
+        )
+
+    def record_venue_filter_evaluation(
+        self,
+        order: OrderRequest,
+        *,
+        evaluated_at: datetime,
+        evidence: object | None,
+        fallback_reason_codes: Sequence[str] = (),
+        require_venue_filter_fidelity: bool = False,
+    ) -> tuple[int, str, str, tuple[str, ...]]:
+        """Atomically persist an immutable filter snapshot and append-only evaluation."""
+        evaluated = _aware_utc(evaluated_at, "venue filter evaluation time")
+        (
+            snapshot_values,
+            fidelity_state,
+            symbol_result,
+            reason_codes,
+            percent_json,
+            market_json,
+        ) = self._prepare_venue_filter_evidence(
+            order,
+            evaluated,
+            evidence,
+            fallback_reason_codes,
+        )
+        with self._transaction() as connection:
+            order_row = connection.execute(
+                "SELECT client_order_id FROM paper_orders WHERE client_order_id = ?",
+                (order.client_order_id,),
+            ).fetchone()
+            if order_row is None:
+                raise PaperOrderNotFoundError("Paper order does not exist.")
+            snapshot_id: int | None = None
+            if snapshot_values is not None:
+                snapshot_cursor = connection.execute(
+                    """
+                    INSERT INTO paper_filter_snapshots (
+                        snapshot_hash, instrument_key, exchange_id, symbol, venue_symbol,
+                        base_asset, quote_asset, market_type, product_type,
+                        source, observed_at, parser_schema_version, raw_filters_json,
+                        filter_types_json, unknown_filter_types_json,
+                        duplicate_filter_types_json, completeness_state,
+                        completeness_reasons_json
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    snapshot_values,
+                )
+                snapshot_id = int(snapshot_cursor.lastrowid)
+            evaluation_cursor = connection.execute(
+                """
+                INSERT INTO paper_order_filter_evaluations (
+                    client_order_id, evaluated_at, snapshot_id,
+                    paper_constraint_mode, fidelity_state, symbol_filter_result,
+                    reason_codes_json, percent_price_reference_json,
+                    market_notional_reference_json
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    order.client_order_id,
+                    _timestamp(evaluated),
+                    snapshot_id,
+                    (
+                        "venue_filter_fidelity_required"
+                        if require_venue_filter_fidelity
+                        else "generic_minimum_only"
+                    ),
+                    fidelity_state,
+                    symbol_result,
+                    json.dumps(reason_codes),
+                    percent_json,
+                    market_json,
+                ),
+            )
+            evaluation_id = int(evaluation_cursor.lastrowid)
+        return evaluation_id, fidelity_state, symbol_result, reason_codes
 
     def list_orders(self, limit: int = 100) -> tuple[PaperOrderDetails, ...]:
         if limit < 1 or limit > 10000:
@@ -1611,6 +1988,7 @@ class SQLitePaperTradingStore:
                     f.reference_price AS fill_reference_price,
                     f.fee_rate AS fill_fee_rate,
                     f.slippage_basis_points AS fill_slippage_basis_points,
+                    f.venue_filter_evaluation_id AS fill_venue_filter_evaluation_id,
                     o.*
                 FROM paper_fills AS f
                 JOIN paper_orders AS o ON o.client_order_id = f.client_order_id
@@ -1663,6 +2041,10 @@ class SQLitePaperTradingStore:
                 slippage_basis_points=(
                     Decimal(row["fill_slippage_basis_points"])
                     if row["fill_slippage_basis_points"] is not None else None
+                ),
+                venue_filter_evaluation_id=(
+                    int(row["fill_venue_filter_evaluation_id"])
+                    if row["fill_venue_filter_evaluation_id"] is not None else None
                 ),
             )
             for row in rows
@@ -2360,6 +2742,7 @@ class SQLitePaperTradingStore:
         ticker: MarketTicker,
         fee_rate: Decimal,
         slippage_basis_points: Decimal,
+        venue_filter_evaluation_id: int | None,
     ) -> None:
         utc_day = now.date().isoformat()
         daily_row = connection.execute(
@@ -2389,8 +2772,9 @@ class SQLitePaperTradingStore:
                 client_order_id, instrument_key, side, quantity, price,
                 fee_amount, fee_currency, realised_pnl, filled_at,
                 quote_observed_at, quote_bid_price, quote_ask_price,
-                quote_last_price, reference_price, fee_rate, slippage_basis_points
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                quote_last_price, reference_price, fee_rate, slippage_basis_points,
+                venue_filter_evaluation_id
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 order.client_order_id,
@@ -2409,6 +2793,7 @@ class SQLitePaperTradingStore:
                 str(ticker.ask_price if order.side is OrderSide.BUY else ticker.bid_price),
                 str(fee_rate),
                 str(slippage_basis_points),
+                venue_filter_evaluation_id,
             ),
         )
         for asset, amount, entry_type in (
@@ -2482,6 +2867,78 @@ class SQLitePaperTradingStore:
             ),
         )
 
+    def _validate_persisted_fill_boundary(
+        self,
+        connection: sqlite3.Connection,
+        order: OrderRequest,
+        accounting: _PaperFillAccounting,
+        price: Decimal,
+        fee_rate: Decimal,
+        observed_at: datetime,
+        now: datetime,
+        venue_filter_evaluation_id: int | None,
+    ) -> None:
+        persisted_order = accounting.order_row
+        if venue_filter_evaluation_id is not None:
+            evaluation = connection.execute(
+                """
+                SELECT client_order_id, evaluated_at
+                FROM paper_order_filter_evaluations
+                WHERE evaluation_id = ?
+                """,
+                (venue_filter_evaluation_id,),
+            ).fetchone()
+            evaluation_at = (
+                _parse_timestamp(str(evaluation["evaluated_at"]))
+                if evaluation is not None else None
+            )
+            if (
+                evaluation is None
+                or str(evaluation["client_order_id"]) != order.client_order_id
+                or evaluation_at is None
+                or evaluation_at < observed_at
+                or evaluation_at > now
+            ):
+                raise PaperPortfolioError(
+                    "Fill venue-filter evaluation is missing, mismatched or future-dated."
+                )
+        persisted_submitted_at = _parse_timestamp(str(persisted_order["created_at"]))
+        persisted_limit = (
+            Decimal(persisted_order["limit_price"])
+            if persisted_order["limit_price"] is not None else None
+        )
+        if (
+            _instrument_from_row(persisted_order) != order.instrument
+            or str(persisted_order["side"]) != order.side.value
+            or str(persisted_order["order_type"]) != order.order_type.value
+            or Decimal(persisted_order["quantity"]) != order.quantity
+            or persisted_limit != order.limit_price
+            or bool(persisted_order["reduce_only"]) != order.reduce_only
+        ):
+            raise PaperPortfolioError("Fill request does not match the persisted paper order.")
+        if (
+            persisted_submitted_at is None
+            or observed_at < persisted_submitted_at
+            or observed_at > now
+        ):
+            raise PaperPortfolioError(
+                "Fill quote timestamp is outside order submission/fill time."
+            )
+        cap_value = persisted_order["maximum_entry_unit_cost"]
+        if cap_value is not None:
+            cap = Decimal(str(cap_value))
+            if not cap.is_finite() or cap <= _ZERO:
+                raise PaperPortfolioError("maximum_entry_unit_cost_invalid")
+            if order.side is not OrderSide.BUY or order.reduce_only:
+                raise PaperPortfolioError("maximum_entry_unit_cost_order_invalid")
+            all_in_unit_cost = price * (_ONE + fee_rate)
+            if (
+                not all_in_unit_cost.is_finite()
+                or all_in_unit_cost > cap
+            ):
+                raise PaperPortfolioError("maximum_entry_unit_cost_exceeded")
+            return
+
     def apply_fill(
         self,
         order: OrderRequest,
@@ -2493,6 +2950,7 @@ class SQLitePaperTradingStore:
         ticker: MarketTicker,
         fee_rate: Decimal,
         slippage_basis_points: Decimal,
+        venue_filter_evaluation_id: int | None = None,
     ) -> PaperOrderDetails:
         """Atomically persist fill accounting and its exact quote snapshot."""
         if (
@@ -2548,42 +3006,16 @@ class SQLitePaperTradingStore:
                 fee,
                 key,
             )
-            persisted_order = accounting.order_row
-            persisted_submitted_at = _parse_timestamp(str(persisted_order["created_at"]))
-            persisted_limit = (
-                Decimal(persisted_order["limit_price"])
-                if persisted_order["limit_price"] is not None else None
+            self._validate_persisted_fill_boundary(
+                connection,
+                order,
+                accounting,
+                price,
+                fee_rate,
+                observed_at,
+                now,
+                venue_filter_evaluation_id,
             )
-            if (
-                _instrument_from_row(persisted_order) != order.instrument
-                or str(persisted_order["side"]) != order.side.value
-                or str(persisted_order["order_type"]) != order.order_type.value
-                or Decimal(persisted_order["quantity"]) != order.quantity
-                or persisted_limit != order.limit_price
-                or bool(persisted_order["reduce_only"]) != order.reduce_only
-            ):
-                raise PaperPortfolioError("Fill request does not match the persisted paper order.")
-            if (
-                persisted_submitted_at is None
-                or observed_at < persisted_submitted_at
-                or observed_at > now
-            ):
-                raise PaperPortfolioError(
-                    "Fill quote timestamp is outside order submission/fill time."
-                )
-            persisted_cap_value = persisted_order["maximum_entry_unit_cost"]
-            if persisted_cap_value is not None:
-                persisted_cap = Decimal(str(persisted_cap_value))
-                if not persisted_cap.is_finite() or persisted_cap <= _ZERO:
-                    raise PaperPortfolioError("maximum_entry_unit_cost_invalid")
-                if order.side is not OrderSide.BUY or order.reduce_only:
-                    raise PaperPortfolioError("maximum_entry_unit_cost_order_invalid")
-                all_in_unit_cost = price * (_ONE + fee_rate)
-                if (
-                    not all_in_unit_cost.is_finite()
-                    or all_in_unit_cost > persisted_cap
-                ):
-                    raise PaperPortfolioError("maximum_entry_unit_cost_exceeded")
             self._persist_fill_position_and_account(
                 connection,
                 order,
@@ -2603,6 +3035,7 @@ class SQLitePaperTradingStore:
                 ticker,
                 fee_rate,
                 slippage_basis_points,
+                venue_filter_evaluation_id,
             )
 
         details = self.get_order_details(order.client_order_id)
@@ -3285,6 +3718,307 @@ class SQLitePaperTradingStore:
                 issues.append(f"fill_quote_provenance_invalid:{fid}")
 
     @staticmethod
+    def _audit_venue_filter_snapshots(
+        snapshot_rows: Sequence[sqlite3.Row],
+        issues: list[str],
+    ) -> dict[int, sqlite3.Row]:
+        snapshots = {int(row["snapshot_id"]): row for row in snapshot_rows}
+        for snapshot in snapshot_rows:
+            snapshot_id = int(snapshot["snapshot_id"])
+            try:
+                raw_filters = str(snapshot["raw_filters_json"])
+                expected_hash = hashlib.sha256(raw_filters.encode("utf-8")).hexdigest()
+                observed = _parse_timestamp(str(snapshot["observed_at"]))
+                instrument_key = "|".join(
+                    (
+                        str(snapshot["exchange_id"]),
+                        str(snapshot["market_type"]),
+                        str(snapshot["product_type"]),
+                        str(snapshot["symbol"]),
+                    )
+                )
+                raw_rows = json.loads(raw_filters)
+                raw_types = (
+                    tuple(
+                        str(item["filterType"])
+                        for item in raw_rows
+                        if isinstance(item, dict)
+                        and isinstance(item.get("filterType"), str)
+                        and item["filterType"]
+                    )
+                    if isinstance(raw_rows, list) else ()
+                )
+                expected_types = tuple(sorted(set(raw_types)))
+                known_filter_types = {
+                    "PRICE_FILTER",
+                    "LOT_SIZE",
+                    "MARKET_LOT_SIZE",
+                    "MIN_NOTIONAL",
+                    "NOTIONAL",
+                    "PERCENT_PRICE",
+                    "PERCENT_PRICE_BY_SIDE",
+                    "MAX_NUM_ORDERS",
+                    "EXCHANGE_MAX_NUM_ORDERS",
+                    "MAX_POSITION",
+                    "ICEBERG_PARTS",
+                    "MAX_NUM_ALGO_ORDERS",
+                    "MAX_NUM_ICEBERG_ORDERS",
+                    "TRAILING_DELTA",
+                }
+                expected_unknown_types = tuple(
+                    sorted(set(expected_types) - known_filter_types)
+                )
+                expected_duplicates = tuple(
+                    sorted(
+                        filter_type for filter_type in set(raw_types)
+                        if raw_types.count(filter_type) > 1
+                    )
+                )
+                filter_types = tuple(json.loads(str(snapshot["filter_types_json"])))
+                unknown_types = tuple(
+                    json.loads(str(snapshot["unknown_filter_types_json"]))
+                )
+                duplicate_types = tuple(
+                    json.loads(str(snapshot["duplicate_filter_types_json"]))
+                )
+                completeness_reasons = tuple(
+                    json.loads(str(snapshot["completeness_reasons_json"]))
+                )
+                valid = (
+                    expected_hash == str(snapshot["snapshot_hash"])
+                    and observed is not None
+                    and instrument_key == str(snapshot["instrument_key"])
+                    and bool(str(snapshot["source"]))
+                    and bool(str(snapshot["parser_schema_version"]))
+                    and str(snapshot["venue_symbol"])
+                    == f"{snapshot['base_asset']}{snapshot['quote_asset']}"
+                    and filter_types == expected_types
+                    and duplicate_types == expected_duplicates
+                    and unknown_types == expected_unknown_types
+                    and len(filter_types) == len(set(filter_types))
+                    and all(isinstance(item, str) and item for item in filter_types)
+                    and all(isinstance(item, str) and item for item in unknown_types)
+                    and all(isinstance(item, str) and item for item in duplicate_types)
+                    and all(isinstance(item, str) and item for item in completeness_reasons)
+                )
+                if str(snapshot["completeness_state"]) == "complete" and (
+                    unknown_types or duplicate_types or completeness_reasons
+                ):
+                    valid = False
+                if str(snapshot["completeness_state"]) not in {"complete", "unknown"}:
+                    valid = False
+                if not valid:
+                    issues.append(f"venue_filter_snapshot_invalid:{snapshot_id}")
+            except (InvalidOperation, TypeError, ValueError, json.JSONDecodeError):
+                issues.append(f"venue_filter_snapshot_invalid:{snapshot_id}")
+        return snapshots
+
+    @staticmethod
+    def _validate_venue_filter_reference(
+        raw_value: object,
+        evaluation_at: datetime,
+    ) -> bool:
+        if raw_value is None:
+            return True
+        try:
+            payload = json.loads(str(raw_value))
+            price = Decimal(str(payload["price"]))
+            observed = _parse_timestamp(str(payload["observed_at"]))
+            source_as_of = (
+                _parse_timestamp(str(payload["source_as_of"]))
+                if payload.get("source_as_of") is not None else None
+            )
+            basis = payload.get("basis")
+            minutes = payload.get("avg_price_minutes")
+            return (
+                price.is_finite()
+                and price > _ZERO
+                and basis in {"symbol_reference", "last_trade", "vwap"}
+                and isinstance(payload.get("source"), str)
+                and bool(payload["source"])
+                and (
+                    minutes is None
+                    or (
+                        isinstance(minutes, int)
+                        and not isinstance(minutes, bool)
+                        and minutes >= 0
+                    )
+                )
+                and observed is not None
+                and observed <= evaluation_at
+                and source_as_of is not None
+                and source_as_of <= observed
+                and (basis != "symbol_reference" or minutes is None)
+                and (basis != "vwap" or minutes == 5)
+                and (basis != "last_trade" or minutes == 0)
+            )
+        except (KeyError, InvalidOperation, TypeError, ValueError, json.JSONDecodeError):
+            return False
+
+    @staticmethod
+    def _audit_venue_filter_evaluations(
+        snapshot_by_id: dict[int, sqlite3.Row],
+        evaluation_rows: Sequence[sqlite3.Row],
+        orders: dict[str, sqlite3.Row],
+        issues: list[str],
+    ) -> dict[int, sqlite3.Row]:
+        evaluations = {
+            int(row["evaluation_id"]): row for row in evaluation_rows
+        }
+        for evaluation in evaluation_rows:
+            evaluation_id = int(evaluation["evaluation_id"])
+            order_id = str(evaluation["client_order_id"])
+            order = orders.get(order_id)
+            evaluated_at = _parse_timestamp(str(evaluation["evaluated_at"]))
+            snapshot_value = evaluation["snapshot_id"]
+            snapshot = (
+                snapshot_by_id.get(int(snapshot_value))
+                if snapshot_value is not None else None
+            )
+            fidelity = str(evaluation["fidelity_state"])
+            result = str(evaluation["symbol_filter_result"])
+            reasons: list[str] = []
+            if order is None:
+                reasons.append("order_missing")
+            if evaluated_at is None:
+                reasons.append("evaluation_timestamp_invalid")
+            elif order is not None:
+                submitted = _parse_timestamp(str(order["created_at"]))
+                if submitted is None or evaluated_at < submitted:
+                    reasons.append("evaluation_precedes_order_submission")
+            if snapshot_value is not None and snapshot is None:
+                reasons.append("snapshot_missing")
+            if snapshot is not None and order is not None:
+                snapshot_key = "|".join(
+                    (
+                        str(snapshot["exchange_id"]),
+                        str(snapshot["market_type"]),
+                        str(snapshot["product_type"]),
+                        str(snapshot["symbol"]),
+                    )
+                )
+                if snapshot_key != str(order["instrument_key"]):
+                    reasons.append("snapshot_order_identity_mismatch")
+                snapshot_at = _parse_timestamp(str(snapshot["observed_at"]))
+                if (
+                    evaluated_at is None
+                    or snapshot_at is None
+                    or snapshot_at > evaluated_at
+                ):
+                    reasons.append("snapshot_after_evaluation")
+            if fidelity not in {"complete", "unknown"}:
+                reasons.append("fidelity_state_invalid")
+            if result not in {"pass", "fail", "unknown"}:
+                reasons.append("symbol_filter_result_invalid")
+            if fidelity == "unknown" and result != "unknown":
+                reasons.append("unknown_fidelity_claims_result")
+            if fidelity == "complete" and (
+                result not in {"pass", "fail"}
+                or snapshot is None
+                or str(snapshot["completeness_state"]) != "complete"
+            ):
+                reasons.append("complete_fidelity_missing_complete_snapshot")
+            mode = str(evaluation["paper_constraint_mode"])
+            if mode not in {"generic_minimum_only", "venue_filter_fidelity_required"}:
+                reasons.append("paper_constraint_mode_invalid")
+            elif (
+                mode == "venue_filter_fidelity_required"
+                and (fidelity != "complete" or result != "pass")
+                and order is not None
+                and str(order["status"]) not in {
+                    OrderStatus.REJECTED.value,
+                    OrderStatus.CANCELLED.value,
+                }
+            ):
+                reasons.append("required_venue_filter_gate_not_applied")
+            if evaluated_at is not None:
+                if not SQLitePaperTradingStore._validate_venue_filter_reference(
+                    evaluation["percent_price_reference_json"], evaluated_at
+                ):
+                    reasons.append("percent_reference_invalid")
+                if not SQLitePaperTradingStore._validate_venue_filter_reference(
+                    evaluation["market_notional_reference_json"], evaluated_at
+                ):
+                    reasons.append("market_notional_reference_invalid")
+            elif (
+                evaluation["percent_price_reference_json"] is not None
+                or evaluation["market_notional_reference_json"] is not None
+            ):
+                reasons.append("reference_without_valid_evaluation_time")
+            if reasons:
+                issues.append(
+                    f"venue_filter_evaluation_invalid:{evaluation_id}:{','.join(reasons)}"
+                )
+        return evaluations
+
+    @staticmethod
+    def _audit_fill_venue_filter_links(
+        evaluations: dict[int, sqlite3.Row],
+        fill_rows: Sequence[sqlite3.Row],
+        issues: list[str],
+    ) -> None:
+        for fill in fill_rows:
+            evaluation_value = fill["venue_filter_evaluation_id"]
+            if evaluation_value is None:
+                continue
+            evaluation_id = int(evaluation_value)
+            evaluation = evaluations.get(evaluation_id)
+            fill_id = int(fill["fill_id"])
+            if evaluation is None:
+                issues.append(f"fill_venue_filter_evaluation_missing:{fill_id}")
+                continue
+            if str(evaluation["client_order_id"]) != str(fill["client_order_id"]):
+                issues.append(f"fill_venue_filter_evaluation_order_mismatch:{fill_id}")
+                continue
+            evaluated_at = _parse_timestamp(str(evaluation["evaluated_at"]))
+            filled_at = _parse_timestamp(str(fill["filled_at"]))
+            quote_at = (
+                _parse_timestamp(str(fill["quote_observed_at"]))
+                if fill["quote_observed_at"] is not None else None
+            )
+            if (
+                evaluated_at is None
+                or filled_at is None
+                or evaluated_at > filled_at
+                or (quote_at is not None and evaluated_at < quote_at)
+            ):
+                issues.append(f"fill_venue_filter_evaluation_time_mismatch:{fill_id}")
+            if (
+                str(evaluation["paper_constraint_mode"]) == "venue_filter_fidelity_required"
+                and (
+                    str(evaluation["fidelity_state"]) != "complete"
+                    or str(evaluation["symbol_filter_result"]) != "pass"
+                )
+            ):
+                issues.append(f"fill_venue_filter_gate_bypassed:{fill_id}")
+
+    @staticmethod
+    def _audit_venue_filter_evidence(
+        snapshot_rows: Sequence[sqlite3.Row],
+        evaluation_rows: Sequence[sqlite3.Row],
+        order_rows: Sequence[sqlite3.Row],
+        fill_rows: Sequence[sqlite3.Row],
+        issues: list[str],
+    ) -> None:
+        """Validate immutable venue snapshots and their evaluation/fill links."""
+        orders = {str(row["client_order_id"]): row for row in order_rows}
+        snapshot_by_id = SQLitePaperTradingStore._audit_venue_filter_snapshots(
+            snapshot_rows,
+            issues,
+        )
+        evaluations = SQLitePaperTradingStore._audit_venue_filter_evaluations(
+            snapshot_by_id,
+            evaluation_rows,
+            orders,
+            issues,
+        )
+        SQLitePaperTradingStore._audit_fill_venue_filter_links(
+            evaluations,
+            fill_rows,
+            issues,
+        )
+
+    @staticmethod
     def _audit_protective_plan_consistency(
         plan_rows: Sequence[sqlite3.Row],
         position_by_key: dict[str, sqlite3.Row],
@@ -3386,6 +4120,12 @@ class SQLitePaperTradingStore:
             fill_rows = self._connection.execute(
                 "SELECT * FROM paper_fills ORDER BY fill_id"
             ).fetchall()
+            filter_snapshot_rows = self._connection.execute(
+                "SELECT * FROM paper_filter_snapshots ORDER BY snapshot_id"
+            ).fetchall()
+            filter_evaluation_rows = self._connection.execute(
+                "SELECT * FROM paper_order_filter_evaluations ORDER BY evaluation_id"
+            ).fetchall()
             position_rows = self._connection.execute(
                 "SELECT * FROM paper_positions WHERE quote_asset = ? ORDER BY instrument_key",
                 (quote,),
@@ -3416,6 +4156,13 @@ class SQLitePaperTradingStore:
             self._audit_order_fill_consistency(order_rows, fill_rows, issues)
         )
         self._audit_fill_quote_provenance(order_rows, fill_rows, issues)
+        self._audit_venue_filter_evidence(
+            filter_snapshot_rows,
+            filter_evaluation_rows,
+            order_rows,
+            fill_rows,
+            issues,
+        )
 
         base_flows: dict[str, Decimal] = {}
         collateral_flows: dict[str, Decimal] = {}
@@ -3523,10 +4270,12 @@ class TradingExecutionModule(OrderExecutor):
         risk_limits: RiskLimits | None = None,
         config: PaperExecutionConfig | None = None,
         clock: Clock | None = None,
+        venue_filter_evidence_provider: PaperVenueFilterEvidenceProvider | None = None,
     ) -> None:
         self.config = config or PaperExecutionConfig.from_env()
         self.market_data_source = market_data_source
         self.clock = clock or SystemClock()
+        self.venue_filter_evidence_provider = venue_filter_evidence_provider
         self.store = SQLitePaperTradingStore(
             self.config.database_path,
             self.config.quote_asset,
@@ -3569,6 +4318,53 @@ class TradingExecutionModule(OrderExecutor):
             self.store.update_mark(position.instrument, ticker.last_price, ticker.observed_at)
         snapshot = self.store.build_risk_snapshot(instrument, now)
         return snapshot
+
+    async def _record_venue_filter_evaluation(
+        self,
+        order: OrderRequest,
+        ticker: MarketTicker,
+    ) -> tuple[int, str | None]:
+        """Record separate venue evidence; generic paper fills remain the default."""
+        evidence: object | None = None
+        fallback_reasons: tuple[str, ...] = ()
+        provider = self.venue_filter_evidence_provider
+        if provider is None:
+            fallback_reasons = ("venue_filter_evidence_provider_unavailable",)
+        else:
+            try:
+                evidence = await provider.get_order_filter_evidence(order, ticker)
+            except Exception as exc:
+                # Evidence failure never changes generic paper economics unless the
+                # operator explicitly selects the venue-fidelity gate below.
+                fallback_reasons = (
+                    f"venue_filter_evidence_error:{type(exc).__name__}",
+                )
+                _LOGGER.warning(
+                    "Venue filter evidence unavailable for paper order %s: %s",
+                    order.client_order_id,
+                    type(exc).__name__,
+                )
+        evaluation_id, fidelity_state, symbol_result, reason_codes = (
+            self.store.record_venue_filter_evaluation(
+                order,
+                evaluated_at=self.clock.now_utc(),
+                evidence=evidence,
+                fallback_reason_codes=fallback_reasons,
+                require_venue_filter_fidelity=self.config.require_venue_filter_fidelity,
+            )
+        )
+        if (
+            self.config.require_venue_filter_fidelity
+            and (fidelity_state != "complete" or symbol_result != "pass")
+        ):
+            if fidelity_state != "complete":
+                reason = "venue_filter_fidelity_unknown"
+            else:
+                reason = "venue_symbol_filter_rejected"
+            if reason_codes:
+                reason = f"{reason}:{','.join(reason_codes)}"
+            return evaluation_id, reason
+        return evaluation_id, None
 
     async def submit_order(
         self,
@@ -3714,6 +4510,18 @@ class TradingExecutionModule(OrderExecutor):
                 )
                 return self._require_result(order.client_order_id)
 
+            venue_filter_evaluation_id, venue_filter_rejection = (
+                await self._record_venue_filter_evaluation(order, ticker)
+            )
+            if venue_filter_rejection is not None:
+                self.store.set_order_state(
+                    order.client_order_id,
+                    OrderStatus.REJECTED,
+                    now,
+                    (venue_filter_rejection,),
+                )
+                return self._require_result(order.client_order_id)
+
             defer_market_buy_without_ask = (
                 order.side is OrderSide.BUY
                 and order.order_type is OrderType.MARKET
@@ -3751,12 +4559,20 @@ class TradingExecutionModule(OrderExecutor):
             # A MARKET BUY without an ask stays resting. LIMIT BUYs have
             # already been validated against their submitted order price.
             if order.side is OrderSide.BUY and ticker.ask_price is None:
-                return await self._match_order(order, ticker)
+                return await self._match_order(
+                    order,
+                    ticker,
+                    venue_filter_evaluation_id=venue_filter_evaluation_id,
+                )
 
             # Do not persist a last-trade mark or run a risk snapshot for a SELL
             # that has no executable bid. Leave it resting for the next quote.
             if order.side is OrderSide.SELL and ticker.bid_price is None:
-                return await self._match_order(order, ticker)
+                return await self._match_order(
+                    order,
+                    ticker,
+                    venue_filter_evaluation_id=venue_filter_evaluation_id,
+                )
 
             # A valid quote can update the mark only after execution preflight succeeds.
             self.store.update_mark(
@@ -3775,7 +4591,11 @@ class TradingExecutionModule(OrderExecutor):
                 )
                 return self._require_result(order.client_order_id)
 
-            return await self._match_order(order, ticker)
+            return await self._match_order(
+                order,
+                ticker,
+                venue_filter_evaluation_id=venue_filter_evaluation_id,
+            )
 
     def _validate_order_contract(self, order: OrderRequest) -> str | None:
         instrument = order.instrument
@@ -3998,6 +4818,8 @@ class TradingExecutionModule(OrderExecutor):
         self,
         order: OrderRequest,
         ticker: MarketTicker,
+        *,
+        venue_filter_evaluation_id: int | None = None,
     ) -> OrderResult:
         details = self.store.get_order_details(order.client_order_id)
         if details is None:
@@ -4091,6 +4913,7 @@ class TradingExecutionModule(OrderExecutor):
                 ticker,
                 self.config.fee_rate,
                 self.config.slippage_basis_points,
+                venue_filter_evaluation_id=venue_filter_evaluation_id,
             )
         except TradingExecutionError as exc:
             self.store.set_order_state(
@@ -4209,6 +5032,18 @@ class TradingExecutionModule(OrderExecutor):
                     )
                     results.append(self._require_result(order.client_order_id))
                     continue
+                venue_filter_evaluation_id, venue_filter_rejection = (
+                    await self._record_venue_filter_evaluation(order, ticker)
+                )
+                if venue_filter_rejection is not None:
+                    self.store.set_order_state(
+                        order.client_order_id,
+                        OrderStatus.CANCELLED,
+                        now,
+                        (venue_filter_rejection,),
+                    )
+                    results.append(self._require_result(order.client_order_id))
+                    continue
                 cap_rejection = self._maximum_entry_unit_cost_rejection_reason(
                     order,
                     ticker,
@@ -4225,12 +5060,24 @@ class TradingExecutionModule(OrderExecutor):
                 if order.side is OrderSide.BUY and ticker.ask_price is None:
                     # Keep an uncapped legacy BUY resting until a real ask exists.
                     # Do not mark positions from last_price on this no-fill path.
-                    results.append(await self._match_order(order, ticker))
+                    results.append(
+                        await self._match_order(
+                            order,
+                            ticker,
+                            venue_filter_evaluation_id=venue_filter_evaluation_id,
+                        )
+                    )
                     continue
                 if order.side is OrderSide.SELL and ticker.bid_price is None:
                     # Keep a reduce-only SELL resting until a real bid exists.
                     # Do not mark positions from last_price on this no-fill path.
-                    results.append(await self._match_order(order, ticker))
+                    results.append(
+                        await self._match_order(
+                            order,
+                            ticker,
+                            venue_filter_evaluation_id=venue_filter_evaluation_id,
+                        )
+                    )
                     continue
                 execution_price = self._execution_price(order, ticker)
                 if (
@@ -4279,7 +5126,13 @@ class TradingExecutionModule(OrderExecutor):
                     )
                     results.append(self._require_result(order.client_order_id))
                     continue
-                results.append(await self._match_order(order, ticker))
+                results.append(
+                    await self._match_order(
+                        order,
+                        ticker,
+                        venue_filter_evaluation_id=venue_filter_evaluation_id,
+                    )
+                )
         return tuple(results)
 
     async def submit_accumulation_plan(
