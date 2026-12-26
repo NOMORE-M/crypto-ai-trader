@@ -495,9 +495,15 @@ def _score_episodes(
     complete_days: frozenset[date],
 ) -> tuple[_EpisodeScore, ...]:
     scores: list[_EpisodeScore] = []
-    for q_episode_id, episode_rows in _episode_groups(rows).items():
-        start_day = min(row.feature_as_of.date() for row in episode_rows)
+    for q_episode_id, all_episode_rows in _episode_groups(rows).items():
+        start_day = min(row.feature_as_of.date() for row in all_episode_rows)
         if start_day not in complete_days:
+            continue
+        # Incomplete cohort days cannot contribute alerts, labels or comparators.
+        episode_rows = tuple(
+            row for row in all_episode_rows if row.feature_as_of.date() in complete_days
+        )
+        if not episode_rows:
             continue
         tau = episode_rows[0].tau
         early_targets = [
