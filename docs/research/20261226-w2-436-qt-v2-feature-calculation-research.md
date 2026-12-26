@@ -20,24 +20,24 @@ Current Q_t v1 is implemented as an isolated pure feature-row builder in `src/cr
 | `rsi_fraction` | Arithmetic 14-change RSI on exactly 15 closes, divided by 100 |
 | `atr_fraction` | Arithmetic 14-TR ATR on exactly 15 candles, divided by final close |
 | `realised_volatility_20` | Population standard deviation of 20 simple close returns over 21 closes; not annualised |
-| `log_volume_ratio_20` | (ln(1+V_t/\operatorname{mean}(V_{t-20:t}))), using base volume and excluding the feature candle from its baseline |
+| `log_volume_ratio_20` | `ln(1 + V_t / mean(V[t-20:t-1]))`, using base volume and excluding the feature candle from its baseline |
 
-The Q_t base remains the twelve immediately preceding completed 5m candles. Require positive base low \`L\`, \`base_width = (base_high - L) / L <= 1%\`, and \`C_t <= L * (1 + 0.05/3)\`. The feature candle does not enter its own base. Q_t identity, base low/width, feature cutoff and timestamps remain metadata, not learned inputs, except for a separately reviewed scalar proposal below.
+The Q_t base remains the twelve immediately preceding completed 5m candles. Require positive base low `L`, `base_width = (base_high - L) / L <= 1%`, and `C_t <= L * (1 + 0.05/3)`.  The feature candle does not enter its own base. Q_t identity, base low/width, feature cutoff and timestamps remain metadata, not learned inputs, except for a separately reviewed scalar proposal below.
 
 Do not change:
 - Exact ordinary-crypto Binance Spot identity and #347's source-completeness admission rule; zero exact historical rows are currently admitted.
 - 21-candle suffix, 12-candle base, 5m timeframe, cutoff, continuity/completeness or Q_t eligibility boundaries.
 - Four outcomes: `early_target`, `late_target`, `stop_first`, `no_event`; +5% target, -6% stop, next-future-candle-open anchor, stop-first same-candle collision, incomplete-horizon censoring.
-- Eight horizons (15m, 30m, 1h, 4h, 8h, 12h, 18h, 24h), primary \`tau_H = min(H/3, 15m)\`, challenger tau variants, or \`B = 0.1\` false early-alert episodes per complete eligible-cohort UTC day.
+- Eight horizons (15m, 30m, 1h, 4h, 8h, 12h, 18h, 24h), primary `tau_H = min(H/3, 15m)`, challenger tau variants, or `B = 0.1` false early-alert episodes per complete eligible-cohort UTC day.
 - Natural four-class prevalence, regularised multinomial softmax baseline, purge/embargo, whole-instrument holdout, or research-only status.
 
 ## 3. Source audit: same-candle fields are available, but not uniformly present in old rows
 
-The current normalised `Candle` model contains `quote_volume`, `trade_count`, `taker_buy_base_volume` and `taker_buy_quote_volume` as optional fields (`market_intelligence.py:503-569`). The Binance Spot kline parser maps response indices 7, 8, 9 and 10 into those fields (`market_intelligence.py:1443-1459); the public archive parser does the same (`binance_public_data.py:403-425`). The official Binance kline response schema identifies these respectively as quote-asset volume, number of trades and taker-buy base/quote volume.
+The current normalised `Candle` model contains `quote_volume`, `trade_count`, `taker_buy_base_volume` and `taker_buy_quote_volume` as optional fields (`market_intelligence.py:503-569`). The Binance Spot kline parser maps response indices 7, 8, 9 and 10 into those fields (`market_intelligence.py:1443-1459`); the public archive parser does the same (`binance_public_data.py:403-425`). The official Binance kline response schema identifies these respectively as quote-asset volume, number of trades and taker-buy base/quote volume.
 
 The existing broader `MarketFeatureEngine` already derives:
-- one-bar and multi-bar `spot_flow.quote_imbalance_*_bars` using quote volume and taker-buy quote volume (`market_intelligence.py:3776-3832);
-- `spot_flow.trade_count_ratio_20` from the feature candle's trade count against the mean of the preceding 20 candles (`market_intelligence.py:3834-3845).
+- one-bar and multi-bar `spot_flow.quote_imbalance_*_bars` using quote volume and taker-buy quote volume (`market_intelligence.py:3776-3832`);
+- `spot_flow.trade_count_ratio_20` from the feature candle's trade count against the mean of the preceding 20 candles (`market_intelligence.py:3834-3845`).
 
 These are not currently part of the isolated Q_t v1 vector. They show that the source data shape exists; they do not prove every legacy stored candle has the optional columns, that #347 admits any historical rows, or that the feature is predictive. The Q_t v1 validator explicitly validates base volume; a future Q_t v2 implementation would need explicit validation and missingness rules for the optional fields.
 
@@ -57,7 +57,7 @@ Here `QV_t` is feature-candle quote-asset volume and `TBQV_t` is taker-buy quote
 
 - **Window/cutoff:** feature candle `t` only; require the exact completed 5m kline, available no later than the feature-row availability timestamp.
 - **Availability:** supported by current `Candle` fields and Binance Spot kline mapping; optional on legacy or partial records.
-- **Missing/zero:** raw `None` plus missing bit 1 if either field is absent, `QV_t = 0`, or the values fail \`0 <= TBQV_t <= QV_t\`. A measured `F_t = 0` is valid and has missing bit 0.
+- **Missing/zero:** raw `None` plus missing bit 1 if either field is absent, `QV_t = 0`, or the values fail `0 <= TBQV_t <= QV_t`. A measured `F_t = 0` is valid and has missing bit 0.
 - **Expected benefit:** an intrabar aggressor-side activity descriptor that is not in the current v1 close-return/indicator vector. It may distinguish a quiet candle with one-sided taker participation from one with balanced trade flow.
 - **Failure/redundancy:** a 5m aggregate is coarse, may be noisy on low trade counts, and is related to close location and short returns. It does not include resting orders, cancellations, depth or price impact. Do not describe it as OFI or a directional prediction head.
 - **Role/version:** learned-feature candidate. If selected, add one continuous value and one missing bit to Q_t feature schema v2; do not change the four-state label schema.
@@ -113,7 +113,7 @@ Use the same prior-20 baseline window and log1p construction as v1 `log_volume_r
 - **Missing/zero:** require current and all twenty baseline quote volumes. If any is absent, or the prior-20 mean is zero, return `None` plus missing bit 1. Current quote volume zero with positive baseline yields valid value 0 and missing bit 0.
 - **Expected benefit:** measures notional turnover in quote units rather than base quantity. It may better represent economic activity and liquidity relevance when compared across time within one instrument.
 - **Failure/redundancy:** in the narrow Q_t low-price band, quote volume is approximately price times base volume, so it may be very highly correlated with the existing `log_volume_ratio_20`. Quote currency turnover is still not a spread, depth or executable-liquidity measure.
-- **Trade-count comparator:** same source exposes trade count `N_t`. The existing engine uses \`N_t / mean(N[t-20:t-1])\`. Pre-register \`ln(1 + N_t / mean(N[t-20:t-1]) )\` as an alternative activity measure, not an automatic sixth feature or an additional simultaneous input. Require all 21 counts; zero prior mean is missing, zero current count with a positive baseline is a valid zero. Compare quote-turnover and trade-count variants individually against v1.
+- **Trade-count comparator:** same source exposes trade count `N_t`. The existing engine uses `N_t / mean(N[t-20:t-1])`. Pre-register `ln(1 + N_t / mean(N[t-20:t-1]) )` as an alternative activity measure, not an automatic sixth feature or an additional simultaneous input. Require all 21 counts; zero prior mean is missing, zero current count with a positive baseline is a valid zero. Compare quote-turnover and trade-count variants individually against v1.
 - **Role/version:** one of quote-turnover or trade-count surprise may be selected as a learned feature; each adds one continuous value and one missing bit to Q_t feature schema v2.
 
 ### Rank 5 — Q_t low-gap scalar (evaluator-only by default)
@@ -124,7 +124,7 @@ base\_gap_t=\frac{C_t}{L}-1,
 base\_gap\_scaled_t=\frac{base\_gap_t}{0.05/3}
 \]
 
-`L` is the minimum low of the preceding twelve base candles. The frozen Q_t gate constrains only the upper end: \`C_t <= L * (1 + 0.05/3)\`. Do not clip or rescale this value into `[0, 1]`; a feature close below \`L\` gives a negative, valid value.
+`L` is the minimum low of the preceding twelve base candles. The frozen Q_t gate constrains only the upper end: `C_t <= L * (1 + 0.05/3)`. Do not clip or rescale this value into `[0, 1]`; a feature close below `L` gives a negative, valid value.
 
 - **Window/cutoff:** same twelve base candles and completed feature close; no new source.
 - **Availability/missingness:** available whenever current `QTFeatureContext` is valid; `L > 0` is already required, so it has no additional missing case for an eligible row.
@@ -155,8 +155,8 @@ base\_gap\_scaled_t=\frac{base\_gap_t}{0.05/3}
 
 For each continuous feature, fit all transform parameters using **non-missing training rows only**. Never fit on validation, calibration audit, final test or unseen instruments.
 
-- **Primary matrix:** mean/std standardisation \`z = (x - mean_train) / std_train\`. Impute a missing continuous raw value to the training-only mean, so its transformed numeric value is 0; retain its independent missing bit as exactly 0/1 and do not scale that bit.
-- **Pre-registered scaling ablation:** median/IQR scaling \`z = (x - median_train) / IQR_train\`, with missing values imputed to the training median. Keep the 0/1 missing bits unscaled. Compare this one alternative on the same validation development rows; do not search arbitrary transforms.
+- **Primary matrix:** mean/std standardisation `z = (x - mean_train) / std_train`. Impute a missing continuous raw value to the training-only mean, so its transformed numeric value is 0; retain its independent missing bit as exactly 0/1 and do not scale that bit.
+- **Pre-registered scaling ablation:** median/IQR scaling `z = (x - median_train) / IQR_train`, with missing values imputed to the training median. Keep the 0/1 missing bits unscaled. Compare this one alternative on the same validation development rows; do not search arbitrary transforms.
 - **Zero variance/dispersion:** if training standard deviation is zero, use scale 1 and produce zero for observed values; record the feature as constant in the fitted-transform metadata. If training IQR is zero, use scale 1 similarly. Do not divide by zero, drop a column opportunistically, or derive a scale from validation/test.
 - **Missingness:** optional-source missing values remain raw `None` plus missing bit 1. A measured numeric zero (flat close return, zero quote turnover with positive baseline, neutral taker imbalance, zero close location where range is nonzero) has missing bit 0. Undefined denominators or absent required source values are missing, not measured zero.
 - **Coverage gate:** if a candidate has no observed non-missing value in the training partition, mark that candidate unavailable for that split; do not fabricate a value or use validation/test to make it available. Do not drop Q_t rows just because an optional v2 field is missing.
