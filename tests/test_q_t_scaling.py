@@ -200,7 +200,9 @@ def test_missing_training_value_is_excluded_from_mean_and_imputed_with_train_mea
     assert scaler.non_missing_counts[0] == 3
     assert scaler.means[6] == Decimal("10")
     assert scaler.non_missing_counts[6] == 2
-    assert transformed_missing.values[0] == Decimal("-1")
+    assert transformed_missing.values[0] == (
+        Decimal("1") - scaler.means[0]
+    ) / scaler.scales[0]
     assert transformed_missing.values[6] == Decimal("0")
     assert transformed_missing.values[13] == Decimal("1")
 
@@ -342,6 +344,7 @@ def test_all_missing_training_column_fails_instead_of_inventing_a_mean() -> None
     ("field", "replacement", "reason"),
     [
         ("schema_version", 9, "feature_schema_version_mismatch"),
+        ("schema_version", True, "feature_schema_version_invalid"),
         ("feature_names", tuple(reversed(QT_VECTOR_FEATURE_NAMES)), "feature_schema_order_mismatch"),
         ("continuous_feature_names", tuple(reversed(QT_CONTINUOUS_FEATURE_NAMES)), "feature_schema_order_mismatch"),
         ("raw_values", (Decimal("1"),), "continuous_feature_width_mismatch"),
@@ -392,9 +395,14 @@ def test_invalid_non_finite_or_malformed_continuous_values_fail_closed(
     reason: str,
 ) -> None:
     values, bits = make_v1_values(Decimal("1"))
-    malformed_values = (value, *values[1:])
-    malformed_bits = (missing, *bits[1:])
-    row = to_qt_scaling_row(make_v1_row(1, malformed_values, malformed_bits))
+    good = to_qt_scaling_row(make_v1_row(1, values, bits))
+    malformed_values = (value, *good.raw_values[1:])
+    malformed_bits = (missing, *good.missingness_bits[1:])
+    row = replace(
+        good,
+        raw_values=malformed_values,
+        missingness_bits=malformed_bits,
+    )
 
     with pytest.raises(QTScalingValidationError, match=reason):
         fit_qt_feature_scaler(QTTrainingRows(rows=(row,)))
