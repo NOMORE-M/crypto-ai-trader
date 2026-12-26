@@ -14,6 +14,7 @@ from crypto_trader.q_t_labels import (
     DEFAULT_QT_HORIZONS,
     QTLabelBuildResult,
     QTLabelStatus,
+    QTLabelValidationError,
     QTOutcomeLabel,
     QTOutcomeState,
     _classify_outcome_state,
@@ -42,7 +43,7 @@ def make_instrument(symbol: str = "TEST/USDT") -> Instrument:
     )
 
 
-def make_feature_row() -> QTFeatureRow:
+def make_feature_row(feature_index: int = 20) -> QTFeatureRow:
     instrument = make_instrument()
     candles = tuple(
         Candle(
@@ -56,7 +57,7 @@ def make_feature_row() -> QTFeatureRow:
             close=Decimal("100.5"),
             base_volume=Decimal("100"),
         )
-        for index in range(21)
+        for index in range(feature_index - 20, feature_index + 1)
     )
     feature_as_of = candles[-1].close_time
     return build_qt_feature_row(
@@ -99,6 +100,21 @@ def make_future(
     return tuple(result)
 
 
+def make_q_episode_id(
+    feature_row: QTFeatureRow,
+    episode_start_feature_as_of: datetime,
+) -> str:
+    """Simulate the full-grid evaluator's stable physical episode identifier."""
+    payload = "\x1f".join(
+        (
+            *feature_row.instrument_identity,
+            "5m",
+            episode_start_feature_as_of.astimezone(UTC).isoformat(),
+        )
+    )
+    return sha256(payload.encode("utf-8")).hexdigest()
+
+
 def build_labels(
     feature_row: QTFeatureRow,
     candles: tuple[Candle, ...],
@@ -106,13 +122,27 @@ def build_labels(
     available_at: datetime | None = None,
     horizons: tuple[tuple[str, timedelta], ...] = (("15m", timedelta(minutes=15)),),
     episode_start_feature_as_of: datetime | None = None,
+    q_episode_id: str | None = None,
 ) -> QTLabelBuildResult:
+    # This helper stands in for the evaluator in these synthetic tests. The
+    # production labeler itself requires the evaluator-supplied ID explicitly.
+    episode_start = (
+        episode_start_feature_as_of
+        if episode_start_feature_as_of is not None
+        else feature_row.feature_as_of
+    )
+    supplied_episode_id = (
+        q_episode_id
+        if q_episode_id is not None
+        else make_q_episode_id(feature_row, episode_start)
+    )
     return build_qt_outcome_labels(
         feature_row,
         candles,
+        q_episode_id=supplied_episode_id,
         available_at=(available_at if available_at is not None else candles[-1].close_time),
+        episode_start_feature_as_of=episode_start,
         horizons=horizons,
-        episode_start_feature_as_of=episode_start_feature_as_of,
     )
 
 
@@ -407,6 +437,89 @@ def test_feature_candle_is_not_part_of_the_forward_barrier_path() -> None:
     assert label.target_touch_at is None
     assert label.stop_touch_at is None
     assert label.outcome_state is QTOutcomeState.NO_EVENT
+
+
+def test_labeler_requires_evaluator_supplied_episode_id_and_episode_start() -> None:
+    row = make_feature_row()
+    future = make_future(row, 3)
+    available_at = future[-1].close_time
+    episode_start = row.feature_as_of
+    supplied_id = make_q_episode_id(row, episode_start)
+
+    with pytest.raises(TypeError, match="q_episode_id"):
+        build_qt_outcome_labels(
+            row,
+            future,
+            available_at=available_at,
+            episode_start_feature_as_of=episode_start,
+        )
+
+    with pytest.raises(TypeError, match="episode_start_feature_as_of"):
+        build_qt_outcome_labels(
+            row,
+            future,
+            q_episode_id=supplied_id,
+            available_at=available_at,
+        )
+
+
+def test_labeler_rejects_malformed_evaluator_episode_id() -> None:
+    row = make_feature_row()
+    future = make_future(row, 3)
+
+    with pytest.raises(QTLabelValidationError, match="q_episode_id_invalid"):
+        build_labels(
+            row,
+            future,
+            q_episode_id="not-a-sha256-id",
+            episode_start_feature_as_of=row.feature_as_of,
+        )
+
+
+def test_adjacent_rows_reuse_evaluator_episode_id_and_rearmed_episode_differs() -> None:
+    first_row = make_feature_row()
+    adjacent_row = make_feature_row(feature_index=21)
+    episode_start = first_row.feature_as_of
+    supplied_episode_id = make_q_episode_id(first_row, episode_start)
+
+    first_result = build_labels(
+        first_row,
+        make_future(first_row, 3, target_indices=(0,)),
+        q_episode_id=supplied_episode_id,
+        episode_start_feature_as_of=episode_start,
+    )
+    adjacent_result = build_labels(
+        adjacent_row,
+        make_future(adjacent_row, 3, target_indices=(0,)),
+        q_episode_id=supplied_episode_id,
+        episode_start_feature_as_of=episode_start,
+    )
+
+    first_label = only_label(first_result)
+    adjacent_label = only_label(adjacent_result)
+    assert first_row.feature_row_id != adjacent_row.feature_row_id
+    assert first_label.q_episode_id == supplied_episode_id
+    assert adjacent_label.q_episode_id == supplied_episode_id
+    assert first_label.event_evaluation_id == adjacent_label.event_evaluation_id
+    assert first_label.label_id != adjacent_label.label_id
+    assert first_label.feature_row_id != adjacent_label.feature_row_id
+
+    # A later eligible row after the evaluator's reset/re-arm boundary starts
+    # a new physical episode and is supplied a distinct episode ID.
+    rearmed_row = make_feature_row(feature_index=35)
+    rearmed_episode_start = rearmed_row.feature_as_of
+    rearmed_episode_id = make_q_episode_id(rearmed_row, rearmed_episode_start)
+    rearmed_label = only_label(
+        build_labels(
+            rearmed_row,
+            make_future(rearmed_row, 3, target_indices=(0,)),
+            q_episode_id=rearmed_episode_id,
+            episode_start_feature_as_of=rearmed_episode_start,
+        )
+    )
+    assert rearmed_episode_id != supplied_episode_id
+    assert rearmed_label.q_episode_id == rearmed_episode_id
+    assert rearmed_label.event_evaluation_id != first_label.event_evaluation_id
 
 
 def test_q_episode_identity_is_horizon_neutral_and_event_ids_are_horizon_tau_specific() -> None:
