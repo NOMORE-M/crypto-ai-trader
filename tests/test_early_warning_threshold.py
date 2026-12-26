@@ -83,6 +83,7 @@ def _row(
         tau=TAU,
         partition=partition,  # type: ignore[arg-type]
         feature_as_of=feature_as_of,
+        feature_available_at=feature_as_of + timedelta(milliseconds=1),
         outcome_start_at=outcome_start,
         outcome_state=outcome_state,  # type: ignore[arg-type]
         target_touch_at=target_touch_at,
@@ -461,7 +462,7 @@ def test_validation_and_test_scores_cannot_change_calibration_fit_selection() ->
         temporal_test_rows=test_rows,
     )
     extreme_audit = tuple(
-        replace(row, probabilities=probabilities("1.00", late="0.00"))
+        replace(row, probabilities=probabilities("0.95", late="0.00"))
         if row.probabilities is not None
         else row
         for row in audit_rows
@@ -583,4 +584,22 @@ def test_utc_day_cannot_be_shared_between_validation_and_test_partitions() -> No
             days,
             (Decimal("0.50"),),
             temporal_test_rows=test_rows,
+        )
+
+
+def test_forecast_availability_cannot_precede_feature_availability() -> None:
+    start = datetime(2026, 1, 5, 10, 0, tzinfo=UTC)
+    row = _row(
+        row_id="bad-availability",
+        q_episode_id="bad-availability-episode",
+        partition="calibration_fit",
+        feature_as_of=start,
+        outcome_state=NO_EVENT,
+        target_touch_at=None,
+        early_score="0.50",
+    )
+    with pytest.raises(ValueError, match="cannot precede feature availability"):
+        replace(
+            row,
+            forecast_available_at=row.feature_as_of,
         )
