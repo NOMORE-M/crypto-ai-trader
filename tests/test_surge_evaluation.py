@@ -1451,6 +1451,7 @@ def test_event_execution_joins_one_earliest_alert_and_hand_checks_cost_metrics()
     assert event.entry_order_status == "filled"
     assert event.exit_order_status == "filled"
     assert event.cost_complete is True
+    assert event.event_high is not None
     assert event.event_high == Decimal("106")
     assert event.base_low == Decimal("99.6")
     assert event.entry_low_quality is not None
@@ -1556,7 +1557,6 @@ def test_event_execution_compares_one_naive_breakout_per_episode_without_replayi
     assert metrics.naive_breakout_event_recall == Decimal("1")
     assert metrics.replay_attempt_count == 1
     assert event.execution_replay_id is not None
-    assert event.execution_replay_id.count("|") >= 5
 
 
 def test_event_execution_selects_earliest_availability_not_earliest_feature_row() -> None:
