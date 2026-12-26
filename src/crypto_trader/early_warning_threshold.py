@@ -193,6 +193,8 @@ class EarlyWarningScoreRow:
             raise ValueError(
                 "late_target outcome must retain a target touch outside tau."
             )
+        if self.outcome_state == "no_event" and self.target_touch_at is not None:
+            raise ValueError("no_event outcome cannot contain a target-touch time.")
         if self.forecast_available_at is not None:
             forecast_available_at = _aware_utc(
                 self.forecast_available_at, "forecast_available_at"
@@ -232,6 +234,8 @@ class EarlyWarningScoreRow:
                 not isinstance(value, Decimal) or not value.is_finite()
             ):
                 raise ValueError(f"{name} must be a finite Decimal when supplied.")
+        if type(self.cost_complete) is not bool:
+            raise ValueError("cost_complete must be a boolean attestation.")
         if self.cost_complete and self.after_cost_net_return is None:
             raise ValueError("A cost-complete row requires its after-cost net return.")
         if not self.cost_complete and self.after_cost_net_return is not None:
@@ -848,8 +852,8 @@ def _validate_threshold_grid(
             or threshold > _ONE
         ):
             raise ValueError("Early-probability cutoffs must be finite Decimals in (0, 1].")
-        if threshold == LEGACY_FULL_HORIZON_THRESHOLD:
-            raise ValueError("0.70 is reserved for the labelled legacy full-horizon comparator.")
+        if threshold not in DEFAULT_EARLY_THRESHOLD_GRID:
+            raise ValueError("Cutoffs must come from the frozen 0.01–1.00 grid excluding 0.70.")
         if threshold in normalized:
             raise ValueError("Early-probability cutoff grid values must be unique.")
         normalized.append(threshold)
