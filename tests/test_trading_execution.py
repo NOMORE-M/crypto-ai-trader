@@ -1865,7 +1865,7 @@ async def test_capped_buy_order_persists_through_restart_and_idempotent_retry(tm
 
 
 @pytest.mark.asyncio
-async def test_capped_buy_partial_fills_reconcile_each_point_in_time_cost_snapshot(tmp_path) -> None:
+async def test_capped_buy_partial_snapshots_reconcile_after_restart(tmp_path) -> None:
     instrument = make_instrument()
     clock = FakeClock()
     database_path = str(tmp_path / "capped-buy-partial-snapshots.sqlite3")
@@ -1947,13 +1947,16 @@ async def test_capped_buy_is_enforced_at_atomic_store_fill_boundary_before_mutat
         fee_rate=Decimal("0.001"),
         slippage_basis_points=Decimal("0"),
     )
-    order = make_order(
+    persisted_order = make_order(
         instrument,
         clock,
         "capped-buy-store-boundary",
         maximum_entry_unit_cost=Decimal("100.099"),
     )
-    assert module.store.create_order(order, clock.now_utc())
+    assert module.store.create_order(persisted_order, clock.now_utc())
+    # Simulate a fill caller that omits the cap from its in-memory request.
+    # The SQLite parent order remains the source of truth.
+    fill_order = make_order(instrument, clock, "capped-buy-store-boundary")
     ticker = MarketTicker(
         instrument,
         clock.now_utc(),
@@ -1965,7 +1968,7 @@ async def test_capped_buy_is_enforced_at_atomic_store_fill_boundary_before_mutat
 
     with pytest.raises(PaperPortfolioError, match="maximum_entry_unit_cost_exceeded"):
         module.store.apply_fill(
-            order,
+            fill_order,
             quantity=Decimal("1"),
             price=Decimal("100"),
             fee=Decimal("0.1"),
