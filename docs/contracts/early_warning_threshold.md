@@ -70,7 +70,10 @@ selected, adjusted or replaced using validation-audit, temporal-test or
 unseen-instrument results.
 
 The helper accepts one H/tau variant per call and rejects mixed variants.
-Calibration, validation and test complete-day sets must be disjoint. All
+Caller-attested complete-day manifests for calibration, validation, temporal
+test and unseen-instrument test must be pairwise disjoint. Feature rows from
+different partitions must also have disjoint UTC dates, including incomplete
+dates; a complete-day manifest cannot overlap another partition's rows. All
 threshold inputs must preserve the original Q episode, row, outcome and
 availability identities. Do not reconstruct missing forecasts or complete
 scan slots from adjacent rows. Rows whose feature timestamps fall on an
@@ -252,8 +255,8 @@ paths, threshold feasibility and no-feasible outcomes, exact zero/one-alert
 Poisson exposure checks, deterministic tie order, insufficient
 days/events, adjacent-row episode deduplication, cross-partition purging,
 H/tau separation, actual availability before target, validation/test
-isolation, attestation/input-drift checks, typed EQ evidence and naive
-breakout timing. No market result is produced by this contract. #347 currently
+isolation, complete-day and row-day partition manifests, attestation/input-drift
+checks, typed EQ evidence and naive breakout timing. No market result is produced by this contract. #347 currently
 admits zero exact historical ordinary-crypto Q_t rows. #94 remains OPEN /
 NOT ACCEPTED; Stage A HOLD / NOT STARTED; Stage B BLOCKED / NOT RE-SCOPED;
 TOWNS runner hard-locked.
