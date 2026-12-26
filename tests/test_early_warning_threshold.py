@@ -59,6 +59,7 @@ def _row(
     target_touch_at: datetime | None,
     early_score: str,
     late_score: str = "0.05",
+    stop_score: str = "0.05",
     available_offset_minutes: int = 1,
     entry_low_quality: Decimal | None = Decimal("0.20"),
     after_cost_net_return: Decimal | None = Decimal("0.01"),
@@ -70,7 +71,7 @@ def _row(
     outcome_start = feature_as_of + timedelta(milliseconds=1)
     has_forecast = early_score != "missing"
     score = (
-        probabilities(early_score, late=late_score)
+        probabilities(early_score, late=late_score, stop=stop_score)
         if has_forecast
         else None
     )
@@ -118,6 +119,7 @@ def make_partition_rows(
     availability_offsets: tuple[int, int] = (1, 2),
     naive: bool = False,
     late_score: str = "0.05",
+    stop_score: str = "0.05",
 ) -> tuple[EarlyWarningScoreRow, ...]:
     rows: list[EarlyWarningScoreRow] = []
     for event_index in range(early_count):
@@ -141,6 +143,7 @@ def make_partition_rows(
                     target_touch_at=target_time,
                     early_score=early_scores[row_index],
                     late_score=late_score,
+                    stop_score=stop_score,
                     available_offset_minutes=availability_offsets[row_index],
                     entry_low_quality=eq_values[row_index],
                     after_cost_net_return=net_returns[row_index],
@@ -164,6 +167,8 @@ def make_partition_rows(
                     outcome_state=NO_EVENT,
                     target_touch_at=None,
                     early_score=false_score,
+                    late_score=late_score,
+                    stop_score=stop_score,
                     available_offset_minutes=availability_offsets[row_index],
                     entry_low_quality=None,
                     after_cost_net_return=None,
@@ -364,6 +369,8 @@ def test_no_feasible_threshold_is_reported_without_relaxing_the_budget() -> None
         "fit",
         days,
         false_score="1.00",
+        late_score="0.00",
+        stop_score="0.00",
     )
     audit_rows = make_partition_rows("validation_audit", "audit", AUDIT_DAYS)
     result = select(
@@ -479,7 +486,10 @@ def test_validation_and_test_scores_cannot_change_calibration_fit_selection() ->
 def test_validation_audit_applies_the_frozen_threshold_without_retuning() -> None:
     days = complete_days()
     fit_rows = make_partition_rows(
-        "calibration_fit", "fit", days, early_scores=("0.60", "0.60")
+        "calibration_fit", "fit", days,
+        early_count=20,
+        false_count=0,
+        early_scores=("0.60", "0.60"),
     )
     audit_rows = make_partition_rows(
         "validation_audit",
