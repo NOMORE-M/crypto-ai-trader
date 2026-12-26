@@ -1865,6 +1865,258 @@ async def test_capped_buy_order_persists_through_restart_and_idempotent_retry(tm
 
 
 @pytest.mark.asyncio
+async def test_capped_buy_partial_snapshots_reconcile_after_restart(tmp_path) -> None:
+    instrument = make_instrument()
+    clock = FakeClock()
+    database_path = str(tmp_path / "capped-buy-partial-snapshots.sqlite3")
+    module, source = make_module(
+        instrument,
+        clock,
+        database_path=database_path,
+        fee_rate=Decimal("0.002"),
+        slippage_basis_points=Decimal("12"),
+        maximum_fill_quantity_per_tick=Decimal("0.5"),
+    )
+    source.set_quote(instrument, last="100", bid="100", ask="101")
+    order = make_order(
+        instrument,
+        clock,
+        "capped-buy-partial-snapshots",
+        quantity="1",
+        maximum_entry_unit_cost=Decimal("102"),
+    )
+
+    first = await module.submit_order(order)
+    assert first.status is OrderStatus.PARTIALLY_FILLED
+    first_details = await module.get_order_details(order.client_order_id)
+    assert first_details is not None
+    first_fill = first_details.fills[0]
+    assert first_fill.reference_price == Decimal("101")
+    assert first_fill.price == Decimal("101.1212")
+    assert first_fill.fee_rate == Decimal("0.002")
+    assert first_fill.slippage_basis_points == Decimal("12")
+    assert first_fill.price * (Decimal("1") + first_fill.fee_rate) <= Decimal("102")
+
+    clock.advance(timedelta(seconds=1))
+    source.set_quote(instrument, last="101.2", bid="101", ask="101.5")
+    second = (await module.process_open_orders())[0]
+    assert second.status is OrderStatus.FILLED
+    details = await module.get_order_details(order.client_order_id)
+    assert details is not None
+    assert details.request.maximum_entry_unit_cost == Decimal("102")
+    assert [fill.reference_price for fill in details.fills] == [
+        Decimal("101"),
+        Decimal("101.5"),
+    ]
+    assert [fill.price for fill in details.fills] == [
+        Decimal("101.1212"),
+        Decimal("101.6218"),
+    ]
+    assert all(
+        fill.price * (Decimal("1") + fill.fee_rate) <= Decimal("102")
+        for fill in details.fills
+    )
+    assert (await module.reconcile()).consistent
+    await module.close()
+
+    reopened, _ = make_module(
+        instrument,
+        clock,
+        database_path=database_path,
+        fee_rate=Decimal("0.009"),
+        slippage_basis_points=Decimal("90"),
+    )
+    restored = await reopened.get_order_details(order.client_order_id)
+    assert restored is not None
+    assert restored.request.maximum_entry_unit_cost == Decimal("102")
+    assert [fill.reference_price for fill in restored.fills] == [
+        Decimal("101"),
+        Decimal("101.5"),
+    ]
+    assert (await reopened.reconcile()).consistent
+    await reopened.close()
+
+
+@pytest.mark.asyncio
+async def test_fill_timestamp_uses_persisted_parent_order_submission_time() -> None:
+    instrument = make_instrument()
+    clock = FakeClock()
+    module, _source = make_module(instrument, clock)
+    persisted_order = make_order(
+        instrument,
+        clock,
+        "persisted-order-time-boundary",
+    )
+    assert module.store.create_order(persisted_order, clock.now_utc())
+    stale_observed_at = clock.now_utc() - timedelta(seconds=1)
+    caller_order = OrderRequest(
+        instrument=instrument,
+        side=OrderSide.BUY,
+        order_type=OrderType.MARKET,
+        quantity=Decimal("1"),
+        client_order_id=persisted_order.client_order_id,
+        created_at=stale_observed_at,
+    )
+    stale_ticker = MarketTicker(
+        instrument,
+        stale_observed_at,
+        Decimal("100"),
+        Decimal("99"),
+        Decimal("100"),
+    )
+    before = _paper_money_snapshot(module)
+
+    with pytest.raises(
+        PaperPortfolioError,
+        match="outside order submission/fill time",
+    ):
+        module.store.apply_fill(
+            caller_order,
+            quantity=Decimal("1"),
+            price=Decimal("100"),
+            fee=Decimal("0"),
+            mark_price=Decimal("100"),
+            filled_at=clock.now_utc(),
+            ticker=stale_ticker,
+            fee_rate=Decimal("0"),
+            slippage_basis_points=Decimal("0"),
+        )
+
+    assert _paper_money_snapshot(module) == before
+    details = await module.get_order_details(persisted_order.client_order_id)
+    assert details is not None
+    assert details.result.status is OrderStatus.PENDING
+    assert details.fills == ()
+    await module.close()
+
+
+@pytest.mark.asyncio
+async def test_capped_buy_is_enforced_at_atomic_store_fill_boundary_before_mutation() -> None:
+    instrument = make_instrument()
+    clock = FakeClock()
+    module, _source = make_module(
+        instrument,
+        clock,
+        fee_rate=Decimal("0.001"),
+        slippage_basis_points=Decimal("0"),
+    )
+    persisted_order = make_order(
+        instrument,
+        clock,
+        "capped-buy-store-boundary",
+        maximum_entry_unit_cost=Decimal("100.099"),
+    )
+    assert module.store.create_order(persisted_order, clock.now_utc())
+    # Simulate a fill caller that omits the cap from its in-memory request.
+    # The SQLite parent order remains the source of truth.
+    fill_order = make_order(instrument, clock, "capped-buy-store-boundary")
+    ticker = MarketTicker(
+        instrument,
+        clock.now_utc(),
+        Decimal("100"),
+        Decimal("99"),
+        Decimal("100"),
+    )
+    before = _paper_money_snapshot(module)
+
+    with pytest.raises(PaperPortfolioError, match="maximum_entry_unit_cost_exceeded"):
+        module.store.apply_fill(
+            fill_order,
+            quantity=Decimal("1"),
+            price=Decimal("100"),
+            fee=Decimal("0.1"),
+            mark_price=Decimal("100"),
+            filled_at=clock.now_utc(),
+            ticker=ticker,
+            fee_rate=Decimal("0.001"),
+            slippage_basis_points=Decimal("0"),
+        )
+
+    assert _paper_money_snapshot(module) == before
+    details = await module.get_order_details(persisted_order.client_order_id)
+    assert details is not None
+    assert details.result.status is OrderStatus.PENDING
+    assert details.fills == ()
+    await module.close()
+
+
+@pytest.mark.asyncio
+async def test_reconciliation_rejects_capped_buy_fill_above_persisted_parent_cap() -> None:
+    instrument = make_instrument()
+    clock = FakeClock()
+    module, source = make_module(
+        instrument,
+        clock,
+        fee_rate=Decimal("0.001"),
+        slippage_basis_points=Decimal("0"),
+    )
+    source.set_quote(instrument, last="100", bid="99", ask="100")
+    client_order_id = "capped-buy-reconciliation-cap-tamper"
+    result = await module.submit_order(
+        make_order(
+            instrument,
+            clock,
+            client_order_id,
+            maximum_entry_unit_cost=Decimal("100.2"),
+        )
+    )
+    assert result.status is OrderStatus.FILLED
+    details = await module.get_order_details(client_order_id)
+    assert details is not None and len(details.fills) == 1
+    fill_id = details.fills[0].fill_id
+
+    module.store._connection.execute(
+        "UPDATE paper_orders SET maximum_entry_unit_cost = ? WHERE client_order_id = ?",
+        ("100.05", client_order_id),
+    )
+
+    report = await module.reconcile()
+
+    assert not report.consistent
+    assert f"maximum_entry_unit_cost_exceeded:{fill_id}" in report.issues
+    await module.close()
+
+
+@pytest.mark.asyncio
+async def test_reconciliation_requires_quote_provenance_for_capped_buy_fills() -> None:
+    instrument = make_instrument()
+    clock = FakeClock()
+    module, source = make_module(instrument, clock)
+    source.set_quote(instrument, last="100", bid="99", ask="100")
+    client_order_id = "capped-buy-reconciliation-missing-provenance"
+    result = await module.submit_order(
+        make_order(
+            instrument,
+            clock,
+            client_order_id,
+            maximum_entry_unit_cost=Decimal("101"),
+        )
+    )
+    assert result.status is OrderStatus.FILLED
+    details = await module.get_order_details(client_order_id)
+    assert details is not None and len(details.fills) == 1
+    fill_id = details.fills[0].fill_id
+
+    module.store._connection.execute(
+        """
+        UPDATE paper_fills
+        SET quote_observed_at = NULL, quote_bid_price = NULL,
+            quote_ask_price = NULL, quote_last_price = NULL,
+            reference_price = NULL, fee_rate = NULL,
+            slippage_basis_points = NULL
+        WHERE fill_id = ?
+        """,
+        (fill_id,),
+    )
+
+    report = await module.reconcile()
+
+    assert not report.consistent
+    assert f"fill_quote_provenance_missing_for_capped_order:{fill_id}" in report.issues
+    await module.close()
+
+
+@pytest.mark.asyncio
 async def test_reduce_only_sell_is_not_subject_to_entry_unit_cost_cap() -> None:
     instrument = make_instrument()
     clock = FakeClock()
