@@ -20,9 +20,15 @@ EARLY_TARGET = "early_target"
 NO_EVENT = "no_event"
 
 
-def complete_days(weeks: int = 10) -> tuple[date, ...]:
-    first_monday = date(2026, 1, 5)
-    return tuple(first_monday + timedelta(days=index) for index in range(weeks * 7))
+def complete_days(
+    weeks: int = 10,
+    start_day: date = date(2026, 1, 5),
+) -> tuple[date, ...]:
+    return tuple(start_day + timedelta(days=index) for index in range(weeks * 7))
+
+
+AUDIT_DAYS = complete_days(start_day=date(2026, 3, 16))
+TEST_DAYS = complete_days(start_day=date(2026, 5, 25))
 
 
 def probabilities(
@@ -193,7 +199,7 @@ def test_early_probability_is_the_selected_score_not_any_surge_probability() -> 
         late_score="0.70",
         false_count=0,
     )
-    audit_rows = make_partition_rows("validation_audit", "audit", days)
+    audit_rows = make_partition_rows("validation_audit", "audit", AUDIT_DAYS)
     result = select(
         fit_rows,
         audit_rows,
@@ -211,7 +217,7 @@ def test_early_probability_is_the_selected_score_not_any_surge_probability() -> 
 def test_threshold_feasibility_uses_episode_budget_and_selects_highest_recall() -> None:
     days = complete_days()
     fit_rows = make_partition_rows("calibration_fit", "fit", days)
-    audit_rows = make_partition_rows("validation_audit", "audit", days)
+    audit_rows = make_partition_rows("validation_audit", "audit", AUDIT_DAYS)
     result = select(fit_rows, audit_rows, days)
     assert result.status == "SELECTED"
     assert result.selected_threshold == Decimal("0.80")
@@ -234,7 +240,7 @@ def test_adjacent_rows_count_as_one_physical_episode_and_first_available_warning
     fit_rows = make_partition_rows(
         "calibration_fit", "fit", days, naive=True
     )
-    audit_rows = make_partition_rows("validation_audit", "audit", days)
+    audit_rows = make_partition_rows("validation_audit", "audit", AUDIT_DAYS)
     result = select(
         fit_rows,
         audit_rows,
@@ -259,7 +265,7 @@ def test_threshold_tie_prefers_better_entry_low_quality_before_lead_time() -> No
         early_scores=("0.60", "0.90"),
         eq_values=(Decimal("0.30"), Decimal("0.10")),
     )
-    audit_rows = make_partition_rows("validation_audit", "audit", days)
+    audit_rows = make_partition_rows("validation_audit", "audit", AUDIT_DAYS)
     result = select(
         fit_rows,
         audit_rows,
@@ -284,7 +290,7 @@ def test_threshold_tie_prefers_earlier_actual_forecast_availability() -> None:
         early_scores=("0.60", "0.90"),
         eq_values=(Decimal("0.20"), Decimal("0.20")),
     )
-    audit_rows = make_partition_rows("validation_audit", "audit", days)
+    audit_rows = make_partition_rows("validation_audit", "audit", AUDIT_DAYS)
     result = select(
         fit_rows,
         audit_rows,
@@ -308,7 +314,7 @@ def test_threshold_tie_uses_after_cost_only_when_every_detected_event_is_cost_co
         availability_offsets=(1, 0),
         net_returns=(Decimal("0.01"), Decimal("0.04")),
     )
-    audit_rows = make_partition_rows("validation_audit", "audit", days)
+    audit_rows = make_partition_rows("validation_audit", "audit", AUDIT_DAYS)
     result = select(
         fit_rows,
         audit_rows,
@@ -339,7 +345,7 @@ def test_partial_execution_costs_cannot_win_the_after_cost_tie_break() -> None:
         else row
         for row in fit_rows
     )
-    audit_rows = make_partition_rows("validation_audit", "audit", days)
+    audit_rows = make_partition_rows("validation_audit", "audit", AUDIT_DAYS)
     result = select(
         fit_rows,
         audit_rows,
@@ -359,7 +365,7 @@ def test_no_feasible_threshold_is_reported_without_relaxing_the_budget() -> None
         days,
         false_score="1.00",
     )
-    audit_rows = make_partition_rows("validation_audit", "audit", days)
+    audit_rows = make_partition_rows("validation_audit", "audit", AUDIT_DAYS)
     result = select(
         fit_rows,
         audit_rows,
@@ -383,7 +389,7 @@ def test_insufficient_complete_days_or_event_support_is_not_evaluable() -> None:
     audit_rows = make_partition_rows(
         "validation_audit",
         "audit",
-        days,
+        AUDIT_DAYS,
         early_count=5,
         false_count=0,
     )
@@ -404,7 +410,7 @@ def test_insufficient_complete_days_or_event_support_is_not_evaluable() -> None:
 def test_episode_crossing_fit_audit_or_test_boundary_is_purged() -> None:
     days = complete_days()
     fit_rows = make_partition_rows("calibration_fit", "fit", days)
-    audit_rows = make_partition_rows("validation_audit", "audit", days)
+    audit_rows = make_partition_rows("validation_audit", "audit", AUDIT_DAYS)
     fit_false_ids = {
         row.q_episode_id for row in fit_rows if "-false-" in row.q_episode_id
     }
@@ -413,7 +419,7 @@ def test_episode_crossing_fit_audit_or_test_boundary_is_purged() -> None:
         q_episode_id="fit-false-000",
     )
     test_rows = make_partition_rows(
-        "temporal_test", "test", days, early_count=1, false_count=0
+        "temporal_test", "test", TEST_DAYS, early_count=1, false_count=0
     )
     duplicate_test = replace(
         test_rows[0],
@@ -427,8 +433,8 @@ def test_episode_crossing_fit_audit_or_test_boundary_is_purged() -> None:
         temporal_test_rows=(duplicate_test,),
     )
     assert result.excluded_cross_partition_episode_count == 2
-    assert fit_rows[0].q_episode_id in result.excluded_q_episode_ids
-    assert fit_rows[1].q_episode_id in result.excluded_q_episode_ids
+    assert "fit-false-000" in result.excluded_q_episode_ids
+    assert "fit-false-001" in result.excluded_q_episode_ids
     assert result.candidate_metrics[0].eligible_early_event_count == 20
     assert fit_false_ids.issuperset(result.excluded_q_episode_ids)
 
@@ -436,9 +442,9 @@ def test_episode_crossing_fit_audit_or_test_boundary_is_purged() -> None:
 def test_validation_and_test_scores_cannot_change_calibration_fit_selection() -> None:
     days = complete_days()
     fit_rows = make_partition_rows("calibration_fit", "fit", days)
-    audit_rows = make_partition_rows("validation_audit", "audit", days)
+    audit_rows = make_partition_rows("validation_audit", "audit", AUDIT_DAYS)
     test_rows = make_partition_rows(
-        "temporal_test", "test", days, early_count=20, false_count=10
+        "temporal_test", "test", TEST_DAYS, early_count=20, false_count=10
     )
     first = select(
         fit_rows,
@@ -478,7 +484,7 @@ def test_validation_audit_applies_the_frozen_threshold_without_retuning() -> Non
     audit_rows = make_partition_rows(
         "validation_audit",
         "audit",
-        days,
+        AUDIT_DAYS,
         early_scores=("0.60", "0.60"),
         false_score="0.90",
     )
@@ -492,7 +498,7 @@ def test_validation_audit_applies_the_frozen_threshold_without_retuning() -> Non
     audit = audit_early_warning_threshold(
         selection,
         audit_rows,
-        days,
+        AUDIT_DAYS,
     )
     assert audit.selected_threshold == Decimal("0.50")
     assert audit.metrics.false_alert_episode_count == 10
@@ -510,7 +516,7 @@ def test_forecast_available_at_or_after_target_never_receives_early_credit() -> 
         else row
         for row in fit_rows
     )
-    audit_rows = make_partition_rows("validation_audit", "audit", days)
+    audit_rows = make_partition_rows("validation_audit", "audit", AUDIT_DAYS)
     result = select(
         fit_rows,
         audit_rows,
@@ -526,7 +532,7 @@ def test_forecast_available_at_or_after_target_never_receives_early_credit() -> 
 def test_exact_legacy_cutoff_is_not_admitted_to_the_early_threshold_grid() -> None:
     days = complete_days()
     fit_rows = make_partition_rows("calibration_fit", "fit", days)
-    audit_rows = make_partition_rows("validation_audit", "audit", days)
+    audit_rows = make_partition_rows("validation_audit", "audit", AUDIT_DAYS)
     with pytest.raises(ValueError, match="legacy full-horizon comparator"):
         select(
             fit_rows,
@@ -539,7 +545,7 @@ def test_exact_legacy_cutoff_is_not_admitted_to_the_early_threshold_grid() -> No
 def test_horizon_and_tau_variants_are_never_pooled() -> None:
     days = complete_days()
     fit_rows = make_partition_rows("calibration_fit", "fit", days)
-    audit_rows = make_partition_rows("validation_audit", "audit", days)
+    audit_rows = make_partition_rows("validation_audit", "audit", AUDIT_DAYS)
     mixed = (
         *fit_rows,
         replace(fit_rows[0], row_id="other-horizon-row", horizon="30m"),
