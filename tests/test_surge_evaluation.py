@@ -1495,6 +1495,7 @@ def test_event_execution_joins_one_earliest_alert_and_hand_checks_cost_metrics()
     assert metrics.cost_complete_fill_coverage == Decimal("1")
     assert metrics.entry_order_status_counts == {"filled": 1}
     assert metrics.exit_order_status_counts == {"filled": 1}
+    assert metrics.exit_trigger_reason_counts == {"trailing_stop_gap": 1}
     assert metrics.entry_low_quality_values == (event.entry_low_quality,)
     assert metrics.after_cost_net_return_values == (event.net_return,)
     assert metrics.naive_breakout_episode_count == 0
