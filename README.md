@@ -98,8 +98,8 @@ The guarded owner helper `scripts/vm_test.sh` checks exact remote branch heads i
 <!-- W2-STATUS -->
 ### Worker 2 status — current
 
-- **W2 #440 DONE:** [PR #442](https://github.com/NOMORE-M/crypto-ai-trader/pull/442) merged after exact-head owner VMware no-merge validation.
-- **W2 #445 ACTIVE:** implementing isolated synthetic Q_t v2 candidate calculations; the frozen Q_t v1 14-column benchmark remains unchanged.
-- **NEXT #446:** implement the separate train-only Decimal scaling and missingness contract after #445 is merged.
-- **Safety:** paper/synthetic only. #94 remains OPEN / NOT ACCEPTED; Stage A HOLD / NOT STARTED; Stage B BLOCKED / NOT RE-SCOPED. No owner data, capture, archive/backfill, replay, training, calibration, OOS/economic evaluation, promotion, testnet or live activity.
+- **W2 #445 DONE:** [PR #451](https://github.com/NOMORE-M/crypto-ai-trader/pull/451) merged after exact-head owner VMware validation.
+- **W2 #446 ACTIVE:** [PR #453](https://github.com/NOMORE-M/crypto-ai-trader/pull/453) adds isolated Decimal train-only scaling for the separate Q_t v1 and v2 schemas.
+- **NEXT #447:** research-only actual forecast-availability timestamp contract after #446 is merged.
+- **Safety:** synthetic-only preprocessing. No model training, calibration, owner data, replay, OOS/economic evaluation, promotion, testnet or live activity. #94 remains OPEN / NOT ACCEPTED; Stage A HOLD / NOT STARTED; Stage B BLOCKED / NOT RE-SCOPED; TOWNS runner hard-locked.
 <!-- /W2-STATUS -->
