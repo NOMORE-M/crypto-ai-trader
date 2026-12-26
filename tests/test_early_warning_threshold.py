@@ -849,3 +849,39 @@ def test_no_event_cannot_carry_a_late_target_touch() -> None:
             target_touch_at=start + timedelta(minutes=20),
             early_score="0.50",
         )
+
+
+def test_rows_on_incomplete_days_cannot_supply_alerts_or_naive_comparator() -> None:
+    days = complete_days()
+    fit_rows = make_partition_rows(
+        "calibration_fit", "fit", days, false_count=0
+    )
+    first = fit_rows[0]
+    incomplete_day = date(2026, 4, 1)
+    late_row = replace(
+        first,
+        row_id="fit-early-000-incomplete-day",
+        feature_as_of=datetime.combine(incomplete_day, time(10, 0), tzinfo=UTC),
+        feature_available_at=datetime.combine(
+            incomplete_day, time(10, 0), tzinfo=UTC
+        ) + timedelta(milliseconds=1),
+        outcome_start_at=datetime.combine(
+            incomplete_day, time(10, 0), tzinfo=UTC
+        ) + timedelta(milliseconds=1),
+        forecast_available_at=datetime.combine(
+            incomplete_day, time(10, 0), tzinfo=UTC
+        ) + timedelta(minutes=1),
+        naive_breakout_at=datetime.combine(
+            incomplete_day, time(10, 0), tzinfo=UTC
+        ) + timedelta(minutes=2),
+    )
+    # This later row cannot replace or supplement the complete-day episode rows.
+    audit_rows = make_partition_rows("validation_audit", "audit", AUDIT_DAYS)
+    result = select(
+        (*fit_rows, late_row),
+        audit_rows,
+        days,
+        (Decimal("0.50"),),
+    )
+    assert result.candidate_metrics[0].detected_event_count == 20
+    assert result.candidate_metrics[0].naive_breakout_detected_early_event_count == 0
