@@ -835,7 +835,10 @@ class BinanceSpotAdapter:
             venue_symbol = str(venue_symbol) if venue_symbol is not None else ""
         if symbol.get("status") != "TRADING":
             reasons.append("symbol_not_trading")
-        if symbol.get("isSpotTradingAllowed") is False:
+        spot_allowed = symbol.get("isSpotTradingAllowed")
+        if type(spot_allowed) is not bool:
+            reasons.append("spot_trading_status_missing_or_invalid")
+        elif not spot_allowed:
             reasons.append("spot_trading_not_allowed")
         rules: SymbolRules | None = None
         if isinstance(raw_filters, list):
