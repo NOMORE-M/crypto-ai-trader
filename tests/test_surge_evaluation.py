@@ -1846,6 +1846,38 @@ def test_event_execution_reports_fitted_and_unseen_instruments_separately() -> N
     assert {event.unseen_instrument for event in report.events} == {False, True}
 
 
+def test_event_execution_uses_separate_complete_days_for_fitted_and_unseen_slices() -> None:
+    fitted = make_complete_scan_event_series()
+    unseen = make_q_event_series(
+        target=False, symbol="UNSEEN-PARTIAL/USDT", unseen=True
+    )
+    cohort = build_surge_conditional_cohort(
+        (fitted, unseen), horizons=(("15m", timedelta(minutes=15)),)
+    )
+    report = evaluate_surge_event_execution(
+        (fitted, unseen),
+        cohort,
+        {},
+        {},
+        tau_variants={"15m": (("five", timedelta(minutes=5)),)},
+    )
+
+    overall = report.by_horizon_window["15m|five"]
+    fitted_metrics = report.by_horizon_window_and_instrument_cohort[
+        "15m|five|fitted"
+    ]
+    unseen_metrics = report.by_horizon_window_and_instrument_cohort[
+        "15m|five|unseen"
+    ]
+    assert overall.complete_eligible_utc_days == ()
+    assert overall.false_alert_episodes_per_complete_utc_day is None
+    assert fitted_metrics.complete_eligible_utc_days == ("2026-01-01",)
+    assert fitted_metrics.false_alert_episode_count == 1
+    assert fitted_metrics.false_alert_episodes_per_complete_utc_day == Decimal("1")
+    assert unseen_metrics.complete_eligible_utc_days == ()
+    assert unseen_metrics.false_alert_episodes_per_complete_utc_day is None
+
+
 def test_event_execution_false_alert_rate_uses_complete_eligible_utc_days_only() -> None:
     series = make_complete_scan_event_series()
     cohort = build_surge_conditional_cohort(
