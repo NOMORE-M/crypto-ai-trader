@@ -1606,8 +1606,14 @@ class SQLitePaperTradingStore:
         str | None,
     ]:
         snapshot = getattr(evidence, "snapshot", None) if evidence is not None else None
-        fidelity_state = str(getattr(evidence, "fidelity_state", "unknown")) if evidence else "unknown"
-        symbol_result = str(getattr(evidence, "symbol_filter_result", "unknown")) if evidence else "unknown"
+        fidelity_state = (
+            str(getattr(evidence, "fidelity_state", "unknown"))
+            if evidence is not None else "unknown"
+        )
+        symbol_result = (
+            str(getattr(evidence, "symbol_filter_result", "unknown"))
+            if evidence is not None else "unknown"
+        )
         reasons = tuple(
             str(item) for item in (
                 getattr(evidence, "reason_codes", ())
