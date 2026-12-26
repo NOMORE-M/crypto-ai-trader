@@ -5074,7 +5074,7 @@ async def test_process_open_orders_revalidates_persisted_order_before_quote_acce
 
 
 @pytest.mark.asyncio
-async def test_generic_paper_fill_records_unknown_venue_fidelity_and_survives_restart(tmp_path) -> None:
+async def test_generic_fill_records_unknown_venue_fidelity_across_restart(tmp_path) -> None:
     instrument = make_instrument()
     clock = FakeClock()
     database_path = str(tmp_path / "generic-paper-filter-unknown.sqlite3")
