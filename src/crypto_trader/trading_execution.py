@@ -2495,8 +2495,15 @@ class SQLitePaperTradingStore:
         slippage_basis_points: Decimal,
     ) -> PaperOrderDetails:
         """Atomically persist fill accounting and its exact quote snapshot."""
-        if quantity <= _ZERO or price <= _ZERO or fee < _ZERO:
-            raise ValueError("Fill quantity/price must be positive and fee non-negative.")
+        if (
+            not quantity.is_finite()
+            or not price.is_finite()
+            or not fee.is_finite()
+            or quantity <= _ZERO
+            or price <= _ZERO
+            or fee < _ZERO
+        ):
+            raise ValueError("Fill quantity/price must be finite and positive and fee non-negative.")
         now = _aware_utc(filled_at, "filled_at")
         observed_at = _aware_utc(ticker.observed_at, "quote observed_at")
         reference_price = ticker.ask_price if order.side is OrderSide.BUY else ticker.bid_price
@@ -2525,6 +2532,18 @@ class SQLitePaperTradingStore:
             or slippage_basis_points >= _TEN_THOUSAND
         ):
             raise PaperPortfolioError("Fill fee/slippage assumptions are invalid.")
+        expected_fee = quantity * price * fee_rate
+        if fee != expected_fee:
+            raise PaperPortfolioError("Fill fee does not match the supplied fee rate.")
+        if order.maximum_entry_unit_cost is not None:
+            if order.side is not OrderSide.BUY or order.reduce_only:
+                raise PaperPortfolioError("maximum_entry_unit_cost_order_invalid")
+            all_in_unit_cost = price * (_ONE + fee_rate)
+            if (
+                not all_in_unit_cost.is_finite()
+                or all_in_unit_cost > order.maximum_entry_unit_cost
+            ):
+                raise PaperPortfolioError("maximum_entry_unit_cost_exceeded")
         key = _instrument_key(order.instrument)
 
         with self._transaction() as connection:
@@ -3091,7 +3110,19 @@ class SQLitePaperTradingStore:
         )
         for fill in fill_rows:
             fid = str(fill["fill_id"])
+            order = orders.get(str(fill["client_order_id"]))
+            if order is None:
+                continue
+            capped_buy = (
+                order["maximum_entry_unit_cost"] is not None
+                and str(order["side"]) == OrderSide.BUY.value
+                and not bool(order["reduce_only"])
+            )
             if all(fill[name] is None for name in fields):
+                if capped_buy:
+                    issues.append(
+                        f"fill_quote_provenance_missing_for_capped_order:{fid}"
+                    )
                 continue
             required = (
                 "quote_observed_at",
@@ -3102,9 +3133,6 @@ class SQLitePaperTradingStore:
             )
             if any(fill[name] is None for name in required):
                 issues.append(f"fill_quote_provenance_incomplete:{fid}")
-                continue
-            order = orders.get(str(fill["client_order_id"]))
-            if order is None:
                 continue
             try:
                 observed = _parse_timestamp(str(fill["quote_observed_at"]))
@@ -3209,6 +3237,21 @@ class SQLitePaperTradingStore:
                 )
                 if not valid:
                     issues.append(f"fill_quote_provenance_invalid:{fid}")
+                    continue
+                cap_value = order["maximum_entry_unit_cost"]
+                if cap_value is not None:
+                    cap = Decimal(str(cap_value))
+                    order_side = OrderSide(str(order["side"]))
+                    if not cap.is_finite() or cap <= _ZERO:
+                        issues.append(
+                            f"maximum_entry_unit_cost_invalid:{order['client_order_id']}"
+                        )
+                    elif order_side is not OrderSide.BUY or bool(order["reduce_only"]):
+                        issues.append(
+                            f"maximum_entry_unit_cost_order_invalid:{order['client_order_id']}"
+                        )
+                    elif fill_price * (_ONE + fee_rate) > cap:
+                        issues.append(f"maximum_entry_unit_cost_exceeded:{fid}")
             except (InvalidOperation, TypeError, ValueError):
                 issues.append(f"fill_quote_provenance_invalid:{fid}")
 
