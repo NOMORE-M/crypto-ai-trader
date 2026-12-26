@@ -20,6 +20,7 @@ from crypto_trader.surge_evaluation import (
     SurgeEvaluationConfig,
     SurgeExecutionQuoteEvent,
     SurgeForecastObservation,
+    QTEarlyForecastObservation,
     SurgeSymbolSeries,
     _conditional_outcome_state,
     _simulate_long_exit,
@@ -171,13 +172,27 @@ def make_series(
             model_version="1",
             calibrated=True,
         )
-        point = (SurgeForecastObservation(features=features, forecast=forecast),)
+        observation = SurgeForecastObservation(features=features, forecast=forecast)
+        point = (observation,)
+        early_point = make_q_early_forecast(
+            observation,
+            tau_id="replay",
+            tau=timedelta(minutes=5),
+            feature_available_at=feature_candle.close_time,
+            inference_started_at=feature_candle.close_time + timedelta(microseconds=100),
+            inference_completed_at=feature_candle.close_time + timedelta(microseconds=400),
+            forecast_available_at=feature_candle.close_time + timedelta(microseconds=800),
+        )
+        early_points = (early_point,)
+    else:
+        early_points = ()
     return SurgeSymbolSeries(
         instrument=selected,
         timeframe="5m",
         candles=tuple(rows),
         forecasts=point,
         unseen_instrument=unseen,
+        early_forecasts=early_points,
     )
 
 
@@ -819,7 +834,7 @@ def test_market_order_rejects_future_stale_pre_submission_and_mismatched_quotes(
 
 def test_execution_path_separates_feature_signal_submission_quote_fill_and_exit_times() -> None:
     series = make_series("PATH/USDT", surge=True)
-    point = series.forecasts[0]
+    point = series.early_forecasts[0]
     first_future_open = series.candles[13].open_time
     horizon_end = series.candles[-1].close_time
     entry_quote = make_quote(
@@ -836,7 +851,7 @@ def test_execution_path_separates_feature_signal_submission_quote_fill_and_exit_
     assert exclusion is None
     assert replay is not None
     assert replay.feature_as_of == point.features.as_of
-    assert replay.signal_at == point.forecast.generated_at
+    assert replay.forecast_available_at == point.forecast_available_at
     assert replay.entry_order_submitted_at == first_future_open
     assert replay.entry_order.fills[0].quote_received_at == first_future_open
     assert replay.entry_order.fills[0].fill_at == first_future_open
@@ -850,7 +865,7 @@ def test_execution_path_separates_feature_signal_submission_quote_fill_and_exit_
 
 def test_execution_path_with_missing_entry_or_exit_quote_never_reports_free_return() -> None:
     series = make_series("NOQUOTE/USDT", surge=True)
-    point = series.forecasts[0]
+    point = series.early_forecasts[0]
     first_future_open = series.candles[13].open_time
     entry_quote = make_quote(
         series.instrument, first_future_open, first_future_open, bid="100", ask="100.1"
@@ -1009,7 +1024,7 @@ def test_market_order_accepts_a_fill_at_the_inclusive_expiry_boundary() -> None:
 
 def test_conditional_replay_rejects_non_frozen_market_order_lifetime() -> None:
     series = make_series("ORDER-LIFETIME-FROZEN/USDT")
-    point = series.forecasts[0]
+    point = series.early_forecasts[0]
     config = SurgeEvaluationConfig(market_order_max_lifetime=timedelta(seconds=3))
 
     with pytest.raises(ValueError, match="frozen #342 assumptions"):
@@ -1019,7 +1034,7 @@ def test_conditional_replay_rejects_non_frozen_market_order_lifetime() -> None:
 
 def test_execution_path_does_not_fill_from_a_quote_after_horizon_end() -> None:
     series = make_series("AFTER-HORIZON/USDT", surge=True)
-    point = series.forecasts[0]
+    point = series.early_forecasts[0]
     next_open = series.candles[13].open_time
     after_horizon = series.candles[-1].close_time + timedelta(seconds=1)
     future_quote = make_quote(
@@ -1088,10 +1103,73 @@ def make_event_forecast(
     return SurgeForecastObservation(features=features, forecast=forecast)
 
 
+def make_q_early_forecast(
+    observation: SurgeForecastObservation,
+    *,
+    tau_id: str,
+    tau: timedelta,
+    feature_available_at: datetime | None = None,
+    inference_started_at: datetime | None = None,
+    inference_completed_at: datetime | None = None,
+    forecast_available_at: datetime | None = None,
+) -> QTEarlyForecastObservation:
+    features = observation.features
+    forecast = observation.forecast
+    feature_time = features.as_of.astimezone(UTC)
+    generated_at = forecast.generated_at.astimezone(UTC)
+    feature_ready = feature_available_at or max(
+        feature_time + timedelta(milliseconds=100),
+        generated_at,
+    )
+    inference_start = inference_started_at or feature_ready + timedelta(milliseconds=100)
+    inference_complete = inference_completed_at or inference_start + timedelta(milliseconds=100)
+    available = forecast_available_at or max(
+        inference_complete + timedelta(milliseconds=100),
+        generated_at,
+    )
+    early_probability = forecast.surge_probability / Decimal("2")
+    late_probability = forecast.surge_probability - early_probability
+    instrument = features.instrument
+    instrument_key = "|".join(
+        (
+            instrument.exchange_id,
+            instrument.market_type,
+            instrument.product_type,
+            instrument.symbol,
+        )
+    )
+    feature_row_id = "|".join(
+        (instrument_key, features.timeframe, forecast.horizon.name, feature_time.isoformat())
+    )
+    return QTEarlyForecastObservation(
+        observation=observation,
+        feature_row_id=feature_row_id,
+        feature_available_at=feature_ready,
+        inference_started_at=inference_start,
+        inference_completed_at=inference_complete,
+        forecast_available_at=available,
+        first_future_candle_open_at=feature_time + timedelta(milliseconds=1),
+        horizon_name=forecast.horizon.name,
+        horizon_duration=forecast.horizon.duration,
+        tau_id=tau_id,
+        tau=tau,
+        probabilities=FourStateSurgeProbabilities(
+            early_target=early_probability,
+            late_target=late_probability,
+            stop_first=Decimal("0"),
+            no_event=Decimal("1") - forecast.surge_probability,
+        ),
+    )
+
+
 def make_q_event_series(
     *,
     target: bool,
     generated_at_by_index: Mapping[int, datetime] | None = None,
+    feature_available_at_by_index: Mapping[int, datetime] | None = None,
+    inference_started_at_by_index: Mapping[int, datetime] | None = None,
+    inference_completed_at_by_index: Mapping[int, datetime] | None = None,
+    forecast_available_at_by_index: Mapping[int, datetime] | None = None,
     forecast_indices: tuple[int, ...] = (12, 13),
 ) -> SurgeSymbolSeries:
     instrument = make_instrument("QEVENT/USDT")
@@ -1108,20 +1186,53 @@ def make_q_event_series(
         "105" if target else "101.7",
     )
     generated = generated_at_by_index or {}
-    forecasts = tuple(
-        make_event_forecast(
-            instrument,
-            candles[index],
-            probability=Decimal("0.90"),
-            generated_at=generated.get(index),
-        )
-        for index in forecast_indices
+    feature_ready = feature_available_at_by_index or {}
+    inference_started = inference_started_at_by_index or {}
+    inference_completed = inference_completed_at_by_index or {}
+    available = forecast_available_at_by_index or {}
+    horizons = (
+        PredictionHorizon("15m", timedelta(minutes=15)),
+        PredictionHorizon("30m", timedelta(minutes=30)),
     )
+    forecasts_list: list[SurgeForecastObservation] = []
+    early_forecasts: list[QTEarlyForecastObservation] = []
+    tau_by_horizon = {
+        "15m": (
+            ("five", timedelta(minutes=5)),
+            ("ten", timedelta(minutes=10)),
+            ("inclusive", timedelta(minutes=5) - timedelta(milliseconds=1)),
+            ("outside", timedelta(minutes=5) - timedelta(milliseconds=2)),
+        ),
+        "30m": (("five", timedelta(minutes=5)),),
+    }
+    for index in forecast_indices:
+        for horizon in horizons:
+            observation = make_event_forecast(
+                instrument,
+                candles[index],
+                probability=Decimal("0.90"),
+                generated_at=generated.get(index),
+                horizon=horizon,
+            )
+            forecasts_list.append(observation)
+            for tau_id, tau in tau_by_horizon[horizon.name]:
+                early_forecasts.append(
+                    make_q_early_forecast(
+                        observation,
+                        tau_id=tau_id,
+                        tau=tau,
+                        feature_available_at=feature_ready.get(index),
+                        inference_started_at=inference_started.get(index),
+                        inference_completed_at=inference_completed.get(index),
+                        forecast_available_at=available.get(index),
+                    )
+                )
     return SurgeSymbolSeries(
         instrument=instrument,
         timeframe="5m",
         candles=tuple(candles),
-        forecasts=forecasts,
+        forecasts=tuple(forecasts_list),
+        early_forecasts=tuple(early_forecasts),
     )
 
 
@@ -1149,11 +1260,20 @@ def make_complete_scan_event_series(
         for index in range(288)
         if index in candles_by_index and index != missing_forecast_index
     )
+    early_forecasts = tuple(
+        make_q_early_forecast(
+            observation,
+            tau_id="five",
+            tau=timedelta(minutes=5),
+        )
+        for observation in forecasts
+    )
     return SurgeSymbolSeries(
         instrument=instrument,
         timeframe="5m",
         candles=tuple(candles),
         forecasts=forecasts,
+        early_forecasts=early_forecasts,
     )
 
 
@@ -1229,13 +1349,13 @@ def test_event_detection_counts_episode_once_and_keeps_earliest_valid_warning() 
     assert ten_result.warning_lead_seconds > Decimal("0")
 
 
-def test_forecast_generated_at_at_target_is_late_even_when_feature_cutoff_is_earlier() -> None:
+def test_forecast_available_at_target_is_late_even_when_feature_cutoff_is_earlier() -> None:
     target_time = make_candle(
         make_instrument("QEVENT/USDT"), 14, "100.5", "106", "100", "105"
     ).close_time
     series = make_q_event_series(
         target=True,
-        generated_at_by_index={12: target_time, 13: target_time},
+        forecast_available_at_by_index={12: target_time, 13: target_time},
     )
     cohort = build_surge_conditional_cohort(
         (series,), horizons=(("15m", timedelta(minutes=15)),)
@@ -1251,9 +1371,9 @@ def test_forecast_generated_at_at_target_is_late_even_when_feature_cutoff_is_ear
     assert metrics.eligible_early_event_count == 1
     assert metrics.detected_event_count == 0
     assert metrics.missed_event_count == 1
-    assert result.first_warning_generated_at is None
+    assert result.first_warning_available_at is None
     assert result.first_warning_feature_as_of is None
-    assert result.first_alert_generated_at == target_time
+    assert result.first_alert_available_at == target_time
     assert result.warning_lead_seconds is None
 
 
@@ -1435,7 +1555,7 @@ def test_stop_first_episode_is_classified_separately_from_no_event() -> None:
 
     assert len(report.episodes) == 1
     assert report.episodes[0].false_alert_class == "stop_first"
-    assert report.episodes[0].first_alert_generated_at is not None
+    assert report.episodes[0].first_alert_available_at is not None
 
 
 def test_late_threshold_crossing_outside_tau_is_not_a_false_early_alert() -> None:
@@ -1459,7 +1579,7 @@ def test_late_threshold_crossing_outside_tau_is_not_a_false_early_alert() -> Non
         tau_variants={"15m": (("five", timedelta(minutes=5)),)},
     )
 
-    assert report.episodes[0].first_alert_generated_at is None
+    assert report.episodes[0].first_alert_available_at is None
     assert report.episodes[0].false_alert_class is None
     assert report.by_horizon_window["15m|five"].false_alert_episode_count == 0
 
