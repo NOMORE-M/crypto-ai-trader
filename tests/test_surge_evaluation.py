@@ -2788,7 +2788,9 @@ def test_q_episode_legacy_comparator_is_fixed_at_seventy_not_row_level_config() 
     assert metrics.legacy_full_horizon_0_70_alert_episode_count == 1
 
 
-@pytest.mark.parametrize("cutoff", (Decimal("0"), Decimal("0.505")))
+@pytest.mark.parametrize(
+    "cutoff", (Decimal("0"), Decimal("0.505"), Decimal("0.70"))
+)
 def test_early_probability_cutoff_must_come_from_frozen_hundredth_grid(
     cutoff: Decimal,
 ) -> None:
