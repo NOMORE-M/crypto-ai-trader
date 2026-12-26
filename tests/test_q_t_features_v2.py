@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import replace
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, timedelta, timezone
 from decimal import Decimal
 
 import pytest
@@ -352,6 +352,75 @@ def test_future_availability_timestamp_is_excluded_from_feature_row() -> None:
 
     assert bundle.raw_values[0] is None
     assert bundle.missing_reasons[0] == "microstructure_future_availability_time"
+
+
+
+@pytest.mark.parametrize(
+    ("received_at", "available_at", "reason"),
+    [
+        (
+            BASE + FIVE_MINUTES * 21,
+            BASE + FIVE_MINUTES * 21 + timedelta(milliseconds=100),
+            "microstructure_received_before_feature_close",
+        ),
+        (
+            BASE + FIVE_MINUTES * 20 + timedelta(seconds=1),
+            BASE + FIVE_MINUTES * 20 + timedelta(milliseconds=500),
+            "microstructure_available_before_receive",
+        ),
+        (
+            datetime(2026, 1, 1, 1, 40, 1),
+            BASE + FIVE_MINUTES * 20 + timedelta(seconds=2),
+            "microstructure_received_at_must_be_timezone_aware",
+        ),
+    ],
+)
+def test_invalid_microstructure_timestamp_order_or_timezone_is_excluded(
+    received_at: datetime,
+    available_at: datetime,
+    reason: str,
+) -> None:
+    candles = make_candles()
+    observation = make_observation(
+        candles,
+        received_at=received_at,
+        available_at=available_at,
+    )
+
+    bundle = build(candles, observation=observation)
+
+    assert bundle.raw_values[0] is None
+    assert bundle.missing_reasons[0] == reason
+    assert bundle.microstructure.exclusion_reason == reason
+
+
+def test_valid_non_utc_microstructure_timestamps_are_normalised_to_utc() -> None:
+    candles = make_candles()
+    local_zone = timezone(timedelta(hours=2))
+    feature = candles[20]
+    observation = make_observation(
+        candles,
+        candle_open_time=feature.open_time.astimezone(local_zone),
+        received_at=(feature.close_time + timedelta(milliseconds=200)).astimezone(
+            local_zone
+        ),
+        available_at=(feature.close_time + timedelta(milliseconds=400)).astimezone(
+            local_zone
+        ),
+    )
+
+    bundle = build(candles, observation=observation)
+
+    assert bundle.raw_values[0] == Decimal("0.5")
+    assert bundle.microstructure.candle_open_time == feature.open_time
+    assert bundle.microstructure.received_at == (
+        feature.close_time + timedelta(milliseconds=200)
+    )
+    assert bundle.microstructure.available_at == (
+        feature.close_time + timedelta(milliseconds=400)
+    )
+    assert bundle.microstructure.received_at is not None
+    assert bundle.microstructure.received_at.tzinfo is UTC
 
 
 def test_base_range_uses_only_the_twelve_pre_feature_candles() -> None:
