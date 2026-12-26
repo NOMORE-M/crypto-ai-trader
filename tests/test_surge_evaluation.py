@@ -2677,7 +2677,6 @@ def test_q_episode_primary_threshold_defaults_to_unselected_not_legacy_point_sev
     report = evaluate_surge_event_episodes(
         (series,),
         cohort,
-        early_probability_threshold=Decimal("0.40"),
         tau_variants={"15m": (("five", timedelta(minutes=5)),)},
     )
 
@@ -2719,3 +2718,34 @@ def test_q_episode_legacy_comparator_does_not_promote_late_target_only_to_early_
     assert report.episodes[0].is_early_event is False
     assert report.episodes[0].first_alert_available_at is None
     assert report.episodes[0].legacy_full_horizon_first_alert_available_at is not None
+
+
+def test_q_episode_execution_fallback_cannot_reselect_late_probability_as_early_alert() -> None:
+    series = make_complete_scan_event_series()
+    series = _replace_q_series_four_state_probabilities(
+        series,
+        FourStateSurgeProbabilities(
+            early_target=Decimal("0.20"),
+            late_target=Decimal("0.70"),
+            stop_first=Decimal("0.05"),
+            no_event=Decimal("0.05"),
+        ),
+    )
+    cohort = build_surge_conditional_cohort(
+        (series,), horizons=(("15m", timedelta(minutes=15)),)
+    )
+    report = evaluate_surge_event_execution(
+        (series,),
+        cohort,
+        {},
+        {},
+        tau_variants={"15m": (("five", timedelta(minutes=5)),)},
+        early_probability_threshold=Decimal("0.50"),
+    )
+
+    event = report.events[0]
+    assert event.first_alert_available_at is None
+    assert event.first_warning_available_at is None
+    assert event.selected_source_row_id is None
+    assert event.execution_replay_id is None
+    assert event.replay is None
