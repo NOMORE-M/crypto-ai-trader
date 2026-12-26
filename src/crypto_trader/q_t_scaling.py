@@ -396,7 +396,9 @@ def _validate_scaling_row(row: QTScalingRow) -> QTScalingRow:
     ):
         raise QTScalingValidationError("instrument_identity_invalid")
 
-    for index, (value, missing) in enumerate(zip(row.raw_values, row.missingness_bits, strict=True)):
+    for index, (value, missing) in enumerate(
+        zip(row.raw_values, row.missingness_bits, strict=True)
+    ):
         if type(missing) is not bool:
             raise QTScalingValidationError("missingness_bit_invalid")
         if missing:
