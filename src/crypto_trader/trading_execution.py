@@ -1095,7 +1095,9 @@ class SQLitePaperTradingStore:
             );
 
             CREATE TABLE IF NOT EXISTS paper_filter_snapshots (
-                snapshot_hash TEXT PRIMARY KEY,
+                snapshot_id INTEGER PRIMARY KEY AUTOINCREMENT,
+                snapshot_hash TEXT NOT NULL,
+                instrument_key TEXT NOT NULL,
                 exchange_id TEXT NOT NULL,
                 symbol TEXT NOT NULL,
                 base_asset TEXT NOT NULL,
@@ -1117,7 +1119,7 @@ class SQLitePaperTradingStore:
                 evaluation_id INTEGER PRIMARY KEY AUTOINCREMENT,
                 client_order_id TEXT NOT NULL REFERENCES paper_orders(client_order_id),
                 evaluated_at TEXT NOT NULL,
-                snapshot_hash TEXT REFERENCES paper_filter_snapshots(snapshot_hash),
+                snapshot_id INTEGER REFERENCES paper_filter_snapshots(snapshot_id),
                 paper_constraint_mode TEXT NOT NULL,
                 fidelity_state TEXT NOT NULL,
                 symbol_filter_result TEXT NOT NULL,
