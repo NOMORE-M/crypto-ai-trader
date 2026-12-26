@@ -1757,7 +1757,9 @@ def test_event_execution_reuses_late_entry_refusal_from_the_existing_replay() ->
         (original,), horizons=(("15m", timedelta(minutes=15)),)
     )
     candles = list(original.candles)
-    candles[12] = replace(candles[12], close=Decimal("102"))
+    candles[12] = replace(
+        candles[12], high=Decimal("102"), close=Decimal("102")
+    )
     late_features = tuple(
         replace(
             point,
