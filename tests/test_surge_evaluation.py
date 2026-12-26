@@ -1597,7 +1597,7 @@ def test_event_execution_selects_earliest_availability_not_earliest_feature_row(
     assert report.by_horizon_window["15m|ten"].replay_attempt_count == 1
 
 
-def test_event_execution_keeps_after_target_alert_late_and_replays_no_earlier_than_available() -> None:
+def test_event_execution_keeps_late_alert_after_target_availability() -> None:
     initial = make_q_event_series(target=True)
     target_time = initial.candles[14].close_time
     series = make_q_event_series(
