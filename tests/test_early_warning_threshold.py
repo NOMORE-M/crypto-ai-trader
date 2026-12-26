@@ -812,5 +812,18 @@ def test_naive_breakout_is_descriptive_not_an_early_timing_claim() -> None:
     )
     audit_rows = make_partition_rows("validation_audit", "audit", AUDIT_DAYS)
     result = select(later_breakouts, audit_rows, days, (Decimal("0.50"),))
-    assert result.candidate_metrics[0].naive_breakout_episode_count == 20
+    assert result.candidate_metrics[0].naive_breakout_detected_early_event_count == 0
+    assert result.candidate_metrics[0].naive_breakout_false_alert_episode_count == 0
     assert result.candidate_metrics[0].detected_event_count == 20
+
+
+def test_naive_breakout_uses_the_same_strict_pre_target_tau_window() -> None:
+    days = complete_days()
+    fit_rows = make_partition_rows(
+        "calibration_fit", "fit", days, false_count=0, naive=True
+    )
+    audit_rows = make_partition_rows("validation_audit", "audit", AUDIT_DAYS)
+    result = select(fit_rows, audit_rows, days, (Decimal("0.50"),))
+    metrics = result.candidate_metrics[0]
+    assert metrics.naive_breakout_detected_early_event_count == 20
+    assert metrics.naive_breakout_false_alert_episode_count == 0
