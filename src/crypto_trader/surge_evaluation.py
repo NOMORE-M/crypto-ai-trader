@@ -2281,13 +2281,6 @@ def _index_surge_event_forecasts(
             if expected_horizon is None or point.horizon_duration != expected_horizon:
                 exclusions["unsupported_or_mismatched_forecast_horizon"] += 1
                 continue
-            expected_tau = expected_windows.get((point.horizon_name, point.tau_id))
-            if expected_tau is None:
-                exclusions["forecast_tau_not_requested"] += 1
-                continue
-            if point.tau != expected_tau:
-                exclusions["forecast_tau_duration_mismatch"] += 1
-                continue
             feature_time = _aware_utc(point.features.as_of)
             expected_row_id = _qt_feature_row_id(
                 item.instrument,
@@ -2298,26 +2291,34 @@ def _index_surge_event_forecasts(
             if point.feature_row_id != expected_row_id:
                 exclusions["forecast_feature_row_id_mismatch"] += 1
                 continue
-            key = (instrument_key, feature_time, point.horizon_name, point.tau_id)
+
+            feature_horizon_key = (instrument_key, feature_time, point.horizon_name)
+            indexed_feature_horizons.add(feature_horizon_key)
+            expected_tau = expected_windows.get((point.horizon_name, point.tau_id))
+            if expected_tau is None:
+                continue
+            if point.tau != expected_tau:
+                exclusions["forecast_tau_duration_mismatch"] += 1
+                continue
+            key = (*feature_horizon_key, point.tau_id)
             if key in forecasts:
                 raise ValueError(
                     "Duplicate Q_t early forecast for one instrument feature time, horizon and tau."
                 )
             forecasts[key] = point
-            indexed_feature_horizons.add((instrument_key, feature_time, point.horizon_name))
 
-        # Legacy ModelForecast rows have no wall-clock availability field. Do
-        # not fall back to generated_at to claim that any legacy row was timely.
+        # Legacy ModelForecast rows have no wall-clock availability field. They
+        # are deliberately not promoted or backfilled from generated_at.
         for legacy in item.forecasts:
-            legacy_key = (
-                instrument_key,
-                _aware_utc(legacy.features.as_of),
-                legacy.forecast.horizon.name,
-            )
+            feature_time = _aware_utc(legacy.features.as_of)
+            legacy_key = (instrument_key, feature_time, legacy.forecast.horizon.name)
             if legacy_key not in indexed_feature_horizons:
                 exclusions["forecast_availability_missing"] += 1
+                continue
+            for tau_id, _ in windows_by_horizon.get(legacy.forecast.horizon.name, ()):
+                if (*legacy_key, tau_id) not in forecasts:
+                    exclusions["forecast_tau_availability_missing"] += 1
     return MappingProxyType(forecasts), MappingProxyType(dict(exclusions))
-
 
 def _score_surge_event_episode(
     episode: SurgeQEpisode,
