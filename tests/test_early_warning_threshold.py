@@ -9,6 +9,8 @@ import pytest
 from crypto_trader.early_warning_threshold import (
     FALSE_ALERT_BUDGET,
     EarlyWarningScoreRow,
+    _WeekCluster,
+    _poisson_upper_rate,
     audit_early_warning_threshold,
     select_early_warning_threshold,
 )
@@ -603,3 +605,30 @@ def test_forecast_availability_cannot_precede_feature_availability() -> None:
             row,
             forecast_available_at=row.feature_as_of,
         )
+
+
+def test_exact_small_sample_poisson_false_alert_upper_bounds() -> None:
+    zero_clusters = tuple(
+        _WeekCluster(date(2026, 1, 5) + timedelta(days=7 * index), 2, 2, 0)
+        for index in range(5)
+    )
+    zero_at_30 = _poisson_upper_rate(0, 30, zero_clusters)
+    zero_at_29 = _poisson_upper_rate(0, 29, zero_clusters)
+    assert zero_at_30 * Decimal("30") == Decimal("2.995732273553991")
+    assert zero_at_30 < FALSE_ALERT_BUDGET
+    assert zero_at_29 > FALSE_ALERT_BUDGET
+
+    one_clusters = (
+        _WeekCluster(date(2026, 1, 5), 2, 2, 1),
+        *(
+            _WeekCluster(
+                date(2026, 1, 5) + timedelta(days=7 * index), 2, 2, 0
+            )
+            for index in range(1, 8)
+        ),
+    )
+    one_at_48 = _poisson_upper_rate(1, 48, one_clusters)
+    one_at_47 = _poisson_upper_rate(1, 47, one_clusters)
+    assert one_at_48 * Decimal("48") == Decimal("4.743864518390577")
+    assert one_at_48 < FALSE_ALERT_BUDGET
+    assert one_at_47 > FALSE_ALERT_BUDGET
