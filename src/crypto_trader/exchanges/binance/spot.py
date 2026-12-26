@@ -783,6 +783,8 @@ class BinanceSpotAdapter:
             reasons.append(f"required_filter_missing:{required_type}")
         if duplicates:
             reasons.append("duplicate_filter_types")
+        if {"MIN_NOTIONAL", "NOTIONAL"}.issubset(seen):
+            reasons.append("conflicting_notional_filter_definitions")
         if unknown:
             reasons.append("unrecognised_filter_types")
         return (
