@@ -7,4 +7,4 @@
 - **Persistence:** quote-only simulated fee currency survives partial-fill SQLite restart; reconciliation audits tampering.
 - **Tests:** synthetic Decimal fixtures cover quote/base/BNB, mixed/missing fees, partial payloads, BUY/SELL, restart and non-quote mutation detection.
 - **Sources:** Binance Spot glossary and fee/BNB FAQs are linked in `docs/coordination/W1.md`.
-- **Validation:** authored only; exact-head owner VMware no-merge gate pending; no local pytest/Ruff/mypy result claimed.
+- **Validation:** owner VM PASS on main `8f4f5fcf37d74b63c304e1b3b31d591d6fdd6b00` + W1 head `f52ee2c08ab7a66918e648748c9202c756337b78`; `ALL_BRANCHES=PASS`; merged `260348b3d5338f743e934062e9be22512d8d4fb6`. Hosted CI failures were pre-existing W2 Ruff errors and a history-check/AGENTS.md conflict; no local test/tool totals claimed.
