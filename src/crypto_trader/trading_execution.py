@@ -1534,6 +1534,193 @@ class SQLitePaperTradingStore:
                 ),
             )
 
+    @staticmethod
+    def _venue_filter_reference_json(reference: object | None) -> str | None:
+        if reference is None:
+            return None
+        price = getattr(reference, "price", None)
+        basis = getattr(reference, "basis", None)
+        source = getattr(reference, "source", None)
+        observed_at = getattr(reference, "observed_at", None)
+        source_as_of = getattr(reference, "source_as_of", None)
+        avg_price_minutes = getattr(reference, "avg_price_minutes", None)
+        if (
+            not isinstance(price, Decimal)
+            or not price.is_finite()
+            or price <= _ZERO
+            or not isinstance(basis, str)
+            or not isinstance(source, str)
+            or not isinstance(observed_at, datetime)
+        ):
+            raise ValueError("Venue filter reference evidence is malformed.")
+        return json.dumps(
+            {
+                "price": str(price),
+                "basis": basis,
+                "source": source,
+                "observed_at": _timestamp(observed_at),
+                "source_as_of": (
+                    _timestamp(source_as_of)
+                    if isinstance(source_as_of, datetime) else None
+                ),
+                "avg_price_minutes": avg_price_minutes,
+            },
+            sort_keys=True,
+            separators=(",", ":"),
+        )
+
+    def record_venue_filter_evaluation(
+        self,
+        order: OrderRequest,
+        *,
+        evaluated_at: datetime,
+        evidence: object | None,
+        fallback_reason_codes: Sequence[str] = (),
+    ) -> tuple[int, str, str, tuple[str, ...]]:
+        """Persist one immutable public-filter snapshot and append-only order evaluation."""
+        evaluated = _aware_utc(evaluated_at, "venue filter evaluation time")
+        snapshot = getattr(evidence, "snapshot", None) if evidence is not None else None
+        fidelity_state = (
+            str(getattr(evidence, "fidelity_state", "unknown"))
+            if evidence is not None else "unknown"
+        )
+        symbol_filter_result = (
+            str(getattr(evidence, "symbol_filter_result", "unknown"))
+            if evidence is not None else "unknown"
+        )
+        reason_codes = tuple(
+            str(item) for item in (
+                getattr(evidence, "reason_codes", ())
+                if evidence is not None else fallback_reason_codes
+            )
+        )
+        snapshot_id: int | None = None
+        percent_reference_json: str | None = None
+        market_reference_json: str | None = None
+        try:
+            if fidelity_state not in {"complete", "unknown"}:
+                raise ValueError("Venue filter fidelity state is invalid.")
+            if symbol_filter_result not in {"pass", "fail", "unknown"}:
+                raise ValueError("Venue filter result is invalid.")
+            if fidelity_state == "unknown" and symbol_filter_result != "unknown":
+                raise ValueError("Unknown venue fidelity cannot claim a pass or fail.")
+            if snapshot is not None:
+                snapshot_instrument = getattr(snapshot, "instrument", None)
+                raw_filters_json = getattr(snapshot, "raw_filters_json", None)
+                raw_hash = getattr(snapshot, "raw_filter_sha256", None)
+                observed_at = getattr(snapshot, "observed_at", None)
+                if (
+                    snapshot_instrument != order.instrument
+                    or not isinstance(raw_filters_json, str)
+                    or not isinstance(raw_hash, str)
+                    or not isinstance(observed_at, datetime)
+                ):
+                    raise ValueError("Venue filter snapshot identity or payload is malformed.")
+                observed = _aware_utc(observed_at, "venue filter snapshot time")
+                actual_hash = hashlib.sha256(raw_filters_json.encode("utf-8")).hexdigest()
+                if actual_hash != raw_hash:
+                    raise ValueError("Venue filter snapshot hash does not match its payload.")
+                if observed > evaluated:
+                    raise ValueError("Venue filter snapshot is after its evaluation time.")
+                if getattr(snapshot, "venue_symbol", None) != order.instrument.symbol.replace("/", ""):
+                    raise ValueError("Venue filter snapshot symbol does not match the order.")
+                completeness_state = str(getattr(snapshot, "completeness_state", "unknown"))
+                if completeness_state not in {"complete", "unknown"}:
+                    raise ValueError("Venue filter snapshot completeness state is invalid.")
+                snapshot_types = tuple(str(item) for item in getattr(snapshot, "filter_types", ()))
+                unknown_types = tuple(
+                    str(item) for item in getattr(snapshot, "unknown_filter_types", ())
+                )
+                duplicate_types = tuple(
+                    str(item) for item in getattr(snapshot, "duplicate_filter_types", ())
+                )
+                completeness_reasons = tuple(
+                    str(item) for item in getattr(snapshot, "completeness_reasons", ())
+                )
+                if completeness_state == "complete" and (
+                    unknown_types or duplicate_types or completeness_reasons
+                ):
+                    raise ValueError("Complete venue filter snapshot contains unknown metadata.")
+                with self._transaction() as connection:
+                    cursor = connection.execute(
+                        """
+                        INSERT INTO paper_filter_snapshots (
+                            snapshot_hash, instrument_key, exchange_id, symbol,
+                            base_asset, quote_asset, market_type, product_type,
+                            source, observed_at, parser_schema_version, raw_filters_json,
+                            filter_types_json, unknown_filter_types_json,
+                            duplicate_filter_types_json, completeness_state,
+                            completeness_reasons_json
+                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        """,
+                        (
+                            raw_hash,
+                            _instrument_key(order.instrument),
+                            order.instrument.exchange_id,
+                            str(getattr(snapshot, "venue_symbol")),
+                            order.instrument.base_asset,
+                            order.instrument.quote_asset,
+                            order.instrument.market_type,
+                            order.instrument.product_type,
+                            str(getattr(snapshot, "source")),
+                            _timestamp(observed),
+                            str(getattr(snapshot, "parser_schema_version")),
+                            raw_filters_json,
+                            json.dumps(snapshot_types),
+                            json.dumps(unknown_types),
+                            json.dumps(duplicate_types),
+                            completeness_state,
+                            json.dumps(completeness_reasons),
+                        ),
+                    )
+                    snapshot_id = int(cursor.lastrowid)
+                if completeness_state != "complete":
+                    fidelity_state = "unknown"
+                    symbol_filter_result = "unknown"
+                    reason_codes = tuple(dict.fromkeys((*reason_codes, *completeness_reasons)))
+                percent_reference_json = self._venue_filter_reference_json(
+                    getattr(evidence, "percent_price_reference", None)
+                )
+                market_reference_json = self._venue_filter_reference_json(
+                    getattr(evidence, "market_notional_reference", None)
+                )
+        except (AttributeError, InvalidOperation, TypeError, ValueError) as exc:
+            snapshot_id = None
+            fidelity_state = "unknown"
+            symbol_filter_result = "unknown"
+            reason_codes = tuple(
+                dict.fromkeys((*reason_codes, f"venue_filter_evidence_invalid:{type(exc).__name__}"))
+            )
+            percent_reference_json = None
+            market_reference_json = None
+
+        if fidelity_state == "unknown":
+            symbol_filter_result = "unknown"
+        with self._transaction() as connection:
+            cursor = connection.execute(
+                """
+                INSERT INTO paper_order_filter_evaluations (
+                    client_order_id, evaluated_at, snapshot_id,
+                    paper_constraint_mode, fidelity_state, symbol_filter_result,
+                    reason_codes_json, percent_price_reference_json,
+                    market_notional_reference_json
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    order.client_order_id,
+                    _timestamp(evaluated),
+                    snapshot_id,
+                    "generic_minimum_only",
+                    fidelity_state,
+                    symbol_filter_result,
+                    json.dumps(reason_codes),
+                    percent_reference_json,
+                    market_reference_json,
+                ),
+            )
+            evaluation_id = int(cursor.lastrowid)
+        return evaluation_id, fidelity_state, symbol_filter_result, reason_codes
+
     def list_orders(self, limit: int = 100) -> tuple[PaperOrderDetails, ...]:
         if limit < 1 or limit > 10000:
             raise ValueError("Order history limit must be between 1 and 10000.")
