@@ -2872,6 +2872,8 @@ class SQLitePaperTradingStore:
         connection: sqlite3.Connection,
         order: OrderRequest,
         accounting: _PaperFillAccounting,
+        price: Decimal,
+        fee_rate: Decimal,
         observed_at: datetime,
         now: datetime,
         venue_filter_evaluation_id: int | None,
@@ -2929,9 +2931,12 @@ class SQLitePaperTradingStore:
                 raise PaperPortfolioError("maximum_entry_unit_cost_invalid")
             if order.side is not OrderSide.BUY or order.reduce_only:
                 raise PaperPortfolioError("maximum_entry_unit_cost_order_invalid")
-            raise PaperPortfolioError(
-                "Persisted BUY cap check requires the execution price and fee rate."
-            )
+            all_in_unit_cost = price * (_ONE + fee_rate)
+            if (
+                not all_in_unit_cost.is_finite()
+                or all_in_unit_cost > cap
+            ):
+                raise PaperPortfolioError("maximum_entry_unit_cost_exceeded")
             return
 
     def apply_fill(
@@ -3005,6 +3010,8 @@ class SQLitePaperTradingStore:
                 connection,
                 order,
                 accounting,
+                price,
+                fee_rate,
                 observed_at,
                 now,
                 venue_filter_evaluation_id,
