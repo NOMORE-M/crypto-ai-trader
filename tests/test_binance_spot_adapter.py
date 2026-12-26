@@ -2586,7 +2586,7 @@ def _complete_public_symbol_filters(
 
 
 @pytest.mark.asyncio
-async def test_binance_public_filter_snapshot_hashes_raw_filters_and_keeps_unknown_inventory() -> None:
+async def test_binance_public_filter_snapshot_hashes_payload_and_keeps_unknowns() -> None:
     clock = FakeClock()
     pair = instrument()
     filters = _complete_public_symbol_filters()
