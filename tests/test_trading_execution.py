@@ -1980,7 +1980,7 @@ async def test_capped_buy_is_enforced_at_atomic_store_fill_boundary_before_mutat
         )
 
     assert _paper_money_snapshot(module) == before
-    details = await module.get_order_details(order.client_order_id)
+    details = await module.get_order_details(persisted_order.client_order_id)
     assert details is not None
     assert details.result.status is OrderStatus.PENDING
     assert details.fills == ()
