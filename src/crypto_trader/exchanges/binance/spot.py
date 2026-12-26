@@ -2298,7 +2298,16 @@ class BinanceSpotAdapter:
             result.exchange_order_id,
         )
         if not attribution.commissions:
-            return result
+            if attribution.trade_count == 0:
+                # Missing trade rows do not prove zero cost; clear any partial
+                # order-response summary rather than retaining stale fee data.
+                return replace(result, fee_amount=None, fee_currency=None)
+            # Trade rows were observed and every validated commission was zero.
+            return replace(
+                result,
+                fee_amount=_ZERO,
+                fee_currency=instrument.quote_asset,
+            )
         if len(attribution.commissions) != 1:
             # OrderResult has one fee amount/currency pair. Never collapse or
             # misrepresent fees paid in more than one asset: None means the
