@@ -593,14 +593,21 @@ def _poisson_upper_rate(
     else:
         design_effect = 1.0
     effective_days = complete_day_count / design_effect
-    degrees_freedom = 2.0 * (false_alert_count + 1)
-    z_95 = 1.6448536269514722
-    wilson_hilferty = (
-        1.0
-        - 2.0 / (9.0 * degrees_freedom)
-        + z_95 * sqrt(2.0 / (9.0 * degrees_freedom))
-    )
-    upper_count = 0.5 * degrees_freedom * wilson_hilferty**3
+    if false_alert_count == 0:
+        # Exact one-sided 95% Poisson upper count: -ln(0.05).
+        upper_count = 2.995732273553991
+    elif false_alert_count == 1:
+        # Exact one-sided 95% Poisson upper count for one observed event.
+        upper_count = 4.743864518390577
+    else:
+        degrees_freedom = 2.0 * (false_alert_count + 1)
+        z_95 = 1.6448536269514722
+        wilson_hilferty = (
+            1.0
+            - 2.0 / (9.0 * degrees_freedom)
+            + z_95 * sqrt(2.0 / (9.0 * degrees_freedom))
+        )
+        upper_count = 0.5 * degrees_freedom * wilson_hilferty**3
     return Decimal(str(upper_count / effective_days))
 
 
