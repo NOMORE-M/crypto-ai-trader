@@ -2863,11 +2863,7 @@ def _build_surge_event_execution_result(
     )
     alert_kind: Literal["early_warning", "alert_only"] | None = None
     if point is not None:
-        alert_kind = (
-            "early_warning"
-            if event.first_warning_available_at is not None
-            else "alert_only"
-        )
+        alert_kind = "early_warning" if event.first_warning_available_at is not None else "alert_only"
 
     replay_id: str | None = None
     replay: SurgeExecutionReplay | None = None
@@ -2942,7 +2938,6 @@ def _build_surge_event_execution_result(
             and event_high is not None and event_high > low
         ) else None
     )
-
     return SurgeEventExecutionResult(
         event_evaluation_id=event.event_evaluation_id,
         execution_replay_id=replay_id,
