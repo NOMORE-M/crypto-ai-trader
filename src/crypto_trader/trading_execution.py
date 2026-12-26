@@ -3667,19 +3667,11 @@ class SQLitePaperTradingStore:
                 issues.append(f"fill_quote_provenance_invalid:{fid}")
 
     @staticmethod
-    def _audit_venue_filter_evidence(
+    def _audit_venue_filter_snapshots(
         snapshot_rows: Sequence[sqlite3.Row],
-        evaluation_rows: Sequence[sqlite3.Row],
-        order_rows: Sequence[sqlite3.Row],
-        fill_rows: Sequence[sqlite3.Row],
         issues: list[str],
-    ) -> None:
-        """Validate immutable snapshot hashes and order/evaluation/fill provenance."""
-        orders = {str(row["client_order_id"]): row for row in order_rows}
+    ) -> dict[int, sqlite3.Row]:
         snapshots = {int(row["snapshot_id"]): row for row in snapshot_rows}
-        evaluations = {
-            int(row["evaluation_id"]): row for row in evaluation_rows
-        }
         for snapshot in snapshot_rows:
             snapshot_id = int(snapshot["snapshot_id"])
             try:
@@ -3694,26 +3686,23 @@ class SQLitePaperTradingStore:
                         str(snapshot["symbol"]),
                     )
                 )
-                raw_filter_rows = json.loads(raw_filters)
-                raw_type_values = (
+                raw_rows = json.loads(raw_filters)
+                raw_types = (
                     tuple(
                         str(item["filterType"])
-                        for item in raw_filter_rows
+                        for item in raw_rows
                         if isinstance(item, dict)
                         and isinstance(item.get("filterType"), str)
                         and item["filterType"]
                     )
-                    if isinstance(raw_filter_rows, list) else ()
+                    if isinstance(raw_rows, list) else ()
                 )
-                expected_filter_types = tuple(sorted(set(raw_type_values)))
-                expected_duplicate_types = tuple(
+                expected_types = tuple(sorted(set(raw_types)))
+                expected_duplicates = tuple(
                     sorted(
-                        filter_type for filter_type in set(raw_type_values)
-                        if raw_type_values.count(filter_type) > 1
+                        filter_type for filter_type in set(raw_types)
+                        if raw_types.count(filter_type) > 1
                     )
-                )
-                expected_venue_symbol = (
-                    f"{snapshot['base_asset']}{snapshot['quote_asset']}"
                 )
                 filter_types = tuple(json.loads(str(snapshot["filter_types_json"])))
                 unknown_types = tuple(
@@ -3731,10 +3720,11 @@ class SQLitePaperTradingStore:
                     and instrument_key == str(snapshot["instrument_key"])
                     and bool(str(snapshot["source"]))
                     and bool(str(snapshot["parser_schema_version"]))
-                    and str(snapshot["venue_symbol"]) == expected_venue_symbol
-                    and filter_types == expected_filter_types
-                    and duplicate_types == expected_duplicate_types
-                    and set(unknown_types).issubset(set(expected_filter_types))
+                    and str(snapshot["venue_symbol"])
+                    == f"{snapshot['base_asset']}{snapshot['quote_asset']}"
+                    and filter_types == expected_types
+                    and duplicate_types == expected_duplicates
+                    and set(unknown_types).issubset(set(expected_types))
                     and len(filter_types) == len(set(filter_types))
                     and all(isinstance(item, str) and item for item in filter_types)
                     and all(isinstance(item, str) and item for item in unknown_types)
@@ -3751,74 +3741,80 @@ class SQLitePaperTradingStore:
                     issues.append(f"venue_filter_snapshot_invalid:{snapshot_id}")
             except (InvalidOperation, TypeError, ValueError, json.JSONDecodeError):
                 issues.append(f"venue_filter_snapshot_invalid:{snapshot_id}")
+        return snapshots
 
-        def validate_reference(raw_value: object, evaluation_at: datetime) -> bool:
-            if raw_value is None:
-                return True
-            try:
-                payload = json.loads(str(raw_value))
-                price = Decimal(str(payload["price"]))
-                observed = _parse_timestamp(str(payload["observed_at"]))
-                source_as_of = (
-                    _parse_timestamp(str(payload["source_as_of"]))
-                    if payload.get("source_as_of") is not None else None
-                )
-                return (
-                    price.is_finite()
-                    and price > _ZERO
-                    and payload.get("basis") in {
-                        "symbol_reference", "last_trade", "vwap"
-                    }
-                    and isinstance(payload.get("source"), str)
-                    and bool(payload["source"])
-                    and (
-                        payload.get("avg_price_minutes") is None
-                        or (
-                            isinstance(payload.get("avg_price_minutes"), int)
-                            and not isinstance(payload.get("avg_price_minutes"), bool)
-                            and payload["avg_price_minutes"] >= 0
-                        )
-                    )
-                    and observed is not None
-                    and observed <= evaluation_at
-                    and (
-                        source_as_of is None
-                        or (source_as_of <= observed)
-                    )
-                    and (
-                        payload.get("basis") != "vwap"
-                        or payload.get("avg_price_minutes") == 5
-                    )
-                    and (
-                        payload.get("basis") != "last_trade"
-                        or payload.get("avg_price_minutes") == 0
+    @staticmethod
+    def _validate_venue_filter_reference(
+        raw_value: object,
+        evaluation_at: datetime,
+    ) -> bool:
+        if raw_value is None:
+            return True
+        try:
+            payload = json.loads(str(raw_value))
+            price = Decimal(str(payload["price"]))
+            observed = _parse_timestamp(str(payload["observed_at"]))
+            source_as_of = (
+                _parse_timestamp(str(payload["source_as_of"]))
+                if payload.get("source_as_of") is not None else None
+            )
+            basis = payload.get("basis")
+            minutes = payload.get("avg_price_minutes")
+            return (
+                price.is_finite()
+                and price > _ZERO
+                and basis in {"symbol_reference", "last_trade", "vwap"}
+                and isinstance(payload.get("source"), str)
+                and bool(payload["source"])
+                and (
+                    minutes is None
+                    or (
+                        isinstance(minutes, int)
+                        and not isinstance(minutes, bool)
+                        and minutes >= 0
                     )
                 )
-            except (KeyError, InvalidOperation, TypeError, ValueError, json.JSONDecodeError):
-                return False
+                and observed is not None
+                and observed <= evaluation_at
+                and (source_as_of is None or source_as_of <= observed)
+                and (basis != "vwap" or minutes == 5)
+                and (basis != "last_trade" or minutes == 0)
+            )
+        except (KeyError, InvalidOperation, TypeError, ValueError, json.JSONDecodeError):
+            return False
 
+    @staticmethod
+    def _audit_venue_filter_evaluations(
+        snapshot_by_id: dict[int, sqlite3.Row],
+        evaluation_rows: Sequence[sqlite3.Row],
+        orders: dict[str, sqlite3.Row],
+        issues: list[str],
+    ) -> dict[int, sqlite3.Row]:
+        evaluations = {
+            int(row["evaluation_id"]): row for row in evaluation_rows
+        }
         for evaluation in evaluation_rows:
             evaluation_id = int(evaluation["evaluation_id"])
-            client_order_id = str(evaluation["client_order_id"])
-            order = orders.get(client_order_id)
+            order_id = str(evaluation["client_order_id"])
+            order = orders.get(order_id)
             evaluated_at = _parse_timestamp(str(evaluation["evaluated_at"]))
-            snapshot_id_value = evaluation["snapshot_id"]
+            snapshot_value = evaluation["snapshot_id"]
             snapshot = (
-                snapshots.get(int(snapshot_id_value))
-                if snapshot_id_value is not None else None
+                snapshot_by_id.get(int(snapshot_value))
+                if snapshot_value is not None else None
             )
-            fidelity_state = str(evaluation["fidelity_state"])
-            symbol_result = str(evaluation["symbol_filter_result"])
+            fidelity = str(evaluation["fidelity_state"])
+            result = str(evaluation["symbol_filter_result"])
             reasons: list[str] = []
             if order is None:
                 reasons.append("order_missing")
             if evaluated_at is None:
                 reasons.append("evaluation_timestamp_invalid")
             elif order is not None:
-                submitted_at = _parse_timestamp(str(order["created_at"]))
-                if submitted_at is None or evaluated_at < submitted_at:
+                submitted = _parse_timestamp(str(order["created_at"]))
+                if submitted is None or evaluated_at < submitted:
                     reasons.append("evaluation_precedes_order_submission")
-            if snapshot_id_value is not None and snapshot is None:
+            if snapshot_value is not None and snapshot is None:
                 reasons.append("snapshot_missing")
             if snapshot is not None and order is not None:
                 snapshot_key = "|".join(
@@ -3838,26 +3834,24 @@ class SQLitePaperTradingStore:
                     or snapshot_at > evaluated_at
                 ):
                     reasons.append("snapshot_after_evaluation")
-            if fidelity_state not in {"complete", "unknown"}:
+            if fidelity not in {"complete", "unknown"}:
                 reasons.append("fidelity_state_invalid")
-            if symbol_result not in {"pass", "fail", "unknown"}:
+            if result not in {"pass", "fail", "unknown"}:
                 reasons.append("symbol_filter_result_invalid")
-            if fidelity_state == "unknown" and symbol_result != "unknown":
+            if fidelity == "unknown" and result != "unknown":
                 reasons.append("unknown_fidelity_claims_result")
-            if fidelity_state == "complete" and (
-                symbol_result not in {"pass", "fail"}
+            if fidelity == "complete" and (
+                result not in {"pass", "fail"}
                 or snapshot is None
                 or str(snapshot["completeness_state"]) != "complete"
             ):
                 reasons.append("complete_fidelity_missing_complete_snapshot")
-            if str(evaluation["paper_constraint_mode"]) not in {
-                "generic_minimum_only",
-                "venue_filter_fidelity_required",
-            }:
+            mode = str(evaluation["paper_constraint_mode"])
+            if mode not in {"generic_minimum_only", "venue_filter_fidelity_required"}:
                 reasons.append("paper_constraint_mode_invalid")
             elif (
-                str(evaluation["paper_constraint_mode"]) == "venue_filter_fidelity_required"
-                and (fidelity_state != "complete" or symbol_result != "pass")
+                mode == "venue_filter_fidelity_required"
+                and (fidelity != "complete" or result != "pass")
                 and order is not None
                 and str(order["status"]) not in {
                     OrderStatus.REJECTED.value,
@@ -3866,30 +3860,36 @@ class SQLitePaperTradingStore:
             ):
                 reasons.append("required_venue_filter_gate_not_applied")
             if evaluated_at is not None:
-                if not validate_reference(
+                if not SQLitePaperTradingStore._validate_venue_filter_reference(
                     evaluation["percent_price_reference_json"], evaluated_at
                 ):
                     reasons.append("percent_reference_invalid")
-                if not validate_reference(
+                if not SQLitePaperTradingStore._validate_venue_filter_reference(
                     evaluation["market_notional_reference_json"], evaluated_at
                 ):
                     reasons.append("market_notional_reference_invalid")
-            else:
-                if (
-                    evaluation["percent_price_reference_json"] is not None
-                    or evaluation["market_notional_reference_json"] is not None
-                ):
-                    reasons.append("reference_without_valid_evaluation_time")
+            elif (
+                evaluation["percent_price_reference_json"] is not None
+                or evaluation["market_notional_reference_json"] is not None
+            ):
+                reasons.append("reference_without_valid_evaluation_time")
             if reasons:
                 issues.append(
                     f"venue_filter_evaluation_invalid:{evaluation_id}:{','.join(reasons)}"
                 )
+        return evaluations
 
+    @staticmethod
+    def _audit_fill_venue_filter_links(
+        evaluations: dict[int, sqlite3.Row],
+        fill_rows: Sequence[sqlite3.Row],
+        issues: list[str],
+    ) -> None:
         for fill in fill_rows:
-            evaluation_id_value = fill["venue_filter_evaluation_id"]
-            if evaluation_id_value is None:
+            evaluation_value = fill["venue_filter_evaluation_id"]
+            if evaluation_value is None:
                 continue
-            evaluation_id = int(evaluation_id_value)
+            evaluation_id = int(evaluation_value)
             evaluation = evaluations.get(evaluation_id)
             fill_id = int(fill["fill_id"])
             if evaluation is None:
@@ -3900,14 +3900,15 @@ class SQLitePaperTradingStore:
                 continue
             evaluated_at = _parse_timestamp(str(evaluation["evaluated_at"]))
             filled_at = _parse_timestamp(str(fill["filled_at"]))
-            quote_observed_at = _parse_timestamp(
-                str(fill["quote_observed_at"])
-            ) if fill["quote_observed_at"] is not None else None
+            quote_at = (
+                _parse_timestamp(str(fill["quote_observed_at"]))
+                if fill["quote_observed_at"] is not None else None
+            )
             if (
                 evaluated_at is None
                 or filled_at is None
                 or evaluated_at > filled_at
-                or (quote_observed_at is not None and evaluated_at < quote_observed_at)
+                or (quote_at is not None and evaluated_at < quote_at)
             ):
                 issues.append(f"fill_venue_filter_evaluation_time_mismatch:{fill_id}")
             if (
@@ -3918,6 +3919,32 @@ class SQLitePaperTradingStore:
                 )
             ):
                 issues.append(f"fill_venue_filter_gate_bypassed:{fill_id}")
+
+    @staticmethod
+    def _audit_venue_filter_evidence(
+        snapshot_rows: Sequence[sqlite3.Row],
+        evaluation_rows: Sequence[sqlite3.Row],
+        order_rows: Sequence[sqlite3.Row],
+        fill_rows: Sequence[sqlite3.Row],
+        issues: list[str],
+    ) -> None:
+        """Validate immutable venue snapshots and their evaluation/fill links."""
+        orders = {str(row["client_order_id"]): row for row in order_rows}
+        snapshot_by_id = SQLitePaperTradingStore._audit_venue_filter_snapshots(
+            snapshot_rows,
+            issues,
+        )
+        evaluations = SQLitePaperTradingStore._audit_venue_filter_evaluations(
+            snapshot_by_id,
+            evaluation_rows,
+            orders,
+            issues,
+        )
+        SQLitePaperTradingStore._audit_fill_venue_filter_links(
+            evaluations,
+            fill_rows,
+            issues,
+        )
 
     @staticmethod
     def _audit_protective_plan_consistency(
