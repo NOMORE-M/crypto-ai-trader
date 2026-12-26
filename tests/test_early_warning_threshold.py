@@ -1000,3 +1000,22 @@ def test_incomplete_row_days_cannot_be_shared_across_partitions() -> None:
             (Decimal("0.50"),),
             temporal_test_rows=(duplicate_day_row,),
         )
+
+
+def test_validation_complete_days_must_follow_calibration_fit_days() -> None:
+    days = complete_days()
+    fit_rows = make_partition_rows("calibration_fit", "fit", days)
+    audit_rows = make_partition_rows("validation_audit", "audit", AUDIT_DAYS)
+    with pytest.raises(ValueError, match="strictly later"):
+        select_early_warning_threshold(
+            fit_rows,
+            audit_rows,
+            days,
+            complete_validation_days=complete_days(start_day=date(2025, 10, 27)),
+            complete_temporal_test_days=TEST_DAYS,
+            complete_unseen_instrument_test_days=(),
+            partition_manifest_id=PARTITION_MANIFEST_ID,
+            scan_ledger_manifest_id=SCAN_LEDGER_MANIFEST_ID,
+            calibration_attestation_id=CALIBRATION_ATTESTATION_ID,
+            candidate_thresholds=(Decimal("0.50"),),
+        )
