@@ -1427,6 +1427,7 @@ def test_event_execution_joins_one_earliest_alert_and_hand_checks_cost_metrics()
     assert event.q_episode_id == cohort.episodes[0].q_episode_id
     assert event.selected_source_row_id == cohort.rows[0].row_id
     assert event.selected_feature_row_id == point.feature_row_id
+    assert event.selected_feature_as_of == point.features.as_of
     assert event.first_warning_available_at == point.forecast_available_at
     assert event.first_alert_available_at == point.forecast_available_at
     assert event.execution_signal_available_at == point.forecast_available_at
@@ -1589,6 +1590,7 @@ def test_event_execution_selects_earliest_availability_not_earliest_feature_row(
     )
     assert event.first_warning_available_at == later_point.forecast_available_at
     assert event.first_warning_feature_as_of == later_row_time
+    assert event.selected_feature_as_of == later_row_time
     assert event.selected_source_row_id == next(
         row.row_id for row in cohort.rows if row.feature_as_of == later_row_time
     )
@@ -1629,6 +1631,7 @@ def test_event_execution_keeps_late_alert_after_target_availability() -> None:
     assert event.first_warning_available_at is None
     assert event.first_alert_available_at == target_time + timedelta(seconds=1)
     assert event.selected_alert_kind == "alert_only"
+    assert event.selected_feature_as_of == series.candles[12].close_time
     assert event.warning_lead_seconds is None
     assert event.replay is not None
     assert event.replay.entry_order_submitted_at == event.first_alert_available_at
