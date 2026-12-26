@@ -73,10 +73,12 @@ scan day, lead-time and EQ distributions, cost-complete fill coverage,
 after-cost return distributions, entry/exit fill coverage, order status and
 exit-trigger diagnostics. Slices stay separate for every H/tau, fitted versus
 unseen instruments, and `late_target_only`, `stop_first` and `no_event` false
-alert classes. The false-alert day rate includes only alerts whose UTC date is
-in the complete eligible-day set; incomplete days do not contribute to its
-denominator or numerator. Event counts are episode counts, not forecast-row
-or candle counts.
+alert classes. Overall rates use days complete across the full declared
+instrument cohort. Fitted/unseen slices independently require 288 complete
+five-minute candles for every instrument in that slice. False-alert numerators
+include only alerts whose UTC date is in the applicable complete-day set;
+incomplete days do not contribute to either numerator or denominator. Event
+counts are episode counts, not forecast-row or candle counts.
 
 ## Naive-breakout comparison
 
