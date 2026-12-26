@@ -1622,7 +1622,9 @@ class SQLitePaperTradingStore:
                     raise ValueError("Venue filter snapshot hash does not match its payload.")
                 if observed > evaluated:
                     raise ValueError("Venue filter snapshot is after its evaluation time.")
-                if getattr(snapshot, "venue_symbol", None) != order.instrument.symbol.replace("/", ""):
+                if getattr(snapshot, "venue_symbol", None) != (
+                    f"{order.instrument.base_asset}{order.instrument.quote_asset}"
+                ):
                     raise ValueError("Venue filter snapshot symbol does not match the order.")
                 completeness_state = str(getattr(snapshot, "completeness_state", "unknown"))
                 if completeness_state not in {"complete", "unknown"}:
