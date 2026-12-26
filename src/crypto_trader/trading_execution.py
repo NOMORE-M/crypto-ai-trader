@@ -2867,6 +2867,73 @@ class SQLitePaperTradingStore:
             ),
         )
 
+    def _validate_persisted_fill_boundary(
+        self,
+        connection: sqlite3.Connection,
+        order: OrderRequest,
+        accounting: _PaperFillAccounting,
+        observed_at: datetime,
+        now: datetime,
+        venue_filter_evaluation_id: int | None,
+    ) -> None:
+        persisted_order = accounting.order_row
+        if venue_filter_evaluation_id is not None:
+            evaluation = connection.execute(
+                """
+                SELECT client_order_id, evaluated_at
+                FROM paper_order_filter_evaluations
+                WHERE evaluation_id = ?
+                """,
+                (venue_filter_evaluation_id,),
+            ).fetchone()
+            evaluation_at = (
+                _parse_timestamp(str(evaluation["evaluated_at"]))
+                if evaluation is not None else None
+            )
+            if (
+                evaluation is None
+                or str(evaluation["client_order_id"]) != order.client_order_id
+                or evaluation_at is None
+                or evaluation_at < observed_at
+                or evaluation_at > now
+            ):
+                raise PaperPortfolioError(
+                    "Fill venue-filter evaluation is missing, mismatched or future-dated."
+                )
+        persisted_submitted_at = _parse_timestamp(str(persisted_order["created_at"]))
+        persisted_limit = (
+            Decimal(persisted_order["limit_price"])
+            if persisted_order["limit_price"] is not None else None
+        )
+        if (
+            _instrument_from_row(persisted_order) != order.instrument
+            or str(persisted_order["side"]) != order.side.value
+            or str(persisted_order["order_type"]) != order.order_type.value
+            or Decimal(persisted_order["quantity"]) != order.quantity
+            or persisted_limit != order.limit_price
+            or bool(persisted_order["reduce_only"]) != order.reduce_only
+        ):
+            raise PaperPortfolioError("Fill request does not match the persisted paper order.")
+        if (
+            persisted_submitted_at is None
+            or observed_at < persisted_submitted_at
+            or observed_at > now
+        ):
+            raise PaperPortfolioError(
+                "Fill quote timestamp is outside order submission/fill time."
+            )
+        cap_value = persisted_order["maximum_entry_unit_cost"]
+        if cap_value is not None:
+            cap = Decimal(str(cap_value))
+            if not cap.is_finite() or cap <= _ZERO:
+                raise PaperPortfolioError("maximum_entry_unit_cost_invalid")
+            if order.side is not OrderSide.BUY or order.reduce_only:
+                raise PaperPortfolioError("maximum_entry_unit_cost_order_invalid")
+            raise PaperPortfolioError(
+                "Persisted BUY cap check requires the execution price and fee rate."
+            )
+            return
+
     def apply_fill(
         self,
         order: OrderRequest,
@@ -2934,65 +3001,14 @@ class SQLitePaperTradingStore:
                 fee,
                 key,
             )
-            persisted_order = accounting.order_row
-            if venue_filter_evaluation_id is not None:
-                evaluation = connection.execute(
-                    """
-                    SELECT client_order_id, evaluated_at
-                    FROM paper_order_filter_evaluations
-                    WHERE evaluation_id = ?
-                    """,
-                    (venue_filter_evaluation_id,),
-                ).fetchone()
-                evaluation_at = (
-                    _parse_timestamp(str(evaluation["evaluated_at"]))
-                    if evaluation is not None else None
-                )
-                if (
-                    evaluation is None
-                    or str(evaluation["client_order_id"]) != order.client_order_id
-                    or evaluation_at is None
-                    or evaluation_at < observed_at
-                    or evaluation_at > now
-                ):
-                    raise PaperPortfolioError(
-                        "Fill venue-filter evaluation is missing, mismatched or future-dated."
-                    )
-            persisted_submitted_at = _parse_timestamp(str(persisted_order["created_at"]))
-            persisted_limit = (
-                Decimal(persisted_order["limit_price"])
-                if persisted_order["limit_price"] is not None else None
+            self._validate_persisted_fill_boundary(
+                connection,
+                order,
+                accounting,
+                observed_at,
+                now,
+                venue_filter_evaluation_id,
             )
-            if (
-                _instrument_from_row(persisted_order) != order.instrument
-                or str(persisted_order["side"]) != order.side.value
-                or str(persisted_order["order_type"]) != order.order_type.value
-                or Decimal(persisted_order["quantity"]) != order.quantity
-                or persisted_limit != order.limit_price
-                or bool(persisted_order["reduce_only"]) != order.reduce_only
-            ):
-                raise PaperPortfolioError("Fill request does not match the persisted paper order.")
-            if (
-                persisted_submitted_at is None
-                or observed_at < persisted_submitted_at
-                or observed_at > now
-            ):
-                raise PaperPortfolioError(
-                    "Fill quote timestamp is outside order submission/fill time."
-                )
-            persisted_cap_value = persisted_order["maximum_entry_unit_cost"]
-            if persisted_cap_value is not None:
-                persisted_cap = Decimal(str(persisted_cap_value))
-                if not persisted_cap.is_finite() or persisted_cap <= _ZERO:
-                    raise PaperPortfolioError("maximum_entry_unit_cost_invalid")
-                if order.side is not OrderSide.BUY or order.reduce_only:
-                    raise PaperPortfolioError("maximum_entry_unit_cost_order_invalid")
-                all_in_unit_cost = price * (_ONE + fee_rate)
-                if (
-                    not all_in_unit_cost.is_finite()
-                    or all_in_unit_cost > persisted_cap
-                ):
-                    raise PaperPortfolioError("maximum_entry_unit_cost_exceeded")
             self._persist_fill_position_and_account(
                 connection,
                 order,
