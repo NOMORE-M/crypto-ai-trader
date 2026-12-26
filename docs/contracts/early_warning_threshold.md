@@ -25,9 +25,14 @@ episodes divided by distinct eligible early-event episodes. Each H/tau variant
 is evaluated and reported separately; no threshold, numerator, denominator,
 confidence interval or event count is pooled across variants.
 
-An episode is an early event for a given tau when at least one row's target
-touch is within [outcome_start_at, outcome_start_at + tau]. Its canonical
-target time is the earliest tau-qualified target-touch upper bound. A warning
+An episode is an early event for a given tau when at least one row is labelled
+early_target and its target touch is within [outcome_start_at,
+outcome_start_at + tau]. A late_target row must retain a target touch outside
+tau; stop_first and no_event are not early positives. The row's outcome
+window is anchored at feature_as_of + 1 ms. Its explicit feature_available_at
+cannot precede feature_as_of, and forecast_available_at cannot precede
+feature_available_at. Its canonical target time is the earliest
+tau-qualified early_target touch upper bound. A warning
 is credited only when the row's actual forecast_available_at is strictly
 before that target time and the target is still within tau of that row's
 outcome_start_at. An alert on an episode with no tau-qualified target is
@@ -36,7 +41,9 @@ no later than its tau deadline. An early event warned after its target is a
 miss, not an extra false alert.
 
 forecast_available_at is the downstream availability timestamp already
-validated by QTEarlyForecastObservation. Do not backfill it from
+validated by QTEarlyForecastObservation. Preserve feature_available_at and
+forecast_available_at separately; do not infer either timestamp. Do not
+backfill forecast_available_at from
 ModelForecast.generated_at, feature_as_of, an inference-start time or a
 future-candle boundary. generated_at remains forecast event-time metadata;
 it is not a fallback for a missing availability observation. The lead-time
