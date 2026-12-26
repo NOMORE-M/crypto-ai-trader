@@ -98,10 +98,8 @@ The guarded owner helper `scripts/vm_test.sh` checks exact remote branch heads i
 <!-- W2-STATUS -->
 ### Worker 2 status — current
 
-- **W2 #440 DONE:** [PR #442](https://github.com/NOMORE-M/crypto-ai-trader/pull/442) merged as `e2289a6bd5e34ba5e97f13718c07d52c220f11f4` after exact owner VMware PASS for main `7a4eca9f` and branch `dd07444e`; `ALL_BRANCHES=PASS`.
-- **W2 #445 ACTIVE:** [issue #445](https://github.com/NOMORE-M/crypto-ai-trader/issues/445) adds the isolated Q_t v2 candidate calculator on branch `w2/qt-v2-candidate-feature-calculator-20261226`. It keeps the v1 14-column vector frozen and calculates taker-buy quote imbalance, feature-candle close location and 12-bar base-range / median within-base true-range.
-- **Point-in-time and missingness:** optional microstructure is bound to exact instrument, 5m candle-open, receive and availability timestamps. Missing/invalid values remain `None` with explicit reasons; no zero substitution. Trade count remains provenance only.
-- **Validation:** synthetic tests are authored but have not been run by W2 in the connector environment. Exact-current-main owner VMware `--no-merge` validation is required before merge.
-- **NEXT #446:** train-only Decimal scaling and missingness handling, only after #445 is merged.
-- **Safety:** synthetic-only calculation correctness. #347 admits zero historical exact ordinary-crypto Q_t rows; #94 remains OPEN / NOT ACCEPTED; Stage A HOLD / NOT STARTED; Stage B BLOCKED / NOT RE-SCOPED; TOWNS runner hard-locked. No owner data/runtime/store, capture, archive/backfill, replay, training, calibration, OOS/economic evaluation, promotion, testnet or live activity.
+- **W2 #440 DONE:** [PR #442](https://github.com/NOMORE-M/crypto-ai-trader/pull/442) merged after exact-head owner VMware no-merge validation.
+- **W2 #445 ACTIVE:** implementing isolated synthetic Q_t v2 candidate calculations; the frozen Q_t v1 14-column benchmark remains unchanged.
+- **NEXT #446:** implement the separate train-only Decimal scaling and missingness contract after #445 is merged.
+- **Safety:** paper/synthetic only. #94 remains OPEN / NOT ACCEPTED; Stage A HOLD / NOT STARTED; Stage B BLOCKED / NOT RE-SCOPED. No owner data, capture, archive/backfill, replay, training, calibration, OOS/economic evaluation, promotion, testnet or live activity.
 <!-- /W2-STATUS -->
