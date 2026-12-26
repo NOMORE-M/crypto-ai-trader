@@ -147,6 +147,111 @@ class BinanceOrderFeeAttribution:
         object.__setattr__(self, "observed_at", self.observed_at.astimezone(UTC))
 
 
+@dataclass(frozen=True, slots=True)
+class BinanceSpotFilterSnapshot:
+    """Immutable public Binance Spot symbol-filter payload and parsed projection."""
+
+    instrument: Instrument
+    venue_symbol: str
+    source: str
+    observed_at: datetime
+    parser_schema_version: str
+    raw_filters_json: str
+    raw_filter_sha256: str
+    filter_types: tuple[str, ...]
+    unknown_filter_types: tuple[str, ...]
+    duplicate_filter_types: tuple[str, ...]
+    completeness_state: str
+    completeness_reasons: tuple[str, ...]
+    rules: SymbolRules | None
+
+    def __post_init__(self) -> None:
+        if self.instrument.exchange_id != "binance" or (
+            self.instrument.market_type,
+            self.instrument.product_type,
+        ) != ("crypto", "spot"):
+            raise ValueError("Binance filter snapshot requires a Binance crypto Spot instrument.")
+        if not self.venue_symbol or not self.source or not self.parser_schema_version:
+            raise ValueError("Binance filter snapshot identity and source must be populated.")
+        if self.observed_at.tzinfo is None or self.observed_at.utcoffset() is None:
+            raise ValueError("Binance filter snapshot observed_at must be timezone-aware.")
+        if len(self.raw_filter_sha256) != 64 or any(
+            character not in "0123456789abcdef" for character in self.raw_filter_sha256
+        ):
+            raise ValueError("Binance filter snapshot hash must be lowercase SHA-256 hex.")
+        actual_hash = hashlib.sha256(self.raw_filters_json.encode("utf-8")).hexdigest()
+        if actual_hash != self.raw_filter_sha256:
+            raise ValueError("Binance filter snapshot payload hash does not match its content.")
+        if self.completeness_state not in {"complete", "unknown"}:
+            raise ValueError("Binance filter snapshot completeness state is invalid.")
+        if self.completeness_state == "complete" and (
+            self.unknown_filter_types or self.duplicate_filter_types or self.completeness_reasons
+        ):
+            raise ValueError("A complete Binance filter snapshot cannot contain unknown metadata.")
+        if self.rules is not None and self.rules.instrument != self.instrument:
+            raise ValueError("Binance filter snapshot rules have a different instrument.")
+        object.__setattr__(self, "observed_at", self.observed_at.astimezone(UTC))
+
+
+@dataclass(frozen=True, slots=True)
+class BinanceSpotReferencePriceEvidence:
+    """One point-in-time Binance filter reference, separate from simulated fill price."""
+
+    price: Decimal
+    basis: str
+    source: str
+    observed_at: datetime
+    source_as_of: datetime | None = None
+    avg_price_minutes: int | None = None
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.price, Decimal) or not self.price.is_finite() or self.price <= _ZERO:
+            raise ValueError("Binance reference evidence price must be a positive finite Decimal.")
+        if self.basis not in {"symbol_reference", "last_trade", "vwap"}:
+            raise ValueError("Binance reference evidence basis is invalid.")
+        if not self.source:
+            raise ValueError("Binance reference evidence source is required.")
+        if self.observed_at.tzinfo is None or self.observed_at.utcoffset() is None:
+            raise ValueError("Binance reference evidence observed_at must be timezone-aware.")
+        if self.source_as_of is not None and (
+            self.source_as_of.tzinfo is None or self.source_as_of.utcoffset() is None
+        ):
+            raise ValueError("Binance reference source_as_of must be timezone-aware.")
+        if self.avg_price_minutes is not None and (
+            isinstance(self.avg_price_minutes, bool)
+            or not isinstance(self.avg_price_minutes, int)
+            or self.avg_price_minutes < 0
+        ):
+            raise ValueError("Binance reference avg_price_minutes must be non-negative.")
+        object.__setattr__(self, "observed_at", self.observed_at.astimezone(UTC))
+        if self.source_as_of is not None:
+            object.__setattr__(self, "source_as_of", self.source_as_of.astimezone(UTC))
+
+
+@dataclass(frozen=True, slots=True)
+class BinanceSpotOrderFilterEvidence:
+    """Separate symbol-filter feasibility result for one ordinary Spot order evaluation."""
+
+    snapshot: BinanceSpotFilterSnapshot
+    evaluated_at: datetime
+    percent_price_reference: BinanceSpotReferencePriceEvidence | None
+    market_notional_reference: BinanceSpotReferencePriceEvidence | None
+    fidelity_state: str
+    symbol_filter_result: str
+    reason_codes: tuple[str, ...]
+
+    def __post_init__(self) -> None:
+        if self.evaluated_at.tzinfo is None or self.evaluated_at.utcoffset() is None:
+            raise ValueError("Binance filter evaluation time must be timezone-aware.")
+        if self.fidelity_state not in {"complete", "unknown"}:
+            raise ValueError("Binance filter fidelity state is invalid.")
+        if self.symbol_filter_result not in {"pass", "fail", "unknown"}:
+            raise ValueError("Binance symbol-filter result is invalid.")
+        if self.fidelity_state == "unknown" and self.symbol_filter_result != "unknown":
+            raise ValueError("Unknown filter fidelity cannot claim a pass or fail.")
+        object.__setattr__(self, "evaluated_at", self.evaluated_at.astimezone(UTC))
+
+
 class BinanceSpotAdapter:
     """Binance Spot adapter with HMAC signing, filters and retry-safe order IDs.
 
