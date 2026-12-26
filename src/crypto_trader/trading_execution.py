@@ -439,9 +439,12 @@ class PaperExecutionConfig:
 
     The initial engine supports one quote-currency account (USDT by default).
     Fees and slippage are explicit deterministic assumptions, not exchange
-    observations. Execution is long-only Spot: entries are BUY orders and
-    exits are reduce-only SELL orders. Legacy signed rows remain readable but
-    cannot be created or managed by the current paper execution path.
+    observations. The paper fee model charges a quote-asset fee on both BUY
+    and reduce-only SELL fills. This is a quote-only simulator approximation:
+    it does not model Binance's received-asset default or optional third-asset
+    fee payment, and it never converts base/third-asset commissions to quote.
+    Legacy signed rows remain readable but cannot be created or managed by
+    the current paper execution path.
     """
 
     database_path: str | Path = "data/paper_trading.sqlite3"
@@ -642,7 +645,11 @@ class PaperExecutionConfig:
 
 @dataclass(frozen=True, slots=True)
 class PaperFill:
-    """One simulated execution, including its quote-currency fee and realised P&L."""
+    """One simulated execution; fee_amount is always denominated in quote_asset.
+
+    Paper fills use a quote-asset-only fee assumption on both sides, not an
+    exchange commission observation or a multi-asset fee conversion.
+    """
 
     fill_id: int
     client_order_id: str
@@ -764,7 +771,7 @@ class PaperPortfolioSnapshot:
 
 @dataclass(frozen=True, slots=True)
 class PaperClosedPosition:
-    """One fully closed position cycle, with entry and exit fees allocated."""
+    """One closed position cycle with quote-asset-only simulated fees allocated."""
 
     instrument: Instrument
     side: str
@@ -783,7 +790,11 @@ class PaperClosedPosition:
 
 @dataclass(frozen=True, slots=True)
 class PaperDashboardSnapshot:
-    """Read-only paper account and position data for the local dashboard."""
+    """Read-only quote-currency dashboard under the quote-only paper fee model.
+
+    fees_paid and after-cost P&L use simulated quote-asset fees on both sides;
+    they do not prove Binance base/third-asset commission equivalence.
+    """
 
     quote_asset: str
     initial_cash: Decimal
@@ -2107,6 +2118,8 @@ class SQLitePaperTradingStore:
         open_entry_fees = _ZERO
 
         for fill in fills:
+            if fill.fee_currency.strip().upper() != fill.instrument.quote_asset:
+                raise PaperPortfolioError("paper_fill_fee_currency_not_quote_asset")
             key = _instrument_key(fill.instrument)
             state = states.get(key)
             signed_fill_quantity = (
@@ -3487,6 +3500,10 @@ class SQLitePaperTradingStore:
                 issues.append(f"fill_without_order:{order_id}")
                 continue
             order = order_by_id[order_id]
+            fee_currency = str(fill["fee_currency"] or "").strip().upper()
+            order_quote_asset = str(order["quote_asset"]).strip().upper()
+            if fee_currency != order_quote_asset:
+                issues.append(f"fill_fee_currency_not_quote_asset:{fill['fill_id']}")
             if str(fill["side"]) != str(order["side"]):
                 issues.append(f"fill_side_order_side_mismatch:{fill['fill_id']}")
             filled_at = _parse_timestamp(str(fill["filled_at"]))
