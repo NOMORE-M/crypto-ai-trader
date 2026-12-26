@@ -2635,7 +2635,7 @@ async def test_binance_public_filter_snapshot_hashes_payload_and_keeps_unknowns(
 
 
 @pytest.mark.asyncio
-async def test_binance_filter_evidence_checks_limit_notional_boundaries_and_market_lot_size() -> None:
+async def test_binance_filter_evidence_checks_notional_and_market_lot_size() -> None:
     clock = FakeClock()
     pair = instrument()
     filters = _complete_public_symbol_filters()
