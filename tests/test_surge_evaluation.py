@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import replace
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, timedelta, timezone
 from decimal import Decimal
 
 import pytest
@@ -863,6 +863,37 @@ def test_execution_path_separates_feature_signal_submission_quote_fill_and_exit_
     assert replay.net_return is not None
 
 
+def test_execution_replay_waits_for_actual_forecast_availability() -> None:
+    series = make_series("DELAYED-AVAILABLE/USDT", surge=True)
+    source = series.early_forecasts[0]
+    delayed_available = source.features.as_of + timedelta(seconds=10)
+    delayed = replace(
+        source,
+        feature_available_at=source.features.as_of + timedelta(seconds=2),
+        inference_started_at=source.features.as_of + timedelta(seconds=4),
+        inference_completed_at=source.features.as_of + timedelta(seconds=7),
+        forecast_available_at=delayed_available,
+    )
+    series = replace(series, early_forecasts=(delayed,))
+    entry_quote = make_quote(
+        series.instrument,
+        delayed_available,
+        delayed_available,
+        bid="100.4",
+        ask="100.5",
+    )
+
+    replay, exclusion = simulate_surge_execution_path(
+        series, delayed, Decimal("0.5"), (entry_quote,), ()
+    )
+
+    assert exclusion is None
+    assert replay is not None
+    assert replay.forecast_available_at == delayed_available
+    assert replay.entry_order_submitted_at == delayed_available
+    assert replay.entry_order.fills[0].quote_received_at == delayed_available
+
+
 def test_execution_path_with_missing_entry_or_exit_quote_never_reports_free_return() -> None:
     series = make_series("NOQUOTE/USDT", surge=True)
     point = series.early_forecasts[0]
@@ -1375,6 +1406,153 @@ def test_forecast_available_at_target_is_late_even_when_feature_cutoff_is_earlie
     assert result.first_warning_feature_as_of is None
     assert result.first_alert_available_at == target_time
     assert result.warning_lead_seconds is None
+
+
+def test_delayed_inference_and_packaging_reduce_lead_time_to_actual_availability() -> None:
+    series = make_q_event_series(target=True)
+    feature_time = series.candles[12].close_time
+    feature_ready = feature_time + timedelta(seconds=10)
+    inference_started = feature_time + timedelta(seconds=20)
+    inference_completed = feature_time + timedelta(seconds=35)
+    forecast_available = feature_time + timedelta(seconds=45)
+    series = make_q_event_series(
+        target=True,
+        feature_available_at_by_index={12: feature_ready},
+        inference_started_at_by_index={12: inference_started},
+        inference_completed_at_by_index={12: inference_completed},
+        forecast_available_at_by_index={12: forecast_available},
+    )
+    cohort = build_surge_conditional_cohort(
+        (series,), horizons=(("15m", timedelta(minutes=15)),)
+    )
+    report = evaluate_surge_event_episodes(
+        (series,),
+        cohort,
+        tau_variants={"15m": (("ten", timedelta(minutes=10)),)},
+    )
+
+    result = report.episodes[0]
+    target_time = result.target_time
+    assert target_time is not None
+    assert result.first_warning_available_at == forecast_available
+    assert result.first_warning_feature_as_of == feature_time
+    assert result.warning_lead_seconds == Decimal(
+        (target_time - forecast_available).total_seconds()
+    )
+    dto = next(
+        point
+        for point in series.early_forecasts
+        if point.features.as_of == feature_time and point.tau_id == "ten"
+    )
+    assert dto.feature_available_at == feature_ready
+    assert dto.inference_started_at == inference_started
+    assert dto.inference_completed_at == inference_completed
+    assert dto.forecast_available_at == forecast_available
+
+
+def test_forecast_available_after_target_is_not_credited_as_an_early_warning() -> None:
+    target_time = make_candle(
+        make_instrument("QEVENT/USDT"), 14, "100.5", "106", "100", "105"
+    ).close_time
+    series = make_q_event_series(
+        target=True,
+        forecast_available_at_by_index={
+            12: target_time + timedelta(seconds=1),
+            13: target_time + timedelta(seconds=1),
+        },
+    )
+    cohort = build_surge_conditional_cohort(
+        (series,), horizons=(("15m", timedelta(minutes=15)),)
+    )
+    report = evaluate_surge_event_episodes(
+        (series,),
+        cohort,
+        tau_variants={"15m": (("ten", timedelta(minutes=10)),)},
+    )
+
+    result = report.episodes[0]
+    assert result.is_early_event is True
+    assert result.first_warning_available_at is None
+    assert result.warning_lead_seconds is None
+
+
+def test_legacy_model_forecast_without_availability_never_falls_back_to_generated_at() -> None:
+    series = make_q_event_series(target=True)
+    series = replace(series, early_forecasts=())
+    cohort = build_surge_conditional_cohort(
+        (series,), horizons=(("15m", timedelta(minutes=15)),)
+    )
+
+    report = evaluate_surge_event_episodes(
+        (series,),
+        cohort,
+        tau_variants={"15m": (("ten", timedelta(minutes=10)),)},
+    )
+
+    result = report.episodes[0]
+    assert result.first_warning_available_at is None
+    assert result.first_alert_available_at is None
+    assert report.by_horizon_window["15m|ten"].detected_event_count == 0
+    assert report.exclusions["forecast_availability_missing"] > 0
+
+
+def test_early_forecast_dto_normalizes_utc_and_keeps_future_open_separate() -> None:
+    series = make_series("UTC-AVAIL/USDT")
+    point = series.early_forecasts[0]
+    offset = timezone(timedelta(hours=10))
+    shifted = replace(
+        point,
+        feature_available_at=point.feature_available_at.astimezone(offset),
+        inference_started_at=point.inference_started_at.astimezone(offset),
+        inference_completed_at=point.inference_completed_at.astimezone(offset),
+        forecast_available_at=point.forecast_available_at.astimezone(offset),
+        first_future_candle_open_at=point.first_future_candle_open_at.astimezone(offset),
+    )
+
+    assert shifted.feature_available_at.tzinfo is UTC
+    assert shifted.inference_started_at is not None
+    assert shifted.inference_started_at.tzinfo is UTC
+    assert shifted.inference_completed_at is not None
+    assert shifted.inference_completed_at.tzinfo is UTC
+    assert shifted.forecast_available_at.tzinfo is UTC
+    assert shifted.first_future_candle_open_at == shifted.features.as_of + timedelta(
+        milliseconds=1
+    )
+    assert shifted.forecast_available_at != shifted.first_future_candle_open_at
+
+
+@pytest.mark.parametrize(
+    ("field", "replacement", "reason"),
+    [
+        ("feature_available_at", BASE - timedelta(milliseconds=1), "cannot precede its event-time cutoff"),
+        ("forecast_available_at", None, "must be an explicit timestamp"),
+        ("forecast_available_at", BASE, "cannot precede feature-row availability"),
+        ("inference_started_at", BASE - timedelta(milliseconds=1), "cannot precede feature-row availability"),
+        ("schema_version", True, "schema version"),
+        ("tau_id", "", "H/tau identity"),
+    ],
+)
+def test_early_forecast_dto_rejects_missing_or_misordered_contract_fields(
+    field: str,
+    replacement: object,
+    reason: str,
+) -> None:
+    point = make_series("BAD-AVAIL/USDT").early_forecasts[0]
+    with pytest.raises(ValueError, match=reason):
+        replace(point, **{field: replacement})
+
+
+def test_forecast_availability_cannot_precede_delayed_inference_completion() -> None:
+    point = make_series("BAD-INFERENCE/USDT").early_forecasts[0]
+    completion = point.feature_available_at + timedelta(seconds=4)
+
+    with pytest.raises(ValueError, match="cannot precede inference lifecycle timestamps"):
+        replace(
+            point,
+            inference_started_at=point.feature_available_at + timedelta(seconds=1),
+            inference_completed_at=completion,
+            forecast_available_at=completion - timedelta(milliseconds=1),
+        )
 
 
 def test_tau_boundary_is_inclusive_and_just_outside_is_not_an_early_event() -> None:
