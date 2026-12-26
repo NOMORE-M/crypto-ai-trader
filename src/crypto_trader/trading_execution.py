@@ -2535,15 +2535,6 @@ class SQLitePaperTradingStore:
         expected_fee = quantity * price * fee_rate
         if fee != expected_fee:
             raise PaperPortfolioError("Fill fee does not match the supplied fee rate.")
-        if order.maximum_entry_unit_cost is not None:
-            if order.side is not OrderSide.BUY or order.reduce_only:
-                raise PaperPortfolioError("maximum_entry_unit_cost_order_invalid")
-            all_in_unit_cost = price * (_ONE + fee_rate)
-            if (
-                not all_in_unit_cost.is_finite()
-                or all_in_unit_cost > order.maximum_entry_unit_cost
-            ):
-                raise PaperPortfolioError("maximum_entry_unit_cost_exceeded")
         key = _instrument_key(order.instrument)
 
         with self._transaction() as connection:
@@ -2555,6 +2546,28 @@ class SQLitePaperTradingStore:
                 fee,
                 key,
             )
+            persisted_order = accounting.order_row
+            if (
+                str(persisted_order["side"]) != order.side.value
+                or str(persisted_order["order_type"]) != order.order_type.value
+                or str(persisted_order["instrument_key"]) != key
+                or Decimal(persisted_order["quantity"]) != order.quantity
+                or bool(persisted_order["reduce_only"]) != order.reduce_only
+            ):
+                raise PaperPortfolioError("Fill request does not match the persisted paper order.")
+            persisted_cap_value = persisted_order["maximum_entry_unit_cost"]
+            if persisted_cap_value is not None:
+                persisted_cap = Decimal(str(persisted_cap_value))
+                if not persisted_cap.is_finite() or persisted_cap <= _ZERO:
+                    raise PaperPortfolioError("maximum_entry_unit_cost_invalid")
+                if order.side is not OrderSide.BUY or order.reduce_only:
+                    raise PaperPortfolioError("maximum_entry_unit_cost_order_invalid")
+                all_in_unit_cost = price * (_ONE + fee_rate)
+                if (
+                    not all_in_unit_cost.is_finite()
+                    or all_in_unit_cost > persisted_cap
+                ):
+                    raise PaperPortfolioError("maximum_entry_unit_cost_exceeded")
             self._persist_fill_position_and_account(
                 connection,
                 order,
