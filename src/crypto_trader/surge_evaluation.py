@@ -2847,10 +2847,8 @@ def _build_surge_event_execution_result(
     config: SurgeEvaluationConfig,
     horizon_duration: timedelta,
 ) -> SurgeEventExecutionResult:
-    """Join one selected event alert to at most one replay and diagnostics."""
-    fallback_row = episode_rows[0]
-    selected_row, point = selected_alert if selected_alert is not None else (None, None)
-    source_row = selected_row or fallback_row
+    selected_row, point = selected_alert or (None, None)
+    source_row = selected_row if selected_row is not None else episode_rows[0]
     target_times = [row.target_touch_at for row in episode_rows if row.target_touch_at is not None]
     target_upper_bound = min(target_times) if target_times else None
     selected_window = _event_window_for_row(series, source_row, horizon_duration, config)
