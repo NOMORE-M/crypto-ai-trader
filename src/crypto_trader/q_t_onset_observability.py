@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from collections import defaultdict
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal, ROUND_CEILING
 from enum import StrEnum
@@ -91,141 +91,10 @@ class QTOnsetEpisode:
     fee_rounding_provenance_id: str | None = None
 
     def __post_init__(self) -> None:
-        for name in ("q_episode_id", "horizon_name", "tau_id"):
-            value = getattr(self, name)
-            if not isinstance(value, str) or not value.strip() or "|" in value:
-                raise QTOnsetValidationError(f"{name}_invalid")
-
-        episode_start = _aware_utc(
-            self.episode_start_feature_as_of, "episode_start_feature_as_of"
-        )
-        deadline = _aware_utc(
-            self.target_window_deadline_at, "target_window_deadline_at"
-        )
-        object.__setattr__(self, "episode_start_feature_as_of", episode_start)
-        object.__setattr__(self, "target_window_deadline_at", deadline)
-        if deadline <= episode_start:
-            raise QTOnsetValidationError("target_window_deadline_not_after_episode_start")
-
-        if (self.target_touch_lower_bound_at is None) != (
-            self.target_touch_upper_bound_at is None
-        ):
-            raise QTOnsetValidationError("target_touch_interval_incomplete")
-        lower = self.target_touch_lower_bound_at
-        upper = self.target_touch_upper_bound_at
-        if lower is not None and upper is not None:
-            lower = _aware_utc(lower, "target_touch_lower_bound_at")
-            upper = _aware_utc(upper, "target_touch_upper_bound_at")
-            if lower < episode_start or upper < lower:
-                raise QTOnsetValidationError("target_touch_interval_invalid")
-            width = upper - lower
-            if width not in (timedelta(0), _INTRABAR_WIDTH):
-                raise QTOnsetValidationError("target_touch_interval_not_a_complete_5m_candle")
-            if lower.second or lower.microsecond or lower.minute % 5:
-                raise QTOnsetValidationError("target_touch_open_not_5m_aligned")
-            object.__setattr__(self, "target_touch_lower_bound_at", lower)
-            object.__setattr__(self, "target_touch_upper_bound_at", upper)
-
-        if self.outcome_state in (
-            QTOutcomeState.EARLY_TARGET,
-            QTOutcomeState.LATE_TARGET,
-        ):
-            if lower is None or upper is None:
-                raise QTOnsetValidationError("target_outcome_missing_touch_interval")
-            if self.outcome_state is QTOutcomeState.EARLY_TARGET:
-                if upper > deadline:
-                    raise QTOnsetValidationError("early_target_not_wholly_within_tau")
-            elif lower <= deadline:
-                raise QTOnsetValidationError("late_target_not_wholly_after_tau")
-        elif self.outcome_state is QTOutcomeState.NO_EVENT:
-            if lower is not None:
-                raise QTOnsetValidationError("no_event_carries_target_touch")
-        elif self.outcome_state not in (
-            QTOutcomeState.STOP_FIRST,
-            None,
-        ):
-            raise QTOnsetValidationError("unsupported_outcome_state")
-
-        feature_available = self.first_feature_available_at
-        forecast_available = self.first_forecast_available_at
-        warning_available = self.first_definitely_early_warning_available_at
-        fill_available = self.entry_fill_available_at
-        if feature_available is not None:
-            feature_available = _aware_utc(
-                feature_available, "first_feature_available_at"
-            )
-            if feature_available < episode_start:
-                raise QTOnsetValidationError("feature_available_before_episode_start")
-            object.__setattr__(self, "first_feature_available_at", feature_available)
-        if forecast_available is not None:
-            forecast_available = _aware_utc(
-                forecast_available, "first_forecast_available_at"
-            )
-            if feature_available is None or forecast_available < feature_available:
-                raise QTOnsetValidationError("forecast_available_before_feature_opportunity")
-            object.__setattr__(self, "first_forecast_available_at", forecast_available)
-        if warning_available is not None:
-            warning_available = _aware_utc(
-                warning_available, "first_definitely_early_warning_available_at"
-            )
-            if (
-                self.outcome_state is not QTOutcomeState.EARLY_TARGET
-                or lower is None
-                or upper is None
-                or upper > deadline
-                or feature_available is None
-                or forecast_available is None
-                or warning_available < forecast_available
-                or warning_available >= lower
-                or warning_available > deadline
-            ):
-                raise QTOnsetValidationError("credited_warning_is_not_definitely_early")
-            object.__setattr__(
-                self,
-                "first_definitely_early_warning_available_at",
-                warning_available,
-            )
-
-        evidence = (
-            self.entry_fill_available_at,
-            self.entry_low_quality,
-            self.entry_unit_value,
-            self.maximum_entry_unit_cost,
-            self.filled_quantity,
-            self.rounded_quantity,
-            self.fee_rounding_provenance_id,
-        )
-        if warning_available is None:
-            if self.execution_status is not None or any(value is not None for value in evidence):
-                raise QTOnsetValidationError("execution_evidence_without_early_warning")
-            return
-        if not isinstance(self.execution_status, QTOnsetExecutionStatus):
-            raise QTOnsetValidationError("early_warning_execution_status_missing")
-        if self.execution_status is not QTOnsetExecutionStatus.COMPLETE_FILLED:
-            if any(value is not None for value in evidence):
-                raise QTOnsetValidationError("partial_execution_evidence_must_remain_unknown")
-            return
-
-        if any(value is None for value in evidence):
-            raise QTOnsetValidationError("complete_fill_evidence_incomplete")
-        if fill_available is None:
-            raise QTOnsetValidationError("complete_fill_timestamp_missing")
-        fill_available = _aware_utc(fill_available, "entry_fill_available_at")
-        if fill_available < warning_available:
-            raise QTOnsetValidationError("entry_fill_before_early_warning")
-        object.__setattr__(self, "entry_fill_available_at", fill_available)
-        _validate_fraction(self.entry_low_quality, "entry_low_quality")
-        _validate_positive(self.entry_unit_value, "entry_unit_value")
-        _validate_positive(self.maximum_entry_unit_cost, "maximum_entry_unit_cost")
-        _validate_positive(self.filled_quantity, "filled_quantity")
-        _validate_positive(self.rounded_quantity, "rounded_quantity")
-        if self.filled_quantity != self.rounded_quantity:
-            raise QTOnsetValidationError("filled_quantity_not_equal_to_rounded_quantity")
-        if (
-            not isinstance(self.fee_rounding_provenance_id, str)
-            or not self.fee_rounding_provenance_id.strip()
-        ):
-            raise QTOnsetValidationError("fee_rounding_provenance_missing")
+        _validate_episode_identity_and_deadline(self)
+        _validate_episode_outcome(self)
+        _validate_episode_availability(self)
+        _validate_episode_execution(self)
 
 
 @dataclass(frozen=True, slots=True)
@@ -382,6 +251,245 @@ def summarize_qt_onset_observability(
     )
 
 
+@dataclass(slots=True)
+class _EarlyEventTally:
+    decomposition: dict[QTOnsetDisposition, int]
+    feature_known: int = 0
+    positive_lead: int = 0
+    no_lead: int = 0
+    forecast_known: int = 0
+    forecast_missing: int = 0
+    forecast_no_window: int = 0
+    warning_count: int = 0
+    actionable_count: int = 0
+    unfilled_count: int = 0
+    filled_not_actionable_count: int = 0
+    unknown_count: int = 0
+    complete_fill_count: int = 0
+    warning_leads: list[Decimal] = field(default_factory=list)
+    eq_values: list[Decimal] = field(default_factory=list)
+
+    @classmethod
+    def empty(cls) -> _EarlyEventTally:
+        return cls({disposition: 0 for disposition in QTOnsetDisposition})
+
+
+def _validate_episode_identity_and_deadline(episode: QTOnsetEpisode) -> None:
+    for name in ("q_episode_id", "horizon_name", "tau_id"):
+        value = getattr(episode, name)
+        if not isinstance(value, str) or not value.strip() or "|" in value:
+            raise QTOnsetValidationError(f"{name}_invalid")
+    start = _aware_utc(
+        episode.episode_start_feature_as_of, "episode_start_feature_as_of"
+    )
+    deadline = _aware_utc(
+        episode.target_window_deadline_at, "target_window_deadline_at"
+    )
+    if deadline <= start:
+        raise QTOnsetValidationError("target_window_deadline_not_after_episode_start")
+    object.__setattr__(episode, "episode_start_feature_as_of", start)
+    object.__setattr__(episode, "target_window_deadline_at", deadline)
+
+
+def _validate_episode_outcome(episode: QTOnsetEpisode) -> None:
+    lower_value = episode.target_touch_lower_bound_at
+    upper_value = episode.target_touch_upper_bound_at
+    if (lower_value is None) != (upper_value is None):
+        raise QTOnsetValidationError("target_touch_interval_incomplete")
+    lower = None
+    upper = None
+    if lower_value is not None and upper_value is not None:
+        lower = _aware_utc(lower_value, "target_touch_lower_bound_at")
+        upper = _aware_utc(upper_value, "target_touch_upper_bound_at")
+        if lower < episode.episode_start_feature_as_of or upper < lower:
+            raise QTOnsetValidationError("target_touch_interval_invalid")
+        width = upper - lower
+        if width not in (timedelta(0), _INTRABAR_WIDTH):
+            raise QTOnsetValidationError(
+                "target_touch_interval_not_a_complete_5m_candle"
+            )
+        if lower.second or lower.microsecond or lower.minute % 5:
+            raise QTOnsetValidationError("target_touch_open_not_5m_aligned")
+        object.__setattr__(episode, "target_touch_lower_bound_at", lower)
+        object.__setattr__(episode, "target_touch_upper_bound_at", upper)
+    state = episode.outcome_state
+    if state in (QTOutcomeState.EARLY_TARGET, QTOutcomeState.LATE_TARGET):
+        if lower is None or upper is None:
+            raise QTOnsetValidationError("target_outcome_missing_touch_interval")
+        if state is QTOutcomeState.EARLY_TARGET and upper > episode.target_window_deadline_at:
+            raise QTOnsetValidationError("early_target_not_wholly_within_tau")
+        if state is QTOutcomeState.LATE_TARGET and lower <= episode.target_window_deadline_at:
+            raise QTOnsetValidationError("late_target_not_wholly_after_tau")
+    elif state is QTOutcomeState.NO_EVENT:
+        if lower is not None:
+            raise QTOnsetValidationError("no_event_carries_target_touch")
+    elif state not in (QTOutcomeState.STOP_FIRST, None):
+        raise QTOnsetValidationError("unsupported_outcome_state")
+
+
+def _validate_episode_availability(episode: QTOnsetEpisode) -> None:
+    feature = episode.first_feature_available_at
+    forecast = episode.first_forecast_available_at
+    warning = episode.first_definitely_early_warning_available_at
+    if feature is not None:
+        feature = _aware_utc(feature, "first_feature_available_at")
+        if feature < episode.episode_start_feature_as_of:
+            raise QTOnsetValidationError("feature_available_before_episode_start")
+        object.__setattr__(episode, "first_feature_available_at", feature)
+    if forecast is not None:
+        forecast = _aware_utc(forecast, "first_forecast_available_at")
+        if feature is None or forecast < feature:
+            raise QTOnsetValidationError("forecast_available_before_feature_opportunity")
+        object.__setattr__(episode, "first_forecast_available_at", forecast)
+    if warning is None:
+        return
+    warning = _aware_utc(
+        warning, "first_definitely_early_warning_available_at"
+    )
+    lower = episode.target_touch_lower_bound_at
+    upper = episode.target_touch_upper_bound_at
+    valid = (
+        episode.outcome_state is QTOutcomeState.EARLY_TARGET
+        and lower is not None
+        and upper is not None
+        and upper <= episode.target_window_deadline_at
+        and feature is not None
+        and forecast is not None
+        and warning >= forecast
+        and warning < lower
+        and warning <= episode.target_window_deadline_at
+    )
+    if not valid:
+        raise QTOnsetValidationError("credited_warning_is_not_definitely_early")
+    object.__setattr__(
+        episode, "first_definitely_early_warning_available_at", warning
+    )
+
+
+def _validate_episode_execution(episode: QTOnsetEpisode) -> None:
+    warning = episode.first_definitely_early_warning_available_at
+    evidence = (
+        episode.entry_fill_available_at,
+        episode.entry_low_quality,
+        episode.entry_unit_value,
+        episode.maximum_entry_unit_cost,
+        episode.filled_quantity,
+        episode.rounded_quantity,
+        episode.fee_rounding_provenance_id,
+    )
+    if warning is None:
+        if episode.execution_status is not None or any(
+            value is not None for value in evidence
+        ):
+            raise QTOnsetValidationError("execution_evidence_without_early_warning")
+        return
+    if not isinstance(episode.execution_status, QTOnsetExecutionStatus):
+        raise QTOnsetValidationError("early_warning_execution_status_missing")
+    if episode.execution_status is not QTOnsetExecutionStatus.COMPLETE_FILLED:
+        if any(value is not None for value in evidence):
+            raise QTOnsetValidationError(
+                "partial_execution_evidence_must_remain_unknown"
+            )
+        return
+    if any(value is None for value in evidence):
+        raise QTOnsetValidationError("complete_fill_evidence_incomplete")
+    fill_at = _aware_utc(
+        episode.entry_fill_available_at, "entry_fill_available_at"
+    )
+    if fill_at < warning:
+        raise QTOnsetValidationError("entry_fill_before_early_warning")
+    object.__setattr__(episode, "entry_fill_available_at", fill_at)
+    _validate_fraction(episode.entry_low_quality, "entry_low_quality")
+    _validate_positive(episode.entry_unit_value, "entry_unit_value")
+    _validate_positive(episode.maximum_entry_unit_cost, "maximum_entry_unit_cost")
+    _validate_positive(episode.filled_quantity, "filled_quantity")
+    _validate_positive(episode.rounded_quantity, "rounded_quantity")
+    if episode.filled_quantity != episode.rounded_quantity:
+        raise QTOnsetValidationError("filled_quantity_not_equal_to_rounded_quantity")
+    provenance = episode.fee_rounding_provenance_id
+    if not isinstance(provenance, str) or not provenance.strip():
+        raise QTOnsetValidationError("fee_rounding_provenance_missing")
+
+
+def _accumulate_early_event(
+    tally: _EarlyEventTally,
+    episode: QTOnsetEpisode,
+) -> None:
+    lower = episode.target_touch_lower_bound_at
+    if lower is None:
+        raise QTOnsetValidationError("early_target_missing_lower_bound")
+    feature_at = episode.first_feature_available_at
+    if feature_at is None:
+        tally.decomposition[QTOnsetDisposition.OPPORTUNITY_UNKNOWN] += 1
+        return
+    tally.feature_known += 1
+    if feature_at >= lower:
+        tally.no_lead += 1
+        tally.decomposition[QTOnsetDisposition.NO_DEFINITE_LEAD_WINDOW] += 1
+        return
+    tally.positive_lead += 1
+    forecast_at = episode.first_forecast_available_at
+    if forecast_at is None:
+        tally.forecast_missing += 1
+    else:
+        tally.forecast_known += 1
+        if forecast_at >= lower:
+            tally.forecast_no_window += 1
+    warning_at = episode.first_definitely_early_warning_available_at
+    if warning_at is None:
+        tally.decomposition[
+            QTOnsetDisposition.DEFINITE_LEAD_NO_EARLY_FORECAST
+        ] += 1
+        return
+    tally.warning_count += 1
+    tally.warning_leads.append(_seconds(lower - warning_at))
+    status = episode.execution_status
+    if status is QTOnsetExecutionStatus.UNKNOWN:
+        tally.unknown_count += 1
+        tally.decomposition[QTOnsetDisposition.EXECUTION_UNKNOWN] += 1
+        return
+    if status is QTOnsetExecutionStatus.UNFILLED:
+        tally.unfilled_count += 1
+        tally.decomposition[
+            QTOnsetDisposition.EARLY_WARNING_NOT_ACTIONABLE
+        ] += 1
+        return
+    if status is not QTOnsetExecutionStatus.COMPLETE_FILLED:
+        raise QTOnsetValidationError("early_warning_execution_status_missing")
+    tally.complete_fill_count += 1
+    eq = episode.entry_low_quality
+    if eq is None:
+        raise QTOnsetValidationError("complete_fill_eq_missing")
+    tally.eq_values.append(eq)
+    actionable = bool(
+        episode.entry_fill_available_at is not None
+        and episode.entry_fill_available_at < lower
+        and episode.entry_unit_value is not None
+        and episode.maximum_entry_unit_cost is not None
+        and episode.entry_unit_value <= episode.maximum_entry_unit_cost
+        and eq < _ACTIONABLE_EQ_LIMIT
+    )
+    if actionable:
+        tally.actionable_count += 1
+        tally.decomposition[QTOnsetDisposition.ACTIONABLE_ENTRY] += 1
+    else:
+        tally.filled_not_actionable_count += 1
+        tally.decomposition[
+            QTOnsetDisposition.EARLY_WARNING_NOT_ACTIONABLE
+        ] += 1
+
+
+def _collect_early_event_tally(
+    episodes: Sequence[QTOnsetEpisode],
+) -> _EarlyEventTally:
+    tally = _EarlyEventTally.empty()
+    for episode in episodes:
+        _accumulate_early_event(tally, episode)
+    if sum(tally.decomposition.values()) != len(episodes):
+        raise QTOnsetValidationError("early_event_decomposition_does_not_reconcile")
+    return tally
+
+
 def _summarize_stratum(
     horizon_name: str,
     tau_id: str,
@@ -409,112 +517,29 @@ def _summarize_stratum(
         and early_in_full_weeks >= _MIN_EARLY_EVENTS
         and len(event_weeks) >= _MIN_EARLY_EVENT_WEEKS
     )
-
-    decomposition: dict[QTOnsetDisposition, int] = {
-        disposition: 0 for disposition in QTOnsetDisposition
-    }
-    leads: list[Decimal] = []
-    eq_values: list[Decimal] = []
-    feature_known = 0
-    no_lead = 0
-    positive_lead = 0
-    forecast_known = 0
-    forecast_missing = 0
-    forecast_no_window = 0
-    warning_count = 0
-    actionable_count = 0
-    unfilled_count = 0
-    filled_not_actionable_count = 0
-    unknown_count = 0
-    complete_fill_count = 0
-
-    for item in early:
-        lower = item.target_touch_lower_bound_at
-        feature_at = item.first_feature_available_at
-        if lower is None:
-            raise QTOnsetValidationError("early_target_missing_lower_bound")
-        if feature_at is None:
-            decomposition[QTOnsetDisposition.OPPORTUNITY_UNKNOWN] += 1
-            continue
-        feature_known += 1
-        if feature_at >= lower:
-            no_lead += 1
-            decomposition[QTOnsetDisposition.NO_DEFINITE_LEAD_WINDOW] += 1
-            continue
-        positive_lead += 1
-
-        forecast_at = item.first_forecast_available_at
-        if forecast_at is None:
-            forecast_missing += 1
-        else:
-            forecast_known += 1
-            if forecast_at >= lower:
-                forecast_no_window += 1
-        warning_at = item.first_definitely_early_warning_available_at
-        if warning_at is None:
-            decomposition[QTOnsetDisposition.DEFINITE_LEAD_NO_EARLY_FORECAST] += 1
-            continue
-
-        warning_count += 1
-        leads.append(_seconds(lower - warning_at))
-        status = item.execution_status
-        if status is QTOnsetExecutionStatus.UNKNOWN:
-            unknown_count += 1
-            decomposition[QTOnsetDisposition.EXECUTION_UNKNOWN] += 1
-            continue
-        if status is QTOnsetExecutionStatus.UNFILLED:
-            unfilled_count += 1
-            decomposition[QTOnsetDisposition.EARLY_WARNING_NOT_ACTIONABLE] += 1
-            continue
-        if status is not QTOnsetExecutionStatus.COMPLETE_FILLED:
-            raise QTOnsetValidationError("early_warning_execution_status_missing")
-
-        complete_fill_count += 1
-        eq = item.entry_low_quality
-        if eq is None:
-            raise QTOnsetValidationError("complete_fill_eq_missing")
-        eq_values.append(eq)
-        actionable = bool(
-            item.entry_fill_available_at is not None
-            and item.entry_fill_available_at < lower
-            and item.entry_unit_value is not None
-            and item.maximum_entry_unit_cost is not None
-            and item.entry_unit_value <= item.maximum_entry_unit_cost
-            and eq < _ACTIONABLE_EQ_LIMIT
-        )
-        if actionable:
-            actionable_count += 1
-            decomposition[QTOnsetDisposition.ACTIONABLE_ENTRY] += 1
-        else:
-            filled_not_actionable_count += 1
-            decomposition[QTOnsetDisposition.EARLY_WARNING_NOT_ACTIONABLE] += 1
-
-    if sum(decomposition.values()) != len(early):
-        raise QTOnsetValidationError("early_event_decomposition_does_not_reconcile")
-
+    tally = _collect_early_event_tally(early)
+    ordered_leads = tuple(sorted(tally.warning_leads)) if support else ()
+    ordered_eq = tuple(sorted(tally.eq_values)) if support else ()
     support_status = (
         QTOnsetSupportStatus.EVALUABLE
         if support
         else QTOnsetSupportStatus.NOT_EVALUABLE
     )
-    if not support:
-        leads = []
-        eq_values = []
-    ordered_leads = tuple(sorted(leads))
-    ordered_eq = tuple(sorted(eq_values))
-    recall = _ratio(warning_count, len(early)) if support else None
-    actionable_recall = _ratio(actionable_count, len(early)) if support else None
+    recall = _ratio(tally.warning_count, len(early)) if support else None
+    actionable_recall = _ratio(tally.actionable_count, len(early)) if support else None
     cost_coverage = (
-        _ratio(complete_fill_count, warning_count)
-        if support and warning_count
+        _ratio(tally.complete_fill_count, tally.warning_count)
+        if support and tally.warning_count
         else None
     )
     sampling_ceiling = (
-        _ratio(no_lead, feature_known) if support and feature_known else None
+        _ratio(tally.no_lead, tally.feature_known)
+        if support and tally.feature_known
+        else None
     )
     forecast_delay_fraction = (
-        _ratio(forecast_no_window, forecast_known)
-        if support and forecast_known
+        _ratio(tally.forecast_no_window, tally.forecast_known)
+        if support and tally.forecast_known
         else None
     )
     return QTOnsetStratumMetrics(
@@ -529,35 +554,36 @@ def _summarize_stratum(
         early_events_in_complete_weeks=early_in_full_weeks,
         early_event_week_count=len(event_weeks),
         support_status=support_status,
-        first_feature_opportunity_known_count=feature_known,
-        positive_observable_lead_window_count=positive_lead,
-        no_definite_lead_window_count=no_lead,
-        opportunity_unknown_count=decomposition[QTOnsetDisposition.OPPORTUNITY_UNKNOWN],
-        first_forecast_opportunity_known_count=forecast_known,
-        first_forecast_opportunity_missing_count=forecast_missing,
-        forecast_first_available_at_or_after_target_count=forecast_no_window,
+        first_feature_opportunity_known_count=tally.feature_known,
+        positive_observable_lead_window_count=tally.positive_lead,
+        no_definite_lead_window_count=tally.no_lead,
+        opportunity_unknown_count=tally.decomposition[
+            QTOnsetDisposition.OPPORTUNITY_UNKNOWN
+        ],
+        first_forecast_opportunity_known_count=tally.forecast_known,
+        first_forecast_opportunity_missing_count=tally.forecast_missing,
+        forecast_first_available_at_or_after_target_count=tally.forecast_no_window,
         sampling_no_lead_fraction_among_known=sampling_ceiling,
         forecast_late_availability_fraction_among_known=forecast_delay_fraction,
-        definitely_early_warning_count=warning_count,
+        definitely_early_warning_count=tally.warning_count,
         definitely_early_warning_recall=recall,
         warning_lead_seconds=ordered_leads,
         warning_lead_p50_seconds=_quantile(ordered_leads, Decimal("0.50")),
         warning_lead_p75_seconds=_quantile(ordered_leads, Decimal("0.75")),
         warning_lead_p90_seconds=_quantile(ordered_leads, Decimal("0.90")),
-        actionable_entry_count=actionable_count,
+        actionable_entry_count=tally.actionable_count,
         actionable_entry_recall=actionable_recall,
-        unfilled_warning_count=unfilled_count,
-        filled_not_actionable_warning_count=filled_not_actionable_count,
-        execution_unknown_count=unknown_count,
-        complete_fill_count=complete_fill_count,
+        unfilled_warning_count=tally.unfilled_count,
+        filled_not_actionable_warning_count=tally.filled_not_actionable_count,
+        execution_unknown_count=tally.unknown_count,
+        complete_fill_count=tally.complete_fill_count,
         cost_complete_coverage_among_warnings=cost_coverage,
         complete_fill_eq_values=ordered_eq,
         complete_fill_eq_p50=_quantile(ordered_eq, Decimal("0.50")),
         complete_fill_eq_p75=_quantile(ordered_eq, Decimal("0.75")),
         complete_fill_eq_p90=_quantile(ordered_eq, Decimal("0.90")),
-        decomposition=MappingProxyType(dict(decomposition)),
+        decomposition=MappingProxyType(dict(tally.decomposition)),
     )
-
 
 def _full_week_starts(days: frozenset[date]) -> frozenset[date]:
     starts = {_week_start(day) for day in days}
