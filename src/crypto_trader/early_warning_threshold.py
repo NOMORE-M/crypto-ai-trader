@@ -9,6 +9,7 @@ from __future__ import annotations
 from collections import defaultdict
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
+from hashlib import sha256
 from decimal import Decimal
 from math import ceil, sqrt
 from random import Random
@@ -46,6 +47,50 @@ DEFAULT_EARLY_THRESHOLD_GRID: tuple[Decimal, ...] = tuple(
 
 
 @dataclass(frozen=True, slots=True)
+class EntryQualityEvidence:
+    """Caller-attested provenance for a fully filled, fee-complete paper entry."""
+
+    q_episode_id: str
+    horizon: str
+    tau_id: str
+    source_row_id: str
+    replay_id: str
+    entry_low_quality: Decimal
+    entry_fill_complete: bool
+    filled_quantity: Decimal
+    rounded_quantity: Decimal
+    entry_fee_complete: bool
+    fee_rounding_provenance_id: str
+
+    def __post_init__(self) -> None:
+        for name in (
+            "q_episode_id",
+            "horizon",
+            "tau_id",
+            "source_row_id",
+            "replay_id",
+            "fee_rounding_provenance_id",
+        ):
+            value = getattr(self, name)
+            if not isinstance(value, str) or not value.strip():
+                raise ValueError(f"{name} must be a non-empty entry-evidence identifier.")
+        if (
+            not isinstance(self.entry_low_quality, Decimal)
+            or not self.entry_low_quality.is_finite()
+            or not _ZERO <= self.entry_low_quality <= _ONE
+        ):
+            raise ValueError("Entry EQ must be a finite Decimal in [0, 1].")
+        for name in ("filled_quantity", "rounded_quantity"):
+            value = getattr(self, name)
+            if not isinstance(value, Decimal) or not value.is_finite() or value <= _ZERO:
+                raise ValueError(f"{name} must be a finite positive Decimal.")
+        if self.entry_fill_complete is not True or self.entry_fee_complete is not True:
+            raise ValueError("EQ evidence requires a complete entry fill and complete entry fee.")
+        if self.filled_quantity != self.rounded_quantity:
+            raise ValueError("EQ evidence requires filled quantity equal to rounded quantity.")
+
+
+@dataclass(frozen=True, slots=True)
 class EarlyWarningScoreRow:
     """One completed Q_t feature row with its actual forecast availability."""
 
@@ -55,6 +100,8 @@ class EarlyWarningScoreRow:
     tau_id: str
     tau: timedelta
     partition: Partition
+    partition_manifest_id: str
+    calibration_attestation_id: str
     feature_as_of: datetime
     feature_available_at: datetime
     outcome_start_at: datetime
@@ -62,7 +109,7 @@ class EarlyWarningScoreRow:
     target_touch_at: datetime | None
     forecast_available_at: datetime | None
     probabilities: FourStateSurgeProbabilities | None
-    entry_low_quality: Decimal | None = None
+    entry_quality_evidence: EntryQualityEvidence | None = None
     after_cost_net_return: Decimal | None = None
     cost_complete: bool = False
     naive_breakout_at: datetime | None = None
@@ -74,6 +121,10 @@ class EarlyWarningScoreRow:
                 raise ValueError(f"{name} must be a non-empty string.")
         if not isinstance(self.tau, timedelta) or self.tau <= timedelta(0):
             raise ValueError("tau must be a positive timedelta.")
+        for name in ("partition_manifest_id", "calibration_attestation_id"):
+            value = getattr(self, name)
+            if not isinstance(value, str) or not value.strip():
+                raise ValueError(f"{name} must be a non-empty caller-attestation identifier.")
         if self.partition not in (
             "calibration_fit",
             "validation_audit",
@@ -154,10 +205,28 @@ class EarlyWarningScoreRow:
                     "Forecast availability cannot precede feature availability."
                 )
         if self.naive_breakout_at is not None:
-            object.__setattr__(
-                self, "naive_breakout_at", _aware_utc(self.naive_breakout_at, "naive_breakout_at")
+            naive_available_at = _aware_utc(
+                self.naive_breakout_at, "naive_breakout_at"
             )
-        for name in ("entry_low_quality", "after_cost_net_return"):
+            object.__setattr__(self, "naive_breakout_at", naive_available_at)
+            if naive_available_at < feature_available_at:
+                raise ValueError(
+                    "Naive breakout availability cannot precede feature availability."
+                )
+        evidence = self.entry_quality_evidence
+        if evidence is not None:
+            if not isinstance(evidence, EntryQualityEvidence):
+                raise ValueError("entry_quality_evidence must use the typed evidence contract.")
+            if (
+                evidence.q_episode_id != self.q_episode_id
+                or evidence.horizon != self.horizon
+                or evidence.tau_id != self.tau_id
+                or evidence.source_row_id != self.row_id
+            ):
+                raise ValueError(
+                    "Entry EQ evidence must match this exact Q episode, H, tau and source row."
+                )
+        for name in ("after_cost_net_return",):
             value = getattr(self, name)
             if value is not None and (
                 not isinstance(value, Decimal) or not value.is_finite()
@@ -174,6 +243,9 @@ class ThresholdMetrics:
     """One cutoff's event-level operating point and uncertainty diagnostics."""
 
     threshold: Decimal
+    partition_provenance: Literal["CALLER_ATTESTED"]
+    exposure_provenance: Literal["CALLER_ATTESTED"]
+    calibration_provenance: Literal["CALLER_ATTESTED"]
     status: Literal["EVALUABLE", "NOT_EVALUABLE"]
     not_evaluable_reasons: tuple[str, ...]
     eligible_early_event_count: int
@@ -196,8 +268,7 @@ class ThresholdMetrics:
     median_warning_lead_seconds: Decimal | None
     median_cost_complete_after_cost_return: Decimal | None
     cost_complete_detection_count: int
-    naive_breakout_detected_early_event_count: int
-    naive_breakout_false_alert_episode_count: int
+    naive_breakout_episode_count: int
     legacy_full_horizon_0_70_detected_early_event_count: int
     legacy_full_horizon_0_70_false_alert_episode_count: int
 
@@ -215,6 +286,15 @@ class EarlyWarningThresholdSelection:
     excluded_cross_partition_episode_count: int
     excluded_q_episode_ids: frozenset[str]
     complete_calibration_days: tuple[date, ...]
+    complete_validation_days: tuple[date, ...]
+    partition_manifest_id: str
+    scan_ledger_manifest_id: str
+    calibration_attestation_id: str
+    validation_row_ids: frozenset[str]
+    validation_rows_fingerprint: str
+    partition_provenance: Literal["CALLER_ATTESTED"]
+    exposure_provenance: Literal["CALLER_ATTESTED"]
+    calibration_provenance: Literal["CALLER_ATTESTED"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -243,8 +323,7 @@ class _EpisodeScore:
     entry_low_quality: Decimal | None
     after_cost_net_return: Decimal | None
     cost_complete: bool
-    naive_detected: bool
-    naive_false_alert: bool
+    naive_breakout_present: bool
     legacy_detected: bool
     legacy_false_alert: bool
 
@@ -369,32 +448,20 @@ def _first_score_crossing(
 
 def _first_naive_breakout(
     rows: Sequence[EarlyWarningScoreRow],
-    target_time: datetime | None,
-    *,
-    early_event: bool,
 ) -> EarlyWarningScoreRow | None:
-    candidates: list[EarlyWarningScoreRow] = []
-    for row in rows:
-        if row.naive_breakout_at is None:
-            continue
-        deadline = row.outcome_start_at + row.tau
-        if row.naive_breakout_at > deadline:
-            continue
-        if early_event and (
-            target_time is None
-            or target_time < row.outcome_start_at
-            or target_time > deadline
-            or row.naive_breakout_at >= target_time
-        ):
-            continue
-        candidates.append(row)
+    """Return a caller-supplied descriptive breakout; make no timing/earliness claim."""
+    candidates = [
+        row
+        for row in rows
+        if row.naive_breakout_at is not None
+        and row.naive_breakout_at >= row.feature_available_at
+    ]
     if not candidates:
         return None
     return min(
         candidates,
         key=lambda row: (row.naive_breakout_at, row.feature_as_of, row.row_id),
     )
-
 
 def _false_alert_class(rows: Sequence[EarlyWarningScoreRow]) -> str:
     if any(row.outcome_state == "late_target" for row in rows):
@@ -449,7 +516,12 @@ def _score_episodes(
             and first_warning.forecast_available_at is not None
             else None
         )
-        eq = first_warning.entry_low_quality if first_warning is not None else None
+        eq = (
+            first_warning.entry_quality_evidence.entry_low_quality
+            if first_warning is not None
+            and first_warning.entry_quality_evidence is not None
+            else None
+        )
         cost_complete = bool(first_warning is not None and first_warning.cost_complete)
         net_return = (
             first_warning.after_cost_net_return
@@ -457,11 +529,8 @@ def _score_episodes(
             else None
         )
 
-        naive = _first_naive_breakout(
-            episode_rows, target_time, early_event=is_early_event
-        )
-        naive_detected = is_early_event and naive is not None
-        naive_false = not is_early_event and naive is not None
+        naive = _first_naive_breakout(episode_rows)
+        naive_breakout_present = naive is not None
         legacy = _first_score_crossing(
             episode_rows,
             LEGACY_FULL_HORIZON_THRESHOLD,
@@ -498,8 +567,7 @@ def _score_episodes(
                 entry_low_quality=eq,
                 after_cost_net_return=net_return,
                 cost_complete=cost_complete,
-                naive_detected=naive_detected,
-                naive_false_alert=naive_false,
+                naive_breakout_present=naive_breakout_present,
                 legacy_detected=legacy_detected,
                 legacy_false_alert=legacy_false,
             )
@@ -702,6 +770,9 @@ def _threshold_metrics(
     )
     return ThresholdMetrics(
         threshold=threshold,
+        partition_provenance="CALLER_ATTESTED",
+        exposure_provenance="CALLER_ATTESTED",
+        calibration_provenance="CALLER_ATTESTED",
         status=status,
         not_evaluable_reasons=tuple(reasons),
         eligible_early_event_count=eligible_count,
@@ -730,11 +801,8 @@ def _threshold_metrics(
             Decimal(str(median(complete_returns))) if complete_returns else None
         ),
         cost_complete_detection_count=cost_complete_count,
-        naive_breakout_detected_early_event_count=sum(
-            event.naive_detected for event in early_events
-        ),
-        naive_breakout_false_alert_episode_count=sum(
-            event.naive_false_alert for event in episodes
+        naive_breakout_episode_count=sum(
+            event.naive_breakout_present for event in episodes
         ),
         legacy_full_horizon_0_70_detected_early_event_count=sum(
             event.legacy_detected for event in early_events
@@ -815,16 +883,76 @@ def _select_tied_operating_point(
     return max(tied, key=lambda item: item.threshold)
 
 
+def _rows_fingerprint(rows: Sequence[EarlyWarningScoreRow]) -> str:
+    """Stable digest binds exact validation row values, labels and provenance inputs."""
+    records: list[str] = []
+    for row in sorted(rows, key=lambda item: item.row_id):
+        probabilities = row.probabilities
+        probability_values = (
+            (
+                str(probabilities.early_target),
+                str(probabilities.late_target),
+                str(probabilities.stop_first),
+                str(probabilities.no_event),
+            )
+            if probabilities is not None
+            else None
+        )
+        evidence = row.entry_quality_evidence
+        evidence_values = (
+            (
+                evidence.q_episode_id,
+                evidence.horizon,
+                evidence.tau_id,
+                evidence.source_row_id,
+                evidence.replay_id,
+                str(evidence.entry_low_quality),
+                str(evidence.entry_fill_complete),
+                str(evidence.filled_quantity),
+                str(evidence.rounded_quantity),
+                str(evidence.entry_fee_complete),
+                evidence.fee_rounding_provenance_id,
+            )
+            if evidence is not None
+            else None
+        )
+        values = (
+            row.row_id, row.q_episode_id, row.horizon, row.tau_id,
+            str(row.tau.total_seconds()), row.partition,
+            row.partition_manifest_id, row.calibration_attestation_id,
+            row.feature_as_of.isoformat(), row.feature_available_at.isoformat(),
+            row.outcome_start_at.isoformat(), row.outcome_state,
+            row.target_touch_at.isoformat() if row.target_touch_at else None,
+            row.forecast_available_at.isoformat() if row.forecast_available_at else None,
+            probability_values, evidence_values,
+            str(row.after_cost_net_return) if row.after_cost_net_return is not None else None,
+            str(row.cost_complete),
+            row.naive_breakout_at.isoformat() if row.naive_breakout_at else None,
+        )
+        records.append(repr(values))
+    return sha256("\n".join(records).encode("utf-8")).hexdigest()
+
+
 def select_early_warning_threshold(
     calibration_fit_rows: Sequence[EarlyWarningScoreRow],
     validation_audit_rows: Sequence[EarlyWarningScoreRow],
     complete_calibration_days: Sequence[date],
     *,
+    partition_manifest_id: str,
+    scan_ledger_manifest_id: str,
+    calibration_attestation_id: str,
     candidate_thresholds: Sequence[Decimal] = DEFAULT_EARLY_THRESHOLD_GRID,
     temporal_test_rows: Sequence[EarlyWarningScoreRow] = (),
     unseen_instrument_test_rows: Sequence[EarlyWarningScoreRow] = (),
 ) -> EarlyWarningThresholdSelection:
-    """Choose a cutoff on calibration_fit only; other partitions are leakage guards."""
+    """Choose a cutoff from caller-attested partitions/exposure; no provenance is verified."""
+    for name, value in (
+        ("partition_manifest_id", partition_manifest_id),
+        ("scan_ledger_manifest_id", scan_ledger_manifest_id),
+        ("calibration_attestation_id", calibration_attestation_id),
+    ):
+        if not isinstance(value, str) or not value.strip():
+            raise ValueError(f"{name} must be a non-empty caller-attestation identifier.")
     horizon, tau_id, tau = _validate_rows(calibration_fit_rows, "calibration_fit")
     audit_variant = _validate_rows(
         validation_audit_rows, "validation_audit", allow_empty=True
@@ -838,6 +966,18 @@ def select_early_warning_threshold(
     for variant in (audit_variant, temporal_variant, unseen_variant):
         if variant[0] and variant != (horizon, tau_id, tau):
             raise ValueError("All partitions must retain the exact same (H, tau_id).")
+    all_rows = (
+        *calibration_fit_rows,
+        *validation_audit_rows,
+        *temporal_test_rows,
+        *unseen_instrument_test_rows,
+    )
+    if len({row.row_id for row in all_rows}) != len(all_rows):
+        raise ValueError("Feature row IDs must be globally unique across all partitions.")
+    if any(row.partition_manifest_id != partition_manifest_id for row in all_rows):
+        raise ValueError("Every row must match the caller-attested partition manifest.")
+    if any(row.calibration_attestation_id != calibration_attestation_id for row in all_rows):
+        raise ValueError("Every probability row must match the caller-attested calibration identity.")
     thresholds = _validate_threshold_grid(candidate_thresholds)
     days = _validate_complete_days(complete_calibration_days)
     calibration_day_set = set(days)
@@ -892,6 +1032,17 @@ def select_early_warning_threshold(
         excluded_cross_partition_episode_count=len(excluded),
         excluded_q_episode_ids=excluded,
         complete_calibration_days=days,
+        complete_validation_days=tuple(sorted({
+            row.feature_as_of.date() for row in validation_audit_rows
+        })),
+        partition_manifest_id=partition_manifest_id,
+        scan_ledger_manifest_id=scan_ledger_manifest_id,
+        calibration_attestation_id=calibration_attestation_id,
+        validation_row_ids=frozenset(row.row_id for row in validation_audit_rows),
+        validation_rows_fingerprint=_rows_fingerprint(validation_audit_rows),
+        partition_provenance="CALLER_ATTESTED",
+        exposure_provenance="CALLER_ATTESTED",
+        calibration_provenance="CALLER_ATTESTED",
     )
 
 
@@ -913,7 +1064,8 @@ def _early_probability_brier(
             continue
         label = (
             _ONE
-            if row.target_touch_at is not None
+            if row.outcome_state == "early_target"
+            and row.target_touch_at is not None
             and timedelta(0) <= row.target_touch_at - row.outcome_start_at <= row.tau
             else _ZERO
         )
@@ -937,15 +1089,40 @@ def audit_early_warning_threshold(
     validation_audit_rows: Sequence[EarlyWarningScoreRow],
     complete_validation_days: Sequence[date],
     *,
+    partition_manifest_id: str,
+    scan_ledger_manifest_id: str,
+    calibration_attestation_id: str,
     temporal_test_rows: Sequence[EarlyWarningScoreRow] = (),
     unseen_instrument_test_rows: Sequence[EarlyWarningScoreRow] = (),
 ) -> EarlyWarningThresholdAudit:
-    """Audit one frozen cutoff on validation_audit; this function cannot retune."""
+    """Audit one frozen cutoff against exact caller-attested rows, manifests and days."""
     if selection.status != "SELECTED" or selection.selected_threshold is None:
         raise ValueError("Only a selected calibration_fit cutoff can be audited.")
+    for name, value, expected in (
+        ("partition_manifest_id", partition_manifest_id, selection.partition_manifest_id),
+        ("scan_ledger_manifest_id", scan_ledger_manifest_id, selection.scan_ledger_manifest_id),
+        ("calibration_attestation_id", calibration_attestation_id, selection.calibration_attestation_id),
+    ):
+        if not isinstance(value, str) or value != expected:
+            raise ValueError(f"{name} differs from the frozen selection manifest.")
     variant = _validate_rows(
         validation_audit_rows, "validation_audit", allow_empty=True
     )
+    if any(
+        row.partition_manifest_id != selection.partition_manifest_id
+        or row.calibration_attestation_id != selection.calibration_attestation_id
+        for row in validation_audit_rows
+    ):
+        raise ValueError("Audit rows differ from the frozen caller-attested manifests.")
+    if frozenset(row.row_id for row in validation_audit_rows) != selection.validation_row_ids:
+        raise ValueError("Validation audit row IDs differ from the frozen selection population.")
+    if _rows_fingerprint(validation_audit_rows) != selection.validation_rows_fingerprint:
+        raise ValueError("Validation audit row contents differ from the frozen selection fingerprint.")
+    audit_and_test_rows = (
+        *validation_audit_rows, *temporal_test_rows, *unseen_instrument_test_rows
+    )
+    if len({row.row_id for row in audit_and_test_rows}) != len(audit_and_test_rows):
+        raise ValueError("Feature row IDs must be globally unique across audit/test partitions.")
     expected_variant = (selection.horizon, selection.tau_id, selection.tau)
     if variant[0] and variant != expected_variant:
         raise ValueError("Validation audit rows do not match the frozen H/tau variant.")
@@ -967,6 +1144,8 @@ def audit_early_warning_threshold(
     )
     audit_rows = tuple(row for row in validation_audit_rows if row.q_episode_id not in excluded)
     days = _validate_complete_days(complete_validation_days)
+    if days != selection.complete_validation_days:
+        raise ValueError("Complete validation days differ from the frozen selection exposure.")
     calibration_days = set(selection.complete_calibration_days)
     validation_days = set(days)
     if validation_days & calibration_days:
