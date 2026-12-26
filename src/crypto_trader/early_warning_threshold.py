@@ -9,8 +9,8 @@ from __future__ import annotations
 from collections import defaultdict
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
-from hashlib import sha256
 from decimal import Decimal
+from hashlib import sha256
 from math import ceil, sqrt
 from random import Random
 from statistics import median
