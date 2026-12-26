@@ -1011,7 +1011,9 @@ def select_early_warning_threshold(
     if any(row.partition_manifest_id != partition_manifest_id for row in all_rows):
         raise ValueError("Every row must match the caller-attested partition manifest.")
     if any(row.calibration_attestation_id != calibration_attestation_id for row in all_rows):
-        raise ValueError("Every probability row must match the caller-attested calibration identity.")
+        raise ValueError(
+            "Every probability row must match the caller-attested calibration identity."
+        )
     thresholds = _validate_threshold_grid(candidate_thresholds)
     days = _validate_complete_days(complete_calibration_days)
     validation_days = _validate_complete_days(complete_validation_days)
@@ -1038,7 +1040,9 @@ def select_early_warning_threshold(
     if set(validation_days) & test_day_set:
         raise ValueError("A UTC day cannot cross validation and test partitions.")
     if not audit_day_set.issubset(set(validation_days)):
-        raise ValueError("Every validation row must belong to the caller-attested validation-day manifest.")
+        raise ValueError(
+            "Every validation row must belong to the caller-attested validation-day manifest."
+        )
     excluded = _cross_partition_episode_ids(
         calibration_fit_rows,
         validation_audit_rows,
@@ -1136,7 +1140,11 @@ def audit_early_warning_threshold(
     for name, value, expected in (
         ("partition_manifest_id", partition_manifest_id, selection.partition_manifest_id),
         ("scan_ledger_manifest_id", scan_ledger_manifest_id, selection.scan_ledger_manifest_id),
-        ("calibration_attestation_id", calibration_attestation_id, selection.calibration_attestation_id),
+        (
+            "calibration_attestation_id",
+            calibration_attestation_id,
+            selection.calibration_attestation_id,
+        ),
     ):
         if not isinstance(value, str) or value != expected:
             raise ValueError(f"{name} differs from the frozen selection manifest.")
@@ -1152,7 +1160,9 @@ def audit_early_warning_threshold(
     if frozenset(row.row_id for row in validation_audit_rows) != selection.validation_row_ids:
         raise ValueError("Validation audit row IDs differ from the frozen selection population.")
     if _rows_fingerprint(validation_audit_rows) != selection.validation_rows_fingerprint:
-        raise ValueError("Validation audit row contents differ from the frozen selection fingerprint.")
+        raise ValueError(
+            "Validation audit row contents differ from the frozen selection fingerprint."
+        )
     expected_variant = (selection.horizon, selection.tau_id, selection.tau)
     if variant[0] and variant != expected_variant:
         raise ValueError("Validation audit rows do not match the frozen H/tau variant.")
