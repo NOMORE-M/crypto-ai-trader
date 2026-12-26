@@ -1033,9 +1033,11 @@ class BinanceSpotAdapter:
         ticker: MarketTicker,
     ) -> BinanceSpotOrderFilterEvidence:
         """Evaluate symbol filters separately from paper fill economics."""
-        evaluated_at = self._clock.now_utc()
         snapshot = await self.get_symbol_filter_snapshot(order.instrument)
+        evaluated_at = self._clock.now_utc()
         reasons = list(snapshot.completeness_reasons)
+        if snapshot.completeness_state != "complete" and not reasons:
+            reasons.append("symbol_filter_snapshot_incomplete")
         snapshot_age = (evaluated_at - snapshot.observed_at).total_seconds()
         if snapshot.instrument != order.instrument or snapshot.venue_symbol != self._symbol(order.instrument):
             reasons.append("symbol_filter_identity_mismatch")
