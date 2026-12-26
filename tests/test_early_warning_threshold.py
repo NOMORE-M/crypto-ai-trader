@@ -889,3 +889,42 @@ def test_rows_on_incomplete_days_cannot_supply_alerts_or_naive_comparator() -> N
     )
     assert result.candidate_metrics[0].detected_event_count == 20
     assert result.candidate_metrics[0].naive_breakout_detected_early_event_count == 0
+
+
+def test_episode_starting_on_incomplete_day_is_excluded_even_if_later_rows_are_complete() -> None:
+    days = complete_days()
+    fit_rows = make_partition_rows(
+        "calibration_fit", "fit", days, false_count=0
+    )
+    q_episode_id = "incomplete-start-episode"
+    incomplete_start = datetime(2026, 1, 4, 10, 0, tzinfo=UTC)
+    complete_later = datetime(2026, 1, 5, 10, 0, tzinfo=UTC)
+    extra = (
+        _row(
+            row_id="incomplete-start-row",
+            q_episode_id=q_episode_id,
+            partition="calibration_fit",
+            feature_as_of=incomplete_start,
+            outcome_state=NO_EVENT,
+            target_touch_at=None,
+            early_score="0.90",
+        ),
+        _row(
+            row_id="complete-later-row",
+            q_episode_id=q_episode_id,
+            partition="calibration_fit",
+            feature_as_of=complete_later,
+            outcome_state=NO_EVENT,
+            target_touch_at=None,
+            early_score="0.90",
+        ),
+    )
+    audit_rows = make_partition_rows("validation_audit", "audit", AUDIT_DAYS)
+    result = select(
+        (*fit_rows, *extra),
+        audit_rows,
+        days,
+        (Decimal("0.50"),),
+    )
+    assert result.candidate_metrics[0].eligible_early_event_count == 20
+    assert result.candidate_metrics[0].false_alert_episode_count == 0
