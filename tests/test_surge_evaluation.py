@@ -1440,6 +1440,31 @@ def test_event_execution_keeps_each_horizon_and_tau_variant_separate() -> None:
         assert report.by_horizon_window[key].replay_attempt_count == 1
 
 
+def test_event_execution_never_falls_back_to_legacy_generated_at() -> None:
+    series = replace(make_q_event_series(target=True), early_forecasts=())
+    cohort = build_surge_conditional_cohort(
+        (series,), horizons=(("15m", timedelta(minutes=15)),)
+    )
+    report = evaluate_surge_event_execution(
+        (series,),
+        cohort,
+        {},
+        {},
+        tau_variants={"15m": (("ten", timedelta(minutes=10)),)},
+    )
+
+    assert len(report.events) == 1
+    event = report.events[0]
+    assert event.first_warning_available_at is None
+    assert event.first_alert_available_at is None
+    assert event.selected_source_row_id is None
+    assert event.execution_replay_id is None
+    assert event.replay is None
+    assert report.by_horizon_window["15m|ten"].alerted_episode_count == 0
+    assert report.by_horizon_window["15m|ten"].replay_attempt_count == 0
+    assert report.exclusions["forecast_availability_missing"] > 0
+
+
 def test_event_execution_joins_one_earliest_alert_and_hand_checks_cost_metrics() -> None:
     series = make_q_event_series(target=True)
     cohort = build_surge_conditional_cohort(
