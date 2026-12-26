@@ -2786,3 +2786,23 @@ def test_q_episode_legacy_comparator_is_fixed_at_seventy_not_row_level_config() 
     assert event.first_alert_available_at is None
     assert event.legacy_full_horizon_first_alert_available_at is not None
     assert metrics.legacy_full_horizon_0_70_alert_episode_count == 1
+
+
+@pytest.mark.parametrize("cutoff", (Decimal("0"), Decimal("0.505")))
+def test_early_probability_cutoff_must_come_from_frozen_hundredth_grid(
+    cutoff: Decimal,
+) -> None:
+    with pytest.raises(ValueError, match="frozen hundredth-step"):
+        SurgeEvaluationConfig(early_probability_threshold=cutoff)
+
+    series = make_complete_scan_event_series()
+    cohort = build_surge_conditional_cohort(
+        (series,), horizons=(("15m", timedelta(minutes=15)),)
+    )
+    with pytest.raises(ValueError, match="frozen hundredth-step"):
+        evaluate_surge_event_episodes(
+            (series,),
+            cohort,
+            tau_variants={"15m": (("five", timedelta(minutes=5)),)},
+            early_probability_threshold=cutoff,
+        )
