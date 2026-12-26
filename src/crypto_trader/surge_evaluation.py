@@ -712,6 +712,107 @@ class SurgeEventEvaluationReport:
 
 
 @dataclass(frozen=True, slots=True)
+class SurgeEventExecutionResult:
+    """One first-alert replay record per physical Q episode and H/tau."""
+
+    event_evaluation_id: str
+    execution_replay_id: str | None
+    q_episode_id: str
+    instrument_key: str
+    symbol: str
+    horizon: str
+    tau_id: str
+    tau: timedelta
+    source_row_ids: tuple[str, ...]
+    selected_source_row_id: str | None
+    selected_feature_row_id: str | None
+    first_alert_available_at: datetime | None
+    first_alert_feature_as_of: datetime | None
+    target_time_upper_bound: datetime | None
+    warning_lead_seconds: Decimal | None
+    base_low: Decimal
+    base_low_time: datetime
+    event_high: Decimal | None
+    is_early_event: bool
+    unseen_instrument: bool
+    false_alert_class: Literal["late_target_only", "stop_first", "no_event"] | None
+    naive_breakout_source_row_id: str | None
+    naive_breakout_feature_as_of: datetime | None
+    replay: SurgeExecutionReplay | None
+    replay_exclusion_reason: str | None
+    entry_order_status: Literal["filled", "partial", "unfilled", "rejected"] | None
+    exit_order_status: Literal["filled", "partial", "unfilled", "rejected"] | None
+    entry_fill_coverage: Decimal | None
+    exit_fill_coverage: Decimal | None
+    cost_complete: bool
+    entry_low_quality: Decimal | None
+    capture_ratio: Decimal | None
+    exit_giveback: Decimal | None
+    maximum_adverse_excursion: Decimal | None
+    entry_cost_fraction_of_move: Decimal | None
+    net_return: Decimal | None
+
+
+@dataclass(frozen=True, slots=True)
+class SurgeEventExecutionMetrics:
+    """Event-aligned alert, fill, cost and exit distributions for one H/tau slice."""
+
+    horizon: str
+    tau_id: str
+    tau: timedelta
+    q_episode_count: int
+    eligible_early_event_count: int
+    detected_early_event_count: int
+    event_recall: Decimal | None
+    alerted_episode_count: int
+    false_alert_episode_count: int
+    complete_eligible_utc_days: tuple[str, ...]
+    false_alert_episodes_per_complete_utc_day: Decimal | None
+    replay_attempt_count: int
+    cost_complete_fill_count: int
+    cost_complete_fill_coverage: Decimal | None
+    lead_time_seconds: tuple[Decimal, ...]
+    median_lead_time_seconds: Decimal | None
+    entry_low_quality_values: tuple[Decimal, ...]
+    mean_entry_low_quality: Decimal | None
+    median_entry_low_quality: Decimal | None
+    capture_ratio_values: tuple[Decimal, ...]
+    mean_capture_ratio: Decimal | None
+    exit_giveback_values: tuple[Decimal, ...]
+    mean_exit_giveback: Decimal | None
+    maximum_adverse_excursion_values: tuple[Decimal, ...]
+    mean_maximum_adverse_excursion: Decimal | None
+    entry_cost_fraction_of_move_values: tuple[Decimal, ...]
+    mean_entry_cost_fraction_of_move: Decimal | None
+    after_cost_net_return_values: tuple[Decimal, ...]
+    mean_after_cost_net_return: Decimal | None
+    median_after_cost_net_return: Decimal | None
+    entry_fill_coverage_values: tuple[Decimal, ...]
+    exit_fill_coverage_values: tuple[Decimal, ...]
+    entry_order_status_counts: Mapping[str, int]
+    exit_order_status_counts: Mapping[str, int]
+    exit_trigger_reason_counts: Mapping[str, int]
+    replay_exclusion_reasons: Mapping[str, int]
+    naive_breakout_episode_count: int
+    naive_breakout_detected_early_event_count: int
+    naive_breakout_event_recall: Decimal | None
+    naive_breakout_false_alert_episode_count: int
+    naive_breakout_false_alerts_per_complete_utc_day: Decimal | None
+
+
+@dataclass(frozen=True, slots=True)
+class SurgeEventExecutionReport:
+    """One event-level paper replay at most per Q episode/H/tau, with separate slices."""
+
+    events: tuple[SurgeEventExecutionResult, ...]
+    by_horizon_window: Mapping[str, SurgeEventExecutionMetrics]
+    by_horizon_window_and_instrument_cohort: Mapping[str, SurgeEventExecutionMetrics]
+    by_horizon_window_and_false_alert_class: Mapping[str, SurgeEventExecutionMetrics]
+    exclusions: Mapping[str, int]
+    empty_eligible_cohort: bool
+
+
+@dataclass(frozen=True, slots=True)
 class SurgeCohortSplit:
     """One frozen row-id-to-partition map shared by all target comparisons."""
 
@@ -2633,6 +2734,559 @@ def evaluate_surge_event_episodes(
         by_horizon_window=MappingProxyType(metrics_out),
         exclusions=MappingProxyType(dict(exclusions)),
         empty_eligible_cohort=False,
+    )
+
+
+def _select_surge_event_alert(
+    event: SurgeEventEpisodeResult,
+    episode_rows: Sequence[SurgeCohortRow],
+    forecasts: Mapping[tuple[str, datetime, str, str], QTEarlyForecastObservation],
+    *,
+    threshold: Decimal,
+) -> tuple[SurgeCohortRow, QTEarlyForecastObservation] | None:
+    """Resolve the exact earliest warning row already selected by the Q-episode scorer."""
+    selected_time = event.first_warning_available_at or event.first_alert_available_at
+    if selected_time is None:
+        return None
+    if event.first_warning_feature_as_of is not None:
+        for row in episode_rows:
+            if row.feature_as_of != event.first_warning_feature_as_of:
+                continue
+            point = forecasts.get(
+                (row.instrument_key, row.feature_as_of, event.horizon, event.tau_id)
+            )
+            if point is not None and point.forecast_available_at == selected_time:
+                return row, point
+
+    candidates: list[tuple[datetime, datetime, SurgeCohortRow, QTEarlyForecastObservation]] = []
+    for row in episode_rows:
+        point = forecasts.get(
+            (row.instrument_key, row.feature_as_of, event.horizon, event.tau_id)
+        )
+        if point is None or point.surge_probability < threshold:
+            continue
+        available_at = _aware_utc(point.forecast_available_at)
+        if (
+            available_at == selected_time
+            and available_at <= row.outcome_start_at + event.tau
+        ):
+            candidates.append((available_at, row.feature_as_of, row, point))
+    if not candidates:
+        return None
+    _, _, row, point = min(candidates, key=lambda item: (item[0], item[1]))
+    return row, point
+
+
+def _first_naive_breakout_row(
+    series: SurgeSymbolSeries,
+    episode_rows: Sequence[SurgeCohortRow],
+    legacy_forecasts: Mapping[tuple[str, datetime, str], SurgeForecastObservation],
+    candle_index: Mapping[datetime, int],
+    config: SurgeEvaluationConfig,
+) -> SurgeCohortRow | None:
+    """Find the earliest existing row-level naive-breakout alert in this Q episode."""
+    for row in episode_rows:
+        point = legacy_forecasts.get(
+            (row.instrument_key, row.feature_as_of, row.horizon)
+        )
+        if point is None:
+            continue
+        window, _ = _resolve_surge_window(series, point, candle_index, config)
+        if window is not None and window.feature_candle.close > window.base_high:
+            return row
+    return None
+
+
+def _event_execution_fill_coverage(order: SurgeOrderExecution | None) -> Decimal | None:
+    if order is None or order.rounded_quantity <= _ZERO:
+        return None
+    return order.filled_quantity / order.rounded_quantity
+
+
+def _build_surge_event_execution_result(
+    event: SurgeEventEpisodeResult,
+    episode_rows: Sequence[SurgeCohortRow],
+    series: SurgeSymbolSeries,
+    selected_alert: tuple[SurgeCohortRow, QTEarlyForecastObservation] | None,
+    naive_row: SurgeCohortRow | None,
+    entry_quotes: Sequence[SurgeExecutionQuoteEvent],
+    exit_quotes: Sequence[SurgeExecutionQuoteEvent],
+    entry_quantity: Decimal,
+    config: SurgeEvaluationConfig,
+) -> SurgeEventExecutionResult:
+    """Join one event's chosen alert to one replay and cost-complete diagnostics."""
+    fallback_row = episode_rows[0]
+    selected_row, point = selected_alert if selected_alert is not None else (None, None)
+    source_row = selected_row or fallback_row
+    target_times = [row.target_touch_at for row in episode_rows if row.target_touch_at is not None]
+    target_upper_bound = min(target_times) if target_times else None
+    first_alert_at = event.first_warning_available_at or event.first_alert_available_at
+    replay_id: str | None = None
+    replay: SurgeExecutionReplay | None = None
+    exclusion: str | None = None
+    event_high: Decimal | None = None
+
+    if first_alert_at is not None:
+        if selected_row is None or point is None:
+            exclusion = "first_alert_forecast_not_indexed"
+        else:
+            replay_id = f"{event.event_evaluation_id}|{selected_row.row_id}"
+            candle_index = {
+                _aware_utc(candle.close_time): index
+                for index, candle in enumerate(series.candles)
+            }
+            window, exclusion = _resolve_surge_window(
+                series, point.observation, candle_index, config
+            )
+            if window is not None:
+                event_high = max(candle.high for candle in window.future)
+                replay, exclusion = simulate_surge_execution_path(
+                    series,
+                    point,
+                    entry_quantity,
+                    entry_quotes,
+                    exit_quotes,
+                    config=config,
+                )
+
+    entry = replay.entry_order if replay is not None else None
+    exit_order = replay.exit_order if replay is not None else None
+    entry_complete = entry is not None and entry.status == "filled"
+    exit_complete = exit_order is not None and exit_order.status == "filled"
+    cost_complete = bool(
+        replay is not None
+        and replay.net_return is not None
+        and entry_complete
+        and exit_complete
+    )
+    entry_value = (
+        entry.average_unit_value
+        if entry_complete and entry is not None
+        else None
+    )
+    exit_value = (
+        exit_order.average_unit_value
+        if exit_complete and exit_order is not None
+        else None
+    )
+    low = source_row.base_low
+    raw_entry = (
+        series.candles[
+            next(
+                index
+                for index, candle in enumerate(series.candles)
+                if _aware_utc(candle.close_time) == source_row.feature_as_of
+            ) + 1
+        ].open
+        if selected_row is not None
+        and any(_aware_utc(candle.close_time) == source_row.feature_as_of for candle in series.candles[:-1])
+        else None
+    )
+    entry_low_quality = (
+        (entry_value - low) / (event_high - low)
+        if (
+            event.is_early_event
+            and entry_value is not None
+            and event_high is not None
+            and event_high > low
+        )
+        else None
+    )
+    capture_ratio = (
+        (exit_value - entry_value) / (event_high - entry_value)
+        if (
+            event.is_early_event
+            and cost_complete
+            and entry_value is not None
+            and exit_value is not None
+            and event_high is not None
+            and event_high > entry_value
+        )
+        else None
+    )
+    exit_giveback = (
+        (event_high - exit_value) / (event_high - low)
+        if (
+            event.is_early_event
+            and cost_complete
+            and exit_value is not None
+            and event_high is not None
+            and event_high > low
+        )
+        else None
+    )
+    future_lows: list[Decimal] = []
+    if selected_row is not None and raw_entry is not None:
+        candle_index = {
+            _aware_utc(candle.close_time): index
+            for index, candle in enumerate(series.candles)
+        }
+        point_window, _ = _resolve_surge_window(
+            series, point.observation, candle_index, config
+        )
+        if point_window is not None:
+            future_lows = [candle.low for candle in point_window.future]
+    adverse_excursion = (
+        max(_ZERO, (entry_value - min(future_lows)) / entry_value)
+        if entry_value is not None and future_lows
+        else None
+    )
+    entry_cost_fraction = (
+        (entry_value - raw_entry) / (event_high - low)
+        if (
+            entry_value is not None
+            and raw_entry is not None
+            and event_high is not None
+            and event_high > low
+        )
+        else None
+    )
+
+    return SurgeEventExecutionResult(
+        event_evaluation_id=event.event_evaluation_id,
+        execution_replay_id=replay_id,
+        q_episode_id=event.q_episode_id,
+        instrument_key=event.instrument_key,
+        symbol=event.symbol,
+        horizon=event.horizon,
+        tau_id=event.tau_id,
+        tau=event.tau,
+        source_row_ids=event.source_row_ids,
+        selected_source_row_id=selected_row.row_id if selected_row is not None else None,
+        selected_feature_row_id=point.feature_row_id if point is not None else None,
+        first_alert_available_at=first_alert_at,
+        first_alert_feature_as_of=selected_row.feature_as_of if selected_row is not None else None,
+        target_time_upper_bound=target_upper_bound,
+        warning_lead_seconds=event.warning_lead_seconds,
+        base_low=low,
+        base_low_time=source_row.base_low_time,
+        event_high=event_high,
+        is_early_event=event.is_early_event,
+        unseen_instrument=series.unseen_instrument,
+        false_alert_class=event.false_alert_class,
+        naive_breakout_source_row_id=naive_row.row_id if naive_row is not None else None,
+        naive_breakout_feature_as_of=naive_row.feature_as_of if naive_row is not None else None,
+        replay=replay,
+        replay_exclusion_reason=exclusion,
+        entry_order_status=entry.status if entry is not None else None,
+        exit_order_status=exit_order.status if exit_order is not None else None,
+        entry_fill_coverage=_event_execution_fill_coverage(entry),
+        exit_fill_coverage=_event_execution_fill_coverage(exit_order),
+        cost_complete=cost_complete,
+        entry_low_quality=entry_low_quality,
+        capture_ratio=capture_ratio,
+        exit_giveback=exit_giveback,
+        maximum_adverse_excursion=adverse_excursion,
+        entry_cost_fraction_of_move=entry_cost_fraction,
+        net_return=replay.net_return if cost_complete and replay is not None else None,
+    )
+
+
+def _summarise_surge_event_executions(
+    events: Sequence[SurgeEventExecutionResult],
+    *,
+    horizon: str,
+    tau_id: str,
+    tau: timedelta,
+    complete_days: tuple[str, ...],
+) -> SurgeEventExecutionMetrics:
+    """Summarise one H/tau cohort without pooling alerts, rows or other windows."""
+    complete_day_set = set(complete_days)
+    early_events = [event for event in events if event.is_early_event]
+    detected = [
+        event for event in early_events
+        if event.first_alert_available_at is not None
+        and event.warning_lead_seconds is not None
+    ]
+    false_alerts = [
+        event for event in events
+        if (
+            not event.is_early_event
+            and event.false_alert_class is not None
+            and event.first_alert_available_at is not None
+            and event.first_alert_available_at.date().isoformat() in complete_day_set
+        )
+    ]
+    alerted = [event for event in events if event.first_alert_available_at is not None]
+    replayed = [event for event in events if event.execution_replay_id is not None]
+    cost_complete = [event for event in replayed if event.cost_complete and event.net_return is not None]
+    naive_alerts = [
+        event for event in events if event.naive_breakout_feature_as_of is not None
+    ]
+    naive_detected = [
+        event for event in early_events
+        if (
+            event.naive_breakout_feature_as_of is not None
+            and event.target_time_upper_bound is not None
+            and event.naive_breakout_feature_as_of < event.target_time_upper_bound
+        )
+    ]
+    naive_false_alerts = [
+        event for event in events
+        if (
+            not event.is_early_event
+            and event.naive_breakout_feature_as_of is not None
+            and event.naive_breakout_feature_as_of.date().isoformat() in complete_day_set
+        )
+    ]
+
+    def _count_field(field_name: str) -> Mapping[str, int]:
+        counts: dict[str, int] = defaultdict(int)
+        for event in events:
+            value = getattr(event, field_name)
+            if value is not None:
+                counts[value] += 1
+        return MappingProxyType(dict(counts))
+
+    lead_values = tuple(
+        event.warning_lead_seconds for event in detected
+        if event.warning_lead_seconds is not None
+    )
+    eq_values = tuple(
+        event.entry_low_quality for event in early_events
+        if event.entry_low_quality is not None
+    )
+    cr_values = tuple(
+        event.capture_ratio for event in early_events
+        if event.capture_ratio is not None
+    )
+    gb_values = tuple(
+        event.exit_giveback for event in early_events
+        if event.exit_giveback is not None
+    )
+    mae_values = tuple(
+        event.maximum_adverse_excursion for event in events
+        if event.maximum_adverse_excursion is not None
+    )
+    entry_cost_values = tuple(
+        event.entry_cost_fraction_of_move for event in events
+        if event.entry_cost_fraction_of_move is not None
+    )
+    return_values = tuple(
+        event.net_return for event in cost_complete
+        if event.net_return is not None
+    )
+    entry_coverage = tuple(
+        event.entry_fill_coverage for event in replayed
+        if event.entry_fill_coverage is not None
+    )
+    exit_coverage = tuple(
+        event.exit_fill_coverage for event in replayed
+        if event.exit_fill_coverage is not None
+    )
+    exit_reasons: dict[str, int] = defaultdict(int)
+    exclusions: dict[str, int] = defaultdict(int)
+    for event in events:
+        if event.replay is not None and event.replay.exit_trigger_reason is not None:
+            exit_reasons[event.replay.exit_trigger_reason] += 1
+        if event.replay_exclusion_reason is not None:
+            exclusions[event.replay_exclusion_reason] += 1
+
+    return SurgeEventExecutionMetrics(
+        horizon=horizon,
+        tau_id=tau_id,
+        tau=tau,
+        q_episode_count=len(events),
+        eligible_early_event_count=len(early_events),
+        detected_early_event_count=len(detected),
+        event_recall=(
+            Decimal(len(detected)) / Decimal(len(early_events))
+            if early_events else None
+        ),
+        alerted_episode_count=len(alerted),
+        false_alert_episode_count=len(false_alerts),
+        complete_eligible_utc_days=complete_days,
+        false_alert_episodes_per_complete_utc_day=(
+            Decimal(len(false_alerts)) / Decimal(len(complete_days))
+            if complete_days else None
+        ),
+        replay_attempt_count=len(replayed),
+        cost_complete_fill_count=len(cost_complete),
+        cost_complete_fill_coverage=(
+            Decimal(len(cost_complete)) / Decimal(len(replayed))
+            if replayed else None
+        ),
+        lead_time_seconds=lead_values,
+        median_lead_time_seconds=_median(lead_values),
+        entry_low_quality_values=eq_values,
+        mean_entry_low_quality=_mean(eq_values),
+        median_entry_low_quality=_median(eq_values),
+        capture_ratio_values=cr_values,
+        mean_capture_ratio=_mean(cr_values),
+        exit_giveback_values=gb_values,
+        mean_exit_giveback=_mean(gb_values),
+        maximum_adverse_excursion_values=mae_values,
+        mean_maximum_adverse_excursion=_mean(mae_values),
+        entry_cost_fraction_of_move_values=entry_cost_values,
+        mean_entry_cost_fraction_of_move=_mean(entry_cost_values),
+        after_cost_net_return_values=return_values,
+        mean_after_cost_net_return=_mean(return_values),
+        median_after_cost_net_return=_median(return_values),
+        entry_fill_coverage_values=entry_coverage,
+        exit_fill_coverage_values=exit_coverage,
+        entry_order_status_counts=_count_field("entry_order_status"),
+        exit_order_status_counts=_count_field("exit_order_status"),
+        exit_trigger_reason_counts=MappingProxyType(dict(exit_reasons)),
+        replay_exclusion_reasons=MappingProxyType(dict(exclusions)),
+        naive_breakout_episode_count=len(naive_alerts),
+        naive_breakout_detected_early_event_count=len(naive_detected),
+        naive_breakout_event_recall=(
+            Decimal(len(naive_detected)) / Decimal(len(early_events))
+            if early_events else None
+        ),
+        naive_breakout_false_alert_episode_count=len(naive_false_alerts),
+        naive_breakout_false_alerts_per_complete_utc_day=(
+            Decimal(len(naive_false_alerts)) / Decimal(len(complete_days))
+            if complete_days else None
+        ),
+    )
+
+
+def evaluate_surge_event_execution(
+    series: Sequence[SurgeSymbolSeries],
+    cohort: SurgeCohortBuildResult,
+    entry_quotes_by_instrument: Mapping[str, Sequence[SurgeExecutionQuoteEvent]],
+    exit_quotes_by_instrument: Mapping[str, Sequence[SurgeExecutionQuoteEvent]],
+    *,
+    entry_quantity: Decimal = Decimal("1"),
+    tau_variants: Mapping[str, Sequence[tuple[str, timedelta]]] | None = None,
+    probability_threshold: Decimal | None = None,
+    config: SurgeEvaluationConfig | None = None,
+) -> SurgeEventExecutionReport:
+    """Join each Q episode's first alert to at most one point-in-time execution replay.
+
+    Quote maps are keyed by the exact _instrument_key(). The existing Q-episode
+    scorer selects the alert; the existing execution simulator owns all fills,
+    costs, entry-cap checks and exits. Naive-breakout comparison is count-only
+    because it has no model forecast-availability timestamp to replay.
+    """
+    selected_config = config or SurgeEvaluationConfig()
+    _require_conditional_evaluator_config(selected_config)
+    if not isinstance(entry_quantity, Decimal) or not entry_quantity.is_finite() or entry_quantity <= _ZERO:
+        raise ValueError("entry_quantity must be a finite positive Decimal.")
+    for quote_map in (entry_quotes_by_instrument, exit_quotes_by_instrument):
+        if not isinstance(quote_map, Mapping):
+            raise ValueError("Execution quote inputs must be instrument-keyed mappings.")
+        if any(
+            not isinstance(quotes, Sequence)
+            or any(not isinstance(quote, SurgeExecutionQuoteEvent) for quote in quotes)
+            for quotes in quote_map.values()
+        ):
+            raise ValueError("Each instrument quote entry must be a sequence of quote events.")
+
+    event_report = evaluate_surge_event_episodes(
+        series,
+        cohort,
+        tau_variants=tau_variants,
+        probability_threshold=probability_threshold,
+        config=selected_config,
+    )
+    windows_by_horizon = _normalise_surge_event_windows(cohort.horizons, tau_variants)
+    forecasts, forecast_exclusions = _index_surge_event_forecasts(
+        series, windows_by_horizon
+    )
+    rows_by_episode_horizon = _index_surge_event_rows(cohort) if cohort.episodes else {}
+    series_by_instrument = {_instrument_key(item.instrument): item for item in series}
+    legacy_forecasts: dict[tuple[str, datetime, str], SurgeForecastObservation] = {}
+    for item in series:
+        for point in item.forecasts:
+            key = (_instrument_key(item.instrument), _aware_utc(point.features.as_of), point.forecast.horizon.name)
+            if key in legacy_forecasts:
+                raise ValueError("Duplicate legacy forecast row in event execution input.")
+            legacy_forecasts[key] = point
+    candle_indexes = {
+        key: {_aware_utc(candle.close_time): index for index, candle in enumerate(item.candles)}
+        for key, item in series_by_instrument.items()
+    }
+
+    execution_events: list[SurgeEventExecutionResult] = []
+    execution_exclusions: dict[str, int] = defaultdict(int)
+    threshold = (
+        selected_config.surge_probability_threshold
+        if probability_threshold is None
+        else probability_threshold
+    )
+    for event in event_report.episodes:
+        event_rows = rows_by_episode_horizon[(event.q_episode_id, event.horizon)]
+        item = series_by_instrument[event.instrument_key]
+        selected_alert = _select_surge_event_alert(
+            event, event_rows, forecasts, threshold=threshold
+        )
+        if event.first_alert_available_at is not None and selected_alert is None:
+            execution_exclusions["first_alert_forecast_not_indexed"] += 1
+        naive_row = _first_naive_breakout_row(
+            item,
+            event_rows,
+            legacy_forecasts,
+            candle_indexes[event.instrument_key],
+            selected_config,
+        )
+        result = _build_surge_event_execution_result(
+            event,
+            event_rows,
+            item,
+            selected_alert,
+            naive_row,
+            entry_quotes_by_instrument.get(event.instrument_key, ()),
+            exit_quotes_by_instrument.get(event.instrument_key, ()),
+            entry_quantity,
+            selected_config,
+        )
+        execution_events.append(result)
+        if result.replay_exclusion_reason is not None:
+            execution_exclusions[result.replay_exclusion_reason] += 1
+
+    complete_days = _complete_eligible_utc_scan_days(series)
+    overall_metrics: dict[str, SurgeEventExecutionMetrics] = {}
+    cohort_metrics: dict[str, SurgeEventExecutionMetrics] = {}
+    false_class_metrics: dict[str, SurgeEventExecutionMetrics] = {}
+    for key, source_metrics in event_report.by_horizon_window.items():
+        variant_events = [
+            event for event in execution_events
+            if event.horizon == source_metrics.horizon and event.tau_id == source_metrics.tau_id
+        ]
+        overall_metrics[key] = _summarise_surge_event_executions(
+            variant_events,
+            horizon=source_metrics.horizon,
+            tau_id=source_metrics.tau_id,
+            tau=source_metrics.tau,
+            complete_days=complete_days,
+        )
+        for cohort_name, unseen in (("fitted", False), ("unseen", True)):
+            selected_events = [
+                event for event in variant_events if event.unseen_instrument is unseen
+            ]
+            cohort_metrics[f"{key}|{cohort_name}"] = _summarise_surge_event_executions(
+                selected_events,
+                horizon=source_metrics.horizon,
+                tau_id=source_metrics.tau_id,
+                tau=source_metrics.tau,
+                complete_days=complete_days,
+            )
+        for false_class in ("late_target_only", "stop_first", "no_event"):
+            selected_events = [
+                event for event in variant_events if event.false_alert_class == false_class
+            ]
+            false_class_metrics[f"{key}|{false_class}"] = _summarise_surge_event_executions(
+                selected_events,
+                horizon=source_metrics.horizon,
+                tau_id=source_metrics.tau_id,
+                tau=source_metrics.tau,
+                complete_days=complete_days,
+            )
+
+    exclusions: dict[str, int] = defaultdict(int, event_report.exclusions)
+    for reason, count in forecast_exclusions.items():
+        exclusions[reason] += count
+    for reason, count in execution_exclusions.items():
+        exclusions[reason] += count
+    return SurgeEventExecutionReport(
+        events=tuple(execution_events),
+        by_horizon_window=MappingProxyType(overall_metrics),
+        by_horizon_window_and_instrument_cohort=MappingProxyType(cohort_metrics),
+        by_horizon_window_and_false_alert_class=MappingProxyType(false_class_metrics),
+        exclusions=MappingProxyType(dict(exclusions)),
+        empty_eligible_cohort=event_report.empty_eligible_cohort,
     )
 
 
