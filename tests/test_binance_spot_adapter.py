@@ -2653,7 +2653,8 @@ async def test_binance_read_rate_limit_uses_retry_after_backoff(monkeypatch) -> 
     await adapter.close()
 
 
-def test_binance_order_result_retains_venue_update_time_under_local_clock_skew() -> None:
+@pytest.mark.asyncio
+async def test_binance_order_result_retains_venue_update_time_under_local_clock_skew() -> None:
     clock = FakeClock()
     pair = instrument()
     adapter = make_adapter(
