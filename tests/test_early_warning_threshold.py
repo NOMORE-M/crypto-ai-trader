@@ -468,7 +468,7 @@ def test_validation_and_test_scores_cannot_change_calibration_fit_selection() ->
         for row in audit_rows
     )
     extreme_test = tuple(
-        replace(row, probabilities=probabilities("1.00", late="0.00"))
+        replace(row, probabilities=probabilities("0.95", late="0.00"))
         if row.probabilities is not None
         else row
         for row in test_rows
