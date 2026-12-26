@@ -963,6 +963,7 @@ def test_complete_temporal_and_unseen_day_manifests_must_be_disjoint() -> None:
             days,
             complete_validation_days=AUDIT_DAYS,
             complete_temporal_test_days=(date(2026, 3, 16),),
+            complete_unseen_instrument_test_days=(),
             partition_manifest_id=PARTITION_MANIFEST_ID,
             scan_ledger_manifest_id=SCAN_LEDGER_MANIFEST_ID,
             calibration_attestation_id=CALIBRATION_ATTESTATION_ID,
