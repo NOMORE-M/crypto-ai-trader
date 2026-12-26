@@ -305,7 +305,10 @@ def _first_score_crossing(
         if row.forecast_available_at > deadline:
             continue
         if early_event and (
-            target_time is None or row.forecast_available_at >= target_time
+            target_time is None
+            or target_time < row.outcome_start_at
+            or target_time > deadline
+            or row.forecast_available_at >= target_time
         ):
             continue
         candidates.append(row)
@@ -331,7 +334,10 @@ def _first_naive_breakout(
         if row.naive_breakout_at > deadline:
             continue
         if early_event and (
-            target_time is None or row.naive_breakout_at >= target_time
+            target_time is None
+            or target_time < row.outcome_start_at
+            or target_time > deadline
+            or row.naive_breakout_at >= target_time
         ):
             continue
         candidates.append(row)
@@ -761,7 +767,9 @@ def select_early_warning_threshold(
 ) -> EarlyWarningThresholdSelection:
     """Choose a cutoff on calibration_fit only; other partitions are leakage guards."""
     horizon, tau_id, tau = _validate_rows(calibration_fit_rows, "calibration_fit")
-    audit_variant = _validate_rows(validation_audit_rows, "validation_audit")
+    audit_variant = _validate_rows(
+        validation_audit_rows, "validation_audit", allow_empty=True
+    )
     temporal_variant = _validate_rows(
         temporal_test_rows, "temporal_test", allow_empty=True
     )
@@ -854,8 +862,10 @@ def audit_early_warning_threshold(
     """Audit one frozen cutoff on validation_audit; this function cannot retune."""
     if selection.status != "SELECTED" or selection.selected_threshold is None:
         raise ValueError("Only a selected calibration_fit cutoff can be audited.")
-    variant = _validate_rows(validation_audit_rows, "validation_audit")
-    if variant[:2] != (selection.horizon, selection.tau_id):
+    variant = _validate_rows(
+        validation_audit_rows, "validation_audit", allow_empty=True
+    )
+    if variant[0] and variant[:2] != (selection.horizon, selection.tau_id):
         raise ValueError("Validation audit rows do not match the frozen H/tau variant.")
     temporal_variant = _validate_rows(
         temporal_test_rows, "temporal_test", allow_empty=True
