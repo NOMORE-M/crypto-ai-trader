@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import hashlib
 import sqlite3
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
+from types import SimpleNamespace
 
 import pytest
 
@@ -41,6 +43,59 @@ class FakeClock:
 
     def advance(self, delta: timedelta) -> None:
         self.current += delta
+
+
+class FakeVenueFilterEvidenceProvider:
+    """Synthetic provider returning immutable, time-stamped symbol-filter evidence."""
+
+    def __init__(
+        self,
+        clock: FakeClock,
+        instrument: Instrument,
+        *,
+        fidelity_state: str = "complete",
+        symbol_filter_result: str = "pass",
+        reason_codes: tuple[str, ...] = (),
+    ) -> None:
+        self.clock = clock
+        self.instrument = instrument
+        self.fidelity_state = fidelity_state
+        self.symbol_filter_result = symbol_filter_result
+        self.reason_codes = reason_codes
+        self.calls = 0
+
+    async def get_order_filter_evidence(
+        self,
+        order: OrderRequest,
+        ticker: MarketTicker,
+    ) -> object:
+        self.calls += 1
+        now = self.clock.now_utc()
+        raw_filters = '[{"filterType":"PRICE_FILTER"},{"filterType":"LOT_SIZE"}]'
+        raw_hash = hashlib.sha256(raw_filters.encode("utf-8")).hexdigest()
+        snapshot = SimpleNamespace(
+            instrument=self.instrument,
+            venue_symbol=f"{self.instrument.base_asset}{self.instrument.quote_asset}",
+            source="fixture:exchangeInfo",
+            observed_at=now,
+            parser_schema_version="fixture-v1",
+            raw_filters_json=raw_filters,
+            raw_filter_sha256=raw_hash,
+            filter_types=("LOT_SIZE", "PRICE_FILTER"),
+            unknown_filter_types=(),
+            duplicate_filter_types=(),
+            completeness_state=self.fidelity_state,
+            completeness_reasons=self.reason_codes,
+        )
+        return SimpleNamespace(
+            snapshot=snapshot,
+            evaluated_at=now,
+            percent_price_reference=None,
+            market_notional_reference=None,
+            fidelity_state=self.fidelity_state,
+            symbol_filter_result=self.symbol_filter_result,
+            reason_codes=self.reason_codes,
+        )
 
 
 class FakeMarketDataSource:
