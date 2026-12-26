@@ -305,7 +305,7 @@ def test_threshold_tie_uses_after_cost_only_when_every_detected_event_is_cost_co
         days,
         early_scores=("0.60", "0.90"),
         eq_values=(Decimal("0.20"), Decimal("0.20")),
-        availability_offsets=(1, 1),
+        availability_offsets=(1, 0),
         net_returns=(Decimal("0.01"), Decimal("0.04")),
     )
     audit_rows = make_partition_rows("validation_audit", "audit", days)
@@ -403,20 +403,21 @@ def test_insufficient_complete_days_or_event_support_is_not_evaluable() -> None:
 
 def test_episode_crossing_fit_audit_or_test_boundary_is_purged() -> None:
     days = complete_days()
-    fit_rows = make_partition_rows(
-        "calibration_fit", "fit", days, early_count=21
-    )
+    fit_rows = make_partition_rows("calibration_fit", "fit", days)
     audit_rows = make_partition_rows("validation_audit", "audit", days)
+    fit_false_ids = {
+        row.q_episode_id for row in fit_rows if "-false-" in row.q_episode_id
+    }
     duplicate_audit = replace(
         audit_rows[0],
-        q_episode_id=fit_rows[0].q_episode_id,
+        q_episode_id="fit-false-000",
     )
     test_rows = make_partition_rows(
         "temporal_test", "test", days, early_count=1, false_count=0
     )
     duplicate_test = replace(
         test_rows[0],
-        q_episode_id=fit_rows[1].q_episode_id,
+        q_episode_id="fit-false-001",
     )
     result = select(
         fit_rows,
@@ -428,7 +429,8 @@ def test_episode_crossing_fit_audit_or_test_boundary_is_purged() -> None:
     assert result.excluded_cross_partition_episode_count == 2
     assert fit_rows[0].q_episode_id in result.excluded_q_episode_ids
     assert fit_rows[1].q_episode_id in result.excluded_q_episode_ids
-    assert result.candidate_metrics[0].eligible_early_event_count == 19
+    assert result.candidate_metrics[0].eligible_early_event_count == 20
+    assert fit_false_ids.issuperset(result.excluded_q_episode_ids)
 
 
 def test_validation_and_test_scores_cannot_change_calibration_fit_selection() -> None:
