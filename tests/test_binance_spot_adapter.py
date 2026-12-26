@@ -2558,8 +2558,8 @@ def _complete_public_symbol_filters(
     return [
         {
             "filterType": "PRICE_FILTER",
-            "minPrice": "0",
-            "maxPrice": "0",
+            "minPrice": "90",
+            "maxPrice": "110",
             "tickSize": "0.01",
         },
         {
@@ -2708,6 +2708,22 @@ async def test_binance_filter_evidence_checks_notional_and_market_lot_size() -> 
             client_order_id=client_id,
             created_at=clock.now_utc(),
         )
+
+    min_price_fail = await adapter.get_order_filter_evidence(
+        limit_order("limit-below-min-price", "0.1", "89.99"),
+        ticker,
+    )
+    max_price_fail = await adapter.get_order_filter_evidence(
+        limit_order("limit-above-max-price", "0.1", "110.01"),
+        ticker,
+    )
+    tick_fail = await adapter.get_order_filter_evidence(
+        limit_order("limit-price-tick-mismatch", "0.1", "100.005"),
+        ticker,
+    )
+    assert "minimum_price_not_met" in min_price_fail.reason_codes
+    assert "maximum_price_exceeded" in max_price_fail.reason_codes
+    assert "price_tick_mismatch" in tick_fail.reason_codes
 
     market_step_mismatch = await adapter.get_order_filter_evidence(
         market_order("market-market-lot-step", "0.015"),
