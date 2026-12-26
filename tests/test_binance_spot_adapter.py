@@ -3899,7 +3899,6 @@ async def test_binance_order_preflight_rejects_quote_stale_after_read_retry_dela
         quantity=Decimal("0.1"),
         client_order_id="preflight-stale-after-retry",
         created_at=clock.now_utc(),
-        maximum_entry_unit_cost=Decimal("105"),
     )
 
     try:
