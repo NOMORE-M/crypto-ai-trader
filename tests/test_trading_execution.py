@@ -5954,5 +5954,24 @@ async def test_ticker_freshness_boundary_is_inclusive_and_just_over_is_stale() -
     )
     with pytest.raises(PaperPortfolioError, match="Market ticker is stale"):
         module._validate_market_ticker(instrument, just_stale_quote)
+
+    future_tolerance_boundary = MarketTicker(
+        instrument=instrument,
+        observed_at=clock.now_utc() + timedelta(seconds=5),
+        last_price=Decimal("100"),
+        bid_price=Decimal("99"),
+        ask_price=Decimal("101"),
+    )
+    module._validate_market_ticker(instrument, future_tolerance_boundary)
+
+    beyond_future_tolerance = MarketTicker(
+        instrument=instrument,
+        observed_at=clock.now_utc() + timedelta(seconds=5, microseconds=1),
+        last_price=Decimal("100"),
+        bid_price=Decimal("99"),
+        ask_price=Decimal("101"),
+    )
+    with pytest.raises(PaperPortfolioError, match="Market ticker is dated in the future"):
+        module._validate_market_ticker(instrument, beyond_future_tolerance)
     await module.close()
 
