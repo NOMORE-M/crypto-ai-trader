@@ -1,0 +1,551 @@
+from __future__ import annotations
+
+from dataclasses import replace
+from datetime import UTC, date, datetime, time, timedelta
+from decimal import Decimal
+
+import pytest
+
+from crypto_trader.early_warning_threshold import (
+    FALSE_ALERT_BUDGET,
+    EarlyWarningScoreRow,
+    audit_early_warning_threshold,
+    select_early_warning_threshold,
+)
+from crypto_trader.surge_evaluation import FourStateSurgeProbabilities
+
+
+TAU = timedelta(minutes=15)
+EARLY_TARGET = "early_target"
+NO_EVENT = "no_event"
+
+
+def complete_days(weeks: int = 10) -> tuple[date, ...]:
+    first_monday = date(2026, 1, 5)
+    return tuple(first_monday + timedelta(days=index) for index in range(weeks * 7))
+
+
+def probabilities(
+    early: str,
+    *,
+    late: str = "0.05",
+    stop: str = "0.05",
+) -> FourStateSurgeProbabilities:
+    early_value = Decimal(early)
+    late_value = Decimal(late)
+    stop_value = Decimal(stop)
+    no_event = Decimal("1") - early_value - late_value - stop_value
+    return FourStateSurgeProbabilities(
+        early_target=early_value,
+        late_target=late_value,
+        stop_first=stop_value,
+        no_event=no_event,
+    )
+
+
+def _row(
+    *,
+    row_id: str,
+    q_episode_id: str,
+    partition: str,
+    feature_as_of: datetime,
+    outcome_state: str,
+    target_touch_at: datetime | None,
+    early_score: str,
+    late_score: str = "0.05",
+    available_offset_minutes: int = 1,
+    entry_low_quality: Decimal | None = Decimal("0.20"),
+    after_cost_net_return: Decimal | None = Decimal("0.01"),
+    cost_complete: bool = True,
+    naive_breakout_at: datetime | None = None,
+    horizon: str = "15m",
+    tau_id: str = "tau-5m",
+) -> EarlyWarningScoreRow:
+    outcome_start = feature_as_of + timedelta(milliseconds=1)
+    has_forecast = early_score != "missing"
+    score = (
+        probabilities(early_score, late=late_score)
+        if has_forecast
+        else None
+    )
+    return EarlyWarningScoreRow(
+        row_id=row_id,
+        q_episode_id=q_episode_id,
+        horizon=horizon,
+        tau_id=tau_id,
+        tau=TAU,
+        partition=partition,  # type: ignore[arg-type]
+        feature_as_of=feature_as_of,
+        outcome_start_at=outcome_start,
+        outcome_state=outcome_state,  # type: ignore[arg-type]
+        target_touch_at=target_touch_at,
+        forecast_available_at=(
+            outcome_start + timedelta(minutes=available_offset_minutes)
+            if has_forecast
+            else None
+        ),
+        probabilities=score,
+        entry_low_quality=entry_low_quality,
+        after_cost_net_return=after_cost_net_return,
+        cost_complete=cost_complete,
+        naive_breakout_at=naive_breakout_at,
+    )
+
+
+def make_partition_rows(
+    partition: str,
+    prefix: str,
+    days: tuple[date, ...],
+    *,
+    early_count: int = 20,
+    false_count: int = 10,
+    early_scores: tuple[str, str] = ("0.90", "0.90"),
+    false_score: str = "0.40",
+    eq_values: tuple[Decimal, Decimal] = (
+        Decimal("0.20"),
+        Decimal("0.20"),
+    ),
+    net_returns: tuple[Decimal, Decimal] = (
+        Decimal("0.01"),
+        Decimal("0.01"),
+    ),
+    availability_offsets: tuple[int, int] = (1, 2),
+    naive: bool = False,
+    late_score: str = "0.05",
+) -> tuple[EarlyWarningScoreRow, ...]:
+    rows: list[EarlyWarningScoreRow] = []
+    for event_index in range(early_count):
+        day_index = (event_index // 2) * 7 + (event_index % 2)
+        day = days[day_index]
+        q_episode_id = f"{prefix}-early-{event_index:03d}"
+        start = datetime.combine(day, time(10, 0), tzinfo=UTC)
+        target_time = start + timedelta(minutes=8)
+        for row_index in range(2):
+            feature_time = start + timedelta(minutes=row_index)
+            breakout_time = (
+                feature_time + timedelta(minutes=2) if naive else None
+            )
+            rows.append(
+                _row(
+                    row_id=f"{q_episode_id}-row-{row_index}",
+                    q_episode_id=q_episode_id,
+                    partition=partition,
+                    feature_as_of=feature_time,
+                    outcome_state=EARLY_TARGET,
+                    target_touch_at=target_time,
+                    early_score=early_scores[row_index],
+                    late_score=late_score,
+                    available_offset_minutes=availability_offsets[row_index],
+                    entry_low_quality=eq_values[row_index],
+                    after_cost_net_return=net_returns[row_index],
+                    cost_complete=True,
+                    naive_breakout_at=breakout_time,
+                )
+            )
+    for event_index in range(false_count):
+        day_index = event_index * 7 + 3
+        day = days[day_index]
+        q_episode_id = f"{prefix}-false-{event_index:03d}"
+        start = datetime.combine(day, time(12, 0), tzinfo=UTC)
+        for row_index in range(2):
+            feature_time = start + timedelta(minutes=row_index)
+            rows.append(
+                _row(
+                    row_id=f"{q_episode_id}-row-{row_index}",
+                    q_episode_id=q_episode_id,
+                    partition=partition,
+                    feature_as_of=feature_time,
+                    outcome_state=NO_EVENT,
+                    target_touch_at=None,
+                    early_score=false_score,
+                    available_offset_minutes=availability_offsets[row_index],
+                    entry_low_quality=None,
+                    after_cost_net_return=None,
+                    cost_complete=False,
+                )
+            )
+    return tuple(rows)
+
+
+def select(
+    fit_rows: tuple[EarlyWarningScoreRow, ...],
+    audit_rows: tuple[EarlyWarningScoreRow, ...],
+    days: tuple[date, ...],
+    thresholds: tuple[Decimal, ...] = (Decimal("0.30"), Decimal("0.50"), Decimal("0.80")),
+    **kwargs: object,
+):
+    return select_early_warning_threshold(
+        fit_rows,
+        audit_rows,
+        days,
+        candidate_thresholds=thresholds,
+        **kwargs,  # type: ignore[arg-type]
+    )
+
+
+def test_early_probability_is_the_selected_score_not_any_surge_probability() -> None:
+    days = complete_days()
+    fit_rows = make_partition_rows(
+        "calibration_fit",
+        "fit",
+        days,
+        early_scores=("0.20", "0.20"),
+        late_score="0.70",
+        false_count=0,
+    )
+    audit_rows = make_partition_rows("validation_audit", "audit", days)
+    result = select(
+        fit_rows,
+        audit_rows,
+        days,
+        (Decimal("0.50"),),
+    )
+    assert result.status == "SELECTED"
+    metrics = result.candidate_metrics[0]
+    assert metrics.eligible_early_event_count == 20
+    assert metrics.detected_event_count == 0
+    assert metrics.event_recall == Decimal("0")
+    assert metrics.legacy_full_horizon_0_70_detected_early_event_count == 20
+
+
+def test_threshold_feasibility_uses_episode_budget_and_selects_highest_recall() -> None:
+    days = complete_days()
+    fit_rows = make_partition_rows("calibration_fit", "fit", days)
+    audit_rows = make_partition_rows("validation_audit", "audit", days)
+    result = select(fit_rows, audit_rows, days)
+    assert result.status == "SELECTED"
+    assert result.selected_threshold == Decimal("0.80")
+    low, middle, high = result.candidate_metrics
+    assert low.threshold == Decimal("0.30")
+    assert low.false_alert_episode_count == 10
+    assert low.meets_false_alert_budget is False
+    assert middle.threshold == Decimal("0.50")
+    assert middle.detected_event_count == 20
+    assert middle.meets_false_alert_budget is True
+    assert high.detected_event_count == 20
+    assert high.false_alert_episode_count == 0
+    assert high.false_alert_rate_upper_95 is not None
+    assert high.false_alert_rate_upper_95 > Decimal("0")
+    assert high.false_alert_budget == FALSE_ALERT_BUDGET
+
+
+def test_adjacent_rows_count_as_one_physical_episode_and_first_available_warning() -> None:
+    days = complete_days()
+    fit_rows = make_partition_rows(
+        "calibration_fit", "fit", days, naive=True
+    )
+    audit_rows = make_partition_rows("validation_audit", "audit", days)
+    result = select(
+        fit_rows,
+        audit_rows,
+        days,
+        (Decimal("0.50"),),
+    )
+    metrics = result.candidate_metrics[0]
+    assert metrics.eligible_early_event_count == 20
+    assert metrics.detected_event_count == 20
+    assert metrics.naive_breakout_detected_early_event_count == 20
+    assert metrics.false_alert_episode_count == 0
+    assert metrics.median_warning_lead_seconds == Decimal("419.999")
+    assert metrics.median_entry_low_quality == Decimal("0.20")
+
+
+def test_threshold_tie_prefers_better_entry_low_quality_before_lead_time() -> None:
+    days = complete_days()
+    fit_rows = make_partition_rows(
+        "calibration_fit",
+        "fit",
+        days,
+        early_scores=("0.60", "0.90"),
+        eq_values=(Decimal("0.30"), Decimal("0.10")),
+    )
+    audit_rows = make_partition_rows("validation_audit", "audit", days)
+    result = select(
+        fit_rows,
+        audit_rows,
+        days,
+        (Decimal("0.50"), Decimal("0.80")),
+    )
+    assert result.status == "SELECTED"
+    assert result.selected_threshold == Decimal("0.80")
+    low, high = result.candidate_metrics
+    assert low.event_recall == high.event_recall == Decimal("1")
+    assert low.median_entry_low_quality == Decimal("0.30")
+    assert high.median_entry_low_quality == Decimal("0.10")
+    assert low.median_warning_lead_seconds > high.median_warning_lead_seconds
+
+
+def test_threshold_tie_prefers_earlier_actual_forecast_availability() -> None:
+    days = complete_days()
+    fit_rows = make_partition_rows(
+        "calibration_fit",
+        "fit",
+        days,
+        early_scores=("0.60", "0.90"),
+        eq_values=(Decimal("0.20"), Decimal("0.20")),
+    )
+    audit_rows = make_partition_rows("validation_audit", "audit", days)
+    result = select(
+        fit_rows,
+        audit_rows,
+        days,
+        (Decimal("0.50"), Decimal("0.80")),
+    )
+    assert result.selected_threshold == Decimal("0.50")
+    low, high = result.candidate_metrics
+    assert low.median_entry_low_quality == high.median_entry_low_quality
+    assert low.median_warning_lead_seconds > high.median_warning_lead_seconds
+
+
+def test_threshold_tie_uses_after_cost_only_when_every_detected_event_is_cost_complete() -> None:
+    days = complete_days()
+    fit_rows = make_partition_rows(
+        "calibration_fit",
+        "fit",
+        days,
+        early_scores=("0.60", "0.90"),
+        eq_values=(Decimal("0.20"), Decimal("0.20")),
+        availability_offsets=(1, 1),
+        net_returns=(Decimal("0.01"), Decimal("0.04")),
+    )
+    audit_rows = make_partition_rows("validation_audit", "audit", days)
+    result = select(
+        fit_rows,
+        audit_rows,
+        days,
+        (Decimal("0.50"), Decimal("0.80")),
+    )
+    assert result.selected_threshold == Decimal("0.80")
+    low, high = result.candidate_metrics
+    assert low.median_warning_lead_seconds == high.median_warning_lead_seconds
+    assert low.median_entry_low_quality == high.median_entry_low_quality
+    assert low.median_cost_complete_after_cost_return == Decimal("0.01")
+    assert high.median_cost_complete_after_cost_return == Decimal("0.04")
+
+
+def test_partial_execution_costs_cannot_win_the_after_cost_tie_break() -> None:
+    days = complete_days()
+    fit_rows = make_partition_rows(
+        "calibration_fit",
+        "fit",
+        days,
+        early_scores=("0.60", "0.90"),
+        eq_values=(Decimal("0.20"), Decimal("0.20")),
+        availability_offsets=(1, 1),
+    )
+    fit_rows = tuple(
+        replace(row, cost_complete=False, after_cost_net_return=None)
+        if row.q_episode_id.endswith("000") and row.row_id.endswith("row-1")
+        else row
+        for row in fit_rows
+    )
+    audit_rows = make_partition_rows("validation_audit", "audit", days)
+    result = select(
+        fit_rows,
+        audit_rows,
+        days,
+        (Decimal("0.50"), Decimal("0.80")),
+    )
+    high = result.candidate_metrics[1]
+    assert high.cost_complete_detection_count < high.detected_event_count
+    assert high.median_cost_complete_after_cost_return is None
+
+
+def test_no_feasible_threshold_is_reported_without_relaxing_the_budget() -> None:
+    days = complete_days()
+    fit_rows = make_partition_rows(
+        "calibration_fit",
+        "fit",
+        days,
+        false_score="1.00",
+    )
+    audit_rows = make_partition_rows("validation_audit", "audit", days)
+    result = select(
+        fit_rows,
+        audit_rows,
+        days,
+        (Decimal("0.50"), Decimal("0.90"), Decimal("1.00")),
+    )
+    assert result.status == "NO_FEASIBLE_THRESHOLD"
+    assert result.selected_threshold is None
+    assert all(item.meets_false_alert_budget is False for item in result.candidate_metrics)
+
+
+def test_insufficient_complete_days_or_event_support_is_not_evaluable() -> None:
+    days = complete_days(weeks=4)
+    fit_rows = make_partition_rows(
+        "calibration_fit",
+        "fit",
+        days,
+        early_count=5,
+        false_count=0,
+    )
+    audit_rows = make_partition_rows(
+        "validation_audit",
+        "audit",
+        days,
+        early_count=5,
+        false_count=0,
+    )
+    result = select(
+        fit_rows,
+        audit_rows,
+        days,
+        (Decimal("0.50"),),
+    )
+    assert result.status == "NOT_EVALUABLE"
+    metrics = result.candidate_metrics[0]
+    assert metrics.meets_false_alert_budget is None
+    assert metrics.false_alert_rate_upper_95 is None
+    assert "insufficient_complete_utc_days" in metrics.not_evaluable_reasons
+    assert "insufficient_distinct_early_event_episodes" in metrics.not_evaluable_reasons
+
+
+def test_episode_crossing_fit_audit_or_test_boundary_is_purged() -> None:
+    days = complete_days()
+    fit_rows = make_partition_rows(
+        "calibration_fit", "fit", days, early_count=21
+    )
+    audit_rows = make_partition_rows("validation_audit", "audit", days)
+    duplicate_audit = replace(
+        audit_rows[0],
+        q_episode_id=fit_rows[0].q_episode_id,
+    )
+    test_rows = make_partition_rows(
+        "temporal_test", "test", days, early_count=1, false_count=0
+    )
+    duplicate_test = replace(
+        test_rows[0],
+        q_episode_id=fit_rows[1].q_episode_id,
+    )
+    result = select(
+        fit_rows,
+        (duplicate_audit, *audit_rows[1:]),
+        days,
+        (Decimal("0.50"),),
+        temporal_test_rows=(duplicate_test,),
+    )
+    assert result.excluded_cross_partition_episode_count == 2
+    assert fit_rows[0].q_episode_id in result.excluded_q_episode_ids
+    assert fit_rows[1].q_episode_id in result.excluded_q_episode_ids
+    assert result.candidate_metrics[0].eligible_early_event_count == 19
+
+
+def test_validation_and_test_scores_cannot_change_calibration_fit_selection() -> None:
+    days = complete_days()
+    fit_rows = make_partition_rows("calibration_fit", "fit", days)
+    audit_rows = make_partition_rows("validation_audit", "audit", days)
+    test_rows = make_partition_rows(
+        "temporal_test", "test", days, early_count=20, false_count=10
+    )
+    first = select(
+        fit_rows,
+        audit_rows,
+        days,
+        (Decimal("0.50"), Decimal("0.80")),
+        temporal_test_rows=test_rows,
+    )
+    extreme_audit = tuple(
+        replace(row, probabilities=probabilities("1.00", late="0.00"))
+        if row.probabilities is not None
+        else row
+        for row in audit_rows
+    )
+    extreme_test = tuple(
+        replace(row, probabilities=probabilities("1.00", late="0.00"))
+        if row.probabilities is not None
+        else row
+        for row in test_rows
+    )
+    second = select(
+        fit_rows,
+        extreme_audit,
+        days,
+        (Decimal("0.50"), Decimal("0.80")),
+        temporal_test_rows=extreme_test,
+    )
+    assert first.selected_threshold == second.selected_threshold
+    assert first.candidate_metrics == second.candidate_metrics
+
+
+def test_validation_audit_applies_the_frozen_threshold_without_retuning() -> None:
+    days = complete_days()
+    fit_rows = make_partition_rows(
+        "calibration_fit", "fit", days, early_scores=("0.60", "0.60")
+    )
+    audit_rows = make_partition_rows(
+        "validation_audit",
+        "audit",
+        days,
+        early_scores=("0.60", "0.60"),
+        false_score="0.90",
+    )
+    selection = select(
+        fit_rows,
+        audit_rows,
+        days,
+        (Decimal("0.50"), Decimal("0.80")),
+    )
+    assert selection.selected_threshold == Decimal("0.50")
+    audit = audit_early_warning_threshold(
+        selection,
+        audit_rows,
+        days,
+    )
+    assert audit.selected_threshold == Decimal("0.50")
+    assert audit.metrics.false_alert_episode_count == 10
+    assert audit.metrics.meets_false_alert_budget is False
+    assert audit.early_probability_brier is not None
+    assert audit.brier_episode_count == 30
+
+
+def test_forecast_available_at_or_after_target_never_receives_early_credit() -> None:
+    days = complete_days()
+    fit_rows = make_partition_rows("calibration_fit", "fit", days)
+    fit_rows = tuple(
+        replace(row, forecast_available_at=row.target_touch_at)
+        if row.target_touch_at is not None
+        else row
+        for row in fit_rows
+    )
+    audit_rows = make_partition_rows("validation_audit", "audit", days)
+    result = select(
+        fit_rows,
+        audit_rows,
+        days,
+        (Decimal("0.50"),),
+    )
+    metrics = result.candidate_metrics[0]
+    assert metrics.eligible_early_event_count == 20
+    assert metrics.detected_event_count == 0
+    assert metrics.event_recall == Decimal("0")
+
+
+def test_exact_legacy_cutoff_is_not_admitted_to_the_early_threshold_grid() -> None:
+    days = complete_days()
+    fit_rows = make_partition_rows("calibration_fit", "fit", days)
+    audit_rows = make_partition_rows("validation_audit", "audit", days)
+    with pytest.raises(ValueError, match="legacy full-horizon comparator"):
+        select(
+            fit_rows,
+            audit_rows,
+            days,
+            (Decimal("0.70"),),
+        )
+
+
+def test_horizon_and_tau_variants_are_never_pooled() -> None:
+    days = complete_days()
+    fit_rows = make_partition_rows("calibration_fit", "fit", days)
+    audit_rows = make_partition_rows("validation_audit", "audit", days)
+    mixed = (
+        *fit_rows,
+        replace(fit_rows[0], row_id="other-horizon-row", horizon="30m"),
+    )
+    with pytest.raises(ValueError, match="one exact"):
+        select(
+            mixed,
+            audit_rows,
+            days,
+            (Decimal("0.50"),),
+        )
