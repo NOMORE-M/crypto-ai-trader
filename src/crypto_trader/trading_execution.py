@@ -1607,6 +1607,8 @@ class SQLitePaperTradingStore:
                 raise ValueError("Venue filter fidelity state is invalid.")
             if symbol_result not in {"pass", "fail", "unknown"}:
                 raise ValueError("Venue filter result is invalid.")
+            if fidelity_state == "complete" and symbol_result == "unknown":
+                raise ValueError("Complete venue fidelity cannot have an unknown result.")
             if fidelity_state == "complete" and snapshot is None:
                 raise ValueError("Complete venue fidelity requires a filter snapshot.")
             if fidelity_state == "unknown":
@@ -1616,7 +1618,6 @@ class SQLitePaperTradingStore:
                     order,
                     evaluated,
                     snapshot,
-                    reasons,
                 )
                 completeness_state = str(getattr(snapshot, "completeness_state", "unknown"))
                 if completeness_state != "complete":
@@ -1664,7 +1665,6 @@ class SQLitePaperTradingStore:
         order: OrderRequest,
         evaluated: datetime,
         snapshot: object,
-        reason_codes: tuple[str, ...],
     ) -> tuple[object, ...]:
         snapshot_instrument = getattr(snapshot, "instrument", None)
         raw_filters_json = getattr(snapshot, "raw_filters_json", None)
