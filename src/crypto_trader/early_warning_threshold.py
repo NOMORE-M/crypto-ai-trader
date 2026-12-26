@@ -164,6 +164,7 @@ class EarlyWarningThresholdSelection:
     status: Literal["SELECTED", "NOT_EVALUABLE", "NO_FEASIBLE_THRESHOLD"]
     horizon: str
     tau_id: str
+    tau: timedelta
     selected_threshold: Decimal | None
     candidate_metrics: tuple[ThresholdMetrics, ...]
     excluded_cross_partition_episode_count: int
@@ -807,6 +808,7 @@ def select_early_warning_threshold(
         status=status,
         horizon=horizon,
         tau_id=tau_id,
+        tau=tau,
         selected_threshold=selected_threshold,
         candidate_metrics=metrics,
         excluded_cross_partition_episode_count=len(excluded),
@@ -874,7 +876,7 @@ def audit_early_warning_threshold(
         unseen_instrument_test_rows, "unseen_instrument_test", allow_empty=True
     )
     for test_variant in (temporal_variant, unseen_variant):
-        if test_variant[0] and test_variant != (selection.horizon, selection.tau_id, variant[2]):
+        if test_variant[0] and test_variant != expected_variant:
             raise ValueError("Audit and test inputs must retain the exact same (H, tau_id).")
     test_ids = {
         row.q_episode_id for row in (*temporal_test_rows, *unseen_instrument_test_rows)
