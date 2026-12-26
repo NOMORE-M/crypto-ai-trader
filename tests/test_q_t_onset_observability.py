@@ -44,6 +44,7 @@ def make_episode(
     start: datetime = BASE,
     horizon: str = "1h",
     tau_id: str = "fixed_15m",
+    deadline: datetime = DEADLINE,
 ) -> QTOnsetEpisode:
     lower = TARGET_OPEN
     upper = (
@@ -64,7 +65,7 @@ def make_episode(
         outcome_state=state,
         target_touch_lower_bound_at=lower,
         target_touch_upper_bound_at=upper,
-        target_window_deadline_at=DEADLINE,
+        target_window_deadline_at=deadline,
         first_feature_available_at=first_feature,
         first_forecast_available_at=first_forecast,
         first_definitely_early_warning_available_at=warning,
@@ -224,10 +225,7 @@ def test_late_target_candle_is_in_onset_count_but_not_early_warning_denominator(
         state=QTOutcomeState.LATE_TARGET,
         warning=None,
         execution=None,
-    )
-    late = replace(
-        late,
-        target_window_deadline_at=TARGET_OPEN - timedelta(milliseconds=1),
+        deadline=TARGET_OPEN - timedelta(milliseconds=1),
     )
     report = summarize_qt_onset_observability(
         (late,), complete_eligible_utc_days=(BASE.date(),)
