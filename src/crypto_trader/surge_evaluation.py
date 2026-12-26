@@ -2754,23 +2754,17 @@ def evaluate_surge_event_episodes(
     *,
     tau_variants: Mapping[str, Sequence[tuple[str, timedelta]]] | None = None,
     early_probability_threshold: Decimal | None = None,
-    probability_threshold: Decimal | None = None,
     config: SurgeEvaluationConfig | None = None,
 ) -> SurgeEventEvaluationReport:
     """Score Q episodes; early alerts require a separately supplied early-probability cutoff.
 
-    `probability_threshold` remains a compatibility alias for
-    `early_probability_threshold`. The legacy full-horizon 0.70 score is
-    reported separately and never supplies the primary early cutoff.
+    The legacy full-horizon 0.70 score is reported separately and never
+    supplies the primary early cutoff.
     """
     selected_config = config or SurgeEvaluationConfig()
-    if early_probability_threshold is not None and probability_threshold is not None:
-        raise ValueError("Supply early_probability_threshold or its compatibility alias, not both.")
     threshold = (
         early_probability_threshold
         if early_probability_threshold is not None
-        else probability_threshold
-        if probability_threshold is not None
         else selected_config.early_probability_threshold
     )
     if threshold is not None and (
@@ -3304,7 +3298,6 @@ def evaluate_surge_event_execution(
     entry_quantity: Decimal = Decimal("1"),
     tau_variants: Mapping[str, Sequence[tuple[str, timedelta]]] | None = None,
     early_probability_threshold: Decimal | None = None,
-    probability_threshold: Decimal | None = None,
     config: SurgeEvaluationConfig | None = None,
 ) -> SurgeEventExecutionReport:
     """Join each Q episode's first alert to at most one point-in-time execution replay."""
@@ -3331,7 +3324,6 @@ def evaluate_surge_event_execution(
         cohort,
         tau_variants=tau_variants,
         early_probability_threshold=early_probability_threshold,
-        probability_threshold=probability_threshold,
         config=selected_config,
     )
     windows_by_horizon = _normalise_surge_event_windows(cohort.horizons, tau_variants)
@@ -3340,13 +3332,9 @@ def evaluate_surge_event_execution(
     series_by_instrument = {_instrument_key(item.instrument): item for item in series}
     execution_events: list[SurgeEventExecutionResult] = []
     execution_exclusions: dict[str, int] = defaultdict(int)
-    if early_probability_threshold is not None and probability_threshold is not None:
-        raise ValueError("Supply early_probability_threshold or its compatibility alias, not both.")
     threshold = (
         early_probability_threshold
         if early_probability_threshold is not None
-        else probability_threshold
-        if probability_threshold is not None
         else selected_config.early_probability_threshold
     )
     horizon_durations = dict(cohort.horizons)
