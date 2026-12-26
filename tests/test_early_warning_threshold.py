@@ -952,7 +952,7 @@ def test_complete_temporal_and_unseen_day_manifests_must_be_disjoint() -> None:
         "calibration_fit", "fit", days, false_count=0
     )
     audit_rows = make_partition_rows("validation_audit", "audit", AUDIT_DAYS)
-    with pytest.raises(ValueError, match="complete UTC cohort days"):
+    with pytest.raises(ValueError, match="Complete UTC cohort days"):
         select_early_warning_threshold(
             fit_rows,
             audit_rows,
