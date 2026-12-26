@@ -12,7 +12,6 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from enum import StrEnum
-from hashlib import sha256
 from types import MappingProxyType
 
 from .market_intelligence import Candle
@@ -144,11 +143,16 @@ def build_qt_outcome_labels(
     feature_row: QTFeatureRow,
     future_candles: Sequence[Candle],
     *,
+    q_episode_id: str,
     available_at: datetime,
-    episode_start_feature_as_of: datetime | None = None,
+    episode_start_feature_as_of: datetime,
     horizons: Sequence[tuple[str, timedelta]] = DEFAULT_QT_HORIZONS,
 ) -> QTLabelBuildResult:
-    """Build labels for one eligible Q_t row using synthetic or supplied candles.
+    """Build labels for one eligible Q_t row using evaluator-supplied episode identity.
+
+    The full-grid Q-episode assembler owns the physical episode boundary and
+    must supply its exact q_episode_id and episode-start feature timestamp.
+    This row-level labeler never reconstructs a physical episode ID.
 
     The first future candle opens exactly one millisecond after the inclusive
     feature-candle close timestamp. The feature candle is never in the forward
@@ -156,6 +160,7 @@ def build_qt_outcome_labels(
     any of its tau variants receives a state; incomplete evidence is excluded.
     """
     _validate_feature_row(feature_row)
+    q_episode_id = _validate_q_episode_id(q_episode_id)
     feature_as_of = _aware_utc(feature_row.feature_as_of, "feature_as_of")
     received_at = _aware_utc(available_at, "available_at")
     if received_at < feature_as_of:
@@ -168,7 +173,7 @@ def build_qt_outcome_labels(
         raise QTLabelValidationError("available_at_precedes_feature_row_availability")
 
     episode_start = _aware_utc(
-        episode_start_feature_as_of or feature_as_of,
+        episode_start_feature_as_of,
         "episode_start_feature_as_of",
     )
     if episode_start > feature_as_of:
@@ -182,7 +187,6 @@ def build_qt_outcome_labels(
         raise QTLabelValidationError("future_candles_must_be_a_sequence")
 
     identity = feature_row.instrument_identity
-    q_episode_id = _q_episode_identifier(identity, episode_start)
     anchor = feature_as_of + _ONE_MILLISECOND
     if not _is_five_minute_open(anchor):
         raise QTLabelValidationError("feature_as_of_not_5m_aligned")
@@ -510,22 +514,15 @@ def _classify_outcome_state(
     )
 
 
-def _q_episode_identifier(
-    identity: tuple[str, str, str, str],
-    episode_start_feature_as_of: datetime,
-) -> str:
-    """Match the accepted SHA-256 serialization for a horizon-neutral Q episode."""
-    payload = "\x1f".join(
-        (
-            *identity,
-            "5m",
-            _aware_utc(
-                episode_start_feature_as_of,
-                "episode_start_feature_as_of",
-            ).isoformat(),
-        )
-    )
-    return sha256(payload.encode("utf-8")).hexdigest()
+def _validate_q_episode_id(q_episode_id: str) -> str:
+    """Require the lowercase SHA-256 ID supplied by the full-grid assembler."""
+    if (
+        not isinstance(q_episode_id, str)
+        or len(q_episode_id) != 64
+        or any(character not in "0123456789abcdef" for character in q_episode_id)
+    ):
+        raise QTLabelValidationError("q_episode_id_invalid")
+    return q_episode_id
 
 
 def _instrument_identity(candle: Candle) -> tuple[str, str, str, str]:
