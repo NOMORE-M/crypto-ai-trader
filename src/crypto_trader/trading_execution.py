@@ -717,7 +717,7 @@ class PaperOrderDetails:
 
 @dataclass(frozen=True, slots=True)
 class PaperFillExecutionDiagnostics:
-    """Immutable timing and price decomposition for one persisted paper fill."""
+    """Immutable fill diagnostics; residual is modeled slippage/rounding, not impact."""
 
     fill_id: int
     quantity: Decimal
@@ -957,7 +957,6 @@ def _paper_fill_price_decomposition(
         return None, None, None, None, None
 
     required = (
-        fill.quote_observed_at,
         fill.quote_last_price,
         fill.reference_price,
         fill.fee_rate,
