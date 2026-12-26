@@ -323,7 +323,8 @@ class _EpisodeScore:
     entry_low_quality: Decimal | None
     after_cost_net_return: Decimal | None
     cost_complete: bool
-    naive_breakout_present: bool
+    naive_detected: bool
+    naive_false_alert: bool
     legacy_detected: bool
     legacy_false_alert: bool
 
@@ -448,14 +449,27 @@ def _first_score_crossing(
 
 def _first_naive_breakout(
     rows: Sequence[EarlyWarningScoreRow],
+    target_time: datetime | None,
+    *,
+    early_event: bool,
 ) -> EarlyWarningScoreRow | None:
-    """Return a caller-supplied descriptive breakout; make no timing/earliness claim."""
-    candidates = [
-        row
-        for row in rows
-        if row.naive_breakout_at is not None
-        and row.naive_breakout_at >= row.feature_available_at
-    ]
+    """Return the first supplied breakout that satisfies the same strict early window."""
+    candidates: list[EarlyWarningScoreRow] = []
+    for row in rows:
+        breakout_at = row.naive_breakout_at
+        if breakout_at is None:
+            continue
+        deadline = row.outcome_start_at + row.tau
+        if breakout_at > deadline:
+            continue
+        if early_event and (
+            target_time is None
+            or target_time < row.outcome_start_at
+            or target_time > deadline
+            or breakout_at >= target_time
+        ):
+            continue
+        candidates.append(row)
     if not candidates:
         return None
     return min(
@@ -529,8 +543,11 @@ def _score_episodes(
             else None
         )
 
-        naive = _first_naive_breakout(episode_rows)
-        naive_breakout_present = naive is not None
+        naive = _first_naive_breakout(
+            episode_rows, target_time, early_event=is_early_event
+        )
+        naive_detected = is_early_event and naive is not None
+        naive_false_alert = not is_early_event and naive is not None
         legacy = _first_score_crossing(
             episode_rows,
             LEGACY_FULL_HORIZON_THRESHOLD,
@@ -567,7 +584,8 @@ def _score_episodes(
                 entry_low_quality=eq,
                 after_cost_net_return=net_return,
                 cost_complete=cost_complete,
-                naive_breakout_present=naive_breakout_present,
+                naive_detected=naive_detected,
+                naive_false_alert=naive_false_alert,
                 legacy_detected=legacy_detected,
                 legacy_false_alert=legacy_false,
             )
@@ -801,8 +819,11 @@ def _threshold_metrics(
             Decimal(str(median(complete_returns))) if complete_returns else None
         ),
         cost_complete_detection_count=cost_complete_count,
-        naive_breakout_episode_count=sum(
-            event.naive_breakout_present for event in episodes
+        naive_breakout_detected_early_event_count=sum(
+            event.naive_detected for event in early_events
+        ),
+        naive_breakout_false_alert_episode_count=sum(
+            event.naive_false_alert for event in episodes
         ),
         legacy_full_horizon_0_70_detected_early_event_count=sum(
             event.legacy_detected for event in early_events
