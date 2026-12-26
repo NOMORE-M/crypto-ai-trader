@@ -3,7 +3,6 @@
 This module consumes already calibrated four-state probabilities. It does not
 fit a model, fit calibration, change forecasts, or expose a production decision.
 """
-
 from __future__ import annotations
 
 from collections import defaultdict
