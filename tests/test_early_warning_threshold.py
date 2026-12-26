@@ -663,3 +663,154 @@ def test_exact_small_sample_poisson_false_alert_upper_bounds() -> None:
     assert one_at_48 * Decimal("48") == Decimal("4.743864518390577")
     assert one_at_48 < FALSE_ALERT_BUDGET
     assert one_at_47 > FALSE_ALERT_BUDGET
+
+def test_selection_and_audit_expose_caller_attested_only_provenance() -> None:
+    days = complete_days()
+    fit_rows = make_partition_rows("calibration_fit", "fit", days, false_count=0)
+    audit_rows = make_partition_rows("validation_audit", "audit", AUDIT_DAYS)
+    selection = select(fit_rows, audit_rows, days, (Decimal("0.50"),))
+    assert selection.partition_provenance == "CALLER_ATTESTED"
+    assert selection.exposure_provenance == "CALLER_ATTESTED"
+    assert selection.calibration_provenance == "CALLER_ATTESTED"
+    assert selection.candidate_metrics[0].exposure_provenance == "CALLER_ATTESTED"
+    audit = audit_early_warning_threshold(
+        selection, audit_rows, AUDIT_DAYS,
+        partition_manifest_id=PARTITION_MANIFEST_ID,
+        scan_ledger_manifest_id=SCAN_LEDGER_MANIFEST_ID,
+        calibration_attestation_id=CALIBRATION_ATTESTATION_ID,
+    )
+    assert audit.metrics.exposure_provenance == "CALLER_ATTESTED"
+
+
+def test_audit_rejects_missing_and_mutated_validation_rows() -> None:
+    days = complete_days()
+    fit_rows = make_partition_rows("calibration_fit", "fit", days, false_count=0)
+    audit_rows = make_partition_rows("validation_audit", "audit", AUDIT_DAYS)
+    selection = select(fit_rows, audit_rows, days, (Decimal("0.50"),))
+    common = dict(
+        partition_manifest_id=PARTITION_MANIFEST_ID,
+        scan_ledger_manifest_id=SCAN_LEDGER_MANIFEST_ID,
+        calibration_attestation_id=CALIBRATION_ATTESTATION_ID,
+    )
+    with pytest.raises(ValueError, match="row IDs"):
+        audit_early_warning_threshold(selection, audit_rows[:-1], AUDIT_DAYS, **common)
+    changed = (replace(audit_rows[0], probabilities=probabilities("0.30")), *audit_rows[1:])
+    with pytest.raises(ValueError, match="contents differ"):
+        audit_early_warning_threshold(selection, changed, AUDIT_DAYS, **common)
+
+
+def test_audit_rejects_changed_manifest_ids_and_complete_day_set() -> None:
+    days = complete_days()
+    fit_rows = make_partition_rows("calibration_fit", "fit", days, false_count=0)
+    audit_rows = make_partition_rows("validation_audit", "audit", AUDIT_DAYS)
+    selection = select(fit_rows, audit_rows, days, (Decimal("0.50"),))
+    common = dict(
+        partition_manifest_id=PARTITION_MANIFEST_ID,
+        scan_ledger_manifest_id=SCAN_LEDGER_MANIFEST_ID,
+        calibration_attestation_id=CALIBRATION_ATTESTATION_ID,
+    )
+    with pytest.raises(ValueError, match="manifest"):
+        audit_early_warning_threshold(
+            selection, audit_rows, AUDIT_DAYS,
+            **(common | {"scan_ledger_manifest_id": "different-ledger"}),
+        )
+    with pytest.raises(ValueError, match="exposure"):
+        audit_early_warning_threshold(
+            selection, audit_rows, complete_days(start_day=date(2026, 3, 17)), **common
+        )
+
+
+def test_row_ids_must_be_globally_unique_across_partitions() -> None:
+    days = complete_days()
+    fit_rows = make_partition_rows("calibration_fit", "fit", days)
+    audit_rows = make_partition_rows("validation_audit", "audit", AUDIT_DAYS)
+    duplicate = replace(
+        audit_rows[0], row_id=fit_rows[0].row_id, entry_quality_evidence=None
+    )
+    with pytest.raises(ValueError, match="globally unique"):
+        select(fit_rows, (duplicate, *audit_rows[1:]), days, (Decimal("0.50"),))
+
+
+def test_calibration_attestation_identifier_cannot_be_empty() -> None:
+    start = datetime(2026, 1, 5, 10, 0, tzinfo=UTC)
+    row = _row(
+        row_id="attestation-row", q_episode_id="attestation-q",
+        partition="calibration_fit", feature_as_of=start,
+        outcome_state=NO_EVENT, target_touch_at=None, early_score="0.50",
+    )
+    with pytest.raises(ValueError, match="calibration_attestation_id"):
+        replace(row, calibration_attestation_id="")
+
+
+def test_entry_eq_requires_complete_typed_fill_fee_and_matching_replay_evidence() -> None:
+    with pytest.raises(ValueError, match="complete entry fill"):
+        EntryQualityEvidence(
+            q_episode_id="q", horizon="15m", tau_id="tau-5m",
+            source_row_id="row", replay_id="replay",
+            entry_low_quality=Decimal("0.2"), entry_fill_complete=False,
+            filled_quantity=Decimal("1"), rounded_quantity=Decimal("1"),
+            entry_fee_complete=True, fee_rounding_provenance_id="fee-proof",
+        )
+    with pytest.raises(ValueError, match="filled quantity equal"):
+        EntryQualityEvidence(
+            q_episode_id="q", horizon="15m", tau_id="tau-5m",
+            source_row_id="row", replay_id="replay",
+            entry_low_quality=Decimal("0.2"), entry_fill_complete=True,
+            filled_quantity=Decimal("0.9"), rounded_quantity=Decimal("1"),
+            entry_fee_complete=True, fee_rounding_provenance_id="fee-proof",
+        )
+    start = datetime(2026, 1, 5, 10, 0, tzinfo=UTC)
+    row = _row(
+        row_id="entry-row", q_episode_id="entry-q", partition="calibration_fit",
+        feature_as_of=start, outcome_state=NO_EVENT, target_touch_at=None,
+        early_score="0.50",
+    )
+    wrong = EntryQualityEvidence(
+        q_episode_id="another-q", horizon="15m", tau_id="tau-5m",
+        source_row_id=row.row_id, replay_id="paper-replay",
+        entry_low_quality=Decimal("0.2"), entry_fill_complete=True,
+        filled_quantity=Decimal("1"), rounded_quantity=Decimal("1"),
+        entry_fee_complete=True, fee_rounding_provenance_id="fee-proof",
+    )
+    with pytest.raises(ValueError, match="exact Q episode"):
+        replace(row, entry_quality_evidence=wrong)
+
+
+def test_missing_eq_evidence_skips_eq_tiebreak_for_all_tied_candidates() -> None:
+    days = complete_days()
+    fit_rows = make_partition_rows(
+        "calibration_fit", "fit", days, early_scores=("0.60", "0.90"),
+        eq_values=(None, Decimal("0.10")), availability_offsets=(0, 2),
+    )
+    audit_rows = make_partition_rows("validation_audit", "audit", AUDIT_DAYS)
+    result = select(fit_rows, audit_rows, days, (Decimal("0.50"), Decimal("0.80")))
+    low, high = result.candidate_metrics
+    assert low.median_entry_low_quality is None
+    assert high.median_entry_low_quality == Decimal("0.10")
+    assert result.selected_threshold == Decimal("0.50")
+
+
+def test_naive_breakout_before_feature_availability_is_rejected() -> None:
+    start = datetime(2026, 1, 5, 10, 0, tzinfo=UTC)
+    row = _row(
+        row_id="naive-row", q_episode_id="naive-q", partition="calibration_fit",
+        feature_as_of=start, outcome_state=NO_EVENT, target_touch_at=None,
+        early_score="0.50",
+    )
+    with pytest.raises(ValueError, match="cannot precede feature availability"):
+        replace(row, naive_breakout_at=row.feature_available_at - timedelta(milliseconds=1))
+
+
+def test_naive_breakout_is_descriptive_not_an_early_timing_claim() -> None:
+    days = complete_days()
+    fit_rows = make_partition_rows("calibration_fit", "fit", days, false_count=0)
+    later_breakouts = tuple(
+        replace(
+            row, naive_breakout_at=row.target_touch_at + timedelta(minutes=1)
+        ) if row.target_touch_at is not None else row
+        for row in fit_rows
+    )
+    audit_rows = make_partition_rows("validation_audit", "audit", AUDIT_DAYS)
+    result = select(later_breakouts, audit_rows, days, (Decimal("0.50"),))
+    assert result.candidate_metrics[0].naive_breakout_episode_count == 20
+    assert result.candidate_metrics[0].detected_event_count == 20
