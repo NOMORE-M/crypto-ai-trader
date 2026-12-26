@@ -2879,6 +2879,7 @@ class SQLitePaperTradingStore:
                     evaluation is None
                     or str(evaluation["client_order_id"]) != order.client_order_id
                     or evaluation_at is None
+                    or evaluation_at < observed_at
                     or evaluation_at > now
                 ):
                     raise PaperPortfolioError(
@@ -3648,6 +3649,24 @@ class SQLitePaperTradingStore:
                         str(snapshot["symbol"]),
                     )
                 )
+                raw_filter_rows = json.loads(raw_filters)
+                raw_type_values = (
+                    tuple(
+                        str(item["filterType"])
+                        for item in raw_filter_rows
+                        if isinstance(item, dict)
+                        and isinstance(item.get("filterType"), str)
+                        and item["filterType"]
+                    )
+                    if isinstance(raw_filter_rows, list) else ()
+                )
+                expected_filter_types = tuple(sorted(set(raw_type_values)))
+                expected_duplicate_types = tuple(
+                    sorted(
+                        filter_type for filter_type in set(raw_type_values)
+                        if raw_type_values.count(filter_type) > 1
+                    )
+                )
                 expected_venue_symbol = (
                     f"{snapshot['base_asset']}{snapshot['quote_asset']}"
                 )
@@ -3664,10 +3683,13 @@ class SQLitePaperTradingStore:
                 valid = (
                     expected_hash == str(snapshot["snapshot_hash"])
                     and observed is not None
-                    and instrument_key
+                    and instrument_key == str(snapshot["instrument_key"])
                     and bool(str(snapshot["source"]))
                     and bool(str(snapshot["parser_schema_version"]))
                     and str(snapshot["venue_symbol"]) == expected_venue_symbol
+                    and filter_types == expected_filter_types
+                    and duplicate_types == expected_duplicate_types
+                    and set(unknown_types).issubset(set(expected_filter_types))
                     and len(filter_types) == len(set(filter_types))
                     and all(isinstance(item, str) and item for item in filter_types)
                     and all(isinstance(item, str) and item for item in unknown_types)
@@ -3699,15 +3721,32 @@ class SQLitePaperTradingStore:
                 return (
                     price.is_finite()
                     and price > _ZERO
-                    and isinstance(payload.get("basis"), str)
-                    and bool(payload["basis"])
+                    and payload.get("basis") in {
+                        "symbol_reference", "last_trade", "vwap"
+                    }
                     and isinstance(payload.get("source"), str)
                     and bool(payload["source"])
+                    and (
+                        payload.get("avg_price_minutes") is None
+                        or (
+                            isinstance(payload.get("avg_price_minutes"), int)
+                            and not isinstance(payload.get("avg_price_minutes"), bool)
+                            and payload["avg_price_minutes"] >= 0
+                        )
+                    )
                     and observed is not None
                     and observed <= evaluation_at
                     and (
                         source_as_of is None
                         or (source_as_of <= observed)
+                    )
+                    and (
+                        payload.get("basis") != "vwap"
+                        or payload.get("avg_price_minutes") == 5
+                    )
+                    and (
+                        payload.get("basis") != "last_trade"
+                        or payload.get("avg_price_minutes") == 0
                     )
                 )
             except (KeyError, InvalidOperation, TypeError, ValueError, json.JSONDecodeError):
