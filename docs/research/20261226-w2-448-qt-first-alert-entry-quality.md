@@ -21,10 +21,11 @@ Each record retains the complete `source_row_ids`, selected source/feature row,
 Q episode and event IDs, H/tau, first warning and first alert availability,
 selected replay-signal availability, target-time upper bound, warning lead,
 base low and time, event peak, fitted/unseen cohort, false-alert class and
-deterministic replay identity. The target-time upper bound is the earliest
-available target-touch upper bound among the Q-episode rows for that H. The
-event peak is the maximum high in the selected source row's completed forward
-H-candle window. If no alert exists, the first source row anchors the event
+deterministic replay identity. For an early event, the target-time upper bound is the existing
+Q-episode scorer's earliest tau-qualified target time; for an alerted
+non-early event it is the earliest available target touch across that H's
+episode rows, where one exists. The event peak is the maximum high in the
+selected source row's completed forward H-candle window. If no alert exists, the first source row anchors the event
 window and event peak; no execution is fabricated.
 
 ## Execution and metric definitions
