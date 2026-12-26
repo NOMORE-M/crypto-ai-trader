@@ -40,7 +40,6 @@ QT_V2_VECTOR_FEATURE_NAMES: tuple[str, ...] = (
 
 _ZERO = Decimal("0")
 _ONE = Decimal("1")
-_FIVE_MINUTES = 5
 
 
 @dataclass(frozen=True, slots=True)
@@ -296,9 +295,12 @@ def _build_taker_buy_quote_imbalance(
 
     quote_imbalance: Decimal | None = None
     if quote_imbalance_missing_reason is None:
-        quote_imbalance = (
-            Decimal("2") * taker_buy_quote_volume / quote_volume - _ONE
-        )
+        if quote_volume is None or taker_buy_quote_volume is None:
+            quote_imbalance_missing_reason = "quote_volume_fields_missing"
+        else:
+            quote_imbalance = (
+                Decimal("2") * taker_buy_quote_volume / quote_volume - _ONE
+            )
 
     metadata = QTMicrostructureMetadata(
         observation_present=True,
