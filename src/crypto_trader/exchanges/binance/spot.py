@@ -714,6 +714,18 @@ class BinanceSpotAdapter:
             ),
             "MAX_POSITION": ("maxPosition",),
         }
+        strictly_positive_fields = {
+            "LOT_SIZE": ("stepSize",),
+            "MARKET_LOT_SIZE": ("stepSize",),
+            "MIN_NOTIONAL": ("minNotional",),
+            "NOTIONAL": ("minNotional", "maxNotional"),
+            "PERCENT_PRICE": ("multiplierUp", "multiplierDown"),
+            "PERCENT_PRICE_BY_SIDE": (
+                "bidMultiplierUp", "bidMultiplierDown", "askMultiplierUp",
+                "askMultiplierDown",
+            ),
+            "MAX_POSITION": ("maxPosition",),
+        }
         known_non_applicable = {
             "ICEBERG_PARTS",
             "MAX_NUM_ALGO_ORDERS",
@@ -756,7 +768,14 @@ class BinanceSpotAdapter:
                         except (InvalidOperation, TypeError, ValueError):
                             reasons.append(f"filter_field_invalid:{filter_type}:{field}")
                         else:
-                            if not parsed.is_finite() or parsed < _ZERO:
+                            if (
+                                not parsed.is_finite()
+                                or parsed < _ZERO
+                                or (
+                                    field in strictly_positive_fields.get(filter_type, ())
+                                    and parsed <= _ZERO
+                                )
+                            ):
                                 reasons.append(f"filter_field_invalid:{filter_type}:{field}")
             elif filter_type not in known_non_applicable:
                 unknown.add(filter_type)
@@ -1132,6 +1151,16 @@ class BinanceSpotAdapter:
                 fidelity_state="unknown",
                 symbol_filter_result="unknown",
                 reason_codes=(f"dynamic_reference_unavailable:{exc.code.value}",),
+            )
+        except (InvalidOperation, TypeError, ValueError) as exc:
+            return BinanceSpotOrderFilterEvidence(
+                snapshot=snapshot,
+                evaluated_at=self._clock.now_utc(),
+                percent_price_reference=percent_reference,
+                market_notional_reference=market_reference,
+                fidelity_state="unknown",
+                symbol_filter_result="unknown",
+                reason_codes=(f"dynamic_reference_invalid:{type(exc).__name__}",),
             )
 
         violations = rules.validate_order(
