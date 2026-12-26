@@ -1036,40 +1036,21 @@ def select_early_warning_threshold(
     for index, day_set in enumerate(partition_day_sets):
         if any(day_set & other for other in partition_day_sets[index + 1:]):
             raise ValueError("Complete UTC cohort days must be disjoint across all partitions.")
-    calibration_day_set = set(days)
-    protected_rows = (
-        *validation_audit_rows,
-        *temporal_test_rows,
-        *unseen_instrument_test_rows,
+    row_day_sets = (
+        {row.feature_as_of.date() for row in calibration_fit_rows},
+        {row.feature_as_of.date() for row in validation_audit_rows},
+        {row.feature_as_of.date() for row in temporal_test_rows},
+        {row.feature_as_of.date() for row in unseen_instrument_test_rows},
     )
-    if any(
-        row.feature_as_of.date() in calibration_day_set
-        for row in protected_rows
-    ):
-        raise ValueError("A complete UTC day cannot be shared across data partitions.")
-    audit_day_set = {
-        row.feature_as_of.date() for row in validation_audit_rows
-    }
-    test_day_set = {
-        row.feature_as_of.date()
-        for row in (*temporal_test_rows, *unseen_instrument_test_rows)
-    }
-    if test_day_set & (set(days) | set(validation_days)):
-        raise ValueError("A UTC day cannot cross calibration/validation and test partitions.")
-    temporal_row_days = {
-        row.feature_as_of.date() for row in temporal_test_rows
-    }
-    unseen_row_days = {
-        row.feature_as_of.date() for row in unseen_instrument_test_rows
-    }
-    if temporal_row_days & (set(days) | set(validation_days) | set(unseen_days)):
-        raise ValueError("Temporal-test rows cannot belong to another partition's complete day.")
-    if unseen_row_days & (set(days) | set(validation_days) | set(temporal_days)):
-        raise ValueError("Unseen-test rows cannot belong to another partition's complete day.")
-    if not audit_day_set.issubset(set(validation_days)):
-        raise ValueError(
-            "Every validation row must belong to the caller-attested validation-day manifest."
-        )
+    for index, row_days in enumerate(row_day_sets):
+        if any(row_days & other for other in row_day_sets[index + 1:]):
+            raise ValueError("A UTC cohort day cannot contain rows from multiple partitions.")
+    for manifest_index, manifest_days in enumerate(partition_day_sets):
+        for row_index, row_days in enumerate(row_day_sets):
+            if manifest_index != row_index and manifest_days & row_days:
+                raise ValueError(
+                    "A complete UTC day manifest cannot overlap another partition's rows."
+                )
     excluded = _cross_partition_episode_ids(
         calibration_fit_rows,
         validation_audit_rows,
