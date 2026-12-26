@@ -2536,7 +2536,7 @@ def _score_surge_event_episode(
     false_alert_class: Literal["late_target_only", "stop_first", "no_event"] | None = None
     if not is_early_event and first_alert is not None:
         states = {row.outcome_state for row in episode_rows}
-        if "late_target" in states:
+        if "early_target" in states or "late_target" in states:
             false_alert_class = "late_target_only"
         elif "stop_first" in states:
             false_alert_class = "stop_first"
