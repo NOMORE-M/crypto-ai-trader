@@ -14,9 +14,9 @@ Current Q_t v1 is implemented as an isolated pure feature-row builder in `src/cr
 
 | Existing v1 continuous column | Current calculation |
 |---|---|
-| `return_1` | (C_t/C_{t-1}-1) |
-| `return_3` | (C_t/C_{t-3}-1) |
-| `trend_strength` | (SMA_5/SMA_{20}-1) |
+| `return_1` | `C_t / C_{t-1} - 1` |
+| `return_3` | `C_t / C_{t-3} - 1` |
+| `trend_strength` | `SMA_5 / SMA_20 - 1` |
 | `rsi_fraction` | Arithmetic 14-change RSI on exactly 15 closes, divided by 100 |
 | `atr_fraction` | Arithmetic 14-TR ATR on exactly 15 candles, divided by final close |
 | `realised_volatility_20` | Population standard deviation of 20 simple close returns over 21 closes; not annualised |
@@ -33,11 +33,11 @@ Do not change:
 
 ## 3. Source audit: same-candle fields are available, but not uniformly present in old rows
 
-The current normalised `Candle` model contains `quote_volume`, `trade_count`, `taker_buy_base_volume` and `taker_buy_quote_volume` as optional fields (`market_intelligence.py:503-569`). The Binance Spot kline parser maps response indices 7, 8, 9 and 10 into those fields (`market_intelligence.py:1443-1459)); the public archive parser does the same (`binance_public_data.py:403-425`). The official Binance kline response schema identifies these respectively as quote-asset volume, number of trades and taker-buy base/quote volume.
+The current normalised `Candle` model contains `quote_volume`, `trade_count`, `taker_buy_base_volume` and `taker_buy_quote_volume` as optional fields (`market_intelligence.py:503-569`). The Binance Spot kline parser maps response indices 7, 8, 9 and 10 into those fields (`market_intelligence.py:1443-1459); the public archive parser does the same (`binance_public_data.py:403-425`). The official Binance kline response schema identifies these respectively as quote-asset volume, number of trades and taker-buy base/quote volume.
 
 The existing broader `MarketFeatureEngine` already derives:
-- one-bar and multi-bar `spot_flow.quote_imbalance_*_bars` using quote volume and taker-buy quote volume (`market_intelligence.py:3776-3832));
-- `spot_flow.trade_count_ratio_20` from the feature candle's trade count against the mean of the preceding 20 candles (`market_intelligence.py:3834-3845)).
+- one-bar and multi-bar `spot_flow.quote_imbalance_*_bars` using quote volume and taker-buy quote volume (`market_intelligence.py:3776-3832);
+- `spot_flow.trade_count_ratio_20` from the feature candle's trade count against the mean of the preceding 20 candles (`market_intelligence.py:3834-3845).
 
 These are not currently part of the isolated Q_t v1 vector. They show that the source data shape exists; they do not prove every legacy stored candle has the optional columns, that #347 admits any historical rows, or that the feature is predictive. The Q_t v1 validator explicitly validates base volume; a future Q_t v2 implementation would need explicit validation and missingness rules for the optional fields.
 
@@ -53,11 +53,11 @@ All formulas use only the exact v1 21-candle suffix and completed feature candle
 F_t=\frac{2\,TBQV_t}{QV_t}-1
 \]
 
-Here (QV_t) is feature-candle quote-asset volume and (TBQV_t) is taker-buy quote-asset volume. Domain: ([-1,1]); (-1) means all measured quote turnover was taker-sell, (0) equal taker-buy/sell quote turnover, (+1) all taker-buy. This is the same one-bar calculation already used by `MarketFeatureEngine` for `spot_flow.quote_imbalance_1_bars`, but that broader feature is not part of Q_t v1.
+Here `QV_t` is feature-candle quote-asset volume and `TBQV_t` is taker-buy quote-asset volume. Domain: `[-1, 1]`; `-1` means all measured quote turnover was taker-sell, `0` equal taker-buy/sell quote turnover, and `+1` all taker-buy. This is the same one-bar calculation already used by `MarketFeatureEngine` for `spot_flow.quote_imbalance_1_bars`, but that broader feature is not part of Q_t v1.
 
-- **Window/cutoff:** feature candle (t) only; require the exact completed 5m kline, available no later than the feature-row availability timestamp.
+- **Window/cutoff:** feature candle `t` only; require the exact completed 5m kline, available no later than the feature-row availability timestamp.
 - **Availability:** supported by current `Candle` fields and Binance Spot kline mapping; optional on legacy or partial records.
-- **Missing/zero:** raw `None` plus missing bit 1 if either field is absent, (QV_t=0), or the values fail (0\le TBQV_t\le QV_t). A measured (F_t=0) is valid and has missing bit 0.
+- **Missing/zero:** raw `None` plus missing bit 1 if either field is absent, `QV_t = 0`, or the values fail (0\le TBQV_t\le QV_t). A measured `F_t = 0` is valid and has missing bit 0.
 - **Expected benefit:** an intrabar aggressor-side activity descriptor that is not in the current v1 close-return/indicator vector. It may distinguish a quiet candle with one-sided taker participation from one with balanced trade flow.
 - **Failure/redundancy:** a 5m aggregate is coarse, may be noisy on low trade counts, and is related to close location and short returns. It does not include resting orders, cancellations, depth or price impact. Do not describe it as OFI or a directional prediction head.
 - **Role/version:** learned-feature candidate. If selected, add one continuous value and one missing bit to Q_t feature schema v2; do not change the four-state label schema.
@@ -68,18 +68,18 @@ Here (QV_t) is feature-candle quote-asset volume and (TBQV_t) is taker-buy quote
 CL_t=\frac{C_t-Low_t}{High_t-Low_t}
 \]
 
-Domain: ([0,1]), measuring where the close sits within the feature candle's full high-low range.
+Domain: `[0, 1]`, measuring where the close sits within the feature candle's full high-low range.
 
-- **Window/cutoff:** feature candle (t) only, all OHLC values from the same completed 5m kline.
+- **Window/cutoff:** feature candle `t` only, all OHLC values from the same completed 5m kline.
 - **Availability:** OHLC is required and validated by the current Q_t v1 candle path.
-- **Missing/zero:** if (High_t=Low_t), return `None` plus missing bit 1 because close location is undefined. A valid value of 0 or 1 is observed information, not missing.
+- **Missing/zero:** if `High_t = Low_t`, return `None` plus missing bit 1 because close location is undefined. A valid value of 0 or 1 is observed information, not missing.
 - **Expected benefit:** a dimensionless within-bar structure feature; it can distinguish a close near the low from a close near the high even when close-to-close return is similar.
-- **Failure/redundancy:** it can be strongly correlated with the taker-buy quote imbalance, `return_1`, and the close/open body. It may add little beyond v1. Do not add ((C-O)/(H-L)) or wick asymmetry at the same time in the first ablation: these share the same range and are likely redundant. A body/range value may replace CLV in a separately pre-registered alternate, not join it.
+- **Failure/redundancy:** it can be strongly correlated with the taker-buy quote imbalance, `return_1`, and the close/open body. It may add little beyond v1. Do not add `(C_t - O_t) / (H_t - L_t)` or wick asymmetry at the same time in the first ablation: these share the same range and are likely redundant. A body/range value may replace CLV in a separately pre-registered alternate, not join it.
 - **Role/version:** learned-feature candidate; one new continuous value and one missing bit in Q_t feature schema v2 if selected.
 
 ### Rank 3 — Q_t base range relative to typical within-base true range
 
-For the twelve base candles (i=1,...,12), compute eleven true ranges using the preceding base candle close:
+For the twelve base candles `i = 1,...,12`, compute eleven true ranges using the preceding base candle close:
 
 [
 TR_i=\max(H_i-L_i,\lvert H_i-C_{i-1}\rvert,\lvert L_i-C_{i-1}\rvert)
@@ -91,7 +91,7 @@ R_{base}=\frac{(base\_high-L)/L}
 
 Both numerator and denominator are dimensionless. The numerator is the already-frozen Q_t base width; the denominator is typical one-bar true range as a fraction of the prior close inside that same base. No extra pre-base candle is needed.
 
-- **Window/cutoff:** only the twelve base candles immediately preceding feature candle (t); feature candle excluded.
+- **Window/cutoff:** only the twelve base candles immediately preceding feature candle `t`; feature candle excluded.
 - **Availability:** OHLC is mandatory in the existing base and therefore source-supported.
 - **Missing/zero:** if the median of the eleven normalised true ranges is zero, return `None` plus missing bit 1. If the numerator is zero and the denominator positive, the measured result is 0 with missing bit 0.
 - **Expected benefit:** measures how compressed the whole quiet base is relative to the typical movement of its own constituent bars; it may distinguish a compact base formed by uniformly tiny ranges from a base containing a few wider intrabase moves.
@@ -113,7 +113,7 @@ Use the same prior-20 baseline window and log1p construction as v1 `log_volume_r
 - **Missing/zero:** require current and all twenty baseline quote volumes. If any is absent, or the prior-20 mean is zero, return `None` plus missing bit 1. Current quote volume zero with positive baseline yields valid value 0 and missing bit 0.
 - **Expected benefit:** measures notional turnover in quote units rather than base quantity. It may better represent economic activity and liquidity relevance when compared across time within one instrument.
 - **Failure/redundancy:** in the narrow Q_t low-price band, quote volume is approximately price times base volume, so it may be very highly correlated with the existing `log_volume_ratio_20`. Quote currency turnover is still not a spread, depth or executable-liquidity measure.
-- **Trade-count comparator:** same source exposes trade count (N_t). The existing engine uses (N_t/\operatorname{mean}(N_{t-20:t})). Pre-register (ln(1+N_t/\operatorname{mean}(N_{t-20:t}))) as an alternative activity measure, not an automatic sixth feature or an additional simultaneous input. Require all 21 counts; zero prior mean is missing, zero current count with a positive baseline is a valid zero. Compare quote-turnover and trade-count variants individually against v1.
+- **Trade-count comparator:** same source exposes trade count `N_t`. The existing engine uses (N_t/\operatorname{mean}(N_{t-20:t})). Pre-register (ln(1+N_t/\operatorname{mean}(N_{t-20:t}))) as an alternative activity measure, not an automatic sixth feature or an additional simultaneous input. Require all 21 counts; zero prior mean is missing, zero current count with a positive baseline is a valid zero. Compare quote-turnover and trade-count variants individually against v1.
 - **Role/version:** one of quote-turnover or trade-count surprise may be selected as a learned feature; each adds one continuous value and one missing bit to Q_t feature schema v2.
 
 ### Rank 5 — Q_t low-gap scalar (evaluator-only by default)
@@ -124,10 +124,10 @@ base\_gap_t=\frac{C_t}{L}-1,
 base\_gap\_scaled_t=\frac{base\_gap_t}{0.05/3}
 \]
 
-(L) is the minimum low of the preceding twelve base candles. The frozen Q_t gate constrains only the upper end: (C_t\le L(1+0.05/3)). Do not clip or rescale this value into ([0,1]); a feature close below (L) gives a negative, valid value.
+`L` is the minimum low of the preceding twelve base candles. The frozen Q_t gate constrains only the upper end: (C_t\le L(1+0.05/3)). Do not clip or rescale this value into `[0, 1]`; a feature close below (L) gives a negative, valid value.
 
 - **Window/cutoff:** same twelve base candles and completed feature close; no new source.
-- **Availability/missingness:** available whenever current `QTFeatureContext` is valid; (L>0) is already required, so it has no additional missing case for an eligible row.
+- **Availability/missingness:** available whenever current `QTFeatureContext` is valid; `L > 0` is already required, so it has no additional missing case for an eligible row.
 - **Expected benefit:** makes the location inside the permitted low band explicit. It is the most direct candidate for separating rows near the low from rows near the upper eligibility edge.
 - **Critical limitation:** it is also mechanically close to the mission's entry-low-quality (EQ) objective and overlaps with v1 returns and the existing Q_t close guard. EQ uses the later next-candle-open entry (plus costs), so the gap is not the same as EQ and does not leak future data, but a high apparent gain may simply encode entry location rather than improve early-event detection. It could increase event recall at worse EQ, or improve EQ without adding event recall.
 - **Recommendation:** keep it in Q_t metadata and report its distribution and association with EQ, event recall and lead time as evaluator-only metadata first. Run one separately reported validation-only model-feature ablation to answer the research question; do not make it part of the preferred v2 vector absent incremental event-level value at the fixed false-alert budget.
@@ -146,7 +146,7 @@ base\_gap\_scaled_t=\frac{base\_gap_t}{0.05/3}
 1. **Cont, Kukanov & Stoikov (2014), “The Price Impact of Order Book Events.”** Using NYSE Trades and Quotes for 50 US stocks, they relate short-interval price changes to best-level order-flow imbalance and show the price-impact slope varies inversely with market depth. This supports the general hypothesis that supply/demand pressure contains information, but their OFI is built from order-book events and depth. It is not the same as Binance 5m taker-buy quote share, and the study does not validate this Q_t feature or its upward-surge lead.
 2. **Silantyev (2019), “Order flow analysis of cryptocurrency markets.”** The study uses BitMEX XBTUSD perpetual trade/quote data and reports trade-flow imbalance as better than aggregate OFI for explaining contemporaneous price changes. This is the closest crypto microstructure motivation for examining taker flow, but it is a perpetual market, a different venue/product and a contemporaneous price-change result—not proof of prospective 5m Spot early-target prediction.
 3. **Alexander, Heck & Kaeck (2022), “Price Discovery in Bitcoin: The Role of Limit Orders.”** Their study uses Coinbase BTC/USD Spot and finds order-book state and limit-order activity matter for price discovery. This supports keeping a future book-data hypothesis distinct from candle-only proxies. It is one asset/venue and depends on richer order-book information not present in the Q_t v1 input.
-4. **López de Prado (2018), *Advances in Financial Machine Learning*, Chapter 7, §§7.3–7.4.** The discussion explains that overlapping label intervals and serial dependence can leak information across train/test boundaries; it describes purging overlapping training labels and embargoing observations adjacent to test intervals. This supports purging full-(H) outcome intervals and applying the same predeclared embargo to every v1/v2 comparison.
+4. **López de Prado (2018), *Advances in Financial Machine Learning*, Chapter 7, §§7.3–7.4.** The discussion explains that overlapping label intervals and serial dependence can leak information across train/test boundaries; it describes purging overlapping training labels and embargoing observations adjacent to test intervals. This supports purging full-`H` outcome intervals and applying the same predeclared embargo to every v1/v2 comparison.
 5. **scikit-learn probability calibration guide.** It identifies Brier and log loss as strictly proper scoring rules, while cautioning that they jointly reflect calibration, discrimination and outcome uncertainty; a lower Brier score alone does not establish better calibration. Report classwise reliability/calibration alongside proper scores, not as a substitute for the event and mission metrics.
 
 **Literature conclusion:** the papers motivate hypotheses about activity and order flow, but none validates the proposed feature formulas on Binance ordinary-crypto Spot 5m Q_t episodes. The kline taker-buy ratio is a coarse observable proxy only. Do not add unavailable book depth or event-by-event OFI by analogy.
@@ -166,12 +166,12 @@ For each continuous feature, fit all transform parameters using **non-missing tr
 
 1. Freeze the v1 baseline, model family, regularisation search grid, row identities, split cutoffs, full-H purging and embargo before looking at candidate results.
 2. Use exactly the same eligible `feature_row_id` and physical `q_episode_id` set for v1 and every candidate. Keep missing optional values as missing+flag; never create a candidate-specific complete-case cohort.
-3. Preserve chronological 70/15/15 train/validation/final-test partitions and whole-instrument holdout. Purge training rows whose full-(H) outcome interval overlaps the validation/test boundary for the exact instrument/timeframe; apply the same predeclared embargo to every ablation. Keep all H and tau variants as separate evaluations, never pool them to choose a winner.
+3. Preserve chronological 70/15/15 train/validation/final-test partitions and whole-instrument holdout. Purge training rows whose full-`H` outcome interval overlaps the validation/test boundary for the exact instrument/timeframe; apply the same predeclared embargo to every ablation. Keep all H and tau variants as separate evaluations, never pool them to choose a winner.
 4. In an earlier internal portion of the 15% validation partition, compare v1 with one-at-a-time additions in rank order: taker-buy quote imbalance; close location; base-range/typical-TR; quote-turnover surprise versus trade-count surprise; then the separate low-gap feature ablation. Do not start with combinatorial feature search. Choose regularisation and any retained feature set using this validation-development portion only.
 5. Fit mean/std scalers on the training partition only; compare the single pre-registered median/IQR alternative on validation development. Missing-value imputation and zero-variance rules are those in §7. Fit any four-class calibrator on an earlier, purged validation calibration-fit segment and assess it on a later disjoint validation calibration-audit segment. Do not use that later audit segment to select features, transforms or hyperparameters.
 6. Once a single candidate/transform/regularisation/calibration procedure is frozen on validation, evaluate the final chronological test and unseen-instrument holdout once as report-only. Never use test results to choose a candidate, threshold, tau or calibration method.
 7. Keep natural class prevalence and all four labels. No oversampling, class weighting, manufactured negatives, class merging, extra heads or threshold relaxation.
-8. Report event-level recall and earliest valid warning lead alongside the unchanged (B=0.1) false-alert budget over complete eligible-cohort UTC days. Also report classwise reliability/calibration, multiclass log loss, multiclass Brier score (and, where possible, its reliability/resolution/uncertainty decomposition), and mission metrics EQ, CR, GB and maximum adverse excursion. Use event-, instrument- and time-block-aware uncertainty estimates; do not use row-IID confidence intervals.
+8. Report event-level recall and earliest valid warning lead alongside the unchanged `B = 0.1` false-alert budget over complete eligible-cohort UTC days. Also report classwise reliability/calibration, multiclass log loss, multiclass Brier score (and, where possible, its reliability/resolution/uncertainty decomposition), and mission metrics EQ, CR, GB and maximum adverse excursion. Use event-, instrument- and time-block-aware uncertainty estimates; do not use row-IID confidence intervals.
 9. Keep the empty #347 admitted cohort visible. Until cohort admission and complete labels exist, the result is a design/availability audit only; no empirical gain, calibration, event recall or economics can be computed.
 
 ## 9. Forecast time semantics
