@@ -1549,7 +1549,13 @@ def test_early_forecast_dto_normalizes_utc_and_keeps_future_open_separate() -> N
             "cannot precede its event-time cutoff",
         ),
         ("forecast_available_at", None, "must be an explicit timestamp"),
+        (
+            "forecast_available_at",
+            datetime(2026, 1, 1, 0, 0, 0),
+            "timezone-aware",
+        ),
         ("forecast_available_at", BASE, "cannot precede feature-row availability"),
+        ("feature_row_id", None, "feature_row_id must be a non-empty string"),
         (
             "inference_started_at",
             BASE - timedelta(milliseconds=1),
@@ -1567,6 +1573,17 @@ def test_early_forecast_dto_rejects_missing_or_misordered_contract_fields(
     point = make_series("BAD-AVAIL/USDT").early_forecasts[0]
     with pytest.raises(ValueError, match=reason):
         replace(point, **{field: replacement})
+
+
+def test_inference_completion_cannot_precede_inference_start() -> None:
+    point = make_series("INFERENCE-ORDER/USDT").early_forecasts[0]
+    with pytest.raises(ValueError, match="completion cannot precede inference start"):
+        replace(
+            point,
+            inference_started_at=point.feature_available_at + timedelta(seconds=3),
+            inference_completed_at=point.feature_available_at + timedelta(seconds=2),
+            forecast_available_at=point.feature_available_at + timedelta(seconds=4),
+        )
 
 
 def test_forecast_availability_cannot_precede_delayed_inference_completion() -> None:
