@@ -678,6 +678,7 @@ class BinanceSpotAdapter:
         """Inventory recognised, duplicate and unknown filter metadata without guessing."""
         if not isinstance(raw_filters, list):
             return (), (), (), ("filters_field_missing_or_malformed",)
+        required_types = {"PRICE_FILTER", "LOT_SIZE"}
         required_fields: dict[str, tuple[str, ...]] = {
             "PRICE_FILTER": ("minPrice", "maxPrice", "tickSize"),
             "LOT_SIZE": ("minQty", "maxQty", "stepSize"),
@@ -730,6 +731,8 @@ class BinanceSpotAdapter:
                     )
             elif filter_type not in known_non_applicable:
                 unknown.add(filter_type)
+        for required_type in sorted(required_types - seen):
+            reasons.append(f"required_filter_missing:{required_type}")
         if duplicates:
             reasons.append("duplicate_filter_types")
         if unknown:
@@ -938,7 +941,10 @@ class BinanceSpotAdapter:
         received_at = self._clock.now_utc()
         if (
             not isinstance(payload, dict)
-            or payload.get("symbol") != self._symbol(instrument)
+            or (
+                payload.get("symbol") is not None
+                and payload.get("symbol") != self._symbol(instrument)
+            )
             or payload.get("mins") != minutes
         ):
             raise ExchangeAdapterError(
@@ -1025,6 +1031,27 @@ class BinanceSpotAdapter:
             )
 
         rules = snapshot.rules
+        account_dependent_filters = tuple(
+            name
+            for name, value in (
+                ("MAX_NUM_ORDERS", rules.maximum_open_orders),
+                ("EXCHANGE_MAX_NUM_ORDERS", rules.maximum_exchange_open_orders),
+                ("MAX_POSITION", rules.maximum_position),
+            )
+            if value is not None
+        )
+        if account_dependent_filters:
+            return BinanceSpotOrderFilterEvidence(
+                snapshot=snapshot,
+                evaluated_at=evaluated_at,
+                percent_price_reference=None,
+                market_notional_reference=None,
+                fidelity_state="unknown",
+                symbol_filter_result="unknown",
+                reason_codes=(
+                    "account_state_required_for:" + ",".join(account_dependent_filters),
+                ),
+            )
         percent_reference: BinanceSpotReferencePriceEvidence | None = None
         market_reference: BinanceSpotReferencePriceEvidence | None = None
         has_percent_filters = (
