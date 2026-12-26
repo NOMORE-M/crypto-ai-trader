@@ -570,7 +570,9 @@ class PaperExecutionConfig:
                 "false",
             ).strip().lower()
             if require_venue_filter_text not in {"true", "false"}:
-                raise ValueError("PAPER_TRADING_REQUIRE_VENUE_FILTER_FIDELITY must be true or false.")
+                raise ValueError(
+                    "PAPER_TRADING_REQUIRE_VENUE_FILTER_FIDELITY must be true or false."
+                )
             require_venue_filter_fidelity = require_venue_filter_text == "true"
             maximum_order_notional = Decimal(
                 source.get("PAPER_TRADING_MAX_ORDER_NOTIONAL", "1000")
