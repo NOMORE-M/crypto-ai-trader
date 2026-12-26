@@ -16,6 +16,8 @@ from crypto_trader.foundation import Instrument
 from crypto_trader.market_intelligence import Candle, TrendRegime, VolatilityRegime
 from crypto_trader.surge_evaluation import (
     FourStateSurgeProbabilities,
+    QT_EARLY_FORECAST_SCHEMA_ID,
+    QT_EARLY_FORECAST_SCHEMA_VERSION,
     SurgeCohortRow,
     SurgeEvaluationConfig,
     SurgeExecutionQuoteEvent,
@@ -1406,6 +1408,20 @@ def test_forecast_available_at_target_is_late_even_when_feature_cutoff_is_earlie
     assert result.first_warning_feature_as_of is None
     assert result.first_alert_available_at == target_time
     assert result.warning_lead_seconds is None
+
+
+def test_early_forecast_has_own_schema_and_preserves_production_v2_forecast() -> None:
+    series = make_series("SCHEMA-BOUNDARY/USDT")
+    point = series.early_forecasts[0]
+
+    assert point.schema_id == QT_EARLY_FORECAST_SCHEMA_ID
+    assert point.schema_version == QT_EARLY_FORECAST_SCHEMA_VERSION == 1
+    assert point.forecast.forecast_schema_version == 2
+    assert point.forecast.generated_at == point.features.as_of
+    assert point.forecast_available_at > point.forecast.generated_at
+    assert point.first_future_candle_open_at == point.features.as_of + timedelta(
+        milliseconds=1
+    )
 
 
 def test_delayed_inference_and_packaging_reduce_lead_time_to_actual_availability() -> None:
