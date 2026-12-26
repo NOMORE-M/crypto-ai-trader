@@ -100,9 +100,10 @@ The guarded owner helper `scripts/vm_test.sh` checks exact remote branch heads i
 
 - **W2 #445 DONE:** [PR #451](https://github.com/NOMORE-M/crypto-ai-trader/pull/451) merged after exact-head owner VMware validation.
 - **W2 #446 DONE:** [PR #453](https://github.com/NOMORE-M/crypto-ai-trader/pull/453) merged; separate Q_t v1/v2 Decimal train-only scaling.
-- **W2 #447 DONE:** [PR #458](https://github.com/NOMORE-M/crypto-ai-trader/pull/458) merged; research forecast scoring and replay now use explicit actual availability.
+- **W2 #447 DONE:** [PR #458](https://github.com/NOMORE-M/crypto-ai-trader/pull/458) merged; research forecast scoring and replay use explicit actual availability.
 - **W2 #448 DONE:** [PR #461](https://github.com/NOMORE-M/crypto-ai-trader/pull/461) merged after exact-head owner VMware validation; event-level first-alert entry quality and after-cost replay.
-- **W2 #449 ACTIVE:** literature/source-backed research into relative taker-flow pressure and feature-candle range expansion; no implementation or feature promotion.
-- **NEXT #450:** queued after #449 is validated, merged and closed.
-- **Safety:** synthetic-only correctness. No model training, calibration, owner data/runtime/store, capture, archive/backfill, owner-data replay, OOS/economic evaluation, threshold selection, promotion, testnet or live activity. #94 remains OPEN / NOT ACCEPTED; Stage A HOLD / NOT STARTED; Stage B BLOCKED / NOT RE-SCOPED; TOWNS runner hard-locked.
+- **W2 #449 DONE:** [PR #466](https://github.com/NOMORE-M/crypto-ai-trader/pull/466) merged; source-backed Q_t precursor research, no feature implementation or promotion.
+- **W2 #450 ACTIVE:** freeze early_target score semantics and false-alert-constrained cutoff protocol on `w2/early-target-threshold-contract-20261226`. See [EWT-1 contract](docs/contracts/early_warning_threshold.md); pure research helper and synthetic tests only. Exact-head owner VMware validation is pending.
+- **Next:** continue the W2 queue after #450 is validated, merged and closed.
+- **Safety:** no market data, owner data/runtime/store, capture, archive/backfill, replay, model training, calibration fitting, real-data threshold selection, OOS/economic evaluation, feature/cutoff promotion, testnet or live activity. No market threshold was selected or performance result produced. #347 still admits zero historical exact ordinary-crypto Q_t rows. #94 remains OPEN / NOT ACCEPTED; Stage A HOLD / NOT STARTED; Stage B BLOCKED / NOT RE-SCOPED; TOWNS runner hard-locked.
 <!-- /W2-STATUS -->
