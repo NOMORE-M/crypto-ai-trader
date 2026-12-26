@@ -6,3 +6,4 @@
 - Add pure research helper and synthetic isolation, feasibility, tie-break and deduplication tests.
 - No production inference, labels, model, training, calibration fit, market data or threshold result changed.
 - Freeze caller-attested validation inputs, reject audit population drift, exclude incomplete-day rows, and time the naive comparator strictly before target.
+- Enforce disjoint complete-day manifests and UTC row-day ownership across calibration, validation, temporal-test and unseen-test partitions.
