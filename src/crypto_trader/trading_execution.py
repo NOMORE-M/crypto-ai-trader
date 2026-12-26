@@ -2628,6 +2628,7 @@ class SQLitePaperTradingStore:
         ticker: MarketTicker,
         fee_rate: Decimal,
         slippage_basis_points: Decimal,
+        venue_filter_evaluation_id: int | None,
     ) -> None:
         utc_day = now.date().isoformat()
         daily_row = connection.execute(
@@ -2657,8 +2658,9 @@ class SQLitePaperTradingStore:
                 client_order_id, instrument_key, side, quantity, price,
                 fee_amount, fee_currency, realised_pnl, filled_at,
                 quote_observed_at, quote_bid_price, quote_ask_price,
-                quote_last_price, reference_price, fee_rate, slippage_basis_points
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                quote_last_price, reference_price, fee_rate, slippage_basis_points,
+                venue_filter_evaluation_id
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 order.client_order_id,
@@ -2677,6 +2679,7 @@ class SQLitePaperTradingStore:
                 str(ticker.ask_price if order.side is OrderSide.BUY else ticker.bid_price),
                 str(fee_rate),
                 str(slippage_basis_points),
+                venue_filter_evaluation_id,
             ),
         )
         for asset, amount, entry_type in (
@@ -2761,6 +2764,7 @@ class SQLitePaperTradingStore:
         ticker: MarketTicker,
         fee_rate: Decimal,
         slippage_basis_points: Decimal,
+        venue_filter_evaluation_id: int | None = None,
     ) -> PaperOrderDetails:
         """Atomically persist fill accounting and its exact quote snapshot."""
         if (
@@ -2817,6 +2821,28 @@ class SQLitePaperTradingStore:
                 key,
             )
             persisted_order = accounting.order_row
+            if venue_filter_evaluation_id is not None:
+                evaluation = connection.execute(
+                    """
+                    SELECT client_order_id, evaluated_at
+                    FROM paper_order_filter_evaluations
+                    WHERE evaluation_id = ?
+                    """,
+                    (venue_filter_evaluation_id,),
+                ).fetchone()
+                evaluation_at = (
+                    _parse_timestamp(str(evaluation["evaluated_at"]))
+                    if evaluation is not None else None
+                )
+                if (
+                    evaluation is None
+                    or str(evaluation["client_order_id"]) != order.client_order_id
+                    or evaluation_at is None
+                    or evaluation_at > now
+                ):
+                    raise PaperPortfolioError(
+                        "Fill venue-filter evaluation is missing, mismatched or future-dated."
+                    )
             persisted_submitted_at = _parse_timestamp(str(persisted_order["created_at"]))
             persisted_limit = (
                 Decimal(persisted_order["limit_price"])
@@ -2871,6 +2897,7 @@ class SQLitePaperTradingStore:
                 ticker,
                 fee_rate,
                 slippage_basis_points,
+                venue_filter_evaluation_id,
             )
 
         details = self.get_order_details(order.client_order_id)
