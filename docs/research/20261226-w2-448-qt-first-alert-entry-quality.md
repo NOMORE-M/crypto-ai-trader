@@ -17,8 +17,9 @@ does not count as early detection. A missing research availability DTO is
 never reconstructed from `ModelForecast.generated_at`. Adjacent alerting rows
 remain source-row provenance inside one event, not separate trades.
 
-Each record retains the complete `source_row_ids`, selected source/feature row,
-Q episode and event IDs, H/tau, first warning and first alert availability,
+Each record retains the complete `source_row_ids`, selected source/feature row
+identity and feature time, Q episode and event IDs, H/tau, first warning and
+first alert availability,
 selected replay-signal availability, target-time upper bound, warning lead,
 base low and time, event peak, fitted/unseen cohort, false-alert class and
 deterministic replay identity. For an early event, the target-time upper bound is the existing
