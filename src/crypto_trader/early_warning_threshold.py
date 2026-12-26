@@ -169,6 +169,7 @@ class EarlyWarningThresholdSelection:
     candidate_metrics: tuple[ThresholdMetrics, ...]
     excluded_cross_partition_episode_count: int
     excluded_q_episode_ids: frozenset[str]
+    complete_calibration_days: tuple[date, ...]
 
 
 @dataclass(frozen=True, slots=True)
@@ -782,6 +783,13 @@ def select_early_warning_threshold(
             raise ValueError("All partitions must retain the exact same (H, tau_id).")
     thresholds = _validate_threshold_grid(candidate_thresholds)
     days = _validate_complete_days(complete_calibration_days)
+    protected_rows = (
+        *validation_audit_rows,
+        *temporal_test_rows,
+        *unseen_instrument_test_rows,
+    )
+    if any(row.feature_as_of.date() in set(days) for row in protected_rows):
+        raise ValueError("A complete UTC day cannot be shared across data partitions.")
     excluded = _cross_partition_episode_ids(
         calibration_fit_rows,
         validation_audit_rows,
@@ -813,6 +821,7 @@ def select_early_warning_threshold(
         candidate_metrics=metrics,
         excluded_cross_partition_episode_count=len(excluded),
         excluded_q_episode_ids=excluded,
+        complete_calibration_days=days,
     )
 
 
@@ -887,6 +896,13 @@ def audit_early_warning_threshold(
     )
     audit_rows = tuple(row for row in validation_audit_rows if row.q_episode_id not in excluded)
     days = _validate_complete_days(complete_validation_days)
+    if set(days) & set(selection.complete_calibration_days):
+        raise ValueError("Calibration-fit and validation-audit UTC days must be disjoint.")
+    if any(
+        row.feature_as_of.date() in set(days)
+        for row in (*temporal_test_rows, *unseen_instrument_test_rows)
+    ):
+        raise ValueError("A complete UTC day cannot be shared by validation and test.")
     metrics = _threshold_metrics(audit_rows, selection.selected_threshold, days)
     brier, brier_rows, brier_episodes = _early_probability_brier(
         audit_rows, frozenset(days)
