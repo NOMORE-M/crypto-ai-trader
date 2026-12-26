@@ -32,6 +32,8 @@ _DEFAULT_SLIPPAGE_BPS_SIDE = Decimal("5")
 _DEFAULT_QUOTE_BUDGET = Decimal("100")
 _DEFAULT_ECE_BINS = 10
 _DEFAULT_EARLY_EVENT_FALSE_ALERT_BUDGET = Decimal("0.1")
+QT_EARLY_FORECAST_SCHEMA_ID = "q_t_early_forecast_schema_v1"
+QT_EARLY_FORECAST_SCHEMA_VERSION = 1
 
 
 DEFAULT_SURGE_HORIZONS: tuple[tuple[str, timedelta], ...] = (
@@ -160,10 +162,12 @@ class SurgeSymbolSeries:
     candles: tuple[Candle, ...]
     forecasts: tuple[SurgeForecastObservation, ...]
     unseen_instrument: bool = False
+    early_forecasts: tuple[QTEarlyForecastObservation, ...] = ()
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "candles", tuple(self.candles))
         object.__setattr__(self, "forecasts", tuple(self.forecasts))
+        object.__setattr__(self, "early_forecasts", tuple(self.early_forecasts))
         if self.instrument.product_type != "spot":
             raise ValueError("The surge evaluation harness accepts Spot instruments only.")
         if not self.instrument.supports_long:
@@ -181,6 +185,15 @@ class SurgeSymbolSeries:
             for item in self.forecasts
         ):
             raise ValueError("Every forecast feature must match its series instrument/timeframe.")
+        if any(
+            not isinstance(point, QTEarlyForecastObservation)
+            or point.observation.features.instrument != self.instrument
+            or point.observation.features.timeframe != self.timeframe
+            for point in self.early_forecasts
+        ):
+            raise ValueError(
+                "Every Q_t early forecast must match its series instrument/timeframe."
+            )
         if not isinstance(self.unseen_instrument, bool):
             raise ValueError("unseen_instrument must be boolean.")
 
@@ -331,6 +344,186 @@ class FourStateSurgeProbabilities:
         return self.early_target + self.late_target
 
 
+def _qt_feature_row_id(
+    instrument: Instrument,
+    timeframe: str,
+    horizon_name: str,
+    feature_as_of: datetime,
+) -> str:
+    instrument_key = "|".join(
+        (
+            instrument.exchange_id,
+            instrument.market_type,
+            instrument.product_type,
+            instrument.symbol,
+        )
+    )
+    return "|".join((instrument_key, timeframe, horizon_name, feature_as_of.isoformat()))
+
+
+@dataclass(frozen=True, slots=True)
+class QTEarlyForecastObservation:
+    """Versioned research forecast with explicit downstream availability time."""
+
+    observation: SurgeForecastObservation
+    feature_row_id: str
+    feature_available_at: datetime
+    inference_started_at: datetime | None
+    inference_completed_at: datetime | None
+    forecast_available_at: datetime
+    first_future_candle_open_at: datetime
+    horizon_name: str
+    horizon_duration: timedelta
+    tau_id: str
+    tau: timedelta
+    probabilities: FourStateSurgeProbabilities
+    schema_id: str = QT_EARLY_FORECAST_SCHEMA_ID
+    schema_version: int = QT_EARLY_FORECAST_SCHEMA_VERSION
+
+    def __post_init__(self) -> None:
+        if (
+            type(self.schema_version) is not int
+            or self.schema_version != QT_EARLY_FORECAST_SCHEMA_VERSION
+        ):
+            raise ValueError("Unsupported Q_t early-forecast schema version.")
+        if self.schema_id != QT_EARLY_FORECAST_SCHEMA_ID:
+            raise ValueError("Unsupported Q_t early-forecast schema identity.")
+        if not isinstance(self.observation, SurgeForecastObservation):
+            raise ValueError("Q_t early forecast requires its immutable source observation.")
+        if not isinstance(self.probabilities, FourStateSurgeProbabilities):
+            raise ValueError("Q_t early forecast requires four-state probabilities.")
+
+        features = self.observation.features
+        forecast = self.observation.forecast
+        if self.probabilities.any_surge_probability != forecast.surge_probability:
+            raise ValueError(
+                "Four-state p(early)+p(late) must match the source full-surge probability."
+            )
+        if features.timeframe != "5m":
+            raise ValueError("Q_t early forecasts require the fixed 5m timeframe.")
+        if (
+            self.horizon_name != forecast.horizon.name
+            or self.horizon_duration != forecast.horizon.duration
+        ):
+            raise ValueError(
+                "Q_t early-forecast horizon identity does not match its source forecast."
+            )
+        if (self.horizon_name, self.horizon_duration) not in DEFAULT_SURGE_HORIZONS:
+            raise ValueError("Q_t early-forecast horizon is outside the frozen horizon set.")
+        if (
+            not isinstance(self.tau_id, str)
+            or not self.tau_id
+            or "|" in self.tau_id
+            or not isinstance(self.tau, timedelta)
+            or self.tau <= timedelta(0)
+            or self.tau >= self.horizon_duration
+        ):
+            raise ValueError("Q_t early-forecast H/tau identity is invalid.")
+
+        if not isinstance(self.feature_available_at, datetime):
+            raise ValueError("Feature-row availability must be an explicit timestamp.")
+        if not isinstance(self.forecast_available_at, datetime):
+            raise ValueError("Forecast availability must be an explicit timestamp.")
+        if not isinstance(self.first_future_candle_open_at, datetime):
+            raise ValueError("First future candle open must be an explicit timestamp.")
+        if self.inference_started_at is not None and not isinstance(
+            self.inference_started_at, datetime
+        ):
+            raise ValueError("Inference start must be a timezone-aware timestamp.")
+        if self.inference_completed_at is not None and not isinstance(
+            self.inference_completed_at, datetime
+        ):
+            raise ValueError("Inference completion must be a timezone-aware timestamp.")
+
+        feature_as_of = _aware_utc(features.as_of)
+        feature_available_at = _aware_utc(self.feature_available_at)
+        first_future_open = _aware_utc(self.first_future_candle_open_at)
+        forecast_available_at = _aware_utc(self.forecast_available_at)
+        inference_started_at = (
+            _aware_utc(self.inference_started_at)
+            if self.inference_started_at is not None
+            else None
+        )
+        inference_completed_at = (
+            _aware_utc(self.inference_completed_at)
+            if self.inference_completed_at is not None
+            else None
+        )
+        object.__setattr__(self, "feature_available_at", feature_available_at)
+        object.__setattr__(self, "first_future_candle_open_at", first_future_open)
+        object.__setattr__(self, "forecast_available_at", forecast_available_at)
+        object.__setattr__(self, "inference_started_at", inference_started_at)
+        object.__setattr__(self, "inference_completed_at", inference_completed_at)
+
+        if feature_available_at < feature_as_of:
+            raise ValueError("Feature-row availability cannot precede its event-time cutoff.")
+        if first_future_open != feature_as_of + timedelta(milliseconds=1):
+            raise ValueError("First future candle open must equal feature_as_of + 1 ms.")
+        if forecast_available_at < feature_available_at:
+            raise ValueError("Forecast availability cannot precede feature-row availability.")
+        if forecast_available_at < _aware_utc(forecast.generated_at):
+            raise ValueError("Forecast availability cannot precede model forecast event time.")
+        for timestamp_name, timestamp_value in (
+            ("inference_started_at", inference_started_at),
+            ("inference_completed_at", inference_completed_at),
+        ):
+            if timestamp_value is not None and timestamp_value < feature_available_at:
+                raise ValueError(f"{timestamp_name} cannot precede feature-row availability.")
+            if timestamp_value is not None and forecast_available_at < timestamp_value:
+                raise ValueError(
+                    "Forecast availability cannot precede inference lifecycle timestamps."
+                )
+        if (
+            inference_started_at is not None
+            and inference_completed_at is not None
+            and inference_completed_at < inference_started_at
+        ):
+            raise ValueError("Inference completion cannot precede inference start.")
+        if (
+            inference_completed_at is not None
+            and _aware_utc(forecast.generated_at) > inference_completed_at
+        ):
+            raise ValueError("Model forecast event time cannot follow inference completion.")
+
+        if type(self.feature_row_id) is not str or not self.feature_row_id:
+            raise ValueError("Q_t early forecast feature_row_id must be a non-empty string.")
+        expected_row_id = _qt_feature_row_id(
+            features.instrument,
+            features.timeframe,
+            self.horizon_name,
+            feature_as_of,
+        )
+        if self.feature_row_id != expected_row_id:
+            raise ValueError(
+                "Q_t early forecast feature_row_id does not match its exact feature row."
+            )
+
+    @property
+    def features(self) -> PredictionFeatures:
+        return self.observation.features
+
+    @property
+    def forecast(self) -> ModelForecast:
+        return self.observation.forecast
+
+    @property
+    def spread_percent(self) -> Decimal | None:
+        return self.observation.spread_percent
+
+    @property
+    def feature_as_of(self) -> datetime:
+        return _aware_utc(self.features.as_of)
+
+    @property
+    def instrument_key(self) -> str:
+        return _instrument_key(self.features.instrument)
+
+    @property
+    def surge_probability(self) -> Decimal:
+        """Preserve the current full-surge score as p(early_target) + p(late_target)."""
+        return self.probabilities.any_surge_probability
+
+
 @dataclass(frozen=True, slots=True)
 class SurgeExecutionQuoteEvent:
     """A top-of-book observation paired with a synthetic time at which it may fill."""
@@ -401,7 +594,7 @@ class SurgeExecutionReplay:
     horizon: str
     outcome_state: Literal["early_target", "late_target", "stop_first", "no_event"]
     feature_as_of: datetime
-    signal_at: datetime
+    forecast_available_at: datetime
     entry_order_submitted_at: datetime
     entry_cap_per_unit: Decimal
     entry_order: SurgeOrderExecution
@@ -475,10 +668,10 @@ class SurgeEventEpisodeResult:
     source_row_ids: tuple[str, ...]
     is_early_event: bool
     target_time: datetime | None
-    first_warning_generated_at: datetime | None
+    first_warning_available_at: datetime | None
     first_warning_feature_as_of: datetime | None
     warning_lead_seconds: Decimal | None
-    first_alert_generated_at: datetime | None
+    first_alert_available_at: datetime | None
     false_alert_class: Literal["late_target_only", "stop_first", "no_event"] | None
 
 
@@ -1395,7 +1588,7 @@ def _require_conditional_evaluator_config(config: SurgeEvaluationConfig) -> None
 
 def simulate_surge_execution_path(
     series: SurgeSymbolSeries,
-    point: SurgeForecastObservation,
+    point: QTEarlyForecastObservation,
     entry_quantity: Decimal,
     entry_quotes: Sequence[SurgeExecutionQuoteEvent],
     exit_quotes: Sequence[SurgeExecutionQuoteEvent],
@@ -1410,15 +1603,29 @@ def simulate_surge_execution_path(
         _aware_utc(candle.close_time): index
         for index, candle in enumerate(series.candles)
     }
-    window, exclusion = _resolve_surge_window(series, point, candle_index, selected_config)
+    if not isinstance(point, QTEarlyForecastObservation):
+        raise ValueError("Execution replay requires explicit Q_t forecast availability.")
+    if (
+        point.observation.features.instrument != series.instrument
+        or point.observation.features.timeframe != series.timeframe
+    ):
+        return None, "forecast_series_identity_mismatch"
+    window, exclusion = _resolve_surge_window(
+        series, point.observation, candle_index, selected_config
+    )
     if window is None:
         return None, exclusion
+    if _aware_utc(window.future[0].open_time) != point.first_future_candle_open_at:
+        return None, "first_future_candle_open_mismatch"
     raw_entry = window.future[0].open
     outcome_state = _conditional_outcome_state(
         window.future, raw_entry, point.forecast.horizon.duration, selected_config
     )
-    signal_at = _aware_utc(point.forecast.generated_at)
-    entry_submitted_at = max(signal_at, _aware_utc(window.future[0].open_time))
+    forecast_available_at = _aware_utc(point.forecast_available_at)
+    entry_submitted_at = max(
+        forecast_available_at,
+        _aware_utc(point.first_future_candle_open_at),
+    )
     entry_cap = window.base_low * (
         _ONE + selected_config.surge_target_fraction * selected_config.late_entry_fraction_of_target
     )
@@ -1444,7 +1651,7 @@ def simulate_surge_execution_path(
                 horizon=window.horizon_name,
                 outcome_state=outcome_state,
                 feature_as_of=window.feature_time,
-                signal_at=signal_at,
+                forecast_available_at=forecast_available_at,
                 entry_order_submitted_at=entry_submitted_at,
                 entry_cap_per_unit=entry_cap,
                 entry_order=entry_order,
@@ -1469,7 +1676,7 @@ def simulate_surge_execution_path(
                 horizon=window.horizon_name,
                 outcome_state=outcome_state,
                 feature_as_of=window.feature_time,
-                signal_at=signal_at,
+                forecast_available_at=forecast_available_at,
                 entry_order_submitted_at=entry_submitted_at,
                 entry_cap_per_unit=entry_cap,
                 entry_order=entry_order,
@@ -1513,7 +1720,7 @@ def simulate_surge_execution_path(
             horizon=window.horizon_name,
             outcome_state=outcome_state,
             feature_as_of=window.feature_time,
-            signal_at=signal_at,
+            forecast_available_at=forecast_available_at,
             entry_order_submitted_at=entry_submitted_at,
             entry_cap_per_unit=entry_cap,
             entry_order=entry_order,
@@ -2054,36 +2261,71 @@ def _index_surge_event_rows(
 
 def _index_surge_event_forecasts(
     series: Sequence[SurgeSymbolSeries],
+    windows_by_horizon: Mapping[str, Sequence[tuple[str, timedelta]]],
 ) -> tuple[
-    Mapping[tuple[str, datetime, str], SurgeForecastObservation],
+    Mapping[tuple[str, datetime, str, str], QTEarlyForecastObservation],
     Mapping[str, int],
 ]:
-    """Index exact instrument/time/horizon forecasts without accepting aliases."""
-    forecasts: dict[tuple[str, datetime, str], SurgeForecastObservation] = {}
+    """Index exact research availability rows by instrument, feature, H and tau."""
+    forecasts: dict[tuple[str, datetime, str, str], QTEarlyForecastObservation] = {}
     exclusions: dict[str, int] = defaultdict(int)
     supported = dict(DEFAULT_SURGE_HORIZONS)
+    expected_windows = {
+        (horizon_name, tau_id): tau
+        for horizon_name, variants in windows_by_horizon.items()
+        for tau_id, tau in variants
+    }
     for item in series:
         instrument_key = _instrument_key(item.instrument)
-        for point in item.forecasts:
-            expected_horizon = supported.get(point.forecast.horizon.name)
-            if expected_horizon is None or point.forecast.horizon.duration != expected_horizon:
+        indexed_feature_horizons: set[tuple[str, datetime, str]] = set()
+        for point in item.early_forecasts:
+            expected_horizon = supported.get(point.horizon_name)
+            if expected_horizon is None or point.horizon_duration != expected_horizon:
                 exclusions["unsupported_or_mismatched_forecast_horizon"] += 1
                 continue
-            key = (
-                instrument_key,
-                _aware_utc(point.features.as_of),
-                point.forecast.horizon.name,
+            feature_time = _aware_utc(point.features.as_of)
+            expected_row_id = _qt_feature_row_id(
+                item.instrument,
+                item.timeframe,
+                point.horizon_name,
+                feature_time,
             )
-            if key in forecasts:
-                raise ValueError("Duplicate forecast for one instrument feature time and horizon.")
-            forecasts[key] = point
-    return MappingProxyType(forecasts), MappingProxyType(dict(exclusions))
+            if point.feature_row_id != expected_row_id:
+                exclusions["forecast_feature_row_id_mismatch"] += 1
+                continue
 
+            feature_horizon_key = (instrument_key, feature_time, point.horizon_name)
+            indexed_feature_horizons.add(feature_horizon_key)
+            expected_tau = expected_windows.get((point.horizon_name, point.tau_id))
+            if expected_tau is None:
+                continue
+            if point.tau != expected_tau:
+                exclusions["forecast_tau_duration_mismatch"] += 1
+                continue
+            key = (*feature_horizon_key, point.tau_id)
+            if key in forecasts:
+                raise ValueError(
+                    "Duplicate Q_t early forecast for one instrument feature time, horizon and tau."
+                )
+            forecasts[key] = point
+
+        # Legacy ModelForecast rows have no wall-clock availability field. They
+        # are deliberately not promoted or backfilled from generated_at.
+        for legacy in item.forecasts:
+            feature_time = _aware_utc(legacy.features.as_of)
+            legacy_key = (instrument_key, feature_time, legacy.forecast.horizon.name)
+            if legacy_key not in indexed_feature_horizons:
+                exclusions["forecast_availability_missing"] += 1
+                continue
+            for tau_id, _ in windows_by_horizon.get(legacy.forecast.horizon.name, ()):
+                if (*legacy_key, tau_id) not in forecasts:
+                    exclusions["forecast_tau_availability_missing"] += 1
+    return MappingProxyType(forecasts), MappingProxyType(dict(exclusions))
 
 def _score_surge_event_episode(
     episode: SurgeQEpisode,
     episode_rows: Sequence[SurgeCohortRow],
-    forecasts: Mapping[tuple[str, datetime, str], SurgeForecastObservation],
+    forecasts: Mapping[tuple[str, datetime, str, str], QTEarlyForecastObservation],
     *,
     horizon_name: str,
     tau_id: str,
@@ -2110,24 +2352,27 @@ def _score_surge_event_episode(
     first_alert: tuple[datetime, datetime] | None = None
     valid_warnings: list[tuple[datetime, datetime, Decimal]] = []
     for row in episode_rows:
-        point = forecasts.get((row.instrument_key, row.feature_as_of, horizon_name))
-        if point is None or point.forecast.surge_probability < threshold:
+        point = forecasts.get(
+            (row.instrument_key, row.feature_as_of, horizon_name, tau_id)
+        )
+        # Keep the current full-surge score; #450 owns any early-target-only change.
+        if point is None or point.surge_probability < threshold:
             continue
-        generated_at = _aware_utc(point.forecast.generated_at)
-        candidate_alert = (generated_at, row.feature_as_of)
-        if generated_at <= row.outcome_start_at + tau and (
+        available_at = _aware_utc(point.forecast_available_at)
+        candidate_alert = (available_at, row.feature_as_of)
+        if available_at <= row.outcome_start_at + tau and (
             first_alert is None or candidate_alert < first_alert
         ):
             first_alert = candidate_alert
         if (
             is_early_event
             and target_time is not None
-            and generated_at < target_time
+            and available_at < target_time
             and timedelta(0) <= target_time - row.outcome_start_at <= tau
         ):
-            lead = _duration_seconds(target_time - generated_at)
+            lead = _duration_seconds(target_time - available_at)
             if lead > _ZERO:
-                valid_warnings.append((generated_at, row.feature_as_of, lead))
+                valid_warnings.append((available_at, row.feature_as_of, lead))
     first_warning = (
         min(valid_warnings, key=lambda value: (value[0], value[1]))
         if valid_warnings
@@ -2155,7 +2400,7 @@ def _score_surge_event_episode(
         source_row_ids=tuple(row.row_id for row in episode_rows),
         is_early_event=is_early_event,
         target_time=target_time,
-        first_warning_generated_at=(
+        first_warning_available_at=(
             first_warning[0] if first_warning is not None else None
         ),
         first_warning_feature_as_of=(
@@ -2164,7 +2409,7 @@ def _score_surge_event_episode(
         warning_lead_seconds=(
             first_warning[2] if first_warning is not None else None
         ),
-        first_alert_generated_at=first_alert[0] if first_alert is not None else None,
+        first_alert_available_at=first_alert[0] if first_alert is not None else None,
         false_alert_class=false_alert_class,
     )
 
@@ -2239,7 +2484,7 @@ def _build_surge_event_variant_metrics(
 def _evaluate_surge_event_variant(
     episodes: Sequence[SurgeQEpisode],
     rows_by_episode_horizon: Mapping[tuple[str, str], Sequence[SurgeCohortRow]],
-    forecasts: Mapping[tuple[str, datetime, str], SurgeForecastObservation],
+    forecasts: Mapping[tuple[str, datetime, str, str], QTEarlyForecastObservation],
     *,
     horizon_name: str,
     tau_id: str,
@@ -2274,12 +2519,12 @@ def _evaluate_surge_event_variant(
         event_results.append(result)
         if result.is_early_event:
             eligible_early_events += 1
-            if result.first_warning_generated_at is not None:
+            if result.first_warning_available_at is not None:
                 detected_events += 1
         elif (
             result.false_alert_class is not None
-            and result.first_alert_generated_at is not None
-            and result.first_alert_generated_at.date().isoformat() in complete_day_set
+            and result.first_alert_available_at is not None
+            and result.first_alert_available_at.date().isoformat() in complete_day_set
         ):
             false_by_instrument[result.instrument_key] += 1
             false_by_class[result.false_alert_class] += 1
@@ -2346,7 +2591,9 @@ def evaluate_surge_event_episodes(
         if episode.instrument_key not in instrument_key_set:
             raise ValueError("A Q episode instrument is absent from the declared universe.")
     rows_by_episode_horizon = _index_surge_event_rows(cohort)
-    forecasts, forecast_exclusions = _index_surge_event_forecasts(series)
+    forecasts, forecast_exclusions = _index_surge_event_forecasts(
+        series, windows_by_horizon
+    )
     exclusions: dict[str, int] = defaultdict(int, forecast_exclusions)
 
     episodes_out: list[SurgeEventEpisodeResult] = []
