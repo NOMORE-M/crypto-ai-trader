@@ -2021,6 +2021,17 @@ class BinanceSpotAdapter:
         fees = await self.get_fee_schedule(order.instrument)
         self._validate_available_balance(order, balances, price, fees)
 
+        # Order preflight can make several read requests after the ticker fetch.
+        # Do not submit using a quote that became stale during those reads/retries.
+        ticker_age = (self._clock.now_utc() - ticker.observed_at).total_seconds()
+        if ticker_age < -2.0 or ticker_age > self._max_market_data_age_seconds:
+            self._record_failure()
+            raise ExchangeAdapterError(
+                ExchangeErrorCode.UNAVAILABLE,
+                "Binance Spot ticker became stale or future-dated during order preflight.",
+                retryable=True,
+            )
+
 
     async def _submit_order_locked(self, order: OrderRequest) -> OrderResult:
         self._ensure_open()
