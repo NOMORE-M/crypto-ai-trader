@@ -33,7 +33,7 @@ The original audit found that production preflight supplied `reference_price=Non
 - `src/crypto_trader/exchanges/base.py:376-403` — `notional_check_applies` is true only if a configured min/max bound applies to the order type. For MARKET with both flags false, no notional-reference error is added. LIMIT continues to apply configured min/max bounds regardless of MARKET flags.
 - `tests/test_binance_spot_adapter.py:1183-1277` — `test_binance_exchange_info_filters_preserve_market_notional_flags` parses a NOTIONAL fixture with both flags false, then validates the MARKET order using the exact production-preflight argument `reference_price=None` and expects no violations. The same test checks that an under-minimum LIMIT still fails using its submitted price.
 - `tests/test_binance_spot_adapter.py:1280-1312` — min-only and max-only MARKET applicability each still require a reference when it is unavailable.
-- `tests/test_binance_spot_adapter.py:1315-1342` — LIMIT minimum/maximum validation remains active when both MARKET flags are false.
+- `tests/test_binance_spot_adapter.py:1315-1342` — LIMIT minimum validation remains active when both MARKET flags are false; the source predicate also applies configured LIMIT maximum bounds independently of MARKET flags.
 
 The regression exercises the parsed `SymbolRules` validator with the exact `None` reference passed by production preflight; it is not claimed as an end-to-end call through the full submit-order preflight. The earlier test gap (using a non-null reference that hid the production argument) is closed by the new `reference_price=None` assertion.
 
