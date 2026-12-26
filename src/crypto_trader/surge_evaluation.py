@@ -3221,10 +3221,14 @@ def evaluate_surge_event_execution(
             selected_events = [
                 event for event in variant_events if event.unseen_instrument is unseen
             ]
+            cohort_series = tuple(
+                item for item in series if item.unseen_instrument is unseen
+            )
+            cohort_complete_days = _complete_eligible_utc_scan_days(cohort_series)
             cohort_metrics[f"{key}|{cohort_name}"] = _summarise_surge_event_executions(
                 selected_events, horizon=source_metrics.horizon,
                 tau_id=source_metrics.tau_id, tau=source_metrics.tau,
-                complete_days=complete_days,
+                complete_days=cohort_complete_days,
             )
         for false_class in ("late_target_only", "stop_first", "no_event"):
             selected_events = [
