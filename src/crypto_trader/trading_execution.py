@@ -1529,6 +1529,10 @@ class SQLitePaperTradingStore:
                             Decimal(fill["slippage_basis_points"])
                             if fill["slippage_basis_points"] is not None else None
                         ),
+                        venue_filter_evaluation_id=(
+                            int(fill["venue_filter_evaluation_id"])
+                            if fill["venue_filter_evaluation_id"] is not None else None
+                        ),
                     )
                     for fill in fills
                 ),
@@ -1879,6 +1883,7 @@ class SQLitePaperTradingStore:
                     f.reference_price AS fill_reference_price,
                     f.fee_rate AS fill_fee_rate,
                     f.slippage_basis_points AS fill_slippage_basis_points,
+                    f.venue_filter_evaluation_id AS fill_venue_filter_evaluation_id,
                     o.*
                 FROM paper_fills AS f
                 JOIN paper_orders AS o ON o.client_order_id = f.client_order_id
@@ -1931,6 +1936,10 @@ class SQLitePaperTradingStore:
                 slippage_basis_points=(
                     Decimal(row["fill_slippage_basis_points"])
                     if row["fill_slippage_basis_points"] is not None else None
+                ),
+                venue_filter_evaluation_id=(
+                    int(row["fill_venue_filter_evaluation_id"])
+                    if row["fill_venue_filter_evaluation_id"] is not None else None
                 ),
             )
             for row in rows
