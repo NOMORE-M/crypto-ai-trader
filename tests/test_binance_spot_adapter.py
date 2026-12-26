@@ -2371,6 +2371,42 @@ async def test_binance_empty_trade_result_has_unknown_quote_equivalent_not_zero(
 
 
 @pytest.mark.asyncio
+async def test_binance_observed_zero_commission_is_distinct_from_missing_trades() -> None:
+    clock = FakeClock()
+    pair = instrument()
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/api/v3/time":
+            return httpx.Response(
+                200,
+                json={"serverTime": int(clock.now_utc().timestamp() * 1000)},
+            )
+        if request.url.path == "/api/v3/myTrades":
+            return httpx.Response(
+                200,
+                json=[{"id": 53, "commission": "0", "commissionAsset": ""}],
+            )
+        raise AssertionError(f"Unexpected mocked route: {request.url}")
+
+    adapter = make_adapter(httpx.MockTransport(handler), clock, pair)
+    original = OrderResult(
+        client_order_id="zero-fee-order",
+        status=OrderStatus.FILLED,
+        updated_at=clock.now_utc(),
+        exchange_order_id="123",
+        filled_quantity=Decimal("0.1"),
+        average_fill_price=Decimal("100"),
+        fee_amount=Decimal("0.01"),
+        fee_currency="USDT",
+    )
+    enriched = await adapter._enrich_order_commission(pair, original)
+
+    assert enriched.fee_amount == Decimal("0")
+    assert enriched.fee_currency == pair.quote_asset
+    await adapter.close()
+
+
+@pytest.mark.asyncio
 async def test_binance_order_fee_attribution_paginates_from_earliest_trade(
     monkeypatch,
 ) -> None:
