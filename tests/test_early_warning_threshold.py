@@ -9,6 +9,7 @@ import pytest
 from crypto_trader.early_warning_threshold import (
     FALSE_ALERT_BUDGET,
     EarlyWarningScoreRow,
+    EntryQualityEvidence,
     _WeekCluster,
     _poisson_upper_rate,
     audit_early_warning_threshold,
@@ -18,6 +19,9 @@ from crypto_trader.surge_evaluation import FourStateSurgeProbabilities
 
 
 TAU = timedelta(minutes=15)
+PARTITION_MANIFEST_ID = "caller-attested-synthetic-partitions-v1"
+SCAN_LEDGER_MANIFEST_ID = "caller-attested-synthetic-scan-ledger-v1"
+CALIBRATION_ATTESTATION_ID = "caller-attested-synthetic-calibration-v1"
 EARLY_TARGET = "early_target"
 NO_EVENT = "no_event"
 
@@ -84,6 +88,8 @@ def _row(
         tau_id=tau_id,
         tau=TAU,
         partition=partition,  # type: ignore[arg-type]
+        partition_manifest_id=PARTITION_MANIFEST_ID,
+        calibration_attestation_id=CALIBRATION_ATTESTATION_ID,
         feature_as_of=feature_as_of,
         feature_available_at=feature_as_of + timedelta(milliseconds=1),
         outcome_start_at=outcome_start,
@@ -95,7 +101,23 @@ def _row(
             else None
         ),
         probabilities=score,
-        entry_low_quality=entry_low_quality,
+        entry_quality_evidence=(
+            EntryQualityEvidence(
+                q_episode_id=q_episode_id,
+                horizon=horizon,
+                tau_id=tau_id,
+                source_row_id=row_id,
+                replay_id=f"synthetic-paper-replay:{row_id}",
+                entry_low_quality=entry_low_quality,
+                entry_fill_complete=True,
+                filled_quantity=Decimal("1"),
+                rounded_quantity=Decimal("1"),
+                entry_fee_complete=True,
+                fee_rounding_provenance_id=f"synthetic-entry-fee-rounding:{row_id}",
+            )
+            if entry_low_quality is not None
+            else None
+        ),
         after_cost_net_return=after_cost_net_return,
         cost_complete=cost_complete,
         naive_breakout_at=naive_breakout_at,
@@ -193,6 +215,9 @@ def select(
         audit_rows,
         days,
         candidate_thresholds=thresholds,
+        partition_manifest_id=PARTITION_MANIFEST_ID,
+        scan_ledger_manifest_id=SCAN_LEDGER_MANIFEST_ID,
+        calibration_attestation_id=CALIBRATION_ATTESTATION_ID,
         **kwargs,  # type: ignore[arg-type]
     )
 
@@ -258,7 +283,7 @@ def test_adjacent_rows_count_as_one_physical_episode_and_first_available_warning
     metrics = result.candidate_metrics[0]
     assert metrics.eligible_early_event_count == 20
     assert metrics.detected_event_count == 20
-    assert metrics.naive_breakout_detected_early_event_count == 20
+    assert metrics.naive_breakout_episode_count == 20
     assert metrics.false_alert_episode_count == 0
     assert metrics.median_warning_lead_seconds == Decimal("419.999")
     assert metrics.median_entry_low_quality == Decimal("0.20")
@@ -427,6 +452,7 @@ def test_episode_crossing_fit_audit_or_test_boundary_is_purged() -> None:
     duplicate_audit = replace(
         audit_rows[0],
         q_episode_id="fit-false-000",
+        entry_quality_evidence=None,
     )
     test_rows = make_partition_rows(
         "temporal_test", "test", TEST_DAYS, early_count=1, false_count=0
@@ -434,6 +460,7 @@ def test_episode_crossing_fit_audit_or_test_boundary_is_purged() -> None:
     duplicate_test = replace(
         test_rows[0],
         q_episode_id="fit-false-001",
+        entry_quality_evidence=None,
     )
     result = select(
         fit_rows,
@@ -512,6 +539,9 @@ def test_validation_audit_applies_the_frozen_threshold_without_retuning() -> Non
         selection,
         audit_rows,
         AUDIT_DAYS,
+        partition_manifest_id=PARTITION_MANIFEST_ID,
+        scan_ledger_manifest_id=SCAN_LEDGER_MANIFEST_ID,
+        calibration_attestation_id=CALIBRATION_ATTESTATION_ID,
     )
     assert audit.selected_threshold == Decimal("0.50")
     assert audit.metrics.false_alert_episode_count == 10
