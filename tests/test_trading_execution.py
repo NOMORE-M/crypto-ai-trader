@@ -26,6 +26,7 @@ from crypto_trader.trading_execution import (
     PaperFill,
     PaperOrderNotFoundError,
     PaperPortfolioError,
+    PaperVenueFilterEvidenceProvider,
     SQLitePaperTradingStore,
     TradingExecutionModule,
 )
@@ -133,6 +134,8 @@ def make_module(
     order_expiry_seconds: int = 3600,
     starting_cash: Decimal = Decimal("10000"),
     risk_limits: RiskLimits | None = None,
+    venue_filter_evidence_provider: PaperVenueFilterEvidenceProvider | None = None,
+    require_venue_filter_fidelity: bool = False,
 ) -> tuple[TradingExecutionModule, FakeMarketDataSource]:
     source = FakeMarketDataSource(clock)
     source.set_quote(instrument)
@@ -146,12 +149,14 @@ def make_module(
         maximum_order_quantity=maximum_order_quantity,
         maximum_ticker_age_seconds=10,
         order_expiry_seconds=order_expiry_seconds,
+        require_venue_filter_fidelity=require_venue_filter_fidelity,
     )
     module = TradingExecutionModule(
         market_data_source=source,
         risk_limits=risk_limits or make_limits(),
         config=config,
         clock=clock,
+        venue_filter_evidence_provider=venue_filter_evidence_provider,
     )
     return module, source
 
