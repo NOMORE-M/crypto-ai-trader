@@ -411,6 +411,21 @@ class QTEarlyForecastObservation:
         ):
             raise ValueError("Q_t early-forecast H/tau identity is invalid.")
 
+        if not isinstance(self.feature_available_at, datetime):
+            raise ValueError("Feature-row availability must be an explicit timestamp.")
+        if not isinstance(self.forecast_available_at, datetime):
+            raise ValueError("Forecast availability must be an explicit timestamp.")
+        if not isinstance(self.first_future_candle_open_at, datetime):
+            raise ValueError("First future candle open must be an explicit timestamp.")
+        if self.inference_started_at is not None and not isinstance(
+            self.inference_started_at, datetime
+        ):
+            raise ValueError("Inference start must be a timezone-aware timestamp.")
+        if self.inference_completed_at is not None and not isinstance(
+            self.inference_completed_at, datetime
+        ):
+            raise ValueError("Inference completion must be a timezone-aware timestamp.")
+
         feature_as_of = _aware_utc(features.as_of)
         feature_available_at = _aware_utc(self.feature_available_at)
         first_future_open = _aware_utc(self.first_future_candle_open_at)
@@ -1575,11 +1590,18 @@ def simulate_surge_execution_path(
     }
     if not isinstance(point, QTEarlyForecastObservation):
         raise ValueError("Execution replay requires explicit Q_t forecast availability.")
+    if (
+        point.observation.features.instrument != series.instrument
+        or point.observation.features.timeframe != series.timeframe
+    ):
+        return None, "forecast_series_identity_mismatch"
     window, exclusion = _resolve_surge_window(
         series, point.observation, candle_index, selected_config
     )
     if window is None:
         return None, exclusion
+    if _aware_utc(window.future[0].open_time) != point.first_future_candle_open_at:
+        return None, "first_future_candle_open_mismatch"
     raw_entry = window.future[0].open
     outcome_state = _conditional_outcome_state(
         window.future, raw_entry, point.forecast.horizon.duration, selected_config
