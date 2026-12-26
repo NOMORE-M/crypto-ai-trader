@@ -3589,6 +3589,192 @@ class SQLitePaperTradingStore:
                 issues.append(f"fill_quote_provenance_invalid:{fid}")
 
     @staticmethod
+    def _audit_venue_filter_evidence(
+        snapshot_rows: Sequence[sqlite3.Row],
+        evaluation_rows: Sequence[sqlite3.Row],
+        order_rows: Sequence[sqlite3.Row],
+        fill_rows: Sequence[sqlite3.Row],
+        issues: list[str],
+    ) -> None:
+        """Validate immutable snapshot hashes and order/evaluation/fill provenance."""
+        orders = {str(row["client_order_id"]): row for row in order_rows}
+        snapshots = {int(row["snapshot_id"]): row for row in snapshot_rows}
+        evaluations = {
+            int(row["evaluation_id"]): row for row in evaluation_rows
+        }
+        for snapshot in snapshot_rows:
+            snapshot_id = int(snapshot["snapshot_id"])
+            try:
+                raw_filters = str(snapshot["raw_filters_json"])
+                expected_hash = hashlib.sha256(raw_filters.encode("utf-8")).hexdigest()
+                observed = _parse_timestamp(str(snapshot["observed_at"]))
+                instrument_key = "|".join(
+                    (
+                        str(snapshot["exchange_id"]),
+                        str(snapshot["market_type"]),
+                        str(snapshot["product_type"]),
+                        str(snapshot["symbol"]),
+                    )
+                )
+                filter_types = tuple(json.loads(str(snapshot["filter_types_json"])))
+                unknown_types = tuple(
+                    json.loads(str(snapshot["unknown_filter_types_json"]))
+                )
+                duplicate_types = tuple(
+                    json.loads(str(snapshot["duplicate_filter_types_json"]))
+                )
+                completeness_reasons = tuple(
+                    json.loads(str(snapshot["completeness_reasons_json"]))
+                )
+                valid = (
+                    expected_hash == str(snapshot["snapshot_hash"])
+                    and observed is not None
+                    and instrument_key
+                    and bool(str(snapshot["source"]))
+                    and bool(str(snapshot["parser_schema_version"]))
+                    and len(filter_types) == len(set(filter_types))
+                    and all(isinstance(item, str) and item for item in filter_types)
+                    and all(isinstance(item, str) and item for item in unknown_types)
+                    and all(isinstance(item, str) and item for item in duplicate_types)
+                    and all(isinstance(item, str) and item for item in completeness_reasons)
+                )
+                if str(snapshot["completeness_state"]) == "complete" and (
+                    unknown_types or duplicate_types or completeness_reasons
+                ):
+                    valid = False
+                if str(snapshot["completeness_state"]) not in {"complete", "unknown"}:
+                    valid = False
+                if not valid:
+                    issues.append(f"venue_filter_snapshot_invalid:{snapshot_id}")
+            except (InvalidOperation, TypeError, ValueError, json.JSONDecodeError):
+                issues.append(f"venue_filter_snapshot_invalid:{snapshot_id}")
+
+        def validate_reference(raw_value: object, evaluation_at: datetime) -> bool:
+            if raw_value is None:
+                return True
+            try:
+                payload = json.loads(str(raw_value))
+                price = Decimal(str(payload["price"]))
+                observed = _parse_timestamp(str(payload["observed_at"]))
+                source_as_of = (
+                    _parse_timestamp(str(payload["source_as_of"]))
+                    if payload.get("source_as_of") is not None else None
+                )
+                return (
+                    price.is_finite()
+                    and price > _ZERO
+                    and isinstance(payload.get("basis"), str)
+                    and bool(payload["basis"])
+                    and isinstance(payload.get("source"), str)
+                    and bool(payload["source"])
+                    and observed is not None
+                    and observed <= evaluation_at
+                    and (
+                        source_as_of is None
+                        or (source_as_of <= observed)
+                    )
+                )
+            except (KeyError, InvalidOperation, TypeError, ValueError, json.JSONDecodeError):
+                return False
+
+        for evaluation in evaluation_rows:
+            evaluation_id = int(evaluation["evaluation_id"])
+            client_order_id = str(evaluation["client_order_id"])
+            order = orders.get(client_order_id)
+            evaluated_at = _parse_timestamp(str(evaluation["evaluated_at"]))
+            snapshot_id_value = evaluation["snapshot_id"]
+            snapshot = (
+                snapshots.get(int(snapshot_id_value))
+                if snapshot_id_value is not None else None
+            )
+            fidelity_state = str(evaluation["fidelity_state"])
+            symbol_result = str(evaluation["symbol_filter_result"])
+            reasons: list[str] = []
+            if order is None:
+                reasons.append("order_missing")
+            if evaluated_at is None:
+                reasons.append("evaluation_timestamp_invalid")
+            elif order is not None:
+                submitted_at = _parse_timestamp(str(order["created_at"]))
+                if submitted_at is None or evaluated_at < submitted_at:
+                    reasons.append("evaluation_precedes_order_submission")
+            if snapshot_id_value is not None and snapshot is None:
+                reasons.append("snapshot_missing")
+            if snapshot is not None and order is not None:
+                snapshot_key = "|".join(
+                    (
+                        str(snapshot["exchange_id"]),
+                        str(snapshot["market_type"]),
+                        str(snapshot["product_type"]),
+                        str(snapshot["symbol"]),
+                    )
+                )
+                if snapshot_key != str(order["instrument_key"]):
+                    reasons.append("snapshot_order_identity_mismatch")
+                snapshot_at = _parse_timestamp(str(snapshot["observed_at"]))
+                if (
+                    evaluated_at is None
+                    or snapshot_at is None
+                    or snapshot_at > evaluated_at
+                ):
+                    reasons.append("snapshot_after_evaluation")
+            if fidelity_state not in {"complete", "unknown"}:
+                reasons.append("fidelity_state_invalid")
+            if symbol_result not in {"pass", "fail", "unknown"}:
+                reasons.append("symbol_filter_result_invalid")
+            if fidelity_state == "unknown" and symbol_result != "unknown":
+                reasons.append("unknown_fidelity_claims_result")
+            if fidelity_state == "complete" and (
+                symbol_result not in {"pass", "fail"}
+                or snapshot is None
+                or str(snapshot["completeness_state"]) != "complete"
+            ):
+                reasons.append("complete_fidelity_missing_complete_snapshot")
+            if str(evaluation["paper_constraint_mode"]) != "generic_minimum_only":
+                reasons.append("paper_constraint_mode_invalid")
+            if evaluated_at is not None:
+                if not validate_reference(
+                    evaluation["percent_price_reference_json"], evaluated_at
+                ):
+                    reasons.append("percent_reference_invalid")
+                if not validate_reference(
+                    evaluation["market_notional_reference_json"], evaluated_at
+                ):
+                    reasons.append("market_notional_reference_invalid")
+            else:
+                if (
+                    evaluation["percent_price_reference_json"] is not None
+                    or evaluation["market_notional_reference_json"] is not None
+                ):
+                    reasons.append("reference_without_valid_evaluation_time")
+            if reasons:
+                issues.append(
+                    f"venue_filter_evaluation_invalid:{evaluation_id}:{','.join(reasons)}"
+                )
+
+        for fill in fill_rows:
+            evaluation_id_value = fill["venue_filter_evaluation_id"]
+            if evaluation_id_value is None:
+                continue
+            evaluation_id = int(evaluation_id_value)
+            evaluation = evaluations.get(evaluation_id)
+            fill_id = int(fill["fill_id"])
+            if evaluation is None:
+                issues.append(f"fill_venue_filter_evaluation_missing:{fill_id}")
+                continue
+            if str(evaluation["client_order_id"]) != str(fill["client_order_id"]):
+                issues.append(f"fill_venue_filter_evaluation_order_mismatch:{fill_id}")
+                continue
+            evaluated_at = _parse_timestamp(str(evaluation["evaluated_at"]))
+            filled_at = _parse_timestamp(str(fill["filled_at"]))
+            if (
+                evaluated_at is None
+                or filled_at is None
+                or evaluated_at > filled_at
+            ):
+                issues.append(f"fill_venue_filter_evaluation_time_mismatch:{fill_id}")
+
+    @staticmethod
     def _audit_protective_plan_consistency(
         plan_rows: Sequence[sqlite3.Row],
         position_by_key: dict[str, sqlite3.Row],
@@ -3690,6 +3876,12 @@ class SQLitePaperTradingStore:
             fill_rows = self._connection.execute(
                 "SELECT * FROM paper_fills ORDER BY fill_id"
             ).fetchall()
+            filter_snapshot_rows = self._connection.execute(
+                "SELECT * FROM paper_filter_snapshots ORDER BY snapshot_id"
+            ).fetchall()
+            filter_evaluation_rows = self._connection.execute(
+                "SELECT * FROM paper_order_filter_evaluations ORDER BY evaluation_id"
+            ).fetchall()
             position_rows = self._connection.execute(
                 "SELECT * FROM paper_positions WHERE quote_asset = ? ORDER BY instrument_key",
                 (quote,),
@@ -3720,6 +3912,13 @@ class SQLitePaperTradingStore:
             self._audit_order_fill_consistency(order_rows, fill_rows, issues)
         )
         self._audit_fill_quote_provenance(order_rows, fill_rows, issues)
+        self._audit_venue_filter_evidence(
+            filter_snapshot_rows,
+            filter_evaluation_rows,
+            order_rows,
+            fill_rows,
+            issues,
+        )
 
         base_flows: dict[str, Decimal] = {}
         collateral_flows: dict[str, Decimal] = {}
