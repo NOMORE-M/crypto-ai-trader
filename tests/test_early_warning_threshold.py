@@ -567,3 +567,20 @@ def test_horizon_and_tau_variants_are_never_pooled() -> None:
             days,
             (Decimal("0.50"),),
         )
+
+
+def test_utc_day_cannot_be_shared_between_validation_and_test_partitions() -> None:
+    days = complete_days()
+    fit_rows = make_partition_rows("calibration_fit", "fit", days, false_count=0)
+    audit_rows = make_partition_rows("validation_audit", "audit", AUDIT_DAYS)
+    test_rows = make_partition_rows(
+        "temporal_test", "test", AUDIT_DAYS, early_count=1, false_count=0
+    )
+    with pytest.raises(ValueError, match="validation and test"):
+        select(
+            fit_rows,
+            audit_rows,
+            days,
+            (Decimal("0.50"),),
+            temporal_test_rows=test_rows,
+        )
