@@ -1751,6 +1751,47 @@ def test_event_execution_partial_or_missing_depth_never_reports_profit(
         assert event.entry_order_status == "unfilled"
 
 
+def test_event_execution_reuses_late_entry_refusal_from_the_existing_replay() -> None:
+    original = make_q_event_series(target=True)
+    cohort = build_surge_conditional_cohort(
+        (original,), horizons=(("15m", timedelta(minutes=15)),)
+    )
+    candles = list(original.candles)
+    candles[12] = replace(candles[12], close=Decimal("102"))
+    late_features = tuple(
+        replace(
+            point,
+            observation=replace(
+                point.observation,
+                features=replace(point.features, latest_close=Decimal("102")),
+            ),
+        )
+        if point.features.as_of == candles[12].close_time else point
+        for point in original.early_forecasts
+    )
+    series = replace(
+        original,
+        candles=tuple(candles),
+        early_forecasts=late_features,
+    )
+    report = evaluate_surge_event_execution(
+        (series,),
+        cohort,
+        {},
+        {},
+        tau_variants={"15m": (("ten", timedelta(minutes=10)),)},
+    )
+
+    event = report.events[0]
+    assert event.execution_replay_id is not None
+    assert event.replay is None
+    assert event.replay_exclusion_reason == "late_entry_refused"
+    assert event.entry_order_status is None
+    assert event.net_return is None
+    assert report.by_horizon_window["15m|ten"].replay_attempt_count == 1
+    assert report.by_horizon_window["15m|ten"].cost_complete_fill_count == 0
+
+
 def test_event_execution_late_price_is_rejected_by_the_frozen_entry_cap() -> None:
     series = make_q_event_series(target=True)
     cohort = build_surge_conditional_cohort(
