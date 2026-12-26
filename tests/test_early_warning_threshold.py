@@ -868,9 +868,13 @@ def test_rows_on_incomplete_days_cannot_supply_alerts_or_naive_comparator() -> N
         outcome_start_at=datetime.combine(
             incomplete_day, time(10, 0), tzinfo=UTC
         ) + timedelta(milliseconds=1),
+        target_touch_at=datetime.combine(
+            incomplete_day, time(10, 0), tzinfo=UTC
+        ) + timedelta(minutes=8),
         forecast_available_at=datetime.combine(
             incomplete_day, time(10, 0), tzinfo=UTC
         ) + timedelta(minutes=1),
+        entry_quality_evidence=None,
         naive_breakout_at=datetime.combine(
             incomplete_day, time(10, 0), tzinfo=UTC
         ) + timedelta(minutes=2),
