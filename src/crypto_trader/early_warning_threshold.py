@@ -989,7 +989,7 @@ def select_early_warning_threshold(
             raise ValueError(f"{name} must be a non-empty caller-attestation identifier.")
     horizon, tau_id, tau = _validate_rows(calibration_fit_rows, "calibration_fit")
     audit_variant = _validate_rows(
-        validation_audit_rows, "validation_audit", allow_empty=True
+        validation_audit_rows, "validation_audit"
     )
     temporal_variant = _validate_rows(
         temporal_test_rows, "temporal_test", allow_empty=True
@@ -1141,7 +1141,7 @@ def audit_early_warning_threshold(
         if not isinstance(value, str) or value != expected:
             raise ValueError(f"{name} differs from the frozen selection manifest.")
     variant = _validate_rows(
-        validation_audit_rows, "validation_audit", allow_empty=True
+        validation_audit_rows, "validation_audit"
     )
     if any(
         row.partition_manifest_id != selection.partition_manifest_id
