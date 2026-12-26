@@ -291,6 +291,8 @@ class EarlyWarningThresholdSelection:
     excluded_q_episode_ids: frozenset[str]
     complete_calibration_days: tuple[date, ...]
     complete_validation_days: tuple[date, ...]
+    complete_temporal_test_days: tuple[date, ...]
+    complete_unseen_instrument_test_days: tuple[date, ...]
     partition_manifest_id: str
     scan_ledger_manifest_id: str
     calibration_attestation_id: str
@@ -976,6 +978,8 @@ def select_early_warning_threshold(
     complete_calibration_days: Sequence[date],
     *,
     complete_validation_days: Sequence[date],
+    complete_temporal_test_days: Sequence[date] = (),
+    complete_unseen_instrument_test_days: Sequence[date] = (),
     partition_manifest_id: str,
     scan_ledger_manifest_id: str,
     calibration_attestation_id: str,
@@ -1021,8 +1025,17 @@ def select_early_warning_threshold(
     thresholds = _validate_threshold_grid(candidate_thresholds)
     days = _validate_complete_days(complete_calibration_days)
     validation_days = _validate_complete_days(complete_validation_days)
-    if set(days) & set(validation_days):
-        raise ValueError("Calibration-fit and validation-audit UTC days must be disjoint.")
+    temporal_days = _validate_complete_days(complete_temporal_test_days)
+    unseen_days = _validate_complete_days(complete_unseen_instrument_test_days)
+    partition_day_sets = (
+        set(days),
+        set(validation_days),
+        set(temporal_days),
+        set(unseen_days),
+    )
+    for index, day_set in enumerate(partition_day_sets):
+        if any(day_set & other for other in partition_day_sets[index + 1:]):
+            raise ValueError("Complete UTC cohort days must be disjoint across all partitions.")
     calibration_day_set = set(days)
     protected_rows = (
         *validation_audit_rows,
@@ -1041,8 +1054,18 @@ def select_early_warning_threshold(
         row.feature_as_of.date()
         for row in (*temporal_test_rows, *unseen_instrument_test_rows)
     }
-    if set(validation_days) & test_day_set:
-        raise ValueError("A UTC day cannot cross validation and test partitions.")
+    if test_day_set & (set(days) | set(validation_days)):
+        raise ValueError("A UTC day cannot cross calibration/validation and test partitions.")
+    temporal_row_days = {
+        row.feature_as_of.date() for row in temporal_test_rows
+    }
+    unseen_row_days = {
+        row.feature_as_of.date() for row in unseen_instrument_test_rows
+    }
+    if temporal_row_days & (set(days) | set(validation_days) | set(unseen_days)):
+        raise ValueError("Temporal-test rows cannot belong to another partition's complete day.")
+    if unseen_row_days & (set(days) | set(validation_days) | set(temporal_days)):
+        raise ValueError("Unseen-test rows cannot belong to another partition's complete day.")
     if not audit_day_set.issubset(set(validation_days)):
         raise ValueError(
             "Every validation row must belong to the caller-attested validation-day manifest."
@@ -1080,6 +1103,8 @@ def select_early_warning_threshold(
         excluded_q_episode_ids=excluded,
         complete_calibration_days=days,
         complete_validation_days=validation_days,
+        complete_temporal_test_days=temporal_days,
+        complete_unseen_instrument_test_days=unseen_days,
         partition_manifest_id=partition_manifest_id,
         scan_ledger_manifest_id=scan_ledger_manifest_id,
         calibration_attestation_id=calibration_attestation_id,
