@@ -1997,9 +1997,11 @@ async def test_binance_persistent_kill_switch_blocks_orders_after_restart(tmp_pa
     await restarted.close()
 
 
+@pytest.mark.parametrize("post_failure", ("timeout", "server_error"))
 @pytest.mark.asyncio
 async def test_ambiguous_order_timeout_is_resolved_by_query_after_restart(
     tmp_path,
+    post_failure: str,
 ) -> None:
     clock = FakeClock()
     pair = instrument()
@@ -2087,7 +2089,12 @@ async def test_ambiguous_order_timeout_is_resolved_by_query_after_restart(
             )
         if path == "/api/v3/order" and request.method == "POST":
             post_calls += 1
-            raise httpx.ReadTimeout("simulated timeout", request=request)
+            if post_failure == "timeout":
+                raise httpx.ReadTimeout("simulated timeout", request=request)
+            return httpx.Response(
+                503,
+                json={"code": -1003, "msg": "simulated ambiguous server response"},
+            )
         if path == "/api/v3/order" and request.method == "GET":
             query_calls += 1
             if request.url.params.get("origClientOrderId") == "unit-test-order-2":
@@ -2642,6 +2649,66 @@ async def test_binance_read_rate_limit_uses_retry_after_backoff(monkeypatch) -> 
     assert delays == [0.25]
     assert len(limits) == 1
     assert limits[0].limit_type == "REQUEST_WEIGHT"
+    assert limits[0].capacity == 6000
+    await adapter.close()
+
+
+@pytest.mark.parametrize("read_failure", ("timeout", "server_error"))
+@pytest.mark.asyncio
+async def test_binance_transient_read_errors_retry_with_bounded_backoff(
+    monkeypatch,
+    read_failure: str,
+) -> None:
+    clock = FakeClock()
+    pair = instrument()
+    calls = 0
+    delays: list[float] = []
+
+    async def capture_sleep(delay: float) -> None:
+        delays.append(delay)
+
+    monkeypatch.setattr(
+        "crypto_trader.exchanges.binance.spot.asyncio.sleep",
+        capture_sleep,
+    )
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal calls
+        assert request.method == "GET"
+        assert request.url.path == "/api/v3/exchangeInfo"
+        calls += 1
+        if calls == 1:
+            if read_failure == "timeout":
+                raise httpx.ReadTimeout("simulated read timeout", request=request)
+            return httpx.Response(
+                503,
+                json={"code": -1003, "msg": "temporarily unavailable"},
+            )
+        return httpx.Response(
+            200,
+            json={
+                "rateLimits": [
+                    {
+                        "rateLimitType": "REQUEST_WEIGHT",
+                        "interval": "MINUTE",
+                        "intervalNum": 1,
+                        "limit": 6000,
+                    }
+                ]
+            },
+        )
+
+    adapter = make_adapter(
+        httpx.MockTransport(handler),
+        clock,
+        pair,
+        max_read_retries=2,
+    )
+    limits = await adapter.get_rate_limits()
+
+    assert calls == 2
+    assert delays == [0.5]
+    assert len(limits) == 1
     assert limits[0].capacity == 6000
     await adapter.close()
 
