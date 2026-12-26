@@ -1705,7 +1705,7 @@ class SQLitePaperTradingStore:
             str(item) for item in getattr(snapshot, "completeness_reasons", ())
         )
         if completeness_state == "complete" and (
-            unknown_types or duplicate_types or completeness_reasons or reason_codes
+            unknown_types or duplicate_types or completeness_reasons
         ):
             raise ValueError("Complete venue filter snapshot contains unknown metadata.")
         return (
