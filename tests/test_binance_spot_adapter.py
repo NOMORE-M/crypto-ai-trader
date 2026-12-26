@@ -9,7 +9,7 @@ import hashlib
 import hmac
 import json
 from dataclasses import replace
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from urllib.parse import urlencode
 
@@ -3789,3 +3789,125 @@ async def test_conflicting_min_notional_and_notional_filter_definitions_are_unkn
     assert snapshot.completeness_state == "unknown"
     assert "conflicting_notional_filter_definitions" in snapshot.completeness_reasons
     await adapter.close()
+
+
+@pytest.mark.asyncio
+async def test_binance_order_preflight_rejects_quote_stale_after_read_retry_delay(
+    tmp_path,
+    monkeypatch,
+) -> None:
+    clock = FakeClock()
+    pair = instrument()
+    post_calls = 0
+    read_calls: list[tuple[str, str]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal post_calls
+        read_calls.append((request.method, request.url.path))
+        if request.url.path == "/api/v3/time":
+            return httpx.Response(
+                200,
+                json={"serverTime": int(clock.now_utc().timestamp() * 1000)},
+            )
+        if request.url.path == "/api/v3/order" and request.method == "POST":
+            post_calls += 1
+            return httpx.Response(
+                200,
+                json={
+                    "orderId": 99,
+                    "clientOrderId": "preflight-stale-after-retry",
+                    "status": "NEW",
+                    "executedQty": "0",
+                    "cummulativeQuoteQty": "0",
+                    "updateTime": int(clock.now_utc().timestamp() * 1000),
+                },
+            )
+        raise AssertionError(f"Unexpected mocked route: {request.method} {request.url}")
+
+    adapter = make_adapter(
+        httpx.MockTransport(handler),
+        clock,
+        pair,
+        allow_trading=True,
+        journal_path=str(tmp_path / "preflight-stale-after-retry.sqlite3"),
+    )
+    adapter._reconciled = True
+    ticker = MarketTicker(
+        instrument=pair,
+        observed_at=clock.now_utc(),
+        last_price=Decimal("100"),
+        bid_price=Decimal("99"),
+        ask_price=Decimal("100"),
+    )
+
+    async def account_eligible(_order) -> None:
+        return None
+
+    async def ticker_for(_instrument) -> MarketTicker:
+        return ticker
+
+    async def no_open_orders(*_args, **_kwargs):
+        return ()
+
+    async def no_algo_orders():
+        return ()
+
+    async def balances():
+        return (
+            ExchangeBalance("BTC", Decimal("0")),
+            ExchangeBalance("USDT", Decimal("1000")),
+        )
+
+    async def account_filters(_instrument):
+        return (), None, ()
+
+    async def symbol_rules(_instrument, *, account_symbol_filters=()):
+        return SymbolRules(
+            instrument=pair,
+            price_tick=None,
+            quantity_step=None,
+            minimum_quantity=None,
+            maximum_quantity=None,
+            minimum_notional=None,
+        )
+
+    async def fee_schedule(_instrument):
+        # Simulate the elapsed time after a bounded transient read retry.
+        clock.current += timedelta(seconds=6)
+        return FeeSchedule(
+            instrument=pair,
+            maker_fraction=Decimal("0.001"),
+            taker_fraction=Decimal("0.001"),
+            observed_at=clock.now_utc(),
+            source="synthetic",
+        )
+
+    monkeypatch.setattr(adapter, "_validate_account_order_eligibility", account_eligible)
+    monkeypatch.setattr(adapter, "get_ticker", ticker_for)
+    monkeypatch.setattr(adapter, "list_open_orders", no_open_orders)
+    monkeypatch.setattr(adapter, "_get_open_spot_algo_orders", no_algo_orders)
+    monkeypatch.setattr(adapter, "get_balances", balances)
+    monkeypatch.setattr(adapter, "_get_account_filters", account_filters)
+    monkeypatch.setattr(adapter, "get_symbol_rules", symbol_rules)
+    monkeypatch.setattr(adapter, "get_fee_schedule", fee_schedule)
+
+    market_buy = OrderRequest(
+        instrument=pair,
+        side=OrderSide.BUY,
+        order_type=OrderType.MARKET,
+        quantity=Decimal("0.1"),
+        client_order_id="preflight-stale-after-retry",
+        created_at=clock.now_utc(),
+        maximum_entry_unit_cost=Decimal("105"),
+    )
+
+    try:
+        with pytest.raises(ExchangeAdapterError) as stale:
+            await adapter.submit_order(market_buy)
+        assert stale.value.code is ExchangeErrorCode.UNAVAILABLE
+        assert post_calls == 0
+        assert not any(method == "POST" for method, _path in read_calls)
+        assert adapter._journal_get(market_buy.client_order_id) is None
+    finally:
+        await adapter.close()
+
