@@ -1938,6 +1938,59 @@ async def test_capped_buy_partial_snapshots_reconcile_after_restart(tmp_path) ->
 
 
 @pytest.mark.asyncio
+async def test_fill_timestamp_uses_persisted_parent_order_submission_time() -> None:
+    instrument = make_instrument()
+    clock = FakeClock()
+    module, _source = make_module(instrument, clock)
+    persisted_order = make_order(
+        instrument,
+        clock,
+        "persisted-order-time-boundary",
+    )
+    assert module.store.create_order(persisted_order, clock.now_utc())
+    stale_observed_at = clock.now_utc() - timedelta(seconds=1)
+    caller_order = OrderRequest(
+        instrument=instrument,
+        side=OrderSide.BUY,
+        order_type=OrderType.MARKET,
+        quantity=Decimal("1"),
+        client_order_id=persisted_order.client_order_id,
+        created_at=stale_observed_at,
+    )
+    stale_ticker = MarketTicker(
+        instrument,
+        stale_observed_at,
+        Decimal("100"),
+        Decimal("99"),
+        Decimal("100"),
+    )
+    before = _paper_money_snapshot(module)
+
+    with pytest.raises(
+        PaperPortfolioError,
+        match="outside order submission/fill time",
+    ):
+        module.store.apply_fill(
+            caller_order,
+            quantity=Decimal("1"),
+            price=Decimal("100"),
+            fee=Decimal("0"),
+            mark_price=Decimal("100"),
+            filled_at=clock.now_utc(),
+            ticker=stale_ticker,
+            fee_rate=Decimal("0"),
+            slippage_basis_points=Decimal("0"),
+        )
+
+    assert _paper_money_snapshot(module) == before
+    details = await module.get_order_details(persisted_order.client_order_id)
+    assert details is not None
+    assert details.result.status is OrderStatus.PENDING
+    assert details.fills == ()
+    await module.close()
+
+
+@pytest.mark.asyncio
 async def test_capped_buy_is_enforced_at_atomic_store_fill_boundary_before_mutation() -> None:
     instrument = make_instrument()
     clock = FakeClock()
