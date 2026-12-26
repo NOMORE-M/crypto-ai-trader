@@ -741,6 +741,7 @@ class SurgeEventExecutionResult:
     false_alert_class: Literal["late_target_only", "stop_first", "no_event"] | None
     naive_breakout_source_row_id: str | None
     naive_breakout_feature_as_of: datetime | None
+    naive_breakout_is_early: bool
     replay: SurgeExecutionReplay | None
     replay_exclusion_reason: str | None
     entry_order_status: Literal["filled", "partial", "unfilled", "rejected"] | None
@@ -2783,18 +2784,12 @@ def _select_surge_event_alert(
 def _first_naive_breakout_row(
     series: SurgeSymbolSeries,
     episode_rows: Sequence[SurgeCohortRow],
-    legacy_forecasts: Mapping[tuple[str, datetime, str], SurgeForecastObservation],
-    candle_index: Mapping[datetime, int],
+    horizon: timedelta,
     config: SurgeEvaluationConfig,
 ) -> SurgeCohortRow | None:
-    """Find the earliest existing row-level naive-breakout alert in this Q episode."""
+    """Find the earliest eligible cohort row crossing its own 12-bar base high."""
     for row in episode_rows:
-        point = legacy_forecasts.get(
-            (row.instrument_key, row.feature_as_of, row.horizon)
-        )
-        if point is None:
-            continue
-        window, _ = _resolve_surge_window(series, point, candle_index, config)
+        window = _event_window_for_row(series, row, horizon, config)
         if window is not None and window.feature_candle.close > window.base_high:
             return row
     return None
@@ -2822,7 +2817,7 @@ def _event_window_for_row(
     )
     if candle_index is None or candle_index < config.base_lookback_bars:
         return None
-    future, exclusion = _conditional_future_window(series, candle_index, horizon)
+    future, _ = _conditional_future_window(series, candle_index, horizon)
     if future is None:
         return None
     base = series.candles[candle_index - config.base_lookback_bars:candle_index]
@@ -2905,6 +2900,12 @@ def _build_surge_event_execution_result(
         if exit_complete and exit_order is not None else None
     )
     low = source_row.base_low
+    naive_is_early = bool(
+        naive_row is not None
+        and target_upper_bound is not None
+        and naive_row.feature_as_of < target_upper_bound
+        and timedelta(0) <= target_upper_bound - naive_row.outcome_start_at <= event.tau
+    )
     entry_low_quality = (
         (entry_value - low) / (event_high - low)
         if (
@@ -2971,6 +2972,7 @@ def _build_surge_event_execution_result(
         false_alert_class=event.false_alert_class,
         naive_breakout_source_row_id=naive_row.row_id if naive_row is not None else None,
         naive_breakout_feature_as_of=naive_row.feature_as_of if naive_row is not None else None,
+        naive_breakout_is_early=naive_is_early,
         replay=replay,
         replay_exclusion_reason=exclusion,
         entry_order_status=entry.status if entry is not None else None,
@@ -3035,25 +3037,7 @@ def _summarise_surge_event_executions(
         event for event in events if event.naive_breakout_feature_as_of is not None
     ]
     naive_detected = [
-        event for event in early_events
-        if (
-            event.naive_breakout_feature_as_of is not None
-            and event.target_time_upper_bound is not None
-            and event.naive_breakout_feature_as_of < event.target_time_upper_bound
-            and timedelta(0) <= (
-                event.target_time_upper_bound
-                - next(
-                    row.outcome_start_at for row in ()  # replaced below
-                )
-            ) <= event.tau
-        )
-    ] if False else [
-        event for event in early_events
-        if (
-            event.naive_breakout_feature_as_of is not None
-            and event.target_time_upper_bound is not None
-            and event.naive_breakout_feature_as_of < event.target_time_upper_bound
-        )
+        event for event in early_events if event.naive_breakout_is_early
     ]
     naive_false_alerts = [
         event for event in events
@@ -3200,22 +3184,6 @@ def evaluate_surge_event_execution(
     forecasts, _forecast_exclusions = _index_surge_event_forecasts(series, windows_by_horizon)
     rows_by_episode_horizon = _index_surge_event_rows(cohort) if cohort.episodes else {}
     series_by_instrument = {_instrument_key(item.instrument): item for item in series}
-    legacy_forecasts: dict[tuple[str, datetime, str], SurgeForecastObservation] = {}
-    for item in series:
-        for point in item.forecasts:
-            key = (
-                _instrument_key(item.instrument),
-                _aware_utc(point.features.as_of),
-                point.forecast.horizon.name,
-            )
-            if key in legacy_forecasts:
-                raise ValueError("Duplicate legacy forecast row in event execution input.")
-            legacy_forecasts[key] = point
-    candle_indexes = {
-        key: {_aware_utc(candle.close_time): index for index, candle in enumerate(item.candles)}
-        for key, item in series_by_instrument.items()
-    }
-
     execution_events: list[SurgeEventExecutionResult] = []
     execution_exclusions: dict[str, int] = defaultdict(int)
     threshold = (
@@ -3230,8 +3198,7 @@ def evaluate_surge_event_execution(
             event, event_rows, forecasts, threshold=threshold
         )
         naive_row = _first_naive_breakout_row(
-            item, event_rows, legacy_forecasts,
-            candle_indexes[event.instrument_key], selected_config,
+            item, event_rows, horizon_durations[event.horizon], selected_config
         )
         result = _build_surge_event_execution_result(
             event, event_rows, item, selected_alert, naive_row,
