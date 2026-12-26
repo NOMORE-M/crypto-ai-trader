@@ -1036,6 +1036,10 @@ def select_early_warning_threshold(
     for index, day_set in enumerate(partition_day_sets):
         if any(day_set & other for other in partition_day_sets[index + 1:]):
             raise ValueError("Complete UTC cohort days must be disjoint across all partitions.")
+    if days and validation_days and max(days) >= min(validation_days):
+        raise ValueError(
+            "Validation-audit complete days must be strictly later than calibration-fit days."
+        )
     row_day_sets = (
         {row.feature_as_of.date() for row in calibration_fit_rows},
         {row.feature_as_of.date() for row in validation_audit_rows},
