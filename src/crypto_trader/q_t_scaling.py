@@ -183,16 +183,20 @@ def fit_qt_feature_scaler(training_rows: QTTrainingRows) -> QTFeatureScaler:
     try:
         with localcontext(_DECIMAL_CONTEXT):
             for column_index, feature_name in enumerate(first.continuous_feature_names):
-                observed = tuple(
-                    row.raw_values[column_index]
-                    for row in validated_rows
-                    if not row.missingness_bits[column_index]
-                )
-                if not observed:
+                numeric_values: list[Decimal] = []
+                for row in validated_rows:
+                    if row.missingness_bits[column_index]:
+                        continue
+                    value = row.raw_values[column_index]
+                    if value is None:
+                        raise QTScalingValidationError(
+                            f"training_value_missing_without_flag:{feature_name}"
+                        )
+                    numeric_values.append(value)
+                if not numeric_values:
                     raise QTScalingValidationError(
                         f"training_column_all_missing:{feature_name}"
                     )
-                numeric_values = tuple(value for value in observed if value is not None)
                 count = len(numeric_values)
                 mean = sum(numeric_values, start=_ZERO) / Decimal(count)
                 variance = sum(
@@ -231,6 +235,7 @@ def transform_qt_feature_row(
     """Impute missing values with train means, scale continuous values, keep flags."""
     if type(scaler) is not QTFeatureScaler:
         raise QTScalingValidationError("invalid_scaler_type")
+    _validate_fitted_scaler(scaler)
     validated = _validate_scaling_row(row)
     if (
         validated.schema_id != scaler.schema_id
@@ -245,8 +250,6 @@ def transform_qt_feature_row(
         len(scaler.means) != continuous_width
         or len(scaler.scales) != continuous_width
         or len(scaler.non_missing_counts) != continuous_width
-        or any(not value.is_finite() for value in scaler.means)
-        or any(not value.is_finite() or value <= _ZERO for value in scaler.scales)
     ):
         raise QTScalingValidationError("fitted_scaler_state_invalid")
 
@@ -278,6 +281,71 @@ def transform_qt_feature_row(
         instrument_identity=validated.instrument_identity,
         values=(*scaled_values, *missingness_values),
     )
+
+
+def _validate_fitted_scaler(scaler: QTFeatureScaler) -> None:
+    if type(scaler.schema_version) is not int:
+        raise QTScalingValidationError("fitted_scaler_schema_version_invalid")
+    if type(scaler.training_row_count) is not int or scaler.training_row_count <= 0:
+        raise QTScalingValidationError("fitted_scaler_training_row_count_invalid")
+    if (
+        type(scaler.decimal_precision) is not int
+        or scaler.decimal_precision != QT_SCALER_DECIMAL_PRECISION
+    ):
+        raise QTScalingValidationError("fitted_scaler_decimal_precision_invalid")
+
+    if scaler.schema_id == QT_FEATURE_V1_SCHEMA_ID:
+        expected = (
+            QT_FEATURE_SCHEMA_VERSION,
+            QT_CONTINUOUS_FEATURE_NAMES,
+            QT_MISSINGNESS_FEATURE_NAMES,
+            QT_VECTOR_FEATURE_NAMES,
+        )
+    elif scaler.schema_id == QT_FEATURE_V2_CANDIDATE_SCHEMA_ID:
+        expected = (
+            QT_FEATURE_V2_CANDIDATE_SCHEMA_VERSION,
+            QT_V2_CONTINUOUS_FEATURE_NAMES,
+            QT_V2_MISSINGNESS_FEATURE_NAMES,
+            QT_V2_VECTOR_FEATURE_NAMES,
+        )
+    else:
+        raise QTScalingValidationError("fitted_scaler_schema_invalid")
+
+    version, continuous_names, missingness_names, feature_names = expected
+    if (
+        scaler.schema_version != version
+        or scaler.continuous_feature_names != continuous_names
+        or scaler.missingness_feature_names != missingness_names
+        or scaler.feature_names != feature_names
+    ):
+        raise QTScalingValidationError("fitted_scaler_schema_invalid")
+    width = len(continuous_names)
+    if (
+        not isinstance(scaler.means, tuple)
+        or not isinstance(scaler.scales, tuple)
+        or not isinstance(scaler.non_missing_counts, tuple)
+        or len(scaler.means) != width
+        or len(scaler.scales) != width
+        or len(scaler.non_missing_counts) != width
+    ):
+        raise QTScalingValidationError("fitted_scaler_state_invalid")
+    for mean, scale, count in zip(
+        scaler.means,
+        scaler.scales,
+        scaler.non_missing_counts,
+        strict=True,
+    ):
+        if (
+            not isinstance(mean, Decimal)
+            or not mean.is_finite()
+            or not isinstance(scale, Decimal)
+            or not scale.is_finite()
+            or scale <= _ZERO
+            or type(count) is not int
+            or count <= 0
+            or count > scaler.training_row_count
+        ):
+            raise QTScalingValidationError("fitted_scaler_state_invalid")
 
 
 def _validate_scaling_row(row: QTScalingRow) -> QTScalingRow:
