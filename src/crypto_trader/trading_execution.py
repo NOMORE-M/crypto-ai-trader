@@ -1555,9 +1555,24 @@ class SQLitePaperTradingStore:
             not isinstance(price, Decimal)
             or not price.is_finite()
             or price <= _ZERO
-            or not isinstance(basis, str)
+            or basis not in {"symbol_reference", "last_trade", "vwap"}
             or not isinstance(source, str)
+            or not source
             or not isinstance(observed_at, datetime)
+            or not isinstance(source_as_of, datetime)
+            or source_as_of > observed_at
+            or (
+                basis == "symbol_reference"
+                and avg_price_minutes is not None
+            )
+            or (
+                basis == "last_trade"
+                and avg_price_minutes != 0
+            )
+            or (
+                basis == "vwap"
+                and avg_price_minutes != 5
+            )
         ):
             raise ValueError("Venue filter reference evidence is malformed.")
         return json.dumps(
@@ -3698,6 +3713,25 @@ class SQLitePaperTradingStore:
                     if isinstance(raw_rows, list) else ()
                 )
                 expected_types = tuple(sorted(set(raw_types)))
+                known_filter_types = {
+                    "PRICE_FILTER",
+                    "LOT_SIZE",
+                    "MARKET_LOT_SIZE",
+                    "MIN_NOTIONAL",
+                    "NOTIONAL",
+                    "PERCENT_PRICE",
+                    "PERCENT_PRICE_BY_SIDE",
+                    "MAX_NUM_ORDERS",
+                    "EXCHANGE_MAX_NUM_ORDERS",
+                    "MAX_POSITION",
+                    "ICEBERG_PARTS",
+                    "MAX_NUM_ALGO_ORDERS",
+                    "MAX_NUM_ICEBERG_ORDERS",
+                    "TRAILING_DELTA",
+                }
+                expected_unknown_types = tuple(
+                    sorted(set(expected_types) - known_filter_types)
+                )
                 expected_duplicates = tuple(
                     sorted(
                         filter_type for filter_type in set(raw_types)
@@ -3724,7 +3758,7 @@ class SQLitePaperTradingStore:
                     == f"{snapshot['base_asset']}{snapshot['quote_asset']}"
                     and filter_types == expected_types
                     and duplicate_types == expected_duplicates
-                    and set(unknown_types).issubset(set(expected_types))
+                    and unknown_types == expected_unknown_types
                     and len(filter_types) == len(set(filter_types))
                     and all(isinstance(item, str) and item for item in filter_types)
                     and all(isinstance(item, str) and item for item in unknown_types)
@@ -3776,7 +3810,9 @@ class SQLitePaperTradingStore:
                 )
                 and observed is not None
                 and observed <= evaluation_at
-                and (source_as_of is None or source_as_of <= observed)
+                and source_as_of is not None
+                and source_as_of <= observed
+                and (basis != "symbol_reference" or minutes is None)
                 and (basis != "vwap" or minutes == 5)
                 and (basis != "last_trade" or minutes == 0)
             )
