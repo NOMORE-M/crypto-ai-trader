@@ -359,13 +359,13 @@ def test_future_availability_timestamp_is_excluded_from_feature_row() -> None:
     ("received_at", "available_at", "reason"),
     [
         (
-            BASE + FIVE_MINUTES * 21,
+            BASE + FIVE_MINUTES * 21 - timedelta(milliseconds=2),
             BASE + FIVE_MINUTES * 21 + timedelta(milliseconds=100),
             "microstructure_received_before_feature_close",
         ),
         (
-            BASE + FIVE_MINUTES * 20 + timedelta(seconds=1),
-            BASE + FIVE_MINUTES * 20 + timedelta(milliseconds=500),
+            BASE + FIVE_MINUTES * 21 + timedelta(milliseconds=500),
+            BASE + FIVE_MINUTES * 21 + timedelta(milliseconds=100),
             "microstructure_available_before_receive",
         ),
         (
