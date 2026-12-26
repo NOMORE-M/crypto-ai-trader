@@ -29,6 +29,7 @@ from crypto_trader.surge_evaluation import (
     build_surge_conditional_cohort,
     default_surge_early_windows,
     evaluate_surge_event_episodes,
+    evaluate_surge_event_execution,
     evaluate_surge_universe,
     simulate_surge_execution_path,
     simulate_surge_market_order,
@@ -1198,6 +1199,10 @@ def make_q_early_forecast(
 def make_q_event_series(
     *,
     target: bool,
+    symbol: str = "QEVENT/USDT",
+    unseen: bool = False,
+    probability_by_index: Mapping[int, Decimal] | None = None,
+    increments: bool = True,
     generated_at_by_index: Mapping[int, datetime] | None = None,
     feature_available_at_by_index: Mapping[int, datetime] | None = None,
     inference_started_at_by_index: Mapping[int, datetime] | None = None,
@@ -1205,7 +1210,8 @@ def make_q_event_series(
     forecast_available_at_by_index: Mapping[int, datetime] | None = None,
     forecast_indices: tuple[int, ...] = (12, 13),
 ) -> SurgeSymbolSeries:
-    instrument = make_instrument("QEVENT/USDT")
+    instrument = make_instrument(symbol, increments=increments)
+    probabilities = probability_by_index or {}
     candles = [
         make_candle(instrument, index, "100", "100.4", "99.6", "100.2")
         for index in range(20)
@@ -1243,7 +1249,7 @@ def make_q_event_series(
             observation = make_event_forecast(
                 instrument,
                 candles[index],
-                probability=Decimal("0.90"),
+                probability=probabilities.get(index, Decimal("0.90")),
                 generated_at=generated.get(index),
                 horizon=horizon,
             )
@@ -1265,6 +1271,7 @@ def make_q_event_series(
         timeframe="5m",
         candles=tuple(candles),
         forecasts=tuple(forecasts_list),
+        unseen_instrument=unseen,
         early_forecasts=tuple(early_forecasts),
     )
 
