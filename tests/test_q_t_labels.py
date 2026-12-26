@@ -506,7 +506,7 @@ def test_adjacent_rows_reuse_evaluator_episode_id_and_rearmed_episode_differs() 
 
     # A later eligible row after the evaluator's reset/re-arm boundary starts
     # a new physical episode and is supplied a distinct episode ID.
-    rearmed_row = make_feature_row(feature_index=34)
+    rearmed_row = make_feature_row(feature_index=35)
     rearmed_episode_start = rearmed_row.feature_as_of
     rearmed_episode_id = make_q_episode_id(rearmed_row, rearmed_episode_start)
     rearmed_label = only_label(
