@@ -395,6 +395,10 @@ class QTEarlyForecastObservation:
 
         features = self.observation.features
         forecast = self.observation.forecast
+        if self.probabilities.any_surge_probability != forecast.surge_probability:
+            raise ValueError(
+                "Four-state p(early)+p(late) must match the source full-surge probability."
+            )
         if features.timeframe != "5m":
             raise ValueError("Q_t early forecasts require the fixed 5m timeframe.")
         if (
