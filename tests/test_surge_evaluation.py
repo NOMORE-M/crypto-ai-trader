@@ -1681,6 +1681,45 @@ def test_same_candle_target_stop_collision_remains_stop_first() -> None:
     assert target_row.target_touch_lower_bound_at is None
     assert target_row.target_touch_upper_bound_at is None
 
+
+
+def test_event_execution_preserves_ambiguous_warning_and_entry_timing() -> None:
+    initial = make_q_event_series(target=True)
+    available_at = initial.candles[14].open_time + timedelta(minutes=2)
+    series = make_q_event_series(
+        target=True,
+        forecast_indices=(12,),
+        forecast_available_at_by_index={12: available_at},
+    )
+    point = series.early_forecasts[0]
+    entry_quotes, exit_quotes = _event_execution_quote_maps(series, point)
+    cohort = build_surge_conditional_cohort(
+        (series,), horizons=(("15m", timedelta(minutes=15)),)
+    )
+    report = evaluate_surge_event_execution(
+        (series,),
+        cohort,
+        entry_quotes,
+        exit_quotes,
+        early_probability_threshold=Decimal("0.40"),
+        tau_variants={"15m": (("ten", timedelta(minutes=10)),)},
+    )
+
+    event = report.events[0]
+    metrics = report.by_horizon_window["15m|ten"]
+    assert event.is_early_event is True
+    assert event.first_warning_available_at is None
+    assert event.first_alert_available_at == available_at
+    assert event.selected_alert_kind == "ambiguous_timing"
+    assert event.warning_timing_certainty == "AMBIGUOUS"
+    assert event.entry_timing_certainty == "AMBIGUOUS"
+    assert event.actionable_entry is False
+    assert event.entry_low_quality is None
+    assert metrics.eligible_early_event_count == 1
+    assert metrics.detected_early_event_count == 0
+    assert metrics.actionable_entry_count == 0
+    assert metrics.warning_timing_ambiguous_count == 1
+
 def test_event_execution_compares_one_naive_breakout_per_episode_without_replaying_it() -> None:
     series = make_q_event_series(target=True)
     candles = list(series.candles)

@@ -174,12 +174,16 @@ class EarlyWarningScoreRow:
             )
         if (self.target_touch_lower_bound_at is None) != (self.target_touch_upper_bound_at is None):
             raise ValueError("Both target-touch interval bounds must be supplied together.")
-        if self.target_touch_lower_bound_at is None:
+        lower_value = self.target_touch_lower_bound_at
+        upper_value = self.target_touch_upper_bound_at
+        if lower_value is None:
             if self.target_touch_at is not None:
                 raise ValueError("target_touch_at cannot stand in for a missing interval lower bound.")
         else:
-            lower = _aware_utc(self.target_touch_lower_bound_at, "target_touch_lower_bound_at")
-            upper = _aware_utc(self.target_touch_upper_bound_at, "target_touch_upper_bound_at")
+            if upper_value is None:
+                raise ValueError("Both target-touch interval bounds must be supplied together.")
+            lower = _aware_utc(lower_value, "target_touch_lower_bound_at")
+            upper = _aware_utc(upper_value, "target_touch_upper_bound_at")
             if lower < self.outcome_start_at or lower > upper:
                 raise ValueError("Target-touch interval must be ordered and after outcome_start_at.")
             if self.target_touch_at is not None and _aware_utc(self.target_touch_at, "target_touch_at") != upper:
@@ -628,8 +632,10 @@ def _score_one_episode(
         and target_upper is not None
         and target_lower <= first_alert.outcome_start_at + tau < target_upper
     )
-    if first_alert is None or target_lower is None or target_upper is None:
-        timing_certainty: Literal["EARLY", "AMBIGUOUS", "LATE", "MISSING"] = "MISSING"
+    if first_warning is not None:
+        timing_certainty: Literal["EARLY", "AMBIGUOUS", "LATE", "MISSING"] = "EARLY"
+    elif first_alert is None or target_lower is None or target_upper is None:
+        timing_certainty = "MISSING"
     elif first_alert.forecast_available_at is None:
         timing_certainty = "MISSING"
     elif first_alert.forecast_available_at < target_lower and tau_boundary_ambiguous:
@@ -949,11 +955,9 @@ def _threshold_metrics(
     detected_actionable_eq = [
         event.actionable_entry_low_quality for event in detected_events
     ]
-    complete_actionable_eq = (
-        [value for value in detected_actionable_eq if value is not None]
-        if all(value is not None for value in detected_actionable_eq)
-        else []
-    )
+    complete_actionable_eq = [
+        value for value in detected_actionable_eq if value is not None
+    ]
     leads = [event.warning_lead_seconds for event in detected_events]
     complete_leads = (
         [value for value in leads if value is not None]

@@ -2652,8 +2652,10 @@ def _score_surge_event_episode(
         and target_upper is not None
         and target_lower <= first_alert_row.outcome_start_at + tau < target_upper
     )
-    if first_alert is None or target_lower is None or target_upper is None:
-        timing_certainty: Literal["EARLY", "AMBIGUOUS", "LATE", "MISSING"] = "MISSING"
+    if first_warning is not None:
+        timing_certainty: Literal["EARLY", "AMBIGUOUS", "LATE", "MISSING"] = "EARLY"
+    elif first_alert is None or target_lower is None or target_upper is None:
+        timing_certainty = "MISSING"
     elif first_alert[0] < target_lower and tau_boundary_ambiguous:
         timing_certainty = "AMBIGUOUS"
     elif first_alert[0] < target_lower:
@@ -3158,6 +3160,7 @@ def _assess_event_execution_fill(
     SurgeOrderExecution | None,
     SurgeOrderExecution | None,
     bool,
+    bool,
     Literal["EARLY", "AMBIGUOUS", "LATE", "MISSING"],
     bool,
     Decimal | None,
@@ -3207,7 +3210,8 @@ def _assess_event_execution_fill(
         if exit_complete and exit_order is not None else None
     )
     return (
-        entry, exit_order, cost_complete, timing, cap_respected, entry_value, exit_value
+        entry, exit_order, entry_complete, cost_complete, timing,
+        cap_respected, entry_value, exit_value
     )
 
 
@@ -3285,6 +3289,7 @@ def _build_surge_event_execution_result(
     (
         entry,
         exit_order,
+        entry_complete,
         cost_complete,
         entry_timing,
         entry_cap_respected,

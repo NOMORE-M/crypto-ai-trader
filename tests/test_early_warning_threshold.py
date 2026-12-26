@@ -592,7 +592,11 @@ def test_warning_inside_or_at_target_interval_is_not_definitely_early() -> None:
         (upper + timedelta(seconds=1), "LATE"),
     ):
         changed = tuple(
-            replace(row, forecast_available_at=available_at)
+            replace(
+                row,
+                forecast_available_at=available_at,
+                entry_quality_evidence=None,
+            )
             if row.q_episode_id == "fit-early-000"
             else row
             for row in fit_rows
@@ -637,6 +641,7 @@ def test_actionable_entry_requires_complete_filled_entry_before_target_and_eq_be
     assert metrics.detected_event_count == 20
     assert metrics.actionable_entry_count == 19
     assert metrics.actionable_entry_recall == Decimal("0.95")
+    assert metrics.median_actionable_entry_low_quality == Decimal("0.20")
 
     changed_eq = tuple(
         replace(

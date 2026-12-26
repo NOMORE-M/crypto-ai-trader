@@ -110,12 +110,16 @@ class QTOutcomeLabel:
             raise QTLabelValidationError("unknown_label_status")
         if (self.target_touch_lower_bound_at is None) != (self.target_touch_upper_bound_at is None):
             raise QTLabelValidationError("target_touch_interval_bounds_incomplete")
-        if self.target_touch_lower_bound_at is None:
+        lower_value = self.target_touch_lower_bound_at
+        upper_value = self.target_touch_upper_bound_at
+        if lower_value is None:
             if self.target_touch_at is not None:
                 raise QTLabelValidationError("target_touch_alias_without_interval")
         else:
-            lower = _aware_utc(self.target_touch_lower_bound_at, "target_touch_lower_bound_at")
-            upper = _aware_utc(self.target_touch_upper_bound_at, "target_touch_upper_bound_at")
+            if upper_value is None:
+                raise QTLabelValidationError("target_touch_interval_bounds_incomplete")
+            lower = _aware_utc(lower_value, "target_touch_lower_bound_at")
+            upper = _aware_utc(upper_value, "target_touch_upper_bound_at")
             if lower > upper or self.target_touch_at != upper:
                 raise QTLabelValidationError("target_touch_interval_invalid")
             object.__setattr__(self, "target_touch_lower_bound_at", lower)
