@@ -2436,6 +2436,75 @@ async def test_paper_fill_persists_side_specific_quote_and_cost_assumptions(tmp_
 
 
 @pytest.mark.asyncio
+async def test_buy_partial_fill_vwap_and_fees_use_each_actual_ask_not_last_price() -> None:
+    instrument = make_instrument()
+    clock = FakeClock()
+    module, source = make_module(
+        instrument,
+        clock,
+        fee_rate=Decimal("0.001"),
+        slippage_basis_points=Decimal("100"),
+        maximum_fill_quantity_per_tick=Decimal("0.4"),
+    )
+    source.set_quote(instrument, last="80", bid="79", ask="101")
+    first = await module.submit_order(
+        make_order(instrument, clock, "buy-per-fill-ask-cost", quantity="1")
+    )
+    assert first.status is OrderStatus.PARTIALLY_FILLED
+    assert first.filled_quantity == Decimal("0.4")
+
+    clock.advance(timedelta(seconds=1))
+    source.set_quote(instrument, last="90", bid="89", ask="106")
+    second = (await module.process_open_orders())[0]
+    assert second.status is OrderStatus.PARTIALLY_FILLED
+    assert second.filled_quantity == Decimal("0.8")
+
+    clock.advance(timedelta(seconds=1))
+    source.set_quote(instrument, last="95", bid="94", ask="111")
+    third = (await module.process_open_orders())[0]
+    assert third.status is OrderStatus.FILLED
+    assert third.filled_quantity == Decimal("1")
+
+    details = await module.get_order_details("buy-per-fill-ask-cost")
+    assert details is not None
+    assert [fill.quantity for fill in details.fills] == [
+        Decimal("0.4"),
+        Decimal("0.4"),
+        Decimal("0.2"),
+    ]
+    assert [fill.reference_price for fill in details.fills] == [
+        Decimal("101"),
+        Decimal("106"),
+        Decimal("111"),
+    ]
+    assert [fill.quote_last_price for fill in details.fills] == [
+        Decimal("80"),
+        Decimal("90"),
+        Decimal("95"),
+    ]
+    assert [fill.price for fill in details.fills] == [
+        Decimal("102.01"),
+        Decimal("107.06"),
+        Decimal("112.11"),
+    ]
+    assert [fill.fee_amount for fill in details.fills] == [
+        Decimal("0.040804"),
+        Decimal("0.042824"),
+        Decimal("0.022422"),
+    ]
+    assert all(fill.quote_observed_at == fill.filled_at for fill in details.fills)
+    assert details.result.average_fill_price == Decimal("106.05")
+    assert details.result.fee_amount == Decimal("0.10605")
+    total_quote_debit = sum(
+        (fill.quantity * fill.price + fill.fee_amount for fill in details.fills),
+        start=Decimal("0"),
+    )
+    assert total_quote_debit == Decimal("106.15605")
+    assert (await module.reconcile()).consistent
+    await module.close()
+
+
+@pytest.mark.asyncio
 async def test_reduce_only_sell_fill_persists_bid_reference_and_nullable_ask() -> None:
     instrument = make_instrument()
     clock = FakeClock()

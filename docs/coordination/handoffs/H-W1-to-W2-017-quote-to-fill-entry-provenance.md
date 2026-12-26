@@ -1,0 +1,46 @@
+# H-W1-to-W2-017 — Quote-to-fill timing and BUY entry-price provenance
+
+**From:** W1  
+**To:** W2  
+**Related:** W1 issue #463; W1 #456 and H-W1-to-W2-016.  
+**Status:** W1-owned adapter correction and synthetic characterization authored; shared replay identity/timestamp alignment handed to W2. No W2 files changed.
+
+## Current-main evidence matrix
+
+Baseline main at task start: 73e85aedec575f2eb22752f4e96095aea30d1cb2.
+
+| Evidence | Source trace | Classification |
+|---|---|---|
+| Intent vs order submission | OrderRequest.created_at exists in foundation.py:638-674. W1 trading_execution.py:4401-4418 samples local now at submit entry and persists that through SQLitePaperTradingStore.create_order at :1399-1474; it does not persist the caller's OrderRequest.created_at. | **APPROXIMATION** — durable intent/forecast availability is not retained; only local submit-start is retained. Paper cannot independently measure forecast-available-to-submit latency. |
+| Paper quote availability | W1 exchanges/binance/spot.py:398-410 delegates the ticker fetch and enforces a maximum age (default 5s). W2 market_intelligence.py:1298-1314 normalizes /api/v3/ticker/24hr and stamps local receipt time. W1 trading_execution.py:4481-4515, 4649-4679 obtains and validates a same-instrument ticker after order persistence. | **SUPPORTED** for local receive time and instrument/freshness check on each call; **UNKNOWN** for native quote event time or snapshot identity. A five-second freshness limit is not a contemporaneous-fill guarantee. |
+| Paper submission-to-first/full fill | paper_orders.created_at plus paper_fills.filled_at and fill sequence provide local submit-start-to-first-fill and submit-start-to-last-fill intervals. Per-fill quote receive time is separately stored. | **SUPPORTED** as local simulator elapsed time, not real exchange/network acknowledgement latency. |
+| Paper BUY reference and fill price | W1 trading_execution.py:4757-4812, 4834-4933 prices BUY from ask (not last trade), applies configured slippage once and rounds upward to tick. trading_execution.py:2746-2808 persists each fill's raw ask reference, last, execution price and quantity. | **SUPPORTED** for simulator ask basis and configured execution transform. |
+| Spread paid / fill slippage | Each paper fill stores ask and actual execution price; when bid is present, same-snapshot spread is ask-bid. Configured slippage and tick rounding are persisted, so the simulator's modeled adverse increment can be reconstructed from ask to fill. | **SUPPORTED** as a deterministic model decomposition; **UNKNOWN** as realized market impact, depth-walk cost or queue slippage. |
+| Paper fees / all-in unit cost | W1 trading_execution.py:4920-4933, 2955-3036 calculates fee as actual fill quantity × actual execution price × configured fee rate in quote currency. Order response aggregates fill quantity, VWAP and total fee. | **SUPPORTED** for configured quote-only paper fees and the all-in debit reconstructed from fills. It is not actual account commission-asset parity. |
+| Partial fills / changing quotes | W1 trading_execution.py:4893-4933, 5029-5165 processes each slice with that refresh's validated ticker. paper_fills stores one row per slice; _audit_order_fill_consistency and _audit_fill_quote_provenance at :3482-3624 rebuild quantities, VWAP, fees and execution-price consistency. | **SUPPORTED** for per-slice price/fee/quote-receipt provenance. **UNKNOWN** for a native snapshot ID/sequence or a persisted per-snapshot size-consumption budget; see #456 / H-W1-to-W2-016. |
+| Binance preflight BUY reference | W1 exchanges/binance/spot.py:1911-2021 fetches a ticker for preflight, then performs account/open-order/balance/filter/fee requests before POST. MARKET BUY now requires an ask before that work; LIMIT BUY retains its submitted limit price. | **SUPPORTED** for initial preflight reference and fail-closed missing-ask behavior. **APPROXIMATION** for proximity to POST: several requests can elapse after the ticker and there is no final fresh-ask check immediately before POST. |
+| Binance order VWAP / timestamp | W1 exchanges/binance/spot.py:2764-2794 reads executedQty and cummulativeQuoteQty to derive aggregate VWAP; updated_at is chosen from updateTime, fallback transactTime, fallback local now. | **SUPPORTED** for aggregate quantity/notional-derived VWAP when returned. **APPROXIMATION** for the single updated_at because its meaning changes by fallback; local response receipt is not separately recorded. Individual venue trade timestamps are absent from OrderResult. |
+| Binance per-trade prices / fees | W1 exchanges/binance/spot.py:1493-1595 fetches/deduplicates myTrades, validates commissions and aggregates amounts by asset; :2289-2320 enriches aggregate OrderResult. | **SUPPORTED** for aggregate commissions by asset when complete trade history exists. **UNKNOWN** from the normalized result for each trade ID, price, quantity, event time and commission linkage; trade rows are consumed for aggregation but not retained in the result. |
+| W2 signal-to-submit replay link | W2 surge_evaluation.py:528-610 has synthetic SurgeExecutionQuoteEvent, SurgeExecutionFill, SurgeOrderExecution and SurgeExecutionReplay. W2 docs/research/20261226-w2-447-qt-forecast-availability-contract.md defines forecast_available_at separately from event-time generated_at. | **SUPPORTED** in the synthetic DTO for forecast availability, local order submit, simulated quote receipt/fill and synthetic fill fields. **UNKNOWN** for joining that availability/episode/replay identity to W1's persisted paper client_order_id or exchange order/trade IDs; no runtime event linkage is wired. |
+
+## W1-owned correction and synthetic regression
+
+The Binance MARKET BUY preflight previously used ticker.ask_price or ticker.last_price (spot.py before the correction around lines 1913-1918). A missing ask could therefore use the last trade for balance/notional preflight even though it is not an executable BUY quote. The W1 branch now rejects a MARKET BUY with a missing ask as ExchangeErrorCode.UNAVAILABLE before open-order, balance, symbol-filter or fee preflight and before journal/POST. LIMIT BUY retains its submitted limit_price basis.
+
+The paper regression uses three synthetic quote/partial-fill slices. It verifies that each execution price is derived from that slice's ask plus configured slippage/tick rule, that each fee is fill quantity × actual execution price × fee rate, and that final VWAP, aggregate fee and quote debit reconcile. Last-trade values are deliberately different from asks. This proves the deterministic paper formula only; it does not establish market impact or real fills.
+
+## W2 replay alignment request
+
+Do not create a second W1 replay DTO or edit W2 code. Please carry the following into the next W2 replay-contract revision using the existing immutable types:
+
+- Preserve QTEarlyForecastObservation.forecast_available_at as the signal's actual local availability time. Keep it separate from model event-time generated_at, feature cutoff and next-candle event anchor.
+- Preserve SurgeExecutionReplay.entry_order_submitted_at and add/retain a stable client_order_id / replay-to-order correlation key when a concrete paper order exists. The paper order must not infer alert availability from OrderRequest.created_at.
+- Extend the existing SurgeExecutionQuoteEvent provenance (rather than adding another DTO) with nullable snapshot_id, source_event_at and source_update_id. For REST top-of-book where there is no native event time/sequence, keep native fields NULL and use a provider-assigned unique local snapshot identity; a cached copy retains that identity. Reconcile with H-W1-to-W2-016.
+- Keep received_at as local quote availability; keep simulated_fill_at as a synthetic replay input, not a source venue timestamp or a claimed actual fill time.
+- Keep per-fill quote_received_at, fill_at, side, actual price, quantity, fee_paid and unit_value. For any separately approved future native-history scope, represent venue_trade_id, venue_trade_at, trade price/quantity, commission_amount and commission_asset as separately nullable venue evidence; never replace local fill/receipt times with venue event time.
+
+**Latency definitions:** signal availability → submit is entry_order_submitted_at - forecast_available_at; submit → first/full fill uses local order submit and first/last local fill times; ask-to-fill difference compares the contemporaneous ask with actual fill price, while keeping spread paid separate from configured slippage/tick effects; fee cost is calculated per fill. If required identifiers or endpoints are absent, the metric remains UNKNOWN rather than being synthesized.
+
+## Boundaries
+
+A best ask is a top-of-book price, not displayed quantity or guaranteed execution. W2 replay's displayed size is a synthetic upper bound only; it does not establish queue priority, full depth, depth walk, market impact, network delay, exchange acknowledgements or historical fills. No public calls, authenticated calls, owner runtime/data/stores, credentials, quote capture, backfill, model training, replay on real data, OOS/economic evaluation, threshold selection, promotion, testnet or live actions were used. #94 remains OPEN / NOT ACCEPTED; TOWNS remains hard-locked.

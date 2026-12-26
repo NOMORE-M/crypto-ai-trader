@@ -1911,6 +1911,15 @@ class BinanceSpotAdapter:
     async def _validate_order_submission_preflight(self, order: OrderRequest) -> None:
         """Validate live market constraints and available funds before journaling."""
         ticker = await self.get_ticker(order.instrument)
+        if (
+            order.side is OrderSide.BUY
+            and order.order_type is OrderType.MARKET
+            and ticker.ask_price is None
+        ):
+            raise ExchangeAdapterError(
+                ExchangeErrorCode.UNAVAILABLE,
+                "Binance Spot MARKET BUY preflight requires an executable ask quote.",
+            )
         price = order.limit_price or (
             ticker.ask_price or ticker.last_price
             if order.side is OrderSide.BUY

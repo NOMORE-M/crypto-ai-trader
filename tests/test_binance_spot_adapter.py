@@ -1543,6 +1543,153 @@ async def test_binance_submit_rejects_insufficient_available_balances_before_jou
 
 
 @pytest.mark.asyncio
+async def test_binance_market_buy_without_ask_fails_closed_and_limit_buy_uses_limit_price(
+    tmp_path,
+    monkeypatch,
+) -> None:
+    clock = FakeClock()
+    pair = instrument()
+    local = FakeLocalState(
+        ExchangeAccountSnapshot(
+            balances=(
+                ExchangeBalance("BTC", Decimal("0")),
+                ExchangeBalance("USDT", Decimal("1000")),
+            ),
+            positions=(),
+            open_orders=(),
+            observed_at=clock.now_utc(),
+        )
+    )
+    adapter = make_adapter(
+        httpx.MockTransport(
+            lambda request: pytest.fail(
+                f"Unexpected HTTP request during synthetic preflight: {request.method} {request.url}"
+            )
+        ),
+        clock,
+        pair,
+        allow_trading=True,
+        journal_path=str(tmp_path / "missing-ask-buy.sqlite3"),
+        local_state=local,
+    )
+    adapter._reconciled = True
+    events: list[str] = []
+    ticker = MarketTicker(
+        instrument=pair,
+        observed_at=clock.now_utc(),
+        last_price=Decimal("80"),
+        bid_price=Decimal("79"),
+        ask_price=None,
+    )
+
+    async def account():
+        events.append("account")
+        return {"canTrade": True, "permissions": ["SPOT"]}
+
+    async def ticker_for(_instrument):
+        events.append("ticker")
+        return ticker
+
+    monkeypatch.setattr(adapter, "_account", account)
+    monkeypatch.setattr(adapter, "get_ticker", ticker_for)
+
+    market_buy = OrderRequest(
+        instrument=pair,
+        side=OrderSide.BUY,
+        order_type=OrderType.MARKET,
+        quantity=Decimal("0.1"),
+        client_order_id="market-buy-without-ask",
+        created_at=clock.now_utc(),
+    )
+    try:
+        with pytest.raises(ExchangeAdapterError) as blocked:
+            await adapter.submit_order(market_buy)
+        assert blocked.value.code is ExchangeErrorCode.UNAVAILABLE
+        assert events == ["account", "ticker"]
+        assert adapter._journal_get(market_buy.client_order_id) is None
+
+        events.clear()
+        fees = FeeSchedule(
+            instrument=pair,
+            maker_fraction=Decimal("0.001"),
+            taker_fraction=Decimal("0.001"),
+            observed_at=clock.now_utc(),
+            source="synthetic",
+        )
+        rules = SymbolRules(
+            instrument=pair,
+            price_tick=None,
+            quantity_step=None,
+            minimum_quantity=None,
+            maximum_quantity=None,
+            minimum_notional=None,
+        )
+
+        async def no_open_orders(*_args, **_kwargs):
+            events.append("open_orders")
+            return ()
+
+        async def no_algo_orders():
+            events.append("algo_orders")
+            return ()
+
+        async def balances():
+            events.append("balances")
+            return (
+                ExchangeBalance("BTC", Decimal("0")),
+                ExchangeBalance("USDT", Decimal("1000")),
+            )
+
+        async def account_filters(_instrument):
+            events.append("account_filters")
+            return (), None, ()
+
+        async def symbol_rules(_instrument, *, account_symbol_filters=()):
+            events.append("symbol_rules")
+            return rules
+
+        async def no_percent_reference(*_args, **_kwargs):
+            events.append("percent_price_reference")
+            return None
+
+        async def fee_schedule(_instrument):
+            events.append("fee_schedule")
+            return fees
+
+        monkeypatch.setattr(adapter, "list_open_orders", no_open_orders)
+        monkeypatch.setattr(adapter, "_get_open_spot_algo_orders", no_algo_orders)
+        monkeypatch.setattr(adapter, "get_balances", balances)
+        monkeypatch.setattr(adapter, "_get_account_filters", account_filters)
+        monkeypatch.setattr(adapter, "get_symbol_rules", symbol_rules)
+        monkeypatch.setattr(adapter, "_get_percent_price_reference", no_percent_reference)
+        monkeypatch.setattr(adapter, "get_fee_schedule", fee_schedule)
+
+        limit_buy = order(clock, pair)
+        validate_available_balance = adapter._validate_available_balance
+
+        def assert_submitted_limit_price(candidate, available, reference_price, schedule):
+            assert candidate == limit_buy
+            assert reference_price == Decimal("100")
+            validate_available_balance(candidate, available, reference_price, schedule)
+
+        monkeypatch.setattr(adapter, "_validate_available_balance", assert_submitted_limit_price)
+        await adapter._validate_order_submission_preflight(limit_buy)
+        assert events == [
+            "ticker",
+            "open_orders",
+            "algo_orders",
+            "balances",
+            "account_filters",
+            "symbol_rules",
+            "percent_price_reference",
+            "fee_schedule",
+        ]
+        assert adapter._journal_get(limit_buy.client_order_id) is None
+    finally:
+        await adapter.close()
+
+
+@pytest.mark.asyncio
 async def test_binance_spot_reduce_only_sell_uses_local_inventory_without_venue_flag(
     tmp_path,
 ) -> None:
