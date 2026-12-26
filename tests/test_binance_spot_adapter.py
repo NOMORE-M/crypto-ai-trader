@@ -2724,7 +2724,7 @@ async def test_binance_filter_evidence_checks_notional_and_market_lot_size() -> 
 
 
 @pytest.mark.asyncio
-async def test_binance_market_notional_evidence_uses_reference_price_and_flags_independently() -> None:
+async def test_binance_market_notional_evidence_uses_reference_and_flags() -> None:
     clock = FakeClock()
     pair = instrument()
     filters = _complete_public_symbol_filters(
