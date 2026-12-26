@@ -139,26 +139,35 @@ power. Failure of any floor is NOT_EVALUABLE, not a pass based on zero
 observations. Partial calendar weeks may contribute to descriptive point
 rates, but not to the week-block bootstrap.
 
-For uncertainty, first aggregate all symbols, instrument-days and Q episodes
-within each UTC week into one cluster. Use 2,000 deterministic resamples of
-the full-week clusters with replacement. Report a two-sided 95% percentile
-interval for episode recall and the 95th percentile of the cluster-bootstrap
-false-alert rate. For the one-sided 95% false-alert upper bound, take the
-greater of that bootstrap percentile and a small-sample Garwood-style
-Poisson upper rate, using only the complete seven-day clusters for both
+For uncertainty, keep every instrument, symbol and Q episode from a UTC day
+inside that day cluster; do not resample rows or symbols independently. Form
+contiguous Monday-to-Sunday blocks of seven such day clusters, preserving
+within-day cross-symbol dependence and within-week dependence. Use 2,000
+deterministic resamples of the full-week blocks with replacement. Report a
+two-sided 95% percentile interval for episode recall and the 95th percentile
+of the block-bootstrap false-alert rate. For the one-sided 95% false-alert
+upper bound, take the greater of that bootstrap percentile and a small-sample
+Garwood Poisson upper rate, using only complete seven-day blocks for both
 bounds (partial weeks remain descriptive only). Inflate the latter's
 full-week effective-day exposure by the observed weekly Fano factor when it
-exceeds one; use the Wilson–Hilferty chi-square quantile approximation. This positive upper-bound
+exceeds one; use the Wilson–Hilferty chi-square quantile approximation for
+counts >=2. For 0 observed false alerts use the exact one-sided 95% upper
+count 2.995732273553991; for 1 observed alert use 4.743864518390577.
+Under the optimistic homogeneous-independent Poisson assumption, zero
+alerts require 30 complete days to push the bound below B=0.1/day, while one
+alert requires 47.5 days (48 whole days). Dependence, week blocks and
+overdispersion can require more; these bare exposure calculations never
+override the 70-day, 10-week and early-event support floors. This positive upper-bound
 floor prevents an all-zero observed false-alert count from being interpreted
 as certainty of a zero underlying rate. Events are clustered before
 resampling; individual symbols, rows or adjacent alerts are never treated as
 independent samples.
 
-The weekly-block method captures within-week cross-symbol and symbol/day
-clustering. It does not prove independence between distant weeks. Any
-material dependence beyond the seven-day block, unstable week coverage, or
-insufficient clusters makes the confidence statement provisional or
-NOT_EVALUABLE; do not shorten the block or relax the support floors after
+The day-clustered moving-week block method captures within-day cross-symbol
+dependence and dependence across each consecutive seven-day block. It does
+not prove independence between distant blocks. Any material dependence
+beyond the seven-day block, unstable week coverage, or insufficient
+clusters makes the confidence statement provisional or NOT_EVALUABLE; do not shorten the block or relax the support floors after
 looking at outcomes. Report both the point false-alert rate and its upper
 bound, recall and its interval, event counts, complete days/weeks, and
 false-alert classes (late_target_only, stop_first, no_event).
@@ -199,13 +208,19 @@ Keep per-H/tau reports separate.
 
 src/crypto_trader/early_warning_threshold.py is a pure research helper over
 already-calibrated four-state probability observations and supplied complete
-scan-day ledgers. It does not fit a model or calibration, change inference,
-labels, features, schema versions, training, forecasts, decisions, execution
-or promotion paths. The existing surge_probability and the legacy event
-evaluator's 0.70 behavior remain unchanged.
+scan-day ledgers. The Q-episode event evaluator's primary alert and
+false-alert budget use only early_probability; its execution-row fallback
+uses the same score. No primary early cutoff is supplied by default. The
+separately named legacy comparator retains any_surge_probability at the
+existing full-horizon 0.70 setting. The existing row-level
+evaluate_surge_universe() surge_probability/model_signal behaviour remains
+unchanged. No model or calibration is fitted, and no production inference,
+feature, schema version, training, decision, execution or promotion path is
+changed.
 
-Synthetic tests cover early-vs-any-surge score semantics, threshold
-feasibility and no-feasible outcomes, deterministic tie order, insufficient
+Synthetic tests cover early-vs-any-surge scoring in both Q-episode evaluator
+paths, threshold feasibility and no-feasible outcomes, exact zero/one-alert
+Poisson exposure checks, deterministic tie order, insufficient
 days/events, adjacent-row episode deduplication, cross-partition purging,
 H/tau separation, actual availability before target, and validation/test
 isolation. No market result is produced by this contract. #347 currently
