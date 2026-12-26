@@ -938,6 +938,7 @@ def select_early_warning_threshold(
     validation_audit_rows: Sequence[EarlyWarningScoreRow],
     complete_calibration_days: Sequence[date],
     *,
+    complete_validation_days: Sequence[date],
     partition_manifest_id: str,
     scan_ledger_manifest_id: str,
     calibration_attestation_id: str,
@@ -980,6 +981,9 @@ def select_early_warning_threshold(
         raise ValueError("Every probability row must match the caller-attested calibration identity.")
     thresholds = _validate_threshold_grid(candidate_thresholds)
     days = _validate_complete_days(complete_calibration_days)
+    validation_days = _validate_complete_days(complete_validation_days)
+    if set(days) & set(validation_days):
+        raise ValueError("Calibration-fit and validation-audit UTC days must be disjoint.")
     calibration_day_set = set(days)
     protected_rows = (
         *validation_audit_rows,
@@ -998,8 +1002,10 @@ def select_early_warning_threshold(
         row.feature_as_of.date()
         for row in (*temporal_test_rows, *unseen_instrument_test_rows)
     }
-    if audit_day_set & test_day_set:
+    if set(validation_days) & test_day_set:
         raise ValueError("A UTC day cannot cross validation and test partitions.")
+    if not audit_day_set.issubset(set(validation_days)):
+        raise ValueError("Every validation row must belong to the caller-attested validation-day manifest.")
     excluded = _cross_partition_episode_ids(
         calibration_fit_rows,
         validation_audit_rows,
@@ -1032,9 +1038,7 @@ def select_early_warning_threshold(
         excluded_cross_partition_episode_count=len(excluded),
         excluded_q_episode_ids=excluded,
         complete_calibration_days=days,
-        complete_validation_days=tuple(sorted({
-            row.feature_as_of.date() for row in validation_audit_rows
-        })),
+        complete_validation_days=validation_days,
         partition_manifest_id=partition_manifest_id,
         scan_ledger_manifest_id=scan_ledger_manifest_id,
         calibration_attestation_id=calibration_attestation_id,
