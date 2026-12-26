@@ -73,7 +73,9 @@ The helper accepts one H/tau variant per call and rejects mixed variants.
 Calibration, validation and test complete-day sets must be disjoint. All
 threshold inputs must preserve the original Q episode, row, outcome and
 availability identities. Do not reconstruct missing forecasts or complete
-scan slots from adjacent rows.
+scan slots from adjacent rows. Rows whose feature timestamps fall on an
+incomplete cohort day cannot supply alerts, labels or comparator events; an
+episode whose first feature day is incomplete is excluded as a whole.
 
 ## 3. Frozen cutoff grid and objective
 
