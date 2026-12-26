@@ -1,0 +1,7 @@
+- Issue #448: join each existing Q episode/H/tau to its first availability-timed warning or alert-only signal.
+- Reuse the existing event scorer and timestamped BUY/SELL execution replay; no second labeler, order simulator or fee model.
+- Retain event/source/replay identities, target-time upper bound, base low, event peak, warning lead and fitted/unseen/false-alert classifications.
+- Report EQ, CR, GB, MAE, entry cost and after-cost return using the existing row-level cost basis; incomplete fills remain unavailable.
+- Keep H/tau slices separate; compare the existing naive breakout once per event without inventing forecast availability.
+- Add synthetic correctness regressions for one-alert joins, timing, false alerts, fill coverage, entry cap, cohort slices and hand-computed metrics.
+- Validation is pending exact-head owner VMware `scripts/vm_test.sh --no-merge`; no performance or economic claim.
