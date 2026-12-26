@@ -443,6 +443,7 @@ def test_insufficient_complete_days_or_event_support_is_not_evaluable() -> None:
     assert metrics.false_alert_rate_upper_95 is None
     assert "insufficient_complete_utc_days" in metrics.not_evaluable_reasons
     assert "insufficient_distinct_early_event_episodes" in metrics.not_evaluable_reasons
+    assert metrics.uncertainty_status == "NOT_EVALUABLE"
 
 
 def test_episode_crossing_fit_audit_or_test_boundary_is_purged() -> None:
@@ -812,7 +813,31 @@ def test_exact_small_sample_poisson_false_alert_upper_bounds() -> None:
     assert one_at_48 < FALSE_ALERT_BUDGET
     assert one_at_47 > FALSE_ALERT_BUDGET
 
-def test_selection_and_audit_expose_caller_attested_only_provenance() -> None:
+
+def test_weekly_overdispersion_reduces_effective_exposure_and_raises_upper_rate() -> None:
+    weeks = tuple(
+        _WeekCluster(date(2026, 1, 5) + timedelta(days=7 * index), 2, 2, 2)
+        for index in range(10)
+    )
+    overdispersed_counts = (10, 10, 0, 0, 0, 0, 0, 0, 0, 0)
+    overdispersed = tuple(
+        _WeekCluster(
+            date(2026, 1, 5) + timedelta(days=7 * index),
+            2,
+            2,
+            count,
+        )
+        for index, count in enumerate(overdispersed_counts)
+    )
+
+    assert sum(cluster.false_alerts for cluster in weeks) == 20
+    assert sum(cluster.false_alerts for cluster in overdispersed) == 20
+    regular_upper = _poisson_upper_rate(20, 70, weeks)
+    overdispersed_upper = _poisson_upper_rate(20, 70, overdispersed)
+
+    assert overdispersed_upper > regular_upper
+
+def test_selection_and_audit_expose_caller_attested_and_provisional_provenance() -> None:
     days = complete_days()
     fit_rows = make_partition_rows("calibration_fit", "fit", days, false_count=0)
     audit_rows = make_partition_rows("validation_audit", "audit", AUDIT_DAYS)
@@ -821,6 +846,7 @@ def test_selection_and_audit_expose_caller_attested_only_provenance() -> None:
     assert selection.exposure_provenance == "CALLER_ATTESTED"
     assert selection.calibration_provenance == "CALLER_ATTESTED"
     assert selection.candidate_metrics[0].exposure_provenance == "CALLER_ATTESTED"
+    assert selection.candidate_metrics[0].uncertainty_status == "PROVISIONAL"
     audit = audit_early_warning_threshold(
         selection, audit_rows, AUDIT_DAYS,
         partition_manifest_id=PARTITION_MANIFEST_ID,
