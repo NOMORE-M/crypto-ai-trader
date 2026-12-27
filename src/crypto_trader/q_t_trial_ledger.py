@@ -111,7 +111,7 @@ class TrialPartition:
     iso_weeks: tuple[tuple[int, int], ...] = ()
     start_at: datetime | None = None
     end_at: datetime | None = None
-    point_in_time_input_fingerprint: str | None = None
+    point_in_time_input_fingerprint: str
 
     def __post_init__(self) -> None:
         if self.name not in TRIAL_PARTITIONS:
@@ -146,6 +146,8 @@ class TrialPartition:
             raise TrialLedgerError("iso_weeks must be unique.")
         if tuple(sorted(weeks)) != weeks:
             raise TrialLedgerError("iso_weeks must be in ascending order.")
+        if bool(days) != bool(weeks):
+            raise TrialLedgerError("utc_days and iso_weeks must both be empty or both be populated.")
         if days and weeks:
             expected = {(day.isocalendar().year, day.isocalendar().week) for day in days}
             if expected != set(weeks):
@@ -160,15 +162,14 @@ class TrialPartition:
             raise TrialLedgerError("Partition start_at must precede end_at.")
         object.__setattr__(self, "start_at", start)
         object.__setattr__(self, "end_at", end)
-        if self.point_in_time_input_fingerprint is not None:
-            object.__setattr__(
-                self,
+        object.__setattr__(
+            self,
+            "point_in_time_input_fingerprint",
+            _required_text(
+                self.point_in_time_input_fingerprint,
                 "point_in_time_input_fingerprint",
-                _required_text(
-                    self.point_in_time_input_fingerprint,
-                    "point_in_time_input_fingerprint",
-                ),
-            )
+            ),
+        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -269,8 +270,14 @@ class TrialRegistration:
         if not isinstance(budget, Decimal) or not budget.is_finite():
             raise TrialLedgerError("false_alert_budget_per_day must be a finite Decimal.")
         if budget != FAMILY_FALSE_ALERT_BUDGET_PER_DAY:
-            raise TrialLedgerError("The family false-alert budget is frozen at 0.1 unique episodes/day.")
-        object.__setattr__(self, "preregistered_at", _utc(self.preregistered_at, "preregistered_at"))
+            raise TrialLedgerError(
+                "The family false-alert budget is frozen at 0.1 unique episodes/day."
+            )
+        object.__setattr__(
+            self,
+            "preregistered_at",
+            _utc(self.preregistered_at, "preregistered_at"),
+        )
         cutoff = _optional_utc(self.training_data_cutoff, "training_data_cutoff")
         object.__setattr__(self, "training_data_cutoff", cutoff)
         if (self.model_artifact_id is None) != (self.model_version is None):
@@ -278,8 +285,12 @@ class TrialRegistration:
         artifact = self.model_artifact_id
         version = self.model_version
         if artifact is not None:
-            object.__setattr__(self, "model_artifact_id", _required_text(artifact, "model_artifact_id"))
-            object.__setattr__(self, "model_version", _required_text(version or "", "model_version"))
+            object.__setattr__(
+                self, "model_artifact_id", _required_text(artifact, "model_artifact_id")
+            )
+            object.__setattr__(
+                self, "model_version", _required_text(version or "", "model_version")
+            )
             if cutoff is None:
                 raise TrialLedgerError("A model artifact requires a training_data_cutoff.")
         if self.calibrator_artifact_id is not None:
@@ -311,8 +322,14 @@ class TrialRegistration:
             "falsification_conditions",
             _unique_text(self.falsification_conditions, "falsification_conditions"),
         )
-        if not self.comparator_ids or not self.intended_subgroups or not self.falsification_conditions:
-            raise TrialLedgerError("Comparators, subgroups and falsification conditions are required.")
+        if (
+            not self.comparator_ids
+            or not self.intended_subgroups
+            or not self.falsification_conditions
+        ):
+            raise TrialLedgerError(
+                "Comparators, subgroups and falsification conditions are required."
+            )
 
         partitions = tuple(self.partitions)
         names = tuple(partition.name for partition in partitions)
@@ -347,7 +364,9 @@ def _validate_partition_disjointness(partitions: Sequence[TrialPartition]) -> No
     for partition in partitions:
         if partition.start_at is not None and partition.end_at is not None:
             if previous_end is not None and previous_end > partition.start_at:
-                raise TrialLedgerError("Partition windows must be strictly chronological and disjoint.")
+                raise TrialLedgerError(
+                    "Partition windows must be strictly chronological and disjoint."
+                )
             previous_end = partition.end_at
 
     for attribute in ("row_ids", "episode_ids", "utc_days", "iso_weeks"):
@@ -382,7 +401,11 @@ class TrialOutcome:
         object.__setattr__(self, "recorded_at", _utc(self.recorded_at, "recorded_at"))
         object.__setattr__(self, "summary", _required_text(self.summary, "summary"))
         if self.evidence_ref is not None:
-            object.__setattr__(self, "evidence_ref", _required_text(self.evidence_ref, "evidence_ref"))
+            object.__setattr__(
+                self,
+                "evidence_ref",
+                _required_text(self.evidence_ref, "evidence_ref"),
+            )
         if self.result_manifest_id is not None:
             object.__setattr__(
                 self,
@@ -531,7 +554,9 @@ def record_trial_outcome(ledger: TrialLedger, outcome: TrialOutcome) -> TrialLed
     if registration is None:
         raise TrialLedgerError("Outcome must reference a registered trial.")
     if any(item.trial_id == outcome.trial_id for item in ledger.outcomes):
-        raise TrialLedgerError("A trial has one immutable final disposition; use a new trial ID to retry.")
+        raise TrialLedgerError(
+            "A trial has one immutable final disposition; use a new trial ID to retry."
+        )
     if outcome.recorded_at < registration.preregistered_at:
         raise TrialLedgerError("Outcome cannot predate preregistration.")
     if outcome.disposition == "DUPLICATE" and registration.duplicate_of_trial_id is None:
@@ -743,7 +768,9 @@ def record_holdout_access(
 
     freeze = ledger.finalist_freeze
     if freeze is None:
-        raise TrialLedgerError("Freeze the finalist and complete report template before test access.")
+        raise TrialLedgerError(
+            "Freeze the finalist and complete report template before test access."
+        )
     if ledger.validation_state == "SEALED":
         raise TrialLedgerError("Validation must be audited once or explicitly marked consumed.")
     if partition not in {"temporal_test", "unseen_instrument_test"}:
