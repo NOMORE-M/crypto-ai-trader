@@ -572,10 +572,11 @@ def _simulate_early_support(
     for _week in range(scenario.week_count):
         if rng.random() >= scenario.early_event_week_probability:
             continue
-        active_weeks += 1
-        episode_count += _poisson_draw(
+        weekly_episodes = _poisson_draw(
             rng, scenario.early_episodes_per_active_week
         )
+        episode_count += weekly_episodes
+        active_weeks += weekly_episodes > 0
     return episode_count, active_weeks
 
 
