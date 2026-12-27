@@ -178,6 +178,12 @@ class QTEarlyAlertFamilySelection:
     excluded_cross_partition_q_episode_ids: frozenset[str]
     duplicate_calibration_row_count: int
     duplicate_validation_row_count: int
+    fit_partition: Literal["calibration_fit", "threshold_fit"] = "calibration_fit"
+
+    @property
+    def complete_threshold_fit_days(self) -> tuple[date, ...]:
+        """The fit-day manifest when this selection uses the new three-way split."""
+        return self.complete_calibration_days if self.fit_partition == "threshold_fit" else ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -1160,6 +1166,7 @@ def select_q_t_alert_family_policy(
         excluded_cross_partition_q_episode_ids=excluded,
         duplicate_calibration_row_count=fit_duplicates,
         duplicate_validation_row_count=audit_duplicates,
+        fit_partition=fit_partition,
     )
 
 
