@@ -479,6 +479,7 @@ def test_perfectly_ranked_calibration_scores_have_no_finite_positive_temperature
     observations, days, manifest = _build_split()
     changed = {name: list(rows) for name, rows in observations.items()}
     for index, item in enumerate(changed["probability_calibration_fit"]):
+        assert item.row.outcome_state is not None
         state_index = CLASSES.index(item.row.outcome_state)
         logits = [Decimal("0")] * 4
         logits[state_index] = Decimal("2")
