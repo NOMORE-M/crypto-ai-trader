@@ -1,0 +1,1265 @@
+{
+  "schema_version": 1,
+  "registry_id": "qt-research-trial-ledger-20261228-v1",
+  "study_id": "qt-four-state-early-warning-research",
+  "snapshot_date": "2026-12-28",
+  "source_repository": "NOMORE-M/crypto-ai-trader",
+  "source_issue": "https://github.com/NOMORE-M/crypto-ai-trader/issues/484",
+  "purpose": "Versioned issue-spec registry and execution firewall for all queued Q_t candidate and methodology trials. The JSON backlog is not an executable trial registration until exact row/episode/day/week and point-in-time input manifests are frozen.",
+  "family_false_alert_budget": {
+    "value": "0.1",
+    "unit": "unique_q_episode_id_per_complete_eligible_cohort_utc_day",
+    "immutable": true
+  },
+  "partition_protocol": [
+    "train",
+    "probability_calibration_fit",
+    "threshold_fit",
+    "validation_audit",
+    "temporal_test",
+    "unseen_instrument_test"
+  ],
+  "calibration_and_selection_separation": {
+    "calibrator_fit_partition": "probability_calibration_fit",
+    "operating_point_selection_partition": "threshold_fit",
+    "validation_partition": "validation_audit",
+    "legacy_calibration_fit_note": "The legacy EWT-1 calibration_fit selector is not the three-way #494 calibration protocol. Do not use one row population to fit probability calibration and select the operating point."
+  },
+  "objective_order": [
+    "Satisfy the family-wide B=0.1 unique false physical Q-episode/day constraint and a defensible uncertainty status; otherwise NOT_EVALUABLE.",
+    "Maximize distinct physical definitely-early Q-episode recall using target-touch lower bounds and actual forecast availability.",
+    "Improve conservative lead and actionable-entry recall while preserving EQ < 1/3 and the frozen all-in BUY cap.",
+    "Compare after-cost outcomes only for complete cost/provenance evidence; row-level accuracy remains secondary."
+  ],
+  "validation_firewall": {
+    "preregistration": "Stable trial_id, candidate/parameterisation, model/features, H/tau scope, labels, event population, metrics, comparator, subgroups, expected direction, falsification and split manifests before outcome inspection.",
+    "paired_comparison": "Only compare candidate trials with identical event/label/H/tau/objective contracts and identical row, physical episode, UTC day/week, split, time-window and point-in-time input fingerprints.",
+    "validation": "A single finalist may use validation_audit once after the complete registry and report contract are frozen. Comparing two or more candidates on validation marks it CONSUMED_AS_DEVELOPMENT and prohibits a later untouched audit.",
+    "holdouts": "Temporal and unseen-instrument tests require the finalist and model/policy/features/threshold/entry-gate/report fingerprints to be frozen; each partition is opened once. No revision after seeing a test.",
+    "independence": "Trials sharing Q episodes, labels, feature inputs, markets or time clusters belong to dependence groups; parameterisations and rows are not assumed independent."
+  },
+  "registration_integrity": {
+    "retrospective_imports": "The four completed protocol items are imported retrospectively from their GitHub issue specifications. They are not represented as if the new ledger API had existed before their execution; the issue creation timestamps do not prove that the exact current issue-body revision was present at creation.",
+    "prospective_specs": "Queued issue specifications are captured in this versioned registry now. They are protocol-level preregistrations only; they cannot be executed until exact split manifests and point-in-time input fingerprints are frozen in TrialRegistration.",
+    "executable_api": "src/crypto_trader/q_t_trial_ledger.py requires all six partition manifests, timezone-aware start/end windows, disjoint row/episode/day/week IDs and point-in-time input fingerprints. It records outcomes and exposure state immutably in caller-held ledger values; it does not provide durable database storage or verify external attestations."
+  },
+  "trial_count": 21,
+  "historical_protocol_imports": 4,
+  "prospective_queued_specs": 17,
+  "trial_records": [
+    {
+      "trial_id": "QT-479-HAZARD-001",
+      "issue_number": 479,
+      "issue_url": "https://github.com/NOMORE-M/crypto-ai-trader/issues/479",
+      "issue_created_at": "2026-12-26T06:25:56Z",
+      "owner_lane": "W2",
+      "candidate_id": "cause-specific-interval-hazard",
+      "parameterisation_id": "discrete-cause-specific-hazard-v1",
+      "trial_kind": "MODEL_FORM",
+      "registration_basis": "RETROSPECTIVE_IMPORT",
+      "candidate_formula_version": "issue-479-v1",
+      "model_form": "Existing four-state LONG Spot Q_t early_target model; no new directional head",
+      "feature_set": [
+        "four_state_hazard_cif_sidecar"
+      ],
+      "horizon_tau_scope": "Exact frozen (H,tau_id) cells; family result is the 28-cell physical q_episode_id union; no cross-cell pooling unless the registered candidate explicitly specifies it",
+      "event_population_id": "Existing eligible Q_t physical-episode population; preserve episode identity, target/stop labels and onset semantics",
+      "label_version": "Existing four-state Q_t label contract; freeze exact label configuration per executable trial",
+      "label_config_fingerprint": null,
+      "primary_metric": "Family false-alert budget and valid uncertainty status first; distinct definitely-early Q-episode recall second; conservative lower-bound lead and actionable-entry recall/EQ next; complete after-cost evidence last",
+      "false_alert_constraint": {
+        "value": "0.1",
+        "unit": "unique_q_episode_id_per_complete_eligible_cohort_utc_day"
+      },
+      "comparator_ids": [
+        "flat-four-state-probabilities",
+        "competing-risk-label-contract"
+      ],
+      "intended_subgroups": [
+        "H",
+        "tau_id",
+        "target_touch_censoring"
+      ],
+      "expected_direction": "Represent cause-specific interval risk without claiming that aggregate four-state probabilities identify hazards.",
+      "falsification_conditions": "No identifiable incremental hazard information; unstable or incoherent CIF; or no admitted cohort for evaluation.",
+      "selection_rule": "No outcome-informed formula changes. Freeze candidate and population first; for calibrated probabilities fit only on probability_calibration_fit, select the operating point only on the later threshold_fit population, then one validation_audit or mark validation consumed as development. Temporal and unseen-instrument tests stay sealed.",
+      "entry_gate": "Do not relax EQ < 1/3 or the frozen BUY all-in entry-unit cost cap; missing execution evidence remains unknown, not a false prediction.",
+      "model_artifact_identity": null,
+      "model_version": null,
+      "training_data_cutoff": null,
+      "feature_transform_fingerprint": null,
+      "calibration_method": "Declare no-calibration or a frozen calibration method. If fitting a calibrator, use the separate probability_calibration_fit population from #494; never reuse threshold_fit rows.",
+      "calibrator_artifact_id": null,
+      "class_support_policy_id": "Predeclare class and physical-episode support per exact H/tau; no pooling or support-floor relaxation; unsupported strata are NOT_EVALUABLE.",
+      "report_template_id": "qt-trial-scorecard-v1",
+      "partition_manifest_status": "NOT_YET_FROZEN_FOR_EXECUTION",
+      "partition_manifest_ids": null,
+      "outcome": {
+        "disposition": "SYNTHETIC_ONLY",
+        "summary": "Merged research sidecar remains unfitted and uncalibrated. The method-form distinction is descriptive; predictive gain is NOT EVALUABLE.",
+        "evidence_refs": [
+          "PR #492",
+          "docs/research/"
+        ]
+      },
+      "registry_status": "SYNTHETIC_ONLY_COMPLETE",
+      "dependency_issues": [],
+      "dependence_group_id": "qt-research-search-shared-label-and-episode-family",
+      "provenance_note": "Issue-level research specification captured in this versioned ledger. This is not a substitute for the executable immutable TrialRegistration with actual frozen split manifests, row/episode IDs, UTC days/weeks and point-in-time input fingerprints."
+    },
+    {
+      "trial_id": "QT-482-FAMILY-POLICY-001",
+      "issue_number": 482,
+      "issue_url": "https://github.com/NOMORE-M/crypto-ai-trader/issues/482",
+      "issue_created_at": "2026-12-26T13:57:21Z",
+      "owner_lane": "W2",
+      "candidate_id": "canonical-vs-28-cell-union",
+      "parameterisation_id": "canonical-union-policy-v1",
+      "trial_kind": "ALERT_POLICY",
+      "registration_basis": "RETROSPECTIVE_IMPORT",
+      "candidate_formula_version": "issue-482-v1",
+      "model_form": "Existing four-state LONG Spot Q_t early_target model; no new directional head",
+      "feature_set": [
+        "event_level_first_warning_union"
+      ],
+      "horizon_tau_scope": "Exact frozen (H,tau_id) cells; family result is the 28-cell physical q_episode_id union; no cross-cell pooling unless the registered candidate explicitly specifies it",
+      "event_population_id": "Existing eligible Q_t physical-episode population; preserve episode identity, target/stop labels and onset semantics",
+      "label_version": "Existing four-state Q_t label contract; freeze exact label configuration per executable trial",
+      "label_config_fingerprint": null,
+      "primary_metric": "Family false-alert budget and valid uncertainty status first; distinct definitely-early Q-episode recall second; conservative lower-bound lead and actionable-entry recall/EQ next; complete after-cost evidence last",
+      "false_alert_constraint": {
+        "value": "0.1",
+        "unit": "unique_q_episode_id_per_complete_eligible_cohort_utc_day"
+      },
+      "comparator_ids": [
+        "canonical_15m_primary_min_h3_15m",
+        "28_cell_union"
+      ],
+      "intended_subgroups": [
+        "family_false_alert_rate",
+        "cell",
+        "censoring_state",
+        "availability"
+      ],
+      "expected_direction": "Control the actual operational alert family with at most one first alert per physical Q episode while preserving cell diagnostics.",
+      "falsification_conditions": "Family upper exceeds B=0.1/day or is NOT_EVALUABLE; duplicate alerts survive; missing/censored states are silently converted to negatives.",
+      "selection_rule": "No outcome-informed formula changes. Freeze candidate and population first; for calibrated probabilities fit only on probability_calibration_fit, select the operating point only on the later threshold_fit population, then one validation_audit or mark validation consumed as development. Temporal and unseen-instrument tests stay sealed.",
+      "entry_gate": "Do not relax EQ < 1/3 or the frozen BUY all-in entry-unit cost cap; missing execution evidence remains unknown, not a false prediction.",
+      "model_artifact_identity": null,
+      "model_version": null,
+      "training_data_cutoff": null,
+      "feature_transform_fingerprint": null,
+      "calibration_method": "Declare no-calibration or a frozen calibration method. If fitting a calibrator, use the separate probability_calibration_fit population from #494; never reuse threshold_fit rows.",
+      "calibrator_artifact_id": null,
+      "class_support_policy_id": "Predeclare class and physical-episode support per exact H/tau; no pooling or support-floor relaxation; unsupported strata are NOT_EVALUABLE.",
+      "report_template_id": "qt-trial-scorecard-v1",
+      "partition_manifest_status": "NOT_YET_FROZEN_FOR_EXECUTION",
+      "partition_manifest_ids": null,
+      "outcome": {
+        "disposition": "SYNTHETIC_ONLY",
+        "summary": "Pure family policy contract/evaluator merged. No admitted historical Q_t rows or empirical family rate; reused upper remains PROVISIONAL.",
+        "evidence_refs": [
+          "PR #497",
+          "docs/contracts/qt_alert_family_policy.md"
+        ]
+      },
+      "registry_status": "SYNTHETIC_ONLY_COMPLETE",
+      "dependency_issues": [],
+      "dependence_group_id": "qt-research-search-shared-label-and-episode-family",
+      "provenance_note": "Issue-level research specification captured in this versioned ledger. This is not a substitute for the executable immutable TrialRegistration with actual frozen split manifests, row/episode IDs, UTC days/weeks and point-in-time input fingerprints."
+    },
+    {
+      "trial_id": "QT-494-TEMP-CAL-001",
+      "issue_number": 494,
+      "issue_url": "https://github.com/NOMORE-M/crypto-ai-trader/issues/494",
+      "issue_created_at": "2026-12-27T00:00:05Z",
+      "owner_lane": "W2",
+      "candidate_id": "four-state-scalar-temperature",
+      "parameterisation_id": "scalar-decimal-temperature-v1",
+      "trial_kind": "CALIBRATION",
+      "registration_basis": "RETROSPECTIVE_IMPORT",
+      "candidate_formula_version": "issue-494-v1",
+      "model_form": "Existing four-state LONG Spot Q_t early_target model; no new directional head",
+      "feature_set": [
+        "four_state_probability_calibration"
+      ],
+      "horizon_tau_scope": "Exact frozen (H,tau_id) cells; family result is the 28-cell physical q_episode_id union; no cross-cell pooling unless the registered candidate explicitly specifies it",
+      "event_population_id": "Existing eligible Q_t physical-episode population; preserve episode identity, target/stop labels and onset semantics",
+      "label_version": "Existing four-state Q_t label contract; freeze exact label configuration per executable trial",
+      "label_config_fingerprint": null,
+      "primary_metric": "Family false-alert budget and valid uncertainty status first; distinct definitely-early Q-episode recall second; conservative lower-bound lead and actionable-entry recall/EQ next; complete after-cost evidence last",
+      "false_alert_constraint": {
+        "value": "0.1",
+        "unit": "unique_q_episode_id_per_complete_eligible_cohort_utc_day"
+      },
+      "comparator_ids": [
+        "uncalibrated_softmax",
+        "purged_cross_fit_design"
+      ],
+      "intended_subgroups": [
+        "H",
+        "tau_id",
+        "class",
+        "UTC_day",
+        "ISO_week"
+      ],
+      "expected_direction": "Improve probability reliability with a low-parameter scalar temperature without reusing calibrator-fit rows for threshold selection.",
+      "falsification_conditions": "Any class lacks predeclared unique-episode support; temperature optimum is invalid; partition/event/week overlap; validation diagnostics drive retuning.",
+      "selection_rule": "No outcome-informed formula changes. Freeze candidate and population first; for calibrated probabilities fit only on probability_calibration_fit, select the operating point only on the later threshold_fit population, then one validation_audit or mark validation consumed as development. Temporal and unseen-instrument tests stay sealed.",
+      "entry_gate": "Do not relax EQ < 1/3 or the frozen BUY all-in entry-unit cost cap; missing execution evidence remains unknown, not a false prediction.",
+      "model_artifact_identity": null,
+      "model_version": null,
+      "training_data_cutoff": null,
+      "feature_transform_fingerprint": null,
+      "calibration_method": "Declare no-calibration or a frozen calibration method. If fitting a calibrator, use the separate probability_calibration_fit population from #494; never reuse threshold_fit rows.",
+      "calibrator_artifact_id": null,
+      "class_support_policy_id": "Predeclare class and physical-episode support per exact H/tau; no pooling or support-floor relaxation; unsupported strata are NOT_EVALUABLE.",
+      "report_template_id": "qt-trial-scorecard-v1",
+      "partition_manifest_status": "NOT_YET_FROZEN_FOR_EXECUTION",
+      "partition_manifest_ids": null,
+      "outcome": {
+        "disposition": "SYNTHETIC_ONLY",
+        "summary": "Three-way probability_calibration_fit → threshold_fit → one-shot validation_audit contract merged. No model or market calibration was performed; empirical reliability remains NOT EVALUABLE.",
+        "evidence_refs": [
+          "PR #500",
+          "docs/contracts/qt_probability_calibration.md"
+        ]
+      },
+      "registry_status": "SYNTHETIC_ONLY_COMPLETE",
+      "dependency_issues": [],
+      "dependence_group_id": "qt-research-search-shared-label-and-episode-family",
+      "provenance_note": "Issue-level research specification captured in this versioned ledger. This is not a substitute for the executable immutable TrialRegistration with actual frozen split manifests, row/episode IDs, UTC days/weeks and point-in-time input fingerprints."
+    },
+    {
+      "trial_id": "QT-495-EWT-COVERAGE-001",
+      "issue_number": 495,
+      "issue_url": "https://github.com/NOMORE-M/crypto-ai-trader/issues/495",
+      "issue_created_at": "2026-12-27T05:15:28Z",
+      "owner_lane": "W2",
+      "candidate_id": "EWT1-fano-finite-sample-coverage",
+      "parameterisation_id": "synthetic-dgp-grid-v1",
+      "trial_kind": "METHODOLOGY",
+      "registration_basis": "RETROSPECTIVE_IMPORT",
+      "candidate_formula_version": "issue-495-v1",
+      "model_form": "Existing four-state LONG Spot Q_t early_target model; no new directional head",
+      "feature_set": [
+        "EWT1_week_bootstrap_plus_Fano_Poisson_upper"
+      ],
+      "horizon_tau_scope": "Exact frozen (H,tau_id) cells; family result is the 28-cell physical q_episode_id union; no cross-cell pooling unless the registered candidate explicitly specifies it",
+      "event_population_id": "Existing eligible Q_t physical-episode population; preserve episode identity, target/stop labels and onset semantics",
+      "label_version": "Existing four-state Q_t label contract; freeze exact label configuration per executable trial",
+      "label_config_fingerprint": null,
+      "primary_metric": "Family false-alert budget and valid uncertainty status first; distinct definitely-early Q-episode recall second; conservative lower-bound lead and actionable-entry recall/EQ next; complete after-cost evidence last",
+      "false_alert_constraint": {
+        "value": "0.1",
+        "unit": "unique_q_episode_id_per_complete_eligible_cohort_utc_day"
+      },
+      "comparator_ids": [
+        "two_week_circular_moving_block",
+        "homogeneous_poisson_Garwood"
+      ],
+      "intended_subgroups": [
+        "DGP",
+        "true_rate",
+        "week_count",
+        "weekly_skew",
+        "symbol_concentration",
+        "cross_cell_overlap"
+      ],
+      "expected_direction": "Measure finite-sample coverage and false pass/reject rates under sparse-week and family clustering without relaxing B.",
+      "falsification_conditions": "Any plausible overdispersed or clustered scenario materially undercovers; no support floor restores defensible coverage; arbitrary dependence remains unsupported.",
+      "selection_rule": "No outcome-informed formula changes. Freeze candidate and population first; for calibrated probabilities fit only on probability_calibration_fit, select the operating point only on the later threshold_fit population, then one validation_audit or mark validation consumed as development. Temporal and unseen-instrument tests stay sealed.",
+      "entry_gate": "Do not relax EQ < 1/3 or the frozen BUY all-in entry-unit cost cap; missing execution evidence remains unknown, not a false prediction.",
+      "model_artifact_identity": null,
+      "model_version": null,
+      "training_data_cutoff": null,
+      "feature_transform_fingerprint": null,
+      "calibration_method": "Declare no-calibration or a frozen calibration method. If fitting a calibrator, use the separate probability_calibration_fit population from #494; never reuse threshold_fit rows.",
+      "calibrator_artifact_id": null,
+      "class_support_policy_id": "Predeclare class and physical-episode support per exact H/tau; no pooling or support-floor relaxation; unsupported strata are NOT_EVALUABLE.",
+      "report_template_id": "qt-trial-scorecard-v1",
+      "partition_manifest_status": "NOT_YET_FROZEN_FOR_EXECUTION",
+      "partition_manifest_ids": null,
+      "outcome": {
+        "disposition": "SYNTHETIC_ONLY",
+        "summary": "220 scenarios × 250 replications and six paired draw sensitivities; 55,000 replications, 52,885 evaluable. Pooled EWT1 coverage 95.04% is not a guarantee; 37/220 scenario Wilson intervals have upper endpoints below 95%. Worst clustered case coverage 50.4%, false pass 48.8%. EWT/Fano remains PROVISIONAL.",
+        "evidence_refs": [
+          "PR #502",
+          "Monte Carlo JSON SHA-256 0207614e3a69dcba441f6485018db4f13a99144cba96ebf35a30eebcde96ccb7"
+        ]
+      },
+      "registry_status": "SYNTHETIC_STRESS_COMPLETE_FINAL_VM_HEAD_PENDING",
+      "dependency_issues": [],
+      "dependence_group_id": "qt-research-search-shared-label-and-episode-family",
+      "provenance_note": "Issue-level research specification captured in this versioned ledger. This is not a substitute for the executable immutable TrialRegistration with actual frozen split manifests, row/episode IDs, UTC days/weeks and point-in-time input fingerprints."
+    },
+    {
+      "trial_id": "QT-487-EARLY-ACTIONABLE-SCORECARD-001",
+      "issue_number": 487,
+      "issue_url": "https://github.com/NOMORE-M/crypto-ai-trader/issues/487",
+      "issue_created_at": "2026-12-26T14:22:16Z",
+      "owner_lane": "W1",
+      "candidate_id": "early-warning-actionable-entry-scorecard",
+      "parameterisation_id": "dual-outcome-scorecard-v1",
+      "trial_kind": "ABLATION",
+      "registration_basis": "PROSPECTIVE_PRE_REGISTERED",
+      "candidate_formula_version": "issue-487-v1",
+      "model_form": "Existing four-state LONG Spot Q_t early_target model; no new directional head",
+      "feature_set": [
+        "definitely_early_warning_recall",
+        "actionable_entry_recall"
+      ],
+      "horizon_tau_scope": "Exact frozen (H,tau_id) cells; family result is the 28-cell physical q_episode_id union; no cross-cell pooling unless the registered candidate explicitly specifies it",
+      "event_population_id": "Existing eligible Q_t physical-episode population; preserve episode identity, target/stop labels and onset semantics",
+      "label_version": "Existing four-state Q_t label contract; freeze exact label configuration per executable trial",
+      "label_config_fingerprint": null,
+      "primary_metric": "Family false-alert budget and valid uncertainty status first; distinct definitely-early Q-episode recall second; conservative lower-bound lead and actionable-entry recall/EQ next; complete after-cost evidence last",
+      "false_alert_constraint": {
+        "value": "0.1",
+        "unit": "unique_q_episode_id_per_complete_eligible_cohort_utc_day"
+      },
+      "comparator_ids": [
+        "warning_recall_first",
+        "actionable_entry_constrained"
+      ],
+      "intended_subgroups": [
+        "H",
+        "tau_id",
+        "onset_stratum",
+        "execution_evidence"
+      ],
+      "expected_direction": "Preserve the warning prediction target while separately rewarding complete executable LONG entries with EQ < 1/3.",
+      "falsification_conditions": "Unknown execution evidence is treated as success/failure; actionability gains mask loss of definitely-early recall; family B is weakened.",
+      "selection_rule": "No outcome-informed formula changes. Freeze candidate and population first; for calibrated probabilities fit only on probability_calibration_fit, select the operating point only on the later threshold_fit population, then one validation_audit or mark validation consumed as development. Temporal and unseen-instrument tests stay sealed.",
+      "entry_gate": "Do not relax EQ < 1/3 or the frozen BUY all-in entry-unit cost cap; missing execution evidence remains unknown, not a false prediction.",
+      "model_artifact_identity": null,
+      "model_version": null,
+      "training_data_cutoff": null,
+      "feature_transform_fingerprint": null,
+      "calibration_method": "Declare no-calibration or a frozen calibration method. If fitting a calibrator, use the separate probability_calibration_fit population from #494; never reuse threshold_fit rows.",
+      "calibrator_artifact_id": null,
+      "class_support_policy_id": "Predeclare class and physical-episode support per exact H/tau; no pooling or support-floor relaxation; unsupported strata are NOT_EVALUABLE.",
+      "report_template_id": "qt-trial-scorecard-v1",
+      "partition_manifest_status": "NOT_YET_FROZEN_FOR_EXECUTION",
+      "partition_manifest_ids": null,
+      "outcome": null,
+      "registry_status": "QUEUED_BLOCKED_UNTIL_484",
+      "dependency_issues": [
+        "#484"
+      ],
+      "dependence_group_id": "qt-research-search-shared-label-and-episode-family",
+      "provenance_note": "Issue-level research specification captured in this versioned ledger. This is not a substitute for the executable immutable TrialRegistration with actual frozen split manifests, row/episode IDs, UTC days/weeks and point-in-time input fingerprints."
+    },
+    {
+      "trial_id": "QT-486-BUY-PRESSURE-ABSORPTION-001",
+      "issue_number": 486,
+      "issue_url": "https://github.com/NOMORE-M/crypto-ai-trader/issues/486",
+      "issue_created_at": "2026-12-26T14:21:35Z",
+      "owner_lane": "W1",
+      "candidate_id": "buy-pressure-price-response-absorption",
+      "parameterisation_id": "unrewarded-buy-pressure-v1",
+      "trial_kind": "DIAGNOSTIC",
+      "registration_basis": "PROSPECTIVE_PRE_REGISTERED",
+      "candidate_formula_version": "issue-486-v1",
+      "model_form": "Existing four-state LONG Spot Q_t early_target model; no new directional head",
+      "feature_set": [
+        "buy_pressure_unrewarded_interaction"
+      ],
+      "horizon_tau_scope": "Exact frozen (H,tau_id) cells; family result is the 28-cell physical q_episode_id union; no cross-cell pooling unless the registered candidate explicitly specifies it",
+      "event_population_id": "Existing eligible Q_t physical-episode population; preserve episode identity, target/stop labels and onset semantics",
+      "label_version": "Existing four-state Q_t label contract; freeze exact label configuration per executable trial",
+      "label_config_fingerprint": null,
+      "primary_metric": "Family false-alert budget and valid uncertainty status first; distinct definitely-early Q-episode recall second; conservative lower-bound lead and actionable-entry recall/EQ next; complete after-cost evidence last",
+      "false_alert_constraint": {
+        "value": "0.1",
+        "unit": "unique_q_episode_id_per_complete_eligible_cohort_utc_day"
+      },
+      "comparator_ids": [
+        "raw_taker_imbalance",
+        "close_location",
+        "return_1",
+        "ATR",
+        "realized_volatility"
+      ],
+      "intended_subgroups": [
+        "H",
+        "tau_id",
+        "target_vs_stop_risk",
+        "spread_depth_coverage"
+      ],
+      "expected_direction": "Distinguish aggressive buy imbalance that receives weak price response from pressure that moves price.",
+      "falsification_conditions": "The interaction is algebraically redundant, late or unavailable; or it reduces false alerts only by suppressing real early recovery events.",
+      "selection_rule": "No outcome-informed formula changes. Freeze candidate and population first; for calibrated probabilities fit only on probability_calibration_fit, select the operating point only on the later threshold_fit population, then one validation_audit or mark validation consumed as development. Temporal and unseen-instrument tests stay sealed.",
+      "entry_gate": "Do not relax EQ < 1/3 or the frozen BUY all-in entry-unit cost cap; missing execution evidence remains unknown, not a false prediction.",
+      "model_artifact_identity": null,
+      "model_version": null,
+      "training_data_cutoff": null,
+      "feature_transform_fingerprint": null,
+      "calibration_method": "Declare no-calibration or a frozen calibration method. If fitting a calibrator, use the separate probability_calibration_fit population from #494; never reuse threshold_fit rows.",
+      "calibrator_artifact_id": null,
+      "class_support_policy_id": "Predeclare class and physical-episode support per exact H/tau; no pooling or support-floor relaxation; unsupported strata are NOT_EVALUABLE.",
+      "report_template_id": "qt-trial-scorecard-v1",
+      "partition_manifest_status": "NOT_YET_FROZEN_FOR_EXECUTION",
+      "partition_manifest_ids": null,
+      "outcome": null,
+      "registry_status": "QUEUED_BLOCKED_UNTIL_487_STAGE1_AND_484",
+      "dependency_issues": [
+        "#487",
+        "#484"
+      ],
+      "dependence_group_id": "qt-research-search-shared-label-and-episode-family",
+      "provenance_note": "Issue-level research specification captured in this versioned ledger. This is not a substitute for the executable immutable TrialRegistration with actual frozen split manifests, row/episode IDs, UTC days/weeks and point-in-time input fingerprints."
+    },
+    {
+      "trial_id": "QT-454-SEQUENTIAL-PERSISTENCE-001",
+      "issue_number": 454,
+      "issue_url": "https://github.com/NOMORE-M/crypto-ai-trader/issues/454",
+      "issue_created_at": "2026-12-26T03:53:17Z",
+      "owner_lane": "W1",
+      "candidate_id": "sequential-alert-persistence",
+      "parameterisation_id": "persistence-and-cusum-v1",
+      "trial_kind": "ALERT_POLICY",
+      "registration_basis": "PROSPECTIVE_PRE_REGISTERED",
+      "candidate_formula_version": "issue-454-v1",
+      "model_form": "Existing four-state LONG Spot Q_t early_target model; no new directional head",
+      "feature_set": [
+        "two_of_last_three_completed_bars",
+        "one_sided_CUSUM_candidate"
+      ],
+      "horizon_tau_scope": "Exact frozen (H,tau_id) cells; family result is the 28-cell physical q_episode_id union; no cross-cell pooling unless the registered candidate explicitly specifies it",
+      "event_population_id": "Existing eligible Q_t physical-episode population; preserve episode identity, target/stop labels and onset semantics",
+      "label_version": "Existing four-state Q_t label contract; freeze exact label configuration per executable trial",
+      "label_config_fingerprint": null,
+      "primary_metric": "Family false-alert budget and valid uncertainty status first; distinct definitely-early Q-episode recall second; conservative lower-bound lead and actionable-entry recall/EQ next; complete after-cost evidence last",
+      "false_alert_constraint": {
+        "value": "0.1",
+        "unit": "unique_q_episode_id_per_complete_eligible_cohort_utc_day"
+      },
+      "comparator_ids": [
+        "single_bar_threshold",
+        "e_detector_only_if_conditional_validity_proven"
+      ],
+      "intended_subgroups": [
+        "H",
+        "tau_id",
+        "forecast_available_at",
+        "detection_delay_bars"
+      ],
+      "expected_direction": "Reject isolated probability spikes without delaying valid quiet-base warnings beyond their actionable window.",
+      "falsification_conditions": "False-alert burden exceeds B; delay penalty erases early-entry opportunity; overlapping Q rows are treated as independent; e-process assumptions are not transferable.",
+      "selection_rule": "No outcome-informed formula changes. Freeze candidate and population first; for calibrated probabilities fit only on probability_calibration_fit, select the operating point only on the later threshold_fit population, then one validation_audit or mark validation consumed as development. Temporal and unseen-instrument tests stay sealed.",
+      "entry_gate": "Do not relax EQ < 1/3 or the frozen BUY all-in entry-unit cost cap; missing execution evidence remains unknown, not a false prediction.",
+      "model_artifact_identity": null,
+      "model_version": null,
+      "training_data_cutoff": null,
+      "feature_transform_fingerprint": null,
+      "calibration_method": "Declare no-calibration or a frozen calibration method. If fitting a calibrator, use the separate probability_calibration_fit population from #494; never reuse threshold_fit rows.",
+      "calibrator_artifact_id": null,
+      "class_support_policy_id": "Predeclare class and physical-episode support per exact H/tau; no pooling or support-floor relaxation; unsupported strata are NOT_EVALUABLE.",
+      "report_template_id": "qt-trial-scorecard-v1",
+      "partition_manifest_status": "NOT_YET_FROZEN_FOR_EXECUTION",
+      "partition_manifest_ids": null,
+      "outcome": null,
+      "registry_status": "QUEUED_BLOCKED",
+      "dependency_issues": [
+        "#484",
+        "#487",
+        "#486"
+      ],
+      "dependence_group_id": "qt-research-search-shared-label-and-episode-family",
+      "provenance_note": "Issue-level research specification captured in this versioned ledger. This is not a substitute for the executable immutable TrialRegistration with actual frozen split manifests, row/episode IDs, UTC days/weeks and point-in-time input fingerprints."
+    },
+    {
+      "trial_id": "QT-455-MEDIAN-IQR-SCALER-001",
+      "issue_number": 455,
+      "issue_url": "https://github.com/NOMORE-M/crypto-ai-trader/issues/455",
+      "issue_created_at": "2026-12-26T03:53:19Z",
+      "owner_lane": "W1",
+      "candidate_id": "train-only-median-iqr-scaling",
+      "parameterisation_id": "median-iqr-train-only-v1",
+      "trial_kind": "SCALING",
+      "registration_basis": "PROSPECTIVE_PRE_REGISTERED",
+      "candidate_formula_version": "issue-455-v1",
+      "model_form": "Existing four-state LONG Spot Q_t early_target model; no new directional head",
+      "feature_set": [
+        "train_fitted_median_iqr"
+      ],
+      "horizon_tau_scope": "Exact frozen (H,tau_id) cells; family result is the 28-cell physical q_episode_id union; no cross-cell pooling unless the registered candidate explicitly specifies it",
+      "event_population_id": "Existing eligible Q_t physical-episode population; preserve episode identity, target/stop labels and onset semantics",
+      "label_version": "Existing four-state Q_t label contract; freeze exact label configuration per executable trial",
+      "label_config_fingerprint": null,
+      "primary_metric": "Family false-alert budget and valid uncertainty status first; distinct definitely-early Q-episode recall second; conservative lower-bound lead and actionable-entry recall/EQ next; complete after-cost evidence last",
+      "false_alert_constraint": {
+        "value": "0.1",
+        "unit": "unique_q_episode_id_per_complete_eligible_cohort_utc_day"
+      },
+      "comparator_ids": [
+        "mean_population_std_baseline"
+      ],
+      "intended_subgroups": [
+        "feature",
+        "train_partition",
+        "missingness"
+      ],
+      "expected_direction": "Improve robustness to heavy-tailed short-horizon feature distributions while retaining identical baseline and schemas.",
+      "falsification_conditions": "Statistics use non-TRAIN rows; outliers do not create a meaningful repeated OOS benefit; zero-IQR or all-missing handling is not deterministic.",
+      "selection_rule": "No outcome-informed formula changes. Freeze candidate and population first; for calibrated probabilities fit only on probability_calibration_fit, select the operating point only on the later threshold_fit population, then one validation_audit or mark validation consumed as development. Temporal and unseen-instrument tests stay sealed.",
+      "entry_gate": "Do not relax EQ < 1/3 or the frozen BUY all-in entry-unit cost cap; missing execution evidence remains unknown, not a false prediction.",
+      "model_artifact_identity": null,
+      "model_version": null,
+      "training_data_cutoff": null,
+      "feature_transform_fingerprint": null,
+      "calibration_method": "Declare no-calibration or a frozen calibration method. If fitting a calibrator, use the separate probability_calibration_fit population from #494; never reuse threshold_fit rows.",
+      "calibrator_artifact_id": null,
+      "class_support_policy_id": "Predeclare class and physical-episode support per exact H/tau; no pooling or support-floor relaxation; unsupported strata are NOT_EVALUABLE.",
+      "report_template_id": "qt-trial-scorecard-v1",
+      "partition_manifest_status": "NOT_YET_FROZEN_FOR_EXECUTION",
+      "partition_manifest_ids": null,
+      "outcome": null,
+      "registry_status": "QUEUED_BLOCKED",
+      "dependency_issues": [
+        "#464",
+        "#465"
+      ],
+      "dependence_group_id": "qt-research-search-shared-label-and-episode-family",
+      "provenance_note": "Issue-level research specification captured in this versioned ledger. This is not a substitute for the executable immutable TrialRegistration with actual frozen split manifests, row/episode IDs, UTC days/weeks and point-in-time input fingerprints."
+    },
+    {
+      "trial_id": "QT-462-STRUCTURE-RESISTANCE-001",
+      "issue_number": 462,
+      "issue_url": "https://github.com/NOMORE-M/crypto-ai-trader/issues/462",
+      "issue_created_at": "2026-12-26T04:39:07Z",
+      "owner_lane": "W2",
+      "candidate_id": "causal-support-resistance-distance",
+      "parameterisation_id": "causal-zone-distance-v1",
+      "trial_kind": "FEATURE",
+      "registration_basis": "PROSPECTIVE_PRE_REGISTERED",
+      "candidate_formula_version": "issue-462-v1-A",
+      "model_form": "Existing four-state LONG Spot Q_t early_target model; no new directional head",
+      "feature_set": [
+        "distance_to_nearest_confirmed_support_resistance_zone"
+      ],
+      "horizon_tau_scope": "Exact frozen (H,tau_id) cells; family result is the 28-cell physical q_episode_id union; no cross-cell pooling unless the registered candidate explicitly specifies it",
+      "event_population_id": "Existing eligible Q_t physical-episode population; preserve episode identity, target/stop labels and onset semantics",
+      "label_version": "Existing four-state Q_t label contract; freeze exact label configuration per executable trial",
+      "label_config_fingerprint": null,
+      "primary_metric": "Family false-alert budget and valid uncertainty status first; distinct definitely-early Q-episode recall second; conservative lower-bound lead and actionable-entry recall/EQ next; complete after-cost evidence last",
+      "false_alert_constraint": {
+        "value": "0.1",
+        "unit": "unique_q_episode_id_per_complete_eligible_cohort_utc_day"
+      },
+      "comparator_ids": [
+        "existing_Q_t_v1_v2",
+        "prior_N_bar_high_comparator"
+      ],
+      "intended_subgroups": [
+        "H",
+        "tau_id",
+        "level_age",
+        "prior_volatility_scale"
+      ],
+      "expected_direction": "Provide an earlier point-in-time measure of nearby structural levels without look-ahead.",
+      "falsification_conditions": "Right-hand pivot confirmation is omitted; current candle leaks into the level; stale/ambiguous levels dominate; no incremental early-event value at fixed B.",
+      "selection_rule": "No outcome-informed formula changes. Freeze candidate and population first; for calibrated probabilities fit only on probability_calibration_fit, select the operating point only on the later threshold_fit population, then one validation_audit or mark validation consumed as development. Temporal and unseen-instrument tests stay sealed.",
+      "entry_gate": "Do not relax EQ < 1/3 or the frozen BUY all-in entry-unit cost cap; missing execution evidence remains unknown, not a false prediction.",
+      "model_artifact_identity": null,
+      "model_version": null,
+      "training_data_cutoff": null,
+      "feature_transform_fingerprint": null,
+      "calibration_method": "Declare no-calibration or a frozen calibration method. If fitting a calibrator, use the separate probability_calibration_fit population from #494; never reuse threshold_fit rows.",
+      "calibrator_artifact_id": null,
+      "class_support_policy_id": "Predeclare class and physical-episode support per exact H/tau; no pooling or support-floor relaxation; unsupported strata are NOT_EVALUABLE.",
+      "report_template_id": "qt-trial-scorecard-v1",
+      "partition_manifest_status": "NOT_YET_FROZEN_FOR_EXECUTION",
+      "partition_manifest_ids": null,
+      "outcome": null,
+      "registry_status": "QUEUED_BLOCKED_UNTIL_467",
+      "dependency_issues": [
+        "#467"
+      ],
+      "dependence_group_id": "qt-research-search-shared-label-and-episode-family",
+      "provenance_note": "Issue-level research specification captured in this versioned ledger. This is not a substitute for the executable immutable TrialRegistration with actual frozen split manifests, row/episode IDs, UTC days/weeks and point-in-time input fingerprints."
+    },
+    {
+      "trial_id": "QT-462-STRUCTURE-SWEEP-002",
+      "issue_number": 462,
+      "issue_url": "https://github.com/NOMORE-M/crypto-ai-trader/issues/462",
+      "issue_created_at": "2026-12-26T04:39:07Z",
+      "owner_lane": "W2",
+      "candidate_id": "support-sweep-reclaim-or-higher-low-state",
+      "parameterisation_id": "causal-structure-state-v1",
+      "trial_kind": "FEATURE",
+      "registration_basis": "PROSPECTIVE_PRE_REGISTERED",
+      "candidate_formula_version": "issue-462-v1-B",
+      "model_form": "Existing four-state LONG Spot Q_t early_target model; no new directional head",
+      "feature_set": [
+        "confirmed_higher_low_or_support_sweep_reclaim_state"
+      ],
+      "horizon_tau_scope": "Exact frozen (H,tau_id) cells; family result is the 28-cell physical q_episode_id union; no cross-cell pooling unless the registered candidate explicitly specifies it",
+      "event_population_id": "Existing eligible Q_t physical-episode population; preserve episode identity, target/stop labels and onset semantics",
+      "label_version": "Existing four-state Q_t label contract; freeze exact label configuration per executable trial",
+      "label_config_fingerprint": null,
+      "primary_metric": "Family false-alert budget and valid uncertainty status first; distinct definitely-early Q-episode recall second; conservative lower-bound lead and actionable-entry recall/EQ next; complete after-cost evidence last",
+      "false_alert_constraint": {
+        "value": "0.1",
+        "unit": "unique_q_episode_id_per_complete_eligible_cohort_utc_day"
+      },
+      "comparator_ids": [
+        "candidate_A_zone_distance",
+        "prior_N_bar_high_breakout_later_comparator"
+      ],
+      "intended_subgroups": [
+        "H",
+        "tau_id",
+        "pivot_confirmation_availability",
+        "level_age"
+      ],
+      "expected_direction": "Distinguish a close-confirmed support reclaim or higher-low progression from a raw new low.",
+      "falsification_conditions": "Pivot is retrospectively attributed; state collapses resistance compression, breakout and retest; no earlier warning or worse false-alert/entry trade-off.",
+      "selection_rule": "No outcome-informed formula changes. Freeze candidate and population first; for calibrated probabilities fit only on probability_calibration_fit, select the operating point only on the later threshold_fit population, then one validation_audit or mark validation consumed as development. Temporal and unseen-instrument tests stay sealed.",
+      "entry_gate": "Do not relax EQ < 1/3 or the frozen BUY all-in entry-unit cost cap; missing execution evidence remains unknown, not a false prediction.",
+      "model_artifact_identity": null,
+      "model_version": null,
+      "training_data_cutoff": null,
+      "feature_transform_fingerprint": null,
+      "calibration_method": "Declare no-calibration or a frozen calibration method. If fitting a calibrator, use the separate probability_calibration_fit population from #494; never reuse threshold_fit rows.",
+      "calibrator_artifact_id": null,
+      "class_support_policy_id": "Predeclare class and physical-episode support per exact H/tau; no pooling or support-floor relaxation; unsupported strata are NOT_EVALUABLE.",
+      "report_template_id": "qt-trial-scorecard-v1",
+      "partition_manifest_status": "NOT_YET_FROZEN_FOR_EXECUTION",
+      "partition_manifest_ids": null,
+      "outcome": null,
+      "registry_status": "QUEUED_BLOCKED_UNTIL_467",
+      "dependency_issues": [
+        "#467"
+      ],
+      "dependence_group_id": "qt-research-search-shared-label-and-episode-family",
+      "provenance_note": "Issue-level research specification captured in this versioned ledger. This is not a substitute for the executable immutable TrialRegistration with actual frozen split manifests, row/episode IDs, UTC days/weeks and point-in-time input fingerprints."
+    },
+    {
+      "trial_id": "QT-470-FLOW-MEDIAN-001",
+      "issue_number": 470,
+      "issue_url": "https://github.com/NOMORE-M/crypto-ai-trader/issues/470",
+      "issue_created_at": "2026-12-26T05:45:05Z",
+      "owner_lane": "W2",
+      "candidate_id": "relative-taker-flow-pressure",
+      "parameterisation_id": "median-base-delta-I-v1",
+      "trial_kind": "FEATURE",
+      "registration_basis": "PROSPECTIVE_PRE_REGISTERED",
+      "candidate_formula_version": "issue-470-v1-A",
+      "model_form": "Existing four-state LONG Spot Q_t early_target model; no new directional head",
+      "feature_set": [
+        "feature_candle_imbalance_minus_median_prior_12_bar_imbalance"
+      ],
+      "horizon_tau_scope": "Exact frozen (H,tau_id) cells; family result is the 28-cell physical q_episode_id union; no cross-cell pooling unless the registered candidate explicitly specifies it",
+      "event_population_id": "Existing eligible Q_t physical-episode population; preserve episode identity, target/stop labels and onset semantics",
+      "label_version": "Existing four-state Q_t label contract; freeze exact label configuration per executable trial",
+      "label_config_fingerprint": null,
+      "primary_metric": "Family false-alert budget and valid uncertainty status first; distinct definitely-early Q-episode recall second; conservative lower-bound lead and actionable-entry recall/EQ next; complete after-cost evidence last",
+      "false_alert_constraint": {
+        "value": "0.1",
+        "unit": "unique_q_episode_id_per_complete_eligible_cohort_utc_day"
+      },
+      "comparator_ids": [
+        "raw_feature_candle_imbalance",
+        "existing_Q_t_v1_v2"
+      ],
+      "intended_subgroups": [
+        "H",
+        "tau_id",
+        "base_flow_distribution"
+      ],
+      "expected_direction": "Detect a change from the preceding quiet-base taker-flow state using a robust prior-only baseline.",
+      "falsification_conditions": "Invalid QV/TBQV or incomplete 13-bar window; no incremental early-event gain; candidate duplicates existing model information.",
+      "selection_rule": "No outcome-informed formula changes. Freeze candidate and population first; for calibrated probabilities fit only on probability_calibration_fit, select the operating point only on the later threshold_fit population, then one validation_audit or mark validation consumed as development. Temporal and unseen-instrument tests stay sealed.",
+      "entry_gate": "Do not relax EQ < 1/3 or the frozen BUY all-in entry-unit cost cap; missing execution evidence remains unknown, not a false prediction.",
+      "model_artifact_identity": null,
+      "model_version": null,
+      "training_data_cutoff": null,
+      "feature_transform_fingerprint": null,
+      "calibration_method": "Declare no-calibration or a frozen calibration method. If fitting a calibrator, use the separate probability_calibration_fit population from #494; never reuse threshold_fit rows.",
+      "calibrator_artifact_id": null,
+      "class_support_policy_id": "Predeclare class and physical-episode support per exact H/tau; no pooling or support-floor relaxation; unsupported strata are NOT_EVALUABLE.",
+      "report_template_id": "qt-trial-scorecard-v1",
+      "partition_manifest_status": "NOT_YET_FROZEN_FOR_EXECUTION",
+      "partition_manifest_ids": null,
+      "outcome": null,
+      "registry_status": "QUEUED_AFTER_462",
+      "dependency_issues": [
+        "#462"
+      ],
+      "dependence_group_id": "qt-research-search-shared-label-and-episode-family",
+      "provenance_note": "Issue-level research specification captured in this versioned ledger. This is not a substitute for the executable immutable TrialRegistration with actual frozen split manifests, row/episode IDs, UTC days/weeks and point-in-time input fingerprints."
+    },
+    {
+      "trial_id": "QT-470-FLOW-WEIGHTED-002",
+      "issue_number": 470,
+      "issue_url": "https://github.com/NOMORE-M/crypto-ai-trader/issues/470",
+      "issue_created_at": "2026-12-26T05:45:05Z",
+      "owner_lane": "W2",
+      "candidate_id": "relative-taker-flow-pressure",
+      "parameterisation_id": "weighted-base-delta-I-v1",
+      "trial_kind": "FEATURE",
+      "registration_basis": "PROSPECTIVE_PRE_REGISTERED",
+      "candidate_formula_version": "issue-470-v1-A-alternative",
+      "model_form": "Existing four-state LONG Spot Q_t early_target model; no new directional head",
+      "feature_set": [
+        "feature_candle_imbalance_minus_weighted_prior_12_bar_imbalance"
+      ],
+      "horizon_tau_scope": "Exact frozen (H,tau_id) cells; family result is the 28-cell physical q_episode_id union; no cross-cell pooling unless the registered candidate explicitly specifies it",
+      "event_population_id": "Existing eligible Q_t physical-episode population; preserve episode identity, target/stop labels and onset semantics",
+      "label_version": "Existing four-state Q_t label contract; freeze exact label configuration per executable trial",
+      "label_config_fingerprint": null,
+      "primary_metric": "Family false-alert budget and valid uncertainty status first; distinct definitely-early Q-episode recall second; conservative lower-bound lead and actionable-entry recall/EQ next; complete after-cost evidence last",
+      "false_alert_constraint": {
+        "value": "0.1",
+        "unit": "unique_q_episode_id_per_complete_eligible_cohort_utc_day"
+      },
+      "comparator_ids": [
+        "median_base_delta_I_primary"
+      ],
+      "intended_subgroups": [
+        "H",
+        "tau_id",
+        "base_flow_volume_concentration"
+      ],
+      "expected_direction": "Test the predeclared weighted baseline as a separate alternative, not a simultaneous feature.",
+      "falsification_conditions": "High-volume outlier dominates the baseline or no paired advantage over the median baseline.",
+      "selection_rule": "No outcome-informed formula changes. Freeze candidate and population first; for calibrated probabilities fit only on probability_calibration_fit, select the operating point only on the later threshold_fit population, then one validation_audit or mark validation consumed as development. Temporal and unseen-instrument tests stay sealed.",
+      "entry_gate": "Do not relax EQ < 1/3 or the frozen BUY all-in entry-unit cost cap; missing execution evidence remains unknown, not a false prediction.",
+      "model_artifact_identity": null,
+      "model_version": null,
+      "training_data_cutoff": null,
+      "feature_transform_fingerprint": null,
+      "calibration_method": "Declare no-calibration or a frozen calibration method. If fitting a calibrator, use the separate probability_calibration_fit population from #494; never reuse threshold_fit rows.",
+      "calibrator_artifact_id": null,
+      "class_support_policy_id": "Predeclare class and physical-episode support per exact H/tau; no pooling or support-floor relaxation; unsupported strata are NOT_EVALUABLE.",
+      "report_template_id": "qt-trial-scorecard-v1",
+      "partition_manifest_status": "NOT_YET_FROZEN_FOR_EXECUTION",
+      "partition_manifest_ids": null,
+      "outcome": null,
+      "registry_status": "QUEUED_AFTER_462",
+      "dependency_issues": [
+        "#462"
+      ],
+      "dependence_group_id": "qt-research-search-shared-label-and-episode-family",
+      "provenance_note": "Issue-level research specification captured in this versioned ledger. This is not a substitute for the executable immutable TrialRegistration with actual frozen split manifests, row/episode IDs, UTC days/weeks and point-in-time input fingerprints."
+    },
+    {
+      "trial_id": "QT-470-TRUE-RANGE-EXPANSION-003",
+      "issue_number": 470,
+      "issue_url": "https://github.com/NOMORE-M/crypto-ai-trader/issues/470",
+      "issue_created_at": "2026-12-26T05:45:05Z",
+      "owner_lane": "W2",
+      "candidate_id": "feature-range-expansion",
+      "parameterisation_id": "normalized-true-range-ratio-v1",
+      "trial_kind": "FEATURE",
+      "registration_basis": "PROSPECTIVE_PRE_REGISTERED",
+      "candidate_formula_version": "issue-470-v1-B",
+      "model_form": "Existing four-state LONG Spot Q_t early_target model; no new directional head",
+      "feature_set": [
+        "feature_normalized_true_range_over_prior_12_bar_median"
+      ],
+      "horizon_tau_scope": "Exact frozen (H,tau_id) cells; family result is the 28-cell physical q_episode_id union; no cross-cell pooling unless the registered candidate explicitly specifies it",
+      "event_population_id": "Existing eligible Q_t physical-episode population; preserve episode identity, target/stop labels and onset semantics",
+      "label_version": "Existing four-state Q_t label contract; freeze exact label configuration per executable trial",
+      "label_config_fingerprint": null,
+      "primary_metric": "Family false-alert budget and valid uncertainty status first; distinct definitely-early Q-episode recall second; conservative lower-bound lead and actionable-entry recall/EQ next; complete after-cost evidence last",
+      "false_alert_constraint": {
+        "value": "0.1",
+        "unit": "unique_q_episode_id_per_complete_eligible_cohort_utc_day"
+      },
+      "comparator_ids": [
+        "v1_ATR",
+        "v1_realized_volatility",
+        "v2_base_width"
+      ],
+      "intended_subgroups": [
+        "H",
+        "tau_id",
+        "prior_range_validity"
+      ],
+      "expected_direction": "Provide a separate completed-candle range expansion comparator using an excluded-current-candle baseline.",
+      "falsification_conditions": "Partial or misaligned base range; zero baseline not handled; no incremental value beyond existing volatility/range features.",
+      "selection_rule": "No outcome-informed formula changes. Freeze candidate and population first; for calibrated probabilities fit only on probability_calibration_fit, select the operating point only on the later threshold_fit population, then one validation_audit or mark validation consumed as development. Temporal and unseen-instrument tests stay sealed.",
+      "entry_gate": "Do not relax EQ < 1/3 or the frozen BUY all-in entry-unit cost cap; missing execution evidence remains unknown, not a false prediction.",
+      "model_artifact_identity": null,
+      "model_version": null,
+      "training_data_cutoff": null,
+      "feature_transform_fingerprint": null,
+      "calibration_method": "Declare no-calibration or a frozen calibration method. If fitting a calibrator, use the separate probability_calibration_fit population from #494; never reuse threshold_fit rows.",
+      "calibrator_artifact_id": null,
+      "class_support_policy_id": "Predeclare class and physical-episode support per exact H/tau; no pooling or support-floor relaxation; unsupported strata are NOT_EVALUABLE.",
+      "report_template_id": "qt-trial-scorecard-v1",
+      "partition_manifest_status": "NOT_YET_FROZEN_FOR_EXECUTION",
+      "partition_manifest_ids": null,
+      "outcome": null,
+      "registry_status": "QUEUED_AFTER_462",
+      "dependency_issues": [
+        "#462"
+      ],
+      "dependence_group_id": "qt-research-search-shared-label-and-episode-family",
+      "provenance_note": "Issue-level research specification captured in this versioned ledger. This is not a substitute for the executable immutable TrialRegistration with actual frozen split manifests, row/episode IDs, UTC days/weeks and point-in-time input fingerprints."
+    },
+    {
+      "trial_id": "QT-476-BBO-QI-001",
+      "issue_number": 476,
+      "issue_url": "https://github.com/NOMORE-M/crypto-ai-trader/issues/476",
+      "issue_created_at": "2026-12-26T06:21:03Z",
+      "owner_lane": "W2",
+      "candidate_id": "top-of-book-queue-imbalance",
+      "parameterisation_id": "single-coherent-snapshot-qi-v1",
+      "trial_kind": "FEATURE",
+      "registration_basis": "PROSPECTIVE_PRE_REGISTERED",
+      "candidate_formula_version": "issue-476-v1-A",
+      "model_form": "Existing four-state LONG Spot Q_t early_target model; no new directional head",
+      "feature_set": [
+        "(bid_qty-ask_qty)/(bid_qty+ask_qty)"
+      ],
+      "horizon_tau_scope": "Exact frozen (H,tau_id) cells; family result is the 28-cell physical q_episode_id union; no cross-cell pooling unless the registered candidate explicitly specifies it",
+      "event_population_id": "Existing eligible Q_t physical-episode population; preserve episode identity, target/stop labels and onset semantics",
+      "label_version": "Existing four-state Q_t label contract; freeze exact label configuration per executable trial",
+      "label_config_fingerprint": null,
+      "primary_metric": "Family false-alert budget and valid uncertainty status first; distinct definitely-early Q-episode recall second; conservative lower-bound lead and actionable-entry recall/EQ next; complete after-cost evidence last",
+      "false_alert_constraint": {
+        "value": "0.1",
+        "unit": "unique_q_episode_id_per_complete_eligible_cohort_utc_day"
+      },
+      "comparator_ids": [
+        "completed_5m_taker_flow"
+      ],
+      "intended_subgroups": [
+        "H",
+        "tau_id",
+        "snapshot_age",
+        "instrument"
+      ],
+      "expected_direction": "Test a coherent same-instrument BBO state as a separate liquidity-context measure.",
+      "falsification_conditions": "Missing/crossed/zero or cross-snapshot book data; stale reuse; no prior availability; no incremental value at fixed family budget.",
+      "selection_rule": "No outcome-informed formula changes. Freeze candidate and population first; for calibrated probabilities fit only on probability_calibration_fit, select the operating point only on the later threshold_fit population, then one validation_audit or mark validation consumed as development. Temporal and unseen-instrument tests stay sealed.",
+      "entry_gate": "Do not relax EQ < 1/3 or the frozen BUY all-in entry-unit cost cap; missing execution evidence remains unknown, not a false prediction.",
+      "model_artifact_identity": null,
+      "model_version": null,
+      "training_data_cutoff": null,
+      "feature_transform_fingerprint": null,
+      "calibration_method": "Declare no-calibration or a frozen calibration method. If fitting a calibrator, use the separate probability_calibration_fit population from #494; never reuse threshold_fit rows.",
+      "calibrator_artifact_id": null,
+      "class_support_policy_id": "Predeclare class and physical-episode support per exact H/tau; no pooling or support-floor relaxation; unsupported strata are NOT_EVALUABLE.",
+      "report_template_id": "qt-trial-scorecard-v1",
+      "partition_manifest_status": "NOT_YET_FROZEN_FOR_EXECUTION",
+      "partition_manifest_ids": null,
+      "outcome": null,
+      "registry_status": "QUEUED_BLOCKED_UNTIL_467",
+      "dependency_issues": [
+        "#467"
+      ],
+      "dependence_group_id": "qt-research-search-shared-label-and-episode-family",
+      "provenance_note": "Issue-level research specification captured in this versioned ledger. This is not a substitute for the executable immutable TrialRegistration with actual frozen split manifests, row/episode IDs, UTC days/weeks and point-in-time input fingerprints."
+    },
+    {
+      "trial_id": "QT-476-PERSISTENT-BBO-002",
+      "issue_number": 476,
+      "issue_url": "https://github.com/NOMORE-M/crypto-ai-trader/issues/476",
+      "issue_created_at": "2026-12-26T06:21:03Z",
+      "owner_lane": "W2",
+      "candidate_id": "persistent-top-of-book-imbalance",
+      "parameterisation_id": "time-weighted-distinct-snapshot-qi-v1",
+      "trial_kind": "FEATURE",
+      "registration_basis": "PROSPECTIVE_PRE_REGISTERED",
+      "candidate_formula_version": "issue-476-v1-B",
+      "model_form": "Existing four-state LONG Spot Q_t early_target model; no new directional head",
+      "feature_set": [
+        "time_weighted_median_or_mean_of_distinct_BBO_snapshots"
+      ],
+      "horizon_tau_scope": "Exact frozen (H,tau_id) cells; family result is the 28-cell physical q_episode_id union; no cross-cell pooling unless the registered candidate explicitly specifies it",
+      "event_population_id": "Existing eligible Q_t physical-episode population; preserve episode identity, target/stop labels and onset semantics",
+      "label_version": "Existing four-state Q_t label contract; freeze exact label configuration per executable trial",
+      "label_config_fingerprint": null,
+      "primary_metric": "Family false-alert budget and valid uncertainty status first; distinct definitely-early Q-episode recall second; conservative lower-bound lead and actionable-entry recall/EQ next; complete after-cost evidence last",
+      "false_alert_constraint": {
+        "value": "0.1",
+        "unit": "unique_q_episode_id_per_complete_eligible_cohort_utc_day"
+      },
+      "comparator_ids": [
+        "single_snapshot_QI"
+      ],
+      "intended_subgroups": [
+        "H",
+        "tau_id",
+        "distinct_snapshot_coverage",
+        "fixed_pre_feature_interval"
+      ],
+      "expected_direction": "Distinguish persistent queue imbalance from one noisy snapshot without counting cached repeats.",
+      "falsification_conditions": "Insufficient unique snapshots; repeated snapshot IDs change weighting; no earlier signal before target ALT cutoff.",
+      "selection_rule": "No outcome-informed formula changes. Freeze candidate and population first; for calibrated probabilities fit only on probability_calibration_fit, select the operating point only on the later threshold_fit population, then one validation_audit or mark validation consumed as development. Temporal and unseen-instrument tests stay sealed.",
+      "entry_gate": "Do not relax EQ < 1/3 or the frozen BUY all-in entry-unit cost cap; missing execution evidence remains unknown, not a false prediction.",
+      "model_artifact_identity": null,
+      "model_version": null,
+      "training_data_cutoff": null,
+      "feature_transform_fingerprint": null,
+      "calibration_method": "Declare no-calibration or a frozen calibration method. If fitting a calibrator, use the separate probability_calibration_fit population from #494; never reuse threshold_fit rows.",
+      "calibrator_artifact_id": null,
+      "class_support_policy_id": "Predeclare class and physical-episode support per exact H/tau; no pooling or support-floor relaxation; unsupported strata are NOT_EVALUABLE.",
+      "report_template_id": "qt-trial-scorecard-v1",
+      "partition_manifest_status": "NOT_YET_FROZEN_FOR_EXECUTION",
+      "partition_manifest_ids": null,
+      "outcome": null,
+      "registry_status": "QUEUED_BLOCKED_UNTIL_467",
+      "dependency_issues": [
+        "#467"
+      ],
+      "dependence_group_id": "qt-research-search-shared-label-and-episode-family",
+      "provenance_note": "Issue-level research specification captured in this versioned ledger. This is not a substitute for the executable immutable TrialRegistration with actual frozen split manifests, row/episode IDs, UTC days/weeks and point-in-time input fingerprints."
+    },
+    {
+      "trial_id": "QT-476-ASK-DEPLETION-003",
+      "issue_number": 476,
+      "issue_url": "https://github.com/NOMORE-M/crypto-ai-trader/issues/476",
+      "issue_created_at": "2026-12-26T06:21:03Z",
+      "owner_lane": "W2",
+      "candidate_id": "ask-depletion-bid-replenishment",
+      "parameterisation_id": "side-quantity-change-v1",
+      "trial_kind": "DIAGNOSTIC",
+      "registration_basis": "PROSPECTIVE_PRE_REGISTERED",
+      "candidate_formula_version": "issue-476-v1-C",
+      "model_form": "Existing four-state LONG Spot Q_t early_target model; no new directional head",
+      "feature_set": [
+        "best_ask_quantity_depletion_or_best_bid_replenishment"
+      ],
+      "horizon_tau_scope": "Exact frozen (H,tau_id) cells; family result is the 28-cell physical q_episode_id union; no cross-cell pooling unless the registered candidate explicitly specifies it",
+      "event_population_id": "Existing eligible Q_t physical-episode population; preserve episode identity, target/stop labels and onset semantics",
+      "label_version": "Existing four-state Q_t label contract; freeze exact label configuration per executable trial",
+      "label_config_fingerprint": null,
+      "primary_metric": "Family false-alert budget and valid uncertainty status first; distinct definitely-early Q-episode recall second; conservative lower-bound lead and actionable-entry recall/EQ next; complete after-cost evidence last",
+      "false_alert_constraint": {
+        "value": "0.1",
+        "unit": "unique_q_episode_id_per_complete_eligible_cohort_utc_day"
+      },
+      "comparator_ids": [
+        "single_snapshot_QI",
+        "persistent_QI"
+      ],
+      "intended_subgroups": [
+        "H",
+        "tau_id",
+        "snapshot_identity",
+        "side_quantity_availability"
+      ],
+      "expected_direction": "Measure top-level liquidity state changes while separating observed changes from their unknown cause.",
+      "falsification_conditions": "No sequence IDs to distinguish cancellation, execution or repricing; snapshot reuse; no true OFI evidence.",
+      "selection_rule": "No outcome-informed formula changes. Freeze candidate and population first; for calibrated probabilities fit only on probability_calibration_fit, select the operating point only on the later threshold_fit population, then one validation_audit or mark validation consumed as development. Temporal and unseen-instrument tests stay sealed.",
+      "entry_gate": "Do not relax EQ < 1/3 or the frozen BUY all-in entry-unit cost cap; missing execution evidence remains unknown, not a false prediction.",
+      "model_artifact_identity": null,
+      "model_version": null,
+      "training_data_cutoff": null,
+      "feature_transform_fingerprint": null,
+      "calibration_method": "Declare no-calibration or a frozen calibration method. If fitting a calibrator, use the separate probability_calibration_fit population from #494; never reuse threshold_fit rows.",
+      "calibrator_artifact_id": null,
+      "class_support_policy_id": "Predeclare class and physical-episode support per exact H/tau; no pooling or support-floor relaxation; unsupported strata are NOT_EVALUABLE.",
+      "report_template_id": "qt-trial-scorecard-v1",
+      "partition_manifest_status": "NOT_YET_FROZEN_FOR_EXECUTION",
+      "partition_manifest_ids": null,
+      "outcome": null,
+      "registry_status": "QUEUED_BLOCKED_UNTIL_467",
+      "dependency_issues": [
+        "#467"
+      ],
+      "dependence_group_id": "qt-research-search-shared-label-and-episode-family",
+      "provenance_note": "Issue-level research specification captured in this versioned ledger. This is not a substitute for the executable immutable TrialRegistration with actual frozen split manifests, row/episode IDs, UTC days/weeks and point-in-time input fingerprints."
+    },
+    {
+      "trial_id": "QT-477-UTC-SEASONALITY-001",
+      "issue_number": 477,
+      "issue_url": "https://github.com/NOMORE-M/crypto-ai-trader/issues/477",
+      "issue_created_at": "2026-12-26T06:21:05Z",
+      "owner_lane": "W2",
+      "candidate_id": "activity-surprise-seasonal-normalization",
+      "parameterisation_id": "utc-weekday-five-minute-slot-v1",
+      "trial_kind": "ABLATION",
+      "registration_basis": "PROSPECTIVE_PRE_REGISTERED",
+      "candidate_formula_version": "issue-477-v1-UTC",
+      "model_form": "Existing four-state LONG Spot Q_t early_target model; no new directional head",
+      "feature_set": [
+        "prior_same_UTC_weekday_5m_slot_activity_baseline"
+      ],
+      "horizon_tau_scope": "Exact frozen (H,tau_id) cells; family result is the 28-cell physical q_episode_id union; no cross-cell pooling unless the registered candidate explicitly specifies it",
+      "event_population_id": "Existing eligible Q_t physical-episode population; preserve episode identity, target/stop labels and onset semantics",
+      "label_version": "Existing four-state Q_t label contract; freeze exact label configuration per executable trial",
+      "label_config_fingerprint": null,
+      "primary_metric": "Family false-alert budget and valid uncertainty status first; distinct definitely-early Q-episode recall second; conservative lower-bound lead and actionable-entry recall/EQ next; complete after-cost evidence last",
+      "false_alert_constraint": {
+        "value": "0.1",
+        "unit": "unique_q_episode_id_per_complete_eligible_cohort_utc_day"
+      },
+      "comparator_ids": [
+        "existing_local_20_bar_activity_baseline"
+      ],
+      "intended_subgroups": [
+        "H",
+        "tau_id",
+        "UTC_slot",
+        "prior_weeks"
+      ],
+      "expected_direction": "Remove normal time-of-week activity variation as a nuisance before allowing more alerts.",
+      "falsification_conditions": "Baseline includes future/same-week rows; missing slots silently change reference population; no specificity improvement at equal B.",
+      "selection_rule": "No outcome-informed formula changes. Freeze candidate and population first; for calibrated probabilities fit only on probability_calibration_fit, select the operating point only on the later threshold_fit population, then one validation_audit or mark validation consumed as development. Temporal and unseen-instrument tests stay sealed.",
+      "entry_gate": "Do not relax EQ < 1/3 or the frozen BUY all-in entry-unit cost cap; missing execution evidence remains unknown, not a false prediction.",
+      "model_artifact_identity": null,
+      "model_version": null,
+      "training_data_cutoff": null,
+      "feature_transform_fingerprint": null,
+      "calibration_method": "Declare no-calibration or a frozen calibration method. If fitting a calibrator, use the separate probability_calibration_fit population from #494; never reuse threshold_fit rows.",
+      "calibrator_artifact_id": null,
+      "class_support_policy_id": "Predeclare class and physical-episode support per exact H/tau; no pooling or support-floor relaxation; unsupported strata are NOT_EVALUABLE.",
+      "report_template_id": "qt-trial-scorecard-v1",
+      "partition_manifest_status": "NOT_YET_FROZEN_FOR_EXECUTION",
+      "partition_manifest_ids": null,
+      "outcome": null,
+      "registry_status": "QUEUED_AFTER_470_WITH_UPDATED_CLOCK_SPEC",
+      "dependency_issues": [
+        "#470"
+      ],
+      "dependence_group_id": "qt-research-search-shared-label-and-episode-family",
+      "provenance_note": "Issue-level research specification captured in this versioned ledger. This is not a substitute for the executable immutable TrialRegistration with actual frozen split manifests, row/episode IDs, UTC days/weeks and point-in-time input fingerprints."
+    },
+    {
+      "trial_id": "QT-477-NEW-YORK-SEASONALITY-002",
+      "issue_number": 477,
+      "issue_url": "https://github.com/NOMORE-M/crypto-ai-trader/issues/477",
+      "issue_created_at": "2026-12-21T00:00:00Z",
+      "owner_lane": "W2",
+      "candidate_id": "activity-surprise-seasonal-normalization",
+      "parameterisation_id": "new-york-local-slot-with-offset-v1",
+      "trial_kind": "ABLATION",
+      "registration_basis": "PROSPECTIVE_PRE_REGISTERED",
+      "candidate_formula_version": "issue-477-v1-NY-DST",
+      "model_form": "Existing four-state LONG Spot Q_t early_target model; no new directional head",
+      "feature_set": [
+        "America/New_York_weekday_5m_slot_with_UTC_offset_and_DST_identity"
+      ],
+      "horizon_tau_scope": "Exact frozen (H,tau_id) cells; family result is the 28-cell physical q_episode_id union; no cross-cell pooling unless the registered candidate explicitly specifies it",
+      "event_population_id": "Existing eligible Q_t physical-episode population; preserve episode identity, target/stop labels and onset semantics",
+      "label_version": "Existing four-state Q_t label contract; freeze exact label configuration per executable trial",
+      "label_config_fingerprint": null,
+      "primary_metric": "Family false-alert budget and valid uncertainty status first; distinct definitely-early Q-episode recall second; conservative lower-bound lead and actionable-entry recall/EQ next; complete after-cost evidence last",
+      "false_alert_constraint": {
+        "value": "0.1",
+        "unit": "unique_q_episode_id_per_complete_eligible_cohort_utc_day"
+      },
+      "comparator_ids": [
+        "fixed_UTC_slot_baseline",
+        "existing_local_20_bar_activity_baseline"
+      ],
+      "intended_subgroups": [
+        "H",
+        "tau_id",
+        "America/New_York_slot",
+        "UTC_offset",
+        "DST_status"
+      ],
+      "expected_direction": "Test ETF-era New York-clock activity seasonality as a nuisance baseline while avoiding DST hour merging.",
+      "falsification_conditions": "Offset/DST identities are merged; slot history is insufficient or leaks future weeks; activity seasonality is misread as return direction.",
+      "selection_rule": "No outcome-informed formula changes. Freeze candidate and population first; for calibrated probabilities fit only on probability_calibration_fit, select the operating point only on the later threshold_fit population, then one validation_audit or mark validation consumed as development. Temporal and unseen-instrument tests stay sealed.",
+      "entry_gate": "Do not relax EQ < 1/3 or the frozen BUY all-in entry-unit cost cap; missing execution evidence remains unknown, not a false prediction.",
+      "model_artifact_identity": null,
+      "model_version": null,
+      "training_data_cutoff": null,
+      "feature_transform_fingerprint": null,
+      "calibration_method": "Declare no-calibration or a frozen calibration method. If fitting a calibrator, use the separate probability_calibration_fit population from #494; never reuse threshold_fit rows.",
+      "calibrator_artifact_id": null,
+      "class_support_policy_id": "Predeclare class and physical-episode support per exact H/tau; no pooling or support-floor relaxation; unsupported strata are NOT_EVALUABLE.",
+      "report_template_id": "qt-trial-scorecard-v1",
+      "partition_manifest_status": "NOT_YET_FROZEN_FOR_EXECUTION",
+      "partition_manifest_ids": null,
+      "outcome": null,
+      "registry_status": "QUEUED_AFTER_470",
+      "dependency_issues": [
+        "#470"
+      ],
+      "dependence_group_id": "qt-research-search-shared-label-and-episode-family",
+      "provenance_note": "Issue-level research specification captured in this versioned ledger. This is not a substitute for the executable immutable TrialRegistration with actual frozen split manifests, row/episode IDs, UTC days/weeks and point-in-time input fingerprints."
+    },
+    {
+      "trial_id": "QT-478-BTC-PEER-COJUMP-001",
+      "issue_number": 478,
+      "issue_url": "https://github.com/NOMORE-M/crypto-ai-trader/issues/478",
+      "issue_created_at": "2026-12-26T06:25:54Z",
+      "owner_lane": "W2",
+      "candidate_id": "same-venue-btc-lead-lag-context",
+      "parameterisation_id": "strictly-prior-5m-btc-and-peer-context-v1",
+      "trial_kind": "FEATURE",
+      "registration_basis": "PROSPECTIVE_PRE_REGISTERED",
+      "candidate_formula_version": "issue-478-v1",
+      "model_form": "Existing four-state LONG Spot Q_t early_target model; no new directional head",
+      "feature_set": [
+        "prior_completed_BTC_5m_signed_return_or_peer_cojump_breadth"
+      ],
+      "horizon_tau_scope": "Exact frozen (H,tau_id) cells; family result is the 28-cell physical q_episode_id union; no cross-cell pooling unless the registered candidate explicitly specifies it",
+      "event_population_id": "Existing eligible Q_t physical-episode population; preserve episode identity, target/stop labels and onset semantics",
+      "label_version": "Existing four-state Q_t label contract; freeze exact label configuration per executable trial",
+      "label_config_fingerprint": null,
+      "primary_metric": "Family false-alert budget and valid uncertainty status first; distinct definitely-early Q-episode recall second; conservative lower-bound lead and actionable-entry recall/EQ next; complete after-cost evidence last",
+      "false_alert_constraint": {
+        "value": "0.1",
+        "unit": "unique_q_episode_id_per_complete_eligible_cohort_utc_day"
+      },
+      "comparator_ids": [
+        "Q_t_v1_v2_without_context",
+        "BTC_contemporaneous_return_control"
+      ],
+      "intended_subgroups": [
+        "liquidity",
+        "trade_count",
+        "UTC_session",
+        "peer_coverage"
+      ],
+      "expected_direction": "Test whether strictly lagged same-venue BTC leadership or peer co-jumps condition small-alt surge timing.",
+      "falsification_conditions": "No BTC lead before target feature open; effect disappears after liquidity and co-movement controls; missing admitted instruments; no EQ gain at fixed B.",
+      "selection_rule": "No outcome-informed formula changes. Freeze candidate and population first; for calibrated probabilities fit only on probability_calibration_fit, select the operating point only on the later threshold_fit population, then one validation_audit or mark validation consumed as development. Temporal and unseen-instrument tests stay sealed.",
+      "entry_gate": "Do not relax EQ < 1/3 or the frozen BUY all-in entry-unit cost cap; missing execution evidence remains unknown, not a false prediction.",
+      "model_artifact_identity": null,
+      "model_version": null,
+      "training_data_cutoff": null,
+      "feature_transform_fingerprint": null,
+      "calibration_method": "Declare no-calibration or a frozen calibration method. If fitting a calibrator, use the separate probability_calibration_fit population from #494; never reuse threshold_fit rows.",
+      "calibrator_artifact_id": null,
+      "class_support_policy_id": "Predeclare class and physical-episode support per exact H/tau; no pooling or support-floor relaxation; unsupported strata are NOT_EVALUABLE.",
+      "report_template_id": "qt-trial-scorecard-v1",
+      "partition_manifest_status": "NOT_YET_FROZEN_FOR_EXECUTION",
+      "partition_manifest_ids": null,
+      "outcome": null,
+      "registry_status": "QUEUED_AFTER_477",
+      "dependency_issues": [
+        "#477"
+      ],
+      "dependence_group_id": "qt-research-search-shared-label-and-episode-family",
+      "provenance_note": "Issue-level research specification captured in this versioned ledger. This is not a substitute for the executable immutable TrialRegistration with actual frozen split manifests, row/episode IDs, UTC days/weeks and point-in-time input fingerprints."
+    },
+    {
+      "trial_id": "QT-481-DOWNSIDE-SHOCK-MEMORY-001",
+      "issue_number": 481,
+      "issue_url": "https://github.com/NOMORE-M/crypto-ai-trader/issues/481",
+      "issue_created_at": "2026-12-26T13:39:49Z",
+      "owner_lane": "W2",
+      "candidate_id": "downside-shock-concentration",
+      "parameterisation_id": "12_bar_exp_weighted_downside_realized_variance_share-v1",
+      "trial_kind": "FEATURE",
+      "registration_basis": "PROSPECTIVE_PRE_REGISTERED",
+      "candidate_formula_version": "issue-481-v1",
+      "model_form": "Existing four-state LONG Spot Q_t early_target model; no new directional head",
+      "feature_set": [
+        "one_sided_12_completed_return_downside_variance_share"
+      ],
+      "horizon_tau_scope": "Exact frozen (H,tau_id) cells; family result is the 28-cell physical q_episode_id union; no cross-cell pooling unless the registered candidate explicitly specifies it",
+      "event_population_id": "Existing eligible Q_t physical-episode population; preserve episode identity, target/stop labels and onset semantics",
+      "label_version": "Existing four-state Q_t label contract; freeze exact label configuration per executable trial",
+      "label_config_fingerprint": null,
+      "primary_metric": "Family false-alert budget and valid uncertainty status first; distinct definitely-early Q-episode recall second; conservative lower-bound lead and actionable-entry recall/EQ next; complete after-cost evidence last",
+      "false_alert_constraint": {
+        "value": "0.1",
+        "unit": "unique_q_episode_id_per_complete_eligible_cohort_utc_day"
+      },
+      "comparator_ids": [
+        "v1_realized_volatility_20",
+        "ATR",
+        "return_1",
+        "return_3"
+      ],
+      "intended_subgroups": [
+        "H",
+        "tau_id",
+        "target_vs_stop_competing_risk",
+        "availability"
+      ],
+      "expected_direction": "Identify downside-shock memory associated with elevated stop-first risk without suppressing genuine low-base recoveries.",
+      "falsification_conditions": "DSC is redundant with existing volatility/returns; data is not point-in-time; it suppresses true recoveries; no improvement at fixed B.",
+      "selection_rule": "No outcome-informed formula changes. Freeze candidate and population first; for calibrated probabilities fit only on probability_calibration_fit, select the operating point only on the later threshold_fit population, then one validation_audit or mark validation consumed as development. Temporal and unseen-instrument tests stay sealed.",
+      "entry_gate": "Do not relax EQ < 1/3 or the frozen BUY all-in entry-unit cost cap; missing execution evidence remains unknown, not a false prediction.",
+      "model_artifact_identity": null,
+      "model_version": null,
+      "training_data_cutoff": null,
+      "feature_transform_fingerprint": null,
+      "calibration_method": "Declare no-calibration or a frozen calibration method. If fitting a calibrator, use the separate probability_calibration_fit population from #494; never reuse threshold_fit rows.",
+      "calibrator_artifact_id": null,
+      "class_support_policy_id": "Predeclare class and physical-episode support per exact H/tau; no pooling or support-floor relaxation; unsupported strata are NOT_EVALUABLE.",
+      "report_template_id": "qt-trial-scorecard-v1",
+      "partition_manifest_status": "NOT_YET_FROZEN_FOR_EXECUTION",
+      "partition_manifest_ids": null,
+      "outcome": null,
+      "registry_status": "QUEUED_BLOCKED",
+      "dependency_issues": [
+        "#455",
+        "#464"
+      ],
+      "dependence_group_id": "qt-research-search-shared-label-and-episode-family",
+      "provenance_note": "Issue-level research specification captured in this versioned ledger. This is not a substitute for the executable immutable TrialRegistration with actual frozen split manifests, row/episode IDs, UTC days/weeks and point-in-time input fingerprints."
+    },
+    {
+      "trial_id": "QT-486-BUY-PRESSURE-ABSORPTION-001",
+      "issue_number": 486,
+      "issue_url": "https://github.com/NOMORE-M/crypto-ai-trader/issues/486",
+      "issue_created_at": "2026-12-26T14:21:35Z",
+      "owner_lane": "W1",
+      "candidate_id": "buy-pressure-price-response-absorption",
+      "parameterisation_id": "unrewarded-buy-pressure-v1",
+      "trial_kind": "DIAGNOSTIC",
+      "registration_basis": "PROSPECTIVE_PRE_REGISTERED",
+      "candidate_formula_version": "issue-486-v1",
+      "model_form": "Existing four-state LONG Spot Q_t early_target model; no new directional head",
+      "feature_set": [
+        "buy_pressure_unrewarded_interaction"
+      ],
+      "horizon_tau_scope": "Exact frozen (H,tau_id) cells; family result is the 28-cell physical q_episode_id union; no cross-cell pooling unless the registered candidate explicitly specifies it",
+      "event_population_id": "Existing eligible Q_t physical-episode population; preserve episode identity, target/stop labels and onset semantics",
+      "label_version": "Existing four-state Q_t label contract; freeze exact label configuration per executable trial",
+      "label_config_fingerprint": null,
+      "primary_metric": "Family false-alert budget and valid uncertainty status first; distinct definitely-early Q-episode recall second; conservative lower-bound lead and actionable-entry recall/EQ next; complete after-cost evidence last",
+      "false_alert_constraint": {
+        "value": "0.1",
+        "unit": "unique_q_episode_id_per_complete_eligible_cohort_utc_day"
+      },
+      "comparator_ids": [
+        "raw_taker_imbalance",
+        "close_location",
+        "return_1",
+        "ATR",
+        "realized_volatility"
+      ],
+      "intended_subgroups": [
+        "H",
+        "tau_id",
+        "target_vs_stop_risk",
+        "spread_depth_coverage"
+      ],
+      "expected_direction": "Distinguish aggressive buy imbalance that receives weak price response from pressure that moves price.",
+      "falsification_conditions": "Redundant/late/missing; or gains occur only in untradeable thin-book states and do not improve actionable quality at fixed B.",
+      "selection_rule": "No outcome-informed formula changes. Freeze candidate and population first; for calibrated probabilities fit only on probability_calibration_fit, select the operating point only on the later threshold_fit population, then one validation_audit or mark validation consumed as development. Temporal and unseen-instrument tests stay sealed.",
+      "entry_gate": "Do not relax EQ < 1/3 or the frozen BUY all-in entry-unit cost cap; missing execution evidence remains unknown, not a false prediction.",
+      "model_artifact_identity": null,
+      "model_version": null,
+      "training_data_cutoff": null,
+      "feature_transform_fingerprint": null,
+      "calibration_method": "Declare no-calibration or a frozen calibration method. If fitting a calibrator, use the separate probability_calibration_fit population from #494; never reuse threshold_fit rows.",
+      "calibrator_artifact_id": null,
+      "class_support_policy_id": "Predeclare class and physical-episode support per exact H/tau; no pooling or support-floor relaxation; unsupported strata are NOT_EVALUABLE.",
+      "report_template_id": "qt-trial-scorecard-v1",
+      "partition_manifest_status": "NOT_YET_FROZEN_FOR_EXECUTION",
+      "partition_manifest_ids": null,
+      "outcome": null,
+      "registry_status": "QUEUED_BLOCKED_UNTIL_487_AND_484",
+      "dependency_issues": [
+        "#487",
+        "#484"
+      ],
+      "dependence_group_id": "qt-research-search-shared-label-and-episode-family",
+      "provenance_note": "Issue-level research specification captured in this versioned ledger. This is not a substitute for the executable immutable TrialRegistration with actual frozen split manifests, row/episode IDs, UTC days/weeks and point-in-time input fingerprints."
+    }
+  ],
+  "limitations": [
+    "The issue-spec backlog is not itself a market-data trial result or an executable TrialLedger instance.",
+    "Model artifact IDs, training cutoffs, feature-transform fingerprints, calibration artifacts, exact label-config fingerprints and row-level split manifests remain null until a specific trial is frozen.",
+    "No candidate is selected or promoted by this registry; no model is trained or calibrated and no market data is opened.",
+    "The EWT/Fano bound remains PROVISIONAL. Arbitrary dependence remains NOT_EVALUABLE. Do not relax B=0.1/day or use the synthetic #495 grid to choose a more permissive budget or support floor.",
+    "Owner W1 issues are indexed to meet the shared trial-governance requirement only; Worker 2 makes no W1 source, test or coordination-file edits."
+  ]
+}
