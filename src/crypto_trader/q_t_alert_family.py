@@ -178,6 +178,12 @@ class QTEarlyAlertFamilySelection:
     excluded_cross_partition_q_episode_ids: frozenset[str]
     duplicate_calibration_row_count: int
     duplicate_validation_row_count: int
+    fit_partition: Literal["calibration_fit", "threshold_fit"] = "calibration_fit"
+
+    @property
+    def complete_threshold_fit_days(self) -> tuple[date, ...]:
+        """The fit-day manifest when this selection uses the new three-way split."""
+        return self.complete_calibration_days if self.fit_partition == "threshold_fit" else ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -1075,13 +1081,16 @@ def select_q_t_alert_family_policy(
     scan_ledger_manifest_id: str,
     calibration_attestation_id: str,
     candidate_thresholds: Sequence[Decimal] = DEFAULT_EARLY_THRESHOLD_GRID,
+    fit_partition: Literal["calibration_fit", "threshold_fit"] = "calibration_fit",
     temporal_test_rows: Sequence[EarlyWarningScoreRow] = (),
     unseen_instrument_test_rows: Sequence[EarlyWarningScoreRow] = (),
 ) -> QTEarlyAlertFamilySelection:
-    """Select canonical-vs-union policy and one common cutoff on calibration_fit only.
+    """Select canonical-vs-union policy on the declared fit partition only.
 
-    Validation/test scores and outcomes are used only for partition leakage checks
-    and for freezing the exact one-shot validation-audit input fingerprint.
+    The default calibration_fit preserves the legacy protocol. The three-way
+    temperature-calibration protocol passes fit_partition="threshold_fit".
+    Validation/test scores and outcomes are used only for split checks and the
+    exact one-shot validation-audit input fingerprint.
     """
     _validate_family_definition()
     for name, value in (
@@ -1092,7 +1101,7 @@ def select_q_t_alert_family_policy(
         if not isinstance(value, str) or not value.strip():
             raise ValueError(f"{name} must be a non-empty caller-attestation identifier.")
     fit_rows, fit_duplicates = _normalise_partition_rows(
-        calibration_fit_rows, "calibration_fit", allow_empty=False
+        calibration_fit_rows, fit_partition, allow_empty=False
     )
     audit_rows, audit_duplicates = _normalise_partition_rows(
         validation_audit_rows, "validation_audit", allow_empty=False
@@ -1159,6 +1168,7 @@ def select_q_t_alert_family_policy(
         excluded_cross_partition_q_episode_ids=excluded,
         duplicate_calibration_row_count=fit_duplicates,
         duplicate_validation_row_count=audit_duplicates,
+        fit_partition=fit_partition,
     )
 
 

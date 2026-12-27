@@ -32,6 +32,8 @@ _ZERO = Decimal("0")
 _ONE = Decimal("1")
 
 Partition = Literal[
+    "probability_calibration_fit",
+    "threshold_fit",
     "calibration_fit",
     "validation_audit",
     "temporal_test",
@@ -140,6 +142,8 @@ class EarlyWarningScoreRow:
             if not isinstance(value, str) or not value.strip():
                 raise ValueError(f"{name} must be a non-empty caller-attestation identifier.")
         if self.partition not in (
+            "probability_calibration_fit",
+            "threshold_fit",
             "calibration_fit",
             "validation_audit",
             "temporal_test",
