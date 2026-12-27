@@ -2809,6 +2809,7 @@ async def test_existing_trusted_protective_sell_survives_application_restart_unc
         paper_database_path=str(paper_path),
         maximum_fill_quantity_per_tick=Decimal("0.1"),
     )
+    assert not await first._recover_positive_long_protection()
     ticker = first.market.tickers[selected.symbol]
     first.market.tickers[selected.symbol] = replace(
         ticker,
