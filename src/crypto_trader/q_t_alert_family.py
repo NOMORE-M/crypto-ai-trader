@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from collections import defaultdict
 from dataclasses import dataclass
-from datetime import date, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from hashlib import sha256
 from statistics import median
@@ -582,9 +582,13 @@ def _episode_result(
         and not all(available_cell_alerts)
     )
     timing = (
-        "AMBIGUOUS"
-        if is_tau_boundary_censored and not is_early
-        else _timing_certainty(winner, target_lower, target_upper)
+        "MISSING"
+        if winner is None
+        else (
+            "AMBIGUOUS"
+            if is_tau_boundary_censored and not is_early
+            else _timing_certainty(winner, target_lower, target_upper)
+        )
     )
     lead: Decimal | None = None
     entry_eq: Decimal | None = None
