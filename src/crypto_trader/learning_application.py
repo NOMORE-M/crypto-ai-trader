@@ -7163,7 +7163,10 @@ class LocalApplicationOrchestrator:
                                 exc,
                                 cycle_id,
                             )
-                    else:
+                    elif result.status not in {
+                        OrderStatus.OPEN,
+                        OrderStatus.PARTIALLY_FILLED,
+                    }:
                         self.store.delete_state_value(
                             _protection_intent_state_key(instrument)
                         )
