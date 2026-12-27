@@ -1,10 +1,10 @@
 # Change — W1 VMware runner fail-closed repair (2026-12-28)
 - #508 P0: independently record environment preflight, Ruff, mypy and full pytest.
-- Continue later stages after any earlier non-zero status; aggregate all failures.
-- Missing required tooling is FAIL, never SKIP.
-- Optional quote-pilot Ruff/pytest each report PASS, FAIL or explicit SKIP.
-- Run each branch's runner; use candidate runner on main; require ALL_STAGES=PASS.
-- Add seven stubbed shell regression scenarios for status propagation.
-- Local bash -n checks passed for both scripts.
-- Local regression harness passed all seven scenarios.
-- Full repository Ruff/mypy/pytest and owner VMware validation remain pending.
+- Run all required stages, preserve failures, aggregate non-zero; missing tools FAIL.
+- Optional quote-pilot/scorecard suites report PASS, FAIL or explicit SKIP.
+- Run each branch's own runner; candidate override tests pinned main and W1.
+- Add seven fail-closed shell scenarios plus detached branch-runner wrapper guards.
+- Research-lead exception is limited to this validation-only PR: INFRA_ACCEPTED_WITH_KNOWN_BASELINE.
+- Main baseline is pinned: Ruff 51; mypy 54/7 files; pytest Q_t API collection failure.
+- Prior exact-head W1 harness passed; current amended head 9f46c10b8c5a518c5dec071da166556e99c0e6d5 owner VM rerun pending.
+- No repository-green claim; full stages stay FAIL/non-zero and no PASS branch is emitted.
