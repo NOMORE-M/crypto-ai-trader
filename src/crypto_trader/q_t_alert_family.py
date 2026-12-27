@@ -171,6 +171,8 @@ class QTEarlyAlertFamilySelection:
     calibration_attestation_id: str
     complete_calibration_days: tuple[date, ...]
     complete_validation_days: tuple[date, ...]
+    complete_temporal_test_days: tuple[date, ...]
+    complete_unseen_instrument_test_days: tuple[date, ...]
     validation_row_keys: frozenset[tuple[str, str, str]]
     validation_rows_fingerprint: str
     excluded_cross_partition_q_episode_ids: frozenset[str]
@@ -1145,6 +1147,8 @@ def select_q_t_alert_family_policy(
         calibration_attestation_id=calibration_attestation_id,
         complete_calibration_days=fit_days,
         complete_validation_days=audit_days,
+        complete_temporal_test_days=test_days,
+        complete_unseen_instrument_test_days=unseen_days,
         validation_row_keys=frozenset(
             (row.horizon, row.tau_id, row.row_id) for row in audit_rows
         ),
