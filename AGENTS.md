@@ -150,16 +150,47 @@ Give the owner exactly one fenced block. The VERY FIRST LINE of its FIRST
 command is `clear`. `clear` appears nowhere else: not in later commands,
 not in later blocks.
 
+The wrapper and runner used for validation must come from the current W1
+fail-closed PR branch, while the code under test remains each exact detached
+target branch. The command below fetches the W1 branch and extracts its candidate
+`vm_test.sh`, `run_tests.sh` and regression harness into a temporary
+directory. It runs `bash -n` against all three and executes the seven-case
+harness before VMware. It sets only `VM_MAIN_RUNNER_OVERRIDE`: main runs
+the candidate runner for a fair baseline comparison, while the W1 detached
+worktree runs its own `scripts/run_tests.sh` without a branch override.
+This directly exercises the branch-local runner path. The candidate runner
+receives `REPO_ROOT` for each detached worktree; it does not replace the
+target branch's source or tests.
+
 ```
 clear
-if git switch main && git pull --ff-only origin main; then
-  if bash scripts/vm_test.sh --no-merge w1/example w2/example > /tmp/vm_test.log 2>&1; then
-    grep -E '^(PASS:|FAIL:|ALL_BRANCHES=)' /tmp/vm_test.log || true
-    printf 'VM_COMMAND=COMPLETED\n'
+W1_BRANCH="w1/vm-validation-fail-closed-20261228"
+CANDIDATE_DIR=""
+if git switch main && git pull --ff-only origin main && git fetch origin "$W1_BRANCH"; then
+  if CANDIDATE_DIR="$(mktemp -d /tmp/crypto-ai-trader-w1-candidate.XXXXXX)" &&
+     git show "origin/$W1_BRANCH:scripts/vm_test.sh" > "$CANDIDATE_DIR/vm_test.sh" &&
+     git show "origin/$W1_BRANCH:scripts/run_tests.sh" > "$CANDIDATE_DIR/run_tests.sh" &&
+     git show "origin/$W1_BRANCH:scripts/test_run_tests_fail_closed.sh" > "$CANDIDATE_DIR/test_run_tests_fail_closed.sh"; then
+    if bash -n "$CANDIDATE_DIR/run_tests.sh" &&
+       bash -n "$CANDIDATE_DIR/test_run_tests_fail_closed.sh" &&
+       bash -n "$CANDIDATE_DIR/vm_test.sh" &&
+       bash "$CANDIDATE_DIR/test_run_tests_fail_closed.sh"; then
+      printf 'SHELL_CHECKS=PASS\n'
+      if VM_MAIN_RUNNER_OVERRIDE="$CANDIDATE_DIR/run_tests.sh" \
+         bash "$CANDIDATE_DIR/vm_test.sh" --no-merge main "$W1_BRANCH" > /tmp/vm_test.log 2>&1; then
+        grep -E '^(PASS:|FAIL:|ALL_BRANCHES=)' /tmp/vm_test.log || true
+        printf 'VM_COMMAND=COMPLETED\n'
+      else
+        grep -E '^(PASS:|FAIL:|ALL_BRANCHES=)' /tmp/vm_test.log || true
+        grep -A32 '^FAIL:' /tmp/vm_test.log || true
+        printf 'VM_COMMAND=FAILED_OUTPUT_SAVED\n'
+      fi
+      printf 'Candidate wrapper/runner/harness retained at %s\n' "$CANDIDATE_DIR"
+    else
+      printf 'SHELL_CHECKS=FAIL; VMware validation was not started.\n'
+    fi
   else
-    grep -E '^(PASS:|FAIL:|ALL_BRANCHES=)' /tmp/vm_test.log || true
-    grep -A32 '^FAIL:' /tmp/vm_test.log || true
-    printf 'VM_COMMAND=FAILED_OUTPUT_SAVED\n'
+    printf 'CANDIDATE_EXTRACTION_FAILED: validation was not run; tmux shell remains open.\n'
   fi
   printf 'Full output retained at /tmp/vm_test.log\n'
 else
@@ -167,23 +198,32 @@ else
 fi
 ```
 
-**tmux preservation is mandatory.** Run the block at an existing interactive shell prompt inside the user's current tmux pane; never launch it as a one-shot tmux pane command. The test runner may return non-zero internally, but its status must be captured by the `if` branch and must not propagate as the outer shell command status. Protect every optional `grep` with `|| true`. Never append `exit`, `exec`, `logout`, `&& exit`, `set -e` or a non-zero status-propagating pipeline. Do not clear/remove the log after validation. The log is authoritative even when the summary filter finds no PASS/FAIL lines.
+**tmux preservation is mandatory.** Run the block at an existing interactive
+shell prompt inside the user's current tmux pane; never launch it as a
+one-shot tmux pane command. The test runner may return non-zero internally,
+but its status is captured by the `if` branch and must not propagate as the
+outer shell command status. Protect every optional `grep` with `|| true`.
+Never append `exit`, `exec`, `logout`, `&& exit`, `set -e` or a non-zero
+status-propagating pipeline. Do not clear/remove `/tmp/vm_test.log` after
+validation. The log is authoritative even when the summary filter finds no
+PASS/FAIL lines.
 
-- Replace the branch names with the ready branches of BOTH workers: yours
-  plus those listed as ready in the other worker's coordination file.
-  Always `--no-merge`: it is read-only (no merge, no branch deletion).
-- Tell the owner in one line: "Paste the output into both worker chats
-  as `VM RESULTS:` at the start of the next task."
-- A fully green run prints `PASS:` lines and `ALL_BRANCHES=PASS`.
-- The script currently rejects the branch name `main`. Worker 1's first
-  item (W1-0) makes `--no-merge` accept `main`; after that lands, put
-  `main` first in the list so every run also proves main is green.
-- Evidence runs: real-data evaluation needs the VM. Only when the task
-  prompt contains `EVIDENCE: ON` may you add ONE extra line,
+- For PR #509 acceptance, the listed batch validates the pinned main
+  baseline and the active W1 fail-closed branch only. W2 branches are
+  validated separately in their own lane and are not acceptance inputs for
+  this W1 infrastructure exception. Replace the W1 branch name only when
+  the active branch changes. Always use `--no-merge`; validation is read-only.
+- Tell the owner in one line: "Paste the output into both worker chats as
+  `VM RESULTS:` at the start of the next task."
+- A fully green batch prints exact `PASS:` lines and `ALL_BRANCHES=PASS`.
+  Any repository Ruff, mypy, environment or full-pytest failure remains a
+  failure; never hide or reclassify it.
+- Evidence runs: real-data evaluation needs the VM. Only when the task prompt
+  contains `EVIDENCE: ON` may you add ONE extra line,
   `bash scripts/evidence_run.sh <id>`, to the same block. The first evidence
-  id is `towns-case` (section 14, W2-2): the reference-case replay. That script must
-  be read-only, use its own gitignored data directory, never open the
-  owner's stores, and print a compact result. Otherwise results needing
+  id is `towns-case` (section 14, W2-2): the reference-case replay. That
+  script must be read-only, use its own gitignored data directory, never open
+  the owner's stores, and print a compact result. Otherwise results needing
   owner data stay "none produced" and are not requested.
 
 ## 6. MERGING (worker-owned)
@@ -205,6 +245,46 @@ yourself if not).
   checks) is yours to fix. If it is rejected for a permission reason, record
   the exact message in your coordination file, keep working, and never ask
   the owner to merge.
+
+### Validation-infrastructure-only acceptance exception
+
+This exception applies only to PR #509 / issue #508, and only because the
+change repairs validation scripts, the shell regression harness and
+operating documentation. It must not change application, runtime, trading,
+exchange, model, feature, label, calibration or other product behaviour.
+
+A validation-infrastructure PR may be accepted as
+`INFRA_ACCEPTED_WITH_KNOWN_BASELINE` only when every condition below is
+satisfied on the exact current PR head:
+
+1. The owner VMware run prints the exact expected and actual PR head SHA
+   and they match. The wrapper executes the candidate branch-local runner
+   from the exact detached worktree; the run remains read-only with
+   `--no-merge`.
+2. `bash -n` passes for `scripts/run_tests.sh`,
+   `scripts/test_run_tests_fail_closed.sh` and `scripts/vm_test.sh`.
+3. The fail-closed regression harness passes all seven status scenarios
+   and the branch-runner wrapper contract.
+4. Environment preflight, repository Ruff, mypy and full pytest all run as
+   independent required stages. Their complete output is retained. A
+   failure remains `FAIL`, contributes to the aggregate failure count,
+   leaves `ALL_STAGES=FAIL`, and returns non-zero. No failure may be
+   skipped, masked, suppressed or relabelled as PASS.
+5. The known main baseline is recorded against main SHA
+   `a2b03830d55adaad991b62d9af828cda41c10fc0`: repository Ruff reports
+   51 findings; mypy reports 54 errors across 7 files; full pytest fails
+   during collection because `build_qt_outcome_labels` is missing from
+   `crypto_trader.q_t_labels`. The exact-head candidate run must preserve
+   these failures and introduce no additional required-stage regression
+   relative to that pinned main baseline.
+
+When, and only when, all five conditions are met, this validation-only PR
+may be merged under the status
+`INFRA_ACCEPTED_WITH_KNOWN_BASELINE`. That status is not a branch PASS,
+not `ALL_STAGES=PASS`, and not a repository-green claim. Record the
+baseline failures and the exact tested SHA in the PR/issue. This exception
+is single-purpose and must never be applied to a model, feature, label,
+calibration, execution, exchange or other product PR.
 
 ## 7. HARD BOUNDARIES
 

@@ -65,11 +65,9 @@ export TEST_PATH
 TEMP_DIR="$(mktemp -d "${TMPDIR:-/tmp}/crypto-ai-trader-vm-test.XXXXXX")"
 WORKTREE_ROOT="$TEMP_DIR/worktrees"
 mkdir -p "$WORKTREE_ROOT" "$TEMP_DIR/home"
-RUN_TESTS_COPY="$TEMP_DIR/run_tests.sh"
 CLEANUP_COPY="$TEMP_DIR/cleanup_branches.sh"
-cp "$REPO_ROOT/scripts/run_tests.sh" "$RUN_TESTS_COPY"
 cp "$REPO_ROOT/scripts/cleanup_branches.sh" "$CLEANUP_COPY"
-chmod u+x "$RUN_TESTS_COPY" "$CLEANUP_COPY"
+chmod u+x "$CLEANUP_COPY"
 
 WORKTREES=()
 cleanup_temp() {
@@ -209,11 +207,39 @@ for branch in "$@"; do
         continue
     fi
 
+    if [[ "$branch" == "main" && -n "${VM_MAIN_RUNNER_OVERRIDE:-}" ]]; then
+        branch_runner="$VM_MAIN_RUNNER_OVERRIDE"
+        echo "RUNNER_OVERRIDE=main uses the candidate fail-closed runner."
+    elif [[ "$branch" != "main" && -n "${VM_BRANCH_RUNNER_OVERRIDE:-}" ]]; then
+        branch_runner="$VM_BRANCH_RUNNER_OVERRIDE"
+        echo "RUNNER_OVERRIDE=branch uses the candidate fail-closed runner for $branch."
+    else
+        branch_runner="$worktree_path/scripts/run_tests.sh"
+    fi
+    if [[ ! -f "$branch_runner" ]]; then
+        echo "FAIL: branch $branch has no usable scripts/run_tests.sh at $actual_head."
+        failed=1
+        remove_test_worktree "$worktree_path" || true
+        SUMMARY_LINES+=("FAIL: $branch at $actual_head")
+        continue
+    fi
+
     log_file="$TEMP_DIR/${branch//\//-}.log"
     set +e
-    HOME="$TEMP_DIR/home" REPO_ROOT="$worktree_path" PATH="$TEST_PATH" bash "$RUN_TESTS_COPY" 2>&1 | tee "$log_file"
+    HOME="$TEMP_DIR/home" REPO_ROOT="$worktree_path" PATH="$TEST_PATH" bash "$branch_runner" 2>&1 | tee "$log_file"
     test_exit="${PIPESTATUS[0]}"
     set -e
+
+    # A PASS requires the branch-local fail-closed runner's explicit aggregate
+    # summary, not merely a zero from an older copied invocation runner.
+    if ! grep -Fxq "ALL_STAGES=PASS" "$log_file"; then
+        if grep -Fxq "ALL_STAGES=FAIL" "$log_file"; then
+            echo "FAIL: branch $branch reported ALL_STAGES=FAIL."
+        else
+            echo "FAIL: branch $branch did not emit the required ALL_STAGES=PASS summary."
+        fi
+        test_exit=1
+    fi
 
     if ! remove_test_worktree "$worktree_path"; then
         echo "FAIL: could not remove temporary test worktree for $branch."
