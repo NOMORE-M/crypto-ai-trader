@@ -255,8 +255,11 @@ class TrialRegistration:
             raise TrialLedgerError("issue_number must be a positive integer.")
         if self.owner_lane not in {"W1", "W2", "SHARED"}:
             raise TrialLedgerError("owner_lane must be W1, W2 or SHARED.")
-        if not self.issue_url.startswith("https://"):
-            raise TrialLedgerError("issue_url must be an HTTPS issue reference.")
+        if (
+            not self.issue_url.startswith("https://")
+            or f"/issues/{self.issue_number}" not in self.issue_url
+        ):
+            raise TrialLedgerError("issue_url must identify the registered HTTPS issue.")
         if not isinstance(self.finalist_eligible, bool):
             raise TrialLedgerError("finalist_eligible must be a boolean.")
         if self.trial_kind not in {
@@ -353,7 +356,9 @@ class TrialRegistration:
             if train_end is None or probability_calibration_start is None:
                 raise TrialLedgerError("TRAIN and probability-calibration windows are required.")
             if train_end > cutoff:
-                raise TrialLedgerError("Model training cutoff cannot precede the TRAIN partition end.")
+                raise TrialLedgerError(
+                    "Model training cutoff cannot precede the TRAIN partition end."
+                )
             if probability_calibration_start <= cutoff:
                 raise TrialLedgerError(
                     "Probability-calibration rows must follow the frozen model training cutoff."
@@ -835,6 +840,8 @@ def record_holdout_access(
         raise TrialLedgerError("Holdout access must follow the final freeze.")
     if ledger.validation_accesses and access_time < ledger.validation_accesses[-1].accessed_at:
         raise TrialLedgerError("Holdout access cannot predate the validation access.")
+    if ledger.holdout_accesses and access_time < ledger.holdout_accesses[-1].accessed_at:
+        raise TrialLedgerError("Holdout accesses must follow the previously opened test partition.")
     access = HoldoutAccess(
         partition=partition,
         manifest_id=manifest,
