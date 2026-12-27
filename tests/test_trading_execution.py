@@ -3957,6 +3957,261 @@ async def test_partial_protective_exit_resumes_until_position_is_closed() -> Non
 
 
 @pytest.mark.asyncio
+async def test_aged_trusted_protective_exit_survives_ttl_after_restart(tmp_path) -> None:
+    instrument = make_instrument()
+    clock = FakeClock()
+    database_path = str(tmp_path / "aged-protective-exit.sqlite3")
+    module, source = make_module(
+        instrument,
+        clock,
+        database_path=database_path,
+        maximum_fill_quantity_per_tick=Decimal("0.5"),
+        order_expiry_seconds=30,
+    )
+    opened = await module.submit_order(
+        make_order(instrument, clock, "aged-protective-entry", quantity="1")
+    )
+    assert opened.status is OrderStatus.PARTIALLY_FILLED
+    opened = (await module.process_open_orders())[0]
+    assert opened.status is OrderStatus.FILLED
+    await module.set_exit_plan(instrument, stop_loss_price=Decimal("96"))
+
+    source.set_quote(instrument, last="95", bid="94", ask="96")
+    first_exit = (await module.process_protective_exits())[0]
+    assert first_exit.status is OrderStatus.PARTIALLY_FILLED
+    protective_order_id = first_exit.client_order_id
+    initial = await module.get_order_details(protective_order_id)
+    assert initial is not None
+    assert initial.is_protective_exit is True
+    assert len(initial.fills) == 1
+    await module.close()
+
+    # The same durable protective order is now older than the generic 30s TTL.
+    clock.advance(timedelta(seconds=31))
+    module, source = make_module(
+        instrument,
+        clock,
+        database_path=database_path,
+        maximum_fill_quantity_per_tick=Decimal("0.5"),
+        order_expiry_seconds=30,
+    )
+    stale_quote = MarketTicker(
+        instrument=instrument,
+        observed_at=clock.now_utc() - timedelta(seconds=60),
+        last_price=Decimal("100"),
+        bid_price=Decimal("99"),
+        ask_price=Decimal("101"),
+    )
+    source.set_quote(
+        instrument,
+        last="100",
+        bid="99",
+        ask="101",
+        observed_at=stale_quote.observed_at,
+    )
+    preserved = (await module.process_open_orders())[0]
+
+    assert preserved.client_order_id == protective_order_id
+    assert preserved.status is OrderStatus.PARTIALLY_FILLED
+    details = await module.get_order_details(protective_order_id)
+    assert details is not None
+    assert details.is_protective_exit is True
+    assert details.rejection_reasons == ()
+    assert len(details.fills) == 1
+    assert (await module.get_position(instrument)).quantity == Decimal("0.5")
+    plan = await module.get_exit_plan(instrument)
+    assert plan is not None
+    assert plan.quantity == Decimal("0.5")
+
+    # A later valid bid completes only the prior residual on the same order ID.
+    source.set_quote(instrument, last="100", bid="99", ask="101")
+    completed = (await module.process_open_orders())[0]
+    assert completed.client_order_id == protective_order_id
+    assert completed.status is OrderStatus.FILLED
+    assert completed.filled_quantity == Decimal("1")
+    final_details = await module.get_order_details(protective_order_id)
+    assert final_details is not None
+    assert len(final_details.fills) == 2
+    assert await module.process_open_orders() == ()
+    rechecked_details = await module.get_order_details(protective_order_id)
+    assert rechecked_details is not None
+    assert rechecked_details.fills == final_details.fills
+    assert (await module.get_position(instrument)).quantity == Decimal("0")
+    assert await module.get_exit_plan(instrument) is None
+    assert module.reconciliation_report().consistent
+    await module.close()
+
+
+@pytest.mark.parametrize(
+    "client_order_id",
+    ("ordinary-manual-reduce-only-sell", "protect-spoofed-reduce-only-sell"),
+)
+@pytest.mark.asyncio
+async def test_untrusted_reduce_only_sell_still_expires_after_generic_ttl(
+    client_order_id: str,
+) -> None:
+    instrument = make_instrument()
+    clock = FakeClock()
+    module, _source = make_module(
+        instrument,
+        clock,
+        maximum_fill_quantity_per_tick=Decimal("0.5"),
+        order_expiry_seconds=30,
+    )
+    opened = await module.submit_order(
+        make_order(instrument, clock, f"position-{client_order_id}", quantity="1")
+    )
+    assert opened.status is OrderStatus.PARTIALLY_FILLED
+    opened = (await module.process_open_orders())[0]
+    assert opened.status is OrderStatus.FILLED
+
+    manual_sell = await module.submit_order(
+        make_order(
+            instrument,
+            clock,
+            client_order_id,
+            side=OrderSide.SELL,
+            quantity="1",
+            reduce_only=True,
+        )
+    )
+    assert manual_sell.status is OrderStatus.PARTIALLY_FILLED
+    details = await module.get_order_details(client_order_id)
+    assert details is not None
+    assert details.is_protective_exit is False
+
+    clock.advance(timedelta(seconds=31))
+    expired = (await module.process_open_orders())[0]
+    assert expired.status is OrderStatus.EXPIRED
+    assert expired.client_order_id == client_order_id
+    assert (await module.get_position(instrument)).quantity == Decimal("0.5")
+    await module.close()
+
+
+@pytest.mark.parametrize(
+    ("corruption", "expected_reason"),
+    (
+        ("missing_plan", "exit_plan_missing"),
+        ("plan_remaining_mismatch", "plan_remaining_quantity_mismatch"),
+        ("missing_position", "position_missing"),
+        ("no_exit_instruction", "exit_plan_without_exit_instruction"),
+        ("plan_instrument_mismatch", "exit_plan_instrument_mismatch"),
+        ("position_instrument_mismatch", "position_instrument_mismatch"),
+        ("plan_instrument_invalid", "exit_plan_instrument_invalid"),
+        ("position_instrument_invalid", "position_instrument_invalid"),
+    ),
+)
+@pytest.mark.asyncio
+async def test_trusted_protective_exit_linkage_failure_halts_before_fill_or_expiry(
+    corruption: str,
+    expected_reason: str,
+) -> None:
+    instrument = make_instrument()
+    clock = FakeClock()
+    module, source = make_module(
+        instrument,
+        clock,
+        maximum_fill_quantity_per_tick=Decimal("0.5"),
+        order_expiry_seconds=30,
+    )
+    opened = await module.submit_order(
+        make_order(instrument, clock, f"linkage-entry-{corruption}", quantity="1")
+    )
+    assert opened.status is OrderStatus.PARTIALLY_FILLED
+    opened = (await module.process_open_orders())[0]
+    assert opened.status is OrderStatus.FILLED
+    await module.set_exit_plan(instrument, stop_loss_price=Decimal("96"))
+
+    source.set_quote(instrument, last="95", bid="94", ask="96")
+    protective = (await module.process_protective_exits())[0]
+    assert protective.status is OrderStatus.PARTIALLY_FILLED
+    protective_order_id = protective.client_order_id
+    details = await module.get_order_details(protective_order_id)
+    assert details is not None
+    assert details.is_protective_exit is True
+    assert details.result.filled_quantity == Decimal("0.5")
+
+    row = module.store._connection.execute(
+        "SELECT instrument_key FROM paper_orders WHERE client_order_id = ?",
+        (protective_order_id,),
+    ).fetchone()
+    assert row is not None
+    instrument_key = str(row["instrument_key"])
+    if corruption == "missing_plan":
+        module.store._connection.execute(
+            "DELETE FROM paper_exit_plans WHERE instrument_key = ?",
+            (instrument_key,),
+        )
+    elif corruption == "plan_remaining_mismatch":
+        module.store._connection.execute(
+            "UPDATE paper_exit_plans SET quantity = '0.25' WHERE instrument_key = ?",
+            (instrument_key,),
+        )
+    elif corruption == "no_exit_instruction":
+        module.store._connection.execute(
+            """
+            UPDATE paper_exit_plans
+            SET stop_loss_price = NULL, take_profit_price = NULL,
+                trailing_activation_price = NULL, trailing_stop_price = NULL,
+                horizon_exit_at = NULL, deferred_trigger = 'stop-loss'
+            WHERE instrument_key = ?
+            """,
+            (instrument_key,),
+        )
+    elif corruption == "plan_instrument_mismatch":
+        module.store._connection.execute(
+            "UPDATE paper_exit_plans SET symbol = 'ETH/USDT' WHERE instrument_key = ?",
+            (instrument_key,),
+        )
+    elif corruption == "position_instrument_mismatch":
+        module.store._connection.execute(
+            "UPDATE paper_positions SET symbol = 'ETH/USDT' WHERE instrument_key = ?",
+            (instrument_key,),
+        )
+    elif corruption == "plan_instrument_invalid":
+        module.store._connection.execute(
+            "UPDATE paper_exit_plans SET symbol = '' WHERE instrument_key = ?",
+            (instrument_key,),
+        )
+    elif corruption == "position_instrument_invalid":
+        module.store._connection.execute(
+            "UPDATE paper_positions SET symbol = '' WHERE instrument_key = ?",
+            (instrument_key,),
+        )
+    else:
+        module.store._connection.execute(
+            "DELETE FROM paper_positions WHERE instrument_key = ?",
+            (instrument_key,),
+        )
+    module.store._connection.commit()
+    clock.advance(timedelta(seconds=31))
+    before = _paper_money_snapshot(module)
+
+    # An inconsistent trusted obligation must be retained and halted, never
+    # filled or silently expired as a generic aged order.
+    refreshed = await module.process_open_orders()
+
+    assert refreshed == ()
+    assert module.store.is_halted()
+    assert _paper_money_snapshot(module) == before
+    retained = await module.get_order_details(protective_order_id)
+    assert retained is not None
+    assert retained.result.status is OrderStatus.PARTIALLY_FILLED
+    assert retained.result.filled_quantity == Decimal("0.5")
+    report = module.reconciliation_report()
+    assert not report.consistent
+    assert (
+        f"protective_exit_order_obligation_invalid:{protective_order_id}:"
+        f"{expected_reason}"
+    ) in report.issues
+    assert "halted_account_has_open_orders" in report.issues
+    with pytest.raises(PaperPortfolioError, match="invalid obligation linkage"):
+        await module.resume()
+    assert module.store.is_halted()
+    await module.close()
+
+
+@pytest.mark.asyncio
 async def test_daily_equity_loss_baseline_rolls_over_and_survives_restart(tmp_path) -> None:
     instrument = make_instrument()
     clock = FakeClock()
