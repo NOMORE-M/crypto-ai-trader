@@ -157,12 +157,27 @@ class QTProbabilityCalibrationResult:
     status: Literal["CALIBRATED", "NOT_EVALUABLE"]
     temperature: Decimal | None
     calibration_attestation_id: str | None
+    model_artifact_id: str
+    model_version: str
+    training_data_cutoff: datetime
+    label_config_fingerprint: str
+    calibration_support_policy_id: str
+    partition_manifest_ids: Mapping[str, str]
     combined_partition_manifest_id: str
     scan_ledger_manifest_id: str
     horizon: str
     tau_id: str
     probability_calibration_row_ids: tuple[str, ...]
     probability_calibration_episode_ids: tuple[str, ...]
+    threshold_fit_row_ids: tuple[str, ...]
+    threshold_fit_episode_ids: tuple[str, ...]
+    validation_audit_row_ids: tuple[str, ...]
+    validation_audit_episode_ids: tuple[str, ...]
+    probability_calibration_week_ids: tuple[tuple[int, int], ...]
+    threshold_fit_week_ids: tuple[tuple[int, int], ...]
+    validation_audit_week_ids: tuple[tuple[int, int], ...]
+    temporal_test_week_ids: tuple[tuple[int, int], ...]
+    unseen_instrument_test_week_ids: tuple[tuple[int, int], ...]
     threshold_fit_rows: tuple[EarlyWarningScoreRow, ...]
     validation_audit_rows: tuple[EarlyWarningScoreRow, ...]
     complete_probability_calibration_days: tuple[date, ...]
@@ -181,6 +196,10 @@ class QTProbabilityCalibrationResult:
 def _week(day: date) -> tuple[int, int]:
     iso = day.isocalendar()
     return (iso.year, iso.week)
+
+
+def _week_ids(days: Sequence[date]) -> tuple[tuple[int, int], ...]:
+    return tuple(sorted({_week(day) for day in days}))
 
 
 def _partition_rows(
@@ -421,6 +440,12 @@ def _not_evaluable_result(
         status="NOT_EVALUABLE",
         temperature=None,
         calibration_attestation_id=None,
+        model_artifact_id=manifest.model_artifact_id,
+        model_version=manifest.model_version,
+        training_data_cutoff=manifest.training_data_cutoff,
+        label_config_fingerprint=manifest.label_config_fingerprint,
+        calibration_support_policy_id=manifest.calibration_support_policy_id,
+        partition_manifest_ids=MappingProxyType(dict(manifest.partition_manifest_ids)),
         combined_partition_manifest_id=combined_manifest,
         scan_ledger_manifest_id=manifest.scan_ledger_manifest_id,
         horizon=manifest.horizon,
@@ -429,6 +454,23 @@ def _not_evaluable_result(
             item.row.row_id for item in rows["probability_calibration_fit"]
         ),
         probability_calibration_episode_ids=tuple(sorted(grouped_episode_ids)),
+        threshold_fit_row_ids=tuple(
+            item.row.row_id for item in rows["threshold_fit"]
+        ),
+        threshold_fit_episode_ids=tuple(sorted({
+            item.row.q_episode_id for item in rows["threshold_fit"]
+        })),
+        validation_audit_row_ids=tuple(
+            item.row.row_id for item in rows["validation_audit"]
+        ),
+        validation_audit_episode_ids=tuple(sorted({
+            item.row.q_episode_id for item in rows["validation_audit"]
+        })),
+        probability_calibration_week_ids=_week_ids(days[PARTITIONS[0]]),
+        threshold_fit_week_ids=_week_ids(days[PARTITIONS[1]]),
+        validation_audit_week_ids=_week_ids(days[PARTITIONS[2]]),
+        temporal_test_week_ids=_week_ids(days[PARTITIONS[3]]),
+        unseen_instrument_test_week_ids=_week_ids(days[PARTITIONS[4]]),
         threshold_fit_rows=(),
         validation_audit_rows=(),
         complete_probability_calibration_days=days[PARTITIONS[0]],
@@ -554,7 +596,9 @@ def prepare_qt_probability_calibration(
                 manifest.tau_id,
                 str(temperature),
                 manifest.calibration_support_policy_id,
+                manifest.partition_manifest_ids["probability_calibration_fit"],
                 *(f"{key}:{value}" for key, value in sorted(support.items())),
+                *(f"{year}-W{week:02d}" for year, week in _week_ids(days[PARTITIONS[0]])),
                 *(item.row.row_id for item in rows["probability_calibration_fit"]),
             )
         ).encode("utf-8")
@@ -566,8 +610,15 @@ def prepare_qt_probability_calibration(
         rows["validation_audit"], temperature, combined_manifest, calibration_attestation
     )
     return QTProbabilityCalibrationResult(
-        status="CALIBRATED", temperature=temperature,
+        status="CALIBRATED",
+        temperature=temperature,
         calibration_attestation_id=calibration_attestation,
+        model_artifact_id=manifest.model_artifact_id,
+        model_version=manifest.model_version,
+        training_data_cutoff=manifest.training_data_cutoff,
+        label_config_fingerprint=manifest.label_config_fingerprint,
+        calibration_support_policy_id=manifest.calibration_support_policy_id,
+        partition_manifest_ids=MappingProxyType(dict(manifest.partition_manifest_ids)),
         combined_partition_manifest_id=combined_manifest,
         scan_ledger_manifest_id=manifest.scan_ledger_manifest_id,
         horizon=manifest.horizon, tau_id=manifest.tau_id,
@@ -575,6 +626,19 @@ def prepare_qt_probability_calibration(
             item.row.row_id for item in rows["probability_calibration_fit"]
         ),
         probability_calibration_episode_ids=tuple(sorted(grouped)),
+        threshold_fit_row_ids=tuple(row.row_id for row in threshold_rows),
+        threshold_fit_episode_ids=tuple(sorted({
+            row.q_episode_id for row in threshold_rows
+        })),
+        validation_audit_row_ids=tuple(row.row_id for row in audit_rows),
+        validation_audit_episode_ids=tuple(sorted({
+            row.q_episode_id for row in audit_rows
+        })),
+        probability_calibration_week_ids=_week_ids(days[PARTITIONS[0]]),
+        threshold_fit_week_ids=_week_ids(days[PARTITIONS[1]]),
+        validation_audit_week_ids=_week_ids(days[PARTITIONS[2]]),
+        temporal_test_week_ids=_week_ids(days[PARTITIONS[3]]),
+        unseen_instrument_test_week_ids=_week_ids(days[PARTITIONS[4]]),
         threshold_fit_rows=threshold_rows,
         validation_audit_rows=audit_rows,
         complete_probability_calibration_days=days[PARTITIONS[0]],
