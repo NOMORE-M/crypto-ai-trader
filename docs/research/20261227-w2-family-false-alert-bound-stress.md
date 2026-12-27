@@ -3,7 +3,7 @@
 **Date:** 27 December 2026  
 **Issue:** #495 (P1)  
 **Implementation:** \`src/crypto_trader/false_alert_bound_stress.py\`  
-**Status:** synthetic harness and regression tests authored; Monte Carlo execution/results pending  
+**Status:** full synthetic grid and draw sensitivity executed on the owner VM; undercoverage demonstrated in plausible clustered DGPs; EWT-1 remains PROVISIONAL and issue #495 remains open  
 **Scope:** known-truth simulation only; no market, owner or fitted parameters
 
 ## 1. Question and existing procedure
@@ -58,7 +58,7 @@ The early-event support generator is independent from the false-alert DGP and is
 
 For coverage, false-pass and false-reject proportions, the report includes two-sided 95% Wilson Monte Carlo intervals. False pass is \(P(U_{95}\leq B\mid\lambda>B)\). False reject is \(P(U_{95}>B\mid\lambda\leq B)\). Bound width is \(U_{95}\) minus the observed point rate. Zero, one, two and multiple false-episode replication counts are separate.
 
-The module's full reference runner uses seed 49520261227, 500 outer replications per selected scenario and 2,000 bootstrap resamples. The ordinary VMware test suite also emits a compact, deterministic eight-scenario screening report (250 outer replications and 1,000 resamples per scenario) on a line prefixed `PASS: W2-495-MC-REPORT`; this is a screening slice, not the full grid. The helper \`required_scenario_grid()\` produces the broader design grid; \`required_cell_overlap_scenarios()\` and \`required_symbol_cluster_scenarios()\` expose the specific family-union and concentration sensitivities. \`run_bootstrap_draw_sensitivity()\` reruns the same outer seeds at 2,000 and 10,000 bootstrap draws. More bootstrap draws only reduce Monte Carlo error in the estimated bootstrap quantile; they do not create more independent weeks.
+The CLI defaults to seed 49520261227, 250 outer replications and 2,000 bootstrap resamples. The ordinary VMware test suite also emits a compact, deterministic eight-scenario screening report (250 outer replications and 1,000 resamples per scenario) on a line prefixed `PASS: W2-495-MC-REPORT`; this is a screening slice, not the full grid. The helper \`required_scenario_grid()\` produces the broader design grid; \`required_cell_overlap_scenarios()\` and \`required_symbol_cluster_scenarios()\` expose the specific family-union and concentration sensitivities. \`run_bootstrap_draw_sensitivity()\` reruns the same outer seeds at 2,000 and 10,000 bootstrap draws. More bootstrap draws only reduce Monte Carlo error in the estimated bootstrap quantile; they do not create more independent weeks.
 
 ## 6. Results status and decision boundary
 
@@ -90,13 +90,53 @@ The eight-scenario output also reports mean/median observed weekly Fano: 1.15/1.
 - At the exact boundary \(\lambda=B=0.10\), the defined false-reject event \(U_{95}>B\) is 97.6%; that is expected to be conservative at the boundary and is not, by itself, a coverage failure. The 0.08/day Markov case is more concerning because it undercovers while still rejecting 77.2% of evaluable replications.
 - The 10-week cases had 21.6% and 29.2% NOT_EVALUABLE replications, respectively, despite meeting the 70-day/10-week exposure floors. The tested 20-week cases happened to have 0% N/E under the independent early-support fixture, but the Markov and symbol-cluster procedures still undercovered. Thus 20 weeks cannot yet be recommended as a sufficient floor.
 
-This evidence is a warning that the current method cannot yet be treated as a nominal 95% upper bound across the issue's plausible dependence envelope. Do not choose a weaker procedure or relax B. Keep the family budget PROVISIONAL and return NOT_EVALUABLE / require more independent exposure where support or the dependence envelope is not validated. The selected screen fixes all 28-cell overlap at its default perfect-positive setting; explicit comparison of the four overlap policies, the full week/rate/Fano grid, symbol-count/shared-shock variations, and 2,000-vs-10,000-draw sensitivity remain outstanding.
+This evidence is a warning that the current method cannot yet be treated as a nominal 95% upper bound across the issue's plausible dependence envelope. Do not choose a weaker procedure or relax B. Keep the family budget PROVISIONAL and return NOT_EVALUABLE / require more independent exposure where support or the dependence envelope is not validated. The earlier screen was a diagnostic subset only. The full 220-scenario grid, four overlap modes, symbol-count/shared-shock variants and six paired 2,000-vs-10,000-draw sensitivities have since been executed on the final code/test head; results are recorded below.
 
-### 6.2 Required next simulation
+### 6.2 Full-grid result — owner VM, final code/test head
 
-The module now has a CLI full-grid runner: `python -m crypto_trader.false_alert_bound_stress --full-grid --replications 250 --bootstrap-draws 2000 --draw-sensitivity`. It runs the 220 scenarios returned by `required_scenario_grid()` with deterministic scenario-specific seeds and adds a paired 2,000-vs-10,000 draw comparison on six predeclared Poisson, overdispersed, Markov, symbol-cluster and extreme-week cases using identical outer event-stream seeds within each pair. Progress is written to stderr and the complete result is emitted as JSON on stdout, so redirect stdout to a report file for review. Record each scenario's EVALUABLE denominator, N/E rate, physical-episode count distribution, sample Fano, coverage/false-pass/false-reject and intervals, width, and arbitrary-dependence status. Do not infer the full-grid result from this eight-case screen. The command and new seed/count tests were added after the initial 35-pass owner run; execute them on the final head before acceptance.
+The owner ran the final branch head `6077daac218324c02b41f00948ab3b9e64c7841d` (base `ed2d8a6f24de59d37f209592296f1c359167b9ca`). Targeted Ruff passed on both W2 files, module mypy reported no issues, and the stress-test module completed **36 passed in 18.54s**. The CLI completed with `PASS: W2-495-FULL-GRID`, `W2_495_FINAL_STATUS=0`, 220 scenarios, 250 replications per scenario, 2,000 bootstrap draws, and six draw-sensitivity pairs. The emitted JSON was 822,245 bytes with SHA-256 `0207614e3a69dcba441f6485018db4f13a99144cba96ebf35a30eebcde96ccb7`. Seed: 49520261227; scenario seeds are deterministically offset by 10,000.
 
-The current method remains PROVISIONAL until measured coverage is adequate in a stated DGP envelope. No finite distribution-free guarantee is claimed under arbitrary cross-cell, serial or cohort dependence.
+Across the 220 scenarios there were 55,000 outer replications: **52,885 support-evaluable** and **2,115 NOT_EVALUABLE**. The descriptive pooled EWT-1 coverage was 95.04% (50,262 / 52,885), but this average conceals substantial scenario-specific undercoverage. Among the 220 scenario-specific two-sided 95% Wilson Monte Carlo intervals, **37 have an upper endpoint below 95%**, 68 have a lower endpoint at or above 95%, and 115 overlap 95%. The observed scenario coverage range is 50.4%–100.0%. Undercoverage intervals comprise 13 Gamma-Poisson, five negative-binomial, six burst/Markov and 13 symbol-cluster scenarios; none of the 46 homogeneous/allocated Poisson scenarios has an upper endpoint below 95%.
+
+The following matrix summarizes every DGP/week grouping. Each cell is **replication-weighted coverage / minimum scenario coverage / number of scenarios with 95% MC interval upper endpoint below 95% / NOT_EVALUABLE replication count**. Coverage is conditional on passing that replication's support gate. The pooled cells are descriptive over heterogeneous rates, Fano settings and multipliers, not a single operating-characteristic estimate.
+
+| DGP | 10 weeks (70d) | 15 weeks (105d) | 20 weeks (140d) | 30 weeks (210d) | 50 weeks (350d) | 100 weeks (700d) |
+|---|---|---|---|---|---|---|
+| Poisson | 97.4% / 95.4% / 0 / 424 | 98.3% / 97.6% / 0 / 16 | 97.6% / 96.4% / 0 / 0 | 97.6% / 95.2% / 0 / 0 | 96.5% / 93.2% / 0 / 0 | 97.9% / 95.6% / 0 / 0 |
+| Gamma-Poisson | 92.4% / 77.9% / 7 / 924 | 93.6% / 86.0% / 5 / 36 | 95.7% / 92.8% / 0 / 2 | 96.4% / 92.0% / 1 / 0 | 97.2% / 94.8% / 0 / 0 | 98.6% / 96.8% / 0 / 0 |
+| Negative binomial | 93.2% / 86.4% / 3 / 460 | 93.9% / 89.1% / 2 / 24 | 96.4% / 93.6% / 0 / 1 | 97.2% / 93.2% / 0 / 0 | 98.2% / 95.2% / 0 / 0 | 98.5% / 94.4% / 0 / 0 |
+| Burst/Markov | 69.1% / 69.1% / 2 / 102 | 75.8% / 71.4% / 2 / 5 | 86.6% / 86.4% / 2 / 0 | 93.4% / 92.4% / 0 / 0 | 98.0% / 97.6% / 0 / 0 | 99.4% / 99.2% / 0 / 0 |
+| Symbol/cohort cluster | 82.4% / 80.9% / 2 / 113 | 82.7% / 80.4% / 2 / 8 | 83.0% / 50.4% / 6 / 0 | 84.6% / 82.4% / 2 / 0 | 92.8% / 87.2% / 1 / 0 | 99.4% / 99.2% / 0 / 0 |
+
+For context, the grid contains seven Poisson scenarios in most week groups and 11 at 20 weeks; 16 Gamma-Poisson scenarios, eight negative-binomial scenarios and two burst/Markov scenarios per week count; symbol-cluster groups have two scenarios except the eight 20-week concentration variants. This matrix therefore summarizes the declared 220-case design rather than a complete Cartesian product of every factor.
+
+**False decisions and severe boundary cases:**
+
+- Across the above-budget design rows, pooled false-pass was 727 / 25,556 evaluable replications (**2.84%**). Ten scenario point estimates exceeded 10%; in four scenarios the lower endpoint of the 95% Wilson interval also exceeded 10%.
+- The worst case was symbol/cohort clustering at 0.12/day, 20 weeks, 100 symbols and a 0.75 daily shared-shock fraction: coverage **50.4% (44.2–56.5%)**, false pass **48.8% (42.7–55.0%)**, and 0 / 250 NOT_EVALUABLE. Its mean sample weekly Fano was 10.51.
+- Burst/Markov at 0.12/day had false pass **30.9% (24.8–37.8%)** at 10 weeks (59 / 250 NOT_EVALUABLE) and **22.2% (17.5–27.8%)** at 15 weeks (2 / 250 NOT_EVALUABLE). For symbol clustering at 0.12/day, 28 symbols and 0.75 shared shock, false pass was **14.0% (10.2–18.8%)** at 20 weeks.
+- Across at/under-budget design rows, pooled false-reject was 23,412 / 27,329 (**85.67%**). This is strongly affected by the exact-boundary λ=0.10 rows and the deliberately conservative upper-bound rule; it is a descriptive grid mixture, not a rate for a deployed population.
+- The 220 reports separately account for 339 zero-event, 479 one-event, 775 two-event and 53,407 multiple-event replications. The scenario mean of mean-bound-width ranged from 0.0195 to 8.626 episodes/day (median 0.1586); scenario median-width medians ranged from 0.0174 to 8.326 (median 0.1100). Widths must be read with each row's support and DGP.
+- The support gate rejected 2,023 / 8,750 replications at 10 weeks (23.12%), 89 / 8,750 at 15 weeks (1.02%), three / 11,250 at 20 weeks (0.027%), and none at 30/50/100 weeks. This is the synthetic early-support fixture, sampled independently of the false-alert DGP. Passing the 70-day/10-week exposure floor does not guarantee the 20-episode/five-event-week support floor.
+- The four explicit 28-cell overlap rows reported mean naive cell-sum inflation of 27.83× for perfect positive overlap (median 28×), 13.97× for independent membership, and 1.00× for negative-association and disjoint allocation. The family denominator remains the unique physical `q_episode_id` union; the factors show why summing cell marginals is invalid.
+
+### 6.3 Resampling and comparison sensitivities
+
+The two-week circular moving-block sensitivity did not repair the undercoverage. Across 220 scenarios it changed no false-pass or false-reject point estimates; maximum absolute coverage change was 0.4 percentage points, and maximum mean-bound-width change was 0.000047 episodes/day.
+
+For each of the six paired sensitivity cases (homogeneous Poisson, Gamma-Poisson, negative binomial, burst/Markov, symbol cluster and extreme-week allocation), the 2,000- and 10,000-draw EWT-1 outputs were identical for coverage, false-pass/false-reject, and mean/median width at the reported precision. More resamples did not add independent weeks or correct the adverse dependence cases. These six pairs are a sensitivity result, not a proof that all bootstrap quantiles are invariant.
+
+The exact Garwood sensitivity's assumptions were marked as matching in 34 homogeneous-Poisson rows. Weighted coverage there was 96.3% (one row's MC interval upper endpoint was below 95%). For the 186 deliberately misspecified rows, weighted coverage was 87.9% and 101 rows had a 95% MC interval upper endpoint below 95%. It is not a dependence-robust substitute. The direct negative-binomial weekly-count interval remains NOT_IMPLEMENTED because no predeclared dispersion procedure with demonstrated small-sample coverage is available. Arbitrary-dependence remains NOT_EVALUABLE for all 220 scenarios.
+
+### 6.4 Decision boundary
+
+The full grid rejects the inference that the present 10-week support floor makes EWT-1 a nominal 95% family upper under plausible dependence. Twenty weeks still materially undercovers Markov and symbol-cluster cases; 30–50 weeks improve some burst and overdispersed settings but leave symbol-cluster failures, including a high-shock 50-week case. The 100-week cases in this finite grid did not show a scenario whose coverage interval upper endpoint was below 95%, but this does not establish a universal minimum because the tested DGP envelope is finite and arbitrary dependence remains unidentifiable.
+
+**Decision:** keep the current EWT-1/Fano upper PROVISIONAL; keep arbitrary-dependence and unsupported cohorts NOT_EVALUABLE; do not relax B=0.1/day, select a weaker interval, or infer a deployment minimum from this synthetic grid. No direct negative-binomial replacement is justified. More independent exposure helps some declared DGPs but is not a distribution-free guarantee. The full-grid report is reproducible from the command below and the seed/scenario design recorded above.
+
+`python -m crypto_trader.false_alert_bound_stress --full-grid --replications 250 --bootstrap-draws 2000 --draw-sensitivity`
+
+No market data, owner cohort data, market-rate fitting, calibration, threshold selection, validation-set selection, production inference/decision integration, testnet or live activity was used.
 
 ## 7. References and transfer limits
 
