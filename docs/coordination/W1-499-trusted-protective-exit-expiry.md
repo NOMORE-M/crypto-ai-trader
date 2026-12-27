@@ -25,7 +25,7 @@ For every open persisted trusted protective order, the order must still be a red
 
 - `tests/test_trading_execution.py:3960-4038`: trusted partial protective SELL survives a 30-second generic TTL, process restart and stale quote; a later valid bid completes only the residual under the same client order ID, with two total fills and consistent final reconciliation.
 - `4041-4084`: ordinary/manual reduce-only SELL and caller-created `protect-` prefixed reduce-only SELL remain untrusted and still expire under the generic TTL. Existing ordinary BUY expiry coverage remains at `3076-3098`.
-- `4087-4170`: missing plan, mismatched residual plan quantity, missing position, and a plan with no exit instruction halt before further fill/expiry; order/fill state is retained and reconciliation reports the obligation failure.
+- `4087-4170`: missing plan, mismatched residual plan quantity, mismatched plan/inventory instrument identity, missing position, and a plan with no exit instruction halt before further fill/expiry; order/fill state is retained and reconciliation reports the obligation failure.
 
 ## Scope and unknowns
 
